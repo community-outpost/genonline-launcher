@@ -1,6 +1,6 @@
 # Generals Online launcher: Rust + Slint port
 
-A Rust + Slint port of the C# WPF launcher, built in phases (see [`docs/PORTING_SPEC.md`](docs/PORTING_SPEC.md) for the behaviour being ported and [`docs/PORT_STATUS.md`](docs/PORT_STATUS.md) for what is done). **Phase 1 is in: configuration, logging, settings I/O, game detection, launching and the real setup flow. There is no updater yet**, so this build cannot download or install game files. Existing C# / Burn code is untouched.
+A Rust + Slint port of the C# WPF launcher, built in phases (see [`docs/PORTING_SPEC.md`](docs/PORTING_SPEC.md) for the behaviour being ported and [`docs/PORT_STATUS.md`](docs/PORT_STATUS.md) for what is done). **Phases 1 and 2a are in: configuration, logging, settings I/O, game detection, launching, the real setup flow, the stats/network check and Easy Anti-Cheat management. There is no game content updater yet**, so this build cannot download or install game files. Existing C# / Burn code is untouched.
 
 ## Try it
 
@@ -25,17 +25,21 @@ Do **not** point `--data-dir` at your game folder. Pressing Play in a `--data-di
 ### What you see
 
 1. **Setup** (first run, or when the saved folder no longer contains `W3DZH.big`): language, game location (detected Steam/EA/saved folders, Browse button, real validation), review and **Finish setup**, which saves the folder and language. On later starts the app opens straight into the launcher.
-2. **Launcher home**: real game folder, installed executable version, Community Patch version and anti-cheat state; the client channel select (shown only when the test-environment executable exists) is saved to `launcher.json`; **Play** starts the game; while any game process runs the button shows "Game running".
+2. **Launcher home**: real game folder, installed executable version, Community Patch version and anti-cheat state; the client channel select (shown only when the test-environment executable exists) is saved to `launcher.json`; **Play** starts the game; while any game process runs the button shows "Game running". The home checks the network on entry and every 10 s: "Checking network..." (Play disabled), then real players-online and open-lobby counters, or "Server unavailable · retrying automatically" with **Play offline** (no Easy Anti-Cheat). The stats check reads the public stats endpoint and writes the winning protocol to `settings.json` (`network.http_version`, `network.use_alternative_endpoint`), which with `--data-dir` is the scratch copy.
+3. **Options > Troubleshooting**: the anti-cheat row is checked when Options opens (a hidden verification run with a 10 s timeout). **Install** or **Repair** asks Windows for administrator permission and runs the vendor setup; it only runs from that click. It needs the vendor setup to exist already (game folder, Program Files, or the launcher cache): downloading it comes with the content updater.
 
 ## What is real and what is preview
 
-| Real (Phase 1) | Still preview data or not implemented |
+| Real (Phases 1 and 2a) | Still preview data or not implemented |
 |---|---|
-| Embedded `updater.settings.json`, validation, URL helpers | Update check, download, install, repair, elevated helper (Phase 2) |
-| Log file with rotation and redaction | Players-online chip, stats line, radar (labelled "Preview data") |
+| Embedded `updater.settings.json`, validation, URL helpers | Update check, download, install, repair, elevated helper (next phase) |
+| Stats API with endpoint fallback, HTTP/2 and HTTP/1.1, persisted protocol, players and lobbies | HTTP/3, Sentry |
+| Home network states (checking, online, server unavailable, offline Play) | Update available, repair and locate-game states |
+| Anti-cheat status, Install and Repair through UAC, pending-restart marker | EAC setup download, uninstall button |
+| Log file with rotation and redaction | Radar blip positions (decorative; the count follows the open lobbies) |
 | `settings.json` / `launcher.json` / `Options.ini` read and write | Options pages are mock-ups: nothing is saved ("Preview, nothing is saved") |
-| Game detection (registry 32/64, Steam, saved path) and setup validation | Diagnostics page (labelled "Preview data"), Control Bar Pro, map-cache repair |
-| Launch: exe selection, EAC launcher, args, working dir, restart marker | Network status: Play always assumes online (EAC enabled when configured) |
+| Game detection (registry 32/64, Steam, saved path) and setup validation | Remaining Diagnostics rows (labelled "Preview data"), Control Bar Pro, map-cache repair |
+| Launch: exe selection, EAC launcher, args, working dir, restart marker, offline launch | Dedicated diagnostics run, Open logs folder button |
 | 1 s process monitor with the 3-quiet-polls exit rule | Community Patch lookup of unknown hashes through GitHub |
 | Installed executable identity and Community Patch hash lookup | Self-update, initial-setup pipe worker |
 
@@ -56,14 +60,17 @@ The "downloading update" bar on the launcher home appears only in the screenshot
 | `settings::ini` | Line-preserving `Options.ini` reader/writer, settings table, derived values | 10 |
 | `detect` | `GameInstallationLocator`, Steam VDF parsing, setup-time validation | 2 |
 | `anticheat` | Provider availability and selection | 7 |
+| `eac` | Easy Anti-Cheat service wrapper: setup lookup, verify, elevated install and uninstall, restart marker, `EacRunner` trait | 7 |
+| `api` | Stats client: endpoint list, HTTP/2 and HTTP/1.1 probe, cached connection, persisted selection, `BasicStats` | 8 |
 | `version` | Embedded release identity, `.generalsonline-version`, Community Patch hash | 4.3, 6.1 |
 | `restart` | `pending-system-restart.json` marker | 1.3, 3 |
 | `process` | Exe selection, args, `Spawner`/`ProcessTable` traits, 3-quiet-polls session tracker | 3, 15 |
 | `display` | Native resolution fallback for `-xres/-yres` | 10.3 |
 | `app_state` | Setup state machine, persisted setup, launcher state, game monitor | 13 |
+| `main_page` | Pure reducer for the home: checking network, online, server unavailable, game running, and the effects to run | 13 |
 | `text` | English/German strings that depend on runtime values | - |
 
-Registry, known folders, process creation and process enumeration are behind small traits, so no test starts the real game or reads the machine. Tests that must read the real machine are `#[ignore]`d.
+Registry, known folders, process creation, process enumeration and the Easy Anti-Cheat setup runner are behind small traits, so no test starts the real game or reads the machine. Tests that must read the real machine are `#[ignore]`d.
 
 Embedded manifest (`resources/app.manifest`): `asInvoker`, PerMonitorV2 DPI, long paths. The resource script also stamps PE FileVersion 1.0.13.0, which the Burn installer requires of the worker. Release builds use the Windows GUI subsystem (no console window).
 
@@ -76,7 +83,7 @@ cargo test --manifest-path prototypes/rust-launcher/Cargo.toml
 cargo build --manifest-path prototypes/rust-launcher/Cargo.toml
 ```
 
-Tests use `tempfile` directories only; they never write to a real game folder or Documents. To sanity-check detection on your machine (read-only): `cargo test --manifest-path prototypes/rust-launcher/Cargo.toml -- --ignored --nocapture detect`.
+Tests use `tempfile` directories only; they never write to a real game folder or Documents. The stats tests talk to a local mock server; a read-only live check of the real endpoint is `cargo test --manifest-path prototypes/rust-launcher/Cargo.toml -- --ignored live_stats --nocapture`. To sanity-check detection on your machine (read-only): `cargo test --manifest-path prototypes/rust-launcher/Cargo.toml -- --ignored --nocapture detect`.
 
 The executable is `target/debug/generals-online-prototype.exe`. Phase 2 must rename the binary to `Launcher.exe` (the C# updater requires the helper copy to be named that, spec section 4.5). `Cargo.lock` pins the dependency graph. UI text for this experiment lives in the Slint files and `src/text.rs`, not in a production translation catalog.
 

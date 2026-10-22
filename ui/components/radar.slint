@@ -76,6 +76,10 @@ component Blip inherits Rectangle {
 // Unboxed radar atmosphere: green glow, grid, world dots, rings, rotating sweep, blips and the van.
 // It fills its parent and fades into the ground on the left, top and bottom edges.
 export component Radar inherits Rectangle {
+    // Real data: the number of open lobbies drives how many blips show (at most 5) and the
+    // label on the first. Blip positions are decorative; the API has no location data.
+    in property <int> lobbies;
+    in property <string> lobbies-text;
     in property <string> open-label;
     // Horizontal position of the radar centre as a fraction of the width.
     in property <float> center: 0.7;
@@ -173,12 +177,12 @@ export component Radar inherits Rectangle {
         height: root.height * 0.3;
         background: @linear-gradient(0deg, Theme.ground 0%, Theme.ground.with-alpha(0.6) 40%, transparent 100%);
     }
-    // Blips (map units: x as a fraction of the map width, y offset from the centre in map widths).
-    Blip { cx: root.map-x + root.map-w * 0.535; cy: root.cy - root.map-w * 0.07; dot: 22px; label: "Frankfurt · 9 " + root.open-label; offset: 0.1; label-left: true; }
-    Blip { cx: root.map-x + root.map-w * 0.9; cy: root.cy - root.map-w * 0.14; dot: 18px; label: "Seoul · 7 " + root.open-label; offset: 0.25; label-left: true; }
-    Blip { cx: root.map-x + root.map-w * 0.34; cy: root.cy + root.map-w * 0.2; dot: 12px; offset: 0.7; }
-    Blip { cx: root.map-x + root.map-w * 0.88; cy: root.cy + root.map-w * 0.2; dot: 12px; offset: 0.9; }
-    Blip { cx: root.map-x + root.map-w * 0.62; cy: root.cy - root.map-w * 0.11; dot: 10px; offset: 0.55; }
+    // Blips, one per open lobby up to five (map units: x as a fraction of the map width, y offset from the centre in map widths).
+    if root.lobbies > 0: Blip { cx: root.map-x + root.map-w * 0.535; cy: root.cy - root.map-w * 0.07; dot: 22px; label: root.lobbies-text + " " + root.open-label; offset: 0.1; label-left: true; }
+    if root.lobbies > 1: Blip { cx: root.map-x + root.map-w * 0.9; cy: root.cy - root.map-w * 0.14; dot: 18px; offset: 0.25; }
+    if root.lobbies > 2: Blip { cx: root.map-x + root.map-w * 0.34; cy: root.cy + root.map-w * 0.2; dot: 12px; offset: 0.7; }
+    if root.lobbies > 3: Blip { cx: root.map-x + root.map-w * 0.88; cy: root.cy + root.map-w * 0.2; dot: 12px; offset: 0.9; }
+    if root.lobbies > 4: Blip { cx: root.map-x + root.map-w * 0.62; cy: root.cy - root.map-w * 0.11; dot: 10px; offset: 0.55; }
     // Van mark with a soft ground shadow.
     Rectangle {
         x: root.cx - self.width / 2;

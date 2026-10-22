@@ -80,11 +80,23 @@ component FactSeparator inherits Rectangle {
 
 // Green number + muted label, for the compact stats line.
 component Stat inherits HorizontalLayout {
-    in property <int> value;
+    in property <string> value;
     in property <string> label;
     spacing: 6px;
     Text { text: root.value; color: Theme.green; font-size: 15px; font-weight: 700; vertical-alignment: center; }
     Text { text: root.label; color: Theme.muted; font-size: 14px; vertical-alignment: center; }
+}
+
+// Small state dot for the checking and unavailable notes; pulses while checking.
+component NetDot inherits Rectangle {
+    in property <string> tone: "muted";
+    in property <bool> pulse: false;
+    private property <float> phase: Math.mod(animation-tick() / 1.2s, 1.0);
+    width: 10px;
+    height: 10px;
+    border-radius: 5px;
+    background: root.tone == "tan" ? Theme.tan : Theme.muted;
+    opacity: root.pulse ? 0.45 + 0.55 * Math.abs(Math.sin(root.phase * 180deg)) : 1;
 }
 
 export component LauncherScreen inherits Rectangle {
@@ -108,10 +120,37 @@ export component LauncherScreen inherits Rectangle {
     in property <string> launch-error;
     in property <string> play-text;
     in property <bool> can-play: true;
+    // Network and game state of the home: 0 online (stats), 1 checking, 2 unavailable, 3 game running.
+    in property <int> home-state: 0;
+    in property <string> home-note;
+    in property <string> status-detail;
+    in property <string> chip-text;
+    in property <int> lobbies;
+    in property <string> lobbies-text;
+    in property <string> players-text;
+    // Troubleshooting rows and the anti-cheat repair action (see Options).
+    in property <string> net-detail;
+    in property <string> net-status;
+    in property <string> net-tone: "tan";
+    in property <string> eac-detail;
+    in property <string> eac-status;
+    in property <string> eac-tone: "tan";
+    in property <string> eac-action-text;
+    in property <bool> eac-action-enabled;
+    in property <string> eac-message;
+    in property <bool> eac-message-error;
     // Screenshot fixture only: the placeholder update download. No update flow exists yet.
     in property <bool> preview-update: false;
     callback play();
     callback channel-changed(int);
+    callback options-opened();
+    callback eac-action();
+
+    changed launcher-view => {
+        if (root.launcher-view == 1) {
+            root.options-opened();
+        }
+    }
 
     private property <bool> updating: root.preview-update;
     private property <float> progress: 0.62;
@@ -161,8 +200,8 @@ export component LauncherScreen inherits Rectangle {
                     clicked => { root.launcher-view = 1; }
                 }
             }
-            // Live count chip
-            Rectangle {
+            // Live count chip: only with real data.
+            if root.home-state == 0 && root.chip-text != "": Rectangle {
                 x: settings-button.x - self.width - 12px;
                 y: (parent.height - self.height) / 2;
                 height: 32px;
@@ -175,7 +214,7 @@ export component LauncherScreen inherits Rectangle {
                 live-text := Text {
                     x: 32px;
                     height: parent.height;
-                    text: root.de ? "412 Spieler online" : "412 players online";
+                    text: root.chip-text;
                     color: Theme.text;
                     font-size: 13px;
                     font-weight: 700;
@@ -195,6 +234,8 @@ export component LauncherScreen inherits Rectangle {
                     y: 0px;
                     height: parent.height - bar.height;
                     Radar {
+                        lobbies: root.home-state == 0 ? min(root.lobbies, 5) : 0;
+                        lobbies-text: root.lobbies-text;
                         open-label: root.de ? "offen" : "open";
                     }
                     VerticalLayout {
@@ -234,16 +275,25 @@ export component LauncherScreen inherits Rectangle {
                             wrap: word-wrap;
                         }
                         Rectangle { height: 24px; }
-                        HorizontalLayout {
+                        // Real counters when online; otherwise the state message (spec 13.4).
+                        if root.home-state == 0: HorizontalLayout {
                             spacing: 20px;
                             alignment: start;
-                            Stat { value: 128; label: root.de ? "Spiele" : "games"; }
-                            Stat { value: 34; label: root.de ? "offen" : "open"; }
-                            Stat { value: 412; label: root.de ? "Spieler in Spielen" : "players in games"; }
-                            Tag {
-                                text: root.de ? "Beispieldaten" : "Preview data";
-                                width: self.preferred-width;
-                                y: (parent.height - self.height) / 2;
+                            height: 24px;
+                            Stat { value: root.lobbies-text; label: root.de ? "offen" : "open"; }
+                            Stat { value: root.players-text; label: root.de ? "Spieler online" : "players online"; }
+                        }
+                        if root.home-state != 0: HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            height: 24px;
+                            NetDot { tone: root.home-state == 1 ? "muted" : "tan"; pulse: root.home-state == 1; y: (parent.height - self.height) / 2; }
+                            Text {
+                                text: root.home-note;
+                                color: root.home-state == 1 ? Theme.muted : Theme.tan;
+                                font-size: 14px;
+                                font-weight: 700;
+                                vertical-alignment: center;
                             }
                         }
                     }
@@ -295,6 +345,13 @@ export component LauncherScreen inherits Rectangle {
                             color: Theme.text;
                             font-size: 15px;
                             font-weight: 700;
+                        }
+                        if root.status-detail != "" && !root.updating: Text {
+                            text: root.status-detail;
+                            color: Theme.tan;
+                            font-size: 13px;
+                            font-weight: 600;
+                            overflow: elide;
                         }
                         HorizontalLayout {
                             spacing: 10px;
@@ -374,6 +431,17 @@ export component LauncherScreen inherits Rectangle {
                 exe-tone: root.exe-tone;
                 patch-text: root.patch-text;
                 patch-tone: root.patch-tone;
+                net-detail: root.net-detail;
+                net-status: root.net-status;
+                net-tone: root.net-tone;
+                eac-detail: root.eac-detail;
+                eac-status: root.eac-status;
+                eac-tone: root.eac-tone;
+                eac-action-text: root.eac-action-text;
+                eac-action-enabled: root.eac-action-enabled;
+                eac-message: root.eac-message;
+                eac-message-error: root.eac-message-error;
+                eac-action => { root.eac-action(); }
                 back => { root.launcher-view = 0; }
             }
         }

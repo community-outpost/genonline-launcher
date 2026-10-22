@@ -149,7 +149,18 @@ export component OptionsView inherits Rectangle {
     in property <string> exe-tone: "tan";
     in property <string> patch-text;
     in property <string> patch-tone: "tan";
+    in property <string> net-detail;
+    in property <string> net-status;
+    in property <string> net-tone: "tan";
+    in property <string> eac-detail;
+    in property <string> eac-status;
+    in property <string> eac-tone: "tan";
+    in property <string> eac-action-text;
+    in property <bool> eac-action-enabled;
+    in property <string> eac-message;
+    in property <bool> eac-message-error;
     callback back();
+    callback eac-action();
 
     private property <int> resolution: 0;
     private property <int> window-mode: 0;
@@ -289,13 +300,17 @@ export component OptionsView inherits Rectangle {
                 }
                 DiagRow {
                     title: root.de ? "Anti-Cheat-Dienst" : "Anti-cheat service";
-                    detail: root.de ? "Bereit, startet mit dem Spiel" : "Ready, starts with the game";
-                    status: root.de ? "Bereit" : "Ready";
+                    detail: root.eac-detail;
+                    status: root.eac-status;
+                    tone: root.eac-tone;
+                    icon: root.eac-tone == "green" ? "check" : "shield";
                 }
                 DiagRow {
                     title: root.de ? "Netzwerkverbindung" : "Network connection";
-                    detail: root.de ? "Relay-Server in der Nähe erreichbar" : "Nearby relay servers reachable";
-                    status: root.de ? "Verbunden" : "Connected";
+                    detail: root.net-detail;
+                    status: root.net-status;
+                    tone: root.net-tone;
+                    icon: root.net-tone == "green" ? "check" : "globe";
                 }
                 DiagRow {
                     title: root.de ? "Programmversion" : "Executable version";
@@ -334,6 +349,31 @@ export component OptionsView inherits Rectangle {
                         height: 44px;
                         GoButton { x: 0px; kind: "outline"; text: root.de ? "Diagnose starten" : "Run diagnostics"; icon: "refresh"; }
                     }
+                }
+                // Anti-cheat service: Install, or Repair when it is already installed. Asks for
+                // administrator permission and only runs on this click.
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 10px;
+                    Rectangle {
+                        width: 250px;
+                        height: 44px;
+                        GoButton {
+                            x: 0px;
+                            kind: "outline";
+                            text: (root.de ? "Anti-Cheat: " : "Anti-cheat: ") + root.eac-action-text;
+                            icon: "shield";
+                            enabled: root.eac-action-enabled;
+                            clicked => { root.eac-action(); }
+                        }
+                    }
+                }
+                if root.eac-message != "": Text {
+                    text: root.eac-message;
+                    color: root.eac-message-error ? Theme.danger-text : Theme.muted;
+                    font-size: 13.5px;
+                    font-weight: 600;
+                    wrap: word-wrap;
                 }
                 HorizontalLayout {
                     alignment: start;

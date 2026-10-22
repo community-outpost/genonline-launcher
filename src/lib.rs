@@ -3,12 +3,15 @@
 //! the Slint `App` component.
 
 pub mod anticheat;
+pub mod api;
 pub mod app_state;
 pub mod config;
 pub mod detect;
 pub mod display;
+pub mod eac;
 pub mod fsutil;
 pub mod log;
+pub mod main_page;
 pub mod paths;
 pub mod process;
 pub mod registry;

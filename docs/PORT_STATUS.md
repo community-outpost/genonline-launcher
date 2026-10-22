@@ -20,20 +20,31 @@ Tracks [`PORTING_SPEC.md`](PORTING_SPEC.md) against the Rust code. Section numbe
 - [x] 10.1 `Options.ini` line-preserving reader and writer; CRLF, LF, lone CR and BOM tolerated; casing and unknown lines preserved (`settings::ini`)
 - [x] 10.2 Settings table with read defaults and ranges, camera/SFX/anti-aliasing derivations (`settings::ini`). Graphics presets and the Options page itself are not ported
 - [~] 10.3 Native resolution only (`display`); the supported-resolution list is not ported
-- [~] 13 Launcher home states: ready, game running, launch error. Not ported: update available, repair, updating, offline, locate game, server unavailable, initial network check
+- [~] 13 Launcher home states: ready, game running, launch error, initial network check, server unavailable with automatic retry, offline play. Not ported: update available, repair, updating, locate game
 - [x] 14.1 `LauncherLog` (`log`)
 - [x] 15 Game launch row of the process table (`process`)
 - [x] 16(a) item 1 shared primitives: atomic write, containment, reparse points, CRC-32, SHA-256, registry wrapper, process monitor
 - [x] Embedded manifest (asInvoker, PerMonitorV2, longPathAware), PE FileVersion 1.0.13.0, windows subsystem for release builds
 - [x] 4.3 / 6.1 (read side only) installed identity from the executable bytes and marker file; Community Patch status by SHA-256 against the embedded and cached hashes (`version`)
 
-## Phase 2 and later
+## Phase 2a (network, home state machine, Easy Anti-Cheat)
+
+- [x] 8 Stats API: primary and alternative endpoints (https only, deduplicated, built-in fallback), exact-version probe, 4 s request timeout, 750 ms pause before each later endpoint, cached connection tried first and cleared on failure, `force_probe`, `BasicStats` parsed tolerantly (`api`)
+- [x] 8 Persisting `network.http_version` and `network.use_alternative_endpoint` to `settings.json` only when they differ, unknown fields kept (`api::persist_selection`, called from `main`)
+- [~] 8 Protocols: HTTP/2 (setting 3) and HTTP/1.1 (setting 2). HTTP/3 (4) and HTTP/1.0 (1) are not attempted, see deviations
+- [x] 13 Main page reducer: checking network, online, server unavailable (10 s retry with no flip back to "checking"), game running (stats not started or refreshed while running), game exit returns to "checking" and reloads facts and stats; `_statsRefreshInProgress` guard (`main_page`)
+- [x] 13.4 UI states: "Checking network...", "Server unavailable · retrying automatically", "Game is running · close the game to use the launcher", "Play offline" with its description; chip and stats line show real counters only when online
+- [x] 7 EAC service wrapper: setup lookup order, `install` and `uninstall` elevated with `runas` through `ShellExecuteExW` (waits without cancellation), `verify-installation` hidden and not elevated with a 10 s timeout and kill, game-running check twice, exit 3010 and 1641 write the pending-restart marker, other non-zero exits are errors, the result is verified (`eac`). The runner is a trait; no test runs the vendor setup
+- [x] 7 Options > Troubleshooting: real anti-cheat row (checked when Options opens) and an Install or Repair button (user click only, UAC cancel handled). Startup notice while a Windows restart is pending
+- [ ] 7 Downloading the EAC setup when none exists (spec 4.7, Phase 3): Install then reports that the setup is not available yet. Uninstall is not exposed in the UI
+- [ ] 14.2 Sentry: deferred (see deviations)
+
+## Phase 2 and later (still open)
 
 - [ ] 4 Updater: manifest fetch and validation, server version gate, update-required decision, download with SHA-256, safe unzip, apply, EAC chain, elevated helper
 - [ ] 5 Launcher self-update (disabled by default in config)
 - [ ] 6 Community Patch GitHub resolution, Control Bar Pro
-- [ ] 7 EAC install/uninstall/verify, pending-restart marker writing during an update
-- [ ] 8 Stats API and network selection
+- [ ] 7 Pending-restart marker writing during an update, EAC setup download
 - [ ] 9 Map cache repair, installation integrity
 - [ ] 10 Options page behaviour, apply/discard, Replays folder
 - [ ] 11 Inventory and cleanup
@@ -50,7 +61,12 @@ Tracks [`PORTING_SPEC.md`](PORTING_SPEC.md) against the Rust code. Section numbe
 - Setup uses the stricter setup-worker validation (local drive path, no links) for every typed or browsed folder, not just the headless worker path.
 - Saved language is a new setting (`launcher-ui.json`); the C# launcher has none.
 - Unknown Community Patch hashes are reported as "Could not verify": the GitHub lookup needs the network and belongs to Phase 2.
-- Play assumes the network is available (EAC enabled when configured), because the stats check does not exist yet. `plan_launch` already takes `offline`.
+- Play is disabled while the first network check runs (the C# button is enabled but launches offline, which is the same result for a fast click). Once the check fails, Play launches offline (no EAC), as in the C# launcher.
+- HTTP/3 and HTTP/1.0 are not attempted: reqwest has no stable HTTP/3 and hyper has no HTTP/1.0 mode. The probe order is HTTP/2 then HTTP/1.1 per endpoint with the same persisted numbers (3 and 2), so the game can read the file unchanged. A machine that only works over HTTP/3 will report the server as unavailable. Revisit with the `h3` and `quinn` crates if the game relies on `4`.
+- Connect race: reqwest's connector (hyper-util) resolves all addresses and races IPv6 and IPv4 with the RFC 8305 stagger (300 ms), not every address at once. Proxies are off and `NoDelay` is set, as in C#. Certificates come from the Windows store (`rustls-tls-native-roots`).
+- The home refresh timer ticks while the window is minimised or Options is open; the C# page also pauses it when the window is hidden. The state machine skips it while the game runs.
+- Sentry (spec 14.2) is not ported: it needs the `sentry` crate (a second TLS and transport stack) and a release string from `InformationalVersion`, which this prototype does not have. Panics and errors go to `LauncherLog`. Adding it later is a `main` change (init after the apply-update and worker branches, same DSN and `production` environment, panic hook).
+- The stats line shows "open" (lobbies) and "players online" (players): the API returns no games or players-in-games counters, so those two are no longer shown. Radar blips are one per open lobby (at most five); their positions are decorative because the API has no locations.
 - `DefaultAnticheatToAvailablePlugin` (rewriting `plugins.anticheat` on load) is not run; the home only displays the resolved provider.
 
 ## What Phase 2 needs from these modules
@@ -62,5 +78,7 @@ Tracks [`PORTING_SPEC.md`](PORTING_SPEC.md) against the Rust code. Section numbe
 - `process`: `ProcessTable` and `is_game_running` (the apply step must wait for the game to exit), `Spawner` for the elevated helper (add a `runas` implementation and 1223 detection), `SessionTracker` for the relaunch hand-off.
 - `restart::mark_required` after an EAC install; `process::plan_launch` already honours it.
 - `log`: use `log::error`/`warning` with area names as in the C# code; the sanitiser is already on every entry.
-- `app_state::LauncherState::plan_play(..., offline)` takes the network flag once the stats check exists. Add the update state to `main.rs` and replace the `preview-update` fixture property.
+- `main_page::MainPage` is the place for the update states: add `Event`s for the manifest check, update available, repair and updating next to the network events, and replace the `preview-update` fixture property. `MainPage::offline()` already feeds `plan_play`.
+- `api::StatsClient` is the shared HTTP stack (rustls, no proxy, user agent). Reuse its client settings for the manifest and asset downloads, and the tokio runtime handle in `Shared` for background work. Results return to the UI through `slint::spawn_local` plus `dispatch`.
+- `eac::EacService::change` has no download step: add the setup download (spec 4.7, `EacLocations::cached_installer` is the target) and call it when `find_setup` is `None` instead of returning `EacError::SetupMissing`. The updater's EAC chain should reuse `Operation`, `create_command` and the `EacRunner` trait (the `runas` implementation and 1223 detection exist).
 - Name the shipped binary `Launcher.exe` (helper-copy validation) and keep the PE FileVersion at 1.0.13 or higher.

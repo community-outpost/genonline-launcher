@@ -42,6 +42,25 @@ export component App inherits Window {
     in property <string> launch-error;
     in property <string> play-text;
     in property <bool> can-play: true;
+    // Network and game state: 0 online (stats shown), 1 checking, 2 unavailable, 3 game running.
+    in property <int> home-state: 1;
+    in property <string> home-note;
+    in property <string> status-detail;
+    in property <string> chip-text;
+    in property <int> lobbies;
+    in property <string> lobbies-text;
+    in property <string> players-text;
+    // Troubleshooting: network and anti-cheat rows, tone green | tan.
+    in property <string> net-detail;
+    in property <string> net-status;
+    in property <string> net-tone: "tan";
+    in property <string> eac-detail;
+    in property <string> eac-status;
+    in property <string> eac-tone: "tan";
+    in property <string> eac-action-text;
+    in property <bool> eac-action-enabled;
+    in property <string> eac-message;
+    in property <bool> eac-message-error;
     // Screenshot fixture only: draws the placeholder update download (no update flow exists yet).
     in property <bool> preview-update: false;
     // Launcher stage only: 0 home, 1 options. Options tab: 0 Gameplay ... 5 Troubleshooting.
@@ -58,6 +77,10 @@ export component App inherits Window {
     callback pick-candidate(int);
     callback play();
     callback channel-changed(int);
+    // The Options view was opened: refresh the anti-cheat service state.
+    callback options-opened();
+    // Install or repair the anti-cheat service (elevated, user click only).
+    callback eac-action();
 
     // Ground with a soft tan glow near the top right.
     Rectangle {
@@ -109,11 +132,30 @@ export component App inherits Window {
         launch-error: root.launch-error;
         play-text: root.play-text;
         can-play: root.can-play;
+        home-state: root.home-state;
+        home-note: root.home-note;
+        status-detail: root.status-detail;
+        chip-text: root.chip-text;
+        lobbies: root.lobbies;
+        lobbies-text: root.lobbies-text;
+        players-text: root.players-text;
+        net-detail: root.net-detail;
+        net-status: root.net-status;
+        net-tone: root.net-tone;
+        eac-detail: root.eac-detail;
+        eac-status: root.eac-status;
+        eac-tone: root.eac-tone;
+        eac-action-text: root.eac-action-text;
+        eac-action-enabled: root.eac-action-enabled;
+        eac-message: root.eac-message;
+        eac-message-error: root.eac-message-error;
         preview-update: root.preview-update;
         launcher-view <=> root.launcher-view;
         options-tab <=> root.options-tab;
         channel <=> root.channel;
         play => { root.play(); }
         channel-changed(index) => { root.channel-changed(index); }
+        options-opened => { root.options-opened(); }
+        eac-action => { root.eac-action(); }
     }
 }
