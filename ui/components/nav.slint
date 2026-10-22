@@ -1,41 +1,6 @@
 import { Theme } from "../theme.slint";
 import { Icon } from "icon.slint";
 
-export component NavItem inherits Rectangle {
-    in property <string> text;
-    in property <string> icon;
-    in property <bool> current: false;
-    callback clicked();
-
-    height: 40px;
-    border-radius: 4px;
-    background: root.current ? Theme.tan-10 : (touch.has-hover ? Theme.tan-08 : transparent);
-    preferred-width: nav-text.preferred-width + 32px + (root.icon != "" ? 26px : 0px);
-    animate background { duration: 150ms; }
-
-    HorizontalLayout {
-        alignment: center;
-        spacing: 8px;
-        padding-left: 16px;
-        padding-right: 16px;
-        if root.icon != "": Icon {
-            name: root.icon;
-            size: 17px;
-            tint: root.current ? Theme.tan : (touch.has-hover ? Theme.text : Theme.nav);
-            filled: root.icon == "play";
-            y: (parent.height - self.height) / 2;
-        }
-        nav-text := Text {
-            text: root.text;
-            font-size: 16px;
-            font-weight: 600;
-            color: root.current ? Theme.tan : (touch.has-hover ? Theme.text : Theme.nav);
-            vertical-alignment: center;
-        }
-    }
-    touch := TouchArea { clicked => { root.clicked(); } }
-}
-
 // Installer step row: number badge + label. state: 0 upcoming, 1 current, 2 done.
 export component StepItem inherits Rectangle {
     in property <string> text;

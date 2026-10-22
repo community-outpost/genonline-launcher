@@ -144,6 +144,8 @@ export component OptionsView inherits Rectangle {
     in property <bool> de;
     in-out property <int> tab;
     in property <string> storage-note;
+    in property <string> game-path;
+    callback back();
 
     private property <int> resolution: 0;
     private property <int> window-mode: 0;
@@ -159,6 +161,23 @@ export component OptionsView inherits Rectangle {
         padding-top: 32px;
         padding-bottom: 16px;
         spacing: 18px;
+        // Back to home
+        HorizontalLayout {
+            alignment: start;
+            Rectangle {
+                height: 32px;
+                width: back-row.preferred-width;
+                border-radius: 4px;
+                back-row := HorizontalLayout {
+                    padding-left: 0px;
+                    padding-right: 4px;
+                    spacing: 8px;
+                    Icon { name: "arrow-left"; size: 16px; tint: back-touch.has-hover ? Theme.text : Theme.muted; y: (parent.height - self.height) / 2; }
+                    Text { text: root.de ? "Zurück" : "Back"; color: back-touch.has-hover ? Theme.text : Theme.muted; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+                }
+                back-touch := TouchArea { clicked => { root.back(); } }
+            }
+        }
         HorizontalLayout {
             spacing: 14px;
             alignment: start;
@@ -323,8 +342,35 @@ export component OptionsView inherits Rectangle {
                 Rectangle { vertical-stretch: 1; }
             }
         }
+        // Content & plugins tab
+        if root.tab == 4: HorizontalLayout {
+            Plate {
+                preferred-width: 680px;
+                horizontal-stretch: 0;
+                pad: 24px;
+                gap: 14px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    Icon { name: "folder"; size: 20px; tint: Theme.tan; y: (parent.height - self.height) / 2; }
+                    Text { text: root.de ? "Spielordner" : "Game folder"; color: Theme.text; font-size: 20px; font-weight: 700; vertical-alignment: center; }
+                }
+                Text {
+                    text: root.game-path;
+                    color: Theme.muted;
+                    font-size: 14px;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    StatusPill { tone: "tan"; text: root.de ? "Programmversion: Nicht verifiziert" : "Executable: Unverified"; }
+                    StatusPill { tone: "tan"; text: root.de ? "Community-Patch: Nicht verifiziert" : "Community patch: Unverified"; }
+                }
+            }
+            Rectangle { }
+        }
         // Other tabs
-        if root.tab != 1 && root.tab != 5: Plate {
+        if root.tab != 1 && root.tab != 4 && root.tab != 5: Plate {
             pad: 28px;
             accent: true;
             Text { text: root.de ? "Nicht Teil der Vorschau" : "Not part of the preview"; color: Theme.text; font-size: 20px; font-weight: 700; }

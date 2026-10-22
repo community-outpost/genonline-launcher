@@ -58,7 +58,7 @@ From the repository root:
 cargo run --manifest-path prototypes/rust-launcher/Cargo.toml --example capture -- artifacts/installer/rust-prototype-preview
 ```
 
-The example renders the same compiled `App` component with Slint's headless software renderer at 1280×800. It writes PNGs for Welcome (English/German), game location (plus error), review (plain, acknowledged, error), launcher home (English/German) and the Options Display and Troubleshooting tabs without opening a native window or touching game/profile files. Later pages use an explicitly labelled fixture path; these screenshots demonstrate rendering, not successful navigation or installation. The example directly selects page properties and does not exercise the application's callbacks.
+The example renders the same compiled `App` component with Slint's headless software renderer at 1280×800. It writes PNGs for Welcome (English/German), game location (plus error), review (plain, acknowledged, error), launcher home (English, German and test channel) and the Options Display, Content & plugins and Troubleshooting tabs without opening a native window or touching game/profile files. Later pages use an explicitly labelled fixture path; these screenshots demonstrate rendering, not successful navigation or installation. The example directly selects page properties and does not exercise the application's callbacks.
 
 Sources: [Slint Rust integration](https://docs.slint.dev/latest/docs/rust/slint_build/), [Slint 1.18.1 package](https://crates.io/crates/slint/1.18.1). The package declares `GPL-3.0-only`; a full dependency/distribution licensing audit remains required before release.
 
@@ -69,11 +69,11 @@ The UI is a hand port of the Generals Online website theme (dark ground, tan acc
 | Path | Contents |
 |---|---|
 | `ui/theme.slint` | `Theme` global: colour, tint and radar tokens, font family |
-| `ui/components/` | `GoButton`/`PlaySplit`, `Field`/`Select`/`Checkbox`, `Plate`/`StatusPill`/`Tag`/`KeyValue`/`ProgressBar`/`LiveDot`, `NavItem`/`StepItem`/`TabItem`/`Segmented`, `Radar`, `Icon` |
+| `ui/components/` | `GoButton`, `Field`/`Select`/`Checkbox`, `Plate`/`StatusPill`/`Tag`/`KeyValue`/`ProgressBar`/`LiveDot`, `StepItem`/`TabItem`/`Segmented`, `Radar`, `Icon` |
 | `ui/screens/` | `installer.slint` (stages 0-2), `launcher.slint` (stage 3 home), `options.slint` (launcher Options view) |
 | `ui/assets/` | Logo, mark, icon, hero poster and world-dot map copied from the website brand assets |
 
-Extra `App` properties for the launcher stage: `launcher-view` (0 home, 1 options), `options-tab` (0 Gameplay ... 5 Troubleshooting; Display and Troubleshooting are populated) and `channel` (0 live, 1 test). Launcher numbers (players online, radar stats, update progress, diagnostics) are labelled preview data; Play, Update, Browse and the diagnostics buttons are no-ops.
+Extra `App` properties for the launcher stage: `launcher-view` (0 home, 1 options), `options-tab` (0 Gameplay ... 5 Troubleshooting; Display, Content & plugins and Troubleshooting are populated) and `channel` (0 live, 1 test). Launcher numbers (players online, radar stats, update progress, diagnostics) are labelled preview data; Update and play, Play without updating, Browse and the diagnostics buttons are no-ops.
 
 **Fonts.** The site's typeface, Play (400, 700), is bundled in `ui/fonts/` from [google/fonts](https://github.com/google/fonts/tree/main/ofl/play) under the SIL Open Font License 1.1 (`ui/fonts/OFL.txt`) and imported at the top of `ui/theme.slint`.
 

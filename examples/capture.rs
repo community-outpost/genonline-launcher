@@ -11,6 +11,7 @@ struct Shot {
     error: &'static str,
     launcher_view: i32,
     options_tab: i32,
+    channel: i32,
 }
 
 const BASE: Shot = Shot {
@@ -21,6 +22,7 @@ const BASE: Shot = Shot {
     error: "",
     launcher_view: 0,
     options_tab: 1,
+    channel: 0,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -93,9 +95,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
+            name: "launcher-home-test",
+            stage: 3,
+            channel: 1,
+            ..BASE
+        },
+        Shot {
             name: "launcher-options-display",
             stage: 3,
             launcher_view: 1,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-options-content",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 4,
             ..BASE
         },
         Shot {
@@ -118,6 +133,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.set_error_message(shot.error.into());
         app.set_launcher_view(shot.launcher_view);
         app.set_options_tab(shot.options_tab);
+        app.set_channel(shot.channel);
         // Mock time also drives the radar sweep and pings; 1.13s steps keep the sweep off its start angle.
         i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(1130));
         slint::platform::update_timers_and_animations();
