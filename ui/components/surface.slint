@@ -1,0 +1,205 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "icon.slint";
+
+// Panel gradient card with a 1px ring and a 1px top highlight.
+export component Plate inherits Rectangle {
+    in property <length> pad: 24px;
+    in property <length> gap: 12px;
+    in property <bool> accent: false;
+    in property <bool> interactive: false;
+    in property <color> accent-color: Theme.tan;
+    in property <color> tone: transparent;
+    callback clicked();
+
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.plate-ring;
+    background: root.tone != transparent ? root.tone
+        : (hover.has-hover && root.interactive ? @linear-gradient(180deg, Theme.panel-3 0%, Theme.surface 100%)
+        : @linear-gradient(180deg, Theme.surface 0%, Theme.panel 100%));
+    clip: true;
+
+    preferred-height: inner.preferred-height;
+    inner := VerticalLayout {
+        padding: root.pad;
+        spacing: root.gap;
+        @children
+    }
+    Rectangle {
+        x: 6px;
+        y: 0px;
+        width: parent.width - 12px;
+        height: 1px;
+        background: Theme.plate-top;
+    }
+    if root.accent: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 3px;
+        height: parent.height;
+        background: root.accent-color;
+    }
+    hover := TouchArea {
+        enabled: root.interactive;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Rounded status pill. tone: green | tan | muted | danger.
+export component StatusPill inherits Rectangle {
+    in property <string> text;
+    in property <string> tone: "green";
+    in property <string> icon;
+
+    private property <color> fg: root.tone == "tan" ? Theme.tan
+        : root.tone == "muted" ? Theme.muted
+        : root.tone == "danger" ? Theme.danger-text
+        : Theme.green;
+
+    height: 26px;
+    border-radius: 999px;
+    background: root.tone == "tan" ? Theme.tan-14
+        : root.tone == "muted" ? Theme.panel-3
+        : root.tone == "danger" ? Theme.danger.with-alpha(0.18)
+        : Theme.green-14;
+    preferred-width: pill-text.preferred-width + 22px + (root.icon != "" ? 20px : 0px);
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+        padding-left: 11px;
+        padding-right: 11px;
+        if root.icon != "": Icon {
+            name: root.icon;
+            size: 14px;
+            tint: root.fg;
+            y: (parent.height - self.height) / 2;
+        }
+        pill-text := Text {
+            text: root.text;
+            color: root.fg;
+            font-size: 12.5px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The one uppercase exception: small notice tag.
+export component NoticeTag inherits Rectangle {
+    in property <string> text;
+    height: 22px;
+    border-radius: 3px;
+    background: Theme.green-dark;
+    preferred-width: tag-text.preferred-width + 16px;
+    tag-text := Text {
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        text: root.text;
+        color: #E9F6E4;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 1.3px;
+        vertical-alignment: center;
+    }
+}
+
+// Small bordered change/demo tag (muted by default).
+export component Tag inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Theme.muted;
+    height: 22px;
+    border-radius: 3px;
+    border-width: 1px;
+    border-color: root.tint.with-alpha(0.45);
+    background: root.tint.with-alpha(0.10);
+    preferred-width: tag-text.preferred-width + 16px;
+    tag-text := Text {
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        text: root.text;
+        color: root.tint;
+        font-size: 11.5px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+}
+
+// Key / value row with a bottom hairline. Children replace the plain value text.
+export component KeyValue inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> last: false;
+    height: 48px;
+    Text {
+        x: 0px;
+        width: parent.width * 0.38;
+        height: parent.height;
+        text: root.label;
+        color: Theme.muted;
+        font-size: 14px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.value != "": Text {
+        x: parent.width * 0.4;
+        width: parent.width * 0.6;
+        height: parent.height;
+        text: root.value;
+        color: Theme.text;
+        font-size: 14px;
+        vertical-alignment: center;
+        horizontal-alignment: right;
+        overflow: elide;
+    }
+    HorizontalLayout {
+        alignment: end;
+        @children
+    }
+    if !root.last: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line.with-alpha(0.6);
+    }
+}
+
+export component ProgressBar inherits Rectangle {
+    in property <float> value: 0.5;
+    in property <color> fill: Theme.green;
+    height: 8px;
+    border-radius: 999px;
+    background: Theme.panel-3;
+    clip: true;
+    Rectangle {
+        x: 0px;
+        width: parent.width * Math.clamp(root.value, 0, 1);
+        height: parent.height;
+        border-radius: 999px;
+        background: root.fill;
+    }
+}
+
+// Green live dot with a 2s ping ring.
+export component LiveDot inherits Rectangle {
+    private property <float> phase: Math.mod(animation-tick() / 2s, 1.0);
+    width: 18px;
+    height: 18px;
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 8px + 10px * root.phase;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.green.with-alpha(0.45 * (1 - root.phase));
+    }
+    Rectangle {
+        x: (parent.width - 8px) / 2;
+        y: (parent.height - 8px) / 2;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: Theme.green;
+    }
+}

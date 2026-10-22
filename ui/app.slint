@@ -1,0 +1,67 @@
+import { Theme } from "theme.slint";
+import { InstallerScreen } from "screens/installer.slint";
+import { LauncherScreen } from "screens/launcher.slint";
+
+export component App inherits Window {
+    title: "Generals Online";
+    icon: @image-url("assets/generals-online-icon-256.png");
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    // The launcher home adapts down to this size: the radar scales with the stage.
+    min-width: 1120px;
+    min-height: 700px;
+    background: Theme.ground;
+    default-font-family: Theme.font;
+    default-font-size: 15px;
+
+    // Rust-facing API (see src/main.rs).
+    in-out property <int> stage: 0;
+    in-out property <int> language: 0;
+    in-out property <string> game-path;
+    in-out property <bool> acknowledged;
+    in property <string> error-message;
+    in property <string> storage-note;
+    // Launcher stage only: 0 home, 1 options. Options tab: 0 Gameplay ... 5 Troubleshooting.
+    in-out property <int> launcher-view: 0;
+    in-out property <int> options-tab: 1;
+    in-out property <int> channel: 0;
+    private property <bool> de: root.language == 1;
+    callback advance();
+    callback go-back();
+    callback create-profile();
+    callback language-changed(int);
+
+    // Ground with a soft tan glow near the top right.
+    Rectangle {
+        clip: true;
+        Rectangle {
+            x: parent.width - 700px;
+            y: -420px;
+            width: 1100px;
+            height: 1100px;
+            background: @radial-gradient(circle, Theme.tan.with-alpha(0.09) 0%, Theme.tan.with-alpha(0.04) 35%, transparent 70%);
+        }
+    }
+
+    if root.stage < 3: InstallerScreen {
+        de: root.de;
+        stage <=> root.stage;
+        language <=> root.language;
+        game-path <=> root.game-path;
+        acknowledged <=> root.acknowledged;
+        error-message: root.error-message;
+        storage-note: root.storage-note;
+        advance => { root.advance(); }
+        go-back => { root.go-back(); }
+        create-profile => { root.create-profile(); }
+        language-changed(index) => { root.language-changed(index); }
+    }
+    if root.stage == 3: LauncherScreen {
+        de: root.de;
+        game-path: root.game-path;
+        storage-note: root.storage-note;
+        launcher-view <=> root.launcher-view;
+        options-tab <=> root.options-tab;
+        channel <=> root.channel;
+    }
+}

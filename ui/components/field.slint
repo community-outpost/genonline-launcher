@@ -1,0 +1,187 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "icon.slint";
+
+export component Field inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> invalid: false;
+    callback accepted();
+
+    height: 40px;
+    background: Theme.ground;
+    border-radius: 4px;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: root.invalid ? Theme.danger : (input.has-focus ? Theme.tan : Theme.line);
+    animate border-color { duration: 150ms; }
+
+    input := TextInput {
+        x: 14px;
+        width: parent.width - 28px;
+        height: parent.height;
+        vertical-alignment: center;
+        text <=> root.text;
+        color: Theme.text;
+        font-size: 15px;
+        single-line: true;
+        selection-background-color: Theme.tan.with-alpha(0.45);
+        selection-foreground-color: Theme.text;
+        accepted => { root.accepted(); }
+    }
+    if root.text == "": Text {
+        x: 14px;
+        width: parent.width - 28px;
+        height: parent.height;
+        text: root.placeholder;
+        color: Theme.muted.with-alpha(0.7);
+        font-size: 15px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component Select inherits Rectangle {
+    in property <[string]> options;
+    in-out property <int> index;
+    callback selected(int);
+
+    height: 40px;
+    background: Theme.ground;
+    border-radius: 4px;
+    border-width: focus.has-focus || touch.has-hover ? 1.5px : 1px;
+    border-color: focus.has-focus ? Theme.tan : (touch.has-hover ? Theme.tan-ring : Theme.line);
+    animate border-color { duration: 150ms; }
+
+    Text {
+        x: 14px;
+        width: parent.width - 52px;
+        height: parent.height;
+        text: root.index >= 0 && root.index < root.options.length ? root.options[root.index] : "";
+        color: Theme.text;
+        font-size: 15px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Icon {
+        x: parent.width - 30px;
+        y: (parent.height - self.height) / 2;
+        name: "chevron";
+        size: 16px;
+        tint: Theme.tan;
+    }
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                popup.show();
+                return accept;
+            }
+            return reject;
+        }
+        touch := TouchArea {
+            clicked => {
+                focus.focus();
+                popup.show();
+            }
+        }
+    }
+    popup := PopupWindow {
+        x: 0px;
+        y: root.height + 4px;
+        width: root.width;
+        height: root.options.length * 38px + 10px;
+        Rectangle {
+            background: Theme.surface;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.line;
+            VerticalLayout {
+                padding: 5px;
+                for option[i] in root.options: Rectangle {
+                    height: 38px;
+                    border-radius: 4px;
+                    background: item-touch.has-hover ? Theme.tan-08 : transparent;
+                    Text {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        height: parent.height;
+                        text: option;
+                        color: i == root.index ? Theme.tan : Theme.text;
+                        font-size: 15px;
+                        font-weight: i == root.index ? 700 : 400;
+                        vertical-alignment: center;
+                    }
+                    item-touch := TouchArea {
+                        clicked => {
+                            root.index = i;
+                            root.selected(i);
+                            popup.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component Checkbox inherits Rectangle {
+    in-out property <bool> checked;
+    in property <string> text;
+    callback toggled(bool);
+
+    min-height: 24px;
+    preferred-height: box-label.preferred-height + 2px;
+
+    HorizontalLayout {
+        spacing: 12px;
+        Rectangle {
+            width: 20px;
+            height: 20px;
+            y: 1px;
+            border-radius: 4px;
+            border-width: 1.5px;
+            border-color: root.checked ? Theme.tan : (touch.has-hover ? Theme.tan-ring : Theme.line);
+            background: root.checked ? Theme.tan : Theme.ground;
+            animate background { duration: 150ms; }
+            animate border-color { duration: 150ms; }
+            if root.checked: Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                name: "check";
+                size: 14px;
+                tint: Theme.ink;
+            }
+            if focus.has-focus: Rectangle {
+                x: -3px;
+                y: -3px;
+                width: parent.width + 6px;
+                height: parent.height + 6px;
+                border-radius: 6px;
+                border-width: 2px;
+                border-color: Theme.sand;
+            }
+        }
+        box-label := Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: 15px;
+            wrap: word-wrap;
+            vertical-alignment: top;
+        }
+    }
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == " ") {
+                root.checked = !root.checked;
+                root.toggled(root.checked);
+                return accept;
+            }
+            return reject;
+        }
+        touch := TouchArea {
+            clicked => {
+                focus.focus();
+                root.checked = !root.checked;
+                root.toggled(root.checked);
+            }
+        }
+    }
+}

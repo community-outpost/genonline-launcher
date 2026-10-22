@@ -1,0 +1,55 @@
+// Design tokens ported from the Generals Online website (final theme layer).
+//
+// Font: the website uses "Play" (400, 700), bundled under SIL OFL 1.1 (see fonts/OFL.txt).
+import "./fonts/Play-Regular.ttf";
+import "./fonts/Play-Bold.ttf";
+
+export global Theme {
+    out property <string> font: "Play";
+
+    // Surfaces
+    out property <color> ground: #0B1114;
+    out property <color> panel: #141C1F;
+    out property <color> surface: #1A2427;
+    out property <color> panel-3: #223034;
+    out property <color> line: #2C3B3F;
+    out property <color> topbar: #080D0F;
+    out property <color> topbar-line: #1A2326;
+    out property <color> header: #0B1114.with-alpha(0.92);
+
+    // Text
+    out property <color> text: #F2EDE0;
+    out property <color> muted: #A9A396;
+    out property <color> nav: #D9D3C5;
+    out property <color> legal: #8F897C;
+    out property <color> empty: #6F7A7C;
+
+    // Accents
+    out property <color> tan: #E3BA6C;
+    out property <color> sand: #F7DB9C;
+    out property <color> bronze: #BF9048;
+    out property <color> ink: #0D151B;
+    out property <color> green: #7CC46D;
+    out property <color> green-dark: #3F8A37;
+    out property <color> red: #C9302C;
+    out property <color> danger: #C9584A;
+    out property <color> danger-text: #F1B2A6;
+
+    // Tints
+    out property <color> tan-04: #E3BA6C.with-alpha(0.04);
+    out property <color> tan-08: #E3BA6C.with-alpha(0.08);
+    out property <color> tan-10: #E3BA6C.with-alpha(0.10);
+    out property <color> tan-14: #E3BA6C.with-alpha(0.14);
+    out property <color> tan-ring: #E3BA6C.with-alpha(0.55);
+    out property <color> green-14: #7CC46D.with-alpha(0.14);
+    out property <color> plate-ring: #2C3B3F.with-alpha(0.7);
+    out property <color> plate-top: #F7DB9C.with-alpha(0.10);
+
+    // Radar
+    out property <color> radar-core: #183424;
+    out property <color> radar-edge: #0A170F;
+    out property <color> radar-grid: #7CC46D.with-alpha(0.07);
+    out property <color> radar-ring: #7CC46D.with-alpha(0.16);
+    out property <color> radar-pill: #0A170F.with-alpha(0.75);
+    out property <color> radar-pill-text: #D6F6CD;
+}

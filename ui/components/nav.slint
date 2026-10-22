@@ -1,0 +1,120 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "icon.slint";
+
+// Installer step row: number badge + label. state: 0 upcoming, 1 current, 2 done.
+export component StepItem inherits Rectangle {
+    in property <string> text;
+    in property <int> number;
+    in property <int> state;
+
+    height: 48px;
+    border-radius: 4px;
+    background: root.state == 1 ? Theme.tan-10 : transparent;
+
+    Rectangle {
+        x: 12px;
+        y: (parent.height - self.height) / 2;
+        width: 26px;
+        height: 26px;
+        border-radius: 13px;
+        background: root.state == 1 ? Theme.tan : (root.state == 2 ? Theme.tan-14 : transparent);
+        border-width: root.state == 0 ? 1.5px : 0px;
+        border-color: Theme.line;
+        if root.state == 2: Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            name: "check";
+            size: 14px;
+            tint: Theme.tan;
+        }
+        if root.state != 2: Text {
+            width: parent.width;
+            height: parent.height;
+            text: root.number;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-size: 13px;
+            font-weight: 700;
+            color: root.state == 1 ? Theme.ink : Theme.muted;
+        }
+    }
+    Text {
+        x: 52px;
+        width: parent.width - 60px;
+        height: parent.height;
+        text: root.text;
+        font-size: 16px;
+        font-weight: root.state == 1 ? 700 : 600;
+        color: root.state == 1 ? Theme.tan : (root.state == 2 ? Theme.nav : Theme.muted);
+        vertical-alignment: center;
+    }
+}
+
+// Site-style tab: bold muted text with a 2px bottom border; current = text color + tan underline.
+export component TabItem inherits Rectangle {
+    in property <string> text;
+    in property <bool> current: false;
+    callback clicked();
+
+    height: 46px;
+    preferred-width: tab-text.preferred-width + 28px;
+    background: !root.current && touch.has-hover ? Theme.tan-04 : transparent;
+    border-radius: 4px;
+
+    tab-text := Text {
+        x: 14px;
+        y: 0px;
+        width: parent.width - 28px;
+        height: parent.height - 2px;
+        text: root.text;
+        font-size: 15px;
+        font-weight: 700;
+        color: root.current ? Theme.text : (touch.has-hover ? Theme.nav : Theme.muted);
+        vertical-alignment: center;
+    }
+    Rectangle {
+        y: parent.height - 2px;
+        height: 2px;
+        background: root.current ? Theme.tan : transparent;
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+// Two/three-way segmented control.
+export component Segmented inherits Rectangle {
+    in property <[string]> options;
+    in-out property <int> index;
+    callback selected(int);
+
+    height: 40px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.ground;
+
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 3px;
+        for option[i] in root.options: Rectangle {
+            border-radius: 4px;
+            background: i == root.index ? Theme.tan-14 : (seg-touch.has-hover ? Theme.tan-08 : transparent);
+            animate background { duration: 150ms; }
+            Text {
+                text: option;
+                width: parent.width;
+                height: parent.height;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                font-size: 14px;
+                font-weight: 700;
+                color: i == root.index ? Theme.tan : Theme.muted;
+            }
+            seg-touch := TouchArea {
+                clicked => {
+                    root.index = i;
+                    root.selected(i);
+                }
+            }
+        }
+    }
+}
