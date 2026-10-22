@@ -1,0 +1,293 @@
+//! Where launcher-owned and game-owned state lives (porting spec sections 1.2 to 1.4), with a
+//! data-dir override that redirects all of it into one scratch folder for tests and the
+//! screenshot example.
+
+use crate::registry;
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+const DOCUMENTS_DATA_NAME: &str = "Command and Conquer Generals Zero Hour Data";
+const REGISTRY_KEY: &str = r"Software\GeneralsOnline";
+const REGISTRY_VALUE: &str = "InstallPath";
+
+/// Source of the redirected Documents and Local AppData folders.
+pub trait FolderProvider {
+    fn documents(&self) -> Option<PathBuf>;
+    fn local_app_data(&self) -> Option<PathBuf>;
+}
+
+/// The real known folders: `SHGetKnownFolderPath` honours OneDrive-redirected and non-ASCII
+/// Documents paths, unlike `%USERPROFILE%\Documents`.
+pub struct SystemFolders;
+
+impl FolderProvider for SystemFolders {
+    fn documents(&self) -> Option<PathBuf> {
+        #[cfg(windows)]
+        if let Some(path) = known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_Documents) {
+            return Some(path);
+        }
+        std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("Documents"))
+    }
+
+    fn local_app_data(&self) -> Option<PathBuf> {
+        #[cfg(windows)]
+        if let Some(path) = known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_LocalAppData) {
+            return Some(path);
+        }
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    }
+}
+
+#[cfg(windows)]
+fn known_folder(id: &windows_sys::core::GUID) -> Option<PathBuf> {
+    use std::{ffi::OsString, os::windows::ffi::OsStringExt};
+    use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::SHGetKnownFolderPath};
+    let mut raw: *mut u16 = std::ptr::null_mut();
+    // SAFETY: `raw` is a valid out pointer; on success it holds a NUL-terminated wide string
+    // allocated by the shell, which is copied and then released with `CoTaskMemFree`.
+    unsafe {
+        let hr = SHGetKnownFolderPath(id, 0, std::ptr::null_mut(), &mut raw);
+        if hr < 0 || raw.is_null() {
+            if !raw.is_null() {
+                CoTaskMemFree(raw.cast());
+            }
+            return None;
+        }
+        let mut len = 0;
+        while *raw.add(len) != 0 {
+            len += 1;
+        }
+        let path = OsString::from_wide(std::slice::from_raw_parts(raw, len));
+        CoTaskMemFree(raw.cast());
+        Some(PathBuf::from(path))
+    }
+}
+
+/// Persists the game directory (`HKCU\Software\GeneralsOnline\InstallPath` in real mode).
+pub trait InstallPathStore {
+    fn get(&self) -> Option<String>;
+    fn set(&self, path: &str) -> io::Result<()>;
+}
+
+pub struct RegistryInstallPath;
+
+impl InstallPathStore for RegistryInstallPath {
+    fn get(&self) -> Option<String> {
+        registry::read_string(
+            registry::Hive::CurrentUser,
+            registry::View::Default,
+            REGISTRY_KEY,
+            REGISTRY_VALUE,
+        )
+        .filter(|value| !value.trim().is_empty())
+    }
+
+    fn set(&self, path: &str) -> io::Result<()> {
+        registry::write_current_user_string(REGISTRY_KEY, REGISTRY_VALUE, path)
+    }
+}
+
+/// A plain-file stand-in for the registry value, used with `--data-dir`.
+pub struct FileInstallPath(pub PathBuf);
+
+impl InstallPathStore for FileInstallPath {
+    fn get(&self) -> Option<String> {
+        let text = fs::read_to_string(&self.0).ok()?;
+        let text = text.trim();
+        (!text.is_empty()).then(|| text.to_owned())
+    }
+
+    fn set(&self, path: &str) -> io::Result<()> {
+        crate::fsutil::atomic_write(&self.0, path.as_bytes())
+    }
+}
+
+#[derive(Clone, Debug)]
+enum Store {
+    Registry,
+    File(PathBuf),
+}
+
+/// All launcher-owned locations.
+#[derive(Clone, Debug)]
+pub struct AppPaths {
+    local_root: PathBuf,
+    documents_data: PathBuf,
+    store: Store,
+    override_root: Option<PathBuf>,
+}
+
+impl AppPaths {
+    /// Real locations: `%LOCALAPPDATA%\GeneralsOnline`, the Documents data directory and the
+    /// HKCU registry value.
+    pub fn from_folders(folders: &dyn FolderProvider) -> Self {
+        let local = folders
+            .local_app_data()
+            .unwrap_or_else(std::env::temp_dir)
+            .join("GeneralsOnline");
+        let documents = folders
+            .documents()
+            .unwrap_or_else(|| PathBuf::from("Documents"))
+            .join(DOCUMENTS_DATA_NAME);
+        Self {
+            local_root: local,
+            documents_data: documents,
+            store: Store::Registry,
+            override_root: None,
+        }
+    }
+
+    pub fn system() -> Self {
+        Self::from_folders(&SystemFolders)
+    }
+
+    /// Everything the launcher owns lives below `root`, mirroring the real layout, and the
+    /// registry value becomes `<root>\install-path.txt`.
+    pub fn with_data_dir(root: &Path) -> Self {
+        Self {
+            local_root: root.join("LocalAppData").join("GeneralsOnline"),
+            documents_data: root.join("Documents").join(DOCUMENTS_DATA_NAME),
+            store: Store::File(root.join("install-path.txt")),
+            override_root: Some(root.to_path_buf()),
+        }
+    }
+
+    /// The `--data-dir` root when an override is active.
+    pub fn override_root(&self) -> Option<&Path> {
+        self.override_root.as_deref()
+    }
+
+    pub fn install_store(&self) -> Box<dyn InstallPathStore> {
+        match &self.store {
+            Store::Registry => Box::new(RegistryInstallPath),
+            Store::File(path) => Box::new(FileInstallPath(path.clone())),
+        }
+    }
+
+    /// `%LOCALAPPDATA%\GeneralsOnline`.
+    pub fn local_root(&self) -> &Path {
+        &self.local_root
+    }
+
+    pub fn logs_dir(&self) -> PathBuf {
+        self.local_root.join("Logs")
+    }
+
+    pub fn ui_state(&self) -> PathBuf {
+        self.local_root.join("launcher-ui.json")
+    }
+
+    pub fn community_patch_cache(&self) -> PathBuf {
+        self.local_root.join("community-patch-versions.json")
+    }
+
+    pub fn pending_restart(&self) -> PathBuf {
+        self.local_root.join("pending-system-restart.json")
+    }
+
+    /// `Documents\Command and Conquer Generals Zero Hour Data`.
+    pub fn documents_data(&self) -> &Path {
+        &self.documents_data
+    }
+
+    /// `...\GeneralsOnlineData`.
+    pub fn game_data_dir(&self) -> PathBuf {
+        self.documents_data.join("GeneralsOnlineData")
+    }
+
+    pub fn settings_json(&self) -> PathBuf {
+        self.game_data_dir().join("settings.json")
+    }
+
+    pub fn launcher_json(&self) -> PathBuf {
+        self.game_data_dir().join("launcher.json")
+    }
+
+    pub fn options_ini(&self) -> PathBuf {
+        self.documents_data.join("Options.ini")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Fake;
+    impl FolderProvider for Fake {
+        fn documents(&self) -> Option<PathBuf> {
+            Some(PathBuf::from(r"D:\OneDrive\Dokumente-Ü"))
+        }
+        fn local_app_data(&self) -> Option<PathBuf> {
+            Some(PathBuf::from(r"C:\Users\x\AppData\Local"))
+        }
+    }
+
+    #[test]
+    fn real_layout_follows_the_spec() {
+        let p = AppPaths::from_folders(&Fake);
+        assert_eq!(
+            p.settings_json(),
+            PathBuf::from(
+                r"D:\OneDrive\Dokumente-Ü\Command and Conquer Generals Zero Hour Data\GeneralsOnlineData\settings.json"
+            )
+        );
+        assert_eq!(
+            p.launcher_json().file_name().unwrap(),
+            std::ffi::OsStr::new("launcher.json")
+        );
+        assert_eq!(
+            p.options_ini(),
+            PathBuf::from(
+                r"D:\OneDrive\Dokumente-Ü\Command and Conquer Generals Zero Hour Data\Options.ini"
+            )
+        );
+        assert_eq!(
+            p.logs_dir(),
+            PathBuf::from(r"C:\Users\x\AppData\Local\GeneralsOnline\Logs")
+        );
+        assert!(p.override_root().is_none());
+    }
+
+    #[test]
+    fn data_dir_override_keeps_everything_inside_the_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = AppPaths::with_data_dir(dir.path());
+        for path in [
+            p.settings_json(),
+            p.launcher_json(),
+            p.options_ini(),
+            p.logs_dir(),
+            p.ui_state(),
+            p.community_patch_cache(),
+            p.pending_restart(),
+        ] {
+            assert!(
+                crate::fsutil::is_strictly_within(dir.path(), &path),
+                "{path:?}"
+            );
+        }
+        assert_eq!(p.override_root(), Some(dir.path()));
+    }
+
+    #[test]
+    fn file_install_store_round_trips_and_trims() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = AppPaths::with_data_dir(dir.path()).install_store();
+        assert_eq!(store.get(), None);
+        store.set(r"D:\Games\Zero Hour").unwrap();
+        assert_eq!(store.get().as_deref(), Some(r"D:\Games\Zero Hour"));
+        std::fs::write(dir.path().join("install-path.txt"), "  \r\n").unwrap();
+        assert_eq!(store.get(), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "reads the real machine's known folders"]
+    fn system_known_folders_resolve() {
+        let docs = SystemFolders.documents().unwrap();
+        assert!(docs.is_absolute());
+        assert!(SystemFolders.local_app_data().unwrap().is_absolute());
+    }
+}

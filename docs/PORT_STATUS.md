@@ -1,0 +1,66 @@
+# Port status
+
+Tracks [`PORTING_SPEC.md`](PORTING_SPEC.md) against the Rust code. Section numbers are the spec's. `[x]` done and tested, `[~]` partly done, `[ ]` not started.
+
+## Phase 1 (foundation, setup, launch)
+
+- [x] 1.1 `updater.settings.json` embedded (`config/`), serde model, `Validate()` rules, base/manifest/asset URL helpers (`config`)
+- [x] 1.2 `settings.json` with unknown-field round-trip at every level, `launcher.json` (typo key kept, resolution fallbacks) (`settings::json`)
+- [x] 1.2 Command-line overrides `-win`, `-xres`, `-yres` and verbatim forwarding (`process`, `main`)
+- [x] 1.3 State locations, with a `--data-dir` override for all of them (`paths`); `launcher-ui.json` is new (language)
+- [~] 1.3 `community-patch-versions.json` is read (not written); `pending-system-restart.json` is read, cleared and writable (`restart`); `control-bar-pro.json` and `Updates\` are not used yet
+- [x] 1.4 `HKCU\Software\GeneralsOnline\InstallPath` read and written (`paths`, `registry`). `Launcher\BundleId` and `BundleCachePath` (self-update) not used
+- [x] 2 Candidate order, 32/64-bit registry views, EA/Origin/First Decade/Generals keys, Steam roots and `libraryfolders.vdf`, `W3DZH.big` validation, fallback to the app folder (`detect`)
+- [x] 2 Documents folder via `SHGetKnownFolderPath` (OneDrive and non-ASCII safe) (`paths`)
+- [x] 2 Setup validation: local absolute path rules, drive root, reparse-point ancestors, non-empty `Generals.exe` and `W3DZH.big` (`detect`)
+- [x] 3 Exe selection (live, test, EAC launcher), args, working directory, no elevation, EAC restart gate (`process`, `restart`)
+- [x] 3 Process monitor, 1 s polling with the 3-quiet-polls exit rule (`process::SessionTracker`, a UI timer in `main`)
+- [ ] 3 Warning log when the game state persists more than 10 s
+- [ ] 3 Map-cache repair before launch (spec 9)
+- [x] 10.1 `Options.ini` line-preserving reader and writer; CRLF, LF, lone CR and BOM tolerated; casing and unknown lines preserved (`settings::ini`)
+- [x] 10.2 Settings table with read defaults and ranges, camera/SFX/anti-aliasing derivations (`settings::ini`). Graphics presets and the Options page itself are not ported
+- [~] 10.3 Native resolution only (`display`); the supported-resolution list is not ported
+- [~] 13 Launcher home states: ready, game running, launch error. Not ported: update available, repair, updating, offline, locate game, server unavailable, initial network check
+- [x] 14.1 `LauncherLog` (`log`)
+- [x] 15 Game launch row of the process table (`process`)
+- [x] 16(a) item 1 shared primitives: atomic write, containment, reparse points, CRC-32, SHA-256, registry wrapper, process monitor
+- [x] Embedded manifest (asInvoker, PerMonitorV2, longPathAware), PE FileVersion 1.0.13.0, windows subsystem for release builds
+- [x] 4.3 / 6.1 (read side only) installed identity from the executable bytes and marker file; Community Patch status by SHA-256 against the embedded and cached hashes (`version`)
+
+## Phase 2 and later
+
+- [ ] 4 Updater: manifest fetch and validation, server version gate, update-required decision, download with SHA-256, safe unzip, apply, EAC chain, elevated helper
+- [ ] 5 Launcher self-update (disabled by default in config)
+- [ ] 6 Community Patch GitHub resolution, Control Bar Pro
+- [ ] 7 EAC install/uninstall/verify, pending-restart marker writing during an update
+- [ ] 8 Stats API and network selection
+- [ ] 9 Map cache repair, installation integrity
+- [ ] 10 Options page behaviour, apply/discard, Replays folder
+- [ ] 11 Inventory and cleanup
+- [ ] 12 Initial-setup pipe worker for the Burn installer
+- [ ] 14.2-14.4 Sentry, diagnostics report and checks
+
+## Deliberate deviations from the C# behaviour
+
+- `launcher.json`: changing the channel writes only `prefer_experiemental_client` (the file is re-read first, unknown fields kept). The C# page rewrites windowed and both resolution pairs from the effective launch options, which also persists command-line overrides.
+- `launcher.json` and `settings.json` are written atomically (temp file and rename); the C# launcher page writes `launcher.json` in place.
+- A malformed `launcher.json` or `settings.json` is logged and never overwritten; the C# page shows a message box.
+- Pretty-printed JSON keeps the C# conventions that matter (CRLF line breaks on Windows, `310` not `310.0`) but does not escape non-ASCII or `<>&'` as `\uXXXX`.
+- `Options.ini` writes always join with CRLF, like `Environment.NewLine` in the C# writer.
+- Setup uses the stricter setup-worker validation (local drive path, no links) for every typed or browsed folder, not just the headless worker path.
+- Saved language is a new setting (`launcher-ui.json`); the C# launcher has none.
+- Unknown Community Patch hashes are reported as "Could not verify": the GitHub lookup needs the network and belongs to Phase 2.
+- Play assumes the network is available (EAC enabled when configured), because the stats check does not exist yet. `plan_launch` already takes `offline`.
+- `DefaultAnticheatToAvailablePlugin` (rewriting `plugins.anticheat` on load) is not run; the home only displays the resolved provider.
+
+## What Phase 2 needs from these modules
+
+- `config::UpdaterSettings`: `content_base_uris`, `manifest_urls`, `asset_uris`, `patch_notes_urls`, all rule lists (path overrides, delete rules, ignore list, conditional groups, EAC product id). Still to add: the `UpdateManifest` model and its validation (spec 4.1).
+- `fsutil`: `atomic_write`, `resolve_below` plus `ensure_no_reparse_below` (destination containment and the reparse rule), `crc32_file` (server gate), `sha256_file_hex_upper` (package verification).
+- `version`: `embedded_identity`, `marker_identity`, `installed_release_identity`. The update-required decision prefers the marker over the embedded identity (the opposite of display), so call the two functions separately.
+- `paths::AppPaths`: `local_root()\Updates`, `documents_data()` for the `documents` root, the `--data-dir` override for every updater test.
+- `process`: `ProcessTable` and `is_game_running` (the apply step must wait for the game to exit), `Spawner` for the elevated helper (add a `runas` implementation and 1223 detection), `SessionTracker` for the relaunch hand-off.
+- `restart::mark_required` after an EAC install; `process::plan_launch` already honours it.
+- `log`: use `log::error`/`warning` with area names as in the C# code; the sanitiser is already on every entry.
+- `app_state::LauncherState::plan_play(..., offline)` takes the network flag once the stats check exists. Add the update state to `main.rs` and replace the `preview-update` fixture property.
+- Name the shipped binary `Launcher.exe` (helper-copy validation) and keep the PE FileVersion at 1.0.13 or higher.

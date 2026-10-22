@@ -9,6 +9,7 @@ import { OptionsView } from "options.slint";
 component ChannelSelect inherits Rectangle {
     in property <[string]> options;
     in-out property <int> index;
+    callback selected(int);
 
     height: 28px;
     width: channel-label.preferred-width + 24px;
@@ -62,6 +63,7 @@ component ChannelSelect inherits Rectangle {
                         clicked => {
                             root.index = i;
                             popup.close();
+                            root.selected(i);
                         }
                     }
                 }
@@ -92,9 +94,26 @@ export component LauncherScreen inherits Rectangle {
     in-out property <int> launcher-view;
     in-out property <int> options-tab;
     in-out property <int> channel;
+    in property <string> exe-text;
+    in property <string> exe-tone: "tan";
+    in property <string> patch-text;
+    in property <string> patch-tone: "tan";
+    in property <string> version-text: "Version —";
+    in property <string> patch-fact;
+    in property <string> anticheat-text;
+    in property <bool> anticheat-ready;
+    in property <bool> has-test-client;
+    in property <bool> game-running;
+    in property <string> status-title;
+    in property <string> launch-error;
+    in property <string> play-text;
+    in property <bool> can-play: true;
+    // Screenshot fixture only: the placeholder update download. No update flow exists yet.
+    in property <bool> preview-update: false;
+    callback play();
+    callback channel-changed(int);
 
-    // Preview fixture: an update is always downloading.
-    private property <bool> updating: true;
+    private property <bool> updating: root.preview-update;
     private property <float> progress: 0.62;
     private property <length> gutter: 48px;
     private property <bool> compact: root.height < 760px;
@@ -128,6 +147,7 @@ export component LauncherScreen inherits Rectangle {
                 border-width: 1px;
                 border-color: settings-touch.has-hover ? Theme.line : transparent;
                 background: root.launcher-view == 1 ? Theme.tan-10 : transparent;
+                opacity: root.game-running ? 0.45 : 1;
                 animate border-color { duration: 150ms; }
                 Icon {
                     x: (parent.width - self.width) / 2;
@@ -136,7 +156,10 @@ export component LauncherScreen inherits Rectangle {
                     size: 20px;
                     tint: root.launcher-view == 1 ? Theme.tan : (settings-touch.has-hover ? Theme.text : Theme.muted);
                 }
-                settings-touch := TouchArea { clicked => { root.launcher-view = 1; } }
+                settings-touch := TouchArea {
+                    enabled: !root.game-running;
+                    clicked => { root.launcher-view = 1; }
+                }
             }
             // Live count chip
             Rectangle {
@@ -261,16 +284,34 @@ export component LauncherScreen inherits Rectangle {
                                 font-weight: 700;
                             }
                             Text { text: Math.round(root.progress * 100) + "%"; color: Theme.green; font-size: 15px; font-weight: 700; }
+                            Tag {
+                                text: root.de ? "Beispieldaten" : "Preview data";
+                                width: self.preferred-width;
+                                y: (parent.height - self.height) / 2;
+                            }
+                        }
+                        if !root.updating && root.status-title != "": Text {
+                            text: root.status-title;
+                            color: Theme.text;
+                            font-size: 15px;
+                            font-weight: 700;
                         }
                         HorizontalLayout {
                             spacing: 10px;
                             alignment: start;
-                            Icon { name: "check"; size: 14px; tint: Theme.green; y: (parent.height - self.height) / 2; }
-                            Text { text: root.de ? "Anti-Cheat bereit" : "Anti-cheat ready"; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
+                            Icon { name: root.anticheat-ready ? "check" : "shield"; size: 14px; tint: root.anticheat-ready ? Theme.green : Theme.tan; y: (parent.height - self.height) / 2; }
+                            Text { text: root.anticheat-text; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
                             FactSeparator { y: (parent.height - self.height) / 2; }
-                            Text { text: "Version 1.04"; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
+                            Text { text: root.version-text; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
                             FactSeparator { y: (parent.height - self.height) / 2; }
-                            Text { text: root.de ? "Community-Patch 2.1" : "Community patch 2.1"; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
+                            Text { text: root.patch-fact; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
+                        }
+                        if root.launch-error != "": Text {
+                            text: root.launch-error;
+                            color: Theme.danger-text;
+                            font-size: 13px;
+                            font-weight: 600;
+                            wrap: word-wrap;
                         }
                         if root.storage-note != "": Text {
                             text: root.storage-note;
@@ -282,19 +323,21 @@ export component LauncherScreen inherits Rectangle {
                     // Channel, primary action and its secondary link.
                     right-group := Rectangle {
                         x: parent.width - self.width - root.gutter;
-                        width: channel-select.width + 24px + play.width;
+                        width: (root.has-test-client ? channel-select.width + 24px : 0px) + play.width;
                         play := Rectangle {
                             x: parent.width - self.width;
                             y: 16px;
                             width: max(260px, go.preferred-width);
                             height: 54px;
                             go := GoButton {
-                                text: root.de ? "Aktualisieren und spielen" : "Update and play";
+                                text: root.updating ? (root.de ? "Aktualisieren und spielen" : "Update and play") : root.play-text;
                                 icon: "play";
                                 large: true;
+                                enabled: root.updating || root.can-play;
+                                clicked => { root.play(); }
                             }
                         }
-                        Rectangle {
+                        if root.updating: Rectangle {
                             x: play.x;
                             y: play.y + play.height + 2px;
                             width: play.width;
@@ -312,10 +355,12 @@ export component LauncherScreen inherits Rectangle {
                             skip-touch := TouchArea { }
                         }
                         channel-select := ChannelSelect {
+                            visible: root.has-test-client;
                             x: 0px;
                             y: play.y + (play.height - self.height) / 2;
                             options: [root.de ? "Live-Client" : "Live client", root.de ? "Testumgebung" : "Test environment"];
                             index <=> root.channel;
+                            selected(index) => { root.channel-changed(index); }
                         }
                     }
                 }
@@ -325,6 +370,10 @@ export component LauncherScreen inherits Rectangle {
                 game-path: root.game-path;
                 tab <=> root.options-tab;
                 storage-note: root.storage-note;
+                exe-text: root.exe-text;
+                exe-tone: root.exe-tone;
+                patch-text: root.patch-text;
+                patch-tone: root.patch-tone;
                 back => { root.launcher-view = 0; }
             }
         }

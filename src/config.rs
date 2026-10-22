@@ -1,0 +1,735 @@
+//! Embedded updater configuration (porting spec section 1.1): the original
+//! `Launcher\Configuration\updater.settings.json`, its serde model, `Validate()` and URL helpers.
+
+use crate::fsutil::{file_name_of, is_path_rooted, validate_relative};
+use percent_encoding::percent_decode_str;
+use regex::Regex;
+use serde::Deserialize;
+use std::{collections::BTreeMap, fmt};
+use url::Url;
+
+const EMBEDDED: &str = include_str!("../config/updater.settings.json");
+
+/// An invalid or incomplete configuration (the C# code throws `InvalidDataException`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConfigError(pub String);
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+fn invalid<T>(message: impl Into<String>) -> Result<T, ConfigError> {
+    Err(ConfigError(message.into()))
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct UpdaterSettings {
+    pub content_sources: ContentSources,
+    pub service_endpoints: ServiceEndpoints,
+    pub installed_version_file: String,
+    #[serde(default)]
+    pub path_overrides: Vec<PathOverride>,
+    #[serde(default)]
+    pub delete_before_update: Vec<DeleteRule>,
+    #[serde(default)]
+    pub ignore_archive_paths: Vec<String>,
+    #[serde(default)]
+    pub conditional_groups: Vec<ConditionalGroup>,
+    pub release_identity: ReleaseIdentity,
+    pub server_version_gate: ServerVersionGate,
+    pub installation_discovery: InstallationDiscovery,
+    pub easy_anticheat: EasyAntiCheat,
+    pub launcher_updates: LauncherUpdates,
+    pub uninstall_cleanup: UninstallCleanup,
+    pub community_patch: CommunityPatch,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct ContentSources {
+    pub base_urls: Vec<String>,
+    pub patch_notes_url_templates: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct ServiceEndpoints {
+    pub stats_urls: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct PathOverride {
+    pub source: String,
+    pub destination_root: String,
+    pub destination: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct DeleteRule {
+    pub root: String,
+    pub path: String,
+    #[serde(default)]
+    pub recursive: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct PresenceRule {
+    pub root: String,
+    pub path: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct ConditionalGroup {
+    pub name: String,
+    pub enabled_if_present: PresenceRule,
+    pub archive_paths: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct ReleaseIdentity {
+    pub installed_file: String,
+    pub installed_pattern: String,
+    pub download_url_pattern: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct ServerVersionGate {
+    pub installed_file: String,
+    pub crc_property: String,
+    #[serde(default)]
+    pub manifest_urls: Vec<String>,
+}
+
+impl ServerVersionGate {
+    /// Non-blank URLs, deduplicated case-insensitively, in order.
+    pub fn manifest_urls(&self) -> Vec<String> {
+        dedupe_ignore_case(self.manifest_urls.iter().filter(|u| !u.trim().is_empty()))
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct InstallationDiscovery {
+    pub steam_game_directory: String,
+    #[serde(default = "default_validation_file")]
+    pub validation_file: String,
+}
+
+fn default_validation_file() -> String {
+    "W3DZH.big".to_owned()
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct EasyAntiCheat {
+    pub installer_archive_path: String,
+    pub product_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct LauncherUpdates {
+    pub enabled: bool,
+    pub source_url: String,
+    #[serde(default)]
+    pub publisher_certificate_thumbprints: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct UninstallCleanup {
+    pub install_files: Vec<String>,
+    pub documents_directories: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct CommunityPatch {
+    pub display_name: String,
+    pub file: String,
+    pub release_api_url: String,
+    pub release_page_url_template: String,
+    pub asset_name: String,
+    pub archive_entry: String,
+    pub hash_versions: BTreeMap<String, String>,
+}
+
+impl UpdaterSettings {
+    /// Parses the configuration embedded at build time (no validation).
+    pub fn load() -> Result<Self, ConfigError> {
+        Self::from_json(EMBEDDED)
+    }
+
+    /// Parses and validates the embedded configuration.
+    pub fn load_validated() -> Result<Self, ConfigError> {
+        let settings = Self::load()?;
+        settings.validate()?;
+        Ok(settings)
+    }
+
+    pub fn from_json(json: &str) -> Result<Self, ConfigError> {
+        serde_json::from_str(json)
+            .map_err(|e| ConfigError(format!("The embedded updater settings are invalid: {e}")))
+    }
+
+    /// Ports `UpdaterSettings.Validate()` (`Models/UpdaterSettings.cs:64-180`).
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        let manifest_urls = self.manifest_urls();
+        if manifest_urls.is_empty() {
+            return invalid("At least one updater manifest URL is required");
+        }
+        for url in &manifest_urls {
+            validate_https_url(url, "updater manifest URL")?;
+        }
+        for url in &self.content_sources.base_urls {
+            validate_https_url(url, "content base URL")?;
+        }
+        if self.service_endpoints.stats_urls.is_empty() {
+            return invalid("At least one statistics service endpoint is required");
+        }
+        for url in &self.service_endpoints.stats_urls {
+            validate_https_url(url, "statistics service endpoint")?;
+        }
+        for template in &self.content_sources.patch_notes_url_templates {
+            if !template.contains("{version}") {
+                return invalid("Patch notes URL templates must contain {version}");
+            }
+            validate_https_url(
+                &template.replace("{version}", "000000"),
+                "patch notes URL template",
+            )?;
+        }
+
+        validate_file_name(&self.installed_version_file, "InstalledVersionFile")?;
+        for rule in &self.path_overrides {
+            validate_relative_path(&rule.source, "path override source", false)?;
+            validate_root(&rule.destination_root)?;
+            validate_relative_path(&rule.destination, "path override destination", true)?;
+        }
+        for rule in &self.delete_before_update {
+            validate_root(&rule.root)?;
+            validate_relative_path(&rule.path, "delete path", false)?;
+        }
+        for path in &self.ignore_archive_paths {
+            validate_relative_path(path, "ignored archive path", false)?;
+        }
+        for group in &self.conditional_groups {
+            validate_root(&group.enabled_if_present.root)?;
+            validate_relative_path(
+                &group.enabled_if_present.path,
+                "conditional presence path",
+                false,
+            )?;
+            for path in &group.archive_paths {
+                validate_relative_path(path, "conditional archive path", false)?;
+            }
+        }
+
+        validate_relative_path(
+            &self.release_identity.installed_file,
+            "release identity file",
+            false,
+        )?;
+        validate_version_pattern(
+            &self.release_identity.installed_pattern,
+            "installed release pattern",
+        )?;
+        validate_version_pattern(
+            &self.release_identity.download_url_pattern,
+            "download URL release pattern",
+        )?;
+
+        for url in self.server_version_gate.manifest_urls() {
+            validate_https_url(&url, "server version gate URL")?;
+        }
+        validate_relative_path(
+            &self.server_version_gate.installed_file,
+            "server version gate file",
+            false,
+        )?;
+        if self.server_version_gate.crc_property.trim().is_empty() {
+            return invalid("The server version gate CRC property is required");
+        }
+
+        validate_file_name(
+            &self.installation_discovery.steam_game_directory,
+            "Steam game directory",
+        )?;
+        validate_relative_path(
+            &self.installation_discovery.validation_file,
+            "game installation validation file",
+            false,
+        )?;
+
+        if self.easy_anticheat.product_id.trim().is_empty() {
+            return invalid("The Easy Anti-Cheat configuration is incomplete");
+        }
+        validate_relative_path(
+            &self.easy_anticheat.installer_archive_path,
+            "Easy Anti-Cheat installer path",
+            false,
+        )?;
+
+        self.launcher_updates.validate()?;
+
+        for path in &self.uninstall_cleanup.install_files {
+            validate_relative_path(path, "uninstall install path", false)?;
+        }
+        for path in &self.uninstall_cleanup.documents_directories {
+            validate_relative_path(path, "uninstall documents path", false)?;
+        }
+
+        let patch = &self.community_patch;
+        if patch.display_name.trim().is_empty() {
+            return invalid("The Community Patch configuration is incomplete");
+        }
+        validate_relative_path(&patch.file, "Community Patch file", false)?;
+        validate_https_url(&patch.release_api_url, "Community Patch release API URL")?;
+        if patch.release_page_url_template.trim().is_empty()
+            || !patch.release_page_url_template.contains("{version}")
+        {
+            return invalid("The Community Patch release page URL must contain {version}");
+        }
+        validate_https_url(
+            &patch
+                .release_page_url_template
+                .replace("{version}", "1.0.0"),
+            "Community Patch release page URL",
+        )?;
+        validate_file_name(&patch.asset_name, "Community Patch asset name")?;
+        validate_file_name(&patch.archive_entry, "Community Patch archive entry")?;
+        for (hash, version) in &patch.hash_versions {
+            if !is_hex(hash, 64) || version.trim().is_empty() {
+                return invalid(
+                    "Community Patch hash mappings must contain SHA-256 hashes and versions",
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// `GetContentBaseUris`: non-blank, trailing `/` appended, deduplicated case-insensitively.
+    pub fn content_base_uris(&self) -> Vec<Url> {
+        let with_slash = self
+            .content_sources
+            .base_urls
+            .iter()
+            .filter(|url| !url.trim().is_empty())
+            .map(|url| {
+                if url.ends_with('/') {
+                    url.clone()
+                } else {
+                    format!("{url}/")
+                }
+            });
+        dedupe_ignore_case(with_slash)
+            .iter()
+            .filter_map(|url| Url::parse(url).ok())
+            .collect()
+    }
+
+    /// `GetManifestUrls`: `<base>manifest.json` for each content base.
+    pub fn manifest_urls(&self) -> Vec<String> {
+        self.content_base_uris()
+            .iter()
+            .filter_map(|base| base.join("manifest.json").ok())
+            .map(String::from)
+            .collect()
+    }
+
+    /// `GetAssetUris`: `<each base>/<filename of download_url>`. The host in `download_url` is
+    /// deliberately ignored; only its file name is used. The preferred source comes first.
+    pub fn asset_uris(&self, download_url: &str, preferred: Option<&Url>) -> Vec<Url> {
+        let Ok(parsed) = Url::parse(download_url) else {
+            return Vec::new();
+        };
+        let decoded = percent_decode_str(parsed.path())
+            .decode_utf8_lossy()
+            .into_owned();
+        let file_name = file_name_of(&decoded);
+        let mut sources = self.content_base_uris();
+        // Stable: the preferred source first, the rest keep their configured order.
+        sources.sort_by_key(|source| Some(source) != preferred);
+        sources
+            .iter()
+            .filter_map(|source| source.join(file_name).ok())
+            .collect()
+    }
+
+    /// Patch-note URLs for an installed release identity (templates only; the manifest's own
+    /// `release_notes` URL is added by the updater).
+    pub fn patch_notes_urls(&self, identity: &str) -> Vec<String> {
+        let escaped = escape_data_string(&patch_notes_version(identity));
+        self.content_sources
+            .patch_notes_url_templates
+            .iter()
+            .map(|template| template.replace("{version}", &escaped))
+            .collect()
+    }
+
+    /// The Community Patch release page for a version (`{version}` escaped, https only).
+    pub fn community_patch_release_page(&self, version: &str) -> Option<String> {
+        let escaped = escape_data_string(version);
+        let url = self
+            .community_patch
+            .release_page_url_template
+            .replace("{version}", &escaped);
+        Url::parse(&url)
+            .ok()
+            .filter(|u| u.scheme() == "https")
+            .map(String::from)
+    }
+}
+
+impl LauncherUpdates {
+    fn validate(&self) -> Result<(), ConfigError> {
+        let Ok(source) = Url::parse(&self.source_url) else {
+            return invalid("Invalid installer update source.");
+        };
+        // `BundleUpdateManifest.ValidateUri(source, source)`.
+        if source.scheme() != "https"
+            || !source.username().is_empty()
+            || source.password().is_some()
+            || source.fragment().is_some()
+            || source.query().is_some()
+        {
+            return invalid(
+                "Installer release URLs must use the configured HTTPS origin without redirects or credentials.",
+            );
+        }
+        if self
+            .publisher_certificate_thumbprints
+            .iter()
+            .any(|pin| !is_hex(pin, 64))
+        {
+            return invalid("Publisher certificate pins must be SHA-256 hashes.");
+        }
+        if self.enabled && self.publisher_certificate_thumbprints.is_empty() {
+            return invalid(
+                "Installer updates cannot be enabled without publisher certificate pins.",
+            );
+        }
+        Ok(())
+    }
+}
+
+/// `Uri.EscapeDataString`: everything except the RFC 3986 unreserved characters is escaped.
+fn escape_data_string(value: &str) -> String {
+    const UNRESERVED: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'.')
+        .remove(b'_')
+        .remove(b'~');
+    percent_encoding::utf8_percent_encode(value, UNRESERVED).to_string()
+}
+
+/// The version used in patch-note URLs: the first `[0-9]{6}` in the identity, else the whole
+/// identity (`LauncherUpdateService.cs:116-183`).
+pub fn patch_notes_version(identity: &str) -> String {
+    static SIX_DIGITS: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let regex = SIX_DIGITS.get_or_init(|| Regex::new("[0-9]{6}").expect("static regex"));
+    regex
+        .find(identity)
+        .map_or_else(|| identity.to_owned(), |m| m.as_str().to_owned())
+}
+
+fn dedupe_ignore_case<'a, I, S>(values: I) -> Vec<String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str> + 'a,
+{
+    let mut seen = Vec::<String>::new();
+    let mut out = Vec::new();
+    for value in values {
+        let value = value.as_ref();
+        let key = value.to_lowercase();
+        if !seen.contains(&key) {
+            seen.push(key);
+            out.push(value.to_owned());
+        }
+    }
+    out
+}
+
+fn is_hex(value: &str, length: usize) -> bool {
+    value.len() == length && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn validate_https_url(value: &str, name: &str) -> Result<(), ConfigError> {
+    match Url::parse(value) {
+        Ok(url) if url.scheme() == "https" => Ok(()),
+        _ => invalid(format!("The {name} must use HTTPS")),
+    }
+}
+
+fn validate_root(root: &str) -> Result<(), ConfigError> {
+    if root.eq_ignore_ascii_case("install") || root.eq_ignore_ascii_case("documents") {
+        Ok(())
+    } else {
+        invalid(format!("Unsupported updater root: {root}"))
+    }
+}
+
+fn validate_file_name(value: &str, name: &str) -> Result<(), ConfigError> {
+    if value.trim().is_empty() || file_name_of(value) != value {
+        return invalid(format!("{name} must be a file name without a directory"));
+    }
+    Ok(())
+}
+
+fn validate_relative_path(value: &str, name: &str, allow_empty: bool) -> Result<(), ConfigError> {
+    // `validate_relative` implements the same rooted / `..` rules as the C# helper.
+    if validate_relative(value, allow_empty).is_err()
+        || (!allow_empty && value.trim().is_empty())
+        || is_path_rooted(value)
+    {
+        return invalid(format!("Invalid {name}: {value}"));
+    }
+    Ok(())
+}
+
+fn validate_version_pattern(pattern: &str, name: &str) -> Result<(), ConfigError> {
+    match Regex::new(pattern) {
+        Ok(regex) if regex.capture_names().flatten().any(|n| n == "version") => Ok(()),
+        Ok(_) => invalid(format!("The {name} must define a named 'version' group")),
+        Err(_) => invalid(format!("The {name} is invalid")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn settings() -> UpdaterSettings {
+        UpdaterSettings::load().unwrap()
+    }
+
+    fn mutated(edit: impl FnOnce(&mut serde_json::Value)) -> UpdaterSettings {
+        let mut value: serde_json::Value = serde_json::from_str(EMBEDDED).unwrap();
+        edit(&mut value);
+        UpdaterSettings::from_json(&value.to_string()).unwrap()
+    }
+
+    #[test]
+    fn embedded_configuration_parses_and_validates() {
+        let s = UpdaterSettings::load_validated().unwrap();
+        assert_eq!(s.installed_version_file, ".generalsonline-version");
+        assert_eq!(s.installation_discovery.validation_file, "W3DZH.big");
+        assert_eq!(
+            s.installation_discovery.steam_game_directory,
+            "Command & Conquer Generals - Zero Hour"
+        );
+        assert_eq!(s.release_identity.installed_file, "GeneralsOnlineZH_60.exe");
+        assert_eq!(s.server_version_gate.crc_property, "execrc_60");
+        assert_eq!(
+            s.easy_anticheat.product_id,
+            "fc1cc0d936424212b645105f084d08b0"
+        );
+        assert!(!s.launcher_updates.enabled);
+        assert_eq!(s.community_patch.hash_versions.len(), 2);
+        assert_eq!(s.path_overrides.len(), 2);
+        assert_eq!(s.delete_before_update.len(), 8);
+        assert!(s.delete_before_update[3].recursive);
+        assert_eq!(s.conditional_groups[0].name, "easyanticheat");
+    }
+
+    #[test]
+    fn embedded_copy_matches_the_original_file() {
+        let original = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../Launcher/Configuration/updater.settings.json");
+        // The prototype may be built outside the monorepo; only compare when it is present.
+        if let Ok(text) = std::fs::read_to_string(original) {
+            assert_eq!(text.replace("\r\n", "\n"), EMBEDDED.replace("\r\n", "\n"));
+        }
+    }
+
+    #[test]
+    fn identity_patterns_extract_versions() {
+        let s = settings();
+        let bytes = regex::bytes::RegexBuilder::new(&s.release_identity.installed_pattern)
+            .unicode(false)
+            .case_insensitive(true)
+            .build()
+            .unwrap();
+        let mut blob = vec![0u8, 1, 0xFF];
+        blob.extend_from_slice(b"123456_QFE2\x00\x01Version:ProductTitle");
+        let caps = bytes.captures(&blob).unwrap();
+        assert_eq!(&caps["version"], b"123456_QFE2");
+        let url = Regex::new(&format!("(?i){}", s.release_identity.download_url_pattern)).unwrap();
+        let caps = url
+            .captures("https://x.example/GeneralsOnline_portable_240101.zip")
+            .unwrap();
+        assert_eq!(&caps["version"], "240101");
+    }
+
+    #[test]
+    fn content_urls_are_normalised_and_deduplicated() {
+        let s = mutated(|v| {
+            v["content_sources"]["base_urls"] = serde_json::json!([
+                "https://cdn.example.com",
+                "https://CDN.example.com/",
+                "",
+                "https://b.example.com/x/"
+            ]);
+        });
+        let bases: Vec<_> = s.content_base_uris().iter().map(Url::to_string).collect();
+        assert_eq!(
+            bases,
+            ["https://cdn.example.com/", "https://b.example.com/x/"]
+        );
+        assert_eq!(
+            s.manifest_urls(),
+            [
+                "https://cdn.example.com/manifest.json",
+                "https://b.example.com/x/manifest.json"
+            ]
+        );
+    }
+
+    #[test]
+    fn asset_urls_use_only_the_file_name_and_prefer_the_serving_source() {
+        let s = settings();
+        let bases = s.content_base_uris();
+        let uris = s.asset_uris(
+            "https://elsewhere.example/some/dir/GeneralsOnline_portable_240101.zip?x=1",
+            Some(&bases[1]),
+        );
+        assert_eq!(
+            uris.iter().map(Url::to_string).collect::<Vec<_>>(),
+            [
+                "https://cdn.go.community-outpost.com/GeneralsOnline_portable_240101.zip",
+                "https://cdn.playgenerals.online/GeneralsOnline_portable_240101.zip"
+            ]
+        );
+        let default_order = s.asset_uris("https://h/a/b.zip", None);
+        assert_eq!(default_order[0].host_str(), Some("cdn.playgenerals.online"));
+    }
+
+    #[test]
+    fn patch_notes_use_the_six_digit_version() {
+        let s = settings();
+        assert_eq!(patch_notes_version("240101_QFE2"), "240101");
+        assert_eq!(patch_notes_version("custom"), "custom");
+        assert_eq!(
+            s.patch_notes_urls("240101_QFE2")[0],
+            "https://www.playgenerals.online/patchnotes/240101"
+        );
+        assert_eq!(
+            s.community_patch_release_page("1.0.1").unwrap(),
+            "https://github.com/TheSuperHackers/GeneralsGamePatch2/releases/tag/1.0.1"
+        );
+    }
+
+    #[test]
+    fn validation_rejects_non_https_urls() {
+        let s = mutated(|v| {
+            v["content_sources"]["base_urls"] = serde_json::json!(["http://cdn.example.com/"]);
+        });
+        assert!(s.validate().unwrap_err().0.contains("HTTPS"));
+        let s = mutated(|v| {
+            v["service_endpoints"]["stats_urls"] = serde_json::json!(["ftp://x/"]);
+        });
+        assert!(s.validate().is_err());
+        let s = mutated(|v| {
+            v["service_endpoints"]["stats_urls"] = serde_json::json!([]);
+        });
+        assert!(s.validate().is_err());
+    }
+
+    #[test]
+    fn validation_requires_version_placeholders() {
+        let s = mutated(|v| {
+            v["content_sources"]["patch_notes_url_templates"] =
+                serde_json::json!(["https://x.example/notes"]);
+        });
+        assert!(s.validate().unwrap_err().0.contains("{version}"));
+        let s = mutated(|v| {
+            v["community_patch"]["release_page_url_template"] =
+                serde_json::json!("https://x.example/tag");
+        });
+        assert!(s.validate().is_err());
+    }
+
+    #[test]
+    fn validation_rejects_bad_file_names_and_paths() {
+        let s = mutated(|v| v["installed_version_file"] = serde_json::json!("dir/file"));
+        assert!(s.validate().is_err());
+        let s = mutated(|v| v["ignore_archive_paths"] = serde_json::json!(["../evil"]));
+        assert!(s.validate().is_err());
+        let s = mutated(|v| v["ignore_archive_paths"] = serde_json::json!(["C:\\evil"]));
+        assert!(s.validate().is_err());
+        let s = mutated(|v| v["path_overrides"][0]["destination"] = serde_json::json!(""));
+        assert!(s.validate().is_ok(), "an empty destination is allowed");
+        let s = mutated(|v| v["community_patch"]["asset_name"] = serde_json::json!("a/b.zip"));
+        assert!(s.validate().is_err());
+        let s = mutated(|v| {
+            v["installation_discovery"]["steam_game_directory"] = serde_json::json!("a\\b")
+        });
+        assert!(s.validate().is_err());
+    }
+
+    #[test]
+    fn validation_rejects_unknown_roots() {
+        let s = mutated(|v| v["delete_before_update"][0]["root"] = serde_json::json!("system"));
+        assert!(s.validate().unwrap_err().0.contains("root"));
+        let s = mutated(|v| v["delete_before_update"][0]["root"] = serde_json::json!("INSTALL"));
+        assert!(s.validate().is_ok(), "roots compare case-insensitively");
+    }
+
+    #[test]
+    fn validation_requires_named_version_group() {
+        let s = mutated(|v| {
+            v["release_identity"]["installed_pattern"] = serde_json::json!("[0-9]{6}");
+        });
+        assert!(s.validate().unwrap_err().0.contains("version"));
+        let s = mutated(|v| {
+            v["release_identity"]["download_url_pattern"] = serde_json::json!("(unclosed");
+        });
+        assert!(s.validate().unwrap_err().0.contains("invalid"));
+    }
+
+    #[test]
+    fn launcher_updates_need_pins_when_enabled() {
+        let s = mutated(|v| v["launcher_updates"]["enabled"] = serde_json::json!(true));
+        assert!(s.validate().unwrap_err().0.contains("pins"));
+        let pin = "a".repeat(64);
+        let s = mutated(|v| {
+            v["launcher_updates"]["enabled"] = serde_json::json!(true);
+            v["launcher_updates"]["publisher_certificate_thumbprints"] = serde_json::json!([pin]);
+        });
+        assert!(s.validate().is_ok());
+        let s = mutated(|v| {
+            v["launcher_updates"]["publisher_certificate_thumbprints"] =
+                serde_json::json!(["short"]);
+        });
+        assert!(s.validate().is_err());
+        let s = mutated(|v| {
+            v["launcher_updates"]["source_url"] =
+                serde_json::json!("https://user@cdn.example.com/x.json");
+        });
+        assert!(s.validate().is_err());
+    }
+
+    #[test]
+    fn hash_versions_must_be_sha256_hex() {
+        let s = mutated(|v| {
+            v["community_patch"]["hash_versions"] = serde_json::json!({ "ABC": "1.0.0" });
+        });
+        assert!(s.validate().is_err());
+        let s = mutated(|v| {
+            let mut map = serde_json::Map::new();
+            map.insert("A".repeat(64), serde_json::json!(" "));
+            v["community_patch"]["hash_versions"] = serde_json::Value::Object(map);
+        });
+        assert!(s.validate().is_err());
+    }
+
+    #[test]
+    fn gate_urls_are_deduplicated() {
+        let s = mutated(|v| {
+            v["server_version_gate"]["manifest_urls"] =
+                serde_json::json!(["https://a.example/v", "https://A.example/v", " "]);
+        });
+        assert_eq!(
+            s.server_version_gate.manifest_urls(),
+            ["https://a.example/v"]
+        );
+    }
+}

@@ -1,0 +1,496 @@
+//! `GeneralsOnlineData\settings.json` (game-owned) and `launcher.json` (porting spec sections
+//! 1.2 and 10). Unknown fields are preserved at every level through a flattened map, in the
+//! order they were read, after the known fields (the C# `[JsonExtensionData]` behaviour).
+
+use crate::fsutil;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::{Map, Value};
+use std::{fmt, fs, io, path::Path};
+
+pub const ANTICHEAT_GENERALS_ONLINE: &str = "goanticheat";
+pub const ANTICHEAT_EASY: &str = "easyanticheat";
+
+#[derive(Debug)]
+pub enum SettingsError {
+    Io(io::Error),
+    Json(serde_json::Error),
+}
+
+impl fmt::Display for SettingsError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(e) => write!(f, "{e}"),
+            Self::Json(e) => write!(f, "invalid JSON: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for SettingsError {}
+
+impl From<io::Error> for SettingsError {
+    fn from(value: io::Error) -> Self {
+        Self::Io(value)
+    }
+}
+
+impl From<serde_json::Error> for SettingsError {
+    fn from(value: serde_json::Error) -> Self {
+        Self::Json(value)
+    }
+}
+
+/// A JSON `null` section becomes its default, as `Normalize` does in the C# storage class.
+fn nullable<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
+
+/// Floats that hold whole numbers are written without a fraction (`310`, not `310.0`), like
+/// System.Text.Json does for `float`.
+mod whole_float {
+    use super::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(value: &f32, serializer: S) -> Result<S::Ok, S::Error> {
+        if value.is_finite() && value.fract() == 0.0 && value.abs() < 1e15 {
+            serializer.serialize_i64(*value as i64)
+        } else {
+            serializer.serialize_f32(*value)
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f32, D::Error> {
+        f32::deserialize(deserializer)
+    }
+}
+
+macro_rules! section {
+    ($(#[$meta:meta])* $name:ident { $( $(#[$fmeta:meta])* $field:ident : $ty:ty = $default:expr ),* $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+        #[serde(default)]
+        pub struct $name {
+            $( $(#[$fmeta])* pub $field: $ty, )*
+            #[serde(flatten)]
+            pub extra: Map<String, Value>,
+        }
+
+        impl Default for $name {
+            fn default() -> Self {
+                Self { $( $field: $default, )* extra: Map::new() }
+            }
+        }
+    };
+}
+
+section!(Camera {
+    #[serde(with = "whole_float")]
+    max_height_only_when_lobby_host: f32 = 310.0,
+    #[serde(with = "whole_float")]
+    min_height: f32 = 100.0,
+    #[serde(with = "whole_float")]
+    move_speed_ratio: f32 = 1.0,
+});
+
+section!(Chat {
+    duration_seconds_until_fade_out: i32 = 30,
+});
+
+section!(Render {
+    fps_limit: i32 = 60,
+    limit_framerate: bool = true,
+    stats_overlay: bool = true,
+});
+
+section!(Social {
+    notification_friend_comes_online_menus: bool = true,
+    notification_friend_comes_online_gameplay: bool = true,
+    notification_friend_goes_offline_menus: bool = true,
+    notification_friend_goes_offline_gameplay: bool = true,
+    notification_player_accepts_request_menus: bool = true,
+    notification_player_accepts_request_gameplay: bool = true,
+    notification_player_sends_request_menus: bool = true,
+    notification_player_sends_request_gameplay: bool = true,
+});
+
+section!(Network {
+    http_version: i32 = 0,
+    use_alternative_endpoint: bool = false,
+});
+
+section!(DataPacks {
+    use_community_data_patch: bool = true,
+});
+
+section!(Plugins {
+    anticheat: String = ANTICHEAT_EASY.to_owned(),
+});
+
+/// `settings.json`, owned by the game and edited by the launcher.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GameSettingsFile {
+    #[serde(deserialize_with = "nullable")]
+    pub camera: Camera,
+    #[serde(deserialize_with = "nullable")]
+    pub chat: Chat,
+    #[serde(deserialize_with = "nullable")]
+    pub render: Render,
+    #[serde(deserialize_with = "nullable")]
+    pub social: Social,
+    #[serde(deserialize_with = "nullable")]
+    pub network: Network,
+    #[serde(deserialize_with = "nullable")]
+    pub data_packs: DataPacks,
+    #[serde(deserialize_with = "nullable")]
+    pub plugins: Plugins,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+impl GameSettingsFile {
+    /// Parses file text; BOM-tolerant. JSON `null` yields the defaults.
+    pub fn parse(text: &str) -> Result<Self, SettingsError> {
+        parse_object(text)
+    }
+
+    pub fn to_pretty_json(&self) -> String {
+        pretty(self)
+    }
+
+    /// `plugins.anticheat == "easyanticheat"`, case-insensitive.
+    pub fn is_easy_anticheat(&self) -> bool {
+        self.plugins.anticheat.eq_ignore_ascii_case(ANTICHEAT_EASY)
+    }
+
+    /// `GameSettingsStorage.TryLoad`: `None` when the file does not exist.
+    pub fn try_load(path: &Path) -> Result<Option<Self>, SettingsError> {
+        match fs::read(path) {
+            Ok(bytes) => Ok(Some(Self::parse(&String::from_utf8_lossy(&bytes))?)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// `GameSettingsStorage.LoadOrDefault`.
+    pub fn load_or_default(path: &Path) -> Result<Self, SettingsError> {
+        Ok(Self::try_load(path)?.unwrap_or_default())
+    }
+
+    /// Atomic, pretty-printed write.
+    pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
+        fsutil::atomic_write(path, self.to_pretty_json().as_bytes())?;
+        Ok(())
+    }
+
+    /// Load (or default), apply `update`, save atomically.
+    pub fn update(path: &Path, update: impl FnOnce(&mut Self)) -> Result<(), SettingsError> {
+        let mut settings = Self::load_or_default(path)?;
+        update(&mut settings);
+        settings.save(path)
+    }
+}
+
+/// `launcher.json`. The misspelt key `prefer_experiemental_client` is the real on-disk name.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LauncherSettingsFile {
+    /// `true` selects the live client, `false` the test environment.
+    pub prefer_experiemental_client: bool,
+    pub windowed: bool,
+    pub resolution_width: i32,
+    pub resolution_height: i32,
+    /// Retained for migration from launcher versions where resolution was windowed-only.
+    pub windowed_width: i32,
+    pub windowed_height: i32,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+impl Default for LauncherSettingsFile {
+    fn default() -> Self {
+        Self {
+            prefer_experiemental_client: true,
+            windowed: false,
+            resolution_width: 0,
+            resolution_height: 0,
+            windowed_width: 0,
+            windowed_height: 0,
+            extra: Map::new(),
+        }
+    }
+}
+
+impl LauncherSettingsFile {
+    pub fn parse(text: &str) -> Result<Self, SettingsError> {
+        parse_object(text)
+    }
+
+    pub fn to_pretty_json(&self) -> String {
+        pretty(self)
+    }
+
+    /// The saved resolution: `resolution_*` if both are positive, else `windowed_*`; `None`
+    /// means "use the native resolution".
+    pub fn saved_resolution(&self) -> Option<(i32, i32)> {
+        let width = if self.resolution_width > 0 {
+            self.resolution_width
+        } else {
+            self.windowed_width
+        };
+        let height = if self.resolution_height > 0 {
+            self.resolution_height
+        } else {
+            self.windowed_height
+        };
+        (width > 0 && height > 0).then_some((width, height))
+    }
+
+    /// Loads the file; when it does not exist it is created with the defaults (the C# launcher
+    /// does this on first load). A malformed file is an error and is never overwritten.
+    pub fn load_or_create(path: &Path) -> Result<Self, SettingsError> {
+        match fs::read(path) {
+            Ok(bytes) => Self::parse(&String::from_utf8_lossy(&bytes)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                let defaults = Self::default();
+                defaults.save(path)?;
+                Ok(defaults)
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
+        fsutil::atomic_write(path, self.to_pretty_json().as_bytes())?;
+        Ok(())
+    }
+}
+
+fn parse_object<T: serde::de::DeserializeOwned + Default>(text: &str) -> Result<T, SettingsError> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let value: Value = serde_json::from_str(text)?;
+    if value.is_null() {
+        return Ok(T::default());
+    }
+    Ok(serde_json::from_value(value)?)
+}
+
+fn pretty<T: Serialize>(value: &T) -> String {
+    let text = serde_json::to_string_pretty(value).expect("settings serialise to JSON");
+    if cfg!(windows) {
+        // System.Text.Json indents with Environment.NewLine.
+        text.replace('\n', "\r\n")
+    } else {
+        text
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_match_the_spec_table() {
+        let s = GameSettingsFile::default();
+        assert_eq!(s.camera.max_height_only_when_lobby_host, 310.0);
+        assert_eq!(s.camera.min_height, 100.0);
+        assert_eq!(s.camera.move_speed_ratio, 1.0);
+        assert_eq!(s.chat.duration_seconds_until_fade_out, 30);
+        assert_eq!(s.render.fps_limit, 60);
+        assert!(s.render.limit_framerate && s.render.stats_overlay);
+        assert!(s.social.notification_friend_comes_online_menus);
+        assert!(s.social.notification_player_sends_request_gameplay);
+        assert_eq!(s.network.http_version, 0);
+        assert!(!s.network.use_alternative_endpoint);
+        assert!(s.data_packs.use_community_data_patch);
+        assert_eq!(s.plugins.anticheat, "easyanticheat");
+        assert!(s.is_easy_anticheat());
+    }
+
+    #[test]
+    fn missing_fields_and_null_sections_take_defaults() {
+        let s = GameSettingsFile::parse(r#"{"camera":null,"render":{"fps_limit":144}}"#).unwrap();
+        assert_eq!(s.camera, Camera::default());
+        assert_eq!(s.render.fps_limit, 144);
+        assert!(s.render.limit_framerate);
+        assert_eq!(
+            GameSettingsFile::parse("null").unwrap(),
+            GameSettingsFile::default()
+        );
+        assert_eq!(
+            GameSettingsFile::parse("\u{feff}{}").unwrap(),
+            GameSettingsFile::default()
+        );
+    }
+
+    #[test]
+    fn unknown_fields_round_trip_at_every_level() {
+        let input = r#"{
+  "future_top": {"a": [1, 2, {"b": null}]},
+  "camera": { "min_height": 90, "zoom_curve": "ease", "max_height_only_when_lobby_host": 250.5 },
+  "plugins": { "anticheat": "goanticheat", "vendor": { "x": 1 } },
+  "chat": { "duration_seconds_until_fade_out": 12, "opacity": 0.5 },
+  "render": {"extra_flag": true},
+  "social": {"muted": ["a"]},
+  "network": {"proxy": "none"},
+  "data_packs": {"order": [3,1]},
+  "trailing": 7
+}"#;
+        let parsed = GameSettingsFile::parse(input).unwrap();
+        assert_eq!(parsed.camera.min_height, 90.0);
+        assert_eq!(parsed.camera.extra["zoom_curve"], "ease");
+        let again = GameSettingsFile::parse(&parsed.to_pretty_json()).unwrap();
+        assert_eq!(parsed, again);
+        let before: Value = serde_json::from_str(input).unwrap();
+        let after: Value = serde_json::from_str(&parsed.to_pretty_json()).unwrap();
+        // Every key of the input survives with its value; known sections gain their defaults.
+        for (key, value) in before.as_object().unwrap() {
+            if let (Some(old), Some(new)) = (value.as_object(), after[key].as_object()) {
+                for (inner, inner_value) in old {
+                    assert_eq!(&new[inner], inner_value, "{key}.{inner}");
+                }
+            } else {
+                assert_eq!(&after[key], value, "{key}");
+            }
+        }
+    }
+
+    #[test]
+    fn unknown_fields_follow_known_ones_in_read_order() {
+        let parsed = GameSettingsFile::parse(r#"{"zz":1,"camera":{"b":1,"a":2},"aa":3}"#).unwrap();
+        let text = parsed.to_pretty_json();
+        let top: Vec<_> = serde_json::from_str::<Value>(&text)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        assert_eq!(
+            top,
+            [
+                "camera",
+                "chat",
+                "render",
+                "social",
+                "network",
+                "data_packs",
+                "plugins",
+                "zz",
+                "aa"
+            ]
+        );
+        let cam: Vec<_> = serde_json::from_str::<Value>(&text).unwrap()["camera"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        assert_eq!(
+            cam,
+            [
+                "max_height_only_when_lobby_host",
+                "min_height",
+                "move_speed_ratio",
+                "b",
+                "a"
+            ]
+        );
+    }
+
+    #[test]
+    fn whole_floats_are_written_without_a_fraction() {
+        let text = GameSettingsFile::default().to_pretty_json();
+        assert!(
+            text.contains("\"max_height_only_when_lobby_host\": 310,"),
+            "{text}"
+        );
+        let mut s = GameSettingsFile::default();
+        s.camera.move_speed_ratio = 1.5;
+        assert!(s.to_pretty_json().contains("\"move_speed_ratio\": 1.5"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn pretty_output_uses_crlf_on_windows() {
+        let text = GameSettingsFile::default().to_pretty_json();
+        assert!(text.contains("\r\n"));
+        assert!(!text.replace("\r\n", "").contains('\n'));
+    }
+
+    #[test]
+    fn anticheat_comparison_is_case_insensitive() {
+        let s = GameSettingsFile::parse(r#"{"plugins":{"anticheat":"EasyAntiCheat"}}"#).unwrap();
+        assert!(s.is_easy_anticheat());
+        let s = GameSettingsFile::parse(r#"{"plugins":{"anticheat":"goanticheat"}}"#).unwrap();
+        assert!(!s.is_easy_anticheat());
+    }
+
+    #[test]
+    fn invalid_json_is_an_error() {
+        assert!(GameSettingsFile::parse("{").is_err());
+        assert!(GameSettingsFile::parse(r#"{"render":{"fps_limit":"fast"}}"#).is_err());
+    }
+
+    #[test]
+    fn file_round_trip_load_update_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("GeneralsOnlineData").join("settings.json");
+        assert!(GameSettingsFile::try_load(&path).unwrap().is_none());
+        GameSettingsFile::update(&path, |s| {
+            s.plugins.anticheat = "goanticheat".into();
+            s.extra.insert("keep".into(), Value::from(1));
+        })
+        .unwrap();
+        GameSettingsFile::update(&path, |s| s.render.fps_limit = 30).unwrap();
+        let loaded = GameSettingsFile::load_or_default(&path).unwrap();
+        assert_eq!(loaded.plugins.anticheat, "goanticheat");
+        assert_eq!(loaded.render.fps_limit, 30);
+        assert_eq!(loaded.extra["keep"], 1);
+    }
+
+    #[test]
+    fn launcher_json_keeps_the_misspelt_key() {
+        let defaults = LauncherSettingsFile::default();
+        assert!(defaults.prefer_experiemental_client);
+        let text = defaults.to_pretty_json();
+        assert!(text.contains("\"prefer_experiemental_client\": true"));
+        assert!(!text.contains("experimental"));
+        let parsed = LauncherSettingsFile::parse(
+            r#"{"prefer_experiemental_client":false,"windowed":true,"future":{"x":1}}"#,
+        )
+        .unwrap();
+        assert!(!parsed.prefer_experiemental_client);
+        assert!(parsed.windowed);
+        assert!(parsed.to_pretty_json().contains("\"future\""));
+    }
+
+    #[test]
+    fn saved_resolution_prefers_resolution_then_windowed() {
+        let mut s = LauncherSettingsFile::default();
+        assert_eq!(s.saved_resolution(), None);
+        s.windowed_width = 1280;
+        s.windowed_height = 720;
+        assert_eq!(s.saved_resolution(), Some((1280, 720)));
+        s.resolution_width = 1920;
+        s.resolution_height = 1080;
+        assert_eq!(s.saved_resolution(), Some((1920, 1080)));
+        // Mixed: each axis falls back independently, as in the C# code.
+        s.resolution_height = 0;
+        assert_eq!(s.saved_resolution(), Some((1920, 720)));
+    }
+
+    #[test]
+    fn launcher_json_is_created_with_defaults_and_not_overwritten_when_malformed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("GeneralsOnlineData").join("launcher.json");
+        let created = LauncherSettingsFile::load_or_create(&path).unwrap();
+        assert_eq!(created, LauncherSettingsFile::default());
+        assert!(path.is_file());
+        fs::write(&path, "{ not json").unwrap();
+        assert!(LauncherSettingsFile::load_or_create(&path).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{ not json");
+    }
+}

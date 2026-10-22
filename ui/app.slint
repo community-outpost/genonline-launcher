@@ -1,6 +1,9 @@
 import { Theme } from "theme.slint";
 import { InstallerScreen } from "screens/installer.slint";
 import { LauncherScreen } from "screens/launcher.slint";
+import { Candidate } from "types.slint";
+
+export { Candidate }
 
 export component App inherits Window {
     title: "Generals Online";
@@ -21,6 +24,26 @@ export component App inherits Window {
     in-out property <bool> acknowledged;
     in property <string> error-message;
     in property <string> storage-note;
+    // Setup: detected Zero Hour folders (at most two are shown).
+    in property <[Candidate]> candidates;
+    // Review and Options: the installed executable and Community Patch, with a tone (green | tan | danger).
+    in property <string> exe-text;
+    in property <string> exe-tone: "tan";
+    in property <string> patch-text;
+    in property <string> patch-tone: "tan";
+    // Launcher home facts and state.
+    in property <string> version-text: "Version —";
+    in property <string> patch-fact;
+    in property <string> anticheat-text;
+    in property <bool> anticheat-ready;
+    in property <bool> has-test-client;
+    in property <bool> game-running;
+    in property <string> status-title;
+    in property <string> launch-error;
+    in property <string> play-text;
+    in property <bool> can-play: true;
+    // Screenshot fixture only: draws the placeholder update download (no update flow exists yet).
+    in property <bool> preview-update: false;
     // Launcher stage only: 0 home, 1 options. Options tab: 0 Gameplay ... 5 Troubleshooting.
     in-out property <int> launcher-view: 0;
     in-out property <int> options-tab: 1;
@@ -28,8 +51,13 @@ export component App inherits Window {
     private property <bool> de: root.language == 1;
     callback advance();
     callback go-back();
+    // Setup "Finish setup": validates, persists the game folder and language, opens the launcher.
     callback create-profile();
     callback language-changed(int);
+    callback browse();
+    callback pick-candidate(int);
+    callback play();
+    callback channel-changed(int);
 
     // Ground with a soft tan glow near the top right.
     Rectangle {
@@ -51,17 +79,41 @@ export component App inherits Window {
         acknowledged <=> root.acknowledged;
         error-message: root.error-message;
         storage-note: root.storage-note;
+        candidates: root.candidates;
+        exe-text: root.exe-text;
+        exe-tone: root.exe-tone;
+        patch-text: root.patch-text;
+        patch-tone: root.patch-tone;
         advance => { root.advance(); }
         go-back => { root.go-back(); }
         create-profile => { root.create-profile(); }
         language-changed(index) => { root.language-changed(index); }
+        browse => { root.browse(); }
+        pick-candidate(index) => { root.pick-candidate(index); }
     }
     if root.stage == 3: LauncherScreen {
         de: root.de;
         game-path: root.game-path;
         storage-note: root.storage-note;
+        exe-text: root.exe-text;
+        exe-tone: root.exe-tone;
+        patch-text: root.patch-text;
+        patch-tone: root.patch-tone;
+        version-text: root.version-text;
+        patch-fact: root.patch-fact;
+        anticheat-text: root.anticheat-text;
+        anticheat-ready: root.anticheat-ready;
+        has-test-client: root.has-test-client;
+        game-running: root.game-running;
+        status-title: root.status-title;
+        launch-error: root.launch-error;
+        play-text: root.play-text;
+        can-play: root.can-play;
+        preview-update: root.preview-update;
         launcher-view <=> root.launcher-view;
         options-tab <=> root.options-tab;
         channel <=> root.channel;
+        play => { root.play(); }
+        channel-changed(index) => { root.channel-changed(index); }
     }
 }

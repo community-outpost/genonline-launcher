@@ -4,6 +4,7 @@ import { GoButton } from "../components/button.slint";
 import { Field, Select, Checkbox } from "../components/field.slint";
 import { Plate, StatusPill, NoticeTag, Tag, KeyValue } from "../components/surface.slint";
 import { StepItem } from "../components/nav.slint";
+import { Candidate } from "../types.slint";
 
 component Scrims inherits Rectangle {
     // The website hero scrims, in order: horizontal, bottom, top.
@@ -109,6 +110,13 @@ export component InstallerScreen inherits Rectangle {
     callback go-back();
     callback create-profile();
     callback language-changed(int);
+    callback browse();
+    callback pick-candidate(int);
+    in property <[Candidate]> candidates;
+    in property <string> exe-text;
+    in property <string> exe-tone: "tan";
+    in property <string> patch-text;
+    in property <string> patch-tone: "tan";
 
     private property <bool> on-review: root.stage == 2;
 
@@ -133,7 +141,7 @@ export component InstallerScreen inherits Rectangle {
             Text {
                 x: parent.width - self.width - 28px;
                 height: parent.height;
-                text: root.de ? "Einrichtungsvorschau" : "Setup preview";
+                text: root.de ? "Einrichtung" : "Setup";
                 color: Theme.legal;
                 font-size: 12.5px;
                 vertical-alignment: center;
@@ -204,7 +212,7 @@ export component InstallerScreen inherits Rectangle {
                             }
                         }
                         Text {
-                            text: root.de ? "Die Vorschau installiert nichts und lädt nichts herunter." : "This preview does not install or download anything.";
+                            text: root.de ? "Die Einrichtung installiert und lädt noch nichts herunter." : "Setup does not install or download anything yet.";
                             color: Theme.muted;
                             font-size: 13px;
                             wrap: word-wrap;
@@ -289,7 +297,7 @@ export component InstallerScreen inherits Rectangle {
                             max-width: 560px;
                             Icon { name: "shield"; size: 16px; tint: Theme.muted; y: 2px; }
                             Text {
-                                text: root.de ? "Diese Vorschau prüft nur, ob Spieldateien vorhanden sind, und erstellt auf Wunsch ein separates Testprofil. Sie installiert, verändert oder startet das Spiel nicht." : "This preview only checks for game files and optionally creates a separate test profile. It does not install, modify or launch the game.";
+                                text: root.de ? "Die Einrichtung prüft nur, ob Spieldateien vorhanden sind, und merkt sich ihren Ort. Das Spiel wird dabei nicht installiert oder verändert." : "Setup only checks for your game files and remembers where they are. It does not install or modify the game.";
                                 color: Theme.muted;
                                 font-size: 13.5px;
                                 wrap: word-wrap;
@@ -335,7 +343,7 @@ export component InstallerScreen inherits Rectangle {
                                 invalid: root.error-message != "";
                                 accepted => { root.advance(); }
                             }
-                            GoButton { kind: "outline"; text: root.de ? "Durchsuchen" : "Browse"; icon: "folder"; enabled: false; }
+                            GoButton { kind: "outline"; text: root.de ? "Durchsuchen" : "Browse"; icon: "folder"; clicked => { root.browse(); } }
                         }
                         Text {
                             text: root.de ? "Gesucht: Generals.exe und W3DZH.big. Das Vorhandensein dieser Dateien bestätigt weder Version noch Integrität." : "Looks for Generals.exe and W3DZH.big. Their presence does not verify a version or file integrity.";
@@ -355,19 +363,21 @@ export component InstallerScreen inherits Rectangle {
                             font-weight: 700;
                             vertical-alignment: center;
                         }
-                        Tag { text: root.de ? "Beispiel" : "Example"; y: 3px; }
+                    }
+                    if root.candidates.length == 0: Text {
+                        text: root.de ? "Es wurde keine Zero-Hour-Installation automatisch gefunden. Wähle deinen Ordner mit Durchsuchen." : "No Zero Hour installation was found automatically. Use Browse to pick your folder.";
+                        color: Theme.muted;
+                        font-size: 14.5px;
+                        wrap: word-wrap;
                     }
                     HorizontalLayout {
                         spacing: 12px;
-                        CandidateCard {
-                            title: root.de ? "Zero Hour (Steam)" : "Zero Hour (Steam)";
-                            path: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Zero Hour";
-                            tag: root.de ? "Vorschau" : "Preview";
-                        }
-                        CandidateCard {
-                            title: root.de ? "Zero Hour (EA App)" : "Zero Hour (EA app)";
-                            path: "C:\\Program Files\\EA Games\\Command and Conquer Generals Zero Hour";
-                            tag: root.de ? "Vorschau" : "Preview";
+                        for candidate[i] in root.candidates: CandidateCard {
+                            title: candidate.title;
+                            path: candidate.path;
+                            tag: candidate.tag;
+                            accent: candidate.path == root.game-path;
+                            clicked => { root.pick-candidate(i); }
                         }
                     }
                     Rectangle { vertical-stretch: 1; }
@@ -388,7 +398,7 @@ export component InstallerScreen inherits Rectangle {
                             font-weight: 700;
                         }
                         Text {
-                            text: root.de ? "Prüfe die Angaben, bevor das Testprofil erstellt wird." : "Check the details before the prototype profile is created.";
+                            text: root.de ? "Prüfe die Angaben, bevor deine Einrichtung gespeichert wird." : "Check the details before your setup is saved.";
                             color: Theme.muted;
                             font-size: 16px;
                         }
@@ -410,12 +420,12 @@ export component InstallerScreen inherits Rectangle {
                             KeyValue { label: root.de ? "Ordner" : "Folder"; value: root.game-path; }
                             KeyValue {
                                 label: root.de ? "Programmversion" : "Executable version";
-                                StatusPill { tone: "tan"; icon: "shield"; text: root.de ? "Nicht verifiziert" : "Unverified"; y: (parent.height - self.height) / 2; }
+                                StatusPill { tone: root.exe-tone; icon: root.exe-tone == "green" ? "check" : "shield"; text: root.exe-text; y: (parent.height - self.height) / 2; }
                             }
                             KeyValue {
                                 last: true;
                                 label: root.de ? "Community-Patch" : "Community patch";
-                                StatusPill { tone: "tan"; icon: "shield"; text: root.de ? "Nicht verifiziert" : "Unverified"; y: (parent.height - self.height) / 2; }
+                                StatusPill { tone: root.patch-tone; icon: root.patch-tone == "green" ? "check" : "shield"; text: root.patch-text; y: (parent.height - self.height) / 2; }
                             }
                         }
                         Plate {
@@ -432,9 +442,9 @@ export component InstallerScreen inherits Rectangle {
                                 height: 26px;
                             }
                             for line in [
-                                root.de ? "Es werden nur Dateinamen gelesen." : "Only file names are read.",
-                                root.de ? "Ein separates Testprofil wird erstellt." : "A separate prototype profile is created.",
-                                root.de ? "Dein Spiel wird nicht installiert oder verändert." : "Your game is never installed or changed.",
+                                root.de ? "Spielordner und Sprache werden für diesen Launcher gespeichert." : "Your game folder and language are saved for this launcher.",
+                                root.de ? "Deine Spieldateien werden nur gelesen, nie verändert." : "Your game files are only read, never changed.",
+                                root.de ? "Es wird noch nichts heruntergeladen oder installiert." : "Nothing is downloaded or installed yet.",
                             ]: HorizontalLayout {
                                 spacing: 10px;
                                 Icon { name: "check"; size: 16px; tint: Theme.green; y: 2px; }
@@ -446,7 +456,7 @@ export component InstallerScreen inherits Rectangle {
                         pad: 20px;
                         Checkbox {
                             checked <=> root.acknowledged;
-                            text: root.de ? "Ich verstehe: Dies erstellt nur ein Testprofil." : "I understand: this only creates a prototype profile.";
+                            text: root.de ? "Das ist mein Zero-Hour-Ordner." : "This is my Zero Hour folder.";
                         }
                     }
                     ErrorPlate { message: root.error-message; }
@@ -488,7 +498,7 @@ export component InstallerScreen inherits Rectangle {
                     width: next.preferred-width;
                     next := GoButton {
                         y: (parent.height - self.height) / 2;
-                        text: root.on-review ? (root.de ? "Testprofil erstellen" : "Create prototype profile") : (root.de ? "Weiter" : "Continue");
+                        text: root.on-review ? (root.de ? "Einrichtung abschließen" : "Finish setup") : (root.de ? "Weiter" : "Continue");
                         icon: root.on-review ? "check" : "";
                         enabled: !root.on-review || root.acknowledged;
                         clicked => {

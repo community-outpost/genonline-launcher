@@ -145,6 +145,10 @@ export component OptionsView inherits Rectangle {
     in-out property <int> tab;
     in property <string> storage-note;
     in property <string> game-path;
+    in property <string> exe-text;
+    in property <string> exe-tone: "tan";
+    in property <string> patch-text;
+    in property <string> patch-tone: "tan";
     callback back();
 
     private property <int> resolution: 0;
@@ -363,8 +367,8 @@ export component OptionsView inherits Rectangle {
                 HorizontalLayout {
                     spacing: 8px;
                     alignment: start;
-                    StatusPill { tone: "tan"; text: root.de ? "Programmversion: Nicht verifiziert" : "Executable: Unverified"; }
-                    StatusPill { tone: "tan"; text: root.de ? "Community-Patch: Nicht verifiziert" : "Community patch: Unverified"; }
+                    StatusPill { tone: root.exe-tone; text: (root.de ? "Programmversion: " : "Executable: ") + root.exe-text; }
+                    StatusPill { tone: root.patch-tone; text: (root.de ? "Community-Patch: " : "Community patch: ") + root.patch-text; }
                 }
             }
             Rectangle { }

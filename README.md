@@ -1,54 +1,84 @@
-# Setup and launcher UX prototype
+# Generals Online launcher: Rust + Slint port
 
-A deliberately isolated Rust + Slint experiment: a distinct language-first setup stage becomes a launcher in the same application. **This is a UX/state prototype, not a working installer or the completed installation vertical slice.** Existing C# / Burn code is untouched.
+A Rust + Slint port of the C# WPF launcher, built in phases (see [`docs/PORTING_SPEC.md`](docs/PORTING_SPEC.md) for the behaviour being ported and [`docs/PORT_STATUS.md`](docs/PORT_STATUS.md) for what is done). **Phase 1 is in: configuration, logging, settings I/O, game detection, launching and the real setup flow. There is no updater yet**, so this build cannot download or install game files. Existing C# / Burn code is untouched.
 
 ## Try it
 
-Requires a Rust toolchain (Slint 1.18.1 requires Rust 1.92 or newer) and Windows MSVC build tools.
+Requires a Rust toolchain (Slint 1.18.1 needs Rust 1.92 or newer) and Windows MSVC build tools (the resource compiler embeds the application manifest).
 
 ```powershell
-cargo run --manifest-path prototypes/rust-launcher/Cargo.toml
+cargo run --manifest-path prototypes/rust-launcher/Cargo.toml -- --data-dir D:\Scratch\GeneralsOnlineLauncher
 ```
 
-Default mode writes no application state. English and German are selectable on the first screen. Enter an absolute Zero Hour folder path, review the limitations, and explicitly choose **Create prototype profile** to see the launcher. Presence checks only read metadata for `Generals.exe` and `W3DZH.big`; they do not identify versions, authenticate files or prove compatibility. Play and Update are intentionally disabled. Multiple-version management and replay routing are out of scope for the initial version.
+`--data-dir ABSOLUTE_DIR` redirects **all launcher-owned state** into one scratch folder, so you can try the app without touching your real settings:
 
-To exercise persistence, explicitly provide a dedicated disposable folder:
-
-```powershell
-cargo run --manifest-path prototypes/rust-launcher/Cargo.toml -- --data-dir D:\Scratch\GeneralsOnlinePrototype
-```
-
-Confirmation creates only `prototype-profile.json` in that directory. Reopening with the same argument enters the launcher preview. It does not imply a successful game installation. Existing profiles are never overwritten. Malformed/unsupported profiles cause a startup error instead of silently overwriting data; use a fresh scratch directory to restart setup. Do not use your game or production application-state directory as the scratch directory.
-
-## Boundaries
-
-| Implemented | Not implemented or validated |
+| Real location | With `--data-dir D` |
 |---|---|
-| Native software-rendered Slint window; English/German UI | Native-speaker localization review; six-language parity |
-| Welcome → game location → review → launcher | Actual installation, downloads, progress or rollback |
-| Read-only file-presence validation; explicit confirmation | Trusted executable / community-patch catalog or matching |
-| Optional explicit profile persistence; reopen state | Self-copy, application registration, shortcuts, file associations |
-| Isolated state and persistence tests | Sandbox installation/reopen, update, uninstall, UAC or recovery acceptance |
+| `HKCU\Software\GeneralsOnline\InstallPath` | `D\install-path.txt` |
+| `%LOCALAPPDATA%\GeneralsOnline\` (logs, `launcher-ui.json`, caches) | `D\LocalAppData\GeneralsOnline\` |
+| `Documents\Command and Conquer Generals Zero Hour Data\` (`GeneralsOnlineData\launcher.json`, `settings.json`, `Options.ini`) | `D\Documents\Command and Conquer Generals Zero Hour Data\` |
 
-No game is launched or changed. There is no elevated helper, registry access, automatic network request, SQLite store, or production installer integration. This build targets the host architecture; it does not establish a supported OS or CPU matrix. Runtime OS error details may remain in the OS language. Profile saving is create-only, not transactional: a failed write can leave an invalid profile, which is reported on reopening.
+Without the flag the app uses the real locations. Detection of the game is always read-only against the real registry, Steam libraries and file system. Any other command-line argument is forwarded to the game, as the C# launcher does (`-win`, `-xres N` and `-yres N` also override the saved launch options).
+
+Do **not** point `--data-dir` at your game folder. Pressing Play in a `--data-dir` session still starts the real game executable of the selected folder.
+
+### What you see
+
+1. **Setup** (first run, or when the saved folder no longer contains `W3DZH.big`): language, game location (detected Steam/EA/saved folders, Browse button, real validation), review and **Finish setup**, which saves the folder and language. On later starts the app opens straight into the launcher.
+2. **Launcher home**: real game folder, installed executable version, Community Patch version and anti-cheat state; the client channel select (shown only when the test-environment executable exists) is saved to `launcher.json`; **Play** starts the game; while any game process runs the button shows "Game running".
+
+## What is real and what is preview
+
+| Real (Phase 1) | Still preview data or not implemented |
+|---|---|
+| Embedded `updater.settings.json`, validation, URL helpers | Update check, download, install, repair, elevated helper (Phase 2) |
+| Log file with rotation and redaction | Players-online chip, stats line, radar (labelled "Preview data") |
+| `settings.json` / `launcher.json` / `Options.ini` read and write | Options pages are mock-ups: nothing is saved ("Preview, nothing is saved") |
+| Game detection (registry 32/64, Steam, saved path) and setup validation | Diagnostics page (labelled "Preview data"), Control Bar Pro, map-cache repair |
+| Launch: exe selection, EAC launcher, args, working dir, restart marker | Network status: Play always assumes online (EAC enabled when configured) |
+| 1 s process monitor with the 3-quiet-polls exit rule | Community Patch lookup of unknown hashes through GitHub |
+| Installed executable identity and Community Patch hash lookup | Self-update, initial-setup pipe worker |
+
+The "downloading update" bar on the launcher home appears only in the screenshot fixtures.
+
+## Architecture
+
+`src/lib.rs` is the module root; everything except the Slint glue lives in the library so it is unit-testable without a window. `src/main.rs` maps state onto the `App` properties.
+
+| Module | Role | Spec |
+|---|---|---|
+| `config` | Embedded `config/updater.settings.json` (copy of the C# file), serde model, `validate()`, base/manifest/asset URL helpers | 1.1 |
+| `log` | `LauncherLog` port: per-session file, retention of 10, 512 KiB rotation to `.previous.log`, 400-entry ring, sanitiser | 14.1 |
+| `fsutil` | Atomic write, containment, reparse-point checks, CRC-32, SHA-256 | 16(a) |
+| `paths` | All state locations, folder providers, install-path store, `--data-dir` override | 1.2-1.4 |
+| `registry` | Thin `winreg` wrapper (HKCU/HKLM, 32/64-bit views) | 16(c) |
+| `settings::json` | `settings.json` (unknown fields round-trip) and `launcher.json` (keeps the `prefer_experiemental_client` typo) | 1.2 |
+| `settings::ini` | Line-preserving `Options.ini` reader/writer, settings table, derived values | 10 |
+| `detect` | `GameInstallationLocator`, Steam VDF parsing, setup-time validation | 2 |
+| `anticheat` | Provider availability and selection | 7 |
+| `version` | Embedded release identity, `.generalsonline-version`, Community Patch hash | 4.3, 6.1 |
+| `restart` | `pending-system-restart.json` marker | 1.3, 3 |
+| `process` | Exe selection, args, `Spawner`/`ProcessTable` traits, 3-quiet-polls session tracker | 3, 15 |
+| `display` | Native resolution fallback for `-xres/-yres` | 10.3 |
+| `app_state` | Setup state machine, persisted setup, launcher state, game monitor | 13 |
+| `text` | English/German strings that depend on runtime values | - |
+
+Registry, known folders, process creation and process enumeration are behind small traits, so no test starts the real game or reads the machine. Tests that must read the real machine are `#[ignore]`d.
+
+Embedded manifest (`resources/app.manifest`): `asInvoker`, PerMonitorV2 DPI, long paths. The resource script also stamps PE FileVersion 1.0.13.0, which the Burn installer requires of the worker. Release builds use the Windows GUI subsystem (no console window).
 
 ## Development
 
 ```powershell
 cargo fmt --manifest-path prototypes/rust-launcher/Cargo.toml -- --check
-cargo test --manifest-path prototypes/rust-launcher/Cargo.toml --locked
-cargo build --manifest-path prototypes/rust-launcher/Cargo.toml --locked
+cargo clippy --manifest-path prototypes/rust-launcher/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path prototypes/rust-launcher/Cargo.toml
+cargo build --manifest-path prototypes/rust-launcher/Cargo.toml
 ```
 
-The executable is `target/debug/generals-online-prototype.exe` inside this directory. `src/lib.rs` owns the setup state and profile boundary; `src/main.rs` wires callbacks; `ui/` owns presentation (see below). UI text is intentionally local to this experiment, not yet a production translation catalog. `Cargo.lock` pins the resolved dependency graph.
+Tests use `tempfile` directories only; they never write to a real game folder or Documents. To sanity-check detection on your machine (read-only): `cargo test --manifest-path prototypes/rust-launcher/Cargo.toml -- --ignored --nocapture detect`.
 
-Validated locally on 2026-10-19 with Rust 1.98.1: `cargo test` passed 10 state/persistence tests; `cargo build --locked` and formatting checks passed. The Slint UI compiled successfully. These are build/unit results, not GUI, accessibility, installation or Sandbox acceptance results.
-
-The rollback boundary is this entire `prototypes/rust-launcher` directory; it has no integration into existing installer projects. No commit is required to evaluate it.
-
-## Next evidence needed
-
-Validate the visible UI and keyboard/assistive-technology behaviour, then implement a separately tested install engine with a trusted version catalog and crash-safe state. Prove actual install, reopen, update and uninstall in an isolated Sandbox before replacing any existing distribution path. The prototype must not be shipped as the installer.
+The executable is `target/debug/generals-online-prototype.exe`. Phase 2 must rename the binary to `Launcher.exe` (the C# updater requires the helper copy to be named that, spec section 4.5). `Cargo.lock` pins the dependency graph. UI text for this experiment lives in the Slint files and `src/text.rs`, not in a production translation catalog.
 
 ## Render actual UI screenshots
 
@@ -58,7 +88,7 @@ From the repository root:
 cargo run --manifest-path prototypes/rust-launcher/Cargo.toml --example capture -- artifacts/installer/rust-prototype-preview
 ```
 
-The example renders the same compiled `App` component with Slint's headless software renderer at 1280×800. It writes PNGs for Welcome (English/German), game location (plus error), review (plain, acknowledged, error), launcher home (English, German, test channel and `launcher-home-min` at the 1120×700 minimum window size) and the Options Display, Content & plugins and Troubleshooting tabs (plus `launcher-options-min`) without opening a native window or touching game/profile files. Later pages use an explicitly labelled fixture path; these screenshots demonstrate rendering, not successful navigation or installation. The example directly selects page properties and does not exercise the application's callbacks.
+The example renders the same compiled `App` component with Slint's headless software renderer at 1280×800 (and 1120×700). It writes PNGs for Welcome (English/German), game location (plus error and "none found"), review, launcher home (update fixture, test channel, ready, game running, German) and the Options tabs, without opening a native window or touching game or launcher state. It sets properties directly with fixture data (`Zero Hour (screenshot fixture)` paths, version `240117`); it does not exercise the callbacks.
 
 Sources: [Slint Rust integration](https://docs.slint.dev/latest/docs/rust/slint_build/), [Slint 1.18.1 package](https://crates.io/crates/slint/1.18.1). The package declares `GPL-3.0-only`; a full dependency/distribution licensing audit remains required before release.
 
@@ -69,13 +99,14 @@ The UI is a hand port of the Generals Online website theme (dark ground, tan acc
 | Path | Contents |
 |---|---|
 | `ui/theme.slint` | `Theme` global: colour, tint and radar tokens, font family |
+| `ui/types.slint` | `Candidate` struct (a detected game folder) |
 | `ui/components/` | `GoButton`, `Field`/`Select`/`Checkbox`, `Plate`/`StatusPill`/`Tag`/`KeyValue`/`ProgressBar`/`LiveDot`, `StepItem`/`TabItem`/`Segmented`, `Radar`, `Icon` |
 | `ui/screens/` | `installer.slint` (stages 0-2), `launcher.slint` (stage 3 home), `options.slint` (launcher Options view) |
 | `ui/assets/` | Logo, mark, icon, hero poster and world-dot map copied from the website brand assets |
 
-The launcher home is a thin header (logo, live-count chip, Options gear), a full-bleed stage where an unboxed radar fills the right side and fades into the ground behind the title, and an anchored action bar (status and facts on the left; channel selector, Update and play, Play without updating on the right; a thin update-progress line on its top edge). The storage note renders inside the action bar's status block.
+The launcher home is a thin header (logo, live-count chip, Options gear), a full-bleed stage where an unboxed radar fills the right side and fades into the ground behind the title, and an anchored action bar (status and facts on the left; channel selector and Play on the right). The fixture-only update state adds a thin progress line, "Update and play" and "Play without updating". The storage note (shown with `--data-dir`) renders inside the action bar's status block.
 
-Extra `App` properties for the launcher stage: `launcher-view` (0 home, 1 options), `options-tab` (0 Gameplay ... 5 Troubleshooting; Display, Content & plugins and Troubleshooting are populated) and `channel` (0 live, 1 test). Launcher numbers (players online, radar stats, update progress, diagnostics) are labelled preview data; Update and play, Play without updating, Browse and the diagnostics buttons are no-ops.
+`App` properties for the launcher stage: `launcher-view` (0 home, 1 options), `options-tab` (0 Gameplay ... 5 Troubleshooting; Display, Content & plugins and Troubleshooting are populated) and `channel` (0 live, 1 test, saved through the `channel-changed` callback). Real facts arrive through `version-text`, `patch-fact`, `anticheat-text`/`anticheat-ready`, `exe-text`/`exe-tone` and `patch-text`/`patch-tone`; game state through `game-running`, `status-title`, `launch-error`, `play-text`, `can-play` and `has-test-client`; setup through `candidates` plus the `browse` and `pick-candidate` callbacks. `create-profile` keeps its prototype name and is now "Finish setup". `preview-update` draws the placeholder update download and is only set by the screenshot example. Players online, radar stats and diagnostics are labelled preview data; the diagnostics buttons and the Options pages are still no-ops.
 
 **Fonts.** The site's typeface, Play (400, 700), is bundled in `ui/fonts/` from [google/fonts](https://github.com/google/fonts/tree/main/ofl/play) under the SIL Open Font License 1.1 (`ui/fonts/OFL.txt`) and imported at the top of `ui/theme.slint`.
 

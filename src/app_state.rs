@@ -1,0 +1,778 @@
+//! Application state (porting spec sections 1.3, 13): the setup flow, the persisted setup
+//! outcome, the launcher home model and the game monitor shared with the UI.
+//!
+//! This module has no UI dependency; `main.rs` maps it onto the Slint `App` properties.
+
+use crate::{
+    anticheat,
+    config::UpdaterSettings,
+    detect::{self, DirectoryError},
+    display, fsutil, log,
+    paths::AppPaths,
+    process::{
+        self, LaunchError, LaunchInputs, LaunchOptions, LaunchPlan, ProcessTable, SessionTracker,
+        Spawner,
+    },
+    restart,
+    settings::{
+        ini::IniDocument,
+        json::{GameSettingsFile, LauncherSettingsFile, SettingsError},
+    },
+    version::{self, PatchStatus},
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    ffi::OsString,
+    fs, io,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Language {
+    #[default]
+    English,
+    German,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Stage {
+    #[default]
+    Welcome,
+    Game,
+    Review,
+    Launcher,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Validation {
+    PathRequired,
+    PathNotAbsolute,
+    DriveRoot,
+    LinkedPath,
+    MissingGameFiles,
+    AcknowledgementRequired,
+    InvalidStage,
+}
+
+impl From<DirectoryError> for Validation {
+    fn from(error: DirectoryError) -> Self {
+        match error {
+            DirectoryError::Required => Self::PathRequired,
+            DirectoryError::NotLocalAbsolute => Self::PathNotAbsolute,
+            DirectoryError::DriveRoot => Self::DriveRoot,
+            DirectoryError::ReparsePoint => Self::LinkedPath,
+            DirectoryError::MissingGameFiles => Self::MissingGameFiles,
+        }
+    }
+}
+
+/// Setup-time validation of a typed or browsed game folder (spec section 2). Returns the
+/// normalised folder.
+pub fn validate_game(path: &str) -> Result<PathBuf, Validation> {
+    detect::validate_setup_directory(path).map_err(Validation::from)
+}
+
+/// What the user chose, ready to persist.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SetupChoice {
+    pub language: Language,
+    pub game_directory: PathBuf,
+}
+
+#[derive(Default, Debug)]
+pub struct Session {
+    pub stage: Stage,
+    pub language: Language,
+    pub game_directory: String,
+    pub acknowledged: bool,
+}
+
+impl Session {
+    /// Straight into the launcher for a folder that was validated earlier.
+    pub fn launcher(language: Language, game_directory: String) -> Self {
+        Self {
+            stage: Stage::Launcher,
+            language,
+            game_directory,
+            acknowledged: false,
+        }
+    }
+
+    /// Trims whitespace and surrounding quotes, as pasted paths often carry them.
+    pub fn set_game_directory(&mut self, raw: &str) {
+        self.game_directory = raw.trim().trim_matches('"').trim().to_owned();
+    }
+
+    pub fn advance(&mut self) -> Result<(), Validation> {
+        self.stage = match self.stage {
+            Stage::Welcome => Stage::Game,
+            Stage::Game => {
+                self.game_directory = validate_game(&self.game_directory)?
+                    .to_string_lossy()
+                    .into_owned();
+                self.acknowledged = false;
+                Stage::Review
+            }
+            _ => return Err(Validation::InvalidStage),
+        };
+        Ok(())
+    }
+
+    pub fn back(&mut self) {
+        self.acknowledged = false;
+        self.stage = match self.stage {
+            Stage::Review => Stage::Game,
+            Stage::Game => Stage::Welcome,
+            other => other,
+        };
+    }
+
+    /// The choice to persist. The folder is validated again here, so files removed after the
+    /// earlier check are caught, and the user must have confirmed.
+    pub fn choice(&self) -> Result<SetupChoice, Validation> {
+        if self.stage != Stage::Review {
+            return Err(Validation::InvalidStage);
+        }
+        let game_directory = validate_game(&self.game_directory)?;
+        if !self.acknowledged {
+            return Err(Validation::AcknowledgementRequired);
+        }
+        Ok(SetupChoice {
+            language: self.language,
+            game_directory,
+        })
+    }
+
+    pub fn complete(&mut self) {
+        self.stage = Stage::Launcher;
+        self.acknowledged = false;
+    }
+}
+
+const UI_STATE_SCHEMA: u32 = 1;
+const UI_STATE_LIMIT: u64 = 16 * 1024;
+
+/// Launcher-owned UI preferences (`%LOCALAPPDATA%\GeneralsOnline\launcher-ui.json`). The C#
+/// launcher has no language setting; this file is new and ignored by it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiState {
+    pub schema: u32,
+    pub language: Language,
+}
+
+pub fn load_ui_state(path: &Path) -> io::Result<Option<UiState>> {
+    let bytes = match fsutil::read_limited(path, UI_STATE_LIMIT) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let state: UiState = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
+    if state.schema != UI_STATE_SCHEMA {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Unsupported launcher UI state",
+        ));
+    }
+    Ok(Some(state))
+}
+
+pub fn save_ui_state(path: &Path, language: Language) -> io::Result<()> {
+    let state = UiState {
+        schema: UI_STATE_SCHEMA,
+        language,
+    };
+    let json = serde_json::to_vec_pretty(&state).map_err(io::Error::other)?;
+    fsutil::atomic_write(path, &json)
+}
+
+/// The first session: the launcher when a valid game folder is already saved, otherwise setup.
+/// A malformed UI state is logged and ignored (English); it is never overwritten until setup
+/// finishes.
+pub fn initial_session(paths: &AppPaths, updater: &UpdaterSettings) -> Session {
+    let language = match load_ui_state(&paths.ui_state()) {
+        Ok(state) => state.map(|s| s.language).unwrap_or_default(),
+        Err(error) => {
+            log::warning("Startup", &format!("Ignoring launcher UI state: {error}"));
+            Language::default()
+        }
+    };
+    let validation_file = &updater.installation_discovery.validation_file;
+    if let Some(saved) = paths.install_store().get()
+        && let Some(directory) = detect::normalize_directory(&saved)
+        && detect::has_game_installation(&directory, validation_file)
+    {
+        return Session::launcher(language, directory.to_string_lossy().into_owned());
+    }
+    Session {
+        language,
+        ..Session::default()
+    }
+}
+
+/// "Finish setup": persists the language and the game folder into the launcher's real state
+/// locations (`HKCU\Software\GeneralsOnline\InstallPath`, or the data-dir stand-in). Never
+/// touches the game folder.
+pub fn finish_setup(
+    paths: &AppPaths,
+    updater: &UpdaterSettings,
+    choice: &SetupChoice,
+) -> io::Result<()> {
+    save_ui_state(&paths.ui_state(), choice.language)?;
+    let saved = detect::persist_if_valid(
+        paths.install_store().as_ref(),
+        &choice.game_directory,
+        &updater.installation_discovery.validation_file,
+    )?;
+    if saved {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "The game files are no longer in the selected folder",
+        ))
+    }
+}
+
+/// launcher.json plus the effective launch options for the launcher home.
+#[derive(Debug)]
+pub struct LauncherState {
+    pub game_dir: PathBuf,
+    pub launcher: LauncherSettingsFile,
+    pub options: LaunchOptions,
+}
+
+impl LauncherState {
+    /// Mirrors the first-load steps of the C# launcher page (spec 13.3): create
+    /// `GeneralsOnlineData`, load or create launcher.json, apply the Options.ini resolution and
+    /// the command-line overrides. Problems are logged and fall back to defaults; a malformed
+    /// launcher.json is never overwritten.
+    pub fn load(paths: &AppPaths, game_dir: PathBuf, args: &[OsString]) -> Self {
+        if let Err(error) = fs::create_dir_all(paths.game_data_dir()) {
+            log::error(
+                "Settings",
+                "Could not create the GeneralsOnlineData folder",
+                &error,
+            );
+        }
+        let launcher = match LauncherSettingsFile::load_or_create(&paths.launcher_json()) {
+            Ok(settings) => settings,
+            Err(error) => {
+                log::error(
+                    "Settings",
+                    "Failed to load launcher.json; using defaults",
+                    &error,
+                );
+                LauncherSettingsFile::default()
+            }
+        };
+        let ini = match IniDocument::read(&paths.options_ini()) {
+            Ok(document) => document.values(),
+            Err(error) => {
+                log::warning("Settings", &format!("Options.ini is unreadable: {error}"));
+                Default::default()
+            }
+        };
+        let options = LaunchOptions::resolve(&launcher, &ini, display::native_resolution, args);
+        Self {
+            game_dir,
+            launcher,
+            options,
+        }
+    }
+
+    /// The channel selector is only offered when the test executable exists.
+    pub fn has_test_client(&self) -> bool {
+        process::has_test_client(&self.game_dir)
+    }
+
+    /// `prefer_experiemental_client == false` selects the test environment.
+    pub fn use_test_client(&self) -> bool {
+        !self.launcher.prefer_experiemental_client
+    }
+
+    /// Persists the channel choice. Only `prefer_experiemental_client` changes: the file is read
+    /// again first so edits made elsewhere survive, and unknown fields are kept.
+    pub fn set_use_test_client(
+        &mut self,
+        paths: &AppPaths,
+        use_test: bool,
+    ) -> Result<(), SettingsError> {
+        let path = paths.launcher_json();
+        let mut latest = LauncherSettingsFile::load_or_create(&path)?;
+        latest.prefer_experiemental_client = !use_test;
+        latest.save(&path)?;
+        self.launcher = latest;
+        Ok(())
+    }
+
+    /// Resolves the launch (exe choice, EAC, pending restart, arguments) without starting it.
+    pub fn plan_play(
+        &self,
+        paths: &AppPaths,
+        game_args: &[OsString],
+        offline: bool,
+    ) -> Result<LaunchPlan, LaunchError> {
+        let settings = match GameSettingsFile::try_load(&paths.settings_json()) {
+            Ok(settings) => settings,
+            Err(error) => {
+                // An unreadable settings.json simply disables EAC, as in the C# launcher.
+                log::warning("Game", &format!("settings.json could not be read: {error}"));
+                None
+            }
+        };
+        let pending = restart::pending_now(&paths.pending_restart()).map(|p| p.component);
+        process::plan_launch(&LaunchInputs {
+            game_dir: &self.game_dir,
+            incoming_args: game_args,
+            options: self.options,
+            use_test_client: self.use_test_client(),
+            settings: settings.as_ref(),
+            offline,
+            pending_restart: pending,
+        })
+    }
+}
+
+/// The process monitor shared by the UI thread (which starts the game) and the 1 s polling
+/// thread.
+pub struct GameMonitor {
+    tracker: Mutex<SessionTracker>,
+    table: Arc<dyn ProcessTable>,
+}
+
+impl GameMonitor {
+    pub fn new(table: Arc<dyn ProcessTable>) -> Self {
+        Self {
+            tracker: Mutex::new(SessionTracker::default()),
+            table,
+        }
+    }
+
+    /// One poll; returns whether the game counts as running.
+    pub fn poll(&self) -> bool {
+        self.lock().poll(self.table.as_ref())
+    }
+
+    pub fn launch(&self, plan: &LaunchPlan, spawner: &dyn Spawner) -> Result<(), LaunchError> {
+        process::launch(plan, spawner, &mut self.lock())
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, SessionTracker> {
+        self.tracker
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// What the launcher home shows about the installation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Home {
+    pub release: Option<String>,
+    pub patch: PatchStatus,
+    pub anticheat_provider: String,
+    pub anticheat_available: bool,
+}
+
+/// Reads the executable and the patch file, so run it off the UI thread.
+pub fn gather_home(paths: &AppPaths, updater: &UpdaterSettings, game_dir: &Path) -> Home {
+    let facts = version::gather_facts(
+        game_dir,
+        paths.documents_data(),
+        updater,
+        &paths.community_patch_cache(),
+    );
+    let configured = GameSettingsFile::try_load(&paths.settings_json())
+        .ok()
+        .flatten()
+        .map(|s| s.plugins.anticheat);
+    let provider = anticheat::resolve(game_dir, configured.as_deref());
+    let available = anticheat::is_available(game_dir, &provider);
+    Home {
+        release: facts.release,
+        patch: facts.patch,
+        anticheat_provider: provider,
+        anticheat_available: available,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::process::{GameChild, GameProcess, LIVE_EXE, TEST_EXE};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    fn game() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("Generals.exe"), "inert test fixture").unwrap();
+        fs::write(dir.path().join("W3DZH.big"), "inert test fixture").unwrap();
+        dir
+    }
+
+    fn updater() -> UpdaterSettings {
+        UpdaterSettings::load_validated().unwrap()
+    }
+
+    #[test]
+    fn first_frame_is_setup() {
+        assert_eq!(Session::default().stage, Stage::Welcome);
+    }
+
+    #[test]
+    fn invalid_game_stays_in_setup() {
+        let mut s = Session::default();
+        s.advance().unwrap();
+        assert_eq!(s.advance(), Err(Validation::PathRequired));
+        assert_eq!(s.stage, Stage::Game);
+    }
+
+    #[test]
+    fn relative_game_is_rejected() {
+        assert_eq!(validate_game("."), Err(Validation::PathNotAbsolute));
+        assert_eq!(
+            validate_game("\\\\server\\share"),
+            Err(Validation::PathNotAbsolute)
+        );
+    }
+
+    #[test]
+    fn missing_files_and_drive_roots_are_rejected() {
+        let empty = tempfile::tempdir().unwrap();
+        assert_eq!(
+            validate_game(&empty.path().to_string_lossy()),
+            Err(Validation::MissingGameFiles)
+        );
+        assert_eq!(validate_game("C:\\\\"), Err(Validation::DriveRoot));
+    }
+
+    #[test]
+    fn review_never_installs_automatically() {
+        let dir = game();
+        let mut s = Session::default();
+        s.set_game_directory(&dir.path().to_string_lossy());
+        s.advance().unwrap();
+        s.advance().unwrap();
+        assert_eq!(s.stage, Stage::Review);
+        assert_eq!(s.choice(), Err(Validation::AcknowledgementRequired));
+    }
+
+    #[test]
+    fn pasted_paths_lose_quotes_and_spaces() {
+        let dir = game();
+        let mut s = Session::default();
+        s.set_game_directory(&format!("  \"{}\"  ", dir.path().display()));
+        assert_eq!(s.game_directory, dir.path().to_string_lossy());
+        s.advance().unwrap();
+        s.advance().unwrap();
+        assert_eq!(s.game_directory, dir.path().to_string_lossy());
+    }
+
+    #[test]
+    fn back_revokes_acknowledgement() {
+        let mut s = Session {
+            stage: Stage::Review,
+            acknowledged: true,
+            ..Default::default()
+        };
+        s.back();
+        assert!(!s.acknowledged);
+        assert_eq!(s.stage, Stage::Game);
+    }
+
+    #[test]
+    fn changing_language_preserves_state() {
+        let mut s = Session {
+            stage: Stage::Review,
+            game_directory: "example".into(),
+            acknowledged: true,
+            ..Default::default()
+        };
+        s.language = Language::German;
+        assert_eq!(s.stage, Stage::Review);
+        assert!(s.acknowledged);
+        assert_eq!(s.game_directory, "example");
+    }
+
+    #[test]
+    fn files_rechecked_at_confirmation() {
+        let dir = game();
+        let mut s = Session {
+            stage: Stage::Review,
+            game_directory: dir.path().to_string_lossy().into(),
+            acknowledged: true,
+            ..Default::default()
+        };
+        fs::remove_file(dir.path().join("Generals.exe")).unwrap();
+        assert_eq!(s.choice(), Err(Validation::MissingGameFiles));
+        s.back();
+        assert!(!s.acknowledged);
+    }
+
+    #[test]
+    fn finish_setup_persists_and_the_next_start_opens_the_launcher() {
+        let game = game();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let updater = updater();
+        // Nothing saved yet: setup.
+        assert_eq!(initial_session(&paths, &updater).stage, Stage::Welcome);
+
+        let s = Session {
+            stage: Stage::Review,
+            game_directory: game.path().to_string_lossy().into(),
+            acknowledged: true,
+            language: Language::German,
+        };
+        let choice = s.choice().unwrap();
+        finish_setup(&paths, &updater, &choice).unwrap();
+        // Finishing twice is fine (the real state is overwritten, not create-only).
+        finish_setup(&paths, &updater, &choice).unwrap();
+
+        let reopened = initial_session(&paths, &updater);
+        assert_eq!(reopened.stage, Stage::Launcher);
+        assert_eq!(reopened.language, Language::German);
+        assert_eq!(reopened.game_directory, game.path().to_string_lossy());
+        // The game folder is untouched.
+        assert_eq!(
+            fs::read_to_string(game.path().join("Generals.exe")).unwrap(),
+            "inert test fixture"
+        );
+        assert_eq!(fs::read_dir(game.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn saved_folder_that_lost_its_files_returns_to_setup_with_the_language() {
+        let game = game();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let updater = updater();
+        let choice = SetupChoice {
+            language: Language::German,
+            game_directory: game.path().to_path_buf(),
+        };
+        finish_setup(&paths, &updater, &choice).unwrap();
+        fs::remove_file(game.path().join("W3DZH.big")).unwrap();
+        let session = initial_session(&paths, &updater);
+        assert_eq!(session.stage, Stage::Welcome);
+        assert_eq!(session.language, Language::German);
+    }
+
+    #[test]
+    fn finish_setup_fails_when_files_vanished() {
+        let game = game();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        fs::remove_file(game.path().join("W3DZH.big")).unwrap();
+        let choice = SetupChoice {
+            language: Language::English,
+            game_directory: game.path().to_path_buf(),
+        };
+        let error = finish_setup(&paths, &updater(), &choice).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert_eq!(paths.install_store().get(), None);
+    }
+
+    #[test]
+    fn unsupported_ui_state_fails_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("launcher-ui.json");
+        fs::write(&path, r#"{"schema":2,"language":"English"}"#).unwrap();
+        assert!(load_ui_state(&path).is_err());
+        fs::write(&path, r#"{"schema":1,"language":"English","extra":1}"#).unwrap();
+        assert!(load_ui_state(&path).is_err());
+        // The app ignores it and shows setup in English instead of crashing.
+        let paths = AppPaths::with_data_dir(dir.path());
+        assert_eq!(
+            initial_session(&paths, &updater()).language,
+            Language::English
+        );
+    }
+
+    #[test]
+    fn oversized_ui_state_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("launcher-ui.json");
+        fs::write(&path, vec![b' '; 16385]).unwrap();
+        assert!(load_ui_state(&path).is_err());
+        assert_eq!(
+            load_ui_state(&dir.path().join("missing.json")).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn launcher_state_creates_files_and_resolves_options() {
+        let game = game();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        fs::create_dir_all(paths.documents_data()).unwrap();
+        fs::write(paths.options_ini(), "Resolution = 1600 900\r\n").unwrap();
+        let state = LauncherState::load(&paths, game.path().to_path_buf(), &["-win".into()]);
+        assert!(paths.launcher_json().is_file());
+        assert_eq!((state.options.width, state.options.height), (1600, 900));
+        assert!(state.options.windowed);
+        assert!(!state.use_test_client());
+        assert!(!state.has_test_client());
+    }
+
+    #[test]
+    fn channel_choice_persists_only_the_channel_flag() {
+        let game = game();
+        fs::write(game.path().join(TEST_EXE), "x").unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        fs::create_dir_all(paths.game_data_dir()).unwrap();
+        fs::write(
+            paths.launcher_json(),
+            r#"{"prefer_experiemental_client":true,"windowed":true,"resolution_width":1280,"resolution_height":720,"future":{"a":1}}"#,
+        )
+        .unwrap();
+        let mut state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
+        assert!(state.has_test_client());
+        state.set_use_test_client(&paths, true).unwrap();
+        assert!(state.use_test_client());
+        let saved =
+            LauncherSettingsFile::parse(&fs::read_to_string(paths.launcher_json()).unwrap())
+                .unwrap();
+        assert!(!saved.prefer_experiemental_client);
+        assert!(saved.windowed);
+        assert_eq!(saved.resolution_width, 1280);
+        assert_eq!(saved.extra["future"]["a"], 1);
+        // A fresh load sees the saved channel.
+        assert!(LauncherState::load(&paths, game.path().to_path_buf(), &[]).use_test_client());
+        state.set_use_test_client(&paths, false).unwrap();
+        assert!(!state.use_test_client());
+    }
+
+    #[test]
+    fn malformed_launcher_json_is_not_overwritten_by_load() {
+        let game = game();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        fs::create_dir_all(paths.game_data_dir()).unwrap();
+        fs::write(paths.launcher_json(), "{ broken").unwrap();
+        let mut state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
+        assert_eq!(
+            fs::read_to_string(paths.launcher_json()).unwrap(),
+            "{ broken"
+        );
+        assert!(state.set_use_test_client(&paths, true).is_err());
+        assert_eq!(
+            fs::read_to_string(paths.launcher_json()).unwrap(),
+            "{ broken"
+        );
+    }
+
+    struct NoProcesses;
+    impl ProcessTable for NoProcesses {
+        fn processes(&self) -> io::Result<Vec<GameProcess>> {
+            Ok(Vec::new())
+        }
+    }
+
+    struct Exited(Arc<AtomicBool>);
+    impl GameChild for Exited {
+        fn has_exited(&mut self) -> bool {
+            self.0.load(Ordering::SeqCst)
+        }
+    }
+
+    struct RecordingSpawner(Arc<AtomicBool>, std::cell::RefCell<Vec<LaunchPlan>>);
+    impl Spawner for RecordingSpawner {
+        fn spawn(&self, plan: &LaunchPlan) -> io::Result<Box<dyn GameChild>> {
+            self.1.borrow_mut().push(plan.clone());
+            Ok(Box::new(Exited(self.0.clone())))
+        }
+    }
+
+    #[test]
+    fn play_launches_through_the_spawner_and_the_monitor_tracks_it() {
+        let game = game();
+        fs::write(game.path().join(LIVE_EXE), "inert").unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
+        let plan = state
+            .plan_play(&paths, &["-quickstart".into()], false)
+            .unwrap();
+        assert_eq!(plan.exe_name, LIVE_EXE);
+        assert_eq!(plan.working_dir, game.path());
+        assert_eq!(plan.args[0], "-quickstart");
+
+        let exited = Arc::new(AtomicBool::new(false));
+        let spawner = RecordingSpawner(exited.clone(), Default::default());
+        let monitor = GameMonitor::new(Arc::new(NoProcesses));
+        assert!(!monitor.poll());
+        monitor.launch(&plan, &spawner).unwrap();
+        assert_eq!(spawner.1.borrow().len(), 1);
+        assert!(monitor.poll());
+        exited.store(true, Ordering::SeqCst);
+        assert!(monitor.poll());
+        assert!(monitor.poll());
+        assert!(!monitor.poll(), "three quiet polls end the session");
+    }
+
+    #[test]
+    fn play_without_the_game_executable_reports_it() {
+        let game = game();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
+        assert!(matches!(
+            state.plan_play(&paths, &[], false),
+            Err(LaunchError::ExecutableMissing(LIVE_EXE))
+        ));
+    }
+
+    #[test]
+    fn play_respects_eac_settings_and_restart_marker() {
+        let game = game();
+        fs::write(game.path().join(LIVE_EXE), "x").unwrap();
+        fs::write(game.path().join(process::EAC_EXE), "x").unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
+        // No settings.json: no EAC.
+        assert_eq!(
+            state.plan_play(&paths, &[], false).unwrap().exe_name,
+            LIVE_EXE
+        );
+        GameSettingsFile::update(&paths.settings_json(), |s| {
+            s.plugins.anticheat = "easyanticheat".into();
+        })
+        .unwrap();
+        assert_eq!(
+            state.plan_play(&paths, &[], false).unwrap().exe_name,
+            process::EAC_EXE
+        );
+        assert_eq!(
+            state.plan_play(&paths, &[], true).unwrap().exe_name,
+            LIVE_EXE
+        );
+        // A restart marker written during the current boot blocks EAC play.
+        restart::mark_required(
+            &paths.pending_restart(),
+            "Easy Anti-Cheat",
+            chrono::Utc::now(),
+            restart::uptime_millis(),
+        )
+        .unwrap();
+        assert!(matches!(
+            state.plan_play(&paths, &[], false),
+            Err(LaunchError::RestartRequired(_))
+        ));
+    }
+
+    #[test]
+    fn home_facts_report_anticheat_and_missing_patch() {
+        let game = game();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let home = gather_home(&paths, &updater(), game.path());
+        assert_eq!(home.release, None);
+        assert_eq!(home.patch, PatchStatus::Missing);
+        assert_eq!(home.anticheat_provider, "goanticheat");
+        assert!(!home.anticheat_available);
+    }
+}

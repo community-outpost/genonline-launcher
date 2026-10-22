@@ -1,0 +1,117 @@
+{
+  "content_sources": {
+    "base_urls": [
+      "https://cdn.playgenerals.online/",
+      "https://cdn.go.community-outpost.com/"
+    ],
+    "patch_notes_url_templates": [
+      "https://www.playgenerals.online/patchnotes/{version}",
+      "https://playgenerals.online/patchnotes/{version}"
+    ]
+  },
+  "service_endpoints": {
+    "stats_urls": [
+      "https://api.playgenerals.online/env/prod/contract/1/Monitoring/BasicStats",
+      "https://api-ru.playgenerals.online/env/prod/contract/1/Monitoring/BasicStats"
+    ]
+  },
+  "installed_version_file": ".generalsonline-version",
+  "path_overrides": [
+    {
+      "source": "GeneralsOnlineGameData",
+      "destination_root": "documents",
+      "destination": "GeneralsOnlineGameData"
+    },
+    {
+      "source": "Maps",
+      "destination_root": "documents",
+      "destination": "Maps"
+    }
+  ],
+  "delete_before_update": [
+    { "root": "install", "path": "dbghelp.dll", "recursive": false },
+    { "root": "install", "path": "GeneralsOnlineZH_30.exe", "recursive": false },
+    { "root": "install", "path": "GeneralsOnlineZH_TestEnvironment.exe", "recursive": false },
+    { "root": "install", "path": "GeneralsOnlineGameData", "recursive": true },
+    { "root": "install", "path": "MapCacheGO.ini", "recursive": false },
+    { "root": "documents", "path": "GeneralsOnlineGameData/MapCacheGO.ini", "recursive": false },
+    { "root": "documents", "path": "Maps/MapCacheGO.ini", "recursive": false },
+    { "root": "documents", "path": "MapCacheGO.ini", "recursive": false }
+  ],
+  "ignore_archive_paths": [
+    "EasyAntiCheat_EOS_Setup.exe",
+    "GeneralsOnlineZH.exe"
+  ],
+  "conditional_groups": [
+    {
+      "name": "easyanticheat",
+      "enabled_if_present": {
+        "root": "install",
+        "path": "plugins/easyanticheat"
+      },
+      "archive_paths": [
+        "EAC_LaunchGeneralsOnline.exe",
+        "EOSSDK-Win32-Shipping.dll",
+        "xaudio2_9redist.dll",
+        "EasyAntiCheat",
+        "plugins/easyanticheat"
+      ]
+    }
+  ],
+  "release_identity": {
+    "installed_file": "GeneralsOnlineZH_60.exe",
+    "installed_pattern": "(?<version>[0-9]{6}(?:_QFE[0-9]+)?)[\\x00-\\x7F]{1,32}Version:ProductTitle",
+    "download_url_pattern": "GeneralsOnline_portable_(?<version>[0-9]{6}(?:_QFE[0-9]+)?)\\.zip$"
+  },
+  "server_version_gate": {
+    "manifest_urls": [
+      "https://api.playgenerals.online/env/prod/contract/1/VersionManifest",
+      "https://api-ru.playgenerals.online/env/prod/contract/1/VersionManifest"
+    ],
+    "installed_file": "GeneralsOnlineZH_60.exe",
+    "crc_property": "execrc_60"
+  },
+  "installation_discovery": {
+    "steam_game_directory": "Command & Conquer Generals - Zero Hour",
+    "validation_file": "W3DZH.big"
+  },
+  "easy_anticheat": {
+    "installer_archive_path": "EasyAntiCheat_EOS_Setup.exe",
+    "product_id": "fc1cc0d936424212b645105f084d08b0"
+  },
+  "launcher_updates": {
+    "enabled": false,
+    "source_url": "https://cdn.generals.online/launcher/installer-release.json",
+    "publisher_certificate_thumbprints": []
+  },
+  "uninstall_cleanup": {
+    "install_files": [
+      "GeneralsOnline.exe",
+      "GeneralsOnlineZH_30.exe",
+      "GeneralsOnlineZH_60.exe",
+      "GeneralsOnlineZH_TestEnvironment.exe",
+      "EAC_LaunchGeneralsOnline.exe",
+      ".generalsonline-version",
+      ".generalsonline-files.json"
+    ],
+    "documents_directories": [
+      "GeneralsOnline",
+      "GeneralsOnlineCrashData",
+      "GeneralsOnlineData",
+      "GeneralsOnlineGameData",
+      "GeneralsOnlineScreenshots"
+    ]
+  },
+  "community_patch": {
+    "display_name": "Community Patch",
+    "file": "GeneralsOnlineGameData/500_900_CommunityPatch_CoreINI.big",
+    "release_api_url": "https://api.github.com/repos/TheSuperHackers/GeneralsGamePatch2/releases?per_page=20",
+    "release_page_url_template": "https://github.com/TheSuperHackers/GeneralsGamePatch2/releases/tag/{version}",
+    "asset_name": "500_900_CommunityPatch_CoreINI.zip",
+    "archive_entry": "500_900_CommunityPatch_CoreINI.big",
+    "hash_versions": {
+      "2BCE102F8C903A75EEDA936AEF248A5A2CDEBF47A300EB90FE8BD8DD824B02FC": "1.0.0",
+      "6A02ACA9AEBE6602B3E4BB76BF6E2CF35086A33FEC7C6F000D8E7A4048629775": "1.0.1"
+    }
+  }
+}
