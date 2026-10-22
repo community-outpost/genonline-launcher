@@ -1,6 +1,10 @@
 import { Theme } from "theme.slint";
 import { InstallerScreen } from "screens/installer.slint";
 import { LauncherScreen } from "screens/launcher.slint";
+import { Candidate, DiagItem, PrefValues } from "types.slint";
+import { Diagnostics, ContentInfo, Prefs } from "state.slint";
+
+export { Candidate, DiagItem, PrefValues, Diagnostics, ContentInfo, Prefs }
 
 export component App inherits Window {
     title: "Generals Online";
@@ -21,15 +25,75 @@ export component App inherits Window {
     in-out property <bool> acknowledged;
     in property <string> error-message;
     in property <string> storage-note;
+    // Setup: detected Zero Hour folders (at most two are shown).
+    in property <[Candidate]> candidates;
+    // Review and Options: the installed executable and Community Patch, with a tone (green | tan | danger).
+    in property <string> exe-text;
+    in property <string> exe-tone: "tan";
+    in property <string> patch-text;
+    in property <string> patch-tone: "tan";
+    // Launcher home facts and state.
+    in property <string> version-text: "Version —";
+    in property <string> patch-fact;
+    in property <string> anticheat-text;
+    in property <bool> anticheat-ready;
+    in property <bool> has-test-client;
+    in property <bool> game-running;
+    in property <string> status-title;
+    in property <string> launch-error;
+    in property <string> play-text;
+    in property <bool> can-play: true;
+    // Network and game state: 0 online (stats shown), 1 checking, 2 unavailable, 3 game running.
+    in property <int> home-state: 1;
+    in property <string> home-note;
+    in property <string> status-detail;
+    in property <string> chip-text;
+    in property <int> lobbies;
+    in property <string> lobbies-text;
+    in property <string> players-text;
+    // Troubleshooting: network and anti-cheat rows, tone green | tan.
+    in property <string> net-detail;
+    in property <string> net-status;
+    in property <string> net-tone: "tan";
+    in property <string> eac-detail;
+    in property <string> eac-status;
+    in property <string> eac-tone: "tan";
+    in property <string> eac-action-text;
+    in property <bool> eac-action-enabled;
+    in property <string> eac-message;
+    in property <bool> eac-message-error;
+    // Action bar: detail tone (muted | tan | danger), the progress line (0..1, hidden below 0),
+    // the link under the primary button, the Options gear and the "What's new" link.
+    in property <string> status-tone: "tan";
+    in property <float> progress: -1;
+    in property <string> secondary-text;
+    in property <bool> secondary-enabled;
+    in property <bool> options-enabled: true;
+    in property <bool> patch-notes-available;
     // Launcher stage only: 0 home, 1 options. Options tab: 0 Gameplay ... 5 Troubleshooting.
     in-out property <int> launcher-view: 0;
     in-out property <int> options-tab: 1;
+    // Screenshot fixture only: the question open in the Options action bar.
+    in-out property <int> options-prompt: 0;
     in-out property <int> channel: 0;
     private property <bool> de: root.language == 1;
     callback advance();
     callback go-back();
+    // Setup "Finish setup": validates, persists the game folder and language, opens the launcher.
     callback create-profile();
     callback language-changed(int);
+    callback browse();
+    callback pick-candidate(int);
+    // The primary button: Play, Update and play, Retry update or Restore installation.
+    callback play();
+    // The link under it: Play without updating, Cancel download or Play anyway.
+    callback secondary-action();
+    callback open-patch-notes();
+    callback channel-changed(int);
+    // The Options view was opened: refresh the anti-cheat service state.
+    callback options-opened();
+    // Install or repair the anti-cheat service (elevated, user click only).
+    callback eac-action();
 
     // Ground with a soft tan glow near the top right.
     Rectangle {
@@ -51,17 +115,68 @@ export component App inherits Window {
         acknowledged <=> root.acknowledged;
         error-message: root.error-message;
         storage-note: root.storage-note;
+        candidates: root.candidates;
+        exe-text: root.exe-text;
+        exe-tone: root.exe-tone;
+        patch-text: root.patch-text;
+        patch-tone: root.patch-tone;
         advance => { root.advance(); }
         go-back => { root.go-back(); }
         create-profile => { root.create-profile(); }
         language-changed(index) => { root.language-changed(index); }
+        browse => { root.browse(); }
+        pick-candidate(index) => { root.pick-candidate(index); }
     }
     if root.stage == 3: LauncherScreen {
         de: root.de;
         game-path: root.game-path;
         storage-note: root.storage-note;
+        exe-text: root.exe-text;
+        exe-tone: root.exe-tone;
+        patch-text: root.patch-text;
+        patch-tone: root.patch-tone;
+        version-text: root.version-text;
+        patch-fact: root.patch-fact;
+        anticheat-text: root.anticheat-text;
+        anticheat-ready: root.anticheat-ready;
+        has-test-client: root.has-test-client;
+        game-running: root.game-running;
+        status-title: root.status-title;
+        launch-error: root.launch-error;
+        play-text: root.play-text;
+        can-play: root.can-play;
+        home-state: root.home-state;
+        home-note: root.home-note;
+        status-detail: root.status-detail;
+        chip-text: root.chip-text;
+        lobbies: root.lobbies;
+        lobbies-text: root.lobbies-text;
+        players-text: root.players-text;
+        net-detail: root.net-detail;
+        net-status: root.net-status;
+        net-tone: root.net-tone;
+        eac-detail: root.eac-detail;
+        eac-status: root.eac-status;
+        eac-tone: root.eac-tone;
+        eac-action-text: root.eac-action-text;
+        eac-action-enabled: root.eac-action-enabled;
+        eac-message: root.eac-message;
+        eac-message-error: root.eac-message-error;
+        status-tone: root.status-tone;
+        progress: root.progress;
+        secondary-text: root.secondary-text;
+        secondary-enabled: root.secondary-enabled;
+        options-enabled: root.options-enabled;
+        patch-notes-available: root.patch-notes-available;
         launcher-view <=> root.launcher-view;
         options-tab <=> root.options-tab;
+        options-prompt <=> root.options-prompt;
         channel <=> root.channel;
+        play => { root.play(); }
+        secondary-action => { root.secondary-action(); }
+        open-patch-notes => { root.open-patch-notes(); }
+        channel-changed(index) => { root.channel-changed(index); }
+        options-opened => { root.options-opened(); }
+        eac-action => { root.eac-action(); }
     }
 }

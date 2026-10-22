@@ -1,0 +1,215 @@
+//! Drives the Options controls of the compiled UI with synthetic pointer and keyboard events
+//! (headless software renderer, mock time). The view-model rules are tested in
+//! `settings::options`; this checks the Slint side: the slider drags and steps, the number box
+//! reports typing and gets the owner's text back, check boxes and selects report instead of
+//! flipping themselves.
+
+use generals_online_prototype::{pref_values, settings::options::OptionsModel};
+use slint::{
+    ComponentHandle, LogicalPosition, ModelRc, SharedString, VecModel,
+    platform::{Key, PointerEventButton, WindowEvent},
+};
+use std::{cell::RefCell, rc::Rc};
+
+slint::include_modules!();
+
+type Log = Rc<RefCell<Vec<String>>>;
+
+fn click(app: &App, x: f32, y: f32) {
+    let position = LogicalPosition::new(x, y);
+    let window = app.window();
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position,
+        button: PointerEventButton::Left,
+    });
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position,
+        button: PointerEventButton::Left,
+    });
+}
+
+fn type_text(app: &App, text: &str) {
+    for c in text.chars() {
+        let text = SharedString::from(c.to_string());
+        app.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        app.window()
+            .dispatch_event(WindowEvent::KeyReleased { text });
+    }
+}
+
+fn press(app: &App, key: Key) {
+    let text: SharedString = key.into();
+    app.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    app.window()
+        .dispatch_event(WindowEvent::KeyReleased { text });
+}
+
+/// Sets the globals the way the app does and opens Options on `tab`.
+fn open(app: &App, tab: i32, model: &OptionsModel) {
+    app.window().set_size(slint::LogicalSize::new(1280., 800.));
+    app.set_stage(3);
+    app.set_launcher_view(1);
+    app.set_options_tab(tab);
+    app.set_game_path(r"C:\Demo\Zero Hour (test)".into());
+    let prefs = app.global::<Prefs>();
+    prefs.set_v(pref_values!(PrefValues, model));
+    prefs.set_resolutions(ModelRc::new(VecModel::from(vec![
+        SharedString::from("1920 × 1080"),
+        SharedString::from("1280 × 720"),
+    ])));
+    prefs.set_page_dirty(ModelRc::new(VecModel::from(vec![false; 4])));
+    slint::platform::update_timers_and_animations();
+}
+
+fn model() -> OptionsModel {
+    use generals_online_prototype::settings::{
+        ini::IniValues,
+        json::GameSettingsFile,
+        options::{DisplayFacts, Launch},
+    };
+    OptionsModel::load(
+        Some(&GameSettingsFile::default()),
+        &IniValues::default(),
+        Launch {
+            windowed: false,
+            width: 1920,
+            height: 1080,
+        },
+        &DisplayFacts {
+            native: (1920, 1080),
+            supported: vec![(1920, 1080), (1280, 720)],
+        },
+    )
+}
+
+/// Records every edit the controls report.
+fn record(app: &App) -> Log {
+    let log: Log = Rc::default();
+    let prefs = app.global::<Prefs>();
+    let sink = log.clone();
+    prefs.on_set_text(move |id, text| sink.borrow_mut().push(format!("text {id}={text}")));
+    let sink = log.clone();
+    prefs.on_set_check(move |id, value| sink.borrow_mut().push(format!("check {id}={value}")));
+    let sink = log.clone();
+    prefs.on_set_choice(move |id, item| sink.borrow_mut().push(format!("choice {id}={item}")));
+    let sink = log.clone();
+    prefs.on_commit_text(move |id| sink.borrow_mut().push(format!("commit {id}")));
+    log
+}
+
+#[test]
+fn options_controls_report_edits() {
+    slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
+        i_slint_backend_testing::TestingBackendOptions {
+            mock_time: true,
+            threading: false,
+            renderer_name: Some("software".into()),
+        },
+    )))
+    .unwrap();
+    let app = App::new().unwrap();
+    app.show().unwrap();
+    let log = record(&app);
+
+    // Audio: the Music slider track spans x 342..506 at y 342 (1280 x 800 layout).
+    open(&app, 2, &model());
+    click(&app, 424., 342.);
+    assert_eq!(
+        log.borrow().last().map(String::as_str),
+        Some("text MusicVolume=50"),
+        "a press jumps to the position and snaps to the step of 5: {:?}",
+        log.borrow()
+    );
+
+    // The value is owned by the model, which has not changed: a drag reports positions.
+    log.borrow_mut().clear();
+    let window = app.window();
+    let start = LogicalPosition::new(360., 342.);
+    window.dispatch_event(WindowEvent::PointerMoved { position: start });
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position: start,
+        button: PointerEventButton::Left,
+    });
+    for x in [400., 450., 600., 100.] {
+        window.dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(x, 342.),
+        });
+    }
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: LogicalPosition::new(100., 342.),
+        button: PointerEventButton::Left,
+    });
+    let drag = log.borrow().clone();
+    assert!(drag.len() >= 4, "{drag:?}");
+    assert_eq!(
+        drag.last().unwrap(),
+        "text MusicVolume=0",
+        "left of the track clamps"
+    );
+    assert!(
+        drag.contains(&"text MusicVolume=100".to_owned()),
+        "right of it clamps: {drag:?}"
+    );
+
+    // Keyboard: the press focused the slider; arrows step by 5, End jumps to the maximum.
+    log.borrow_mut().clear();
+    click(&app, 424., 342.);
+    log.borrow_mut().clear();
+    press(&app, Key::RightArrow);
+    press(&app, Key::PageUp);
+    press(&app, Key::End);
+    press(&app, Key::Home);
+    // The model still says 55 (the default), so steps are relative to it.
+    assert_eq!(
+        *log.borrow(),
+        [
+            "text MusicVolume=60",
+            "text MusicVolume=100",
+            "text MusicVolume=100",
+            "text MusicVolume=0"
+        ],
+        "arrow +5, page +50 (clamped), End, Home"
+    );
+
+    // Social: a check box reports the new value and does not flip itself.
+    log.borrow_mut().clear();
+    open(&app, 3, &model());
+    // "In game" column of "Friend comes online" (checked by default).
+    click(&app, 1068., 365.);
+    assert_eq!(
+        *log.borrow(),
+        ["check FriendOnlineInGame=false"],
+        "{:?}",
+        log.borrow()
+    );
+    click(&app, 1068., 365.);
+    assert_eq!(
+        log.borrow().last().map(String::as_str),
+        Some("check FriendOnlineInGame=false"),
+        "the box still shows the model value, so a second click reports the same toggle"
+    );
+
+    // The number box: typing is reported with the full text; the owner's text comes back.
+    log.borrow_mut().clear();
+    click(&app, 530., 346.);
+    type_text(&app, "7");
+    let typed = log.borrow().clone();
+    assert!(
+        typed
+            .iter()
+            .any(|entry| entry.starts_with("text ChatDuration=")),
+        "{typed:?}"
+    );
+    assert!(
+        typed.iter().any(|entry| entry == "text ChatDuration=307"),
+        "{typed:?}"
+    );
+    let shown = app.global::<Prefs>().get_v().chat_duration;
+    assert_eq!(
+        shown, "30",
+        "the model did not take the edit, the box shows the model again"
+    );
+}

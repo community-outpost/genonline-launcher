@@ -1,6 +1,190 @@
-use slint::ComponentHandle;
+use generals_online_prototype::{
+    Language,
+    api::BasicStats,
+    controlbar::{self, State as ControlBarState},
+    diagnostics::{CheckResult, DiagnosticsResult, GraphicsAdapter, NatType, view},
+    eac::EacStatus,
+    integrity::IntegrityResult,
+    main_page::{Event, MainPage, Offer, RecoveryCheck},
+    mapcache,
+    options_text::{self, Latest},
+    pref_values,
+    settings::{
+        ini::IniDocument,
+        json::GameSettingsFile,
+        options::{self, DisplayFacts, Id, Launch, OptionsModel, Page, Scope},
+    },
+    text,
+    updater::Progress,
+    version::PatchStatus,
+};
+use slint::{ComponentHandle, ModelRc, VecModel};
 use std::{path::PathBuf, time::Duration};
 slint::include_modules!();
+
+/// The launcher home network state of a fixture.
+#[derive(Clone, Copy, PartialEq)]
+enum Net {
+    Online,
+    Checking,
+    Unavailable,
+    Running,
+}
+
+/// The update state of the launcher home, driven through the real reducer.
+#[derive(Clone, Copy, PartialEq)]
+enum Upd {
+    /// The check finished: up to date (with a "What's new" link).
+    UpToDate,
+    Checking,
+    Available,
+    Downloading,
+    Verifying,
+    Permission,
+    Applying,
+    /// The helper failed and the journal restored the installation.
+    RolledBack,
+    /// The download failed (nothing changed).
+    DownloadFailed,
+    /// An interrupted update needs administrator rights to undo.
+    Recovery,
+    /// The manifest could not be loaded.
+    ServiceDown,
+}
+
+impl Upd {
+    fn apply(self, page: &mut MainPage) {
+        let offer = Offer {
+            version: "240214".into(),
+            size: 187_904_819,
+            repair: false,
+        };
+        if self == Self::Checking || page.game_running {
+            return;
+        }
+        if self == Self::ServiceDown {
+            page.reduce(Event::UpdateCheckFailed);
+            return;
+        }
+        let required = !matches!(self, Self::UpToDate);
+        page.reduce(Event::UpdateChecked(required.then(|| offer.clone())));
+        page.reduce(Event::PatchNotes(Some(
+            "https://www.playgenerals.online/patchnotes/240214".into(),
+        )));
+        match self {
+            Self::Downloading | Self::Verifying | Self::Permission | Self::Applying => {
+                page.reduce(Event::UpdateRequested);
+                page.reduce(Event::UpdateProgress(Progress::Downloading {
+                    received: 116_391_936,
+                    total: offer.size,
+                }));
+                if matches!(self, Self::Verifying | Self::Permission | Self::Applying) {
+                    page.reduce(Event::UpdateProgress(Progress::Verifying));
+                }
+                if matches!(self, Self::Permission | Self::Applying) {
+                    page.reduce(Event::UpdateProgress(Progress::WaitingForPermission));
+                }
+                if self == Self::Applying {
+                    page.reduce(Event::HelperStarted);
+                }
+            }
+            Self::RolledBack => {
+                page.reduce(Event::LastUpdateFailed {
+                    message: "The update could not be installed: Access to GeneralsOnlineZH_60.exe was denied.".into(),
+                    restored: true,
+                });
+            }
+            Self::DownloadFailed => {
+                page.reduce(Event::UpdateRequested);
+                page.reduce(Event::UpdateFailed {
+                    message:
+                        "The update could not be downloaded. Check your connection and try again."
+                            .into(),
+                    cancelled: false,
+                });
+            }
+            Self::Recovery => {
+                page.reduce(Event::Recovery(RecoveryCheck::NeedsElevation));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The anti-cheat row of the Troubleshooting tab.
+#[derive(Clone, Copy)]
+enum Eac {
+    Installed,
+    NotInstalled,
+    Restart,
+    Busy,
+    Failed,
+}
+
+/// The diagnostics list of the Troubleshooting tab.
+#[derive(Clone, Copy, PartialEq)]
+enum Diag {
+    Idle,
+    Running,
+    Done,
+}
+
+/// The Control Bar Pro plate of the Content tab.
+#[derive(Clone, Copy)]
+enum Cbp {
+    Installed,
+    OtherPreset,
+    NotInstalled,
+    External,
+    Busy,
+    Failed,
+}
+
+/// The state of the Gameplay, Display, Audio and Social pages in a fixture.
+#[derive(Clone, Copy, PartialEq)]
+enum PrefFix {
+    /// Loaded, nothing edited.
+    Clean,
+    /// Edits on three pages (a preset flipped to Custom, a slider, two toggles).
+    Dirty,
+    /// "Reset Gameplay to defaults" staged, so Undo is available.
+    Reset,
+    /// Edits while the game runs: Apply is off and the bar says why.
+    Running,
+    /// settings.json could not be read: defaults staged.
+    Unreadable,
+    /// The last Apply failed.
+    SaveFailed,
+    /// The last Apply worked.
+    Saved,
+}
+
+impl Net {
+    /// Drives the real state machine to the state, so fixtures show what the app shows.
+    fn page(self) -> MainPage {
+        let mut page = MainPage::default();
+        page.reduce(Event::Entered {
+            game_running: self == Self::Running,
+        });
+        match self {
+            Self::Online => {
+                page.reduce(Event::StatsSucceeded {
+                    stats: BasicStats {
+                        players: 1_412,
+                        lobbies: 34,
+                    },
+                    protocol_label: "HTTP/2.0 · primary".into(),
+                    latency_ms: 83,
+                });
+            }
+            Self::Unavailable => {
+                page.reduce(Event::StatsFailed);
+            }
+            Self::Checking | Self::Running => {}
+        }
+        page
+    }
+}
 
 /// One screenshot fixture: page properties set directly on the compiled `App`.
 struct Shot {
@@ -11,7 +195,26 @@ struct Shot {
     error: &'static str,
     launcher_view: i32,
     options_tab: i32,
+    /// The question open in the Options action bar (0 none, 1 leave, 2 discard, 3 reset page,
+    /// 4 reset all).
+    prompt: i32,
     channel: i32,
+    /// State of the Gameplay, Display, Audio and Social pages.
+    prefs: PrefFix,
+    /// Detected folders offered on the game-location page.
+    candidates: bool,
+    /// The update state of the launcher home.
+    update: Upd,
+    /// Network and game state of the launcher home.
+    net: Net,
+    /// Anti-cheat row of Troubleshooting.
+    eac: Eac,
+    /// An install-or-repair failure line under the button.
+    eac_error: bool,
+    /// The diagnostics run of Troubleshooting.
+    diag: Diag,
+    /// Control Bar Pro and patch state of Content & plugins.
+    cbp: Cbp,
     size: (f32, f32),
 }
 
@@ -23,9 +226,311 @@ const BASE: Shot = Shot {
     error: "",
     launcher_view: 0,
     options_tab: 1,
+    prompt: 0,
     channel: 0,
+    prefs: PrefFix::Clean,
+    candidates: true,
+    update: Upd::UpToDate,
+    net: Net::Online,
+    eac: Eac::Installed,
+    eac_error: false,
+    diag: Diag::Idle,
+    cbp: Cbp::Installed,
     size: (1280., 800.),
 };
+
+/// A finished run with passed, warning and failed checks (fixture data, nothing measured).
+fn mixed_result() -> DiagnosticsResult {
+    DiagnosticsResult {
+        launcher_directory: r"C:\Demo\Launcher\".into(),
+        game_install_directory: r"C:\Demo\Zero Hour (screenshot fixture)".into(),
+        documents_directory_path: r"C:\Demo\Documents\Command and Conquer Generals Zero Hour Data"
+            .into(),
+        cpu_name: "Demo CPU 8-Core Processor".into(),
+        ram_amount: "31.9 GB".into(),
+        graphics_adapters: vec![GraphicsAdapter {
+            name: "Demo GPU".into(),
+            driver_version: "31.0.15.3623".into(),
+        }],
+        selected_anti_cheat: "easyanticheat".into(),
+        game_installation: CheckResult::passed(r"C:\Demo\Zero Hour (screenshot fixture)"),
+        online_client: CheckResult::passed("240117"),
+        updater_settings: CheckResult::passed("Valid"),
+        documents_directory: CheckResult::passed("Writable"),
+        settings_files: CheckResult::warning("Settings have not been created yet"),
+        community_patch: CheckResult::passed("Published release v1.0.1"),
+        managed_maps: CheckResult::warning("2 managed map files are missing"),
+        map_cache: CheckResult::warning("Zero Hour MapCache.ini has 3 incomplete map entries"),
+        map_cache_path:
+            r"C:\Demo\Documents\Command and Conquer Generals Zero Hour Data\Maps\MapCache.ini"
+                .into(),
+        operating_system: CheckResult::passed("Microsoft Windows NT 10.0.26200.0"),
+        path_compatibility: CheckResult::passed("Compatible path"),
+        visual_cpp_runtime: CheckResult::failed("Visual C++ 2015\u{2013}2022 x86 is missing"),
+        dns_success: true,
+        dns_addresses: "104.21.4.5, 172.67.1.2, 2606:4700::6815:405".into(),
+        cloudflare_success: true,
+        cloudflare_avg_ms: 14,
+        ping_success: true,
+        ping_avg_ms: 48,
+        ping_min_ms: 41,
+        ping_max_ms: 62,
+        ping_loss_percent: 0,
+        protocol: "HTTP/2.0 \u{b7} primary".into(),
+        http_success: true,
+        http_latency_ms: 83,
+        server_online: true,
+        players_online: 1412,
+        lobbies: 34,
+        speed_test_success: true,
+        download_mbps: 94.2,
+        upload_mbps: 8.4,
+        geo_success: true,
+        geo_ip: "203.0.113.77".into(),
+        geo_city: "Austin".into(),
+        geo_country_code: "US".into(),
+        geo_country: "United States of America".into(),
+        geo_continent: "North America".into(),
+        geo_isp: "Example Internet Provider".into(),
+        cdn_success: true,
+        update_source: "https://cdn.example.com/".into(),
+        update_source_detail: "Manifest and package available".into(),
+        stun_success: true,
+        stun_latency_ms: 31,
+        stun_external_endpoint: "203.0.113.77:54321".into(),
+        turn_success: false,
+        nat_type: NatType::PortRestrictedCone,
+        nat_type_detail: "P2P works with STUN hole-punching".into(),
+        ..DiagnosticsResult::default()
+    }
+}
+
+fn diag_items(rows: Vec<view::Row>) -> ModelRc<DiagItem> {
+    ModelRc::new(VecModel::from(
+        rows.into_iter()
+            .map(|row| DiagItem {
+                header: row.header.into(),
+                title: row.title.into(),
+                detail: row.detail.into(),
+                status: row.status.into(),
+                tone: row.tone.into(),
+            })
+            .collect::<Vec<_>>(),
+    ))
+}
+
+/// Troubleshooting and Content & plugins fixtures, written through the same globals main.rs uses.
+fn apply_options_fixtures(app: &App, shot: &Shot, language: Language) {
+    let diag = app.global::<Diagnostics>();
+    let (rows, state, summary, warn) = match shot.diag {
+        Diag::Idle => (
+            Vec::new(),
+            0,
+            options_text::diagnostics_ready(language).to_owned(),
+            false,
+        ),
+        Diag::Running => (
+            view::rows(None, &[], language),
+            1,
+            options_text::diagnostics_running(language).to_owned(),
+            false,
+        ),
+        Diag::Done => {
+            let result = mixed_result();
+            (
+                view::rows(Some(&result), &[], language),
+                2,
+                view::summary(&result, language),
+                result.issue_count() > 0,
+            )
+        }
+    };
+    diag.set_items(diag_items(rows));
+    diag.set_state(state);
+    diag.set_summary(summary.into());
+    diag.set_summary_warn(warn);
+    diag.set_can_copy(shot.diag == Diag::Done);
+    diag.set_repair_enabled(true);
+
+    let content = app.global::<ContentInfo>();
+    let recommended = &controlbar::PRESETS[2];
+    let installed = |preset: &'static str, managed| ControlBarState {
+        installed: true,
+        partial: false,
+        preset_id: Some(preset),
+        managed_by_launcher: managed,
+    };
+    let state = match shot.cbp {
+        Cbp::Installed => installed("1920x1080", true),
+        Cbp::OtherPreset => installed("1280x720", true),
+        Cbp::External => installed("1600x900", false),
+        Cbp::NotInstalled | Cbp::Busy | Cbp::Failed => ControlBarState {
+            installed: false,
+            partial: false,
+            preset_id: None,
+            managed_by_launcher: false,
+        },
+    };
+    let view = options_text::control_bar_view(Some(&state), recommended, true, false, language);
+    content.set_cbp_status(view.status.into());
+    content.set_cbp_tone(view.tone.into());
+    content.set_cbp_detail(view.detail.into());
+    content.set_cbp_install_text(view.install_text.into());
+    content.set_cbp_install_enabled(view.install_enabled);
+    content.set_cbp_uninstall_enabled(view.uninstall_enabled);
+    content.set_cbp_busy(matches!(shot.cbp, Cbp::Busy));
+    let (message, is_error) = match shot.cbp {
+        Cbp::Busy => (
+            options_text::control_bar_busy_text(true, language).to_owned(),
+            false,
+        ),
+        Cbp::Failed => (
+            options_text::control_bar_error_text(
+                &controlbar::ControlBarError::Io(std::io::Error::from(
+                    std::io::ErrorKind::PermissionDenied,
+                )),
+                language,
+            ),
+            true,
+        ),
+        _ => (String::new(), false),
+    };
+    content.set_cbp_message(message.into());
+    content.set_cbp_message_error(is_error);
+
+    let integrity = IntegrityResult {
+        missing_managed_map_files: 2,
+        tracked_map_files: 14,
+        zero_hour_map_cache: mapcache::MapCacheInspection {
+            game_name: "Zero Hour".into(),
+            path: PathBuf::from(r"C:\Demo\Documents\Maps\MapCache.ini"),
+            exists: true,
+            needs_repair: true,
+            missing_initial_camera_positions: 3,
+            is_malformed: false,
+            description: String::new(),
+        },
+        community_patch_issue: None,
+    };
+    let (maps, maps_tone) = options_text::maps_pill(&integrity, language);
+    content.set_maps_status(maps.into());
+    content.set_maps_tone(maps_tone.into());
+    let (cache, cache_tone) =
+        options_text::map_cache_pill(&integrity.zero_hour_map_cache, language);
+    content.set_mapcache_status(cache.into());
+    content.set_mapcache_tone(cache_tone.into());
+    content.set_integrity_summary(
+        options_text::integrity_summary(
+            &integrity,
+            Some(&PatchStatus::Recognized("v1.0.1".into())),
+            language,
+        )
+        .into(),
+    );
+    content.set_patch_latest(
+        options_text::latest_text(&Latest::Known("v1.0.1".into()), language).into(),
+    );
+    content.set_patch_link(true);
+    content.set_launcher_dir(r"C:\Demo\Launcher".into());
+    content
+        .set_documents_dir(r"C:\Demo\Documents\Command and Conquer Generals Zero Hour Data".into());
+}
+
+/// Fixture Options.ini: custom graphics, a few non-default values (never read from disk).
+const FIXTURE_INI: &str = "; screenshot fixture\r\nResolution = 1600 900\r\nStaticGameLOD = Custom\r\nMusicVolume = 40\r\nScrollFactor = 80\r\nMaxParticleCount = 2500\r\nAntiAliasing = 4\r\nUseShadowVolumes = yes\r\nTextureReduction = 1\r\n";
+
+/// Fills the `Prefs` global from a real view-model, like src/prefs_ui.rs does.
+fn apply_prefs_fixture(app: &App, shot: &Shot, language: Language) {
+    let facts = DisplayFacts {
+        native: (1920, 1080),
+        supported: vec![
+            (3840, 2160),
+            (2560, 1440),
+            (1920, 1200),
+            (1920, 1080),
+            (1680, 1050),
+            (1600, 900),
+            (1440, 900),
+            (1366, 768),
+            (1280, 1024),
+            (1280, 720),
+            (1024, 768),
+            (800, 600),
+        ],
+    };
+    let ini = IniDocument::parse(FIXTURE_INI).values();
+    let launch = Launch {
+        windowed: false,
+        width: 1920,
+        height: 1080,
+    };
+    let settings = GameSettingsFile::default();
+    let mut model = if shot.prefs == PrefFix::Unreadable {
+        OptionsModel::load(None, &ini, launch, &facts)
+    } else {
+        OptionsModel::load(Some(&settings), &ini, launch, &facts)
+    };
+    match shot.prefs {
+        PrefFix::Dirty | PrefFix::Running | PrefFix::SaveFailed => {
+            model.set_choice(Id::DetailProfile, 3);
+            model.set_check(Id::ShowTrees, false);
+            model.set_text(Id::MusicVolume, "70");
+            model.set_text(Id::CameraMovement, "125");
+            model.set_check(Id::FriendOnlineInMenus, false);
+        }
+        PrefFix::Reset => {
+            model.stage_defaults(Scope::Page(Page::Gameplay));
+            model.set_check(Id::Retaliation, false);
+        }
+        PrefFix::Clean | PrefFix::Unreadable | PrefFix::Saved => {}
+    }
+    let prefs = app.global::<Prefs>();
+    prefs.set_v(pref_values!(PrefValues, &model));
+    prefs.set_resolutions(ModelRc::new(VecModel::from(
+        model
+            .resolutions()
+            .iter()
+            .map(|&(w, h)| options::resolution_label(w, h).into())
+            .collect::<Vec<slint::SharedString>>(),
+    )));
+    let changed = model.changed_pages();
+    prefs.set_has_changes(model.has_unsaved_changes());
+    prefs.set_changed_pages(options_text::changed_pages_text(&changed, language).into());
+    prefs.set_page_dirty(ModelRc::new(VecModel::from(
+        Page::ALL
+            .iter()
+            .map(|page| changed.contains(page))
+            .collect::<Vec<_>>(),
+    )));
+    prefs.set_can_undo(model.can_undo());
+    prefs.set_read_only(shot.prefs == PrefFix::Running);
+    let (notice, tone) = match shot.prefs {
+        PrefFix::Running => (
+            options_text::settings_game_running(language).to_owned(),
+            "tan",
+        ),
+        PrefFix::Unreadable => (
+            options_text::settings_unreadable(language).to_owned(),
+            "tan",
+        ),
+        PrefFix::Saved => (options_text::settings_saved(language).to_owned(), "green"),
+        PrefFix::SaveFailed => (
+            options_text::settings_save_failed(
+                &options::ApplyError::Ini(std::io::Error::from(
+                    std::io::ErrorKind::PermissionDenied,
+                )),
+                language,
+            ),
+            "danger",
+        ),
+        _ => (String::new(), "muted"),
+    };
+    prefs.set_notice(notice.into());
+    prefs.set_notice_tone(tone.into());
+    prefs.set_replay_dir(
+        r"C:\Demo\Documents\Command and Conquer Generals Zero Hour Data\Replays".into(),
+    );
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let output = std::env::args_os()
@@ -37,7 +542,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             mock_time: true,
             threading: false,
             renderer_name: Some("software".into()),
-            ..Default::default()
         },
     )))?;
     std::fs::create_dir_all(&output)?;
@@ -68,6 +572,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
+            name: "game-location-none-found",
+            stage: 1,
+            candidates: false,
+            ..BASE
+        },
+        Shot {
             name: "review",
             stage: 2,
             ..BASE
@@ -81,30 +591,185 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Shot {
             name: "review-error",
             stage: 2,
-            error: "Acknowledge the prototype limitation before continuing.",
+            error: "Confirm your game folder before continuing.",
             ..BASE
         },
         Shot {
             name: "launcher-home",
             stage: 3,
+            update: Upd::Available,
             ..BASE
         },
         Shot {
             name: "launcher-home-de",
             stage: 3,
             language: 1,
+            update: Upd::Available,
             ..BASE
         },
         Shot {
             name: "launcher-home-test",
             stage: 3,
             channel: 1,
+            update: Upd::Available,
             ..BASE
         },
         Shot {
             name: "launcher-home-min",
             stage: 3,
+            update: Upd::Available,
             size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "launcher-home-ready",
+            stage: 3,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-home-running",
+            stage: 3,
+            net: Net::Running,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-home-checking",
+            stage: 3,
+            net: Net::Checking,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-home-offline",
+            stage: 3,
+            net: Net::Unavailable,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-home-offline-de",
+            stage: 3,
+            language: 1,
+            net: Net::Unavailable,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-home-running-de",
+            stage: 3,
+            language: 1,
+            net: Net::Running,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-home-ready-de",
+            stage: 3,
+            language: 1,
+            ..BASE
+        },
+        Shot {
+            name: "update-checking",
+            stage: 3,
+            update: Upd::Checking,
+            ..BASE
+        },
+        Shot {
+            name: "update-available",
+            stage: 3,
+            update: Upd::Available,
+            ..BASE
+        },
+        Shot {
+            name: "update-available-de",
+            stage: 3,
+            update: Upd::Available,
+            language: 1,
+            ..BASE
+        },
+        Shot {
+            name: "update-downloading",
+            stage: 3,
+            update: Upd::Downloading,
+            ..BASE
+        },
+        Shot {
+            name: "update-downloading-de",
+            stage: 3,
+            update: Upd::Downloading,
+            language: 1,
+            ..BASE
+        },
+        Shot {
+            name: "update-downloading-min",
+            stage: 3,
+            update: Upd::Downloading,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "update-verifying",
+            stage: 3,
+            update: Upd::Verifying,
+            ..BASE
+        },
+        Shot {
+            name: "update-permission",
+            stage: 3,
+            update: Upd::Permission,
+            ..BASE
+        },
+        Shot {
+            name: "update-applying",
+            stage: 3,
+            update: Upd::Applying,
+            ..BASE
+        },
+        Shot {
+            name: "update-applying-de",
+            stage: 3,
+            update: Upd::Applying,
+            language: 1,
+            ..BASE
+        },
+        Shot {
+            name: "update-rolled-back",
+            stage: 3,
+            update: Upd::RolledBack,
+            ..BASE
+        },
+        Shot {
+            name: "update-rolled-back-de",
+            stage: 3,
+            update: Upd::RolledBack,
+            language: 1,
+            ..BASE
+        },
+        Shot {
+            name: "update-download-failed",
+            stage: 3,
+            update: Upd::DownloadFailed,
+            ..BASE
+        },
+        Shot {
+            name: "update-recovery",
+            stage: 3,
+            update: Upd::Recovery,
+            ..BASE
+        },
+        Shot {
+            name: "update-recovery-de",
+            stage: 3,
+            update: Upd::Recovery,
+            language: 1,
+            ..BASE
+        },
+        Shot {
+            name: "update-service-down",
+            stage: 3,
+            update: Upd::ServiceDown,
+            ..BASE
+        },
+        Shot {
+            name: "update-up-to-date",
+            stage: 3,
+            update: Upd::UpToDate,
             ..BASE
         },
         Shot {
@@ -121,6 +786,90 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
+            name: "content-other-preset",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 4,
+            cbp: Cbp::OtherPreset,
+            ..BASE
+        },
+        Shot {
+            name: "content-not-installed",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 4,
+            cbp: Cbp::NotInstalled,
+            ..BASE
+        },
+        Shot {
+            name: "content-external",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 4,
+            cbp: Cbp::External,
+            ..BASE
+        },
+        Shot {
+            name: "content-busy",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 4,
+            cbp: Cbp::Busy,
+            ..BASE
+        },
+        Shot {
+            name: "content-error-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 4,
+            cbp: Cbp::Failed,
+            ..BASE
+        },
+        Shot {
+            name: "content-min",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 4,
+            cbp: Cbp::NotInstalled,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "troubleshooting-running",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 5,
+            diag: Diag::Running,
+            ..BASE
+        },
+        Shot {
+            name: "troubleshooting-results",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 5,
+            diag: Diag::Done,
+            ..BASE
+        },
+        Shot {
+            name: "troubleshooting-results-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 5,
+            diag: Diag::Done,
+            ..BASE
+        },
+        Shot {
+            name: "troubleshooting-results-min",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 5,
+            diag: Diag::Done,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
             name: "launcher-options-min",
             stage: 3,
             launcher_view: 1,
@@ -132,6 +881,345 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             stage: 3,
             launcher_view: 1,
             options_tab: 5,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-options-troubleshooting-eac-missing",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 5,
+            net: Net::Unavailable,
+            eac: Eac::NotInstalled,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-options-troubleshooting-eac-busy",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 5,
+            eac: Eac::Busy,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-options-troubleshooting-eac-restart",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 5,
+            eac: Eac::Restart,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-options-troubleshooting-eac-error-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 5,
+            eac: Eac::Failed,
+            eac_error: true,
+            ..BASE
+        },
+        Shot {
+            name: "options-gameplay",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 0,
+            ..BASE
+        },
+        Shot {
+            name: "options-gameplay-min",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 0,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-gameplay-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 0,
+            ..BASE
+        },
+        Shot {
+            name: "options-gameplay-de-min",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 0,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-display",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 1,
+            ..BASE
+        },
+        Shot {
+            name: "options-display-min",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 1,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-display-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 1,
+            ..BASE
+        },
+        Shot {
+            name: "options-display-de-min",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 1,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-audio",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 2,
+            ..BASE
+        },
+        Shot {
+            name: "options-audio-min",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 2,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-audio-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 2,
+            ..BASE
+        },
+        Shot {
+            name: "options-audio-de-min",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 2,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-social",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 3,
+            ..BASE
+        },
+        Shot {
+            name: "options-social-min",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 3,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-social-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 3,
+            ..BASE
+        },
+        Shot {
+            name: "options-social-de-min",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 3,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-gameplay-tall",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 0,
+            size: (1280., 1500.),
+            ..BASE
+        },
+        Shot {
+            name: "options-display-tall",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 1,
+            size: (1280., 1700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-display-tall-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 1,
+            size: (1280., 1700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-social-tall",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 3,
+            size: (1280., 900.),
+            ..BASE
+        },
+        Shot {
+            name: "options-dirty",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 1,
+            prefs: PrefFix::Dirty,
+            ..BASE
+        },
+        Shot {
+            name: "options-dirty-min",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 0,
+            prefs: PrefFix::Dirty,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-dirty-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 2,
+            prefs: PrefFix::Dirty,
+            ..BASE
+        },
+        Shot {
+            name: "options-dirty-de-min",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 1,
+            prefs: PrefFix::Dirty,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-dirty-troubleshooting",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 5,
+            prefs: PrefFix::Dirty,
+            ..BASE
+        },
+        Shot {
+            name: "options-prompt-leave",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 1,
+            prompt: 1,
+            prefs: PrefFix::Dirty,
+            ..BASE
+        },
+        Shot {
+            name: "options-prompt-leave-de-min",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 1,
+            prompt: 1,
+            prefs: PrefFix::Dirty,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-prompt-discard",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 0,
+            prompt: 2,
+            prefs: PrefFix::Dirty,
+            ..BASE
+        },
+        Shot {
+            name: "options-prompt-reset",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 2,
+            prompt: 3,
+            ..BASE
+        },
+        Shot {
+            name: "options-prompt-reset-all-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 2,
+            prompt: 4,
+            ..BASE
+        },
+        Shot {
+            name: "options-reset-staged",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 0,
+            prefs: PrefFix::Reset,
+            ..BASE
+        },
+        Shot {
+            name: "options-game-running",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 1,
+            prefs: PrefFix::Running,
+            net: Net::Running,
+            ..BASE
+        },
+        Shot {
+            name: "options-game-running-de-min",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 3,
+            prefs: PrefFix::Running,
+            net: Net::Running,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-settings-unreadable",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 2,
+            prefs: PrefFix::Unreadable,
+            ..BASE
+        },
+        Shot {
+            name: "options-save-failed-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 1,
+            prefs: PrefFix::SaveFailed,
+            ..BASE
+        },
+        Shot {
+            name: "options-saved",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 1,
+            prefs: PrefFix::Saved,
             ..BASE
         },
     ];
@@ -149,7 +1237,122 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.set_error_message(shot.error.into());
         app.set_launcher_view(shot.launcher_view);
         app.set_options_tab(shot.options_tab);
+        // Changing the tab closes any question (a `changed` handler): let that run first.
+        slint::platform::update_timers_and_animations();
+        app.set_options_prompt(shot.prompt);
         app.set_channel(shot.channel);
+        let de = shot.language == 1;
+        let cards = if shot.candidates {
+            vec![
+                Candidate {
+                    title: "Zero Hour (Steam)".into(),
+                    path: r"C:\Demo\Steam\steamapps\common\Zero Hour (screenshot fixture)".into(),
+                    tag: "Steam".into(),
+                },
+                Candidate {
+                    title: "Zero Hour (EA)".into(),
+                    path: r"C:\Demo\EA Games\Zero Hour (screenshot fixture)".into(),
+                    tag: "EA".into(),
+                },
+            ]
+        } else {
+            Vec::new()
+        };
+        app.set_candidates(ModelRc::new(VecModel::from(cards)));
+        app.set_exe_text("240117".into());
+        app.set_exe_tone("green".into());
+        app.set_patch_text("1.0.1".into());
+        app.set_patch_tone("green".into());
+        app.set_version_text("Version 240117".into());
+        app.set_patch_fact(
+            if de {
+                "Community-Patch 1.0.1"
+            } else {
+                "Community patch 1.0.1"
+            }
+            .into(),
+        );
+        app.set_anticheat_text(
+            if de {
+                "Easy Anti-Cheat bereit"
+            } else {
+                "Easy Anti-Cheat ready"
+            }
+            .into(),
+        );
+        app.set_anticheat_ready(true);
+        app.set_has_test_client(true);
+        let language = if de {
+            Language::German
+        } else {
+            Language::English
+        };
+        let mut page = shot.net.page();
+        shot.update.apply(&mut page);
+        let view = page.view();
+        let stats = page.stats.unwrap_or_default();
+        app.set_game_running(page.game_running);
+        let home = text::home_text(&page, language);
+        app.set_status_title(home.title.into());
+        app.set_status_detail(home.detail.into());
+        app.set_status_tone(home.detail_tone.into());
+        app.set_progress(home.progress.unwrap_or(-1.0));
+        app.set_play_text(home.primary.into());
+        app.set_can_play(home.primary_enabled);
+        app.set_secondary_text(home.secondary.into());
+        app.set_secondary_enabled(home.secondary_enabled);
+        app.set_options_enabled(page.options_enabled());
+        app.set_patch_notes_available(page.patch_notes.is_some());
+        app.set_home_state(match shot.net {
+            Net::Online => 0,
+            Net::Checking => 1,
+            Net::Unavailable => 2,
+            Net::Running => 3,
+        });
+        app.set_home_note(text::home_note(view, language).into());
+        app.set_chip_text(
+            if page.stats.is_some() {
+                text::players_online(stats.players, language)
+            } else {
+                String::new()
+            }
+            .into(),
+        );
+        app.set_lobbies(stats.lobbies);
+        app.set_lobbies_text(text::format_count(stats.lobbies, language).into());
+        app.set_players_text(text::format_count(stats.players, language).into());
+        let (detail, status, tone) = text::network_row(&page, language);
+        app.set_net_detail(detail.into());
+        app.set_net_status(status.into());
+        app.set_net_tone(tone.into());
+        let eac_status = match shot.eac {
+            Eac::Installed | Eac::Busy => EacStatus::Installed,
+            Eac::NotInstalled => EacStatus::NotInstalled,
+            Eac::Restart => EacStatus::RestartRequired {
+                component: "Easy Anti-Cheat".into(),
+            },
+            Eac::Failed => EacStatus::NotInstalled,
+        };
+        let (detail, status, tone) = text::eac_row(Some(&eac_status), language);
+        app.set_eac_detail(detail.into());
+        app.set_eac_status(status.into());
+        app.set_eac_tone(tone.into());
+        let (action, enabled) =
+            text::eac_action(Some(&eac_status), matches!(shot.eac, Eac::Busy), language);
+        app.set_eac_action_text(action.into());
+        app.set_eac_action_enabled(enabled);
+        let message = match shot.eac {
+            Eac::Restart => text::eac_done_text(&eac_status, language).to_owned(),
+            Eac::Failed => text::eac_error_text(
+                &generals_online_prototype::eac::EacError::UacCancelled,
+                language,
+            ),
+            _ => String::new(),
+        };
+        app.set_eac_message(message.into());
+        app.set_eac_message_error(shot.eac_error);
+        apply_options_fixtures(&app, &shot, language);
+        apply_prefs_fixture(&app, &shot, language);
         // Mock time also drives the radar sweep and pings; 1.13s steps keep the sweep off its start angle.
         i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(1130));
         slint::platform::update_timers_and_animations();

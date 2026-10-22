@@ -1,0 +1,445 @@
+//! Applying a staged update (`ApplyStagedUpdateCoreAsync`, spec 4.5 "Apply"), run by the elevated
+//! helper, with every change journaled for rollback (`journal`).
+
+use super::{
+    AREA, UpdateError,
+    journal::{self, FaultPlan, Recovery, Transaction, UpdateLock},
+    plan::{self, PlannedFile},
+};
+use crate::{
+    config::UpdaterSettings,
+    detect, eac, fsutil, inventory, log, restart,
+    settings::json::{ANTICHEAT_EASY, ANTICHEAT_GENERALS_ONLINE, GameSettingsFile},
+};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+/// The documents root of a tracked setup must have this name (`ValidateTrackedSetupPaths`).
+pub const DOCUMENTS_DATA_NAME: &str = "Command and Conquer Generals Zero Hour Data";
+
+/// Runs the Easy Anti-Cheat setup from the payload. The helper is already elevated, so this is a
+/// plain process start (`UseShellExecute=false`, working directory = payload).
+pub trait EacInstaller: Send + Sync {
+    fn install(&self, setup: &Path, product_id: &str, working_dir: &Path) -> io::Result<i32>;
+}
+
+pub struct SystemEacInstaller;
+
+impl EacInstaller for SystemEacInstaller {
+    fn install(&self, setup: &Path, product_id: &str, working_dir: &Path) -> io::Result<i32> {
+        let status = std::process::Command::new(setup)
+            .arg("install")
+            .arg(product_id)
+            .current_dir(working_dir)
+            .status()?;
+        Ok(status.code().unwrap_or(-1))
+    }
+}
+
+/// `--apply-update` (interactive: waits for the launcher, relaunches it, writes the restart
+/// marker itself) or `--apply-initial-game-setup` (tracked: strict validation, exit code 3010
+/// for a pending restart).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Interactive,
+    Tracked,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ApplyRequest {
+    pub staging: PathBuf,
+    pub target: PathBuf,
+    pub documents: PathBuf,
+    pub version: String,
+    pub install_eac: bool,
+    pub mode: Mode,
+}
+
+pub struct ApplyEnv<'a> {
+    pub settings: &'a UpdaterSettings,
+    pub eac: &'a dyn EacInstaller,
+    pub game_running: &'a dyn Fn() -> bool,
+    /// Launcher-managed Control Bar Pro files, removed first (`CleanupManagedInstallation`).
+    pub control_bar_files: Vec<PathBuf>,
+    /// Interactive mode records a required Windows restart here.
+    pub restart_marker: Option<PathBuf>,
+    pub faults: Option<Arc<FaultPlan>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ApplyOutcome {
+    pub restart_required: bool,
+    pub files: usize,
+    /// What the leftover-journal check before the update found.
+    pub recovered: Recovery,
+}
+
+/// Why an apply stopped and what state the installation is in.
+#[derive(Debug)]
+pub struct ApplyFailure {
+    pub error: UpdateError,
+    /// Some change had started (otherwise the installation was never touched).
+    pub changed: bool,
+    /// The installation is exactly as before. False only when the rollback itself failed (or a
+    /// crash was simulated); the journal is then kept for `journal::recover`.
+    pub restored: bool,
+}
+
+impl ApplyFailure {
+    fn untouched(error: UpdateError) -> Self {
+        Self {
+            error,
+            changed: false,
+            restored: true,
+        }
+    }
+}
+
+fn absolute(path: &Path) -> Result<PathBuf, UpdateError> {
+    let full = std::path::absolute(path).map_err(UpdateError::Io)?;
+    Ok(fsutil::normalize_lexical(&full))
+}
+
+fn invalid(message: &str) -> UpdateError {
+    UpdateError::InvalidArguments(message.to_owned())
+}
+
+/// The version written to the marker: trimmed, at most 100 characters, no control characters
+/// (the tracked-setup rule, applied to both modes).
+fn checked_version(version: &str) -> Result<String, UpdateError> {
+    let version = version.trim();
+    if version.is_empty() || version.chars().count() > 100 || version.chars().any(char::is_control)
+    {
+        return Err(invalid("The update version is invalid."));
+    }
+    Ok(version.to_owned())
+}
+
+/// `ValidateTrackedSetupPaths` minus the helper-location rule (checked by the helper itself).
+fn validate_tracked(
+    request: &ApplyRequest,
+    target: &Path,
+    documents: &Path,
+) -> Result<(), UpdateError> {
+    detect::validate_setup_directory(&target.to_string_lossy())
+        .map_err(|_| invalid("Select a local Zero Hour installation directory."))?;
+    let staging = request.staging.to_string_lossy();
+    let documents_name = documents
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if !detect::is_local_absolute_directory(&staging)
+        || !documents.is_absolute()
+        || documents_name != DOCUMENTS_DATA_NAME
+        || fsutil::is_within_or_equal(documents, target)
+            && fsutil::is_within_or_equal(target, documents)
+    {
+        return Err(invalid("The tracked setup roots are invalid."));
+    }
+    if fsutil::has_reparse_ancestor(&request.staging).unwrap_or(true) {
+        return Err(invalid(
+            "Game setup staging must not pass through file-system links.",
+        ));
+    }
+    Ok(())
+}
+
+/// `EnsureInitialAntiCheatSetting`: the new `settings.json` bytes, or `None` to leave it.
+pub fn anticheat_settings(documents: &Path, install_eac: bool) -> Option<(PathBuf, Vec<u8>)> {
+    let path = documents.join("GeneralsOnlineData").join("settings.json");
+    let exists = path.is_file();
+    let mut settings = if exists {
+        // A file that cannot be read or parsed is left alone.
+        let text = fs::read(&path).ok()?;
+        GameSettingsFile::parse(&String::from_utf8_lossy(&text)).ok()?
+    } else {
+        GameSettingsFile::default()
+    };
+    if exists && !install_eac && !settings.plugins.anticheat.trim().is_empty() {
+        return None;
+    }
+    settings.plugins.anticheat = if install_eac {
+        ANTICHEAT_EASY
+    } else {
+        ANTICHEAT_GENERALS_ONLINE
+    }
+    .to_owned();
+    Some((path, settings.to_pretty_json().into_bytes()))
+}
+
+/// Applies the staged update below `request.staging\payload`.
+pub fn apply_staged(
+    request: &ApplyRequest,
+    env: &ApplyEnv<'_>,
+) -> Result<ApplyOutcome, ApplyFailure> {
+    log::info(AREA, "Applying staged update");
+    let target = absolute(&request.target).map_err(ApplyFailure::untouched)?;
+    let documents = absolute(&request.documents).map_err(ApplyFailure::untouched)?;
+    let payload = absolute(&request.staging)
+        .map_err(ApplyFailure::untouched)?
+        .join("payload");
+    let version = checked_version(&request.version).map_err(ApplyFailure::untouched)?;
+    if !payload.is_dir() {
+        return Err(ApplyFailure::untouched(invalid(
+            "The staged update is incomplete",
+        )));
+    }
+    if request.mode == Mode::Tracked {
+        validate_tracked(request, &target, &documents).map_err(ApplyFailure::untouched)?;
+    }
+    if !target.is_dir() {
+        return Err(ApplyFailure::untouched(invalid(
+            "The game directory does not exist.",
+        )));
+    }
+    if (env.game_running)() {
+        return Err(ApplyFailure::untouched(UpdateError::GameRunning));
+    }
+    let _lock = UpdateLock::acquire(&target).map_err(ApplyFailure::untouched)?;
+    // A helper that was killed earlier left its journal: restore first.
+    let recovered = journal::recover(&target, &documents, None).map_err(|error| ApplyFailure {
+        error,
+        changed: true,
+        restored: false,
+    })?;
+    let planned = plan::plan_files(
+        &payload,
+        &target,
+        &documents,
+        env.settings,
+        request.install_eac,
+    )
+    .map_err(ApplyFailure::untouched)?;
+    let eac_setup = if request.install_eac {
+        let setup = fsutil::resolve_below(
+            &payload,
+            &env.settings.easy_anticheat.installer_archive_path,
+        )
+        .map_err(|e| ApplyFailure::untouched(UpdateError::UnsafePath(e.to_string())))?;
+        if !setup.is_file() {
+            return Err(ApplyFailure::untouched(UpdateError::AntiCheat(
+                "The update does not contain the Easy Anti-Cheat installer".into(),
+            )));
+        }
+        Some(setup)
+    } else {
+        None
+    };
+    let previous = inventory::load(&target);
+
+    let mut transaction =
+        Transaction::begin(&target, &documents, env.faults.clone()).map_err(|e| ApplyFailure {
+            error: UpdateError::Io(e),
+            changed: false,
+            restored: true,
+        })?;
+    let body = run(
+        &mut transaction,
+        Inputs {
+            request,
+            env,
+            target: &target,
+            documents: &documents,
+            payload: &payload,
+            version: &version,
+            planned: &planned,
+            previous: previous.as_ref(),
+            eac_setup: eac_setup.as_deref(),
+        },
+    );
+    match body {
+        Ok(restart_required) => {
+            if let Err(error) = transaction.finish() {
+                // The update stands; the next recovery deletes the leftover backups.
+                log::warning(
+                    AREA,
+                    &format!("Could not remove the update backups: {error}"),
+                );
+            }
+            log::info(
+                AREA,
+                &format!(
+                    "Installed release {version}; {} managed files",
+                    planned.len()
+                ),
+            );
+            Ok(ApplyOutcome {
+                restart_required,
+                files: planned.len(),
+                recovered,
+            })
+        }
+        Err(error) => {
+            if env.faults.as_ref().is_some_and(|f| f.crashed()) {
+                // Simulated kill: nothing else runs.
+                return Err(ApplyFailure {
+                    error,
+                    changed: true,
+                    restored: false,
+                });
+            }
+            log::warning(
+                AREA,
+                &format!("Staged update failed, rolling back: {error}"),
+            );
+            match transaction.rollback() {
+                Ok(()) => {
+                    log::info(AREA, "The previous installation was restored");
+                    Err(ApplyFailure {
+                        error,
+                        changed: true,
+                        restored: true,
+                    })
+                }
+                Err(rollback) => {
+                    log::error(
+                        AREA,
+                        "Rollback failed; it is retried at the next start",
+                        &rollback,
+                    );
+                    Err(ApplyFailure {
+                        error,
+                        changed: true,
+                        restored: false,
+                    })
+                }
+            }
+        }
+    }
+}
+
+struct Inputs<'a> {
+    request: &'a ApplyRequest,
+    env: &'a ApplyEnv<'a>,
+    target: &'a Path,
+    documents: &'a Path,
+    payload: &'a Path,
+    version: &'a str,
+    planned: &'a [PlannedFile],
+    previous: Option<&'a inventory::GameContentInventory>,
+    eac_setup: Option<&'a Path>,
+}
+
+/// Steps 5 to 11. Returns whether Windows must restart for Easy Anti-Cheat.
+fn run(tx: &mut Transaction, inputs: Inputs<'_>) -> Result<bool, UpdateError> {
+    let Inputs {
+        request,
+        env,
+        target,
+        documents,
+        payload,
+        version,
+        planned,
+        previous,
+        eac_setup,
+    } = inputs;
+    let settings = env.settings;
+
+    // 5. Launcher-managed Control Bar Pro files.
+    for file in &env.control_bar_files {
+        if fsutil::is_strictly_within(target, file)
+            && fsutil::ensure_no_reparse_below(target, file).is_ok()
+            && file.is_file()
+        {
+            tx.move_away(file)?;
+        }
+    }
+
+    // 6. `ApplyDeleteRules`.
+    for rule in &settings.delete_before_update {
+        let root = plan::configured_root(&rule.root, target, documents);
+        let path = fsutil::resolve_below(root, &plan::normalize_archive_path(&rule.path))
+            .map_err(|e| UpdateError::UnsafePath(format!("{}: {e}", rule.path)))?;
+        fsutil::ensure_no_reparse_below(root, &path)
+            .map_err(|e| UpdateError::UnsafePath(format!("{}: {e}", rule.path)))?;
+        let metadata = fs::symlink_metadata(&path).ok();
+        let is_dir = metadata.as_ref().is_some_and(fs::Metadata::is_dir);
+        if (rule.recursive && is_dir) || metadata.is_some_and(|m| m.is_file()) {
+            tx.move_away(&path)?;
+        }
+    }
+
+    // 7. `RemoveObsolete`: files the previous release owned that this one does not.
+    if let Some(previous) = previous {
+        let current: Vec<_> = planned.iter().map(|p| p.entry.clone()).collect();
+        for file in inventory::obsolete_entries(previous, &current) {
+            let Some(root) = inventory::root_dir(&file, target, documents) else {
+                continue;
+            };
+            let Some(path) = inventory::try_resolve_relative_path(root, &file.path) else {
+                continue;
+            };
+            if path.is_file() {
+                tx.move_away(&path)?;
+            }
+            let preserve_maps = file.root.eq_ignore_ascii_case(inventory::DOCUMENTS_ROOT);
+            let maps = root.join("Maps");
+            let mut directory = path.parent().map(Path::to_path_buf);
+            while let Some(dir) = directory {
+                let at_root = fsutil::is_within_or_equal(&dir, root);
+                let at_maps = preserve_maps
+                    && fsutil::is_within_or_equal(&dir, &maps)
+                    && fsutil::is_within_or_equal(&maps, &dir);
+                if at_root || at_maps || !dir.is_dir() || !tx.remove_empty_dir(&dir)? {
+                    break;
+                }
+                directory = dir.parent().map(Path::to_path_buf);
+            }
+        }
+    }
+
+    // 8. Atomic copies.
+    for file in planned {
+        tx.place_file(&file.source, &file.destination)?;
+    }
+
+    // 9. Easy Anti-Cheat (cannot be rolled back; it runs after the files are in place, as in C#).
+    let mut restart_required = false;
+    if let Some(setup) = eac_setup {
+        let exit_code = env
+            .eac
+            .install(setup, &settings.easy_anticheat.product_id, payload)
+            .map_err(|e| {
+                UpdateError::AntiCheat(format!("Easy Anti-Cheat setup could not be started: {e}"))
+            })?;
+        if eac::requires_restart(exit_code) {
+            restart_required = true;
+            if request.mode == Mode::Interactive
+                && let Some(marker) = &env.restart_marker
+                && let Err(error) = restart::mark_required(
+                    marker,
+                    eac::COMPONENT,
+                    chrono::Utc::now(),
+                    restart::uptime_millis(),
+                )
+            {
+                log::error("Restart", "Could not write the restart marker", &error);
+            }
+        } else if exit_code != 0 {
+            return Err(UpdateError::AntiCheat(format!(
+                "Easy Anti-Cheat setup failed with exit code {exit_code}"
+            )));
+        }
+    }
+
+    // 10. `EnsureInitialAntiCheatSetting`.
+    if let Some((path, bytes)) = anticheat_settings(documents, request.install_eac) {
+        tx.place_bytes(&bytes, &path)?;
+    }
+
+    // 11. Inventory, then the version marker last, then the commit record.
+    let entries = planned.iter().map(|p| p.entry.clone());
+    tx.place_bytes(
+        inventory::to_json(entries).as_bytes(),
+        &inventory::inventory_path(target),
+    )?;
+    tx.place_bytes(
+        version.as_bytes(),
+        &target.join(&settings.installed_version_file),
+    )?;
+    tx.mark_committed()?;
+    Ok(restart_required)
+}

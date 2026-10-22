@@ -1,0 +1,615 @@
+import { Theme } from "../theme.slint";
+import { GoButton } from "../components/button.slint";
+import { Select, Checkbox } from "../components/field.slint";
+import { Plate } from "../components/surface.slint";
+import { Segmented } from "../components/nav.slint";
+import { SettingRow, PlateTitle, GroupLabel, NumberBox, SliderBox, DualHeader, DualRow, ToggleRow } from "../components/settings.slint";
+import { Prefs } from "../state.slint";
+
+// Two equal columns of plates.
+component Columns inherits HorizontalLayout {
+    spacing: 14px;
+}
+
+component Column inherits VerticalLayout {
+    horizontal-stretch: 1;
+    // Equal halves: the content never sets the width.
+    min-width: 0px;
+    preferred-width: 100px;
+    spacing: 14px;
+    alignment: start;
+}
+
+// A plate that holds setting rows.
+component Card inherits Plate {
+    pad: 24px;
+    gap: 0px;
+}
+
+// ------------------------------------------------------------------------------------ Gameplay
+
+export component GameplayTab inherits Columns {
+    in property <bool> de;
+    Column {
+        Card {
+            PlateTitle { icon: "film"; text: "Replays"; }
+            SettingRow {
+                last: true;
+                control-width: 196px;
+                label: root.de ? "Replays archivieren" : "Archive replays";
+                hint: Prefs.replay-dir;
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 14px;
+                    GoButton {
+                        kind: "outline";
+                        icon: "folder";
+                        text: root.de ? "Ordner öffnen" : "Open folder";
+                        clicked => { Prefs.open-replays(); }
+                    }
+                    Rectangle {
+                        width: 24px;
+                        Checkbox {
+                            checked: Prefs.v.archive-replays;
+                            controlled: true;
+                            toggled(v) => { Prefs.set-check("ArchiveReplays", v); }
+                        }
+                    }
+                }
+            }
+        }
+        Card {
+            PlateTitle { icon: "sliders"; text: root.de ? "Steuerung" : "Controls"; }
+            SettingRow {
+                label: root.de ? "Geschwindigkeit der Menüübergänge" : "Menu transition speed";
+                hint: root.de ? "Faktor für Fensteranimationen im Spiel" : "Multiplier for in-game window animations";
+                control-width: 100px;
+                NumberBox {
+                    text: Prefs.v.transition-speed;
+                    suffix: "x";
+                    box-width: 100px;
+                    edited(t) => { Prefs.set-text("TransitionSpeed", t); }
+                    committed => { Prefs.commit-text("TransitionSpeed"); }
+                }
+            }
+            ToggleRow {
+                label: root.de ? "Vergeltung" : "Retaliation";
+                hint: root.de ? "Einheiten wehren sich automatisch bei Angriffen" : "Units respond automatically when attacked";
+                checked: Prefs.v.retaliation;
+                toggled(v) => { Prefs.set-check("Retaliation", v); }
+            }
+            ToggleRow {
+                label: root.de ? "Doppelklick-Wache" : "Double click guard";
+                hint: root.de ? "Doppelklick auf den Boden: Einheiten bewachen die Stelle" : "Double-clicking the ground orders units to guard that spot";
+                checked: Prefs.v.double-click-guard;
+                toggled(v) => { Prefs.set-check("DoubleClickAttackMove", v); }
+            }
+            ToggleRow {
+                label: root.de ? "Alternative Maussteuerung" : "Alternate mouse setup";
+                hint: root.de ? "Rechte Maustaste für Bewegung und Befehle" : "Uses the right mouse button for movement and commands";
+                checked: Prefs.v.alternate-mouse;
+                toggled(v) => { Prefs.set-check("AlternateMouse", v); }
+            }
+            ToggleRow {
+                last: true;
+                lines: 2;
+                label: root.de ? "Scrollen mit rechter Taste (alternative Maus)" : "Right-button scrolling with alternate mouse";
+                hint: root.de ? "Rechte Taste gedrückt halten, um die Kamera zu scrollen, wenn die alternative Maussteuerung aktiv ist" : "Hold the right button to scroll the camera while the alternate mouse setup is on";
+                checked: Prefs.v.right-mouse-scroll;
+                toggled(v) => { Prefs.set-check("RightMouseScroll", v); }
+            }
+        }
+        Card {
+            PlateTitle { icon: "pointer"; text: root.de ? "Mauszeiger" : "Pointer"; }
+            DualHeader { first: root.de ? "Fenster" : "Windowed"; second: root.de ? "Vollbild" : "Fullscreen"; }
+            DualRow {
+                lines: 2;
+                label: root.de ? "Mauszeiger im Spiel halten" : "Keep cursor inside the game";
+                hint: root.de ? "Der Zeiger verlässt das Spiel nicht, solange es aktiv ist" : "Stops the pointer from moving onto another window or monitor";
+                first: Prefs.v.cursor-lock-windowed;
+                second: Prefs.v.cursor-lock-fullscreen;
+                first-toggled(v) => { Prefs.set-check("CursorLockWindowed", v); }
+                second-toggled(v) => { Prefs.set-check("CursorLockFullscreen", v); }
+            }
+            DualRow {
+                last: true;
+                lines: 2;
+                label: root.de ? "Am Bildschirmrand scrollen" : "Scroll at screen edges";
+                hint: root.de ? "Bewegt die Kamera am Rand. Benötigt den Mauszeiger-Einschluss im selben Modus" : "Moves the camera at a screen edge. Needs cursor lock in the same mode";
+                first: Prefs.v.edge-scroll-windowed;
+                second: Prefs.v.edge-scroll-fullscreen;
+                first-toggled(v) => { Prefs.set-check("EdgeScrollWindowed", v); }
+                second-toggled(v) => { Prefs.set-check("EdgeScrollFullscreen", v); }
+            }
+        }
+    }
+    Column {
+        Card {
+            PlateTitle { icon: "camera"; text: root.de ? "Kamera" : "Camera"; }
+            GroupLabel { text: root.de ? "Kamerahöhe" : "Camera height"; }
+            SettingRow {
+                label: root.de ? "Maximale Kamerahöhe" : "Maximum camera height";
+                hint: root.de ? "Gilt nur, solange du die Lobby leitest" : "Applies only while you are the lobby host";
+                control-width: 100px;
+                NumberBox {
+                    text: Prefs.v.max-camera-height;
+                    box-width: 100px;
+                    edited(t) => { Prefs.set-text("MaxCameraHeight", t); }
+                    committed => { Prefs.commit-text("MaxCameraHeight"); }
+                }
+            }
+            SettingRow {
+                last: true;
+                label: root.de ? "Minimale Kamerahöhe" : "Minimum camera height";
+                hint: root.de ? "Die geringste Zoomhöhe über dem Schlachtfeld" : "The closest zoom toward the battlefield";
+                control-width: 100px;
+                NumberBox {
+                    text: Prefs.v.min-camera-height;
+                    box-width: 100px;
+                    edited(t) => { Prefs.set-text("MinCameraHeight", t); }
+                    committed => { Prefs.commit-text("MinCameraHeight"); }
+                }
+            }
+            GroupLabel { text: root.de ? "Kamerabewegung" : "Camera movement"; }
+            SettingRow {
+                last: true;
+                label: root.de ? "Scrollgeschwindigkeit" : "Scroll speed";
+                hint: root.de ? "Wie schnell die Kamera scrollt" : "How fast the camera scrolls";
+                control-width: 260px;
+                lines: 2;
+                SliderBox {
+                    name: root.de ? "Scrollgeschwindigkeit" : "Scroll speed";
+                    text: Prefs.v.camera-movement;
+                    suffix: "%";
+                    minimum: 25;
+                    maximum: 1000;
+                    step: 25;
+                    edited(t) => { Prefs.set-text("CameraMovement", t); }
+                    committed => { Prefs.commit-text("CameraMovement"); }
+                }
+            }
+        }
+        Card {
+            PlateTitle { icon: "eye"; text: root.de ? "Beobachter" : "Observer"; }
+            ToggleRow {
+                label: root.de ? "Beobachter-Overlay aktivieren" : "Enable player observer overlay";
+                hint: root.de ? "Zeigt beim Zuschauen das Info-Overlay" : "Shows the information overlay while watching a match";
+                checked: Prefs.v.observer-overlay;
+                toggled(v) => { Prefs.set-check("PlayerObserver", v); }
+            }
+            ToggleRow {
+                label: root.de ? "Einkommensrate anzeigen" : "Show observer income rate";
+                hint: root.de ? "Zeigt +Einkommen/Min. neben dem Guthaben" : "Adds +income/min beside cash while observing";
+                checked: Prefs.v.observer-income;
+                toggled(v) => { Prefs.set-check("ShowMoneyPerMinute", v); }
+            }
+            SettingRow {
+                label: root.de ? "Schriftgröße der Statistik" : "Statistics font size";
+                hint: root.de ? "Größe des Statistiktexts beim Zuschauen" : "Size of player statistics text while observing";
+                control-width: 84px;
+                NumberBox {
+                    text: Prefs.v.observer-stats-font;
+                    edited(t) => { Prefs.set-text("ObserverStatsFontSize", t); }
+                    committed => { Prefs.commit-text("ObserverStatsFontSize"); }
+                }
+            }
+            SettingRow {
+                label: root.de ? "Schriftgröße der Benachrichtigungen" : "Notification font size";
+                hint: root.de ? "Größe der Ereignismeldungen" : "Size of observer event notifications";
+                control-width: 84px;
+                NumberBox {
+                    text: Prefs.v.observer-notification-font;
+                    edited(t) => { Prefs.set-text("ObserverNotificationFontSize", t); }
+                    committed => { Prefs.commit-text("ObserverNotificationFontSize"); }
+                }
+            }
+            ToggleRow {
+                label: root.de ? "Einsatz von Spezialfähigkeiten melden" : "Notify when special powers are used";
+                hint: root.de ? "Meldung, wenn ein Spieler eine Fähigkeit aktiviert" : "Shows a notice when a player activates a power";
+                checked: Prefs.v.observer-power-usage;
+                toggled(v) => { Prefs.set-check("ObserverPowerUsage", v); }
+            }
+            ToggleRow {
+                label: root.de ? "Kauf von Spezialfähigkeiten melden" : "Notify when special powers are purchased";
+                hint: root.de ? "Meldung, wenn ein Spieler eine Fähigkeit freischaltet" : "Shows a notice when a player unlocks a power";
+                checked: Prefs.v.observer-power-purchase;
+                toggled(v) => { Prefs.set-check("ObserverPowerPurchase", v); }
+            }
+            ToggleRow {
+                last: true;
+                label: root.de ? "Meilensteine melden" : "Notify about player milestones";
+                hint: root.de ? "Meldungen zu wichtigem Spielerfortschritt" : "Shows notices for important player progress";
+                checked: Prefs.v.observer-milestones;
+                toggled(v) => { Prefs.set-check("ObserverMilestones", v); }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------- Display
+
+export component DisplayTab inherits Columns {
+    in property <bool> de;
+    Column {
+        Card {
+            PlateTitle { icon: "monitor"; text: root.de ? "Fenster" : "Window"; }
+            SettingRow {
+                label: root.de ? "Auflösung" : "Resolution";
+                hint: root.de ? "Gilt beim nächsten Start" : "Applies on the next launch";
+                control-width: 190px;
+                Select {
+                    options: Prefs.resolutions;
+                    index: Prefs.v.resolution;
+                    controlled: true;
+                    selected(i) => { Prefs.set-choice("Resolution", i); }
+                }
+            }
+            ToggleRow {
+                last: true;
+                label: root.de ? "Fenstermodus" : "Windowed mode";
+                hint: root.de ? "Startet das Spiel in einem Fenster statt im Vollbild" : "Runs the game in a desktop window instead of fullscreen";
+                checked: Prefs.v.windowed;
+                toggled(v) => { Prefs.set-check("Windowed", v); }
+            }
+        }
+        Card {
+            PlateTitle { icon: "gauge"; text: root.de ? "Bildrate" : "Frame rate"; }
+            ToggleRow {
+                label: root.de ? "Bildrate begrenzen" : "Limit frame rate";
+                hint: root.de ? "Nutzt den Wert unten als maximale Bildrate" : "Uses the value below as the maximum rendering rate";
+                checked: Prefs.v.limit-framerate;
+                toggled(v) => { Prefs.set-check("LimitFramerate", v); }
+            }
+            SettingRow {
+                last: true;
+                label: root.de ? "Maximale Bildrate" : "Maximum frame rate";
+                control-width: 110px;
+                NumberBox {
+                    text: Prefs.v.fps-limit;
+                    suffix: "FPS";
+                    box-width: 110px;
+                    edited(t) => { Prefs.set-text("FpsLimit", t); }
+                    committed => { Prefs.commit-text("FpsLimit"); }
+                }
+            }
+        }
+        Card {
+            PlateTitle { icon: "sliders"; text: root.de ? "Darstellung und Oberfläche" : "Rendering and interface"; }
+            SettingRow {
+                label: root.de ? "Helligkeit" : "Brightness";
+                hint: root.de ? "Gamma im Spiel, ohne den Desktop zu ändern" : "In-game gamma, without changing the desktop";
+                control-width: 260px;
+                lines: 2;
+                SliderBox {
+                    name: root.de ? "Helligkeit" : "Brightness";
+                    text: Prefs.v.gamma;
+                    suffix: "%";
+                    edited(t) => { Prefs.set-text("Gamma", t); }
+                    committed => { Prefs.commit-text("Gamma"); }
+                }
+            }
+            SettingRow {
+                label: root.de ? "Schriftanpassung der Oberfläche" : "Interface font adjustment";
+                hint: root.de ? "-100 behält die automatische Skalierung" : "-100 keeps automatic resolution scaling";
+                control-width: 100px;
+                NumberBox {
+                    text: Prefs.v.font-adjustment;
+                    suffix: "%";
+                    box-width: 100px;
+                    edited(t) => { Prefs.set-text("ResolutionFontAdjustment", t); }
+                    committed => { Prefs.commit-text("ResolutionFontAdjustment"); }
+                }
+            }
+            SettingRow {
+                lines: 2;
+                label: root.de ? "JPEG-Qualität für Screenshots" : "JPEG screenshot quality";
+                hint: root.de ? "Höhere Qualität: klarere Bilder, größere Dateien" : "Higher quality gives clearer screenshots and larger files";
+                control-width: 260px;
+                SliderBox {
+                    name: root.de ? "JPEG-Qualität für Screenshots" : "JPEG screenshot quality";
+                    text: Prefs.v.jpeg-quality;
+                    suffix: "%";
+                    minimum: 50;
+                    maximum: 95;
+                    edited(t) => { Prefs.set-text("JpegQuality", t); }
+                    committed => { Prefs.commit-text("JpegQuality"); }
+                }
+            }
+            SettingRow {
+                label: root.de ? "Schriftgröße Netzwerklatenz" : "Network latency font size";
+                hint: root.de ? "Größe der Latenzanzeige im Spiel" : "Size of the in-game latency readout";
+                control-width: 84px;
+                NumberBox {
+                    text: Prefs.v.latency-font;
+                    edited(t) => { Prefs.set-text("NetworkLatencyFontSize", t); }
+                    committed => { Prefs.commit-text("NetworkLatencyFontSize"); }
+                }
+            }
+            SettingRow {
+                label: root.de ? "Schriftgröße Bildrate" : "Frame-rate font size";
+                hint: root.de ? "Größe der Bildratenanzeige im Spiel" : "Size of the in-game frame-rate readout";
+                control-width: 84px;
+                NumberBox {
+                    text: Prefs.v.fps-font;
+                    edited(t) => { Prefs.set-text("RenderFpsFontSize", t); }
+                    committed => { Prefs.commit-text("RenderFpsFontSize"); }
+                }
+            }
+            SettingRow {
+                label: root.de ? "Schriftgröße Systemzeit" : "System-time font size";
+                hint: root.de ? "Größe der lokalen Uhr im Spiel" : "Size of the local clock shown in game";
+                control-width: 84px;
+                NumberBox {
+                    text: Prefs.v.system-time-font;
+                    edited(t) => { Prefs.set-text("SystemTimeFontSize", t); }
+                    committed => { Prefs.commit-text("SystemTimeFontSize"); }
+                }
+            }
+            SettingRow {
+                label: root.de ? "Schriftgröße Spielzeit" : "Game-time font size";
+                hint: root.de ? "Größe der verstrichenen Spielzeit" : "Size of the elapsed match-time readout";
+                control-width: 84px;
+                NumberBox {
+                    text: Prefs.v.game-time-font;
+                    edited(t) => { Prefs.set-text("GameTimeFontSize", t); }
+                    committed => { Prefs.commit-text("GameTimeFontSize"); }
+                }
+            }
+            SettingRow {
+                last: true;
+                label: root.de ? "Schriftgröße Spielerliste" : "Player-list font size";
+                hint: root.de ? "Größe der Spielerinformationen in der Liste" : "Size of player information in the in-game list";
+                control-width: 84px;
+                NumberBox {
+                    text: Prefs.v.player-list-font;
+                    edited(t) => { Prefs.set-text("PlayerInfoListFontSize", t); }
+                    committed => { Prefs.commit-text("PlayerInfoListFontSize"); }
+                }
+            }
+        }
+    }
+    Column {
+        Card {
+            PlateTitle { icon: "layers"; text: root.de ? "Grafikqualität" : "Graphics quality"; }
+            SettingRow {
+                lines: 2;
+                label: root.de ? "Detailprofil" : "Detail profile";
+                hint: root.de ? "Wähle eine Voreinstellung oder Benutzerdefiniert für eigene Optionen" : "Choose a preset, or Custom to change individual options";
+                control-width: 190px;
+                Select {
+                    options: root.de ? ["Niedrig", "Mittel", "Hoch", "Sehr hoch", "Benutzerdefiniert"] : ["Low", "Medium", "High", "Very high", "Custom"];
+                    index: Prefs.v.detail-profile;
+                    controlled: true;
+                    selected(i) => { Prefs.set-choice("DetailProfile", i); }
+                }
+            }
+            SettingRow {
+                lines: 2;
+                label: root.de ? "Kantenglättung" : "Anti-aliasing";
+                hint: root.de ? "Glättet Kanten von Objekten und Gelände; höhere Stufen kosten Leistung" : "Smooths jagged edges; higher MSAA levels cost more performance";
+                control-width: 190px;
+                Select {
+                    options: root.de ? ["Aus", "2x MSAA", "4x MSAA", "8x MSAA"] : ["Off", "2x MSAA", "4x MSAA", "8x MSAA"];
+                    index: Prefs.v.anti-aliasing;
+                    controlled: true;
+                    selected(i) => { Prefs.set-choice("AntiAliasing", i); }
+                }
+            }
+            SettingRow {
+                lines: 2;
+                label: root.de ? "Texturauflösung" : "Texture resolution";
+                hint: root.de ? "Schärfere Oberflächen brauchen mehr Grafikspeicher" : "Higher settings sharpen surfaces but use more graphics memory";
+                control-width: 230px;
+                Segmented {
+                    options: root.de ? ["Hoch", "Mittel", "Niedrig"] : ["High", "Medium", "Low"];
+                    index: Prefs.v.texture-resolution;
+                    controlled: true;
+                    selected(i) => { Prefs.set-choice("TextureResolution", i); }
+                }
+            }
+            SettingRow {
+                lines: 2;
+                last: true;
+                label: root.de ? "Partikellimit" : "Particle cap";
+                hint: root.de ? "Begrenzt gleichzeitige Rauch-, Feuer-, Staub- und Explosionspartikel" : "Limits simultaneous smoke, fire, dust and explosion particles";
+                control-width: 260px;
+                SliderBox {
+                    name: root.de ? "Partikellimit" : "Particle cap";
+                    text: Prefs.v.particle-cap;
+                    minimum: 100;
+                    maximum: 5000;
+                    step: 100;
+                    edited(t) => { Prefs.set-text("MaxParticleCount", t); }
+                    committed => { Prefs.commit-text("MaxParticleCount"); }
+                }
+            }
+            GroupLabel { text: root.de ? "Effekte" : "Effects"; }
+            ToggleRow {
+                label: root.de ? "3D-Schatten" : "3D shadows";
+                hint: root.de ? "Volumetrische Schatten, die teuerste Schattenoption" : "Volumetric shadows; the largest shadow cost";
+                checked: Prefs.v.shadows-3d;
+                toggled(v) => { Prefs.set-check("ShadowVolumes", v); }
+            }
+            ToggleRow {
+                label: root.de ? "2D-Schatten" : "2D shadows";
+                hint: root.de ? "Einfachere Bodenschatten unter Einheiten" : "Simpler ground shadows beneath units";
+                checked: Prefs.v.shadows-2d;
+                toggled(v) => { Prefs.set-check("ShadowDecals", v); }
+            }
+            ToggleRow {
+                label: root.de ? "Wolkenschatten" : "Cloud shadows";
+                hint: root.de ? "Wolkenschatten ziehen über das Gelände" : "Cloud shadows moving across the terrain";
+                checked: Prefs.v.cloud-shadows;
+                toggled(v) => { Prefs.set-check("CloudShadows", v); }
+            }
+            ToggleRow {
+                label: root.de ? "Zusätzliche Bodenbeleuchtung" : "Extra ground lighting";
+                hint: root.de ? "Mehr Lichtkarten für das Gelände" : "More terrain light maps";
+                checked: Prefs.v.ground-lighting;
+                toggled(v) => { Prefs.set-check("GroundLighting", v); }
+            }
+            ToggleRow {
+                label: root.de ? "Weiche Wasserränder" : "Smooth water borders";
+                hint: root.de ? "Wasser läuft sanft ins Ufer aus" : "Blends water into shorelines";
+                checked: Prefs.v.soft-water;
+                toggled(v) => { Prefs.set-check("SoftWaterEdges", v); }
+            }
+            ToggleRow {
+                label: root.de ? "Einheiten hinter Gebäuden" : "Units behind buildings";
+                hint: root.de ? "Markiert verdeckte Einheiten" : "Markers for units hidden behind buildings";
+                checked: Prefs.v.building-occlusion;
+                toggled(v) => { Prefs.set-check("BuildingOcclusion", v); }
+            }
+            ToggleRow {
+                label: root.de ? "Bäume und Objekte" : "Props and trees";
+                hint: root.de ? "Zeichnet Bäume, Sträucher und Kartenobjekte" : "Draws trees, shrubs and map props";
+                checked: Prefs.v.trees;
+                toggled(v) => { Prefs.set-check("ShowTrees", v); }
+            }
+            ToggleRow {
+                label: root.de ? "Zusätzliche Animationen" : "Extra animations";
+                hint: root.de ? "Optionale Animationen wie Baumbewegung" : "Optional animations such as tree movement";
+                checked: Prefs.v.extra-animations;
+                toggled(v) => { Prefs.set-check("ExtraAnimations", v); }
+            }
+            ToggleRow {
+                label: root.de ? "Dynamische Detailstufe" : "Dynamic level of detail";
+                hint: root.de ? "Senkt Details, um die Leistung stabil zu halten" : "Lowers detail to keep performance steady";
+                checked: Prefs.v.dynamic-lod;
+                toggled(v) => { Prefs.set-check("DynamicLod", v); }
+            }
+            ToggleRow {
+                last: true;
+                label: root.de ? "Hitzeeffekte" : "Heat effects";
+                hint: root.de ? "Flimmern über heißen Objekten" : "Shimmering heat distortion around hot objects";
+                checked: Prefs.v.heat-effects;
+                toggled(v) => { Prefs.set-check("HeatEffects", v); }
+            }
+        }
+    }
+}
+
+// --------------------------------------------------------------------------------------- Audio
+
+export component AudioTab inherits Columns {
+    in property <bool> de;
+    Column {
+        Card {
+            PlateTitle { icon: "volume"; text: root.de ? "Lautstärke" : "Volume"; }
+            SettingRow {
+                label: root.de ? "Musik" : "Music";
+                hint: root.de ? "Soundtrack und Menümusik" : "Soundtrack and menu music";
+                control-width: 260px;
+                lines: 2;
+                SliderBox {
+                    name: root.de ? "Musik" : "Music";
+                    text: Prefs.v.music;
+                    suffix: "%";
+                    edited(t) => { Prefs.set-text("MusicVolume", t); }
+                    committed => { Prefs.commit-text("MusicVolume"); }
+                }
+            }
+            SettingRow {
+                label: root.de ? "Soundeffekte" : "Sound effects";
+                hint: root.de ? "Kampf-, Einheiten-, Oberflächen- und Umgebungsgeräusche" : "Combat, unit, interface and environment sounds";
+                lines: 2;
+                control-width: 260px;
+                SliderBox {
+                    name: root.de ? "Soundeffekte" : "Sound effects";
+                    text: Prefs.v.sfx;
+                    suffix: "%";
+                    edited(t) => { Prefs.set-text("SfxVolume", t); }
+                    committed => { Prefs.commit-text("SfxVolume"); }
+                }
+            }
+            SettingRow {
+                label: root.de ? "Stimmen" : "Voices";
+                hint: root.de ? "Einheitenbestätigungen, Sprache und Ansager" : "Unit acknowledgements, speech and announcer";
+                control-width: 260px;
+                lines: 2;
+                SliderBox {
+                    name: root.de ? "Stimmen" : "Voices";
+                    text: Prefs.v.voice;
+                    suffix: "%";
+                    edited(t) => { Prefs.set-text("VoiceVolume", t); }
+                    committed => { Prefs.commit-text("VoiceVolume"); }
+                }
+            }
+            SettingRow {
+                last: true;
+                label: root.de ? "Transaktionsgeräusche" : "Transaction feedback";
+                hint: root.de ? "Ein- und Auszahlungsgeräusche, auch bei Einnahmen und Käufen" : "Money deposit and withdrawal sounds, including income and purchases";
+                lines: 2;
+                control-width: 260px;
+                SliderBox {
+                    name: root.de ? "Transaktionsgeräusche" : "Transaction feedback";
+                    text: Prefs.v.transaction;
+                    suffix: "%";
+                    edited(t) => { Prefs.set-text("TransactionVolume", t); }
+                    committed => { Prefs.commit-text("TransactionVolume"); }
+                }
+            }
+        }
+    }
+    Column { }
+}
+
+// -------------------------------------------------------------------------------------- Social
+
+export component SocialTab inherits Columns {
+    in property <bool> de;
+    Column {
+        Card {
+            PlateTitle { icon: "message"; text: "Chat"; }
+            SettingRow {
+                last: true;
+                lines: 2;
+                label: root.de ? "Dauer der Chatnachrichten" : "Chat message duration";
+                hint: root.de ? "Wie lange Nachrichten sichtbar bleiben, bevor sie ausgeblendet werden" : "How long messages stay visible before they fade out";
+                control-width: 100px;
+                NumberBox {
+                    text: Prefs.v.chat-duration;
+                    suffix: "sec";
+                    box-width: 100px;
+                    edited(t) => { Prefs.set-text("ChatDuration", t); }
+                    committed => { Prefs.commit-text("ChatDuration"); }
+                }
+            }
+        }
+    }
+    Column {
+        Card {
+            PlateTitle { icon: "bell"; text: root.de ? "Freundesbenachrichtigungen" : "Friend notifications"; }
+            DualHeader { first: root.de ? "Im Spiel" : "In game"; second: root.de ? "In Menüs" : "In menus"; }
+            DualRow {
+                label: root.de ? "Freund kommt online" : "Friend comes online";
+                first: Prefs.v.friend-online-game;
+                second: Prefs.v.friend-online-menus;
+                first-toggled(v) => { Prefs.set-check("FriendOnlineInGame", v); }
+                second-toggled(v) => { Prefs.set-check("FriendOnlineInMenus", v); }
+            }
+            DualRow {
+                label: root.de ? "Freund geht offline" : "Friend goes offline";
+                first: Prefs.v.friend-offline-game;
+                second: Prefs.v.friend-offline-menus;
+                first-toggled(v) => { Prefs.set-check("FriendOfflineInGame", v); }
+                second-toggled(v) => { Prefs.set-check("FriendOfflineInMenus", v); }
+            }
+            DualRow {
+                label: root.de ? "Eingehende Freundschaftsanfrage" : "Incoming friend request";
+                first: Prefs.v.friend-request-game;
+                second: Prefs.v.friend-request-menus;
+                first-toggled(v) => { Prefs.set-check("FriendRequestInGame", v); }
+                second-toggled(v) => { Prefs.set-check("FriendRequestInMenus", v); }
+            }
+            DualRow {
+                last: true;
+                label: root.de ? "Freundschaftsanfrage akzeptiert" : "Friend request accepted";
+                first: Prefs.v.friend-accepted-game;
+                second: Prefs.v.friend-accepted-menus;
+                first-toggled(v) => { Prefs.set-check("FriendAcceptedInGame", v); }
+                second-toggled(v) => { Prefs.set-check("FriendAcceptedInMenus", v); }
+            }
+        }
+    }
+}

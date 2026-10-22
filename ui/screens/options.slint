@@ -1,96 +1,53 @@
 import { Theme } from "../theme.slint";
 import { Icon } from "../components/icon.slint";
 import { GoButton } from "../components/button.slint";
-import { Select, Checkbox } from "../components/field.slint";
-import { Plate, StatusPill, Tag, ProgressBar } from "../components/surface.slint";
-import { TabItem, Segmented } from "../components/nav.slint";
+import { Plate, StatusPill, KeyValue } from "../components/surface.slint";
+import { TabItem } from "../components/nav.slint";
+import { Diagnostics, ContentInfo, Prefs } from "../state.slint";
+import { GameplayTab, DisplayTab, AudioTab, SocialTab } from "settings-tabs.slint";
 
-// A setting row: label + description on the left, control (children) on the right.
-component SettingRow inherits Rectangle {
-    in property <string> label;
-    in property <string> hint;
-    in property <length> control-width: 210px;
+// One diagnostics line: tone dot, title, detail and an optional status pill.
+component DiagLine inherits Rectangle {
+    in property <string> title;
+    in property <string> detail;
+    in property <string> status;
+    in property <string> tone: "muted";
     in property <bool> last: false;
-    height: 64px;
-    Text {
+    height: 46px;
+    private property <length> pill-room: root.status == "" ? 0px : 104px;
+    Rectangle {
         x: 0px;
-        y: root.hint == "" ? (parent.height - self.height) / 2 : 11px;
-        width: parent.width - root.control-width - 20px;
-        text: root.label;
+        y: (parent.height - self.height) / 2;
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
+        background: root.tone == "green" ? Theme.green
+            : root.tone == "tan" ? Theme.tan
+            : root.tone == "danger" ? Theme.danger
+            : Theme.empty;
+    }
+    Text {
+        x: 24px;
+        y: 5px;
+        width: parent.width - 24px - root.pill-room;
+        height: 20px;
+        text: root.title;
         color: Theme.text;
-        font-size: 15px;
+        font-size: 14.5px;
         font-weight: 700;
         overflow: elide;
     }
-    if root.hint != "": Text {
-        x: 0px;
-        y: 33px;
-        width: parent.width - root.control-width - 20px;
-        text: root.hint;
+    Text {
+        x: 24px;
+        y: 25px;
+        width: parent.width - 24px - root.pill-room;
+        height: 18px;
+        text: root.detail;
         color: Theme.muted;
         font-size: 13px;
         overflow: elide;
     }
-    Rectangle {
-        x: parent.width - root.control-width;
-        y: 12px;
-        width: root.control-width;
-        height: parent.height - 24px;
-        VerticalLayout {
-            alignment: center;
-            @children
-        }
-    }
-    if !root.last: Rectangle {
-        y: parent.height - 1px;
-        height: 1px;
-        background: Theme.line.with-alpha(0.6);
-    }
-}
-
-component DiagRow inherits Rectangle {
-    in property <string> title;
-    in property <string> detail;
-    in property <string> status;
-    in property <string> tone: "green";
-    in property <string> icon: "check";
-    in property <bool> last: false;
-    height: 68px;
-    Rectangle {
-        x: 0px;
-        y: (parent.height - self.height) / 2;
-        width: 38px;
-        height: 38px;
-        border-radius: 19px;
-        background: root.tone == "green" ? Theme.green-14 : Theme.tan-14;
-        Icon {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            name: root.icon;
-            size: 18px;
-            tint: root.tone == "green" ? Theme.green : Theme.tan;
-        }
-    }
-    Text {
-        x: 56px;
-        y: 13px;
-        width: parent.width - 56px - 200px;
-        text: root.title;
-        color: Theme.text;
-        font-size: 16px;
-        font-weight: 700;
-        overflow: elide;
-    }
-    Text {
-        x: 56px;
-        y: 37px;
-        width: parent.width - 56px - 200px;
-        text: root.detail;
-        color: Theme.muted;
-        font-size: 13.5px;
-        overflow: elide;
-    }
-    Rectangle {
+    if root.status != "": Rectangle {
         x: parent.width - self.width;
         y: (parent.height - self.height) / 2;
         width: pill.preferred-width;
@@ -100,42 +57,318 @@ component DiagRow inherits Rectangle {
     if !root.last: Rectangle {
         y: parent.height - 1px;
         height: 1px;
+        background: Theme.line.with-alpha(0.5);
+    }
+}
+
+// Small uppercase group label of the diagnostics list.
+component GroupLabel inherits Rectangle {
+    in property <string> text;
+    height: 32px;
+    Text {
+        y: parent.height - self.height - 4px;
+        width: parent.width;
+        height: 18px;
+        text: root.text;
+        color: Theme.tan;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 1.4px;
+    }
+}
+
+// A column that scrolls with the mouse wheel and shows a thin thumb. Children stack vertically.
+component ScrollColumn inherits Rectangle {
+    in property <length> gap: 0px;
+    clip: true;
+    flick := Flickable {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        content-width: self.width;
+        content-height: max(column.preferred-height, self.height);
+        column := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: flick.content-width - 14px;
+            height: self.preferred-height;
+            spacing: root.gap;
+            alignment: start;
+            @children
+        }
+    }
+    if flick.content-height > flick.height + 1px: Rectangle {
+        x: parent.width - 5px;
+        y: 0px;
+        width: 4px;
+        height: parent.height;
+        Rectangle {
+            width: parent.width;
+            border-radius: 2px;
+            background: Theme.line;
+            height: max(32px, parent.height * flick.height / flick.content-height);
+            y: (parent.height - self.height) * (-flick.content-y) / max(1px, flick.content-height - flick.height);
+        }
+    }
+}
+
+// A folder with an "Open" button.
+component PathRow inherits Rectangle {
+    in property <string> label;
+    in property <string> path;
+    in property <bool> de;
+    in property <bool> last: false;
+    callback open();
+    height: 62px;
+    Text {
+        x: 0px;
+        y: 9px;
+        width: parent.width - 124px;
+        height: 18px;
+        text: root.label;
+        color: Theme.muted;
+        font-size: 13px;
+    }
+    Text {
+        x: 0px;
+        y: 31px;
+        width: parent.width - 124px;
+        height: 20px;
+        text: root.path;
+        color: Theme.text;
+        font-size: 14px;
+        overflow: elide;
+    }
+    Rectangle {
+        x: parent.width - self.width;
+        y: (parent.height - self.height) / 2;
+        width: 108px;
+        height: 34px;
+        border-radius: 4px;
+        border-width: 1.5px;
+        border-color: open-touch.has-hover ? Theme.tan : Theme.tan-ring;
+        background: open-touch.has-hover ? Theme.tan-10 : transparent;
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            Icon { name: "folder"; size: 16px; tint: Theme.tan; y: (parent.height - self.height) / 2; }
+            Text { text: root.de ? "Öffnen" : "Open"; color: Theme.text; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+        }
+        open-touch := TouchArea { clicked => { root.open(); } }
+    }
+    if !root.last: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
         background: Theme.line.with-alpha(0.6);
     }
 }
 
-// Slider-like bar (visual only).
-component ValueBar inherits Rectangle {
-    in property <float> value: 0.7;
-    height: 28px;
+// Bottom bar of the settings pages: what changed, the Defaults menu, Discard and Apply. A
+// question (leave, discard or reset) replaces the status line until it is answered.
+component ActionBar inherits Rectangle {
+    in property <bool> de;
+    in property <int> tab;
+    // 0 none, 1 leave Options, 2 discard all, 3 reset this page, 4 reset all pages.
+    in-out property <int> prompt;
+    callback leave();
+
+    private property <string> tab-name: root.tab == 0 ? "Gameplay"
+        : root.tab == 1 ? (root.de ? "Anzeige" : "Display")
+        : root.tab == 2 ? "Audio" : "Social";
+    private property <string> question: root.prompt == 1
+        ? (root.de ? "Nicht übernommene Änderungen in: " + Prefs.changed-pages + ". Verwerfen und zum Launcher zurückkehren?" : "You have unapplied changes in: " + Prefs.changed-pages + ". Discard them and return to the launcher?")
+        : root.prompt == 2
+        ? (root.de ? "Nicht übernommene Änderungen auf allen Seiten verwerfen (" + Prefs.changed-pages + ")? Gespeicherte Einstellungen bleiben unverändert." : "Discard unapplied changes on all pages (" + Prefs.changed-pages + ")? Saved settings stay as they are.")
+        : root.prompt == 3
+        ? (root.de ? root.tab-name + " auf Standardwerte zurücksetzen? Gespeichert wird erst mit „Übernehmen“. Der letzte Reset lässt sich rückgängig machen." : "Reset " + root.tab-name + " to defaults? Nothing is saved until you apply. You can undo the latest reset.")
+        : (root.de ? "Alle Seiten auf Standardwerte zurücksetzen? Gespeichert wird erst mit „Übernehmen“. Der letzte Reset lässt sich rückgängig machen." : "Reset all pages to defaults? Nothing is saved until you apply. You can undo the latest reset.");
+    private property <string> yes-text: root.prompt == 1 ? (root.de ? "Verwerfen und zurück" : "Discard and leave")
+        : root.prompt == 2 ? (root.de ? "Verwerfen" : "Discard")
+        : (root.de ? "Zurücksetzen" : "Reset");
+    private property <string> no-text: root.prompt == 1 ? (root.de ? "Hier bleiben" : "Stay")
+        : root.prompt == 2 ? (root.de ? "Weiter bearbeiten" : "Keep editing")
+        : (root.de ? "Abbrechen" : "Cancel");
+    private property <color> notice-color: Prefs.notice-tone == "danger" ? Theme.danger-text
+        : Prefs.notice-tone == "tan" ? Theme.tan
+        : Prefs.notice-tone == "green" ? Theme.green : Theme.muted;
+
+    height: 68px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.plate-ring;
+    background: Theme.panel;
+
     HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 12px;
+        padding-top: 12px;
+        padding-bottom: 12px;
         spacing: 12px;
-        Rectangle {
-            ProgressBar {
-                y: (parent.height - self.height) / 2;
-                height: 8px;
-                value: root.value;
-                fill: Theme.tan;
-            }
-            Rectangle {
-                x: parent.width * root.value - 9px;
-                y: (parent.height - self.height) / 2;
-                width: 18px;
-                height: 18px;
-                border-radius: 9px;
-                background: Theme.sand;
-                border-width: 3px;
-                border-color: Theme.ground;
-            }
-        }
-        Text {
-            width: 44px;
-            text: Math.round(root.value * 100) + "%";
+        if root.prompt != 0: Text {
+            horizontal-stretch: 1;
+            // Small preferred width: the buttons keep their size and the question wraps.
+            preferred-width: 120px;
+            text: root.question;
             color: Theme.text;
             font-size: 14px;
-            font-weight: 700;
+            font-weight: 600;
+            wrap: word-wrap;
             vertical-alignment: center;
-            horizontal-alignment: right;
+        }
+        if root.prompt == 0: HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: 10px;
+            Rectangle {
+                width: 10px;
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: 10px;
+                    height: 10px;
+                    border-radius: 5px;
+                    background: Prefs.has-changes ? Theme.tan : Theme.empty;
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                preferred-width: 120px;
+                text: Prefs.notice != "" ? Prefs.notice
+                    : Prefs.has-changes ? (root.de ? "Nicht übernommene Änderungen: " : "Unapplied changes: ") + Prefs.changed-pages
+                    : (root.de ? "Keine ungespeicherten Änderungen" : "No unsaved changes");
+                color: Prefs.notice != "" ? root.notice-color : (Prefs.has-changes ? Theme.tan : Theme.muted);
+                font-size: 14px;
+                font-weight: 600;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+        }
+        if root.prompt != 0: GoButton {
+            horizontal-stretch: 0;
+            text: root.yes-text;
+            clicked => {
+                if (root.prompt == 1) {
+                    Prefs.discard();
+                    root.prompt = 0;
+                    root.leave();
+                } else if (root.prompt == 2) {
+                    Prefs.discard();
+                    root.prompt = 0;
+                } else if (root.prompt == 3) {
+                    Prefs.reset-page(root.tab);
+                    root.prompt = 0;
+                } else {
+                    Prefs.reset-all();
+                    root.prompt = 0;
+                }
+            }
+        }
+        if root.prompt != 0: GoButton {
+            horizontal-stretch: 0;
+            kind: "outline";
+            text: root.no-text;
+            clicked => { root.prompt = 0; }
+        }
+        if root.prompt == 0 && root.tab <= 3: Rectangle {
+            horizontal-stretch: 0;
+            width: defaults-button.preferred-width;
+            defaults-button := GoButton {
+                kind: "outline";
+                icon: "refresh";
+                text: root.de ? "Standard" : "Defaults";
+                clicked => { defaults-menu.show(); }
+            }
+            defaults-menu := PopupWindow {
+                x: parent.width - self.width;
+                y: -self.height - 8px;
+                width: 292px;
+                height: 3 * 38px + 10px;
+                Rectangle {
+                    background: Theme.surface;
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    VerticalLayout {
+                        padding: 5px;
+                        Rectangle {
+                            height: 38px;
+                            border-radius: 4px;
+                            background: page-touch.has-hover ? Theme.tan-08 : transparent;
+                            Text {
+                                x: 12px;
+                                width: parent.width - 24px;
+                                height: parent.height;
+                                text: root.de ? root.tab-name + " auf Standard" : "Reset " + root.tab-name + " to defaults";
+                                color: Theme.text;
+                                font-size: 15px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            page-touch := TouchArea {
+                                clicked => {
+                                    root.prompt = 3;
+                                    defaults-menu.close();
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 38px;
+                            border-radius: 4px;
+                            background: all-touch.has-hover ? Theme.tan-08 : transparent;
+                            Text {
+                                x: 12px;
+                                width: parent.width - 24px;
+                                height: parent.height;
+                                text: root.de ? "Alle Seiten auf Standard" : "Reset all pages";
+                                color: Theme.text;
+                                font-size: 15px;
+                                vertical-alignment: center;
+                            }
+                            all-touch := TouchArea {
+                                clicked => {
+                                    root.prompt = 4;
+                                    defaults-menu.close();
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 38px;
+                            border-radius: 4px;
+                            opacity: Prefs.can-undo ? 1 : 0.45;
+                            background: undo-touch.has-hover && Prefs.can-undo ? Theme.tan-08 : transparent;
+                            Text {
+                                x: 12px;
+                                width: parent.width - 24px;
+                                height: parent.height;
+                                text: root.de ? "Letzten Reset rückgängig" : "Undo last reset";
+                                color: Theme.text;
+                                font-size: 15px;
+                                vertical-alignment: center;
+                            }
+                            undo-touch := TouchArea {
+                                enabled: Prefs.can-undo;
+                                clicked => {
+                                    Prefs.undo-reset();
+                                    defaults-menu.close();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if root.prompt == 0 && Prefs.has-changes: GoButton {
+            horizontal-stretch: 0;
+            kind: "outline";
+            icon: "undo";
+            text: root.de ? "Verwerfen" : "Discard";
+            clicked => { root.prompt = 2; }
+        }
+        if root.prompt == 0 && Prefs.has-changes: GoButton {
+            horizontal-stretch: 0;
+            icon: "check";
+            text: root.de ? "Übernehmen" : "Apply";
+            enabled: !Prefs.read-only;
+            clicked => { Prefs.apply(); }
         }
     }
 }
@@ -145,22 +378,36 @@ export component OptionsView inherits Rectangle {
     in-out property <int> tab;
     in property <string> storage-note;
     in property <string> game-path;
+    in property <string> exe-text;
+    in property <string> exe-tone: "tan";
+    in property <string> patch-text;
+    in property <string> patch-tone: "tan";
+    in property <string> net-detail;
+    in property <string> net-status;
+    in property <string> net-tone: "tan";
+    in property <string> eac-detail;
+    in property <string> eac-status;
+    in property <string> eac-tone: "tan";
+    in property <string> eac-action-text;
+    in property <bool> eac-action-enabled;
+    in property <string> eac-message;
+    in property <bool> eac-message-error;
     callback back();
+    callback eac-action();
 
-    private property <int> resolution: 0;
-    private property <int> window-mode: 0;
-    private property <int> frame-cap: 1;
-    private property <int> texture-detail: 2;
-    private property <bool> vsync: true;
-    private property <bool> fps-counter: false;
-    private property <bool> menu-scaling: true;
+    // The question of the action bar (see `ActionBar`); the screenshot example sets it.
+    in-out property <int> prompt: 0;
+    changed tab => {
+        root.prompt = 0;
+        Prefs.commit-all();
+    }
 
     VerticalLayout {
         padding-left: 48px;
         padding-right: 48px;
-        padding-top: 32px;
+        padding-top: 22px;
         padding-bottom: 16px;
-        spacing: 18px;
+        spacing: 14px;
         // Back to home
         HorizontalLayout {
             alignment: start;
@@ -175,7 +422,16 @@ export component OptionsView inherits Rectangle {
                     Icon { name: "arrow-left"; size: 16px; tint: back-touch.has-hover ? Theme.text : Theme.muted; y: (parent.height - self.height) / 2; }
                     Text { text: root.de ? "Zurück" : "Back"; color: back-touch.has-hover ? Theme.text : Theme.muted; font-size: 14px; font-weight: 700; vertical-alignment: center; }
                 }
-                back-touch := TouchArea { clicked => { root.back(); } }
+                back-touch := TouchArea {
+                    clicked => {
+                        // Unapplied changes: ask before leaving (the bar shows the question).
+                        if (Prefs.has-changes) {
+                            root.prompt = 1;
+                        } else {
+                            root.back();
+                        }
+                    }
+                }
             }
         }
         HorizontalLayout {
@@ -188,7 +444,6 @@ export component OptionsView inherits Rectangle {
                 font-weight: 700;
                 vertical-alignment: center;
             }
-            Tag { text: root.de ? "Vorschau — nichts wird gespeichert" : "Preview, nothing is saved"; y: 10px; }
         }
         // Tabs
         Rectangle {
@@ -201,187 +456,383 @@ export component OptionsView inherits Rectangle {
             HorizontalLayout {
                 spacing: 4px;
                 alignment: start;
-                TabItem { text: "Gameplay"; current: root.tab == 0; clicked => { root.tab = 0; } }
-                TabItem { text: root.de ? "Anzeige" : "Display"; current: root.tab == 1; clicked => { root.tab = 1; } }
-                TabItem { text: "Audio"; current: root.tab == 2; clicked => { root.tab = 2; } }
-                TabItem { text: "Social"; current: root.tab == 3; clicked => { root.tab = 3; } }
+                TabItem { text: "Gameplay"; current: root.tab == 0; dirty: Prefs.page-dirty[0]; clicked => { root.tab = 0; } }
+                TabItem { text: root.de ? "Anzeige" : "Display"; current: root.tab == 1; dirty: Prefs.page-dirty[1]; clicked => { root.tab = 1; } }
+                TabItem { text: "Audio"; current: root.tab == 2; dirty: Prefs.page-dirty[2]; clicked => { root.tab = 2; } }
+                TabItem { text: "Social"; current: root.tab == 3; dirty: Prefs.page-dirty[3]; clicked => { root.tab = 3; } }
                 TabItem { text: root.de ? "Inhalte & Plugins" : "Content & plugins"; current: root.tab == 4; clicked => { root.tab = 4; } }
                 TabItem { text: root.de ? "Fehlerbehebung" : "Troubleshooting"; current: root.tab == 5; clicked => { root.tab = 5; } }
             }
         }
-        // Display tab
-        if root.tab == 1: HorizontalLayout {
-            spacing: 14px;
-            Plate {
-                preferred-width: 100px;
-                horizontal-stretch: 1;
-                pad: 24px;
-                gap: 0px;
-                Text { text: root.de ? "Fenster" : "Window"; color: Theme.text; font-size: 20px; font-weight: 700; height: 38px; }
-                SettingRow {
-                    label: root.de ? "Auflösung" : "Resolution";
-                    hint: root.de ? "Gilt beim nächsten Start" : "Applies on next launch";
-                    Select { options: ["1920 × 1080", "1600 × 900", "1280 × 720"]; index <=> root.resolution; }
-                }
-                SettingRow {
-                    label: root.de ? "Fenstermodus" : "Window mode";
-                    hint: root.de ? "Vollbild oder Fenster" : "Fullscreen or windowed";
-                    Select { options: [root.de ? "Vollbild" : "Fullscreen", root.de ? "Rahmenloses Fenster" : "Borderless window", root.de ? "Fenster" : "Windowed"]; index <=> root.window-mode; }
-                }
-                SettingRow {
-                    last: true;
-                    label: root.de ? "Bildratenlimit" : "Frame rate limit";
-                    hint: root.de ? "Schont Akku und GPU" : "Saves battery and GPU";
-                    Select { options: ["60", "120", root.de ? "Unbegrenzt" : "Unlimited"]; index <=> root.frame-cap; }
-                }
-            }
-            Plate {
-                preferred-width: 100px;
-                horizontal-stretch: 1;
-                pad: 24px;
-                gap: 0px;
-                Text { text: root.de ? "Bild" : "Image"; color: Theme.text; font-size: 20px; font-weight: 700; height: 38px; }
-                SettingRow {
-                    label: root.de ? "Helligkeit" : "Brightness";
-                    hint: root.de ? "Nur Vorschau" : "Preview only";
-                    ValueBar { value: 0.7; }
-                }
-                SettingRow {
-                    label: root.de ? "Texturdetails" : "Texture detail";
-                    hint: root.de ? "Höher braucht mehr Speicher" : "Higher uses more memory";
-                    Segmented { options: [root.de ? "Niedrig" : "Low", root.de ? "Mittel" : "Medium", root.de ? "Hoch" : "High"]; index <=> root.texture-detail; }
-                }
-                Rectangle {
-                    height: 138px;
-                    VerticalLayout {
-                        padding-top: 18px;
-                        spacing: 16px;
-                        Checkbox { checked <=> root.vsync; text: root.de ? "Auf vertikale Synchronisierung warten" : "Wait for vertical sync"; }
-                        Checkbox { checked <=> root.fps-counter; text: root.de ? "Bildrate anzeigen" : "Show frame rate counter"; }
-                        Checkbox { checked <=> root.menu-scaling; text: root.de ? "Menüs an Fenstergröße anpassen" : "Scale menus to the window size"; }
-                    }
-                }
-            }
+        // Gameplay, Display, Audio and Social
+        if root.tab == 0: ScrollColumn {
+            vertical-stretch: 1;
+            min-height: 80px;
+            preferred-height: 80px;
+            GameplayTab { de: root.de; }
+        }
+        if root.tab == 1: ScrollColumn {
+            vertical-stretch: 1;
+            min-height: 80px;
+            preferred-height: 80px;
+            DisplayTab { de: root.de; }
+        }
+        if root.tab == 2: ScrollColumn {
+            vertical-stretch: 1;
+            min-height: 80px;
+            preferred-height: 80px;
+            AudioTab { de: root.de; }
+        }
+        if root.tab == 3: ScrollColumn {
+            vertical-stretch: 1;
+            min-height: 80px;
+            preferred-height: 80px;
+            SocialTab { de: root.de; }
         }
         // Troubleshooting tab
         if root.tab == 5: HorizontalLayout {
+            vertical-stretch: 1;
             spacing: 14px;
             Plate {
-                preferred-width: 680px;
+                preferred-width: 700px;
                 horizontal-stretch: 0;
-                pad: 24px;
-                gap: 0px;
+                pad: 22px;
+                gap: 6px;
                 HorizontalLayout {
-                    height: 42px;
-                    spacing: 10px;
-                    alignment: start;
+                    height: 34px;
+                    spacing: 14px;
                     Text { text: root.de ? "Diagnose" : "Diagnostics"; color: Theme.text; font-size: 20px; font-weight: 700; vertical-alignment: center; }
-                    Tag { text: root.de ? "Beispieldaten" : "Preview data"; y: 10px; }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: Diagnostics.summary;
+                        color: Diagnostics.summary-warn ? Theme.tan : Theme.muted;
+                        font-size: 13.5px;
+                        font-weight: 600;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
                 }
-                DiagRow {
-                    title: root.de ? "Spieldateien gefunden" : "Game files found";
-                    detail: "Generals.exe, W3DZH.big";
-                    status: root.de ? "In Ordnung" : "OK";
-                }
-                DiagRow {
-                    title: root.de ? "Anti-Cheat-Dienst" : "Anti-cheat service";
-                    detail: root.de ? "Bereit, startet mit dem Spiel" : "Ready, starts with the game";
-                    status: root.de ? "Bereit" : "Ready";
-                }
-                DiagRow {
-                    title: root.de ? "Netzwerkverbindung" : "Network connection";
-                    detail: root.de ? "Relay-Server in der Nähe erreichbar" : "Nearby relay servers reachable";
-                    status: root.de ? "Verbunden" : "Connected";
-                }
-                DiagRow {
-                    title: root.de ? "Programmversion" : "Executable version";
-                    detail: root.de ? "Ohne verifizierten Katalog nicht bestimmbar" : "Cannot be identified without a verified catalog";
-                    status: root.de ? "Nicht verifiziert" : "Unverified";
-                    tone: "tan";
-                    icon: "shield";
-                }
-                DiagRow {
-                    last: true;
-                    title: root.de ? "Community-Patch" : "Community patch";
-                    detail: root.de ? "Noch nicht geprüft" : "Not checked yet";
-                    status: root.de ? "Nicht geprüft" : "Not checked";
-                    tone: "tan";
-                    icon: "wrench";
+                ScrollColumn {
+                    vertical-stretch: 1;
+                    min-height: 80px;
+                    preferred-height: 80px;
+                    GroupLabel { text: root.de ? "AKTUELL" : "LIVE STATUS"; }
+                    DiagLine {
+                        title: root.de ? "Anti-Cheat-Dienst" : "Anti-cheat service";
+                        detail: root.eac-detail;
+                        status: root.eac-status;
+                        tone: root.eac-tone;
+                    }
+                    DiagLine {
+                        title: root.de ? "Netzwerkverbindung" : "Network connection";
+                        detail: root.net-detail;
+                        status: root.net-status;
+                        tone: root.net-tone;
+                    }
+                    for item[index] in Diagnostics.items: VerticalLayout {
+                        if item.header != "": GroupLabel { text: item.header; }
+                        DiagLine {
+                            title: item.title;
+                            detail: item.detail;
+                            status: item.status;
+                            tone: item.tone;
+                        }
+                    }
                 }
             }
             Plate {
                 preferred-width: 100px;
                 horizontal-stretch: 1;
                 pad: 24px;
-                gap: 14px;
+                gap: 0px;
                 accent: true;
-                Text { text: root.de ? "Hilfe" : "Fix a problem"; color: Theme.text; font-size: 20px; font-weight: 700; height: 28px; }
-                Text {
-                    text: root.de ? "Starte die Diagnose, wenn das Spiel nicht startet oder keine Verbindung herstellt. In dieser Vorschau werden keine Dateien geprüft oder repariert." : "Run diagnostics if the game will not start or cannot connect. This preview does not check or repair any files.";
-                    color: Theme.muted;
-                    font-size: 14.5px;
-                    wrap: word-wrap;
-                }
-                HorizontalLayout {
-                    alignment: start;
-                    spacing: 10px;
-                    Rectangle {
-                        width: 200px;
-                        height: 44px;
-                        GoButton { x: 0px; kind: "outline"; text: root.de ? "Diagnose starten" : "Run diagnostics"; icon: "refresh"; }
+                ScrollColumn {
+                    vertical-stretch: 1;
+                    min-height: 80px;
+                    preferred-height: 80px;
+                    gap: 14px;
+                    Text { text: root.de ? "Hilfe" : "Fix a problem"; color: Theme.text; font-size: 20px; font-weight: 700; height: 28px; }
+                    Text {
+                        text: root.de ? "Starte die Diagnose, wenn das Spiel nicht startet oder keine Verbindung herstellt. Der Bericht verbirgt Benutzernamen und enthält die letzten Launcher-Einträge." : "Run diagnostics if the game will not start or cannot connect. The report hides user names and includes the recent launcher log.";
+                        color: Theme.muted;
+                        font-size: 14.5px;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 10px;
+                        GoButton {
+                            kind: "outline";
+                            icon: "refresh";
+                            text: Diagnostics.state == 1 ? (root.de ? "Läuft…" : "Running…")
+                                : Diagnostics.state == 2 ? (root.de ? "Erneut ausführen" : "Run again")
+                                : (root.de ? "Diagnose starten" : "Run diagnostics");
+                            enabled: Diagnostics.state != 1;
+                            clicked => { Diagnostics.run(); }
+                        }
+                        if Diagnostics.state == 1: GoButton {
+                            kind: "outline";
+                            text: root.de ? "Abbrechen" : "Cancel";
+                            clicked => { Diagnostics.cancel(); }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        GoButton {
+                            kind: "outline";
+                            icon: "clipboard";
+                            text: Diagnostics.copied ? (root.de ? "Kopiert" : "Copied")
+                                : Diagnostics.copy-failed ? (root.de ? "Erneut kopieren" : "Retry copy")
+                                : (root.de ? "Bericht kopieren" : "Copy report");
+                            enabled: Diagnostics.can-copy;
+                            clicked => { Diagnostics.copy-report(); }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        GoButton {
+                            kind: "outline";
+                            icon: "shield";
+                            text: (root.de ? "Anti-Cheat: " : "Anti-cheat: ") + root.eac-action-text;
+                            enabled: root.eac-action-enabled;
+                            clicked => { root.eac-action(); }
+                        }
+                    }
+                    if root.eac-message != "": Text {
+                        text: root.eac-message;
+                        color: root.eac-message-error ? Theme.danger-text : Theme.muted;
+                        font-size: 13.5px;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        GoButton {
+                            kind: "outline";
+                            icon: "wrench";
+                            text: Diagnostics.repair-busy ? (root.de ? "Repariere…" : "Repairing…") : (root.de ? "Kartencache reparieren" : "Repair map cache");
+                            enabled: Diagnostics.repair-enabled && !Diagnostics.repair-busy;
+                            clicked => { Diagnostics.repair-map-cache(); }
+                        }
+                    }
+                    if Diagnostics.repair-message != "": Text {
+                        text: Diagnostics.repair-message;
+                        color: Diagnostics.repair-message-error ? Theme.danger-text : Theme.muted;
+                        font-size: 13.5px;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        GoButton {
+                            kind: "outline";
+                            icon: "refresh";
+                            text: root.de ? "Installation reparieren" : "Repair installation";
+                            enabled: Diagnostics.install-repair-enabled;
+                            clicked => { Diagnostics.repair-installation(); }
+                        }
+                    }
+                    if Diagnostics.install-repair-message != "": Text {
+                        text: Diagnostics.install-repair-message;
+                        color: Diagnostics.install-repair-message-error ? Theme.danger-text : Theme.muted;
+                        font-size: 13.5px;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        GoButton {
+                            kind: "ghost";
+                            text: root.de ? "Protokolle öffnen" : "Open logs folder";
+                            clicked => { Diagnostics.open-logs(); }
+                        }
                     }
                 }
-                HorizontalLayout {
-                    alignment: start;
-                    Rectangle {
-                        width: 200px;
-                        height: 36px;
-                        GoButton { x: 0px; kind: "ghost"; text: root.de ? "Protokolle öffnen" : "Open logs folder"; }
-                    }
-                }
-                Rectangle { vertical-stretch: 1; }
             }
         }
         // Content & plugins tab
-        if root.tab == 4: HorizontalLayout {
-            Plate {
-                preferred-width: 680px;
-                horizontal-stretch: 0;
-                pad: 24px;
-                gap: 14px;
-                HorizontalLayout {
-                    spacing: 10px;
-                    Icon { name: "folder"; size: 20px; tint: Theme.tan; y: (parent.height - self.height) / 2; }
-                    Text { text: root.de ? "Spielordner" : "Game folder"; color: Theme.text; font-size: 20px; font-weight: 700; vertical-alignment: center; }
-                }
-                Text {
-                    text: root.game-path;
-                    color: Theme.muted;
-                    font-size: 14px;
-                    overflow: elide;
-                }
-                HorizontalLayout {
-                    spacing: 8px;
+        if root.tab == 4: ScrollColumn {
+            vertical-stretch: 1;
+            min-height: 80px;
+            preferred-height: 80px;
+            HorizontalLayout {
+                spacing: 14px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    preferred-width: 100px;
+                    spacing: 14px;
                     alignment: start;
-                    StatusPill { tone: "tan"; text: root.de ? "Programmversion: Nicht verifiziert" : "Executable: Unverified"; }
-                    StatusPill { tone: "tan"; text: root.de ? "Community-Patch: Nicht verifiziert" : "Community patch: Unverified"; }
+                    Plate {
+                        pad: 24px;
+                        gap: 4px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            height: 34px;
+                            Icon { name: "wrench"; size: 20px; tint: Theme.tan; y: (parent.height - self.height) / 2; }
+                            Text { text: root.de ? "Community-Patch" : "Community patch"; color: Theme.text; font-size: 20px; font-weight: 700; vertical-alignment: center; }
+                        }
+                        Text {
+                            text: root.de ? "Von der Community gepflegte Fehlerbehebungen und Balance-Anpassungen für den Mehrspielermodus." : "Community-maintained bug fixes and multiplayer balance updates.";
+                            color: Theme.muted;
+                            font-size: 13.5px;
+                            wrap: word-wrap;
+                        }
+                        KeyValue {
+                            label: root.de ? "Installierte Version" : "Installed version";
+                            StatusPill { tone: root.patch-tone; text: root.patch-text; y: (parent.height - self.height) / 2; }
+                        }
+                        KeyValue {
+                            label: root.de ? "Neueste Veröffentlichung" : "Latest release";
+                            value: ContentInfo.patch-latest;
+                            last: true;
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            GoButton {
+                                kind: "ghost";
+                                text: root.de ? "Versionshinweise" : "Release notes";
+                                enabled: ContentInfo.patch-link;
+                                clicked => { ContentInfo.open-patch-page(); }
+                            }
+                        }
+                    }
+                    Plate {
+                        pad: 24px;
+                        gap: 4px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            height: 34px;
+                            Icon { name: "sliders"; size: 20px; tint: Theme.tan; y: (parent.height - self.height) / 2; }
+                            Text { text: "Control Bar Pro"; color: Theme.text; font-size: 20px; font-weight: 700; vertical-alignment: center; }
+                        }
+                        Text {
+                            text: root.de ? "Kompakte Befehlsleiste im Spiel. Die Auflösung bestimmt das passende Paket." : "The compact in-game control bar. The game resolution selects the package.";
+                            color: Theme.muted;
+                            font-size: 13.5px;
+                            wrap: word-wrap;
+                        }
+                        KeyValue {
+                            label: root.de ? "Status" : "Status";
+                            StatusPill { tone: ContentInfo.cbp-tone; text: ContentInfo.cbp-status; y: (parent.height - self.height) / 2; }
+                        }
+                        Text {
+                            text: ContentInfo.cbp-detail;
+                            color: Theme.muted;
+                            font-size: 13.5px;
+                            wrap: word-wrap;
+                        }
+                        Rectangle { height: 10px; }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 10px;
+                            GoButton {
+                                kind: "outline";
+                                icon: "download";
+                                text: ContentInfo.cbp-busy ? (root.de ? "Bitte warten…" : "Working…") : ContentInfo.cbp-install-text;
+                                enabled: ContentInfo.cbp-install-enabled && !ContentInfo.cbp-busy;
+                                clicked => { ContentInfo.install-cbp(); }
+                            }
+                            GoButton {
+                                kind: "outline";
+                                text: root.de ? "Deinstallieren" : "Uninstall";
+                                enabled: ContentInfo.cbp-uninstall-enabled && !ContentInfo.cbp-busy;
+                                clicked => { ContentInfo.uninstall-cbp(); }
+                            }
+                        }
+                        if ContentInfo.cbp-message != "": Text {
+                            text: ContentInfo.cbp-message;
+                            color: ContentInfo.cbp-message-error ? Theme.danger-text : Theme.muted;
+                            font-size: 13.5px;
+                            font-weight: 600;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    preferred-width: 100px;
+                    spacing: 14px;
+                    alignment: start;
+                    Plate {
+                        pad: 24px;
+                        gap: 0px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            height: 44px;
+                            Icon { name: "folder"; size: 20px; tint: Theme.tan; y: (parent.height - self.height) / 2; }
+                            Text { text: root.de ? "Ordner" : "Folders"; color: Theme.text; font-size: 20px; font-weight: 700; vertical-alignment: center; }
+                        }
+                        PathRow {
+                            de: root.de;
+                            label: root.de ? "Spielordner" : "Game folder";
+                            path: root.game-path;
+                            open => { ContentInfo.open-folder("game"); }
+                        }
+                        Rectangle {
+                            height: 46px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                padding-bottom: 8px;
+                                StatusPill { tone: root.exe-tone; text: (root.de ? "Programmversion: " : "Executable: ") + root.exe-text; y: (parent.height - self.height) / 2; }
+                                StatusPill { tone: root.patch-tone; text: (root.de ? "Community-Patch: " : "Community patch: ") + root.patch-text; y: (parent.height - self.height) / 2; }
+                            }
+                            Rectangle {
+                                y: parent.height - 1px;
+                                height: 1px;
+                                background: Theme.line.with-alpha(0.6);
+                            }
+                        }
+                        PathRow {
+                            de: root.de;
+                            label: root.de ? "Launcher-Ordner" : "Launcher folder";
+                            path: ContentInfo.launcher-dir;
+                            open => { ContentInfo.open-folder("launcher"); }
+                        }
+                        PathRow {
+                            de: root.de;
+                            label: root.de ? "Dokumentenordner" : "Documents folder";
+                            path: ContentInfo.documents-dir;
+                            last: true;
+                            open => { ContentInfo.open-folder("documents"); }
+                        }
+                    }
+                    Plate {
+                        pad: 24px;
+                        gap: 4px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            height: 34px;
+                            Icon { name: "shield"; size: 20px; tint: Theme.tan; y: (parent.height - self.height) / 2; }
+                            Text { text: root.de ? "Installationsintegrität" : "Installation integrity"; color: Theme.text; font-size: 20px; font-weight: 700; vertical-alignment: center; }
+                        }
+                        KeyValue {
+                            label: root.de ? "Verwaltete Karten" : "Managed maps";
+                            StatusPill { tone: ContentInfo.maps-tone; text: ContentInfo.maps-status; y: (parent.height - self.height) / 2; }
+                        }
+                        KeyValue {
+                            label: "MapCache.ini";
+                            last: true;
+                            StatusPill { tone: ContentInfo.mapcache-tone; text: ContentInfo.mapcache-status; y: (parent.height - self.height) / 2; }
+                        }
+                        if ContentInfo.integrity-summary != "": Text {
+                            text: ContentInfo.integrity-summary;
+                            color: Theme.muted;
+                            font-size: 13.5px;
+                            wrap: word-wrap;
+                        }
+                    }
                 }
             }
-            Rectangle { }
         }
-        // Other tabs
-        if root.tab != 1 && root.tab != 4 && root.tab != 5: Plate {
-            pad: 28px;
-            accent: true;
-            Text { text: root.de ? "Nicht Teil der Vorschau" : "Not part of the preview"; color: Theme.text; font-size: 20px; font-weight: 700; }
-            Text {
-                text: root.de ? "Diese Registerkarte ist im Prototyp noch nicht gestaltet. Anzeige und Fehlerbehebung zeigen den Stil." : "This tab is not designed in the prototype yet. Display and Troubleshooting show the style.";
-                color: Theme.muted;
-                font-size: 15px;
-                wrap: word-wrap;
-            }
+        // Sticky bar of the settings pages (also shown on the other tabs while something is unapplied).
+        if root.tab <= 3 || Prefs.has-changes: ActionBar {
+            de: root.de;
+            tab: root.tab;
+            prompt <=> root.prompt;
+            leave => { root.back(); }
         }
-        Rectangle { vertical-stretch: 1; }
         Text {
             text: root.storage-note;
             color: Theme.legal;

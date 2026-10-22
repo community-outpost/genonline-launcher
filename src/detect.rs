@@ -1,0 +1,862 @@
+//! Game detection (porting spec section 2): `GameInstallationLocator.Find` plus the setup-time
+//! directory validation of `InitialGameSetupWorker.ValidateGameDirectory`.
+//!
+//! Candidate order, first one containing the validation file wins:
+//! app folder, saved install path, EA registry keys (32-bit view then 64-bit view), current
+//! directory, then Steam libraries. All machine access goes through [`Sources`].
+
+use crate::{
+    fsutil,
+    paths::InstallPathStore,
+    registry::{self, Hive, View},
+};
+use regex::{Regex, RegexBuilder};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::OnceLock,
+};
+
+const EA_ROOT: &str = r"SOFTWARE\Electronic Arts\EA Games";
+const EA_GAMES_ROOT: &str = r"SOFTWARE\EA Games";
+const STEAM_USER_KEY: &str = r"Software\Valve\Steam";
+const STEAM_MACHINE_KEY: &str = r"SOFTWARE\WOW6432Node\Valve\Steam";
+const STEAM_MACHINE_KEY_NATIVE: &str = r"SOFTWARE\Valve\Steam";
+
+/// Where a candidate directory came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    AppFolder,
+    Saved,
+    EaRegistry,
+    EaApp,
+    CurrentFolder,
+    Steam,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Candidate {
+    pub path: PathBuf,
+    pub origin: Origin,
+}
+
+/// Everything detection reads from the machine, so tests can supply a fake.
+pub trait Sources {
+    /// `AppContext.BaseDirectory`.
+    fn base_dir(&self) -> Option<PathBuf>;
+    fn current_dir(&self) -> Option<PathBuf>;
+    /// The persisted install path (`HKCU\Software\GeneralsOnline\InstallPath` or its override).
+    fn saved_install_path(&self) -> Option<String>;
+    fn registry_string(&self, hive: Hive, view: View, key: &str, value: &str) -> Option<String>;
+    /// `%ProgramFiles(x86)%`.
+    fn program_files_x86(&self) -> Option<PathBuf>;
+}
+
+/// The real machine, with the saved install path supplied by the active [`InstallPathStore`].
+pub struct SystemSources<'a> {
+    pub store: &'a dyn InstallPathStore,
+}
+
+impl Sources for SystemSources<'_> {
+    fn base_dir(&self) -> Option<PathBuf> {
+        std::env::current_exe()
+            .ok()?
+            .parent()
+            .map(Path::to_path_buf)
+    }
+
+    fn current_dir(&self) -> Option<PathBuf> {
+        std::env::current_dir().ok()
+    }
+
+    fn saved_install_path(&self) -> Option<String> {
+        self.store.get()
+    }
+
+    fn registry_string(&self, hive: Hive, view: View, key: &str, value: &str) -> Option<String> {
+        registry::read_string(hive, view, key, value)
+    }
+
+    fn program_files_x86(&self) -> Option<PathBuf> {
+        std::env::var_os("ProgramFiles(x86)")
+            .map(PathBuf::from)
+            .filter(|p| !p.as_os_str().is_empty())
+    }
+}
+
+/// `NormalizeDirectory`: trim spaces and quotes, make absolute, use the parent when it is a file,
+/// and require an existing directory.
+pub fn normalize_directory(path: &str) -> Option<PathBuf> {
+    let trimmed = path.trim().trim_matches('"');
+    if trimmed.is_empty() {
+        return None;
+    }
+    let full = std::path::absolute(trimmed).ok()?;
+    let directory = if full.is_file() {
+        full.parent()?.to_path_buf()
+    } else if full.is_dir() {
+        full
+    } else {
+        return None;
+    };
+    Some(strip_trailing_separators(directory))
+}
+
+fn strip_trailing_separators(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy().into_owned();
+    let trimmed = text.trim_end_matches(['\\', '/']);
+    // Keep drive roots such as `C:\`.
+    if trimmed.len() < text.len() && trimmed.ends_with(':') {
+        return path;
+    }
+    if trimmed.is_empty() {
+        path
+    } else {
+        PathBuf::from(trimmed)
+    }
+}
+
+/// `"path" "<x>"` entries of `libraryfolders.vdf`, with `\\` un-escaped to `\`.
+pub fn parse_library_paths(contents: &str) -> Vec<String> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let regex = R.get_or_init(|| {
+        RegexBuilder::new(r#""path"\s+"(?P<path>[^"]+)""#)
+            .case_insensitive(true)
+            .build()
+            .expect("static regex")
+    });
+    regex
+        .captures_iter(contents)
+        .map(|caps| caps["path"].replace("\\\\", "\\"))
+        .collect()
+}
+
+fn push_registry(
+    out: &mut Vec<String>,
+    sources: &dyn Sources,
+    hive: Hive,
+    view: View,
+    key: &str,
+    names: &[&str],
+) {
+    for name in names {
+        if let Some(value) = sources.registry_string(hive, view, key, name)
+            && !value.trim().is_empty()
+        {
+            out.push(value);
+        }
+    }
+}
+
+fn registry_values(sources: &dyn Sources, view: View, key: &str, names: &[&str]) -> Vec<String> {
+    let mut values = Vec::new();
+    push_registry(&mut values, sources, Hive::LocalMachine, view, key, names);
+    values
+}
+
+fn join_str(base: &str, child: &str) -> String {
+    Path::new(base).join(child).to_string_lossy().into_owned()
+}
+
+fn zero_hour_siblings(generals_path: &str) -> Vec<String> {
+    let Some(normalized) = normalize_directory(generals_path) else {
+        return Vec::new();
+    };
+    let Some(parent) = normalized.parent() else {
+        return Vec::new();
+    };
+    vec![
+        parent
+            .join("Command and Conquer Generals Zero Hour")
+            .to_string_lossy()
+            .into_owned(),
+        parent
+            .join("Command & Conquer Generals - Zero Hour")
+            .to_string_lossy()
+            .into_owned(),
+    ]
+}
+
+fn game_registry_candidates(sources: &dyn Sources) -> Vec<(String, Origin)> {
+    let mut out = Vec::new();
+    for view in [View::Registry32, View::Registry64] {
+        let ea_zh = format!(r"{EA_ROOT}\Command and Conquer Generals Zero Hour");
+        let zero_hour = format!(r"{EA_ROOT}\ZeroHour");
+        let first_decade = format!(r"{EA_ROOT}\Command and Conquer The First Decade");
+        let origin_key = format!(r"{EA_GAMES_ROOT}\Command and Conquer Generals Zero Hour");
+        let generals = format!(r"{EA_ROOT}\Generals");
+
+        for value in registry_values(sources, view, &ea_zh, &["InstallPath", "installpath"]) {
+            out.push((value, Origin::EaRegistry));
+        }
+        for value in registry_values(sources, view, &zero_hour, &["InstallPath", "installpath"]) {
+            out.push((value, Origin::EaRegistry));
+        }
+        for value in registry_values(sources, view, &first_decade, &["zh_folder"]) {
+            out.push((value, Origin::EaRegistry));
+        }
+        for root in registry_values(sources, view, &origin_key, &["Install Dir"]) {
+            // The directory itself, then the game folder below it.
+            let nested = join_str(&root, "Command and Conquer Generals Zero Hour");
+            out.push((root, Origin::EaApp));
+            out.push((nested, Origin::EaApp));
+        }
+        for root in registry_values(sources, view, &generals, &["InstallPath", "installpath"]) {
+            for sibling in zero_hour_siblings(&root) {
+                out.push((sibling, Origin::EaRegistry));
+            }
+        }
+    }
+    out
+}
+
+fn steam_roots(sources: &dyn Sources) -> Vec<PathBuf> {
+    let mut raw = Vec::new();
+    push_registry(
+        &mut raw,
+        sources,
+        Hive::CurrentUser,
+        View::Default,
+        STEAM_USER_KEY,
+        &["SteamPath", "InstallPath"],
+    );
+    push_registry(
+        &mut raw,
+        sources,
+        Hive::LocalMachine,
+        View::Default,
+        STEAM_MACHINE_KEY,
+        &["InstallPath"],
+    );
+    push_registry(
+        &mut raw,
+        sources,
+        Hive::LocalMachine,
+        View::Default,
+        STEAM_MACHINE_KEY_NATIVE,
+        &["InstallPath"],
+    );
+    if let Some(program_files) = sources.program_files_x86() {
+        raw.push(program_files.join("Steam").to_string_lossy().into_owned());
+    }
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for value in raw {
+        if let Some(root) = normalize_directory(&value)
+            && !roots.iter().any(|r| same_path(r, &root))
+        {
+            roots.push(root);
+        }
+    }
+    roots
+}
+
+fn steam_library_roots(steam_root: &Path) -> Vec<PathBuf> {
+    let mut roots = vec![steam_root.to_path_buf()];
+    let vdf = steam_root.join("steamapps").join("libraryfolders.vdf");
+    // Mirrors `File.Exists` + a swallowed read error.
+    if let Ok(contents) = fs::read(&vdf) {
+        let text = String::from_utf8_lossy(&contents);
+        for path in parse_library_paths(&text) {
+            if let Some(normalized) = normalize_directory(&path) {
+                roots.push(normalized);
+            }
+        }
+    }
+    roots
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    a.to_string_lossy()
+        .eq_ignore_ascii_case(&b.to_string_lossy())
+}
+
+fn normalize_relative(path: &str) -> String {
+    path.replace('/', "\\")
+}
+
+/// Every existing directory that contains `required`, in discovery order and without
+/// duplicates.
+pub fn find_candidates(
+    sources: &dyn Sources,
+    required: &str,
+    steam_game_directory: &str,
+) -> Vec<Candidate> {
+    let required = normalize_relative(required);
+    let mut raw: Vec<(String, Origin)> = Vec::new();
+    if let Some(base) = sources.base_dir() {
+        raw.push((base.to_string_lossy().into_owned(), Origin::AppFolder));
+    }
+    if let Some(saved) = sources.saved_install_path()
+        && !saved.trim().is_empty()
+    {
+        raw.push((saved, Origin::Saved));
+    }
+    raw.extend(game_registry_candidates(sources));
+    if let Some(current) = sources.current_dir() {
+        raw.push((
+            current.to_string_lossy().into_owned(),
+            Origin::CurrentFolder,
+        ));
+    }
+    for root in steam_roots(sources) {
+        for library in steam_library_roots(&root) {
+            let path = library
+                .join("steamapps")
+                .join("common")
+                .join(steam_game_directory);
+            raw.push((path.to_string_lossy().into_owned(), Origin::Steam));
+        }
+    }
+
+    let mut seen_raw: Vec<String> = Vec::new();
+    let mut found: Vec<Candidate> = Vec::new();
+    for (value, origin) in raw {
+        let key = value.to_lowercase();
+        if seen_raw.contains(&key) {
+            continue;
+        }
+        seen_raw.push(key);
+        let Some(directory) = normalize_directory(&value) else {
+            continue;
+        };
+        if directory.join(&required).is_file()
+            && !found.iter().any(|c| same_path(&c.path, &directory))
+        {
+            found.push(Candidate {
+                path: directory,
+                origin,
+            });
+        }
+    }
+    found
+}
+
+/// `GameInstallationLocator.Find`: the first candidate, else the app folder (so the UI can show
+/// "Locate Zero Hour" when it does not contain the validation file).
+pub fn find(sources: &dyn Sources, required: &str, steam_game_directory: &str) -> PathBuf {
+    find_candidates(sources, required, steam_game_directory)
+        .into_iter()
+        .next()
+        .map(|c| c.path)
+        .or_else(|| sources.base_dir())
+        .unwrap_or_default()
+}
+
+/// UI "has game": the validation file (`W3DZH.big`) exists in `directory`.
+pub fn has_game_installation(directory: &Path, required: &str) -> bool {
+    directory.join(normalize_relative(required)).is_file()
+}
+
+/// `PersistIfValid`: stores the directory only when it contains the validation file.
+pub fn persist_if_valid(
+    store: &dyn InstallPathStore,
+    directory: &Path,
+    required: &str,
+) -> std::io::Result<bool> {
+    let Ok(full) = std::path::absolute(directory) else {
+        return Ok(false);
+    };
+    if !has_game_installation(&full, required) {
+        return Ok(false);
+    }
+    store.set(&full.to_string_lossy())?;
+    Ok(true)
+}
+
+/// Why a setup-time directory was rejected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DirectoryError {
+    Required,
+    NotLocalAbsolute,
+    DriveRoot,
+    ReparsePoint,
+    MissingGameFiles,
+}
+
+/// `InitialGameSetupProtocol.IsLocalAbsoluteDirectory`: `X:\...` with a backslash after the drive,
+/// no further `:`, no `/`, none of `*?"<>|`, no control characters, no `.` or `..` segment and no
+/// segment ending in a space or a dot.
+pub fn is_local_absolute_directory(value: &str) -> bool {
+    let chars: Vec<char> = value.chars().collect();
+    chars.len() >= 4
+        && chars[0].is_ascii_alphabetic()
+        && chars[1] == ':'
+        && chars[2] == '\\'
+        && !chars[2..].contains(&':')
+        && !chars.contains(&'/')
+        && !chars
+            .iter()
+            .any(|c| matches!(c, '*' | '?' | '"' | '<' | '>' | '|'))
+        && !chars.iter().any(|c| c.is_control())
+        && !value
+            .split('\\')
+            .any(|part| part == "." || part == ".." || part.ends_with(' ') || part.ends_with('.'))
+}
+
+/// `InitialGameSetupWorker.ValidateGameDirectory` plus the file names the UI requires. Returns
+/// the full path without a trailing separator. Only reads metadata.
+pub fn validate_setup_directory(value: &str) -> Result<PathBuf, DirectoryError> {
+    if value.trim().is_empty() {
+        return Err(DirectoryError::Required);
+    }
+    if !is_local_absolute_directory(value) {
+        return Err(DirectoryError::NotLocalAbsolute);
+    }
+    let full = std::path::absolute(value).map_err(|_| DirectoryError::NotLocalAbsolute)?;
+    let full = PathBuf::from(full.to_string_lossy().trim_end_matches('\\'));
+    // A drive root trims down to `X:`.
+    if full.to_string_lossy().len() <= 2 {
+        return Err(DirectoryError::DriveRoot);
+    }
+    match fsutil::has_reparse_ancestor(&full) {
+        Ok(false) => {}
+        Ok(true) => return Err(DirectoryError::ReparsePoint),
+        Err(_) => return Err(DirectoryError::MissingGameFiles),
+    }
+    for file in ["Generals.exe", "W3DZH.big"] {
+        let path = full.join(file);
+        let usable = fs::symlink_metadata(&path)
+            .map(|m| m.is_file() && m.len() > 0)
+            .unwrap_or(false);
+        if !usable {
+            return Err(DirectoryError::MissingGameFiles);
+        }
+        if fsutil::is_reparse_point(&path).unwrap_or(true) {
+            return Err(DirectoryError::MissingGameFiles);
+        }
+    }
+    Ok(full)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[derive(Default)]
+    struct Fake {
+        base: Option<PathBuf>,
+        cwd: Option<PathBuf>,
+        saved: Option<String>,
+        program_files: Option<PathBuf>,
+        registry: HashMap<(Hive, View, String, String), String>,
+    }
+
+    impl Fake {
+        fn reg(&mut self, hive: Hive, view: View, key: &str, value: &str, data: &str) {
+            self.registry.insert(
+                (hive, view, key.to_lowercase(), value.to_lowercase()),
+                data.to_owned(),
+            );
+        }
+    }
+
+    impl Sources for Fake {
+        fn base_dir(&self) -> Option<PathBuf> {
+            self.base.clone()
+        }
+        fn current_dir(&self) -> Option<PathBuf> {
+            self.cwd.clone()
+        }
+        fn saved_install_path(&self) -> Option<String> {
+            self.saved.clone()
+        }
+        fn registry_string(
+            &self,
+            hive: Hive,
+            view: View,
+            key: &str,
+            value: &str,
+        ) -> Option<String> {
+            self.registry
+                .get(&(hive, view, key.to_lowercase(), value.to_lowercase()))
+                .cloned()
+        }
+        fn program_files_x86(&self) -> Option<PathBuf> {
+            self.program_files.clone()
+        }
+    }
+
+    fn game_dir(root: &Path, relative: &str) -> PathBuf {
+        let dir = root.join(relative);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("W3DZH.big"), "x").unwrap();
+        fs::write(dir.join("Generals.exe"), "x").unwrap();
+        dir
+    }
+
+    const STEAM_DIR: &str = "Command & Conquer Generals - Zero Hour";
+
+    fn paths(found: &[Candidate]) -> Vec<PathBuf> {
+        found.iter().map(|c| c.path.clone()).collect()
+    }
+
+    #[test]
+    fn nothing_found_falls_back_to_the_app_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fake = Fake {
+            base: Some(tmp.path().to_path_buf()),
+            ..Default::default()
+        };
+        assert!(find_candidates(&fake, "W3DZH.big", STEAM_DIR).is_empty());
+        assert_eq!(find(&fake, "W3DZH.big", STEAM_DIR), tmp.path());
+        assert!(!has_game_installation(tmp.path(), "W3DZH.big"));
+    }
+
+    #[test]
+    fn candidate_order_is_app_saved_registry_cwd_steam() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = game_dir(tmp.path(), "app");
+        let saved = game_dir(tmp.path(), "saved");
+        let ea = game_dir(tmp.path(), "ea");
+        let cwd = game_dir(tmp.path(), "cwd");
+        let steam_root = tmp.path().join("Steam");
+        let steam_game = game_dir(&steam_root, &format!("steamapps/common/{STEAM_DIR}"));
+        let mut fake = Fake {
+            base: Some(app.clone()),
+            saved: Some(saved.to_string_lossy().into_owned()),
+            cwd: Some(cwd.clone()),
+            program_files: Some(tmp.path().to_path_buf()),
+            ..Default::default()
+        };
+        fake.reg(
+            Hive::LocalMachine,
+            View::Registry32,
+            r"SOFTWARE\Electronic Arts\EA Games\Command and Conquer Generals Zero Hour",
+            "InstallPath",
+            &ea.to_string_lossy(),
+        );
+        let found = find_candidates(&fake, "W3DZH.big", STEAM_DIR);
+        assert_eq!(paths(&found), [app, saved, ea, cwd, steam_game]);
+        let origins: Vec<_> = found.iter().map(|c| c.origin).collect();
+        assert_eq!(
+            origins,
+            [
+                Origin::AppFolder,
+                Origin::Saved,
+                Origin::EaRegistry,
+                Origin::CurrentFolder,
+                Origin::Steam
+            ]
+        );
+    }
+
+    #[test]
+    fn first_valid_candidate_wins_and_invalid_ones_are_skipped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let empty = tmp.path().join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        let good = game_dir(tmp.path(), "good");
+        let fake = Fake {
+            base: Some(empty),
+            saved: Some(format!("  \"{}\"  ", good.display())),
+            ..Default::default()
+        };
+        assert_eq!(find(&fake, "W3DZH.big", STEAM_DIR), good);
+    }
+
+    #[test]
+    fn file_paths_resolve_to_their_directory_and_duplicates_collapse() {
+        let tmp = tempfile::tempdir().unwrap();
+        let good = game_dir(tmp.path(), "good");
+        let mut fake = Fake {
+            base: Some(good.clone()),
+            saved: Some(good.join("Generals.exe").to_string_lossy().into_owned()),
+            cwd: Some(PathBuf::from(good.to_string_lossy().to_uppercase())),
+            ..Default::default()
+        };
+        fake.reg(
+            Hive::LocalMachine,
+            View::Registry64,
+            r"SOFTWARE\Electronic Arts\EA Games\ZeroHour",
+            "installpath",
+            &format!("{}\\", good.display()),
+        );
+        let found = find_candidates(&fake, "W3DZH.big", STEAM_DIR);
+        assert_eq!(paths(&found), [good]);
+    }
+
+    #[test]
+    fn registry_32_bit_view_precedes_the_64_bit_view() {
+        let tmp = tempfile::tempdir().unwrap();
+        let a = game_dir(tmp.path(), "view32");
+        let b = game_dir(tmp.path(), "view64");
+        let key = r"SOFTWARE\Electronic Arts\EA Games\Command and Conquer Generals Zero Hour";
+        let mut fake = Fake::default();
+        fake.reg(
+            Hive::LocalMachine,
+            View::Registry64,
+            key,
+            "InstallPath",
+            &b.to_string_lossy(),
+        );
+        fake.reg(
+            Hive::LocalMachine,
+            View::Registry32,
+            key,
+            "InstallPath",
+            &a.to_string_lossy(),
+        );
+        assert_eq!(
+            paths(&find_candidates(&fake, "W3DZH.big", STEAM_DIR)),
+            [a, b]
+        );
+    }
+
+    #[test]
+    fn first_decade_and_origin_keys() {
+        let tmp = tempfile::tempdir().unwrap();
+        let decade = game_dir(tmp.path(), "decade");
+        let origin_root = tmp.path().join("origin");
+        let origin_game = game_dir(&origin_root, "Command and Conquer Generals Zero Hour");
+        let mut fake = Fake::default();
+        fake.reg(
+            Hive::LocalMachine,
+            View::Registry32,
+            r"SOFTWARE\Electronic Arts\EA Games\Command and Conquer The First Decade",
+            "zh_folder",
+            &decade.to_string_lossy(),
+        );
+        fake.reg(
+            Hive::LocalMachine,
+            View::Registry32,
+            r"SOFTWARE\EA Games\Command and Conquer Generals Zero Hour",
+            "Install Dir",
+            &origin_root.to_string_lossy(),
+        );
+        let found = find_candidates(&fake, "W3DZH.big", STEAM_DIR);
+        assert_eq!(paths(&found), [decade, origin_game]);
+        assert_eq!(found[1].origin, Origin::EaApp);
+    }
+
+    #[test]
+    fn generals_key_yields_zero_hour_siblings() {
+        let tmp = tempfile::tempdir().unwrap();
+        let generals = tmp
+            .path()
+            .join("EA Games")
+            .join("Command and Conquer Generals");
+        fs::create_dir_all(&generals).unwrap();
+        let sibling = game_dir(
+            tmp.path(),
+            "EA Games/Command and Conquer Generals Zero Hour",
+        );
+        let amp = game_dir(
+            tmp.path(),
+            "EA Games/Command & Conquer Generals - Zero Hour",
+        );
+        let mut fake = Fake::default();
+        fake.reg(
+            Hive::LocalMachine,
+            View::Registry64,
+            r"SOFTWARE\Electronic Arts\EA Games\Generals",
+            "InstallPath",
+            &generals.to_string_lossy(),
+        );
+        assert_eq!(
+            paths(&find_candidates(&fake, "W3DZH.big", STEAM_DIR)),
+            [sibling, amp]
+        );
+    }
+
+    #[test]
+    fn steam_roots_and_library_folders_are_searched() {
+        let tmp = tempfile::tempdir().unwrap();
+        let steam = tmp.path().join("Steam");
+        fs::create_dir_all(steam.join("steamapps")).unwrap();
+        let library = tmp.path().join("Games Library");
+        let game = game_dir(&library, &format!("steamapps/common/{STEAM_DIR}"));
+        let escaped = library.to_string_lossy().replace('\\', "\\\\");
+        fs::write(
+            steam.join("steamapps").join("libraryfolders.vdf"),
+            format!(
+                "\"libraryfolders\"\n{{\n\t\"0\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n\t\"1\"\n\t{{\n\t\t\"Path\"\t\"{escaped}\"\n\t}}\n}}\n",
+                steam.to_string_lossy().replace('\\', "\\\\")
+            ),
+        )
+        .unwrap();
+        let mut fake = Fake::default();
+        // Forward slashes, as Steam writes SteamPath.
+        fake.reg(
+            Hive::CurrentUser,
+            View::Default,
+            r"Software\Valve\Steam",
+            "SteamPath",
+            &steam.to_string_lossy().replace('\\', "/"),
+        );
+        let found = find_candidates(&fake, "W3DZH.big", STEAM_DIR);
+        assert_eq!(paths(&found), [game]);
+        assert_eq!(found[0].origin, Origin::Steam);
+    }
+
+    #[test]
+    fn program_files_steam_is_a_last_resort_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let game = game_dir(
+            &tmp.path().join("Steam"),
+            &format!("steamapps/common/{STEAM_DIR}"),
+        );
+        let fake = Fake {
+            program_files: Some(tmp.path().to_path_buf()),
+            ..Default::default()
+        };
+        assert_eq!(
+            paths(&find_candidates(&fake, "W3DZH.big", STEAM_DIR)),
+            [game]
+        );
+    }
+
+    #[test]
+    fn vdf_parser_handles_escapes_case_and_noise() {
+        let vdf = "\"libraryfolders\" { \"0\" { \"path\" \"C:\\\\Program Files (x86)\\\\Steam\" \"label\" \"\" }\n \"1\" { \"PATH\"   \"D:\\\\SteamLibrary\" \"apps\" { \"3\" \"1\" } } }";
+        assert_eq!(
+            parse_library_paths(vdf),
+            [r"C:\Program Files (x86)\Steam", r"D:\SteamLibrary"]
+        );
+        assert!(parse_library_paths("").is_empty());
+        assert!(parse_library_paths("\"path\" \"\"").is_empty());
+    }
+
+    #[test]
+    fn non_ascii_paths_are_supported() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = game_dir(tmp.path(), "Spiele für Mäuse");
+        let fake = Fake {
+            saved: Some(dir.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        assert_eq!(find(&fake, "W3DZH.big", STEAM_DIR), dir);
+    }
+
+    #[test]
+    fn persist_only_when_valid() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store =
+            crate::paths::AppPaths::with_data_dir(&tmp.path().join("state")).install_store();
+        let empty = tmp.path().join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        assert!(!persist_if_valid(store.as_ref(), &empty, "W3DZH.big").unwrap());
+        assert_eq!(store.get(), None);
+        let good = game_dir(tmp.path(), "good");
+        assert!(persist_if_valid(store.as_ref(), &good, "W3DZH.big").unwrap());
+        assert_eq!(
+            store.get().as_deref(),
+            Some(good.to_string_lossy().as_ref())
+        );
+    }
+
+    #[test]
+    fn local_absolute_directory_rules() {
+        for ok in [
+            r"C:\Games\Zero Hour",
+            r"d:\x",
+            r"C:\Games\ZH\",
+            r"C:\a b\c-d_e",
+        ] {
+            assert!(is_local_absolute_directory(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            r"C:\",
+            r"C:Games",
+            r"\\server\share\x",
+            r"C:/Games/x",
+            r"C:\Games\..\x",
+            r"C:\Games\.\x",
+            r"C:\Games\x.",
+            r"C:\Games\x \y",
+            r"C:\Gam:es",
+            r"C:\Ga*mes",
+            r"C:\Ga?mes",
+            "C:\\Ga\"mes",
+            "C:\\Ga<mes",
+            r"C:\Ga|mes",
+            "C:\\Ga\u{7}mes",
+            r"1:\Games",
+        ] {
+            assert!(!is_local_absolute_directory(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn setup_validation_accepts_a_complete_install() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = game_dir(tmp.path(), "ZH");
+        let validated = validate_setup_directory(&format!("{}\\", dir.display())).unwrap();
+        assert_eq!(validated, dir);
+    }
+
+    #[test]
+    fn setup_validation_rejects_each_failure() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert_eq!(
+            validate_setup_directory("  "),
+            Err(DirectoryError::Required)
+        );
+        assert_eq!(
+            validate_setup_directory("."),
+            Err(DirectoryError::NotLocalAbsolute)
+        );
+        assert_eq!(
+            validate_setup_directory(r"\\server\share"),
+            Err(DirectoryError::NotLocalAbsolute)
+        );
+        assert_eq!(
+            validate_setup_directory(r"C:\\"),
+            Err(DirectoryError::DriveRoot)
+        );
+        let missing = tmp.path().join("nope");
+        assert_eq!(
+            validate_setup_directory(&missing.to_string_lossy()),
+            Err(DirectoryError::MissingGameFiles)
+        );
+        let partial = tmp.path().join("partial");
+        fs::create_dir_all(&partial).unwrap();
+        fs::write(partial.join("W3DZH.big"), "x").unwrap();
+        assert_eq!(
+            validate_setup_directory(&partial.to_string_lossy()),
+            Err(DirectoryError::MissingGameFiles)
+        );
+        fs::write(partial.join("Generals.exe"), "").unwrap();
+        assert_eq!(
+            validate_setup_directory(&partial.to_string_lossy()),
+            Err(DirectoryError::MissingGameFiles),
+            "zero-length files are rejected"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn setup_validation_rejects_junction_ancestors() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = game_dir(tmp.path(), "real");
+        let link = tmp.path().join("link");
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&real)
+            .output();
+        if !made.is_ok_and(|o| o.status.success()) {
+            return;
+        }
+        assert_eq!(
+            validate_setup_directory(&link.to_string_lossy()),
+            Err(DirectoryError::ReparsePoint)
+        );
+    }
+
+    /// Read-only sanity check against the real machine; run with `--ignored --nocapture`.
+    #[test]
+    #[ignore = "reads the real registry and file system"]
+    fn real_machine_detection_is_read_only() {
+        let paths = crate::paths::AppPaths::with_data_dir(Path::new("C:\\nonexistent-scratch"));
+        let store = paths.install_store();
+        let sources = SystemSources {
+            store: store.as_ref(),
+        };
+        let found = find_candidates(&sources, "W3DZH.big", STEAM_DIR);
+        for c in &found {
+            println!("{:?} {}", c.origin, c.path.display());
+        }
+    }
+}

@@ -1,0 +1,93 @@
+import { DiagItem, PrefValues } from "types.slint";
+
+// Troubleshooting: the diagnostics run, its rows and the repair actions. Written by src/main.rs
+// (and the screenshot example); the Options view only reads it.
+export global Diagnostics {
+    // 0 idle, 1 running, 2 finished.
+    in property <int> state: 0;
+    in property <[DiagItem]> items;
+    in property <string> summary;
+    // The summary needs attention (some check is not OK).
+    in property <bool> summary-warn: false;
+    in property <bool> can-copy: false;
+    in property <bool> copied: false;
+    in property <bool> copy-failed: false;
+    in property <bool> repair-busy: false;
+    in property <bool> repair-enabled: true;
+    in property <string> repair-message;
+    in property <bool> repair-message-error: false;
+    // Repair installation (spec 4.6): reinstalls the current release through the updater.
+    in property <bool> install-repair-enabled: true;
+    in property <string> install-repair-message;
+    in property <bool> install-repair-message-error: false;
+    callback run();
+    callback cancel();
+    callback copy-report();
+    callback open-logs();
+    callback repair-map-cache();
+    callback repair-installation();
+}
+
+// Content & plugins: Community Patch, Control Bar Pro, integrity and folders.
+export global ContentInfo {
+    in property <string> patch-latest;
+    // The release page of the installed version is known.
+    in property <bool> patch-link: false;
+    in property <string> cbp-status;
+    in property <string> cbp-tone: "muted";
+    in property <string> cbp-detail;
+    in property <string> cbp-install-text;
+    in property <bool> cbp-install-enabled: false;
+    in property <bool> cbp-uninstall-enabled: false;
+    in property <bool> cbp-busy: false;
+    in property <string> cbp-message;
+    in property <bool> cbp-message-error: false;
+    in property <string> maps-status;
+    in property <string> maps-tone: "muted";
+    in property <string> mapcache-status;
+    in property <string> mapcache-tone: "muted";
+    in property <string> integrity-summary;
+    in property <string> launcher-dir;
+    in property <string> documents-dir;
+    callback open-patch-page();
+    callback install-cbp();
+    callback uninstall-cbp();
+    // "game" | "launcher" | "documents"
+    callback open-folder(string);
+}
+
+// The Gameplay, Display, Audio and Social pages: values, resolution list, dirty state and the
+// edit callbacks. Written by src/prefs_ui.rs; the Options view only reads it. Control ids are
+// the `Id` names of src/settings/options.rs.
+export global Prefs {
+    in property <PrefValues> v;
+    in property <[string]> resolutions;
+    // Any page differs from what is saved (or settings.json needs replacing).
+    in property <bool> has-changes: false;
+    // Titles of the changed pages, comma separated and localised.
+    in property <string> changed-pages;
+    // Per page (0 Gameplay, 1 Display, 2 Audio, 3 Social): the page differs from what is saved.
+    in property <[bool]> page-dirty;
+    // "Undo last reset" has something to restore.
+    in property <bool> can-undo: false;
+    // Writes are off while the game runs.
+    in property <bool> read-only: false;
+    // Line shown in the action bar: a save result, a load problem or why writes are off.
+    in property <string> notice;
+    // muted | tan | green | danger
+    in property <string> notice-tone: "muted";
+    in property <string> replay-dir;
+    callback set-text(string, string);
+    // A text box lost focus: an empty one takes its default back.
+    callback commit-text(string);
+    // Every empty text box takes its default back (the page was left).
+    callback commit-all();
+    callback set-check(string, bool);
+    callback set-choice(string, int);
+    callback apply();
+    callback discard();
+    callback reset-page(int);
+    callback reset-all();
+    callback undo-reset();
+    callback open-replays();
+}
