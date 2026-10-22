@@ -1,0 +1,213 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "../components/icon.slint";
+import { GoButton, PlaySplit } from "../components/button.slint";
+import { Plate, StatusPill, NoticeTag, Tag, ProgressBar, LiveDot } from "../components/surface.slint";
+import { NavItem, Segmented } from "../components/nav.slint";
+import { Radar } from "../components/radar.slint";
+import { OptionsView } from "options.slint";
+
+export component LauncherScreen inherits Rectangle {
+    in property <bool> de;
+    in property <string> game-path;
+    in property <string> storage-note;
+    in-out property <int> launcher-view;
+    in-out property <int> options-tab;
+    in-out property <int> channel;
+
+    VerticalLayout {
+        // Sticky header
+        Rectangle {
+            height: 72px;
+            background: Theme.header;
+            z: 5;
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.line;
+            }
+            Image {
+                x: 28px;
+                y: 12px;
+                height: 48px;
+                width: 127px;
+                source: @image-url("../assets/generals-online-horizontal.svg");
+                image-fit: contain;
+            }
+            HorizontalLayout {
+                x: 190px;
+                y: 16px;
+                height: 40px;
+                width: 520px;
+                spacing: 4px;
+                alignment: start;
+                NavItem { text: root.de ? "Spielen" : "Play"; icon: "play"; current: root.launcher-view == 0; clicked => { root.launcher-view = 0; } }
+                NavItem { text: root.de ? "Versionen" : "Versions"; icon: "download"; }
+                NavItem { text: "Replays"; icon: "film"; }
+                NavItem { text: root.de ? "Optionen" : "Options"; icon: "sliders"; current: root.launcher-view == 1; clicked => { root.launcher-view = 1; } }
+            }
+            // Live count chip
+            Rectangle {
+                x: parent.width - self.width - 28px;
+                y: (parent.height - self.height) / 2;
+                height: 36px;
+                width: live-text.preferred-width + 50px;
+                border-radius: 999px;
+                background: Theme.panel-3;
+                border-width: 1px;
+                border-color: Theme.line;
+                LiveDot { x: 10px; y: (parent.height - self.height) / 2; }
+                live-text := Text {
+                    x: 34px;
+                    height: parent.height;
+                    text: root.de ? "412 Spieler online" : "412 players online";
+                    color: Theme.text;
+                    font-size: 14px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        // Body
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            if root.launcher-view == 0: Rectangle {
+                Image {
+                    source: @image-url("../assets/hero-poster.jpg");
+                    image-fit: cover;
+                    opacity: 0.45;
+                }
+                Rectangle {
+                    background: @linear-gradient(90deg, #0B1114 0%, #0B1114.with-alpha(0.82) 34%, #0B1114.with-alpha(0.25) 72%, #0B1114.with-alpha(0.4) 100%);
+                }
+                Rectangle {
+                    background: @linear-gradient(0deg, #0B1114 0%, transparent 30%);
+                }
+                Rectangle {
+                    background: @linear-gradient(180deg, #0B1114.with-alpha(0.6) 0%, transparent 18%);
+                }
+                // Left column
+                VerticalLayout {
+                    x: 48px;
+                    y: 44px;
+                    width: 548px;
+                    height: parent.height - 70px;
+                    spacing: 28px;
+                    alignment: start;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+                        StatusPill { tone: "green"; icon: "check"; text: root.de ? "Profil bereit" : "Profile ready"; }
+                        Tag { text: root.de ? "Vorschau" : "Preview"; y: 2px; }
+                    }
+                    VerticalLayout {
+                        spacing: 0px;
+                        Text { text: "ZERO HOUR"; color: Theme.text; font-size: 68px; font-weight: 700; }
+                    }
+                    Text {
+                        text: root.de ? "Dein Profil ist bereit. Das Spiel wurde nicht installiert oder verifiziert." : "Your profile is ready. The game has not been installed or verified.";
+                        color: Theme.muted;
+                        font-size: 17px;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 14px;
+                        Rectangle {
+                            width: 318px;
+                            height: 54px;
+                            PlaySplit {
+                                play-text: root.de ? "Spielen" : "Play";
+                                update-text: root.de ? "Update 1.0.2" : "Update 1.0.2";
+                            }
+                        }
+                    }
+                    Text {
+                        text: root.de ? "Vorschau: Spielen und Update starten oder laden nichts." : "Preview only: Play and Update do not launch or download anything.";
+                        color: Theme.legal;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                    VerticalLayout {
+                        spacing: 8px;
+                        HorizontalLayout {
+                            Text { text: root.de ? "Update 1.0.2 wird geladen" : "Downloading update 1.0.2"; color: Theme.nav; font-size: 14px; font-weight: 600; horizontal-stretch: 1; }
+                            Text { text: "62%"; color: Theme.tan; font-size: 14px; font-weight: 700; }
+                        }
+                        ProgressBar { value: 0.62; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        StatusPill { tone: "green"; icon: "shield"; text: root.de ? "Anti-Cheat bereit" : "Anti-cheat ready"; }
+                        StatusPill { tone: "tan"; icon: "check"; text: root.de ? "Version 1.04" : "Game version 1.04"; }
+                        StatusPill { tone: "tan"; icon: "wrench"; text: root.de ? "Community-Patch" : "Community patch"; }
+                    }
+                    VerticalLayout {
+                        spacing: 8px;
+                        Text { text: root.de ? "Client-Kanal" : "Client channel"; color: Theme.muted; font-size: 13px; font-weight: 700; }
+                        HorizontalLayout {
+                            alignment: start;
+                            Segmented {
+                                width: 340px;
+                                options: [root.de ? "Live-Client" : "Live client", root.de ? "Testumgebung" : "Test environment"];
+                                index <=> root.channel;
+                            }
+                        }
+                    }
+                }
+                // Right column
+                Radar {
+                    x: parent.width - 48px - 600px;
+                    y: 40px;
+                    width: 600px;
+                    height: 420px;
+                    title: root.de ? "Spiele weltweit" : "Games worldwide";
+                    games-label: root.de ? "Spiele" : "games";
+                    open-label: root.de ? "offen" : "open";
+                    players-label: root.de ? "Spieler in Spielen" : "players in games";
+                    demo-label: root.de ? "Beispieldaten" : "Preview data";
+                }
+                Plate {
+                    x: parent.width - 48px - 600px;
+                    y: 480px;
+                    width: 600px;
+                    height: 132px;
+                    pad: 20px;
+                    gap: 10px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Icon { name: "folder"; size: 18px; tint: Theme.tan; y: 1px; }
+                        Text { text: root.de ? "Spielordner" : "Game folder"; color: Theme.text; font-size: 16px; font-weight: 700; }
+                    }
+                    Text {
+                        text: root.game-path;
+                        color: Theme.muted;
+                        font-size: 13.5px;
+                        overflow: elide;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        StatusPill { tone: "tan"; text: root.de ? "Programmversion: Nicht verifiziert" : "Executable: Unverified"; }
+                        StatusPill { tone: "tan"; text: root.de ? "Community-Patch: Nicht verifiziert" : "Community patch: Unverified"; }
+                    }
+                }
+                Text {
+                    x: 48px;
+                    y: parent.height - 30px;
+                    width: parent.width - 96px;
+                    text: root.storage-note;
+                    color: Theme.legal;
+                    font-size: 12.5px;
+                    overflow: elide;
+                }
+            }
+            if root.launcher-view == 1: OptionsView {
+                de: root.de;
+                tab <=> root.options-tab;
+                storage-note: root.storage-note;
+            }
+        }
+    }
+}

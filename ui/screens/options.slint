@@ -1,0 +1,346 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "../components/icon.slint";
+import { GoButton } from "../components/button.slint";
+import { Select, Checkbox } from "../components/field.slint";
+import { Plate, StatusPill, Tag, ProgressBar } from "../components/surface.slint";
+import { TabItem, Segmented } from "../components/nav.slint";
+
+// A setting row: label + description on the left, control (children) on the right.
+component SettingRow inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in property <length> control-width: 210px;
+    in property <bool> last: false;
+    height: 64px;
+    Text {
+        x: 0px;
+        y: root.hint == "" ? (parent.height - self.height) / 2 : 11px;
+        width: parent.width - root.control-width - 20px;
+        text: root.label;
+        color: Theme.text;
+        font-size: 15px;
+        font-weight: 700;
+        overflow: elide;
+    }
+    if root.hint != "": Text {
+        x: 0px;
+        y: 33px;
+        width: parent.width - root.control-width - 20px;
+        text: root.hint;
+        color: Theme.muted;
+        font-size: 13px;
+        overflow: elide;
+    }
+    Rectangle {
+        x: parent.width - root.control-width;
+        y: 12px;
+        width: root.control-width;
+        height: parent.height - 24px;
+        VerticalLayout {
+            alignment: center;
+            @children
+        }
+    }
+    if !root.last: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line.with-alpha(0.6);
+    }
+}
+
+component DiagRow inherits Rectangle {
+    in property <string> title;
+    in property <string> detail;
+    in property <string> status;
+    in property <string> tone: "green";
+    in property <string> icon: "check";
+    in property <bool> last: false;
+    height: 68px;
+    Rectangle {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        width: 38px;
+        height: 38px;
+        border-radius: 19px;
+        background: root.tone == "green" ? Theme.green-14 : Theme.tan-14;
+        Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            name: root.icon;
+            size: 18px;
+            tint: root.tone == "green" ? Theme.green : Theme.tan;
+        }
+    }
+    Text {
+        x: 56px;
+        y: 13px;
+        width: parent.width - 56px - 200px;
+        text: root.title;
+        color: Theme.text;
+        font-size: 16px;
+        font-weight: 700;
+        overflow: elide;
+    }
+    Text {
+        x: 56px;
+        y: 37px;
+        width: parent.width - 56px - 200px;
+        text: root.detail;
+        color: Theme.muted;
+        font-size: 13.5px;
+        overflow: elide;
+    }
+    Rectangle {
+        x: parent.width - self.width;
+        y: (parent.height - self.height) / 2;
+        width: pill.preferred-width;
+        height: 26px;
+        pill := StatusPill { text: root.status; tone: root.tone; }
+    }
+    if !root.last: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line.with-alpha(0.6);
+    }
+}
+
+// Slider-like bar (visual only).
+component ValueBar inherits Rectangle {
+    in property <float> value: 0.7;
+    height: 28px;
+    HorizontalLayout {
+        spacing: 12px;
+        Rectangle {
+            ProgressBar {
+                y: (parent.height - self.height) / 2;
+                height: 8px;
+                value: root.value;
+                fill: Theme.tan;
+            }
+            Rectangle {
+                x: parent.width * root.value - 9px;
+                y: (parent.height - self.height) / 2;
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                background: Theme.sand;
+                border-width: 3px;
+                border-color: Theme.ground;
+            }
+        }
+        Text {
+            width: 44px;
+            text: Math.round(root.value * 100) + "%";
+            color: Theme.text;
+            font-size: 14px;
+            font-weight: 700;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+        }
+    }
+}
+
+export component OptionsView inherits Rectangle {
+    in property <bool> de;
+    in-out property <int> tab;
+    in property <string> storage-note;
+
+    private property <int> resolution: 0;
+    private property <int> window-mode: 0;
+    private property <int> frame-cap: 1;
+    private property <int> texture-detail: 2;
+    private property <bool> vsync: true;
+    private property <bool> fps-counter: false;
+    private property <bool> menu-scaling: true;
+
+    VerticalLayout {
+        padding-left: 48px;
+        padding-right: 48px;
+        padding-top: 32px;
+        padding-bottom: 16px;
+        spacing: 18px;
+        HorizontalLayout {
+            spacing: 14px;
+            alignment: start;
+            Text {
+                text: root.de ? "OPTIONEN." : "OPTIONS.";
+                color: Theme.text;
+                font-size: 34px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            Tag { text: root.de ? "Vorschau — nichts wird gespeichert" : "Preview, nothing is saved"; y: 10px; }
+        }
+        // Tabs
+        Rectangle {
+            height: 46px;
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.line;
+            }
+            HorizontalLayout {
+                spacing: 4px;
+                alignment: start;
+                TabItem { text: "Gameplay"; current: root.tab == 0; clicked => { root.tab = 0; } }
+                TabItem { text: root.de ? "Anzeige" : "Display"; current: root.tab == 1; clicked => { root.tab = 1; } }
+                TabItem { text: "Audio"; current: root.tab == 2; clicked => { root.tab = 2; } }
+                TabItem { text: "Social"; current: root.tab == 3; clicked => { root.tab = 3; } }
+                TabItem { text: root.de ? "Inhalte & Plugins" : "Content & plugins"; current: root.tab == 4; clicked => { root.tab = 4; } }
+                TabItem { text: root.de ? "Fehlerbehebung" : "Troubleshooting"; current: root.tab == 5; clicked => { root.tab = 5; } }
+            }
+        }
+        // Display tab
+        if root.tab == 1: HorizontalLayout {
+            spacing: 14px;
+            Plate {
+                preferred-width: 100px;
+                horizontal-stretch: 1;
+                pad: 24px;
+                gap: 0px;
+                Text { text: root.de ? "Fenster" : "Window"; color: Theme.text; font-size: 20px; font-weight: 700; height: 38px; }
+                SettingRow {
+                    label: root.de ? "Auflösung" : "Resolution";
+                    hint: root.de ? "Gilt beim nächsten Start" : "Applies on next launch";
+                    Select { options: ["1920 × 1080", "1600 × 900", "1280 × 720"]; index <=> root.resolution; }
+                }
+                SettingRow {
+                    label: root.de ? "Fenstermodus" : "Window mode";
+                    hint: root.de ? "Vollbild oder Fenster" : "Fullscreen or windowed";
+                    Select { options: [root.de ? "Vollbild" : "Fullscreen", root.de ? "Rahmenloses Fenster" : "Borderless window", root.de ? "Fenster" : "Windowed"]; index <=> root.window-mode; }
+                }
+                SettingRow {
+                    last: true;
+                    label: root.de ? "Bildratenlimit" : "Frame rate limit";
+                    hint: root.de ? "Schont Akku und GPU" : "Saves battery and GPU";
+                    Select { options: ["60", "120", root.de ? "Unbegrenzt" : "Unlimited"]; index <=> root.frame-cap; }
+                }
+            }
+            Plate {
+                preferred-width: 100px;
+                horizontal-stretch: 1;
+                pad: 24px;
+                gap: 0px;
+                Text { text: root.de ? "Bild" : "Image"; color: Theme.text; font-size: 20px; font-weight: 700; height: 38px; }
+                SettingRow {
+                    label: root.de ? "Helligkeit" : "Brightness";
+                    hint: root.de ? "Nur Vorschau" : "Preview only";
+                    ValueBar { value: 0.7; }
+                }
+                SettingRow {
+                    label: root.de ? "Texturdetails" : "Texture detail";
+                    hint: root.de ? "Höher braucht mehr Speicher" : "Higher uses more memory";
+                    Segmented { options: [root.de ? "Niedrig" : "Low", root.de ? "Mittel" : "Medium", root.de ? "Hoch" : "High"]; index <=> root.texture-detail; }
+                }
+                Rectangle {
+                    height: 138px;
+                    VerticalLayout {
+                        padding-top: 18px;
+                        spacing: 16px;
+                        Checkbox { checked <=> root.vsync; text: root.de ? "Auf vertikale Synchronisierung warten" : "Wait for vertical sync"; }
+                        Checkbox { checked <=> root.fps-counter; text: root.de ? "Bildrate anzeigen" : "Show frame rate counter"; }
+                        Checkbox { checked <=> root.menu-scaling; text: root.de ? "Menüs an Fenstergröße anpassen" : "Scale menus to the window size"; }
+                    }
+                }
+            }
+        }
+        // Troubleshooting tab
+        if root.tab == 5: HorizontalLayout {
+            spacing: 14px;
+            Plate {
+                preferred-width: 680px;
+                horizontal-stretch: 0;
+                pad: 24px;
+                gap: 0px;
+                HorizontalLayout {
+                    height: 42px;
+                    spacing: 10px;
+                    alignment: start;
+                    Text { text: root.de ? "Diagnose" : "Diagnostics"; color: Theme.text; font-size: 20px; font-weight: 700; vertical-alignment: center; }
+                    Tag { text: root.de ? "Beispieldaten" : "Preview data"; y: 10px; }
+                }
+                DiagRow {
+                    title: root.de ? "Spieldateien gefunden" : "Game files found";
+                    detail: "Generals.exe, W3DZH.big";
+                    status: root.de ? "In Ordnung" : "OK";
+                }
+                DiagRow {
+                    title: root.de ? "Anti-Cheat-Dienst" : "Anti-cheat service";
+                    detail: root.de ? "Bereit, startet mit dem Spiel" : "Ready, starts with the game";
+                    status: root.de ? "Bereit" : "Ready";
+                }
+                DiagRow {
+                    title: root.de ? "Netzwerkverbindung" : "Network connection";
+                    detail: root.de ? "Relay-Server in der Nähe erreichbar" : "Nearby relay servers reachable";
+                    status: root.de ? "Verbunden" : "Connected";
+                }
+                DiagRow {
+                    title: root.de ? "Programmversion" : "Executable version";
+                    detail: root.de ? "Ohne verifizierten Katalog nicht bestimmbar" : "Cannot be identified without a verified catalog";
+                    status: root.de ? "Nicht verifiziert" : "Unverified";
+                    tone: "tan";
+                    icon: "shield";
+                }
+                DiagRow {
+                    last: true;
+                    title: root.de ? "Community-Patch" : "Community patch";
+                    detail: root.de ? "Noch nicht geprüft" : "Not checked yet";
+                    status: root.de ? "Nicht geprüft" : "Not checked";
+                    tone: "tan";
+                    icon: "wrench";
+                }
+            }
+            Plate {
+                preferred-width: 100px;
+                horizontal-stretch: 1;
+                pad: 24px;
+                gap: 14px;
+                accent: true;
+                Text { text: root.de ? "Hilfe" : "Fix a problem"; color: Theme.text; font-size: 20px; font-weight: 700; height: 28px; }
+                Text {
+                    text: root.de ? "Starte die Diagnose, wenn das Spiel nicht startet oder keine Verbindung herstellt. In dieser Vorschau werden keine Dateien geprüft oder repariert." : "Run diagnostics if the game will not start or cannot connect. This preview does not check or repair any files.";
+                    color: Theme.muted;
+                    font-size: 14.5px;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 10px;
+                    Rectangle {
+                        width: 200px;
+                        height: 44px;
+                        GoButton { x: 0px; kind: "outline"; text: root.de ? "Diagnose starten" : "Run diagnostics"; icon: "refresh"; }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Rectangle {
+                        width: 200px;
+                        height: 36px;
+                        GoButton { x: 0px; kind: "ghost"; text: root.de ? "Protokolle öffnen" : "Open logs folder"; }
+                    }
+                }
+                Rectangle { vertical-stretch: 1; }
+            }
+        }
+        // Other tabs
+        if root.tab != 1 && root.tab != 5: Plate {
+            pad: 28px;
+            accent: true;
+            Text { text: root.de ? "Nicht Teil der Vorschau" : "Not part of the preview"; color: Theme.text; font-size: 20px; font-weight: 700; }
+            Text {
+                text: root.de ? "Diese Registerkarte ist im Prototyp noch nicht gestaltet. Anzeige und Fehlerbehebung zeigen den Stil." : "This tab is not designed in the prototype yet. Display and Troubleshooting show the style.";
+                color: Theme.muted;
+                font-size: 15px;
+                wrap: word-wrap;
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        Text {
+            text: root.storage-note;
+            color: Theme.legal;
+            font-size: 12.5px;
+            overflow: elide;
+        }
+    }
+}

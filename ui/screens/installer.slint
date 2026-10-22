@@ -1,0 +1,516 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "../components/icon.slint";
+import { GoButton } from "../components/button.slint";
+import { Field, Select, Checkbox } from "../components/field.slint";
+import { Plate, StatusPill, NoticeTag, Tag, KeyValue } from "../components/surface.slint";
+import { StepItem } from "../components/nav.slint";
+
+component Scrims inherits Rectangle {
+    // The website hero scrims, in order: horizontal, bottom, top.
+    Rectangle {
+        background: @linear-gradient(90deg, #0B1114 0%, #0B1114.with-alpha(0.82) 34%, #0B1114.with-alpha(0.25) 72%, #0B1114.with-alpha(0.4) 100%);
+    }
+    Rectangle {
+        background: @linear-gradient(0deg, #0B1114 0%, transparent 30%);
+    }
+    Rectangle {
+        background: @linear-gradient(180deg, #0B1114.with-alpha(0.6) 0%, transparent 18%);
+    }
+}
+
+component ErrorPlate inherits Rectangle {
+    in property <string> message;
+    height: self.visible ? 56px : 0px;
+    visible: root.message != "";
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.danger.with-alpha(0.5);
+    background: Theme.danger.with-alpha(0.10);
+    clip: true;
+    Rectangle {
+        x: 0px;
+        width: 3px;
+        height: parent.height;
+        background: Theme.danger;
+    }
+    Text {
+        x: 22px;
+        width: parent.width - 40px;
+        height: parent.height;
+        text: root.message;
+        color: Theme.danger-text;
+        font-size: 15px;
+        font-weight: 600;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+component CandidateCard inherits Plate {
+    in property <string> title;
+    in property <string> path;
+    in property <string> tag;
+    pad: 0px;
+    height: 76px;
+    interactive: true;
+    Rectangle {
+        Rectangle {
+            x: 18px;
+            y: (parent.height - self.height) / 2;
+            width: 40px;
+            height: 40px;
+            border-radius: 20px;
+            background: Theme.tan-14;
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                name: "folder";
+                size: 20px;
+                tint: Theme.tan;
+            }
+        }
+        Text {
+            x: 74px;
+            y: 15px;
+            width: parent.width - 74px - 100px;
+            text: root.title;
+            color: Theme.text;
+            font-size: 16px;
+            font-weight: 700;
+            overflow: elide;
+        }
+        Text {
+            x: 74px;
+            y: 40px;
+            width: parent.width - 74px - 20px;
+            text: root.path;
+            color: Theme.muted;
+            font-size: 13px;
+            overflow: elide;
+        }
+        Tag {
+            width: self.preferred-width;
+            x: parent.width - self.width - 18px;
+            y: 14px;
+            text: root.tag;
+        }
+    }
+}
+
+export component InstallerScreen inherits Rectangle {
+    in property <bool> de;
+    in-out property <int> stage;
+    in-out property <int> language;
+    in-out property <string> game-path;
+    in-out property <bool> acknowledged;
+    in property <string> error-message;
+    in property <string> storage-note;
+    callback advance();
+    callback go-back();
+    callback create-profile();
+    callback language-changed(int);
+
+    private property <bool> on-review: root.stage == 2;
+
+    VerticalLayout {
+        // Top bar
+        Rectangle {
+            height: 36px;
+            background: Theme.topbar;
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.topbar-line;
+            }
+            Text {
+                x: 28px;
+                height: parent.height;
+                text: root.de ? "Inoffizielles Community-Projekt" : "Unofficial community project";
+                color: Theme.legal;
+                font-size: 12.5px;
+                vertical-alignment: center;
+            }
+            Text {
+                x: parent.width - self.width - 28px;
+                height: parent.height;
+                text: root.de ? "Einrichtungsvorschau" : "Setup preview";
+                color: Theme.legal;
+                font-size: 12.5px;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+            }
+        }
+        // Header
+        Rectangle {
+            height: 72px;
+            background: Theme.header;
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.line;
+            }
+            Image {
+                x: 28px;
+                y: 12px;
+                height: 48px;
+                width: 127px;
+                source: @image-url("../assets/generals-online-horizontal.svg");
+                image-fit: contain;
+            }
+            StatusPill {
+                width: self.preferred-width;
+                x: parent.width - self.width - 28px;
+                y: (parent.height - self.height) / 2;
+                tone: "muted";
+                text: root.de ? "Schritt " + (root.stage + 1) + " von 4" : "Step " + (root.stage + 1) + " of 4";
+            }
+        }
+        // Body
+        HorizontalLayout {
+            // Step rail
+            Rectangle {
+                width: 288px;
+                VerticalLayout {
+                    padding-left: 24px;
+                    padding-right: 20px;
+                    padding-top: 32px;
+                    padding-bottom: 24px;
+                    spacing: 6px;
+                    Text {
+                        text: root.de ? "Einrichtung" : "Setup";
+                        color: Theme.legal;
+                        font-size: 13px;
+                        font-weight: 700;
+                        height: 28px;
+                    }
+                    StepItem { number: 1; text: root.de ? "Sprache" : "Language"; state: root.stage == 0 ? 1 : 2; }
+                    StepItem { number: 2; text: root.de ? "Spielordner" : "Game location"; state: root.stage == 1 ? 1 : (root.stage > 1 ? 2 : 0); }
+                    StepItem { number: 3; text: root.de ? "Prüfen" : "Review"; state: root.stage == 2 ? 1 : 0; }
+                    StepItem { number: 4; text: root.de ? "Installieren" : "Install"; state: 0; }
+                    Rectangle { vertical-stretch: 1; }
+                    Plate {
+                        pad: 16px;
+                        gap: 8px;
+                        accent: true;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Icon { name: "shield"; size: 16px; tint: Theme.tan; y: 1px; }
+                            Text {
+                                text: root.de ? "Deine Spieldateien bleiben unverändert." : "Your game files stay untouched.";
+                                color: Theme.text;
+                                font-size: 14px;
+                                font-weight: 700;
+                                wrap: word-wrap;
+                            }
+                        }
+                        Text {
+                            text: root.de ? "Die Vorschau installiert nichts und lädt nichts herunter." : "This preview does not install or download anything.";
+                            color: Theme.muted;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+                Rectangle {
+                    x: parent.width - 1px;
+                    width: 1px;
+                    background: Theme.topbar-line;
+                }
+            }
+            // Content
+            Rectangle {
+                horizontal-stretch: 1;
+                // Stage 0: hero
+                if root.stage == 0: Rectangle {
+                    x: 28px;
+                    y: 28px;
+                    width: parent.width - 56px;
+                    height: parent.height - 48px;
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: Theme.plate-ring;
+                    background: Theme.ground;
+                    clip: true;
+                    Image {
+                        source: @image-url("../assets/hero-poster.jpg");
+                        image-fit: cover;
+                        opacity: 0.45;
+                    }
+                    Scrims { }
+                    VerticalLayout {
+                        padding-left: 48px;
+                        padding-right: 48px;
+                        padding-top: 40px;
+                        padding-bottom: 40px;
+                        alignment: center;
+                        spacing: 22px;
+                        HorizontalLayout {
+                            alignment: start;
+                            NoticeTag { text: root.de ? "VORSCHAU-BUILD" : "PREVIEW BUILD"; }
+                        }
+                        VerticalLayout {
+                            Text {
+                                text: root.de ? "WILLKOMMEN BEI" : "WELCOME TO";
+                                color: Theme.text;
+                                font-size: 54px;
+                                font-weight: 700;
+                            }
+                            Text {
+                                text: "GENERALS ONLINE.";
+                                color: Theme.tan;
+                                font-size: 54px;
+                                font-weight: 700;
+                            }
+                        }
+                        Text {
+                            text: root.de ? "Eine gemeinsame Oberfläche für Einrichtung und Spielen. Wähle zuerst deine Sprache." : "One home for setup and play. Start by choosing your language.";
+                            color: Theme.muted;
+                            font-size: 17px;
+                            wrap: word-wrap;
+                            max-width: 520px;
+                        }
+                        VerticalLayout {
+                            spacing: 8px;
+                            max-width: 280px;
+                            Text {
+                                text: root.de ? "Sprache" : "Language";
+                                color: Theme.text;
+                                font-size: 14px;
+                                font-weight: 700;
+                            }
+                            Select {
+                                options: ["English", "Deutsch"];
+                                index <=> root.language;
+                                selected(index) => { root.language-changed(index); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            max-width: 560px;
+                            Icon { name: "shield"; size: 16px; tint: Theme.muted; y: 2px; }
+                            Text {
+                                text: root.de ? "Diese Vorschau prüft nur, ob Spieldateien vorhanden sind, und erstellt auf Wunsch ein separates Testprofil. Sie installiert, verändert oder startet das Spiel nicht." : "This preview only checks for game files and optionally creates a separate test profile. It does not install, modify or launch the game.";
+                                color: Theme.muted;
+                                font-size: 13.5px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+                // Stage 1: game location
+                if root.stage == 1: VerticalLayout {
+                    padding-left: 32px;
+                    padding-right: 28px;
+                    padding-top: 30px;
+                    padding-bottom: 12px;
+                    spacing: 16px;
+                    VerticalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: root.de ? "FINDE DEIN SPIEL." : "LOCATE YOUR GAME.";
+                            color: Theme.text;
+                            font-size: 34px;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: root.de ? "Wähle den vorhandenen Zero-Hour-Ordner. Deine Dateien bleiben unverändert." : "Use your existing Zero Hour folder. Your files stay untouched.";
+                            color: Theme.muted;
+                            font-size: 16px;
+                        }
+                    }
+                    Plate {
+                        pad: 24px;
+                        gap: 12px;
+                        Text {
+                            text: root.de ? "Vollständiger Spielpfad" : "Full game folder path";
+                            color: Theme.text;
+                            font-size: 15px;
+                            font-weight: 700;
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Field {
+                                text <=> root.game-path;
+                                placeholder: "C:\\Games\\Zero Hour";
+                                invalid: root.error-message != "";
+                                accepted => { root.advance(); }
+                            }
+                            GoButton { kind: "outline"; text: root.de ? "Durchsuchen" : "Browse"; icon: "folder"; enabled: false; }
+                        }
+                        Text {
+                            text: root.de ? "Gesucht: Generals.exe und W3DZH.big. Das Vorhandensein dieser Dateien bestätigt weder Version noch Integrität." : "Looks for Generals.exe and W3DZH.big. Their presence does not verify a version or file integrity.";
+                            color: Theme.muted;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                        }
+                    }
+                    ErrorPlate { message: root.error-message; }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+                        Text {
+                            text: root.de ? "Auf diesem PC erkannt" : "Detected on this PC";
+                            color: Theme.text;
+                            font-size: 20px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        Tag { text: root.de ? "Beispiel" : "Example"; y: 3px; }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        CandidateCard {
+                            title: root.de ? "Zero Hour (Steam)" : "Zero Hour (Steam)";
+                            path: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Zero Hour";
+                            tag: root.de ? "Vorschau" : "Preview";
+                        }
+                        CandidateCard {
+                            title: root.de ? "Zero Hour (EA App)" : "Zero Hour (EA app)";
+                            path: "C:\\Program Files\\EA Games\\Command and Conquer Generals Zero Hour";
+                            tag: root.de ? "Vorschau" : "Preview";
+                        }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                }
+                // Stage 2: review
+                if root.stage == 2: VerticalLayout {
+                    padding-left: 32px;
+                    padding-right: 28px;
+                    padding-top: 30px;
+                    padding-bottom: 12px;
+                    spacing: 16px;
+                    VerticalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: root.de ? "ALLES IM BLICK." : "REVIEW YOUR SETUP.";
+                            color: Theme.text;
+                            font-size: 34px;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: root.de ? "Prüfe die Angaben, bevor das Testprofil erstellt wird." : "Check the details before the prototype profile is created.";
+                            color: Theme.muted;
+                            font-size: 16px;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Plate {
+                            preferred-width: 540px;
+                            horizontal-stretch: 0;
+                            pad: 24px;
+                            gap: 4px;
+                            Text {
+                                text: root.de ? "Spielordner" : "Game folder";
+                                color: Theme.text;
+                                font-size: 20px;
+                                font-weight: 700;
+                                height: 34px;
+                            }
+                            KeyValue { label: root.de ? "Ordner" : "Folder"; value: root.game-path; }
+                            KeyValue {
+                                label: root.de ? "Programmversion" : "Executable version";
+                                StatusPill { tone: "tan"; icon: "shield"; text: root.de ? "Nicht verifiziert" : "Unverified"; y: (parent.height - self.height) / 2; }
+                            }
+                            KeyValue {
+                                label: root.de ? "Community-Patch" : "Community patch";
+                                StatusPill { tone: "tan"; icon: "shield"; text: root.de ? "Nicht verifiziert" : "Unverified"; y: (parent.height - self.height) / 2; }
+                            }
+                            KeyValue {
+                                last: true;
+                                label: root.de ? "Replay-Kompatibilität" : "Replay compatibility";
+                                StatusPill { tone: "muted"; text: root.de ? "Nicht zugesagt" : "Not claimed"; y: (parent.height - self.height) / 2; }
+                            }
+                        }
+                        Plate {
+                            preferred-width: 100px;
+                            horizontal-stretch: 1;
+                            pad: 24px;
+                            gap: 12px;
+                            accent: true;
+                            Text {
+                                text: root.de ? "Was passiert" : "What happens";
+                                color: Theme.text;
+                                font-size: 20px;
+                                font-weight: 700;
+                                height: 26px;
+                            }
+                            for line in [
+                                root.de ? "Es werden nur Dateinamen gelesen." : "Only file names are read.",
+                                root.de ? "Ein separates Testprofil wird erstellt." : "A separate prototype profile is created.",
+                                root.de ? "Dein Spiel wird nicht installiert oder verändert." : "Your game is never installed or changed.",
+                            ]: HorizontalLayout {
+                                spacing: 10px;
+                                Icon { name: "check"; size: 16px; tint: Theme.green; y: 2px; }
+                                Text { text: line; color: Theme.nav; font-size: 14.5px; wrap: word-wrap; }
+                            }
+                            Text {
+                                text: root.de ? "Versionsauswahl folgt erst mit einem verifizierten Katalog. Dieses Profil verspricht keine Replay-Kompatibilität." : "Version selection needs a verified catalog. This profile makes no replay-compatibility claim.";
+                                color: Theme.muted;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                    Plate {
+                        pad: 20px;
+                        Checkbox {
+                            checked <=> root.acknowledged;
+                            text: root.de ? "Ich verstehe: Dies erstellt nur ein Testprofil." : "I understand: this only creates a prototype profile.";
+                        }
+                    }
+                    ErrorPlate { message: root.error-message; }
+                    Rectangle { vertical-stretch: 1; }
+                }
+            }
+        }
+        // Footer
+        Rectangle {
+            height: 76px;
+            background: Theme.topbar;
+            Rectangle {
+                y: 0px;
+                height: 1px;
+                background: Theme.topbar-line;
+            }
+            HorizontalLayout {
+                padding-left: 28px;
+                padding-right: 28px;
+                spacing: 12px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.storage-note;
+                    color: Theme.legal;
+                    font-size: 12.5px;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                }
+                if root.stage > 0: Rectangle {
+                    width: back.preferred-width;
+                    back := GoButton {
+                        kind: "outline";
+                        text: root.de ? "Zurück" : "Back";
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.go-back(); }
+                    }
+                }
+                Rectangle {
+                    width: next.preferred-width;
+                    next := GoButton {
+                        y: (parent.height - self.height) / 2;
+                        text: root.on-review ? (root.de ? "Testprofil erstellen" : "Create prototype profile") : (root.de ? "Weiter" : "Continue");
+                        icon: root.on-review ? "check" : "";
+                        enabled: !root.on-review || root.acknowledged;
+                        clicked => {
+                            if (root.on-review) {
+                                root.create-profile();
+                            } else {
+                                root.advance();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,134 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "icon.slint";
+
+// kind: "primary" (tan with bronze bevel), "outline", "ghost" (tan link with arrow).
+export component GoButton inherits Rectangle {
+    in property <string> text;
+    in property <string> kind: "primary";
+    in property <string> icon;
+    in property <bool> large: false;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    private property <bool> primary: root.kind == "primary";
+    private property <bool> ghost: root.kind == "ghost";
+    private property <bool> lit: touch.has-hover && root.enabled;
+    private property <length> pad: root.ghost ? 6px : (root.large ? 28px : 20px);
+
+    height: root.ghost ? 36px : (root.large ? 54px : 44px);
+    preferred-width: label.preferred-width + root.pad * 2 + (root.icon != "" ? 26px : 0px) + (root.ghost ? 24px : 0px);
+    opacity: root.enabled ? 1 : 0.45;
+
+    if root.primary: Rectangle {
+        border-radius: 4px;
+        background: Theme.bronze;
+    }
+    face := Rectangle {
+        y: root.primary && touch.pressed && root.enabled ? 1px : 0px;
+        width: parent.width;
+        height: root.primary ? parent.height - (touch.pressed && root.enabled ? 2px : 3px) : parent.height;
+        border-radius: 4px;
+        background: root.primary ? (root.lit ? Theme.sand : Theme.tan)
+            : root.ghost ? transparent
+            : (root.lit ? Theme.tan-10 : transparent);
+        border-width: root.kind == "outline" ? 1.5px : 0px;
+        border-color: root.lit ? Theme.tan : Theme.tan-ring;
+        animate background { duration: 150ms; }
+        animate border-color { duration: 150ms; }
+
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            padding-left: root.pad;
+            padding-right: root.pad;
+            if root.icon != "": Icon {
+                name: root.icon;
+                size: root.large ? 20px : 18px;
+                tint: root.primary ? Theme.ink : Theme.tan;
+                filled: root.icon == "play";
+                y: (parent.height - self.height) / 2;
+            }
+            label := Text {
+                text: root.text;
+                color: root.primary ? Theme.ink : root.ghost ? (root.lit ? Theme.sand : Theme.tan) : Theme.text;
+                font-size: root.large ? 17px : 15px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            if root.ghost: Icon {
+                name: "arrow-right";
+                size: 16px;
+                tint: root.lit ? Theme.sand : Theme.tan;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+    }
+    if focus.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 6px;
+        border-width: 2px;
+        border-color: Theme.sand;
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+        touch := TouchArea {
+            enabled: root.enabled;
+            clicked => {
+                focus.focus();
+                root.clicked();
+            }
+        }
+    }
+}
+
+// Primary Play button with an attached Update segment (visual only).
+export component PlaySplit inherits Rectangle {
+    in property <string> play-text;
+    in property <string> update-text;
+    callback play();
+    callback update();
+
+    height: 54px;
+    preferred-width: 320px;
+
+    HorizontalLayout {
+        spacing: 2px;
+        GoButton {
+            text: root.play-text;
+            icon: "play";
+            large: true;
+            clicked => { root.play(); }
+        }
+        update-button := Rectangle {
+            width: 164px;
+            height: root.height;
+            Rectangle {
+                border-radius: 4px;
+                background: #8A6A32;
+            }
+            Rectangle {
+                height: parent.height - 3px;
+                border-radius: 4px;
+                background: update-touch.has-hover ? #A9823F : Theme.bronze;
+                animate background { duration: 150ms; }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    Icon { name: "download"; size: 18px; tint: Theme.ink; y: (parent.height - self.height) / 2; }
+                    Text { text: root.update-text; color: Theme.ink; font-size: 15px; font-weight: 700; vertical-alignment: center; }
+                }
+            }
+            update-touch := TouchArea { clicked => { root.update(); } }
+        }
+    }
+}
