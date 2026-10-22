@@ -12,6 +12,7 @@ struct Shot {
     launcher_view: i32,
     options_tab: i32,
     channel: i32,
+    size: (f32, f32),
 }
 
 const BASE: Shot = Shot {
@@ -23,6 +24,7 @@ const BASE: Shot = Shot {
     launcher_view: 0,
     options_tab: 1,
     channel: 0,
+    size: (1280., 800.),
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -40,7 +42,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )))?;
     std::fs::create_dir_all(&output)?;
     let app = App::new()?;
-    app.window().set_size(slint::LogicalSize::new(1280., 800.));
     app.set_storage_note(
         "Screenshot fixture — no installation, profile or game files created.".into(),
     );
@@ -101,6 +102,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
+            name: "launcher-home-min",
+            stage: 3,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
             name: "launcher-options-display",
             stage: 3,
             launcher_view: 1,
@@ -114,6 +121,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
+            name: "launcher-options-min",
+            stage: 3,
+            launcher_view: 1,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
             name: "launcher-options-troubleshooting",
             stage: 3,
             launcher_view: 1,
@@ -122,6 +136,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     ];
     for shot in shots {
+        app.window()
+            .set_size(slint::LogicalSize::new(shot.size.0, shot.size.1));
         app.set_stage(shot.stage);
         app.set_language(shot.language);
         app.set_game_path(if shot.stage > 0 {

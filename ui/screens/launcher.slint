@@ -1,11 +1,11 @@
 import { Theme } from "../theme.slint";
 import { Icon } from "../components/icon.slint";
 import { GoButton } from "../components/button.slint";
-import { Tag, ProgressBar, LiveDot } from "../components/surface.slint";
+import { Tag, LiveDot } from "../components/surface.slint";
 import { Radar } from "../components/radar.slint";
 import { OptionsView } from "options.slint";
 
-// Quiet text dropdown for the client channel ("Live client v").
+// Quiet text dropdown for the client channel ("Live client v"). The popup opens upward.
 component ChannelSelect inherits Rectangle {
     in property <[string]> options;
     in-out property <int> index;
@@ -72,8 +72,17 @@ component ChannelSelect inherits Rectangle {
 
 component FactSeparator inherits Rectangle {
     width: 1px;
-    height: 14px;
+    height: 12px;
     background: Theme.line;
+}
+
+// Green number + muted label, for the compact stats line.
+component Stat inherits HorizontalLayout {
+    in property <int> value;
+    in property <string> label;
+    spacing: 6px;
+    Text { text: root.value; color: Theme.green; font-size: 15px; font-weight: 700; vertical-alignment: center; }
+    Text { text: root.label; color: Theme.muted; font-size: 14px; vertical-alignment: center; }
 }
 
 export component LauncherScreen inherits Rectangle {
@@ -84,28 +93,34 @@ export component LauncherScreen inherits Rectangle {
     in-out property <int> options-tab;
     in-out property <int> channel;
 
+    // Preview fixture: an update is always downloading.
+    private property <bool> updating: true;
+    private property <float> progress: 0.62;
+    private property <length> gutter: 48px;
+    private property <bool> compact: root.height < 760px;
+
     VerticalLayout {
-        // Sticky header
+        // Header
         Rectangle {
-            height: 72px;
+            height: 64px;
             background: Theme.header;
             z: 5;
             Rectangle {
                 y: parent.height - 1px;
                 height: 1px;
-                background: Theme.line;
+                background: Theme.topbar-line;
             }
             Image {
-                x: 28px;
+                x: root.gutter;
                 y: 12px;
-                height: 48px;
-                width: 127px;
+                height: 40px;
+                width: 106px;
                 source: @image-url("../assets/generals-online-horizontal.svg");
                 image-fit: contain;
             }
             // Settings: quiet square icon button
             settings-button := Rectangle {
-                x: parent.width - self.width - 28px;
+                x: parent.width - self.width - root.gutter + 6px;
                 y: (parent.height - self.height) / 2;
                 width: 36px;
                 height: 36px;
@@ -125,21 +140,21 @@ export component LauncherScreen inherits Rectangle {
             }
             // Live count chip
             Rectangle {
-                x: settings-button.x - self.width - 14px;
+                x: settings-button.x - self.width - 12px;
                 y: (parent.height - self.height) / 2;
-                height: 36px;
-                width: live-text.preferred-width + 50px;
+                height: 32px;
+                width: live-text.preferred-width + 44px;
                 border-radius: 999px;
                 background: Theme.panel-3;
                 border-width: 1px;
                 border-color: Theme.line;
-                LiveDot { x: 10px; y: (parent.height - self.height) / 2; }
+                LiveDot { x: 9px; y: (parent.height - self.height) / 2; }
                 live-text := Text {
-                    x: 34px;
+                    x: 32px;
                     height: parent.height;
                     text: root.de ? "412 Spieler online" : "412 players online";
                     color: Theme.text;
-                    font-size: 14px;
+                    font-size: 13px;
                     font-weight: 700;
                     vertical-alignment: center;
                 }
@@ -150,125 +165,159 @@ export component LauncherScreen inherits Rectangle {
             vertical-stretch: 1;
             clip: true;
             if root.launcher-view == 0: Rectangle {
-                Image {
-                    source: @image-url("../assets/hero-poster.jpg");
-                    image-fit: cover;
-                    opacity: 0.45;
-                }
+                // Opaque ground: the radar supplies the atmosphere, so the window glow is covered.
+                background: Theme.ground;
+                // Stage: full-bleed radar atmosphere with the title overlaid on the left.
                 Rectangle {
-                    background: @linear-gradient(90deg, #0B1114 0%, #0B1114.with-alpha(0.82) 34%, #0B1114.with-alpha(0.25) 72%, #0B1114.with-alpha(0.4) 100%);
-                }
-                Rectangle {
-                    background: @linear-gradient(0deg, #0B1114 0%, transparent 30%);
-                }
-                Rectangle {
-                    background: @linear-gradient(180deg, #0B1114.with-alpha(0.6) 0%, transparent 18%);
-                }
-                // Left column, vertically centred against the radar
-                VerticalLayout {
-                    x: 48px;
-                    y: 40px;
-                    width: 548px;
-                    height: parent.height - 124px;
-                    spacing: 36px;
-                    alignment: center;
+                    y: 0px;
+                    height: parent.height - bar.height;
+                    Radar {
+                        open-label: root.de ? "offen" : "open";
+                    }
                     VerticalLayout {
-                        spacing: 8px;
+                        x: root.gutter;
+                        width: min(600px, parent.width * 0.52);
+                        alignment: center;
+                        // Eyebrow, with the channel tag beside it on the test environment.
                         HorizontalLayout {
-                            spacing: 16px;
+                            spacing: 12px;
                             alignment: start;
-                            Text { text: "ZERO HOUR"; color: Theme.text; font-size: 68px; font-weight: 700; }
-                            if root.channel == 1: Rectangle {
-                                width: test-tag.preferred-width;
-                                test-tag := Tag {
-                                    y: 54px;
-                                    tint: Theme.tan;
-                                    text: root.de ? "Testumgebung" : "Test environment";
-                                }
+                            height: 22px;
+                            Text {
+                                text: "COMMAND & CONQUER: GENERALS";
+                                color: Theme.tan;
+                                font-size: 12px;
+                                font-weight: 700;
+                                letter-spacing: 2px;
+                                vertical-alignment: center;
+                            }
+                            if root.channel == 1: Tag {
+                                width: self.preferred-width;
+                                tint: Theme.tan;
+                                text: root.de ? "Testumgebung" : "Test environment";
                             }
                         }
                         Text {
-                            text: root.de ? "Update 1.0.2 ist verfügbar." : "Update 1.0.2 is available.";
+                            text: "ZERO HOUR";
+                            color: Theme.text;
+                            font-size: root.compact ? 64px : 80px;
+                            font-weight: 700;
+                        }
+                        Text {
+                            width: min(460px, parent.width);
+                            text: root.de ? "Online spielen ohne Portweiterleitung, mit schnellen Relays und automatischen Updates." : "Online play without port forwarding, with low-latency relays and automatic updates.";
                             color: Theme.muted;
                             font-size: 17px;
+                            wrap: word-wrap;
+                        }
+                        Rectangle { height: 24px; }
+                        HorizontalLayout {
+                            spacing: 20px;
+                            alignment: start;
+                            Stat { value: 128; label: root.de ? "Spiele" : "games"; }
+                            Stat { value: 34; label: root.de ? "offen" : "open"; }
+                            Stat { value: 412; label: root.de ? "Spieler in Spielen" : "players in games"; }
+                            Tag {
+                                text: root.de ? "Beispieldaten" : "Preview data";
+                                width: self.preferred-width;
+                                y: (parent.height - self.height) / 2;
+                            }
                         }
                     }
-                    VerticalLayout {
-                        spacing: 12px;
+                }
+                // Anchored action bar.
+                bar := Rectangle {
+                    y: parent.height - self.height;
+                    height: 112px;
+                    background: Theme.panel.with-alpha(0.95);
+                    Rectangle {
+                        y: 0px;
+                        height: 1px;
+                        background: Theme.line;
+                    }
+                    if root.updating: Rectangle {
+                        y: 0px;
+                        height: 3px;
+                        background: Theme.panel-3;
                         Rectangle {
-                            width: 340px;
+                            x: 0px;
+                            width: parent.width * root.progress;
+                            background: Theme.green;
+                        }
+                    }
+                    // Status block
+                    VerticalLayout {
+                        x: root.gutter;
+                        width: parent.width - root.gutter - right-group.width - 96px;
+                        alignment: center;
+                        spacing: 6px;
+                        if root.updating: HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Text {
+                                text: root.de ? "Update 1.0.2 wird geladen" : "Downloading update 1.0.2";
+                                color: Theme.text;
+                                font-size: 15px;
+                                font-weight: 700;
+                            }
+                            Text { text: Math.round(root.progress * 100) + "%"; color: Theme.green; font-size: 15px; font-weight: 700; }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            Icon { name: "check"; size: 14px; tint: Theme.green; y: (parent.height - self.height) / 2; }
+                            Text { text: root.de ? "Anti-Cheat bereit" : "Anti-cheat ready"; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
+                            FactSeparator { y: (parent.height - self.height) / 2; }
+                            Text { text: "Version 1.04"; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
+                            FactSeparator { y: (parent.height - self.height) / 2; }
+                            Text { text: root.de ? "Community-Patch 2.1" : "Community patch 2.1"; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
+                        }
+                        if root.storage-note != "": Text {
+                            text: root.storage-note;
+                            color: Theme.legal;
+                            font-size: 12px;
+                            overflow: elide;
+                        }
+                    }
+                    // Channel, primary action and its secondary link.
+                    right-group := Rectangle {
+                        x: parent.width - self.width - root.gutter;
+                        width: channel-select.width + 24px + play.width;
+                        play := Rectangle {
+                            x: parent.width - self.width;
+                            y: 16px;
+                            width: max(260px, go.preferred-width);
                             height: 54px;
-                            GoButton {
+                            go := GoButton {
                                 text: root.de ? "Aktualisieren und spielen" : "Update and play";
                                 icon: "play";
                                 large: true;
                             }
                         }
                         Rectangle {
-                            width: 340px;
-                            height: 4px;
-                            ProgressBar { height: 4px; value: 0.62; }
-                        }
-                        Rectangle {
-                            width: 340px;
-                            height: 18px;
-                            Text { x: 0px; height: parent.height; text: root.de ? "Update 1.0.2 wird geladen" : "Downloading update 1.0.2"; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
-                            Text { x: parent.width - self.width; height: parent.height; text: "62%"; color: Theme.tan; font-size: 13px; font-weight: 700; vertical-alignment: center; }
-                        }
-                        HorizontalLayout {
-                            alignment: start;
-                            Rectangle {
-                                height: 28px;
-                                width: skip-label.preferred-width;
-                                skip-label := Text {
-                                    text: root.de ? "Ohne Update spielen" : "Play without updating";
-                                    color: skip-touch.has-hover ? Theme.sand : Theme.tan;
-                                    font-size: 14px;
-                                    font-weight: 700;
-                                    vertical-alignment: center;
-                                }
-                                skip-touch := TouchArea { }
+                            x: play.x;
+                            y: play.y + play.height + 2px;
+                            width: play.width;
+                            height: 24px;
+                            Text {
+                                width: parent.width;
+                                height: parent.height;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                text: root.de ? "Ohne Update spielen" : "Play without updating";
+                                color: skip-touch.has-hover ? Theme.sand : Theme.tan;
+                                font-size: 13px;
+                                font-weight: 700;
                             }
+                            skip-touch := TouchArea { }
+                        }
+                        channel-select := ChannelSelect {
+                            x: 0px;
+                            y: play.y + (play.height - self.height) / 2;
+                            options: [root.de ? "Live-Client" : "Live client", root.de ? "Testumgebung" : "Test environment"];
+                            index <=> root.channel;
                         }
                     }
-                    HorizontalLayout {
-                        spacing: 12px;
-                        alignment: start;
-                        Icon { name: "check"; size: 14px; tint: Theme.green; y: (parent.height - self.height) / 2; }
-                        Text { text: root.de ? "Anti-Cheat bereit" : "Anti-cheat ready"; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
-                        FactSeparator { y: (parent.height - self.height) / 2; }
-                        Text { text: "Version 1.04"; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
-                        FactSeparator { y: (parent.height - self.height) / 2; }
-                        Text { text: root.de ? "Community-Patch 2.1" : "Community patch 2.1"; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
-                    }
-                }
-                // Right column: radar fills the content height
-                Radar {
-                    x: parent.width - 48px - 600px;
-                    y: 40px;
-                    width: 600px;
-                    height: parent.height - 124px;
-                    title: root.de ? "Spiele weltweit" : "Games worldwide";
-                    games-label: root.de ? "Spiele" : "games";
-                    open-label: root.de ? "offen" : "open";
-                    players-label: root.de ? "Spieler in Spielen" : "players in games";
-                    demo-label: root.de ? "Beispieldaten" : "Preview data";
-                }
-                // Footer: channel switcher, then the single preview footnote
-                ChannelSelect {
-                    x: 48px;
-                    y: parent.height - 72px;
-                    options: [root.de ? "Live-Client" : "Live client", root.de ? "Testumgebung" : "Test environment"];
-                    index <=> root.channel;
-                }
-                Text {
-                    x: 48px;
-                    y: parent.height - 30px;
-                    width: parent.width - 96px;
-                    text: root.storage-note;
-                    color: Theme.legal;
-                    font-size: 12.5px;
-                    overflow: elide;
                 }
             }
             if root.launcher-view == 1: OptionsView {

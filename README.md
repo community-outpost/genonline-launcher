@@ -58,13 +58,13 @@ From the repository root:
 cargo run --manifest-path prototypes/rust-launcher/Cargo.toml --example capture -- artifacts/installer/rust-prototype-preview
 ```
 
-The example renders the same compiled `App` component with Slint's headless software renderer at 1280×800. It writes PNGs for Welcome (English/German), game location (plus error), review (plain, acknowledged, error), launcher home (English, German and test channel) and the Options Display, Content & plugins and Troubleshooting tabs without opening a native window or touching game/profile files. Later pages use an explicitly labelled fixture path; these screenshots demonstrate rendering, not successful navigation or installation. The example directly selects page properties and does not exercise the application's callbacks.
+The example renders the same compiled `App` component with Slint's headless software renderer at 1280×800. It writes PNGs for Welcome (English/German), game location (plus error), review (plain, acknowledged, error), launcher home (English, German, test channel and `launcher-home-min` at the 1120×700 minimum window size) and the Options Display, Content & plugins and Troubleshooting tabs (plus `launcher-options-min`) without opening a native window or touching game/profile files. Later pages use an explicitly labelled fixture path; these screenshots demonstrate rendering, not successful navigation or installation. The example directly selects page properties and does not exercise the application's callbacks.
 
 Sources: [Slint Rust integration](https://docs.slint.dev/latest/docs/rust/slint_build/), [Slint 1.18.1 package](https://crates.io/crates/slint/1.18.1). The package declares `GPL-3.0-only`; a full dependency/distribution licensing audit remains required before release.
 
 ## UI structure and design language
 
-The UI is a hand port of the Generals Online website theme (dark ground, tan accent, bevelled primary button, plates, radar panel) into Slint. No Slint std-widgets are used.
+The UI is a hand port of the Generals Online website theme (dark ground, tan accent, bevelled primary button, plates, radar) into Slint. No Slint std-widgets are used.
 
 | Path | Contents |
 |---|---|
@@ -73,8 +73,10 @@ The UI is a hand port of the Generals Online website theme (dark ground, tan acc
 | `ui/screens/` | `installer.slint` (stages 0-2), `launcher.slint` (stage 3 home), `options.slint` (launcher Options view) |
 | `ui/assets/` | Logo, mark, icon, hero poster and world-dot map copied from the website brand assets |
 
+The launcher home is a thin header (logo, live-count chip, Options gear), a full-bleed stage where an unboxed radar fills the right side and fades into the ground behind the title, and an anchored action bar (status and facts on the left; channel selector, Update and play, Play without updating on the right; a thin update-progress line on its top edge). The storage note renders inside the action bar's status block.
+
 Extra `App` properties for the launcher stage: `launcher-view` (0 home, 1 options), `options-tab` (0 Gameplay ... 5 Troubleshooting; Display, Content & plugins and Troubleshooting are populated) and `channel` (0 live, 1 test). Launcher numbers (players online, radar stats, update progress, diagnostics) are labelled preview data; Update and play, Play without updating, Browse and the diagnostics buttons are no-ops.
 
 **Fonts.** The site's typeface, Play (400, 700), is bundled in `ui/fonts/` from [google/fonts](https://github.com/google/fonts/tree/main/ofl/play) under the SIL Open Font License 1.1 (`ui/fonts/OFL.txt`) and imported at the top of `ui/theme.slint`.
 
-Approximations: no backdrop blur (near-opaque header), no inset shadows (child rectangles), uppercase headings are written in the strings, and the radar sweep is drawn as recomputed path wedges because the software renderer cannot rotate paths. The launcher home needs a window of at least 1200×720.
+Approximations: no backdrop blur (near-opaque header), no inset shadows (child rectangles), uppercase headings are written in the strings, and the radar sweep is drawn as recomputed path wedges because the software renderer cannot rotate paths. The minimum window is 1120×700; the radar scales with the stage. Elements without explicit `x`/`y` are centred by Slint, so full-width or full-height overlays pin their position explicitly.

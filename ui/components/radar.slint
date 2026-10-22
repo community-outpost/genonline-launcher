@@ -1,6 +1,4 @@
 import { Theme } from "../theme.slint";
-import { Icon } from "icon.slint";
-import { Tag } from "surface.slint";
 
 // One slice of the radar sweep: a circular sector ending at `head`.
 component Wedge inherits Path {
@@ -74,98 +72,116 @@ component Blip inherits Rectangle {
     }
 }
 
-// The signature panel: green grid, world dots, rings, rotating sweep, blips and a van mark.
+// Unboxed radar atmosphere: green glow, grid, world dots, rings, rotating sweep, blips and the van.
+// It fills its parent and fades into the ground on the left, top and bottom edges.
 export component Radar inherits Rectangle {
-    in property <string> title;
-    in property <string> games-label;
     in property <string> open-label;
-    in property <string> players-label;
-    in property <string> demo-label;
-    in property <int> games: 128;
-    in property <int> open: 34;
-    in property <int> players: 412;
+    // Horizontal position of the radar centre as a fraction of the width.
+    in property <float> center: 0.7;
     private property <angle> angle: Math.mod(animation-tick() / 5s, 1.0) * 360deg;
-    private property <length> cx: root.width * 0.7;
-    private property <length> cy: root.height * 0.52;
+    private property <length> cx: root.width * root.center;
+    private property <length> cy: root.height * 0.5;
+    // Rings, sweep and van scale with the shorter side so the radar adapts to the window.
+    private property <length> unit: min(root.height, root.width * 0.62);
+    private property <length> ring: root.unit * 0.13;
+    private property <length> sweep: root.ring * 6;
+    // World map spans ~60% of the width; blips are placed in map units around the centre.
+    private property <length> map-w: root.width * 0.6;
+    private property <length> map-x: root.cx - root.map-w * 0.7;
 
-    border-radius: 8px;
-    border-width: 1px;
-    border-color: Theme.green.with-alpha(0.22);
     clip: true;
-    background: Theme.radar-edge;
 
-    // Surface: ellipse-like radial centred on the van.
+    // Soft green glow centred on the van. Kept inside the bounds: the software renderer
+    // drops parts of radial gradients whose rectangle extends past the clip.
     Rectangle {
         x: root.cx - self.width / 2;
-        y: root.cy - self.height / 2;
-        width: root.width * 1.5;
-        height: root.height * 1.5;
-        background: @radial-gradient(circle, Theme.radar-core 0%, Theme.radar-core 18%, Theme.radar-edge 75%);
+        y: 0px;
+        width: (root.width - root.cx) * 2;
+        height: root.height;
+        background: @radial-gradient(circle, Theme.radar-core.with-alpha(0.95) 0%, Theme.radar-core.with-alpha(0.55) 30%, Theme.radar-edge.with-alpha(0.25) 55%, transparent 70%);
     }
-    // 24px grid.
-    for i in 40: Rectangle {
-        x: i * 24px;
+    // 24px grid over the radar half only.
+    for i in 60: Rectangle {
+        x: root.width * 0.3 + i * 24px;
         width: 1px;
         height: parent.height;
         background: Theme.radar-grid;
     }
-    for i in 30: Rectangle {
-        y: i * 24px;
+    for i in 50: Rectangle {
+        y: Math.mod(root.cy / 1px, 24) * 1px + i * 24px - 24px;
+        x: root.width * 0.3;
         height: 1px;
         width: parent.width;
         background: Theme.radar-grid;
     }
     // World dot map (viewBox 360 x 134).
     Image {
-        x: 0px;
-        y: root.cy - (root.width * 134 / 360) / 2;
-        width: root.width;
-        height: root.width * 134 / 360;
+        x: root.map-x;
+        y: root.cy - self.height / 2;
+        width: root.map-w;
+        height: root.map-w * 134 / 360;
         source: @image-url("../assets/world-dots.svg");
         image-fit: fill;
-        opacity: 0.4;
+        opacity: 0.45;
     }
-    // Rings every 60px.
-    for i in 7: Rectangle {
-        x: root.cx - (i + 1) * 60px;
-        y: root.cy - (i + 1) * 60px;
-        width: (i + 1) * 120px;
+    // Rings.
+    for i in 8: Rectangle {
+        x: root.cx - (i + 1) * root.ring;
+        y: root.cy - (i + 1) * root.ring;
+        width: (i + 1) * root.ring * 2;
         height: self.width;
         border-radius: self.width / 2;
-        border-width: 2px;
-        border-color: Theme.radar-ring;
+        border-width: 1.5px;
+        border-color: Theme.radar-ring.with-alpha(0.16 * (1 - i * 0.07));
     }
     // Sweep: fading wedges whose geometry follows the rotation (one turn every 5 seconds).
     for k in 14: Wedge {
-        x: root.cx - 360px;
-        y: root.cy - 360px;
+        x: root.cx - root.sweep;
+        y: root.cy - root.sweep;
+        width: root.sweep * 2;
+        height: root.sweep * 2;
         head: root.angle - (13 - k) * 3.2deg;
         span: 3.4deg;
-        alpha: 0.04 + 0.36 * Math.pow((k + 1) / 14, 1.7);
+        alpha: 0.03 + 0.26 * Math.pow((k + 1) / 14, 1.7);
     }
     Path {
-        x: root.cx - 360px;
-        y: root.cy - 360px;
-        width: 720px;
-        height: 720px;
+        x: root.cx - root.sweep;
+        y: root.cy - root.sweep;
+        width: root.sweep * 2;
+        height: root.sweep * 2;
         viewbox-width: 720;
         viewbox-height: 720;
         commands: "M 360 360 L " + (360 + 360 * Math.cos(root.angle)) + " " + (360 + 360 * Math.sin(root.angle));
-        stroke: #A0E68C.with-alpha(0.7);
-        stroke-width: 2px;
+        stroke: #A0E68C.with-alpha(0.6);
+        stroke-width: 1.5px;
     }
-    // Blips.
-    Blip { cx: root.width * 0.34; cy: root.height * 0.60; dot: 26px; label: "Frankfurt · 9 " + root.open-label; offset: 0.1; }
-    Blip { cx: root.width * 0.16; cy: root.height * 0.74; dot: 18px; label: "Chicago · 6 " + root.open-label; offset: 0.45; }
-    Blip { cx: root.width * 0.47; cy: root.height * 0.82; dot: 14px; offset: 0.7; }
-    Blip { cx: root.width * 0.90; cy: root.height * 0.30; dot: 20px; label: "Seoul · 7 " + root.open-label; offset: 0.25; label-left: true; }
-    Blip { cx: root.width * 0.88; cy: root.height * 0.80; dot: 12px; offset: 0.9; }
-    Blip { cx: root.width * 0.60; cy: root.height * 0.36; dot: 10px; offset: 0.55; }
+    // Edge scrims: fade the field into the ground on the left, top and bottom.
+    Rectangle {
+        x: 0px;
+        width: root.width * 0.62;
+        background: @linear-gradient(90deg, Theme.ground 0%, Theme.ground 55%, Theme.ground.with-alpha(0.75) 75%, transparent 100%);
+    }
+    Rectangle {
+        y: 0px;
+        height: root.height * 0.28;
+        background: @linear-gradient(180deg, Theme.ground 0%, Theme.ground.with-alpha(0.6) 40%, transparent 100%);
+    }
+    Rectangle {
+        y: root.height * 0.7;
+        height: root.height * 0.3;
+        background: @linear-gradient(0deg, Theme.ground 0%, Theme.ground.with-alpha(0.6) 40%, transparent 100%);
+    }
+    // Blips (map units: x as a fraction of the map width, y offset from the centre in map widths).
+    Blip { cx: root.map-x + root.map-w * 0.535; cy: root.cy - root.map-w * 0.07; dot: 22px; label: "Frankfurt · 9 " + root.open-label; offset: 0.1; label-left: true; }
+    Blip { cx: root.map-x + root.map-w * 0.9; cy: root.cy - root.map-w * 0.14; dot: 18px; label: "Seoul · 7 " + root.open-label; offset: 0.25; label-left: true; }
+    Blip { cx: root.map-x + root.map-w * 0.34; cy: root.cy + root.map-w * 0.2; dot: 12px; offset: 0.7; }
+    Blip { cx: root.map-x + root.map-w * 0.88; cy: root.cy + root.map-w * 0.2; dot: 12px; offset: 0.9; }
+    Blip { cx: root.map-x + root.map-w * 0.62; cy: root.cy - root.map-w * 0.11; dot: 10px; offset: 0.55; }
     // Van mark with a soft ground shadow.
     Rectangle {
         x: root.cx - self.width / 2;
-        y: root.cy + root.width * 0.035;
-        width: root.width * 0.13;
+        y: root.cy + root.unit * 0.075;
+        width: root.unit * 0.19;
         height: 14px;
         border-radius: 7px;
         background: #00000066;
@@ -175,36 +191,9 @@ export component Radar inherits Rectangle {
     Image {
         x: root.cx - self.width / 2;
         y: root.cy - self.height / 2;
-        width: root.width * 0.13;
+        width: root.unit * 0.2;
         height: self.width * 824 / 760;
         source: @image-url("../assets/generals-online-mark.svg");
         image-fit: contain;
-    }
-    // Text.
-    VerticalLayout {
-        x: 24px;
-        y: 22px;
-        width: parent.width - 48px;
-        height: 100px;
-        spacing: 8px;
-        HorizontalLayout {
-            spacing: 10px;
-            Text { text: root.title; color: Theme.radar-text; font-size: 20px; font-weight: 700; vertical-alignment: center; }
-            Tag { text: root.demo-label; tint: Theme.radar-muted; width: self.preferred-width; y: 4px; }
-            Rectangle { }
-        }
-        HorizontalLayout {
-            spacing: 18px;
-            alignment: start;
-            for stat in [
-                { value: root.games, label: root.games-label },
-                { value: root.open, label: root.open-label },
-                { value: root.players, label: root.players-label },
-            ]: HorizontalLayout {
-                spacing: 6px;
-                Text { text: stat.value; color: Theme.green; font-size: 20px; font-weight: 700; vertical-alignment: center; }
-                Text { text: stat.label; color: Theme.radar-muted; font-size: 14px; vertical-alignment: center; }
-            }
-        }
     }
 }

@@ -7,9 +7,9 @@ export component App inherits Window {
     icon: @image-url("assets/generals-online-icon-256.png");
     preferred-width: 1280px;
     preferred-height: 800px;
-    // The launcher home lays out a 548px column beside a 600px radar panel.
-    min-width: 1200px;
-    min-height: 720px;
+    // The launcher home adapts down to this size: the radar scales with the stage.
+    min-width: 1120px;
+    min-height: 700px;
     background: Theme.ground;
     default-font-family: Theme.font;
     default-font-size: 15px;
