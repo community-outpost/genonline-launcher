@@ -7,6 +7,7 @@ use crate::{
     controlbar::{ControlBarError, Preset, State as ControlBarState},
     integrity::IntegrityResult,
     mapcache::{MapCacheInspection, MapCacheRepairResult},
+    settings::options::{ApplyError, Page},
     version::PatchStatus,
 };
 
@@ -364,6 +365,54 @@ pub fn diagnostics_failed(language: Language) -> &'static str {
     )
 }
 
+/// A settings page name as the tabs and the changed-pages list show it.
+pub fn page_title(page: Page, language: Language) -> &'static str {
+    match page {
+        Page::Gameplay => "Gameplay",
+        Page::Display => pick(language, "Display", "Anzeige"),
+        Page::Audio => "Audio",
+        Page::Social => "Social",
+    }
+}
+
+/// `Gameplay, Display`: the pages with unapplied changes.
+pub fn changed_pages_text(pages: &[Page], language: Language) -> String {
+    pages
+        .iter()
+        .map(|&page| page_title(page, language))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+pub fn settings_saved(language: Language) -> &'static str {
+    pick(language, "Settings saved", "Einstellungen gespeichert")
+}
+
+pub fn settings_save_failed(error: &ApplyError, language: Language) -> String {
+    match language {
+        Language::English => format!("The settings could not be saved. {error}"),
+        Language::German => format!("Die Einstellungen konnten nicht gespeichert werden. {error}"),
+    }
+}
+
+/// Why Apply is off: the game rewrites these files when it closes.
+pub fn settings_game_running(language: Language) -> &'static str {
+    pick(
+        language,
+        "The game is running. Close it to apply changes: it rewrites these files when it exits.",
+        "Das Spiel l\u{e4}uft. Schlie\u{df}e es, um \u{c4}nderungen zu \u{fc}bernehmen: Es schreibt diese Dateien beim Beenden neu.",
+    )
+}
+
+/// `settings.json could not be read`: defaults are staged and Apply replaces the file.
+pub fn settings_unreadable(language: Language) -> &'static str {
+    pick(
+        language,
+        "settings.json could not be read. Defaults are staged: Apply replaces the file, Discard leaves it as it is.",
+        "settings.json konnte nicht gelesen werden. Standardwerte sind vorgemerkt: \u{dc}bernehmen ersetzt die Datei, Verwerfen l\u{e4}sst sie unver\u{e4}ndert.",
+    )
+}
+
 pub fn game_running_notice(language: Language) -> &'static str {
     pick(
         language,
@@ -638,6 +687,23 @@ mod tests {
         );
         let failed = repair_result_text(&result(1, 0, 0, 0, &["Zero Hour: denied"]), EN);
         assert!(failed.1 && failed.0.contains("denied"));
+    }
+
+    #[test]
+    fn settings_page_texts() {
+        assert_eq!(page_title(Page::Display, EN), "Display");
+        assert_eq!(page_title(Page::Display, DE), "Anzeige");
+        assert_eq!(
+            changed_pages_text(&[Page::Gameplay, Page::Audio], DE),
+            "Gameplay, Audio"
+        );
+        assert_eq!(changed_pages_text(&[], EN), "");
+        assert_eq!(settings_saved(EN), "Settings saved");
+        assert!(settings_game_running(EN).contains("game is running"));
+        assert!(settings_unreadable(DE).contains("settings.json"));
+        let error = ApplyError::Ini(std::io::Error::other("denied"));
+        assert!(settings_save_failed(&error, EN).contains("Options.ini: denied"));
+        assert!(settings_save_failed(&error, DE).starts_with("Die Einstellungen"));
     }
 
     #[test]

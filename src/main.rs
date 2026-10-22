@@ -34,6 +34,7 @@ use std::{
 slint::include_modules!();
 
 mod options_ui;
+mod prefs_ui;
 
 /// At most this many detected folders are offered as cards.
 const MAX_CANDIDATE_CARDS: usize = 2;
@@ -86,6 +87,8 @@ struct Shared {
     page: MainPage,
     /// Troubleshooting diagnostics and the Content & plugins tab.
     options: options_ui::OptionsState,
+    /// Gameplay, Display, Audio and Social: the settings view-model.
+    prefs: prefs_ui::PrefsState,
     /// `None` while the service check runs.
     eac_status: Option<EacStatus>,
     eac_busy: bool,
@@ -254,11 +257,18 @@ fn spawn_stats(ui: &App, state: &State) {
         let result = handle.await;
         let Some(ui) = weak.upgrade() else { return };
         let event = match result {
-            Ok(Ok(result)) => Event::StatsSucceeded {
-                stats: result.stats,
-                protocol_label: result.protocol_label(),
-                latency_ms: result.latency_ms,
-            },
+            Ok(Ok(result)) => {
+                prefs_ui::note_network_selection(
+                    &mut state.borrow_mut(),
+                    result.http_version_setting(),
+                    result.uses_alternative_endpoint,
+                );
+                Event::StatsSucceeded {
+                    stats: result.stats,
+                    protocol_label: result.protocol_label(),
+                    latency_ms: result.latency_ms,
+                }
+            }
             Ok(Err(error)) => {
                 // Logged when the state changes, not on every 10 s retry.
                 if state.borrow().page.network != Network::Unavailable {
@@ -602,6 +612,7 @@ fn run() -> Result<(), String> {
         eac,
         page: MainPage::default(),
         options: options_ui::OptionsState::new(patch, control_bar),
+        prefs: prefs_ui::PrefsState::new(),
         eac_status: None,
         eac_busy: false,
         eac_message: None,
@@ -615,6 +626,7 @@ fn run() -> Result<(), String> {
     wire_setup(&ui, &state);
     wire_launcher(&ui, &state);
     options_ui::wire(&ui, &state);
+    prefs_ui::wire(&ui, &state);
     let result = ui.run().map_err(|e| e.to_string());
     // Do not wait for a slow request or setup check on exit.
     runtime.shutdown_background();
@@ -771,6 +783,7 @@ fn wire_launcher(ui: &App, state: &State) {
         if let Some(ui) = weak.upgrade() {
             spawn_eac_inspect(&ui, &shared);
             options_ui::opened(&ui, &shared);
+            prefs_ui::opened(&ui, &shared);
         }
     });
 

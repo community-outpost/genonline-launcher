@@ -105,6 +105,7 @@ export component LauncherScreen inherits Rectangle {
     in property <string> storage-note;
     in-out property <int> launcher-view;
     in-out property <int> options-tab;
+    in-out property <int> options-prompt;
     in-out property <int> channel;
     in property <string> exe-text;
     in property <string> exe-tone: "tan";
@@ -426,6 +427,7 @@ export component LauncherScreen inherits Rectangle {
                 de: root.de;
                 game-path: root.game-path;
                 tab <=> root.options-tab;
+                prompt <=> root.options-prompt;
                 storage-note: root.storage-note;
                 exe-text: root.exe-text;
                 exe-tone: root.exe-tone;

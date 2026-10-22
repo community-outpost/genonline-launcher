@@ -42,7 +42,12 @@ export component Field inherits Rectangle {
 export component Select inherits Rectangle {
     in property <[string]> options;
     in-out property <int> index;
+    // The owner keeps `index` (it is bound from state): the select only reports the pick.
+    in property <bool> controlled: false;
     callback selected(int);
+
+    // Long lists (resolutions) scroll inside the popup instead of leaving the window.
+    private property <length> popup-height: min(root.options.length * 38px + 10px, 296px);
 
     height: 40px;
     background: Theme.ground;
@@ -87,33 +92,48 @@ export component Select inherits Rectangle {
         x: 0px;
         y: root.height + 4px;
         width: root.width;
-        height: root.options.length * 38px + 10px;
+        height: root.popup-height;
         Rectangle {
             background: Theme.surface;
             border-radius: 8px;
             border-width: 1px;
             border-color: Theme.line;
-            VerticalLayout {
-                padding: 5px;
-                for option[i] in root.options: Rectangle {
-                    height: 38px;
-                    border-radius: 4px;
-                    background: item-touch.has-hover ? Theme.tan-08 : transparent;
-                    Text {
-                        x: 12px;
-                        width: parent.width - 24px;
-                        height: parent.height;
-                        text: option;
-                        color: i == root.index ? Theme.tan : Theme.text;
-                        font-size: 15px;
-                        font-weight: i == root.index ? 700 : 400;
-                        vertical-alignment: center;
-                    }
-                    item-touch := TouchArea {
-                        clicked => {
-                            root.index = i;
-                            root.selected(i);
-                            popup.close();
+            clip: true;
+            options-flick := Flickable {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                content-width: self.width;
+                content-height: root.options.length * 38px + 10px;
+                // Open with the selected item in view.
+                init => {
+                    self.content-y = -max(0px, min(root.index * 38px - 76px, root.options.length * 38px + 10px - root.popup-height));
+                }
+                VerticalLayout {
+                    padding: 5px;
+                    for option[i] in root.options: Rectangle {
+                        height: 38px;
+                        border-radius: 4px;
+                        background: item-touch.has-hover ? Theme.tan-08 : transparent;
+                        Text {
+                            x: 12px;
+                            width: parent.width - 24px;
+                            height: parent.height;
+                            text: option;
+                            color: i == root.index ? Theme.tan : Theme.text;
+                            font-size: 15px;
+                            font-weight: i == root.index ? 700 : 400;
+                            vertical-alignment: center;
+                        }
+                        item-touch := TouchArea {
+                            clicked => {
+                                if (!root.controlled) {
+                                    root.index = i;
+                                }
+                                root.selected(i);
+                                popup.close();
+                            }
                         }
                     }
                 }
@@ -125,6 +145,8 @@ export component Select inherits Rectangle {
 export component Checkbox inherits Rectangle {
     in-out property <bool> checked;
     in property <string> text;
+    // The owner keeps `checked` (it is bound from state): the box only reports the toggle.
+    in property <bool> controlled: false;
     callback toggled(bool);
 
     min-height: 24px;
@@ -170,8 +192,12 @@ export component Checkbox inherits Rectangle {
     focus := FocusScope {
         key-pressed(event) => {
             if (event.text == " ") {
-                root.checked = !root.checked;
-                root.toggled(root.checked);
+                if (root.controlled) {
+                    root.toggled(!root.checked);
+                } else {
+                    root.checked = !root.checked;
+                    root.toggled(root.checked);
+                }
                 return accept;
             }
             return reject;
@@ -179,8 +205,12 @@ export component Checkbox inherits Rectangle {
         touch := TouchArea {
             clicked => {
                 focus.focus();
-                root.checked = !root.checked;
-                root.toggled(root.checked);
+                if (root.controlled) {
+                    root.toggled(!root.checked);
+                } else {
+                    root.checked = !root.checked;
+                    root.toggled(root.checked);
+                }
             }
         }
     }

@@ -18,8 +18,8 @@ Tracks [`PORTING_SPEC.md`](PORTING_SPEC.md) against the Rust code. Section numbe
 - [ ] 3 Warning log when the game state persists more than 10 s
 - [x] 3 / 9.1 Map-cache repair at startup and before every launch (`mapcache`, `main`)
 - [x] 10.1 `Options.ini` line-preserving reader and writer; CRLF, LF, lone CR and BOM tolerated; casing and unknown lines preserved (`settings::ini`)
-- [x] 10.2 Settings table with read defaults and ranges, camera/SFX/anti-aliasing derivations (`settings::ini`). Graphics presets and the Options page itself are not ported
-- [~] 10.3 Native resolution only (`display`); the supported-resolution list is not ported
+- [x] 10.2 Settings table with read defaults and ranges, camera/SFX/anti-aliasing derivations (`settings::ini`). The Options page itself is Phase 4 below
+- [x] 10.3 Native resolution and the supported-resolution list (`EnumDisplaySettings`, at least 640x480, sorted, saved value added) (`display`)
 - [~] 13 Launcher home states: ready, game running, launch error, initial network check, server unavailable with automatic retry, offline play. Not ported: update available, repair, updating, locate game
 - [x] 14.1 `LauncherLog` (`log`)
 - [x] 15 Game launch row of the process table (`process`)
@@ -44,7 +44,7 @@ Tracks [`PORTING_SPEC.md`](PORTING_SPEC.md) against the Rust code. Section numbe
 - [ ] 4 Updater: manifest fetch and validation, server version gate, update-required decision, download with SHA-256, safe unzip, apply, EAC chain, elevated helper
 - [ ] 5 Launcher self-update (disabled by default in config)
 - [ ] 7 Pending-restart marker writing during an update, EAC setup download
-- [ ] 10 Options page behaviour, apply/discard, Replays folder (the Display tab is still a preview)
+- [x] 10 Options page behaviour for Gameplay, Display, Audio and Social, apply/discard, Replays folder: see Phase 4
 - [ ] 11 Inventory writing and cleanup (the inventory is read only, see Phase 3)
 - [ ] 12 Initial-setup pipe worker for the Burn installer
 - [ ] 14.2 Sentry
@@ -61,9 +61,26 @@ Tracks [`PORTING_SPEC.md`](PORTING_SPEC.md) against the Rust code. Section numbe
 - [x] 14.4 Diagnostics: local checks, DNS, ICMP (`IcmpSendEcho`), geolocation, stats API, update source, STUN and NAT classification, TURN, Cloudflare speed test; two concurrent groups with a per-check timeout, cancellable (`diagnostics`)
 - [x] Options > Troubleshooting (list, run, cancel, copy report, open logs, repair map cache) and Content & plugins (patch, Control Bar Pro, integrity, folders), home patch fact from the real detector (`options_ui`, `ui/state.slint`)
 
+## Phase 4 (Options: Gameplay, Display, Audio, Social)
+
+- [x] 10.2 / 1.2 View-model with every control of the four pages (59 controls: text boxes hold text, check boxes a bool, combos the item tag), loaded exactly like `LoadGameSettings` / `LoadIniSettings`: `settings.json` camera heights truncated, camera movement from `move_speed_ratio` x `ScrollFactor`, `SFX` as the larger of the two keys, anti-aliasing normalised, `Recommended` becomes Custom and an unknown profile Medium, a named profile overwrites the individual graphics values, `Options.ini` resolution over the launch options, native when nothing is saved, saved resolution added to the list (`settings::options`)
+- [x] 10.2 Graphics presets Low / Medium / High / Very high and Custom: selecting a preset fills texture, particle cap and the ten effects; editing any of those flips the profile to Custom; anti-aliasing is not part of a preset
+- [x] 10.2 Text-box rules: digits only, signed for the font adjustment, decimal for the transition speed (the `PreviewTextInput` handlers); an empty box takes its default on focus loss, when the page is left and on Apply (`RestoreRequiredDefaults`)
+- [x] 10.2 Dirty tracking per page by comparing control values with the last applied ones (so typing `055` over `55` is a change, like the C# state string); changed pages listed in the bar, a dot on the tabs
+- [x] 10.2 Defaults: "Reset this page" and "Reset all pages" stage the UI defaults (native resolution) behind a confirmation; "Undo last reset" restores the last reset scope except the controls edited since (a preset's side effects count as edits); a new reset replaces the snapshot; Discard drops it; Apply clears it
+- [x] 10.2 Discard restores the last applied values, drops the undo snapshot and cancels a pending `settings.json` replacement. Back with unapplied changes asks first (inline question in the action bar), then discards
+- [x] 10.2 Apply (`SaveGameSettings`): blank boxes get defaults, then `launcher.json` (`windowed`, both resolution pairs), `settings.json` (camera heights, `move_speed_ratio` forced to 1, chat duration, frame-rate limit, the eight notification flags; every other field kept, the connection the stats probe found applied like `ApplyCachedSelection`) and `Options.ini` (line-preserving, `Key = value`, ranges clamped, `SFX3DVolume = v`, `SFXVolume = round(0.9 v)` away from zero), each written atomically. Both JSON files are read before anything is written, so an unreadable one stops the save with nothing changed
+- [x] 10.2 An unreadable `settings.json` stages defaults and shows the C# message ("Apply replaces the file, Discard leaves it"); Apply writes a fresh file
+- [x] 10.2 After Apply the launch options (windowed, resolution) and the Control Bar Pro preset follow the saved values
+- [x] 10.2 Replays "Open folder" (creates `...\Replays`)
+- [x] Writes are off while the game runs: Apply is disabled and the bar says why, and Apply re-checks the process table before writing. (The C# page lets the Options button be pressed only while the game is not running and does not guard Apply itself)
+- [x] UI: the four pages with every WPF setting in sentence-case plates (Replays / Controls / Pointer, Camera / Observer, Window / Frame rate / Rendering and interface, Graphics quality with Effects, Volume, Chat / Friend notifications with "In game" and "In menus" columns), a real draggable `Slider` (#223034 track, tan fill, thumb, arrow, page, Home and End keys), `NumberBox`, scrolling `Select` for long resolution lists, sticky action bar. The "Preview, nothing is saved" tag and the "Not part of the preview" plates are gone
+- [~] Content & plugins controls (Community Patch toggle, anti-cheat provider, Control Bar Pro) are not part of the staged state: they keep acting at once (Phase 3), so Apply, Discard, Defaults and the dirty dots cover the four pages above
+- [ ] Esc returns from Options and the window-close confirmation (`MainWindow`) are not ported
+
 ## Deliberate deviations from the C# behaviour
 
-- `launcher.json`: changing the channel writes only `prefer_experiemental_client` (the file is re-read first, unknown fields kept). The C# page rewrites windowed and both resolution pairs from the effective launch options, which also persists command-line overrides.
+- `launcher.json`: changing the channel on the home writes only `prefer_experiemental_client` (the file is re-read first, unknown fields kept). Options > Apply rewrites `windowed` and both resolution pairs from the page, as the C# page does, which also persists command-line overrides.
 - `launcher.json` and `settings.json` are written atomically (temp file and rename); the C# launcher page writes `launcher.json` in place.
 - A malformed `launcher.json` or `settings.json` is logged and never overwritten; the C# page shows a message box.
 - Pretty-printed JSON keeps the C# conventions that matter (CRLF line breaks on Windows, `310` not `310.0`) but does not escape non-ASCII or `<>&'` as `\uXXXX`.
@@ -81,6 +98,7 @@ Tracks [`PORTING_SPEC.md`](PORTING_SPEC.md) against the Rust code. Section numbe
 - Diagnostics deviations: ICMP is IPv4 only (`IcmpSendEcho`); numbers use `.` where C# `F1` follows the machine culture; the game folder comes from the launcher's chosen folder instead of a second locator run; the update-source check parses the manifest with its own copy of `ValidateManifest` (the updater's `UpdateManifest` does not exist yet, swap it in then); an outer timeout bounds each check.
 - Control Bar Pro hardening beyond C#: download and each extracted file are capped at 1 GiB, removal skips paths through file-system links. The Options UI uses Install / Reinstall / Uninstall buttons that act at once (the WPF page stages them until Apply all, which does not exist here); the preset follows the effective launch resolution.
 - Heads-up for the updater: both live manifests (`cdn.playgenerals.online`, `cdn.go.community-outpost.com`) currently carry a `sha256` with a leading space (65 characters). `ValidateManifest` (length must be 64) rejects it, so the diagnostics "Update source" check fails today, as the C# launcher's would.
+- Options deviations: "Defaults" is always offered (the WPF button is too), while Apply and Discard appear only when something is unapplied; the Content & plugins page is not staged (see above); the hint lines are shortened wording of the WPF tooltips with German translations written for this port; the per-row reset buttons are hidden in the WPF page and are not built; the slider snaps to the XAML tick (25 camera, 100 particles, 5 volumes, brightness and JPEG); text boxes cap at 10 digits; a reset adds the native resolution to the list when the display does not enumerate it, and a saved resolution the display does not list stays selectable; a failed `Options.ini` write after the two JSON writes leaves them written (like C#); the save runs on the UI thread (three small atomic writes); a replacement `settings.json` keeps `plugins.anticheat` at the default `easyanticheat` (`DefaultAnticheatToAvailablePlugin` is not run); the whole-window close prompt and Esc are not ported.
 
 ## What Phase 2 needs from these modules
 

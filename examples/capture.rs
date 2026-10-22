@@ -8,6 +8,12 @@ use generals_online_prototype::{
     main_page::{Event, MainPage},
     mapcache,
     options_text::{self, Latest},
+    pref_values,
+    settings::{
+        ini::IniDocument,
+        json::GameSettingsFile,
+        options::{self, DisplayFacts, Id, Launch, OptionsModel, Page, Scope},
+    },
     text,
     version::PatchStatus,
 };
@@ -53,6 +59,25 @@ enum Cbp {
     Failed,
 }
 
+/// The state of the Gameplay, Display, Audio and Social pages in a fixture.
+#[derive(Clone, Copy, PartialEq)]
+enum PrefFix {
+    /// Loaded, nothing edited.
+    Clean,
+    /// Edits on three pages (a preset flipped to Custom, a slider, two toggles).
+    Dirty,
+    /// "Reset Gameplay to defaults" staged, so Undo is available.
+    Reset,
+    /// Edits while the game runs: Apply is off and the bar says why.
+    Running,
+    /// settings.json could not be read: defaults staged.
+    Unreadable,
+    /// The last Apply failed.
+    SaveFailed,
+    /// The last Apply worked.
+    Saved,
+}
+
 impl Net {
     /// Drives the real state machine to the state, so fixtures show what the app shows.
     fn page(self) -> MainPage {
@@ -89,7 +114,12 @@ struct Shot {
     error: &'static str,
     launcher_view: i32,
     options_tab: i32,
+    /// The question open in the Options action bar (0 none, 1 leave, 2 discard, 3 reset page,
+    /// 4 reset all).
+    prompt: i32,
     channel: i32,
+    /// State of the Gameplay, Display, Audio and Social pages.
+    prefs: PrefFix,
     /// Detected folders offered on the game-location page.
     candidates: bool,
     /// The placeholder update download on the launcher home (no update flow exists yet).
@@ -115,7 +145,9 @@ const BASE: Shot = Shot {
     error: "",
     launcher_view: 0,
     options_tab: 1,
+    prompt: 0,
     channel: 0,
+    prefs: PrefFix::Clean,
     candidates: true,
     preview_update: false,
     net: Net::Online,
@@ -321,6 +353,102 @@ fn apply_options_fixtures(app: &App, shot: &Shot, language: Language) {
     content.set_launcher_dir(r"C:\Demo\Launcher".into());
     content
         .set_documents_dir(r"C:\Demo\Documents\Command and Conquer Generals Zero Hour Data".into());
+}
+
+/// Fixture Options.ini: custom graphics, a few non-default values (never read from disk).
+const FIXTURE_INI: &str = "; screenshot fixture\r\nResolution = 1600 900\r\nStaticGameLOD = Custom\r\nMusicVolume = 40\r\nScrollFactor = 80\r\nMaxParticleCount = 2500\r\nAntiAliasing = 4\r\nUseShadowVolumes = yes\r\nTextureReduction = 1\r\n";
+
+/// Fills the `Prefs` global from a real view-model, like src/prefs_ui.rs does.
+fn apply_prefs_fixture(app: &App, shot: &Shot, language: Language) {
+    let facts = DisplayFacts {
+        native: (1920, 1080),
+        supported: vec![
+            (3840, 2160),
+            (2560, 1440),
+            (1920, 1200),
+            (1920, 1080),
+            (1680, 1050),
+            (1600, 900),
+            (1440, 900),
+            (1366, 768),
+            (1280, 1024),
+            (1280, 720),
+            (1024, 768),
+            (800, 600),
+        ],
+    };
+    let ini = IniDocument::parse(FIXTURE_INI).values();
+    let launch = Launch {
+        windowed: false,
+        width: 1920,
+        height: 1080,
+    };
+    let settings = GameSettingsFile::default();
+    let mut model = if shot.prefs == PrefFix::Unreadable {
+        OptionsModel::load(None, &ini, launch, &facts)
+    } else {
+        OptionsModel::load(Some(&settings), &ini, launch, &facts)
+    };
+    match shot.prefs {
+        PrefFix::Dirty | PrefFix::Running | PrefFix::SaveFailed => {
+            model.set_choice(Id::DetailProfile, 3);
+            model.set_check(Id::ShowTrees, false);
+            model.set_text(Id::MusicVolume, "70");
+            model.set_text(Id::CameraMovement, "125");
+            model.set_check(Id::FriendOnlineInMenus, false);
+        }
+        PrefFix::Reset => {
+            model.stage_defaults(Scope::Page(Page::Gameplay));
+            model.set_check(Id::Retaliation, false);
+        }
+        PrefFix::Clean | PrefFix::Unreadable | PrefFix::Saved => {}
+    }
+    let prefs = app.global::<Prefs>();
+    prefs.set_v(pref_values!(PrefValues, &model));
+    prefs.set_resolutions(ModelRc::new(VecModel::from(
+        model
+            .resolutions()
+            .iter()
+            .map(|&(w, h)| options::resolution_label(w, h).into())
+            .collect::<Vec<slint::SharedString>>(),
+    )));
+    let changed = model.changed_pages();
+    prefs.set_has_changes(model.has_unsaved_changes());
+    prefs.set_changed_pages(options_text::changed_pages_text(&changed, language).into());
+    prefs.set_page_dirty(ModelRc::new(VecModel::from(
+        Page::ALL
+            .iter()
+            .map(|page| changed.contains(page))
+            .collect::<Vec<_>>(),
+    )));
+    prefs.set_can_undo(model.can_undo());
+    prefs.set_read_only(shot.prefs == PrefFix::Running);
+    let (notice, tone) = match shot.prefs {
+        PrefFix::Running => (
+            options_text::settings_game_running(language).to_owned(),
+            "tan",
+        ),
+        PrefFix::Unreadable => (
+            options_text::settings_unreadable(language).to_owned(),
+            "tan",
+        ),
+        PrefFix::Saved => (options_text::settings_saved(language).to_owned(), "green"),
+        PrefFix::SaveFailed => (
+            options_text::settings_save_failed(
+                &options::ApplyError::Ini(std::io::Error::from(
+                    std::io::ErrorKind::PermissionDenied,
+                )),
+                language,
+            ),
+            "danger",
+        ),
+        _ => (String::new(), "muted"),
+    };
+    prefs.set_notice(notice.into());
+    prefs.set_notice_tone(tone.into());
+    prefs.set_replay_dir(
+        r"C:\Demo\Documents\Command and Conquer Generals Zero Hour Data\Replays".into(),
+    );
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -601,6 +729,310 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             eac_error: true,
             ..BASE
         },
+        Shot {
+            name: "options-gameplay",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 0,
+            ..BASE
+        },
+        Shot {
+            name: "options-gameplay-min",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 0,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-gameplay-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 0,
+            ..BASE
+        },
+        Shot {
+            name: "options-gameplay-de-min",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 0,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-display",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 1,
+            ..BASE
+        },
+        Shot {
+            name: "options-display-min",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 1,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-display-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 1,
+            ..BASE
+        },
+        Shot {
+            name: "options-display-de-min",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 1,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-audio",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 2,
+            ..BASE
+        },
+        Shot {
+            name: "options-audio-min",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 2,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-audio-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 2,
+            ..BASE
+        },
+        Shot {
+            name: "options-audio-de-min",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 2,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-social",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 3,
+            ..BASE
+        },
+        Shot {
+            name: "options-social-min",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 3,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-social-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 3,
+            ..BASE
+        },
+        Shot {
+            name: "options-social-de-min",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 3,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-gameplay-tall",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 0,
+            size: (1280., 1500.),
+            ..BASE
+        },
+        Shot {
+            name: "options-display-tall",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 1,
+            size: (1280., 1700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-display-tall-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 1,
+            size: (1280., 1700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-social-tall",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 3,
+            size: (1280., 900.),
+            ..BASE
+        },
+        Shot {
+            name: "options-dirty",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 1,
+            prefs: PrefFix::Dirty,
+            ..BASE
+        },
+        Shot {
+            name: "options-dirty-min",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 0,
+            prefs: PrefFix::Dirty,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-dirty-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 2,
+            prefs: PrefFix::Dirty,
+            ..BASE
+        },
+        Shot {
+            name: "options-dirty-de-min",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 1,
+            prefs: PrefFix::Dirty,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-dirty-troubleshooting",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 5,
+            prefs: PrefFix::Dirty,
+            ..BASE
+        },
+        Shot {
+            name: "options-prompt-leave",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 1,
+            prompt: 1,
+            prefs: PrefFix::Dirty,
+            ..BASE
+        },
+        Shot {
+            name: "options-prompt-leave-de-min",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 1,
+            prompt: 1,
+            prefs: PrefFix::Dirty,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-prompt-discard",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 0,
+            prompt: 2,
+            prefs: PrefFix::Dirty,
+            ..BASE
+        },
+        Shot {
+            name: "options-prompt-reset",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 2,
+            prompt: 3,
+            ..BASE
+        },
+        Shot {
+            name: "options-prompt-reset-all-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 2,
+            prompt: 4,
+            ..BASE
+        },
+        Shot {
+            name: "options-reset-staged",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 0,
+            prefs: PrefFix::Reset,
+            ..BASE
+        },
+        Shot {
+            name: "options-game-running",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 1,
+            prefs: PrefFix::Running,
+            net: Net::Running,
+            ..BASE
+        },
+        Shot {
+            name: "options-game-running-de-min",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 3,
+            prefs: PrefFix::Running,
+            net: Net::Running,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-settings-unreadable",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 2,
+            prefs: PrefFix::Unreadable,
+            ..BASE
+        },
+        Shot {
+            name: "options-save-failed-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 1,
+            prefs: PrefFix::SaveFailed,
+            ..BASE
+        },
+        Shot {
+            name: "options-saved",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 1,
+            prefs: PrefFix::Saved,
+            ..BASE
+        },
     ];
     for shot in shots {
         app.window()
@@ -616,6 +1048,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.set_error_message(shot.error.into());
         app.set_launcher_view(shot.launcher_view);
         app.set_options_tab(shot.options_tab);
+        // Changing the tab closes any question (a `changed` handler): let that run first.
+        slint::platform::update_timers_and_animations();
+        app.set_options_prompt(shot.prompt);
         app.set_channel(shot.channel);
         let de = shot.language == 1;
         let cards = if shot.candidates {
@@ -735,6 +1170,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.set_eac_message(message.into());
         app.set_eac_message_error(shot.eac_error);
         apply_options_fixtures(&app, &shot, language);
+        apply_prefs_fixture(&app, &shot, language);
         // Mock time also drives the radar sweep and pings; 1.13s steps keep the sweep off its start angle.
         i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(1130));
         slint::platform::update_timers_and_animations();

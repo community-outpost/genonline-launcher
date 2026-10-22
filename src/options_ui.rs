@@ -261,6 +261,7 @@ pub fn sync_game_state(ui: &App, shared: &mut Shared) {
     shared.options.game_running = shared.page.game_running;
     apply_content(ui, shared);
     apply_repair(ui, shared);
+    crate::prefs_ui::sync_game_state(ui, shared);
 }
 
 /// Shows a Community Patch status on the home facts and the Options pills.

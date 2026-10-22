@@ -54,23 +54,33 @@ export component StepItem inherits Rectangle {
 export component TabItem inherits Rectangle {
     in property <string> text;
     in property <bool> current: false;
+    // The page has unsaved changes: a small tan dot after the label.
+    in property <bool> dirty: false;
     callback clicked();
 
     height: 46px;
-    preferred-width: tab-text.preferred-width + 28px;
+    preferred-width: tab-text.preferred-width + 28px + (root.dirty ? 14px : 0px);
     background: !root.current && touch.has-hover ? Theme.tan-04 : transparent;
     border-radius: 4px;
 
     tab-text := Text {
         x: 14px;
         y: 0px;
-        width: parent.width - 28px;
+        width: parent.width - 28px - (root.dirty ? 14px : 0px);
         height: parent.height - 2px;
         text: root.text;
         font-size: 15px;
         font-weight: 700;
         color: root.current ? Theme.text : (touch.has-hover ? Theme.nav : Theme.muted);
         vertical-alignment: center;
+    }
+    if root.dirty: Rectangle {
+        x: parent.width - 14px - 7px;
+        y: (parent.height - 2px - self.height) / 2;
+        width: 7px;
+        height: 7px;
+        border-radius: 4px;
+        background: Theme.tan;
     }
     Rectangle {
         y: parent.height - 2px;
@@ -84,6 +94,8 @@ export component TabItem inherits Rectangle {
 export component Segmented inherits Rectangle {
     in property <[string]> options;
     in-out property <int> index;
+    // The owner keeps `index` (it is bound from state): the control only reports the pick.
+    in property <bool> controlled: false;
     callback selected(int);
 
     height: 40px;
@@ -111,7 +123,9 @@ export component Segmented inherits Rectangle {
             }
             seg-touch := TouchArea {
                 clicked => {
-                    root.index = i;
+                    if (!root.controlled) {
+                        root.index = i;
+                    }
                     root.selected(i);
                 }
             }

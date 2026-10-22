@@ -1,4 +1,4 @@
-import { DiagItem } from "types.slint";
+import { DiagItem, PrefValues } from "types.slint";
 
 // Troubleshooting: the diagnostics run, its rows and the repair actions. Written by src/main.rs
 // (and the screenshot example); the Options view only reads it.
@@ -49,4 +49,40 @@ export global ContentInfo {
     callback uninstall-cbp();
     // "game" | "launcher" | "documents"
     callback open-folder(string);
+}
+
+// The Gameplay, Display, Audio and Social pages: values, resolution list, dirty state and the
+// edit callbacks. Written by src/prefs_ui.rs; the Options view only reads it. Control ids are
+// the `Id` names of src/settings/options.rs.
+export global Prefs {
+    in property <PrefValues> v;
+    in property <[string]> resolutions;
+    // Any page differs from what is saved (or settings.json needs replacing).
+    in property <bool> has-changes: false;
+    // Titles of the changed pages, comma separated and localised.
+    in property <string> changed-pages;
+    // Per page (0 Gameplay, 1 Display, 2 Audio, 3 Social): the page differs from what is saved.
+    in property <[bool]> page-dirty;
+    // "Undo last reset" has something to restore.
+    in property <bool> can-undo: false;
+    // Writes are off while the game runs.
+    in property <bool> read-only: false;
+    // Line shown in the action bar: a save result, a load problem or why writes are off.
+    in property <string> notice;
+    // muted | tan | green | danger
+    in property <string> notice-tone: "muted";
+    in property <string> replay-dir;
+    callback set-text(string, string);
+    // A text box lost focus: an empty one takes its default back.
+    callback commit-text(string);
+    // Every empty text box takes its default back (the page was left).
+    callback commit-all();
+    callback set-check(string, bool);
+    callback set-choice(string, int);
+    callback apply();
+    callback discard();
+    callback reset-page(int);
+    callback reset-all();
+    callback undo-reset();
+    callback open-replays();
 }
