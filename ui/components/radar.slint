@@ -11,7 +11,8 @@ component Wedge inherits Path {
     viewbox-height: 720;
     commands: "M 360 360 L " + (360 + 360 * Math.cos(root.head - root.span)) + " " + (360 + 360 * Math.sin(root.head - root.span))
         + " A 360 360 0 0 1 " + (360 + 360 * Math.cos(root.head)) + " " + (360 + 360 * Math.sin(root.head)) + " Z";
-    fill: #A0E68C.with-alpha(root.alpha);
+    // Fade toward the rim so the sweep dissolves instead of ending in a hard edge.
+    fill: @radial-gradient(circle, #A0E68C.with-alpha(root.alpha) 0%, #A0E68C.with-alpha(root.alpha * 0.8) 45%, #A0E68C.with-alpha(root.alpha * 0.3) 75%, transparent 100%);
 }
 
 // A radar blip: green dot with a pulsing ring and an optional label pill.
@@ -159,7 +160,8 @@ export component Radar inherits Rectangle {
     Rectangle {
         x: 0px;
         width: root.width * 0.62;
-        background: @linear-gradient(90deg, Theme.ground 0%, Theme.ground 55%, Theme.ground.with-alpha(0.75) 75%, transparent 100%);
+        // Eased stops: a single kink in the ramp shows up as a hard vertical line under the bright sweep.
+        background: @linear-gradient(90deg, Theme.ground 0%, Theme.ground 48%, Theme.ground.with-alpha(0.96) 56%, Theme.ground.with-alpha(0.86) 64%, Theme.ground.with-alpha(0.68) 72%, Theme.ground.with-alpha(0.46) 80%, Theme.ground.with-alpha(0.25) 88%, Theme.ground.with-alpha(0.09) 95%, transparent 100%);
     }
     Rectangle {
         y: 0px;
