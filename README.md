@@ -10,7 +10,7 @@ Requires a Rust toolchain (Slint 1.18.1 requires Rust 1.92 or newer) and Windows
 cargo run --manifest-path prototypes/rust-launcher/Cargo.toml
 ```
 
-Default mode writes no application state. English and German are selectable on the first screen. Enter an absolute Zero Hour folder path, review the limitations, and explicitly choose **Create prototype profile** to see the launcher. Presence checks only read metadata for `Generals.exe` and `W3DZH.big`; they do not identify versions, authenticate files or prove compatibility. Play, Versions and Replays are intentionally disabled.
+Default mode writes no application state. English and German are selectable on the first screen. Enter an absolute Zero Hour folder path, review the limitations, and explicitly choose **Create prototype profile** to see the launcher. Presence checks only read metadata for `Generals.exe` and `W3DZH.big`; they do not identify versions, authenticate files or prove compatibility. Play and Update are intentionally disabled. Multiple-version management and replay routing are out of scope for the initial version.
 
 To exercise persistence, explicitly provide a dedicated disposable folder:
 

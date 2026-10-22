@@ -413,13 +413,9 @@ export component InstallerScreen inherits Rectangle {
                                 StatusPill { tone: "tan"; icon: "shield"; text: root.de ? "Nicht verifiziert" : "Unverified"; y: (parent.height - self.height) / 2; }
                             }
                             KeyValue {
+                                last: true;
                                 label: root.de ? "Community-Patch" : "Community patch";
                                 StatusPill { tone: "tan"; icon: "shield"; text: root.de ? "Nicht verifiziert" : "Unverified"; y: (parent.height - self.height) / 2; }
-                            }
-                            KeyValue {
-                                last: true;
-                                label: root.de ? "Replay-Kompatibilität" : "Replay compatibility";
-                                StatusPill { tone: "muted"; text: root.de ? "Nicht zugesagt" : "Not claimed"; y: (parent.height - self.height) / 2; }
                             }
                         }
                         Plate {
@@ -443,12 +439,6 @@ export component InstallerScreen inherits Rectangle {
                                 spacing: 10px;
                                 Icon { name: "check"; size: 16px; tint: Theme.green; y: 2px; }
                                 Text { text: line; color: Theme.nav; font-size: 14.5px; wrap: word-wrap; }
-                            }
-                            Text {
-                                text: root.de ? "Versionsauswahl folgt erst mit einem verifizierten Katalog. Dieses Profil verspricht keine Replay-Kompatibilität." : "Version selection needs a verified catalog. This profile makes no replay-compatibility claim.";
-                                color: Theme.muted;
-                                font-size: 13px;
-                                wrap: word-wrap;
                             }
                         }
                     }

@@ -41,8 +41,6 @@ export component LauncherScreen inherits Rectangle {
                 spacing: 4px;
                 alignment: start;
                 NavItem { text: root.de ? "Spielen" : "Play"; icon: "play"; current: root.launcher-view == 0; clicked => { root.launcher-view = 0; } }
-                NavItem { text: root.de ? "Versionen" : "Versions"; icon: "download"; }
-                NavItem { text: "Replays"; icon: "film"; }
                 NavItem { text: root.de ? "Optionen" : "Options"; icon: "sliders"; current: root.launcher-view == 1; clicked => { root.launcher-view = 1; } }
             }
             // Live count chip
