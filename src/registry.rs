@@ -56,3 +56,52 @@ pub fn write_current_user_string(_key: &str, _value: &str, _data: &str) -> std::
         "The registry is only available on Windows",
     ))
 }
+
+/// Reads a `REG_DWORD` value (`None` for any failure or another type).
+#[cfg(windows)]
+pub fn read_u32(hive: Hive, view: View, key: &str, value: &str) -> Option<u32> {
+    use winreg::{RegKey, enums::*};
+    let root = RegKey::predef(match hive {
+        Hive::CurrentUser => HKEY_CURRENT_USER,
+        Hive::LocalMachine => HKEY_LOCAL_MACHINE,
+    });
+    let flags = KEY_READ
+        | match view {
+            View::Default => 0,
+            View::Registry32 => KEY_WOW64_32KEY,
+            View::Registry64 => KEY_WOW64_64KEY,
+        };
+    root.open_subkey_with_flags(key, flags)
+        .ok()?
+        .get_value::<u32, _>(value)
+        .ok()
+}
+
+#[cfg(not(windows))]
+pub fn read_u32(_hive: Hive, _view: View, _key: &str, _value: &str) -> Option<u32> {
+    None
+}
+
+/// Names of the direct subkeys of `key` (empty for any failure).
+#[cfg(windows)]
+pub fn subkey_names(hive: Hive, view: View, key: &str) -> Vec<String> {
+    use winreg::{RegKey, enums::*};
+    let root = RegKey::predef(match hive {
+        Hive::CurrentUser => HKEY_CURRENT_USER,
+        Hive::LocalMachine => HKEY_LOCAL_MACHINE,
+    });
+    let flags = KEY_READ
+        | match view {
+            View::Default => 0,
+            View::Registry32 => KEY_WOW64_32KEY,
+            View::Registry64 => KEY_WOW64_64KEY,
+        };
+    root.open_subkey_with_flags(key, flags)
+        .map(|k| k.enum_keys().filter_map(Result::ok).collect())
+        .unwrap_or_default()
+}
+
+#[cfg(not(windows))]
+pub fn subkey_names(_hive: Hive, _view: View, _key: &str) -> Vec<String> {
+    Vec::new()
+}

@@ -248,7 +248,7 @@ pub fn sha256_file_hex_upper(path: &Path) -> io::Result<String> {
     }
 }
 
-fn hex_upper(bytes: &[u8]) -> String {
+pub fn hex_upper(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     bytes
         .iter()

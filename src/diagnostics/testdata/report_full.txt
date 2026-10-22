@@ -1,0 +1,57 @@
+=== Generals Online Diagnostics ===
+Time:         2026-03-14 09:26:53
+Privacy:      User name characters have been scrambled
+
+--- System information ---
+CPU:          AMD Ryzen 7 5800X 8-Core Processor
+RAM:          31.9 GB
+GPU:          NVIDIA GeForce RTX 3070
+  Driver:     31.0.15.3623
+GPU:          AMD Radeon(TM) Graphics
+  Driver:     Unknown
+Launcher dir: C:\Users\Aiecl\AppData\Local\GeneralsOnline\Launcher\
+Game dir:     D:\Games\Command & Conquer Generals - Zero Hour
+Documents:    C:\Users\Aiecl\Documents\Command and Conquer Generals Zero Hour Data
+
+--- Installation ---
+Installation: Passed: D:\Games\Command & Conquer Generals - Zero Hour
+Online client:Passed: 240117_QFE2
+Updater:      Passed: Valid
+Documents:    Passed: Writable
+Settings:     Warning: Settings have not been created yet
+Anti-cheat:   easyanticheat
+Community patch: Passed: Published release v1.2.3
+Managed maps: Warning: 2 managed map files are missing
+Map cache:    Failed: Zero Hour MapCache.ini is malformed
+Map cache path: C:\Users\Aiecl\Documents\Command and Conquer Generals Zero Hour Data\Maps\MapCache.ini
+
+--- System ---
+Windows:      Passed: Microsoft Windows NT 10.0.26200.0
+Data path:    Passed: Compatible path
+Visual C++:   Failed: Visual C++ 2015–2022 x86 is missing
+Location:     Austin, United States of America - North America
+ISP:          Example ISP (Aiecl's home)
+External IP:  203.0.113.XXX
+
+--- Internet ---
+Cloudflare:   12ms avg, 0% loss
+Download:     94.2 Mbps
+Upload:       12.3 Mbps
+
+--- Game server ---
+DNS:          OK - 104.21.4.5, 172.67.1.2, 2606:4700::6815:405
+Ping (ICMP):  23ms avg (min 10 / max 40), 25% loss
+Protocol:     HTTP/2.0 · primary
+HTTP Latency: 83ms
+Server:       Online - 1412 players, 34 lobbies
+
+--- Connectivity ---
+Update source: https://cdn.go.community-outpost.com/
+Availability: Manifest and package available
+STUN:         OK - 203.0.113.XXX:54321 (31ms)
+TURN:         OK - turn.playgenerals.online:3478 (29ms)
+NAT Type:     PortRestrictedCone - P2P works with STUN hole-punching
+
+--- Recent launcher logs (current session, up to 64 KB) ---
+2026-03-14T09:26:40.1234567Z [INFO] [Startup] Starting
+2026-03-14T09:26:41.0000000Z [WARN] [Network] Stats unavailable for Aiecl at https://api.example/x

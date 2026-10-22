@@ -6,10 +6,13 @@ use generals_online_prototype::{
     api::{self, StatsClient},
     app_state::{self, GameMonitor, Home, LauncherState, SetupChoice},
     config::UpdaterSettings,
+    controlbar::ControlBarPro,
     detect::{self, Candidate as DetectedFolder, SystemSources},
     eac::{EacError, EacLocations, EacService, EacStatus, SystemEacRunner},
     log,
     main_page::{Effect, Event, MainPage, Network, View},
+    mapcache,
+    patch::{PatchDetector, ReleaseClient},
     paths::AppPaths,
     process::{self, ProcessTable, SystemProcessTable, SystemSpawner},
     restart, text,
@@ -29,6 +32,8 @@ use std::{
 };
 
 slint::include_modules!();
+
+mod options_ui;
 
 /// At most this many detected folders are offered as cards.
 const MAX_CANDIDATE_CARDS: usize = 2;
@@ -79,6 +84,8 @@ struct Shared {
     stats: Option<Arc<StatsClient>>,
     eac: Arc<EacService>,
     page: MainPage,
+    /// Troubleshooting diagnostics and the Content & plugins tab.
+    options: options_ui::OptionsState,
     /// `None` while the service check runs.
     eac_status: Option<EacStatus>,
     eac_busy: bool,
@@ -206,10 +213,11 @@ fn apply_eac(ui: &App, shared: &Shared) {
 fn dispatch(ui: &App, state: &State, event: Event) {
     let effects = state.borrow_mut().page.reduce(event);
     apply_page(ui, &state.borrow());
+    options_ui::sync_game_state(ui, &mut state.borrow_mut());
     for effect in effects {
         match effect {
             Effect::FetchStats => spawn_stats(ui, state),
-            Effect::RefreshHome => spawn_home_refresh(ui, &state.borrow()),
+            Effect::RefreshHome => spawn_home_refresh(ui, state),
         }
     }
 }
@@ -368,19 +376,30 @@ fn spawn_eac_install(ui: &App, state: &State) {
     });
 }
 
-/// Reads the executable and patch file on a worker thread, then updates the home facts.
-fn spawn_home_refresh(ui: &App, shared: &Shared) {
-    let Some(launcher) = &shared.launcher else {
-        return;
+/// Reads the executable and patch file on a blocking worker, then updates the home facts. A
+/// patch hash that is not known locally is resolved against the GitHub releases afterwards.
+fn spawn_home_refresh(ui: &App, state: &State) {
+    let (paths, updater, game_dir, runtime, language) = {
+        let s = state.borrow();
+        let Some(launcher) = &s.launcher else {
+            return;
+        };
+        (
+            s.paths.clone(),
+            s.updater.clone(),
+            launcher.game_dir.clone(),
+            s.runtime.clone(),
+            s.session.language,
+        )
     };
-    let paths = shared.paths.clone();
-    let updater = shared.updater.clone();
-    let game_dir = launcher.game_dir.clone();
-    let language = shared.session.language;
-    let weak = ui.as_weak();
-    std::thread::spawn(move || {
-        let home = app_state::gather_home(&paths, &updater, &game_dir);
-        let _ = weak.upgrade_in_event_loop(move |ui| apply_home(&ui, &home, language));
+    let handle =
+        runtime.spawn_blocking(move || app_state::gather_home(&paths, &updater, &game_dir));
+    let (weak, state) = (ui.as_weak(), state.clone());
+    let _ = slint::spawn_local(async move {
+        let Ok(home) = handle.await else { return };
+        let Some(ui) = weak.upgrade() else { return };
+        apply_home(&ui, &home, language);
+        options_ui::home_loaded(&ui, &state, home.patch.clone());
     });
 }
 
@@ -409,8 +428,8 @@ fn enter_launcher(ui: &App, state: &State) {
         ui.set_version_text(set_text(text::version_label(None)));
         ui.set_patch_fact(SharedString::default());
         ui.set_anticheat_text(SharedString::default());
-        spawn_home_refresh(ui, &s);
     }
+    spawn_home_refresh(ui, state);
     // 1 s process poll (spec 3) and the 10 s stats refresh (spec 13.5). Both only schedule
     // background work; the state machine decides what is actually needed.
     let (weak, shared) = (ui.as_weak(), state.clone());
@@ -543,6 +562,30 @@ fn run() -> Result<(), String> {
         updater.easy_anticheat.product_id.clone(),
     ));
     let table: Arc<dyn ProcessTable> = Arc::new(SystemProcessTable);
+    // Spec 9.1: the map cache is checked at startup, before the window is shown.
+    mapcache::repair_automatically(
+        paths.documents_data(),
+        process::is_game_running(table.as_ref()),
+    );
+    let release_client = match ReleaseClient::new(&updater.community_patch) {
+        Ok(client) => Some(client),
+        Err(error) => {
+            log::error(
+                "Community patch",
+                "Could not create the HTTP client",
+                &error,
+            );
+            None
+        }
+    };
+    let patch = Arc::new(PatchDetector::new(
+        &updater,
+        paths.documents_data(),
+        paths.community_patch_cache(),
+        release_client,
+    ));
+    let control_bar =
+        Arc::new(ControlBarPro::new(paths.control_bar_state()).map_err(|e| e.to_string())?);
     let start_in_launcher = session.stage == Stage::Launcher;
     let state: State = Rc::new(RefCell::new(Shared {
         paths,
@@ -558,6 +601,7 @@ fn run() -> Result<(), String> {
         stats,
         eac,
         page: MainPage::default(),
+        options: options_ui::OptionsState::new(patch, control_bar),
         eac_status: None,
         eac_busy: false,
         eac_message: None,
@@ -570,6 +614,7 @@ fn run() -> Result<(), String> {
     }
     wire_setup(&ui, &state);
     wire_launcher(&ui, &state);
+    options_ui::wire(&ui, &state);
     let result = ui.run().map_err(|e| e.to_string());
     // Do not wait for a slow request or setup check on exit.
     runtime.shutdown_background();
@@ -701,6 +746,8 @@ fn wire_launcher(ui: &App, state: &State) {
             if !s.page.can_play() {
                 return;
             }
+            // Spec 9.1: the map cache is checked before every launch (the game is not running here).
+            mapcache::repair_automatically(s.paths.documents_data(), false);
             // Offline (server unavailable) launches without Easy Anti-Cheat (spec 13.5).
             let outcome = launcher
                 .plan_play(&s.paths, &s.game_args, s.page.offline())
@@ -723,6 +770,7 @@ fn wire_launcher(ui: &App, state: &State) {
     ui.on_options_opened(move || {
         if let Some(ui) = weak.upgrade() {
             spawn_eac_inspect(&ui, &shared);
+            options_ui::opened(&ui, &shared);
         }
     });
 

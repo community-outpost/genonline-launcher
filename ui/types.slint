@@ -4,3 +4,13 @@ export struct Candidate {
     path: string,
     tag: string,
 }
+
+// One row of the Troubleshooting diagnostics list. `header` is non-empty on the first row of a
+// group; `tone` is green | tan | danger | muted; `status` is the pill text (empty: no pill).
+export struct DiagItem {
+    header: string,
+    title: string,
+    detail: string,
+    status: string,
+    tone: string,
+}

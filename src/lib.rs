@@ -6,17 +6,27 @@ pub mod anticheat;
 pub mod api;
 pub mod app_state;
 pub mod config;
+pub mod controlbar;
 pub mod detect;
+pub mod diagnostics;
 pub mod display;
 pub mod eac;
 pub mod fsutil;
+pub mod integrity;
+pub mod inventory;
 pub mod log;
 pub mod main_page;
+pub mod mapcache;
+pub mod options_text;
+pub mod patch;
 pub mod paths;
 pub mod process;
 pub mod registry;
 pub mod restart;
 pub mod settings;
+pub mod shell;
+#[cfg(test)]
+mod testutil;
 pub mod text;
 pub mod version;
 

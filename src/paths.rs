@@ -187,6 +187,11 @@ impl AppPaths {
         self.local_root.join("pending-system-restart.json")
     }
 
+    /// `control-bar-pro.json`: which Control Bar Pro files the launcher installed.
+    pub fn control_bar_state(&self) -> PathBuf {
+        self.local_root.join("control-bar-pro.json")
+    }
+
     /// `Documents\Command and Conquer Generals Zero Hour Data`.
     pub fn documents_data(&self) -> &Path {
         &self.documents_data
@@ -262,6 +267,7 @@ mod tests {
             p.ui_state(),
             p.community_patch_cache(),
             p.pending_restart(),
+            p.control_bar_state(),
         ] {
             assert!(
                 crate::fsutil::is_strictly_within(dir.path(), &path),

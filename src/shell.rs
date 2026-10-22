@@ -1,0 +1,91 @@
+//! Small shell integrations: opening a folder in Explorer and the clipboard.
+
+use std::{
+    io,
+    path::Path,
+    process::{Command, Stdio},
+};
+
+/// Opens an existing folder in the file manager (`explorer.exe` on Windows). The process is
+/// not waited for. A missing folder is an error instead of Explorer's silent fallback.
+pub fn open_folder(path: &Path) -> io::Result<()> {
+    if !path.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "The folder does not exist",
+        ));
+    }
+    #[cfg(windows)]
+    let mut command = Command::new("explorer.exe");
+    #[cfg(not(windows))]
+    let mut command = Command::new("xdg-open");
+    command
+        .arg(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
+}
+
+/// Opens an https URL in the default browser. Anything else is refused.
+pub fn open_url(url: &str) -> io::Result<()> {
+    let parsed = url::Url::parse(url)
+        .ok()
+        .filter(|u| u.scheme() == "https")
+        .ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "Only https links are opened")
+        })?;
+    #[cfg(windows)]
+    let mut command = Command::new("explorer.exe");
+    #[cfg(not(windows))]
+    let mut command = Command::new("xdg-open");
+    command
+        .arg(parsed.as_str())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
+}
+
+/// Replaces the clipboard text.
+pub fn set_clipboard_text(text: &str) -> Result<(), String> {
+    arboard::Clipboard::new()
+        .and_then(|mut clipboard| clipboard.set_text(text.to_owned()))
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_folders_are_reported_without_spawning() {
+        let dir = tempfile::tempdir().unwrap();
+        let error = open_folder(&dir.path().join("nope")).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn only_https_links_are_opened() {
+        for url in ["http://example.com", "file:///C:/Windows", "calc.exe", ""] {
+            assert_eq!(
+                open_url(url).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput,
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "writes the real clipboard"]
+    fn clipboard_round_trip() {
+        set_clipboard_text("generals online clipboard test").unwrap();
+        let mut clipboard = arboard::Clipboard::new().unwrap();
+        assert_eq!(
+            clipboard.get_text().unwrap(),
+            "generals online clipboard test"
+        );
+    }
+}

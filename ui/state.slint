@@ -1,0 +1,52 @@
+import { DiagItem } from "types.slint";
+
+// Troubleshooting: the diagnostics run, its rows and the repair actions. Written by src/main.rs
+// (and the screenshot example); the Options view only reads it.
+export global Diagnostics {
+    // 0 idle, 1 running, 2 finished.
+    in property <int> state: 0;
+    in property <[DiagItem]> items;
+    in property <string> summary;
+    // The summary needs attention (some check is not OK).
+    in property <bool> summary-warn: false;
+    in property <bool> can-copy: false;
+    in property <bool> copied: false;
+    in property <bool> copy-failed: false;
+    in property <bool> repair-busy: false;
+    in property <bool> repair-enabled: true;
+    in property <string> repair-message;
+    in property <bool> repair-message-error: false;
+    callback run();
+    callback cancel();
+    callback copy-report();
+    callback open-logs();
+    callback repair-map-cache();
+}
+
+// Content & plugins: Community Patch, Control Bar Pro, integrity and folders.
+export global ContentInfo {
+    in property <string> patch-latest;
+    // The release page of the installed version is known.
+    in property <bool> patch-link: false;
+    in property <string> cbp-status;
+    in property <string> cbp-tone: "muted";
+    in property <string> cbp-detail;
+    in property <string> cbp-install-text;
+    in property <bool> cbp-install-enabled: false;
+    in property <bool> cbp-uninstall-enabled: false;
+    in property <bool> cbp-busy: false;
+    in property <string> cbp-message;
+    in property <bool> cbp-message-error: false;
+    in property <string> maps-status;
+    in property <string> maps-tone: "muted";
+    in property <string> mapcache-status;
+    in property <string> mapcache-tone: "muted";
+    in property <string> integrity-summary;
+    in property <string> launcher-dir;
+    in property <string> documents-dir;
+    callback open-patch-page();
+    callback install-cbp();
+    callback uninstall-cbp();
+    // "game" | "launcher" | "documents"
+    callback open-folder(string);
+}

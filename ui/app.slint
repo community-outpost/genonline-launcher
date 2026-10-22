@@ -1,9 +1,10 @@
 import { Theme } from "theme.slint";
 import { InstallerScreen } from "screens/installer.slint";
 import { LauncherScreen } from "screens/launcher.slint";
-import { Candidate } from "types.slint";
+import { Candidate, DiagItem } from "types.slint";
+import { Diagnostics, ContentInfo } from "state.slint";
 
-export { Candidate }
+export { Candidate, DiagItem, Diagnostics, ContentInfo }
 
 export component App inherits Window {
     title: "Generals Online";

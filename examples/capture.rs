@@ -1,9 +1,15 @@
 use generals_online_prototype::{
     Language,
     api::BasicStats,
+    controlbar::{self, State as ControlBarState},
+    diagnostics::{CheckResult, DiagnosticsResult, GraphicsAdapter, NatType, view},
     eac::EacStatus,
+    integrity::IntegrityResult,
     main_page::{Event, MainPage},
+    mapcache,
+    options_text::{self, Latest},
     text,
+    version::PatchStatus,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::{path::PathBuf, time::Duration};
@@ -24,6 +30,25 @@ enum Eac {
     Installed,
     NotInstalled,
     Restart,
+    Busy,
+    Failed,
+}
+
+/// The diagnostics list of the Troubleshooting tab.
+#[derive(Clone, Copy, PartialEq)]
+enum Diag {
+    Idle,
+    Running,
+    Done,
+}
+
+/// The Control Bar Pro plate of the Content tab.
+#[derive(Clone, Copy)]
+enum Cbp {
+    Installed,
+    OtherPreset,
+    NotInstalled,
+    External,
     Busy,
     Failed,
 }
@@ -75,6 +100,10 @@ struct Shot {
     eac: Eac,
     /// An install-or-repair failure line under the button.
     eac_error: bool,
+    /// The diagnostics run of Troubleshooting.
+    diag: Diag,
+    /// Control Bar Pro and patch state of Content & plugins.
+    cbp: Cbp,
     size: (f32, f32),
 }
 
@@ -92,8 +121,207 @@ const BASE: Shot = Shot {
     net: Net::Online,
     eac: Eac::Installed,
     eac_error: false,
+    diag: Diag::Idle,
+    cbp: Cbp::Installed,
     size: (1280., 800.),
 };
+
+/// A finished run with passed, warning and failed checks (fixture data, nothing measured).
+fn mixed_result() -> DiagnosticsResult {
+    DiagnosticsResult {
+        launcher_directory: r"C:\Demo\Launcher\".into(),
+        game_install_directory: r"C:\Demo\Zero Hour (screenshot fixture)".into(),
+        documents_directory_path: r"C:\Demo\Documents\Command and Conquer Generals Zero Hour Data"
+            .into(),
+        cpu_name: "Demo CPU 8-Core Processor".into(),
+        ram_amount: "31.9 GB".into(),
+        graphics_adapters: vec![GraphicsAdapter {
+            name: "Demo GPU".into(),
+            driver_version: "31.0.15.3623".into(),
+        }],
+        selected_anti_cheat: "easyanticheat".into(),
+        game_installation: CheckResult::passed(r"C:\Demo\Zero Hour (screenshot fixture)"),
+        online_client: CheckResult::passed("240117"),
+        updater_settings: CheckResult::passed("Valid"),
+        documents_directory: CheckResult::passed("Writable"),
+        settings_files: CheckResult::warning("Settings have not been created yet"),
+        community_patch: CheckResult::passed("Published release v1.0.1"),
+        managed_maps: CheckResult::warning("2 managed map files are missing"),
+        map_cache: CheckResult::warning("Zero Hour MapCache.ini has 3 incomplete map entries"),
+        map_cache_path:
+            r"C:\Demo\Documents\Command and Conquer Generals Zero Hour Data\Maps\MapCache.ini"
+                .into(),
+        operating_system: CheckResult::passed("Microsoft Windows NT 10.0.26200.0"),
+        path_compatibility: CheckResult::passed("Compatible path"),
+        visual_cpp_runtime: CheckResult::failed("Visual C++ 2015\u{2013}2022 x86 is missing"),
+        dns_success: true,
+        dns_addresses: "104.21.4.5, 172.67.1.2, 2606:4700::6815:405".into(),
+        cloudflare_success: true,
+        cloudflare_avg_ms: 14,
+        ping_success: true,
+        ping_avg_ms: 48,
+        ping_min_ms: 41,
+        ping_max_ms: 62,
+        ping_loss_percent: 0,
+        protocol: "HTTP/2.0 \u{b7} primary".into(),
+        http_success: true,
+        http_latency_ms: 83,
+        server_online: true,
+        players_online: 1412,
+        lobbies: 34,
+        speed_test_success: true,
+        download_mbps: 94.2,
+        upload_mbps: 8.4,
+        geo_success: true,
+        geo_ip: "203.0.113.77".into(),
+        geo_city: "Austin".into(),
+        geo_country_code: "US".into(),
+        geo_country: "United States of America".into(),
+        geo_continent: "North America".into(),
+        geo_isp: "Example Internet Provider".into(),
+        cdn_success: true,
+        update_source: "https://cdn.example.com/".into(),
+        update_source_detail: "Manifest and package available".into(),
+        stun_success: true,
+        stun_latency_ms: 31,
+        stun_external_endpoint: "203.0.113.77:54321".into(),
+        turn_success: false,
+        nat_type: NatType::PortRestrictedCone,
+        nat_type_detail: "P2P works with STUN hole-punching".into(),
+        ..DiagnosticsResult::default()
+    }
+}
+
+fn diag_items(rows: Vec<view::Row>) -> ModelRc<DiagItem> {
+    ModelRc::new(VecModel::from(
+        rows.into_iter()
+            .map(|row| DiagItem {
+                header: row.header.into(),
+                title: row.title.into(),
+                detail: row.detail.into(),
+                status: row.status.into(),
+                tone: row.tone.into(),
+            })
+            .collect::<Vec<_>>(),
+    ))
+}
+
+/// Troubleshooting and Content & plugins fixtures, written through the same globals main.rs uses.
+fn apply_options_fixtures(app: &App, shot: &Shot, language: Language) {
+    let diag = app.global::<Diagnostics>();
+    let (rows, state, summary, warn) = match shot.diag {
+        Diag::Idle => (
+            Vec::new(),
+            0,
+            options_text::diagnostics_ready(language).to_owned(),
+            false,
+        ),
+        Diag::Running => (
+            view::rows(None, &[], language),
+            1,
+            options_text::diagnostics_running(language).to_owned(),
+            false,
+        ),
+        Diag::Done => {
+            let result = mixed_result();
+            (
+                view::rows(Some(&result), &[], language),
+                2,
+                view::summary(&result, language),
+                result.issue_count() > 0,
+            )
+        }
+    };
+    diag.set_items(diag_items(rows));
+    diag.set_state(state);
+    diag.set_summary(summary.into());
+    diag.set_summary_warn(warn);
+    diag.set_can_copy(shot.diag == Diag::Done);
+    diag.set_repair_enabled(true);
+
+    let content = app.global::<ContentInfo>();
+    let recommended = &controlbar::PRESETS[2];
+    let installed = |preset: &'static str, managed| ControlBarState {
+        installed: true,
+        partial: false,
+        preset_id: Some(preset),
+        managed_by_launcher: managed,
+    };
+    let state = match shot.cbp {
+        Cbp::Installed => installed("1920x1080", true),
+        Cbp::OtherPreset => installed("1280x720", true),
+        Cbp::External => installed("1600x900", false),
+        Cbp::NotInstalled | Cbp::Busy | Cbp::Failed => ControlBarState {
+            installed: false,
+            partial: false,
+            preset_id: None,
+            managed_by_launcher: false,
+        },
+    };
+    let view = options_text::control_bar_view(Some(&state), recommended, true, false, language);
+    content.set_cbp_status(view.status.into());
+    content.set_cbp_tone(view.tone.into());
+    content.set_cbp_detail(view.detail.into());
+    content.set_cbp_install_text(view.install_text.into());
+    content.set_cbp_install_enabled(view.install_enabled);
+    content.set_cbp_uninstall_enabled(view.uninstall_enabled);
+    content.set_cbp_busy(matches!(shot.cbp, Cbp::Busy));
+    let (message, is_error) = match shot.cbp {
+        Cbp::Busy => (
+            options_text::control_bar_busy_text(true, language).to_owned(),
+            false,
+        ),
+        Cbp::Failed => (
+            options_text::control_bar_error_text(
+                &controlbar::ControlBarError::Io(std::io::Error::from(
+                    std::io::ErrorKind::PermissionDenied,
+                )),
+                language,
+            ),
+            true,
+        ),
+        _ => (String::new(), false),
+    };
+    content.set_cbp_message(message.into());
+    content.set_cbp_message_error(is_error);
+
+    let integrity = IntegrityResult {
+        missing_managed_map_files: 2,
+        tracked_map_files: 14,
+        zero_hour_map_cache: mapcache::MapCacheInspection {
+            game_name: "Zero Hour".into(),
+            path: PathBuf::from(r"C:\Demo\Documents\Maps\MapCache.ini"),
+            exists: true,
+            needs_repair: true,
+            missing_initial_camera_positions: 3,
+            is_malformed: false,
+            description: String::new(),
+        },
+        community_patch_issue: None,
+    };
+    let (maps, maps_tone) = options_text::maps_pill(&integrity, language);
+    content.set_maps_status(maps.into());
+    content.set_maps_tone(maps_tone.into());
+    let (cache, cache_tone) =
+        options_text::map_cache_pill(&integrity.zero_hour_map_cache, language);
+    content.set_mapcache_status(cache.into());
+    content.set_mapcache_tone(cache_tone.into());
+    content.set_integrity_summary(
+        options_text::integrity_summary(
+            &integrity,
+            Some(&PatchStatus::Recognized("v1.0.1".into())),
+            language,
+        )
+        .into(),
+    );
+    content.set_patch_latest(
+        options_text::latest_text(&Latest::Known("v1.0.1".into()), language).into(),
+    );
+    content.set_patch_link(true);
+    content.set_launcher_dir(r"C:\Demo\Launcher".into());
+    content
+        .set_documents_dir(r"C:\Demo\Documents\Command and Conquer Generals Zero Hour Data".into());
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let output = std::env::args_os()
@@ -238,6 +466,90 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             stage: 3,
             launcher_view: 1,
             options_tab: 4,
+            ..BASE
+        },
+        Shot {
+            name: "content-other-preset",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 4,
+            cbp: Cbp::OtherPreset,
+            ..BASE
+        },
+        Shot {
+            name: "content-not-installed",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 4,
+            cbp: Cbp::NotInstalled,
+            ..BASE
+        },
+        Shot {
+            name: "content-external",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 4,
+            cbp: Cbp::External,
+            ..BASE
+        },
+        Shot {
+            name: "content-busy",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 4,
+            cbp: Cbp::Busy,
+            ..BASE
+        },
+        Shot {
+            name: "content-error-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 4,
+            cbp: Cbp::Failed,
+            ..BASE
+        },
+        Shot {
+            name: "content-min",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 4,
+            cbp: Cbp::NotInstalled,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "troubleshooting-running",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 5,
+            diag: Diag::Running,
+            ..BASE
+        },
+        Shot {
+            name: "troubleshooting-results",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 5,
+            diag: Diag::Done,
+            ..BASE
+        },
+        Shot {
+            name: "troubleshooting-results-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 5,
+            diag: Diag::Done,
+            ..BASE
+        },
+        Shot {
+            name: "troubleshooting-results-min",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 5,
+            diag: Diag::Done,
+            size: (1120., 700.),
             ..BASE
         },
         Shot {
@@ -422,6 +734,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         app.set_eac_message(message.into());
         app.set_eac_message_error(shot.eac_error);
+        apply_options_fixtures(&app, &shot, language);
         // Mock time also drives the radar sweep and pings; 1.13s steps keep the sweep off its start angle.
         i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(1130));
         slint::platform::update_timers_and_animations();
