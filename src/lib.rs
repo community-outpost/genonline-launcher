@@ -28,6 +28,7 @@ pub mod shell;
 #[cfg(test)]
 mod testutil;
 pub mod text;
+pub mod updater;
 pub mod version;
 
 pub use app_state::{Language, Session, Stage, Validation};

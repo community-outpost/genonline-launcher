@@ -5,8 +5,9 @@ use crate::{
     app_state::{Language, Validation},
     detect::Origin,
     eac::{EacError, EacStatus},
-    main_page::{MainPage, Network, View},
+    main_page::{FailureStage, MainPage, Network, Offer, Primary, Secondary, Update, View},
     process::LaunchError,
+    updater::UpdateError,
     version::PatchStatus,
 };
 
@@ -267,6 +268,306 @@ pub fn play_button_label(page: &MainPage, language: Language) -> &'static str {
     }
 }
 
+/// `x.x` megabytes with the language's decimal separator.
+pub fn format_mb(bytes: u64, language: Language) -> String {
+    #[allow(clippy::cast_precision_loss)]
+    let text = format!("{:.1}", bytes as f64 / 1024.0 / 1024.0);
+    if language == Language::German {
+        text.replace('.', ",")
+    } else {
+        text
+    }
+}
+
+/// Everything the action bar shows for the current page state.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HomeText {
+    /// Bold status line ("Update available · version 240117").
+    pub title: String,
+    pub detail: String,
+    /// `muted` | `tan` | `danger`.
+    pub detail_tone: &'static str,
+    /// The thin progress line, 0..=1, while downloading or installing.
+    pub progress: Option<f32>,
+    pub primary: String,
+    pub primary_enabled: bool,
+    /// The link under the button; empty when there is none.
+    pub secondary: String,
+    pub secondary_enabled: bool,
+}
+
+fn version_suffix(offer: Option<&Offer>) -> String {
+    offer
+        .filter(|o| !o.version.is_empty())
+        .map(|o| format!(" {}", o.version))
+        .unwrap_or_default()
+}
+
+/// The action bar text for the page state (spec 13.4 rows "Update available", "Updating",
+/// "Ready", "Ready, update service down", "Ready, offline", "Game running").
+pub fn home_text(page: &MainPage, language: Language) -> HomeText {
+    let (primary, primary_enabled) = page.primary();
+    let (secondary, secondary_enabled) = page.secondary();
+    let busy = |en: &str, de: &str| pick(language, en, de).to_owned();
+    let mut text = HomeText {
+        title: String::new(),
+        detail: String::new(),
+        detail_tone: "muted",
+        progress: None,
+        primary: match primary {
+            Primary::Play => play_label(language).to_owned(),
+            Primary::PlayOffline => play_offline_label(language).to_owned(),
+            Primary::Update => busy("Update and play", "Aktualisieren und spielen"),
+            Primary::Retry => busy("Retry update", "Update wiederholen"),
+            Primary::Restore => busy("Restore installation", "Installation wiederherstellen"),
+            Primary::Busy => match &page.update {
+                _ if page.game_running => running_label(language).to_owned(),
+                Update::Downloading { .. } => busy("Downloading…", "Wird geladen…"),
+                Update::Verifying(_) => busy("Verifying…", "Wird geprüft…"),
+                Update::WaitingForPermission(_) => busy("Waiting…", "Warte…"),
+                _ => busy("Installing…", "Wird installiert…"),
+            },
+        },
+        primary_enabled,
+        secondary: match secondary {
+            Secondary::None => String::new(),
+            Secondary::PlayWithoutUpdating => busy("Play without updating", "Ohne Update spielen"),
+            Secondary::Cancel => busy("Cancel download", "Download abbrechen"),
+            Secondary::PlayAnyway => busy("Play anyway", "Trotzdem spielen"),
+        },
+        secondary_enabled,
+    };
+    if page.game_running {
+        text.title = running_title(language).to_owned();
+        return text;
+    }
+    let repair = page.update.offer().is_some_and(|o| o.repair);
+    match &page.update {
+        Update::Idle => {}
+        Update::UpToDate => {
+            if page.network != Network::Unavailable {
+                text.detail = busy(
+                    "Generals Online is up to date",
+                    "Generals Online ist auf dem neuesten Stand",
+                );
+            }
+        }
+        Update::Checking => {
+            text.title = busy("Checking for updates…", "Suche nach Updates…");
+            text.detail = busy(
+                "Comparing your installation with the latest release",
+                "Deine Installation wird mit der neuesten Version verglichen",
+            );
+        }
+        Update::ServiceUnavailable => {
+            text.detail = busy(
+                "The update service is unavailable; you can still launch the game",
+                "Der Update-Dienst ist nicht erreichbar; du kannst trotzdem spielen",
+            );
+            text.detail_tone = "tan";
+        }
+        Update::Available(offer) => {
+            text.title = match language {
+                Language::English => format!("Update available · version {}", offer.version),
+                Language::German => format!("Update verfügbar · Version {}", offer.version),
+            };
+            text.detail = match language {
+                Language::English => format!("{} MB download", format_mb(offer.size, language)),
+                Language::German => format!("{} MB Download", format_mb(offer.size, language)),
+            };
+        }
+        Update::Downloading {
+            offer,
+            received,
+            total,
+        } => {
+            let version = version_suffix(Some(offer));
+            #[allow(clippy::cast_precision_loss)]
+            let fraction = if *total > 0 {
+                (*received as f64 / *total as f64).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            #[allow(clippy::cast_possible_truncation)]
+            let percent = (fraction * 100.0).floor() as u32;
+            text.title = match (language, repair) {
+                (Language::English, false) => format!("Downloading update{version} · {percent}%"),
+                (Language::German, false) => format!("Update{version} wird geladen · {percent}%"),
+                (Language::English, true) => format!("Repair: downloading{version} · {percent}%"),
+                (Language::German, true) => format!("Reparatur: Download{version} · {percent}%"),
+            };
+            text.detail = if *total == 0 {
+                busy("Starting the download…", "Download wird gestartet…")
+            } else {
+                match language {
+                    Language::English => format!(
+                        "{} of {} MB",
+                        format_mb(*received, language),
+                        format_mb(*total, language)
+                    ),
+                    Language::German => format!(
+                        "{} von {} MB",
+                        format_mb(*received, language),
+                        format_mb(*total, language)
+                    ),
+                }
+            };
+            #[allow(clippy::cast_possible_truncation)]
+            {
+                text.progress = Some(fraction as f32);
+            }
+        }
+        Update::Verifying(offer) => {
+            let version = version_suffix(Some(offer));
+            text.title = match language {
+                Language::English => format!("Verifying update{version}…"),
+                Language::German => format!("Update{version} wird geprüft…"),
+            };
+            text.detail = busy(
+                "Checking the download and unpacking it",
+                "Der Download wird geprüft und entpackt",
+            );
+            text.progress = Some(1.0);
+        }
+        Update::WaitingForPermission(_) => {
+            text.title = busy("Waiting for permission", "Warte auf Freigabe");
+            text.detail = busy(
+                "Confirm the Windows prompt to install the update",
+                "Bestätige die Windows-Abfrage, um das Update zu installieren",
+            );
+            text.detail_tone = "tan";
+            text.progress = Some(1.0);
+        }
+        Update::Applying(_) => {
+            text.title = busy("Installing update", "Update wird installiert");
+            text.detail = busy(
+                "The launcher restarts when the update is installed",
+                "Der Launcher startet nach der Installation neu",
+            );
+            text.progress = Some(1.0);
+        }
+        Update::Failed {
+            message,
+            stage,
+            restored,
+            ..
+        } => {
+            text.title = match (stage, restored) {
+                (FailureStage::Prepare, _) => busy(
+                    "Update failed · nothing was changed",
+                    "Update fehlgeschlagen · nichts wurde geändert",
+                ),
+                (FailureStage::Install, true) => busy(
+                    "Update failed · installation restored",
+                    "Update fehlgeschlagen · Installation wiederhergestellt",
+                ),
+                (FailureStage::Install, false) => busy("Update failed", "Update fehlgeschlagen"),
+            };
+            text.detail = if message.is_empty() {
+                busy(
+                    "An interrupted update was undone. Try again.",
+                    "Ein unterbrochenes Update wurde rückgängig gemacht. Versuche es erneut.",
+                )
+            } else {
+                message.clone()
+            };
+            text.detail_tone = "danger";
+        }
+        Update::RecoveryNeeded => {
+            text.title = busy("An update was interrupted", "Ein Update wurde unterbrochen");
+            text.detail = busy(
+                "Restore your installation before playing online",
+                "Stelle deine Installation wieder her, bevor du online spielst",
+            );
+            text.detail_tone = "tan";
+        }
+    }
+    // The offline note shows when the update part has nothing to say.
+    if text.detail.is_empty() && page.network == Network::Unavailable {
+        text.detail = offline_detail(language).to_owned();
+        text.detail_tone = "tan";
+    }
+    text
+}
+
+/// A short sentence for an update error, shown in the action bar.
+pub fn update_error_text(error: &UpdateError, language: Language) -> String {
+    match error {
+        UpdateError::ManifestUnavailable(_) | UpdateError::InvalidManifest(_) => pick(
+            language,
+            "The update service is unavailable. Try again later.",
+            "Der Update-Dienst ist nicht erreichbar. Versuche es später erneut.",
+        )
+        .to_owned(),
+        UpdateError::Download(_) => pick(
+            language,
+            "The update could not be downloaded. Check your connection and try again.",
+            "Das Update konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut.",
+        )
+        .to_owned(),
+        UpdateError::Verification(_) => pick(
+            language,
+            "The download was damaged (size or checksum mismatch). Try again.",
+            "Der Download war beschädigt (Größe oder Prüfsumme falsch). Versuche es erneut.",
+        )
+        .to_owned(),
+        UpdateError::UnsafeArchive(_) | UpdateError::UnsafePath(_) => pick(
+            language,
+            "The update was rejected because it would write outside the game folders.",
+            "Das Update wurde abgelehnt, weil es außerhalb der Spielordner schreiben würde.",
+        )
+        .to_owned(),
+        UpdateError::GameRunning => pick(
+            language,
+            "Close Zero Hour before updating.",
+            "Schließe Zero Hour vor dem Update.",
+        )
+        .to_owned(),
+        UpdateError::UacCancelled => pick(
+            language,
+            "Administrator permission was declined. The update was not installed.",
+            "Die Administratorfreigabe wurde abgelehnt. Das Update wurde nicht installiert.",
+        )
+        .to_owned(),
+        UpdateError::Busy => pick(
+            language,
+            "Another update is being installed.",
+            "Ein anderes Update wird gerade installiert.",
+        )
+        .to_owned(),
+        UpdateError::Cancelled => pick(language, "Cancelled.", "Abgebrochen.").to_owned(),
+        other => format!(
+            "{}: {other}",
+            pick(
+                language,
+                "The update could not be installed",
+                "Das Update konnte nicht installiert werden"
+            )
+        ),
+    }
+}
+
+/// The helper's English failure message from the previous run, introduced in the language.
+pub fn helper_failure_text(message: &str, language: Language) -> String {
+    format!(
+        "{}: {message}",
+        pick(
+            language,
+            "The update could not be installed",
+            "Das Update konnte nicht installiert werden"
+        )
+    )
+}
+
+/// The Troubleshooting "Repair installation" result line.
+pub fn repair_unavailable_text(language: Language) -> &'static str {
+    pick(
+        language,
+        "Repair is not available while the game runs or an update is being installed.",
+        "Die Reparatur ist nicht möglich, solange das Spiel läuft oder ein Update installiert wird.",
+    )
+}
+
 /// A diagnostics row: detail, status label and tone (`green` | `tan`).
 pub type DiagText = (String, &'static str, &'static str);
 
@@ -410,8 +711,14 @@ pub fn eac_error_text(error: &EacError, language: Language) -> String {
         .to_owned(),
         EacError::SetupMissing => pick(
             language,
-            "The Easy Anti-Cheat setup is not available yet. It arrives with game updates, which this build does not include.",
-            "Das Easy-Anti-Cheat-Setup ist noch nicht verfügbar. Es kommt mit den Spiel-Updates, die dieser Build noch nicht enthält.",
+            "The Easy Anti-Cheat setup is not available.",
+            "Das Easy-Anti-Cheat-Setup ist nicht verfügbar.",
+        )
+        .to_owned(),
+        EacError::SetupDownload(_) => pick(
+            language,
+            "The Easy Anti-Cheat setup could not be downloaded. Check your connection and try again.",
+            "Das Easy-Anti-Cheat-Setup konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut.",
         )
         .to_owned(),
         EacError::NotVerified => pick(
@@ -626,5 +933,61 @@ mod tests {
         assert_eq!((status, tone), ("Connected", "green"));
         page.network = Network::Unavailable;
         assert_eq!(network_row(&page, Language::English).2, "tan");
+    }
+
+    #[test]
+    fn update_states_have_their_action_bar_text() {
+        use crate::main_page::Event;
+        let mut page = MainPage {
+            network: Network::Online,
+            update: Update::Available(Offer {
+                version: "240214".into(),
+                size: 3 * 1024 * 1024 + 300 * 1024,
+                repair: false,
+            }),
+            ..MainPage::default()
+        };
+        let text = home_text(&page, Language::German);
+        assert_eq!(text.title, "Update verfügbar · Version 240214");
+        assert_eq!(text.detail, "3,3 MB Download");
+        assert_eq!(text.primary, "Aktualisieren und spielen");
+        assert_eq!(text.secondary, "Ohne Update spielen");
+        page.reduce(Event::UpdateRequested);
+        page.reduce(Event::UpdateProgress(
+            crate::updater::Progress::Downloading {
+                received: 1024 * 1024,
+                total: 4 * 1024 * 1024,
+            },
+        ));
+        let text = home_text(&page, Language::English);
+        assert_eq!(text.title, "Downloading update 240214 · 25%");
+        assert_eq!(text.detail, "1.0 of 4.0 MB");
+        assert_eq!(text.progress, Some(0.25));
+        assert_eq!(
+            (text.primary.as_str(), text.primary_enabled),
+            ("Downloading…", false)
+        );
+        assert_eq!(text.secondary, "Cancel download");
+        page.update = Update::UpToDate;
+        assert_eq!(
+            home_text(&page, Language::English).detail,
+            "Generals Online is up to date"
+        );
+        page.network = Network::Unavailable;
+        let offline = home_text(&page, Language::English);
+        assert_eq!(offline.primary, "Play offline");
+        assert_eq!(offline.detail, offline_detail(Language::English));
+    }
+
+    #[test]
+    fn update_errors_read_as_sentences() {
+        assert!(
+            update_error_text(&UpdateError::UacCancelled, Language::English).contains("declined")
+        );
+        assert!(
+            update_error_text(&UpdateError::Verification("x".into()), Language::German)
+                .contains("beschädigt")
+        );
+        assert_eq!(format_mb(1_572_864, Language::German), "1,5");
     }
 }

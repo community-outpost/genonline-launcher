@@ -62,8 +62,14 @@ export component App inherits Window {
     in property <bool> eac-action-enabled;
     in property <string> eac-message;
     in property <bool> eac-message-error;
-    // Screenshot fixture only: draws the placeholder update download (no update flow exists yet).
-    in property <bool> preview-update: false;
+    // Action bar: detail tone (muted | tan | danger), the progress line (0..1, hidden below 0),
+    // the link under the primary button, the Options gear and the "What's new" link.
+    in property <string> status-tone: "tan";
+    in property <float> progress: -1;
+    in property <string> secondary-text;
+    in property <bool> secondary-enabled;
+    in property <bool> options-enabled: true;
+    in property <bool> patch-notes-available;
     // Launcher stage only: 0 home, 1 options. Options tab: 0 Gameplay ... 5 Troubleshooting.
     in-out property <int> launcher-view: 0;
     in-out property <int> options-tab: 1;
@@ -78,7 +84,11 @@ export component App inherits Window {
     callback language-changed(int);
     callback browse();
     callback pick-candidate(int);
+    // The primary button: Play, Update and play, Retry update or Restore installation.
     callback play();
+    // The link under it: Play without updating, Cancel download or Play anyway.
+    callback secondary-action();
+    callback open-patch-notes();
     callback channel-changed(int);
     // The Options view was opened: refresh the anti-cheat service state.
     callback options-opened();
@@ -152,12 +162,19 @@ export component App inherits Window {
         eac-action-enabled: root.eac-action-enabled;
         eac-message: root.eac-message;
         eac-message-error: root.eac-message-error;
-        preview-update: root.preview-update;
+        status-tone: root.status-tone;
+        progress: root.progress;
+        secondary-text: root.secondary-text;
+        secondary-enabled: root.secondary-enabled;
+        options-enabled: root.options-enabled;
+        patch-notes-available: root.patch-notes-available;
         launcher-view <=> root.launcher-view;
         options-tab <=> root.options-tab;
         options-prompt <=> root.options-prompt;
         channel <=> root.channel;
         play => { root.play(); }
+        secondary-action => { root.secondary-action(); }
+        open-patch-notes => { root.open-patch-notes(); }
         channel-changed(index) => { root.channel-changed(index); }
         options-opened => { root.options-opened(); }
         eac-action => { root.eac-action(); }

@@ -16,11 +16,16 @@ export global Diagnostics {
     in property <bool> repair-enabled: true;
     in property <string> repair-message;
     in property <bool> repair-message-error: false;
+    // Repair installation (spec 4.6): reinstalls the current release through the updater.
+    in property <bool> install-repair-enabled: true;
+    in property <string> install-repair-message;
+    in property <bool> install-repair-message-error: false;
     callback run();
     callback cancel();
     callback copy-report();
     callback open-logs();
     callback repair-map-cache();
+    callback repair-installation();
 }
 
 // Content & plugins: Community Patch, Control Bar Pro, integrity and folders.

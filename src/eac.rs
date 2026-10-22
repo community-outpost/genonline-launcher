@@ -4,8 +4,10 @@
 //! uninstalling elevate through `runas` (a UAC prompt) and are only started by an explicit user
 //! click; verification runs hidden, without elevation, with a 10 s timeout.
 //!
-//! Not ported yet: downloading the setup when no copy exists (spec 4.7, Phase 3). Without a
-//! setup, an install reports `EacError::SetupMissing`.
+//! When no setup exists, an install first downloads it (spec 4.7) through the hook set with
+//! `with_setup_download` (the updater downloads and verifies the release package and extracts the
+//! setup to `EacLocations::cached_installer`). Without a hook an install reports
+//! `EacError::SetupMissing`.
 
 use crate::{log, restart};
 use chrono::Utc;
@@ -154,8 +156,10 @@ pub enum EacError {
     InvalidProductId,
     /// "Close Zero Hour before changing Easy Anti-Cheat."
     GameRunning,
-    /// An install was requested but no setup executable exists (download is Phase 3).
+    /// An install was requested but no setup executable exists and none can be downloaded.
     SetupMissing,
+    /// Downloading the setup failed (spec 4.7).
+    SetupDownload(String),
     /// The setup could not be started.
     Start(io::Error),
     /// The UAC prompt was declined (Win32 error 1223).
@@ -174,6 +178,12 @@ impl std::fmt::Display for EacError {
             ),
             Self::GameRunning => write!(f, "Close Zero Hour before changing Easy Anti-Cheat."),
             Self::SetupMissing => write!(f, "The Easy Anti-Cheat setup is not available."),
+            Self::SetupDownload(detail) => {
+                write!(
+                    f,
+                    "The Easy Anti-Cheat setup could not be downloaded: {detail}"
+                )
+            }
             Self::Start(e) => write!(f, "Could not start Easy Anti-Cheat setup: {e}"),
             Self::UacCancelled => write!(f, "Administrator permission was declined."),
             Self::ExitCode(code) => {
@@ -204,8 +214,12 @@ pub trait EacRunner: Send + Sync {
     fn run_elevated(&self, command: &EacCommand) -> io::Result<i32>;
 }
 
+/// Downloads the setup when none exists and returns its path (blocking).
+pub type SetupDownload = Arc<dyn Fn() -> Result<PathBuf, String> + Send + Sync>;
+
 pub struct EacService {
     runner: Arc<dyn EacRunner>,
+    setup_download: Option<SetupDownload>,
     locations: EacLocations,
     restart_marker: PathBuf,
     product_id: String,
@@ -222,11 +236,18 @@ impl EacService {
     ) -> Self {
         Self {
             runner,
+            setup_download: None,
             locations,
             restart_marker,
             product_id,
             gate: Mutex::new(()),
         }
+    }
+
+    /// Installs download the setup through `download` when none exists.
+    pub fn with_setup_download(mut self, download: SetupDownload) -> Self {
+        self.setup_download = Some(download);
+        self
     }
 
     /// `InspectAsync`. Blocks for up to 10 s, so call it off the UI thread.
@@ -299,12 +320,16 @@ impl EacService {
         if game_running() {
             return Err(EacError::GameRunning);
         }
-        let Some(setup) = self.locations.find_setup(game_dir) else {
-            return if install {
-                Err(EacError::SetupMissing)
-            } else {
-                Ok(EacStatus::NotInstalled)
-            };
+        let setup = match self.locations.find_setup(game_dir) {
+            Some(setup) => setup,
+            None if !install => return Ok(EacStatus::NotInstalled),
+            None => {
+                let Some(download) = &self.setup_download else {
+                    return Err(EacError::SetupMissing);
+                };
+                log::info("Anti-cheat", "Downloading the Easy Anti-Cheat setup");
+                download().map_err(EacError::SetupDownload)?
+            }
         };
         // Checked again right before the system change, like the C# service.
         if game_running() {
@@ -797,5 +822,35 @@ mod tests {
             Err(EacError::SetupMissing)
         ));
         assert!(fake.calls().is_empty());
+    }
+
+    #[test]
+    fn a_missing_setup_is_downloaded_to_the_cache_before_installing() {
+        let fake = Fake::new();
+        let fx = fixture(false);
+        let cached = fx
+            .dir
+            .path()
+            .join("cache")
+            .join("EasyAntiCheat_EOS_Setup.exe");
+        let target = cached.clone();
+        let svc = service(&fx, &fake).with_setup_download(Arc::new(move || {
+            fs::create_dir_all(target.parent().unwrap()).map_err(|e| e.to_string())?;
+            fs::write(&target, "downloaded").map_err(|e| e.to_string())?;
+            Ok(target.clone())
+        }));
+        assert_eq!(
+            svc.change(&fx.game, true, &never_running).unwrap(),
+            EacStatus::Installed
+        );
+        assert!(cached.is_file());
+        assert_eq!(fake.calls()[0], (Operation::Install, true));
+
+        let failing = service(&fixture(false), &Fake::new())
+            .with_setup_download(Arc::new(|| Err("offline".to_owned())));
+        assert!(matches!(
+            failing.change(&fx.game, true, &never_running),
+            Err(EacError::SetupDownload(_))
+        ));
     }
 }

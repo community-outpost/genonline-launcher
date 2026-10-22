@@ -5,6 +5,12 @@ edition = "2024"
 license = "GPL-3.0-only"
 publish = false
 
+# The shipped executable must be `Launcher.exe`: the elevated update helper is a copy of it named
+# exactly that (porting spec 4.5), and the Burn installer starts `Launcher.exe` as its worker.
+[[bin]]
+name = "Launcher"
+path = "src/main.rs"
+
 [dependencies]
 slint = { version = "=1.18.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "accessibility", "compat-1-2"] }
 serde = { version = "1", features = ["derive"] }

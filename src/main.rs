@@ -10,12 +10,18 @@ use generals_online_prototype::{
     detect::{self, Candidate as DetectedFolder, SystemSources},
     eac::{EacError, EacLocations, EacService, EacStatus, SystemEacRunner},
     log,
-    main_page::{Effect, Event, MainPage, Network, View},
+    main_page::{Effect, Event, MainPage, Network, Offer, Primary, RecoveryCheck, Secondary, View},
     mapcache,
     patch::{PatchDetector, ReleaseClient},
     paths::AppPaths,
     process::{self, ProcessTable, SystemProcessTable, SystemSpawner},
-    restart, text,
+    restart, shell, text,
+    updater::{
+        self, Cancel, ManifestCheck, Progress, Sources, UpdateClient, UpdateError,
+        helper::{self, RunasElevator},
+        journal::Recovery,
+        manifest, prepare, result,
+    },
     version::{self, PatchStatus},
 };
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -38,6 +44,14 @@ mod prefs_ui;
 
 /// At most this many detected folders are offered as cards.
 const MAX_CANDIDATE_CARDS: usize = 2;
+/// The whole update check (manifest, gate, identity) gives up after this; the C# client's
+/// 10-minute timeout would keep Play disabled that long.
+const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long "Installing update" stays on screen before the launcher exits for the helper.
+const EXIT_FOR_HELPER_DELAY: Duration = Duration::from_millis(1200);
+/// Sandbox only: serve the manifest and package from this base URL (honoured only together
+/// with `--data-dir`, so a normal installation can never be pointed elsewhere).
+const UPDATE_BASE_OVERRIDE: &str = "GO_LAUNCHER_UPDATE_BASE";
 
 struct Cli {
     data_dir: Option<PathBuf>,
@@ -96,6 +110,12 @@ struct Shared {
     eac_message: Option<(String, bool)>,
     poll_in_flight: Arc<AtomicBool>,
     timers: Vec<Timer>,
+    /// Content updater (spec 4): HTTP client, the last manifest check, the running download.
+    updates: Option<Arc<UpdateClient>>,
+    manifest: Option<ManifestCheck>,
+    update_cancel: Option<Cancel>,
+    /// The previous helper's report, shown once the home is entered.
+    last_result: Option<result::UpdateResult>,
 }
 
 type State = Rc<RefCell<Shared>>;
@@ -161,13 +181,19 @@ fn apply_page(ui: &App, shared: &Shared) {
     let (page, language) = (&shared.page, shared.session.language);
     let view = page.view();
     ui.set_game_running(page.game_running);
-    ui.set_can_play(page.can_play());
-    ui.set_status_title(set_text(if page.game_running {
-        text::running_title(language)
-    } else {
-        ""
-    }));
-    ui.set_play_text(set_text(text::play_button_label(page, language)));
+    let home = text::home_text(page, language);
+    ui.set_status_title(set_text(home.title));
+    ui.set_status_detail(set_text(home.detail));
+    ui.set_status_tone(home.detail_tone.into());
+    ui.set_progress(home.progress.unwrap_or(-1.0));
+    ui.set_play_text(set_text(home.primary));
+    ui.set_can_play(home.primary_enabled);
+    ui.set_secondary_text(set_text(home.secondary));
+    ui.set_secondary_enabled(home.secondary_enabled);
+    ui.set_options_enabled(page.options_enabled());
+    ui.set_patch_notes_available(page.patch_notes.is_some());
+    ui.global::<Diagnostics>()
+        .set_install_repair_enabled(page.options_enabled() && shared.launcher.is_some());
     ui.set_home_state(match view {
         View::Online => 0,
         View::Checking => 1,
@@ -175,11 +201,6 @@ fn apply_page(ui: &App, shared: &Shared) {
         View::GameRunning => 3,
     });
     ui.set_home_note(set_text(text::home_note(view, language)));
-    ui.set_status_detail(set_text(if view == View::Unavailable {
-        text::offline_detail(language)
-    } else {
-        ""
-    }));
     // The counters come from the API only; nothing is shown without a result.
     let stats = page.stats.unwrap_or_default();
     ui.set_chip_text(set_text(if page.stats.is_some() {
@@ -221,8 +242,345 @@ fn dispatch(ui: &App, state: &State, event: Event) {
         match effect {
             Effect::FetchStats => spawn_stats(ui, state),
             Effect::RefreshHome => spawn_home_refresh(ui, state),
+            Effect::CheckUpdates => spawn_update_check(ui, state),
+            Effect::StartUpdate { repair } => spawn_update(ui, state, repair),
+            Effect::CancelUpdate => {
+                if let Some(cancel) = &state.borrow().update_cancel {
+                    cancel.cancel();
+                }
+            }
+            Effect::ExitForHelper => exit_for_helper(),
+            Effect::StartRecovery => spawn_recovery(ui, state),
         }
     }
+}
+
+/// The helper waits for this process to exit (`--parent-pid`), so close shortly after it
+/// started, once "Installing update" was drawn.
+fn exit_for_helper() {
+    log::info(updater::AREA, "Closing the launcher for the update helper");
+    Timer::single_shot(EXIT_FOR_HELPER_DELAY, || {
+        let _ = slint::quit_event_loop();
+    });
+}
+
+/// The update client: the configured CDNs, or the sandbox override (only with `--data-dir`).
+fn create_update_client(paths: &AppPaths, settings: &UpdaterSettings) -> Option<UpdateClient> {
+    let sources = match (
+        paths.override_root(),
+        std::env::var(UPDATE_BASE_OVERRIDE).ok(),
+    ) {
+        (Some(_), Some(base)) => match url::Url::parse(&base) {
+            Ok(url) => {
+                log::warning(
+                    updater::AREA,
+                    &format!("Sandbox update source in use: {url}"),
+                );
+                Sources::single_base(&url, settings)
+            }
+            Err(error) => {
+                log::warning(
+                    updater::AREA,
+                    &format!("Ignoring the invalid sandbox update source: {error}"),
+                );
+                Sources::from_settings(settings)
+            }
+        },
+        _ => Sources::from_settings(settings),
+    };
+    match UpdateClient::new(sources) {
+        Ok(client) => Some(client),
+        Err(error) => {
+            log::error(updater::AREA, "Could not create the HTTP client", &error);
+            None
+        }
+    }
+}
+
+/// `CheckForUpdatesAsync`: first a leftover journal of an interrupted update is undone (or
+/// reported when that needs elevation, or when a helper is still applying), then the manifest,
+/// the server gate and the identities decide whether an update is required. Afterwards the
+/// patch-notes link is resolved.
+fn spawn_update_check(ui: &App, state: &State) {
+    let (client, settings, game_dir, documents, runtime) = {
+        let s = state.borrow();
+        let Some(launcher) = &s.launcher else {
+            return;
+        };
+        (
+            s.updates.clone(),
+            s.updater.clone(),
+            launcher.game_dir.clone(),
+            s.paths.documents_data().to_path_buf(),
+            s.runtime.clone(),
+        )
+    };
+    let task = runtime.spawn(async move {
+        let (game, docs) = (game_dir.clone(), documents.clone());
+        let recovery =
+            tokio::task::spawn_blocking(move || helper::recover_in_process(&game, &docs))
+                .await
+                .unwrap_or_else(|e| Err(UpdateError::Io(std::io::Error::other(e))));
+        let recovery = match recovery {
+            Ok(Recovery::Nothing | Recovery::Completed) => RecoveryCheck::Clean,
+            Ok(Recovery::RolledBack) => RecoveryCheck::RolledBack,
+            Err(UpdateError::Busy) => RecoveryCheck::Busy,
+            Err(error) => {
+                log::warning(
+                    updater::AREA,
+                    &format!("The interrupted update could not be undone here: {error}"),
+                );
+                RecoveryCheck::NeedsElevation
+            }
+        };
+        let Some(client) = client else {
+            return (recovery, None);
+        };
+        let check = match tokio::time::timeout(UPDATE_CHECK_TIMEOUT, client.fetch_manifest()).await
+        {
+            Ok(Ok(check)) => check,
+            Ok(Err(error)) => {
+                log::warning(updater::AREA, &format!("Update check failed: {error}"));
+                return (recovery, None);
+            }
+            Err(_) => {
+                log::warning(updater::AREA, "Update check timed out");
+                return (recovery, None);
+            }
+        };
+        let (game, gate_settings, gate_check) = (game_dir.clone(), settings.clone(), check.clone());
+        let required = tokio::task::spawn_blocking(move || {
+            updater::update_required(
+                &game,
+                &gate_settings,
+                &gate_check.manifest,
+                gate_check.approved_crc,
+            )
+        })
+        .await
+        .unwrap_or(true);
+        // "What's new": the offered release, else the installed one (manifest notes only when
+        // they describe the installed release).
+        let identity = check.manifest.release_identity(&settings);
+        let installed = version::installed_release_identity(&game_dir, &settings);
+        let (notes_identity, notes) = if required {
+            (Some(identity.clone()), check.manifest.release_notes.clone())
+        } else {
+            let same = installed
+                .as_deref()
+                .is_some_and(|i| i.eq_ignore_ascii_case(&identity));
+            (
+                installed,
+                check.manifest.release_notes.clone().filter(|_| same),
+            )
+        };
+        let patch_notes = match notes_identity {
+            Some(id) => {
+                let candidates = manifest::patch_notes_candidates(&settings, &id, notes.as_deref());
+                client.find_patch_notes(&candidates).await.map(String::from)
+            }
+            None => None,
+        };
+        (recovery, Some((check, required, identity, patch_notes)))
+    });
+    let (weak, state) = (ui.as_weak(), state.clone());
+    let _ = slint::spawn_local(async move {
+        let outcome = task.await;
+        let Some(ui) = weak.upgrade() else { return };
+        let Ok((recovery, check)) = outcome else {
+            dispatch(&ui, &state, Event::UpdateCheckFailed);
+            return;
+        };
+        if recovery != RecoveryCheck::Clean {
+            dispatch(&ui, &state, Event::Recovery(recovery));
+        }
+        match check {
+            Some((check, required, identity, patch_notes)) => {
+                let size = check.manifest.size;
+                state.borrow_mut().manifest = Some(check);
+                let offer = required.then_some(Offer {
+                    version: identity,
+                    size,
+                    repair: false,
+                });
+                if let Some(offer) = &offer {
+                    log::info(
+                        updater::AREA,
+                        &format!("Update available: {}", offer.version),
+                    );
+                }
+                dispatch(&ui, &state, Event::UpdateChecked(offer));
+                dispatch(&ui, &state, Event::PatchNotes(patch_notes));
+            }
+            None => dispatch(&ui, &state, Event::UpdateCheckFailed),
+        }
+    });
+}
+
+/// `InstallAvailableUpdateAsync` / repair: download, verify, extract, copy the helper, then start
+/// it elevated. Progress arrives through a watch channel; the result ends the attempt.
+fn spawn_update(ui: &App, state: &State, repair: bool) {
+    let cancel = Cancel::new();
+    let (client, settings, manifest, game_dir, documents, local_root, data_dir, table, runtime) = {
+        let mut s = state.borrow_mut();
+        s.update_cancel = Some(cancel.clone());
+        let launcher = s.launcher.as_ref().map(|l| l.game_dir.clone());
+        (
+            s.updates.clone(),
+            s.updater.clone(),
+            if repair { None } else { s.manifest.clone() },
+            launcher,
+            s.paths.documents_data().to_path_buf(),
+            s.paths.local_root().to_path_buf(),
+            s.paths.override_root().map(PathBuf::from),
+            s.table.clone(),
+            s.runtime.clone(),
+        )
+    };
+    let (sender, mut receiver) = tokio::sync::watch::channel(None::<Progress>);
+    let task = runtime.spawn(async move {
+        let client = client.ok_or_else(|| UpdateError::Download("no HTTP client".into()))?;
+        let game_dir =
+            game_dir.ok_or_else(|| UpdateError::InvalidArguments("no game folder".into()))?;
+        if process::is_game_running(table.as_ref()) {
+            return Err(UpdateError::GameRunning);
+        }
+        // Repair (and a retry without a loaded manifest) fetches a fresh manifest (spec 4.6).
+        let check = match manifest {
+            Some(check) => check,
+            None => client.fetch_manifest().await?,
+        };
+        let current_exe = std::env::current_exe()?;
+        let updates_root = prepare::updates_root(&local_root);
+        let progress = {
+            let sender = sender.clone();
+            move |p: Progress| {
+                let _ = sender.send(Some(p));
+            }
+        };
+        let prepared = prepare::prepare(
+            &client,
+            &check,
+            &settings,
+            &updates_root,
+            &current_exe,
+            &progress,
+            &cancel,
+        )
+        .await?;
+        // Updates never run while the game runs.
+        if process::is_game_running(table.as_ref()) {
+            prepare::delete_staging(&updates_root, &prepared.staging);
+            return Err(UpdateError::GameRunning);
+        }
+        progress(Progress::WaitingForPermission);
+        log::info(
+            updater::AREA,
+            "Starting the update helper (administrator permission)",
+        );
+        tokio::task::spawn_blocking(move || {
+            prepare::start_helper(
+                &prepared,
+                &game_dir,
+                &documents,
+                false,
+                &current_exe,
+                std::process::id(),
+                data_dir.as_deref(),
+                &RunasElevator,
+                &updates_root,
+            )
+        })
+        .await
+        .map_err(|e| UpdateError::Io(std::io::Error::other(e)))?
+    });
+    drop(runtime);
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    let _ = slint::spawn_local(async move {
+        while receiver.changed().await.is_ok() {
+            let progress = receiver.borrow_and_update().clone();
+            let Some(ui) = weak.upgrade() else { return };
+            if let Some(progress) = progress {
+                dispatch(&ui, &shared, Event::UpdateProgress(progress));
+            }
+        }
+    });
+    let (weak, state) = (ui.as_weak(), state.clone());
+    let _ = slint::spawn_local(async move {
+        let outcome = task.await;
+        let Some(ui) = weak.upgrade() else { return };
+        let language = state.borrow().session.language;
+        state.borrow_mut().update_cancel = None;
+        let event = match outcome {
+            Ok(Ok(())) => Event::HelperStarted,
+            Ok(Err(UpdateError::Cancelled)) => {
+                log::info(updater::AREA, "Update cancelled");
+                Event::UpdateFailed {
+                    message: String::new(),
+                    cancelled: true,
+                }
+            }
+            Ok(Err(error)) => {
+                log::warning(updater::AREA, &format!("Update failed: {error}"));
+                Event::UpdateFailed {
+                    message: text::update_error_text(&error, language),
+                    cancelled: false,
+                }
+            }
+            Err(error) => {
+                log::warning(updater::AREA, &format!("Update task failed: {error}"));
+                Event::UpdateFailed {
+                    message: text::update_error_text(
+                        &UpdateError::Io(std::io::Error::other(error.to_string())),
+                        language,
+                    ),
+                    cancelled: false,
+                }
+            }
+        };
+        dispatch(&ui, &state, event);
+    });
+}
+
+/// "Restore installation": the elevated helper undoes the interrupted update, then relaunches.
+fn spawn_recovery(ui: &App, state: &State) {
+    let (game_dir, documents, data_dir, runtime) = {
+        let s = state.borrow();
+        let Some(launcher) = &s.launcher else { return };
+        (
+            launcher.game_dir.clone(),
+            s.paths.documents_data().to_path_buf(),
+            s.paths.override_root().map(PathBuf::from),
+            s.runtime.clone(),
+        )
+    };
+    let task = runtime.spawn_blocking(move || {
+        let exe = std::env::current_exe()?;
+        // The helper copy runs from the updates folder so the launcher itself can be replaced.
+        let args =
+            helper::recover_arguments(&game_dir, &documents, Some(&exe), data_dir.as_deref());
+        let working_dir = exe.parent().map(PathBuf::from).unwrap_or_default();
+        helper::Elevator::launch(&RunasElevator, &exe, &args, &working_dir)
+    });
+    let (weak, state) = (ui.as_weak(), state.clone());
+    let _ = slint::spawn_local(async move {
+        let outcome = task.await;
+        let Some(ui) = weak.upgrade() else { return };
+        match outcome {
+            Ok(Ok(())) => exit_for_helper(),
+            Ok(Err(error)) => {
+                log::warning(
+                    updater::AREA,
+                    &format!("Recovery helper not started: {error}"),
+                );
+                dispatch(&ui, &state, Event::Recovery(RecoveryCheck::NeedsElevation));
+            }
+            Err(error) => {
+                log::warning(updater::AREA, &format!("Recovery task failed: {error}"));
+                dispatch(&ui, &state, Event::Recovery(RecoveryCheck::NeedsElevation));
+            }
+        }
+    });
 }
 
 /// Runs one stats request in the background (the network probe of spec 8, with the winning
@@ -474,6 +832,25 @@ fn enter_launcher(ui: &App, state: &State) {
                     game_running: running,
                 },
             );
+            // The previous helper failed: show it with a retry (new in the port; the C# helper
+            // shows a message box).
+            let last = shared.borrow_mut().last_result.take();
+            if let Some(report) = last.filter(|r| !r.ok) {
+                let language = shared.borrow().session.language;
+                let message = report
+                    .message
+                    .as_deref()
+                    .map(|m| text::helper_failure_text(m, language))
+                    .unwrap_or_default();
+                dispatch(
+                    &ui,
+                    &shared,
+                    Event::LastUpdateFailed {
+                        message,
+                        restored: report.restored,
+                    },
+                );
+            }
         }
     });
 }
@@ -514,9 +891,42 @@ fn report_startup_error(message: &str) {
 }
 
 fn main() {
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    // The elevated update helper (spec 4.5): same executable, no window.
+    if helper::is_helper_invocation(&args) {
+        std::process::exit(run_helper(&args));
+    }
     if let Err(message) = run() {
         report_startup_error(&message);
         std::process::exit(1);
+    }
+}
+
+/// `--apply-update`, `--apply-initial-game-setup` or `--recover-update`.
+fn run_helper(args: &[OsString]) -> i32 {
+    let command = helper::parse(args);
+    let data_dir = match &command {
+        Ok(
+            helper::HelperCommand::Apply { data_dir, .. }
+            | helper::HelperCommand::Recover { data_dir, .. },
+        ) => data_dir.clone(),
+        Err(_) => None,
+    };
+    let paths = data_dir
+        .as_deref()
+        .map_or_else(AppPaths::system, AppPaths::with_data_dir);
+    log::init(&paths.logs_dir());
+    std::panic::set_hook(Box::new(|info| {
+        log::global().write(log::Level::Error, "Panic", &info.to_string(), None);
+    }));
+    log::info(updater::AREA, "Starting the update helper");
+    match command {
+        Ok(command) => helper::execute(command, &helper::SystemHelper::new()),
+        Err(error) => {
+            log::error(updater::AREA, "Invalid update helper arguments", &error);
+            report_startup_error(&format!("The update could not be completed\n\n{error}"));
+            helper::EXIT_FAILED
+        }
     }
 }
 
@@ -565,12 +975,48 @@ fn run() -> Result<(), String> {
             None
         }
     };
-    let eac = Arc::new(EacService::new(
+    let updates = create_update_client(&paths, &updater).map(Arc::new);
+    let locations = EacLocations::system(paths.local_root());
+    let mut eac = EacService::new(
         Arc::new(SystemEacRunner),
-        EacLocations::system(paths.local_root()),
+        locations.clone(),
         paths.pending_restart(),
         updater.easy_anticheat.product_id.clone(),
-    ));
+    );
+    if let Some(client) = updates.clone() {
+        // Spec 4.7: an install without a setup downloads it first (runs on a blocking worker).
+        let (handle, settings, target) = (
+            runtime.handle().clone(),
+            updater.clone(),
+            locations.cached_installer.clone(),
+        );
+        eac = eac.with_setup_download(Arc::new(move || {
+            handle
+                .block_on(prepare::download_eac_setup(
+                    &client,
+                    &settings,
+                    &target,
+                    &std::env::temp_dir(),
+                    &Cancel::new(),
+                ))
+                .map_err(|e| e.to_string())
+        }));
+    }
+    let eac = Arc::new(eac);
+    // The previous helper's report, and staging folders of earlier updates.
+    let updates_root = prepare::updates_root(paths.local_root());
+    let last_result = result::take(&updates_root);
+    if let Some(report) = &last_result {
+        log::info(
+            updater::AREA,
+            &format!(
+                "Last update {}: {}",
+                report.version,
+                if report.ok { "installed" } else { "failed" }
+            ),
+        );
+    }
+    runtime.spawn_blocking(move || prepare::cleanup_stale(&updates_root));
     let table: Arc<dyn ProcessTable> = Arc::new(SystemProcessTable);
     // Spec 9.1: the map cache is checked at startup, before the window is shown.
     mapcache::repair_automatically(
@@ -618,6 +1064,10 @@ fn run() -> Result<(), String> {
         eac_message: None,
         poll_in_flight: Arc::new(AtomicBool::new(false)),
         timers: Vec::new(),
+        updates,
+        manifest: None,
+        update_cancel: None,
+        last_result,
     }));
     refresh(&ui, &state.borrow());
     if start_in_launcher {
@@ -751,31 +1201,60 @@ fn wire_launcher(ui: &App, state: &State) {
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.on_play(move || {
         let Some(ui) = weak.upgrade() else { return };
-        let outcome = {
-            let s = shared.borrow();
-            let language = s.session.language;
-            let Some(launcher) = &s.launcher else { return };
-            if !s.page.can_play() {
-                return;
-            }
-            // Spec 9.1: the map cache is checked before every launch (the game is not running here).
-            mapcache::repair_automatically(s.paths.documents_data(), false);
-            // Offline (server unavailable) launches without Easy Anti-Cheat (spec 13.5).
-            let outcome = launcher
-                .plan_play(&s.paths, &s.game_args, s.page.offline())
-                .and_then(|plan| s.monitor.launch(&plan, &SystemSpawner));
-            outcome.map_err(|error| {
-                log::error("Game", "Game launch failed", &error);
-                text::launch_error_text(&error, language)
-            })
-        };
-        match outcome {
-            Ok(()) => {
-                ui.set_launch_error(SharedString::default());
-                dispatch(&ui, &shared, Event::GameRunning(true));
-            }
-            Err(message) => ui.set_launch_error(set_text(message)),
+        let (primary, enabled) = shared.borrow().page.primary();
+        if !enabled {
+            return;
         }
+        match primary {
+            Primary::Play | Primary::PlayOffline => launch_game(&ui, &shared),
+            Primary::Update | Primary::Retry => dispatch(&ui, &shared, Event::UpdateRequested),
+            Primary::Restore => dispatch(&ui, &shared, Event::RecoveryRequested),
+            Primary::Busy => {}
+        }
+    });
+
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    ui.on_secondary_action(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let (secondary, enabled) = shared.borrow().page.secondary();
+        if !enabled {
+            return;
+        }
+        match secondary {
+            Secondary::PlayWithoutUpdating | Secondary::PlayAnyway => launch_game(&ui, &shared),
+            Secondary::Cancel => dispatch(&ui, &shared, Event::CancelRequested),
+            Secondary::None => {}
+        }
+    });
+
+    let shared = state.clone();
+    ui.on_open_patch_notes(move || {
+        let url = shared.borrow().page.patch_notes.clone();
+        if let Some(url) = url
+            && let Err(error) = shell::open_url(&url)
+        {
+            log::warning(
+                "Launcher",
+                &format!("Could not open the patch notes: {error}"),
+            );
+        }
+    });
+
+    // Options > Troubleshooting > Repair installation: back to the home, where the progress shows.
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    ui.global::<Diagnostics>().on_repair_installation(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        if !shared.borrow().page.options_enabled() {
+            let language = shared.borrow().session.language;
+            let d = ui.global::<Diagnostics>();
+            d.set_install_repair_message(set_text(text::repair_unavailable_text(language)));
+            d.set_install_repair_message_error(true);
+            return;
+        }
+        ui.global::<Diagnostics>()
+            .set_install_repair_message(SharedString::default());
+        ui.set_launcher_view(0);
+        dispatch(&ui, &shared, Event::RepairRequested);
     });
 
     let (weak, shared) = (ui.as_weak(), state.clone());
@@ -818,6 +1297,37 @@ fn wire_launcher(ui: &App, state: &State) {
             }
         }
     });
+}
+
+/// Starts the game (Play, Play offline, Play without updating, Play anyway).
+fn launch_game(ui: &App, shared: &State) {
+    {
+        let outcome = {
+            let s = shared.borrow();
+            let language = s.session.language;
+            let Some(launcher) = &s.launcher else { return };
+            if !s.page.can_play() {
+                return;
+            }
+            // Spec 9.1: the map cache is checked before every launch (the game is not running here).
+            mapcache::repair_automatically(s.paths.documents_data(), false);
+            // Offline (server unavailable) launches without Easy Anti-Cheat (spec 13.5).
+            let outcome = launcher
+                .plan_play(&s.paths, &s.game_args, s.page.offline())
+                .and_then(|plan| s.monitor.launch(&plan, &SystemSpawner));
+            outcome.map_err(|error| {
+                log::error("Game", "Game launch failed", &error);
+                text::launch_error_text(&error, language)
+            })
+        };
+        match outcome {
+            Ok(()) => {
+                ui.set_launch_error(SharedString::default());
+                dispatch(ui, shared, Event::GameRunning(true));
+            }
+            Err(message) => ui.set_launch_error(set_text(message)),
+        }
+    }
 }
 
 #[cfg(test)]

@@ -626,6 +626,23 @@ export component OptionsView inherits Rectangle {
                     HorizontalLayout {
                         alignment: start;
                         GoButton {
+                            kind: "outline";
+                            icon: "refresh";
+                            text: root.de ? "Installation reparieren" : "Repair installation";
+                            enabled: Diagnostics.install-repair-enabled;
+                            clicked => { Diagnostics.repair-installation(); }
+                        }
+                    }
+                    if Diagnostics.install-repair-message != "": Text {
+                        text: Diagnostics.install-repair-message;
+                        color: Diagnostics.install-repair-message-error ? Theme.danger-text : Theme.muted;
+                        font-size: 13.5px;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        GoButton {
                             kind: "ghost";
                             text: root.de ? "Protokolle öffnen" : "Open logs folder";
                             clicked => { Diagnostics.open-logs(); }

@@ -5,7 +5,7 @@ use generals_online_prototype::{
     diagnostics::{CheckResult, DiagnosticsResult, GraphicsAdapter, NatType, view},
     eac::EacStatus,
     integrity::IntegrityResult,
-    main_page::{Event, MainPage},
+    main_page::{Event, MainPage, Offer, RecoveryCheck},
     mapcache,
     options_text::{self, Latest},
     pref_values,
@@ -15,6 +15,7 @@ use generals_online_prototype::{
         options::{self, DisplayFacts, Id, Launch, OptionsModel, Page, Scope},
     },
     text,
+    updater::Progress,
     version::PatchStatus,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -28,6 +29,86 @@ enum Net {
     Checking,
     Unavailable,
     Running,
+}
+
+/// The update state of the launcher home, driven through the real reducer.
+#[derive(Clone, Copy, PartialEq)]
+enum Upd {
+    /// The check finished: up to date (with a "What's new" link).
+    UpToDate,
+    Checking,
+    Available,
+    Downloading,
+    Verifying,
+    Permission,
+    Applying,
+    /// The helper failed and the journal restored the installation.
+    RolledBack,
+    /// The download failed (nothing changed).
+    DownloadFailed,
+    /// An interrupted update needs administrator rights to undo.
+    Recovery,
+    /// The manifest could not be loaded.
+    ServiceDown,
+}
+
+impl Upd {
+    fn apply(self, page: &mut MainPage) {
+        let offer = Offer {
+            version: "240214".into(),
+            size: 187_904_819,
+            repair: false,
+        };
+        if self == Self::Checking || page.game_running {
+            return;
+        }
+        if self == Self::ServiceDown {
+            page.reduce(Event::UpdateCheckFailed);
+            return;
+        }
+        let required = !matches!(self, Self::UpToDate);
+        page.reduce(Event::UpdateChecked(required.then(|| offer.clone())));
+        page.reduce(Event::PatchNotes(Some(
+            "https://www.playgenerals.online/patchnotes/240214".into(),
+        )));
+        match self {
+            Self::Downloading | Self::Verifying | Self::Permission | Self::Applying => {
+                page.reduce(Event::UpdateRequested);
+                page.reduce(Event::UpdateProgress(Progress::Downloading {
+                    received: 116_391_936,
+                    total: offer.size,
+                }));
+                if matches!(self, Self::Verifying | Self::Permission | Self::Applying) {
+                    page.reduce(Event::UpdateProgress(Progress::Verifying));
+                }
+                if matches!(self, Self::Permission | Self::Applying) {
+                    page.reduce(Event::UpdateProgress(Progress::WaitingForPermission));
+                }
+                if self == Self::Applying {
+                    page.reduce(Event::HelperStarted);
+                }
+            }
+            Self::RolledBack => {
+                page.reduce(Event::LastUpdateFailed {
+                    message: "The update could not be installed: Access to GeneralsOnlineZH_60.exe was denied.".into(),
+                    restored: true,
+                });
+            }
+            Self::DownloadFailed => {
+                page.reduce(Event::UpdateRequested);
+                page.reduce(Event::UpdateFailed {
+                    message:
+                        "The update could not be downloaded. Check your connection and try again."
+                            .into(),
+                    cancelled: false,
+                });
+            }
+            Self::Recovery => {
+                page.reduce(Event::Recovery(RecoveryCheck::NeedsElevation));
+            }
+            _ => {}
+        }
+    }
 }
 
 /// The anti-cheat row of the Troubleshooting tab.
@@ -122,8 +203,8 @@ struct Shot {
     prefs: PrefFix,
     /// Detected folders offered on the game-location page.
     candidates: bool,
-    /// The placeholder update download on the launcher home (no update flow exists yet).
-    preview_update: bool,
+    /// The update state of the launcher home.
+    update: Upd,
     /// Network and game state of the launcher home.
     net: Net,
     /// Anti-cheat row of Troubleshooting.
@@ -149,7 +230,7 @@ const BASE: Shot = Shot {
     channel: 0,
     prefs: PrefFix::Clean,
     candidates: true,
-    preview_update: false,
+    update: Upd::UpToDate,
     net: Net::Online,
     eac: Eac::Installed,
     eac_error: false,
@@ -516,27 +597,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Shot {
             name: "launcher-home",
             stage: 3,
-            preview_update: true,
+            update: Upd::Available,
             ..BASE
         },
         Shot {
             name: "launcher-home-de",
             stage: 3,
             language: 1,
-            preview_update: true,
+            update: Upd::Available,
             ..BASE
         },
         Shot {
             name: "launcher-home-test",
             stage: 3,
             channel: 1,
-            preview_update: true,
+            update: Upd::Available,
             ..BASE
         },
         Shot {
             name: "launcher-home-min",
             stage: 3,
-            preview_update: true,
+            update: Upd::Available,
             size: (1120., 700.),
             ..BASE
         },
@@ -581,6 +662,114 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             name: "launcher-home-ready-de",
             stage: 3,
             language: 1,
+            ..BASE
+        },
+        Shot {
+            name: "update-checking",
+            stage: 3,
+            update: Upd::Checking,
+            ..BASE
+        },
+        Shot {
+            name: "update-available",
+            stage: 3,
+            update: Upd::Available,
+            ..BASE
+        },
+        Shot {
+            name: "update-available-de",
+            stage: 3,
+            update: Upd::Available,
+            language: 1,
+            ..BASE
+        },
+        Shot {
+            name: "update-downloading",
+            stage: 3,
+            update: Upd::Downloading,
+            ..BASE
+        },
+        Shot {
+            name: "update-downloading-de",
+            stage: 3,
+            update: Upd::Downloading,
+            language: 1,
+            ..BASE
+        },
+        Shot {
+            name: "update-downloading-min",
+            stage: 3,
+            update: Upd::Downloading,
+            size: (1120., 700.),
+            ..BASE
+        },
+        Shot {
+            name: "update-verifying",
+            stage: 3,
+            update: Upd::Verifying,
+            ..BASE
+        },
+        Shot {
+            name: "update-permission",
+            stage: 3,
+            update: Upd::Permission,
+            ..BASE
+        },
+        Shot {
+            name: "update-applying",
+            stage: 3,
+            update: Upd::Applying,
+            ..BASE
+        },
+        Shot {
+            name: "update-applying-de",
+            stage: 3,
+            update: Upd::Applying,
+            language: 1,
+            ..BASE
+        },
+        Shot {
+            name: "update-rolled-back",
+            stage: 3,
+            update: Upd::RolledBack,
+            ..BASE
+        },
+        Shot {
+            name: "update-rolled-back-de",
+            stage: 3,
+            update: Upd::RolledBack,
+            language: 1,
+            ..BASE
+        },
+        Shot {
+            name: "update-download-failed",
+            stage: 3,
+            update: Upd::DownloadFailed,
+            ..BASE
+        },
+        Shot {
+            name: "update-recovery",
+            stage: 3,
+            update: Upd::Recovery,
+            ..BASE
+        },
+        Shot {
+            name: "update-recovery-de",
+            stage: 3,
+            update: Upd::Recovery,
+            language: 1,
+            ..BASE
+        },
+        Shot {
+            name: "update-service-down",
+            stage: 3,
+            update: Upd::ServiceDown,
+            ..BASE
+        },
+        Shot {
+            name: "update-up-to-date",
+            stage: 3,
+            update: Upd::UpToDate,
             ..BASE
         },
         Shot {
@@ -1093,26 +1282,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         app.set_anticheat_ready(true);
         app.set_has_test_client(true);
-        app.set_preview_update(shot.preview_update);
         let language = if de {
             Language::German
         } else {
             Language::English
         };
-        let page = shot.net.page();
+        let mut page = shot.net.page();
+        shot.update.apply(&mut page);
         let view = page.view();
         let stats = page.stats.unwrap_or_default();
         app.set_game_running(page.game_running);
-        app.set_can_play(page.can_play());
-        app.set_status_title(
-            if page.game_running {
-                text::running_title(language)
-            } else {
-                ""
-            }
-            .into(),
-        );
-        app.set_play_text(text::play_button_label(&page, language).into());
+        let home = text::home_text(&page, language);
+        app.set_status_title(home.title.into());
+        app.set_status_detail(home.detail.into());
+        app.set_status_tone(home.detail_tone.into());
+        app.set_progress(home.progress.unwrap_or(-1.0));
+        app.set_play_text(home.primary.into());
+        app.set_can_play(home.primary_enabled);
+        app.set_secondary_text(home.secondary.into());
+        app.set_secondary_enabled(home.secondary_enabled);
+        app.set_options_enabled(page.options_enabled());
+        app.set_patch_notes_available(page.patch_notes.is_some());
         app.set_home_state(match shot.net {
             Net::Online => 0,
             Net::Checking => 1,
@@ -1120,14 +1310,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Net::Running => 3,
         });
         app.set_home_note(text::home_note(view, language).into());
-        app.set_status_detail(
-            if shot.net == Net::Unavailable {
-                text::offline_detail(language)
-            } else {
-                ""
-            }
-            .into(),
-        );
         app.set_chip_text(
             if page.stats.is_some() {
                 text::players_online(stats.players, language)

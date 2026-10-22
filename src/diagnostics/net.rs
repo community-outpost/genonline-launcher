@@ -7,9 +7,9 @@ use super::{CLOUDFLARE_IP, GAME_API_HOST, stun::StunConfig};
 use crate::{
     api::{StatsClient, USER_AGENT},
     config::UpdaterSettings,
-    fsutil, log,
+    log,
+    updater::UpdateManifest,
 };
-use percent_encoding::percent_decode_str;
 use reqwest::{Client, StatusCode, header};
 use serde::Deserialize;
 use std::{
@@ -263,38 +263,6 @@ impl UpdateSourceAvailability {
     }
 }
 
-/// The fields of the update manifest this check needs (spec 4.1, case-sensitive names).
-#[derive(Deserialize)]
-struct ManifestProbe {
-    version: Option<String>,
-    download_url: Option<String>,
-    size: Option<i64>,
-    sha256: Option<String>,
-}
-
-/// `ValidateManifest`: non-empty version and URL, a positive size, a 64-character hash and an
-/// https download URL with a file name. Returns the file name.
-fn validate_manifest(manifest: &ManifestProbe) -> Option<(String, i64)> {
-    let version = manifest.version.as_deref().unwrap_or_default();
-    let download_url = manifest.download_url.as_deref().unwrap_or_default();
-    let size = manifest.size.unwrap_or_default();
-    if version.trim().is_empty()
-        || download_url.trim().is_empty()
-        || size <= 0
-        || manifest.sha256.as_deref().map_or(0, str::len) != 64
-    {
-        return None;
-    }
-    let url = Url::parse(download_url)
-        .ok()
-        .filter(|u| u.scheme() == "https")?;
-    let decoded = percent_decode_str(url.path())
-        .decode_utf8_lossy()
-        .into_owned();
-    let file_name = fsutil::file_name_of(&decoded).to_owned();
-    (!file_name.trim().is_empty()).then_some((file_name, size))
-}
-
 async fn probe_source(client: &Client, source: &Url) -> Result<(), String> {
     let manifest_url = source.join("manifest.json").map_err(|e| e.to_string())?;
     let body = client
@@ -306,9 +274,11 @@ async fn probe_source(client: &Client, source: &Url) -> Result<(), String> {
         .bytes()
         .await
         .map_err(|e| e.to_string())?;
-    let manifest: ManifestProbe = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
-    let (file_name, size) =
-        validate_manifest(&manifest).ok_or("The update manifest contains invalid values")?;
+    // The updater's own validation, so diagnostics and updates agree (including the trimmed
+    // `sha256` of the live manifests).
+    let manifest = UpdateManifest::parse(&body)
+        .map_err(|_| "The update manifest contains invalid values".to_owned())?;
+    let (file_name, size) = (manifest.file_name.clone(), manifest.size);
     let package = source.join(&file_name).map_err(|e| e.to_string())?;
     let head = client
         .head(package.clone())
@@ -333,7 +303,7 @@ async fn probe_source(client: &Client, source: &Url) -> Result<(), String> {
             .headers()
             .get(header::CONTENT_LENGTH)
             .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.parse::<i64>().ok());
+            .and_then(|v| v.parse::<u64>().ok());
         if length.is_some_and(|length| length != size) {
             return Err("Package size differs from the manifest".to_owned());
         }
@@ -605,30 +575,18 @@ mod tests {
     }
 
     #[test]
-    fn manifest_validation_follows_the_updater_rules() {
-        let parse = |json: &str| serde_json::from_str::<ManifestProbe>(json).unwrap();
-        let good = parse(&manifest(10, "https://cdn.example/dir/pkg%20one.zip"));
-        assert_eq!(
-            validate_manifest(&good),
-            Some(("pkg one.zip".to_owned(), 10))
+    fn manifest_validation_is_the_updaters() {
+        let parse = |json: &str| UpdateManifest::parse(json.as_bytes());
+        let good = parse(&manifest(10, "https://cdn.example/dir/pkg%20one.zip")).unwrap();
+        assert_eq!((good.file_name.as_str(), good.size), ("pkg one.zip", 10));
+        assert!(parse(&manifest(0, "https://cdn.example/a.zip")).is_err());
+        assert!(parse(&manifest(5, "http://cdn.example/a.zip")).is_err());
+        // The live manifests' leading space in sha256 is accepted, as by the updater.
+        let spaced = format!(
+            r#"{{"version":"1","download_url":"https://x/a.zip","size":1,"sha256":" {}"}}"#,
+            "A".repeat(64)
         );
-        assert_eq!(
-            validate_manifest(&parse(&manifest(0, "https://cdn.example/a.zip"))),
-            None
-        );
-        assert_eq!(
-            validate_manifest(&parse(&manifest(5, "http://cdn.example/a.zip"))),
-            None
-        );
-        assert_eq!(
-            validate_manifest(&parse(&manifest(5, "https://cdn.example/dir/"))),
-            None
-        );
-        assert_eq!(validate_manifest(&parse(&manifest(5, ""))), None);
-        let short_hash =
-            parse(r#"{"version":"1","download_url":"https://x/a.zip","size":1,"sha256":"AB"}"#);
-        assert_eq!(validate_manifest(&short_hash), None);
-        assert_eq!(validate_manifest(&parse("{}")), None);
+        assert!(parse(&spaced).is_ok());
     }
 
     #[tokio::test]

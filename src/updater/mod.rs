@@ -1,0 +1,231 @@
+//! Game content updater (porting spec section 4, `LauncherUpdateService`).
+//!
+//! The flow is split the way the C# launcher splits it between two processes:
+//!
+//! * The UI process (`asInvoker`) fetches the CDN manifest with fallback (`client`), asks the
+//!   server version gate for the approved executable CRC, decides whether an update is required
+//!   (`check`), downloads and verifies the package, extracts it safely into a staging folder and
+//!   copies itself next to it as `helper\Launcher.exe` (`prepare`), then starts that copy elevated
+//!   through `runas` (`helper::Elevator`) and exits.
+//! * The helper (`Launcher.exe --apply-update ...`) waits for the UI to exit and applies the staged
+//!   files (`apply`): delete rules, files a previous release owned, atomic copies, the optional Easy
+//!   Anti-Cheat setup, `settings.json`, the inventory and the version marker last. It then
+//!   relaunches the launcher.
+//!
+//! Deliberate deviation: every change the helper makes to the game folder and the Documents
+//! folder goes through a write-ahead rollback journal (`journal`). A failure, or a helper that is
+//! killed and restarted, restores the previous installation exactly.
+
+pub mod apply;
+pub mod check;
+pub mod client;
+pub mod extract;
+pub mod helper;
+pub mod journal;
+pub mod manifest;
+pub mod plan;
+pub mod prepare;
+pub mod result;
+
+use std::{
+    io,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+use tokio::sync::Notify;
+
+pub use check::update_required;
+pub use client::{ManifestCheck, Sources, UpdateClient};
+pub use manifest::UpdateManifest;
+
+/// Log area used by every updater message, as in the C# code.
+pub const AREA: &str = "Updater";
+
+/// Everything that can stop an update. The UI turns these into short sentences (`text`).
+#[derive(Debug)]
+pub enum UpdateError {
+    /// None of the manifest sources answered with a valid manifest.
+    ManifestUnavailable(String),
+    InvalidManifest(String),
+    /// The package could not be downloaded from any source.
+    Download(String),
+    /// Length or SHA-256 of the downloaded package does not match the manifest.
+    Verification(String),
+    /// The archive contains an entry that would leave its folder, a link, or a duplicate.
+    UnsafeArchive(String),
+    /// A destination is outside its root or passes through a file-system link.
+    UnsafePath(String),
+    /// The user cancelled the download.
+    Cancelled,
+    /// "Close Zero Hour before installing game files."
+    GameRunning,
+    /// The UAC prompt was declined (Win32 error 1223).
+    UacCancelled,
+    /// The elevated helper could not be started.
+    HelperStart(io::Error),
+    /// Another update is being applied right now (the update lock is held).
+    Busy,
+    /// The Easy Anti-Cheat setup failed during an update.
+    AntiCheat(String),
+    Io(io::Error),
+    /// The helper was started with invalid arguments.
+    InvalidArguments(String),
+}
+
+impl std::fmt::Display for UpdateError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ManifestUnavailable(detail) => write!(
+                f,
+                "None of the configured update manifests could be loaded ({detail})"
+            ),
+            Self::InvalidManifest(detail) => {
+                write!(f, "The update manifest contains invalid values ({detail})")
+            }
+            Self::Download(detail) => write!(
+                f,
+                "The update package could not be downloaded from any configured asset source ({detail})"
+            ),
+            Self::Verification(detail) => write!(f, "{detail}"),
+            Self::UnsafeArchive(detail) => {
+                write!(f, "The update archive contains an unsafe path: {detail}")
+            }
+            Self::UnsafePath(detail) => write!(f, "An update path is unsafe: {detail}"),
+            Self::Cancelled => write!(f, "The update was cancelled"),
+            Self::GameRunning => write!(f, "Close Zero Hour before installing game files."),
+            Self::UacCancelled => write!(f, "Administrator permission was declined."),
+            Self::HelperStart(error) => {
+                write!(f, "The update helper could not be started: {error}")
+            }
+            Self::Busy => write!(f, "Another update is being installed."),
+            Self::AntiCheat(detail) => write!(f, "{detail}"),
+            Self::Io(error) => write!(f, "{error}"),
+            Self::InvalidArguments(detail) => write!(f, "{detail}"),
+        }
+    }
+}
+
+impl std::error::Error for UpdateError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::HelperStart(error) | Self::Io(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<io::Error> for UpdateError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+/// A cancellation flag that async code can also wait on.
+#[derive(Clone, Default)]
+pub struct Cancel(Arc<CancelInner>);
+
+#[derive(Default)]
+struct CancelInner {
+    flag: AtomicBool,
+    notify: Notify,
+}
+
+impl Cancel {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn cancel(&self) {
+        self.0.flag.store(true, Ordering::SeqCst);
+        self.0.notify.notify_waiters();
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.0.flag.load(Ordering::SeqCst)
+    }
+
+    /// Completes once `cancel` was called.
+    pub async fn cancelled(&self) {
+        loop {
+            // Registered before the check, so a concurrent `cancel` is never missed.
+            let notified = self.0.notify.notified();
+            if self.is_cancelled() {
+                return;
+            }
+            notified.await;
+        }
+    }
+
+    pub fn check(&self) -> Result<(), UpdateError> {
+        if self.is_cancelled() {
+            Err(UpdateError::Cancelled)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// What the UI shows while an update is prepared.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Progress {
+    Downloading {
+        received: u64,
+        total: u64,
+    },
+    /// Hashing the package and extracting it.
+    Verifying,
+    /// The UAC prompt is open.
+    WaitingForPermission,
+}
+
+/// `SanitizePathSegment`: characters that are invalid in a Windows file name become `_`.
+pub fn sanitize_path_segment(value: &str) -> String {
+    value
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '"' | '<' | '>' | '|' | ':' | '*' | '?' | '\\' | '/') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+pub(crate) mod testkit;
+
+#[cfg(test)]
+mod flow_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn path_segments_are_sanitised() {
+        assert_eq!(sanitize_path_segment("123456_QFE2"), "123456_QFE2");
+        assert_eq!(
+            sanitize_path_segment("a/b\\c:d*e?\"<>|\u{1}"),
+            "a_b_c_d_e______"
+        );
+    }
+
+    #[tokio::test]
+    async fn cancel_wakes_waiters() {
+        let cancel = Cancel::new();
+        let waiter = {
+            let cancel = cancel.clone();
+            tokio::spawn(async move { cancel.cancelled().await })
+        };
+        tokio::task::yield_now().await;
+        assert!(cancel.check().is_ok());
+        cancel.cancel();
+        waiter.await.unwrap();
+        assert!(matches!(cancel.check(), Err(UpdateError::Cancelled)));
+        // Already cancelled: returns at once.
+        cancel.cancelled().await;
+    }
+}

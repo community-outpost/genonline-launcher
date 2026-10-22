@@ -1,0 +1,768 @@
+//! The elevated update helper: the same `Launcher.exe`, copied into the staging folder and started
+//! through `runas` (spec 4.5, 15 and 16(b)).
+//!
+//! Command lines (the C# contract, `LauncherUpdateService.cs:388-409`, `:467-483`):
+//!
+//! ```text
+//! --apply-update --staging S --target T --documents D --version V --install-eac True|False
+//!                --restart-executable E --parent-pid P [--data-dir X]
+//! --apply-initial-game-setup --staging S --target T --documents D --version V --install-eac B
+//! --recover-update --target T --documents D [--restart-executable E] [--data-dir X]
+//! ```
+//!
+//! `--apply-update` options are read in pairs with case-insensitive names, the last value wins
+//! (`ParseOptions`). `--apply-initial-game-setup` (tracked setup, used by the Burn installer's
+//! worker) must have exactly 11 arguments and exactly those five options. `--data-dir` and
+//! `--recover-update` are additions of the port: the first keeps a `--data-dir` sandbox across
+//! the relaunch, the second lets the launcher ask for an elevated rollback of an interrupted
+//! update.
+
+use super::{
+    AREA, UpdateError,
+    apply::{self, ApplyEnv, ApplyRequest, EacInstaller, Mode},
+    journal::{self, Recovery, UpdateLock},
+    result::{self, UpdateResult},
+};
+use crate::{config::UpdaterSettings, controlbar::ControlBarPro, fsutil, log, paths::AppPaths};
+use std::{
+    collections::HashMap,
+    ffi::{OsStr, OsString},
+    io,
+    path::{Path, PathBuf},
+};
+
+pub const APPLY_UPDATE: &str = "--apply-update";
+pub const APPLY_INITIAL_SETUP: &str = "--apply-initial-game-setup";
+pub const RECOVER_UPDATE: &str = "--recover-update";
+/// The helper copy must have exactly this name (`ValidateTrackedSetupPaths`).
+pub const HELPER_EXE: &str = "Launcher.exe";
+/// Exit codes: success, failure, restart required (tracked), tracked failure (`ERROR_INSTALL_FAILURE`).
+pub const EXIT_OK: i32 = 0;
+pub const EXIT_FAILED: i32 = 1;
+pub const EXIT_RESTART_REQUIRED: i32 = 3010;
+pub const EXIT_TRACKED_FAILED: i32 = 1603;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HelperCommand {
+    Apply {
+        request: ApplyRequest,
+        /// Interactive only.
+        restart_executable: Option<PathBuf>,
+        parent_pid: Option<u32>,
+        data_dir: Option<PathBuf>,
+    },
+    Recover {
+        target: PathBuf,
+        documents: PathBuf,
+        restart_executable: Option<PathBuf>,
+        data_dir: Option<PathBuf>,
+    },
+}
+
+/// True when the first argument selects a helper mode (case-insensitive, as
+/// `IsApplyUpdateInvocation`).
+pub fn is_helper_invocation(args: &[OsString]) -> bool {
+    args.first().is_some_and(|first| {
+        let first = first.to_string_lossy();
+        [APPLY_UPDATE, APPLY_INITIAL_SETUP, RECOVER_UPDATE]
+            .iter()
+            .any(|mode| first.eq_ignore_ascii_case(mode))
+    })
+}
+
+fn invalid(message: impl Into<String>) -> UpdateError {
+    UpdateError::InvalidArguments(message.into())
+}
+
+/// `ParseOptions`: pairs, case-insensitive names, the last value wins; a trailing odd argument
+/// is ignored.
+fn parse_options(values: &[OsString]) -> HashMap<String, OsString> {
+    let mut options = HashMap::new();
+    for pair in values.as_chunks::<2>().0 {
+        options.insert(pair[0].to_string_lossy().to_lowercase(), pair[1].clone());
+    }
+    options
+}
+
+/// `GetRequiredOption`: present and not blank.
+fn required(options: &HashMap<String, OsString>, name: &str) -> Result<OsString, UpdateError> {
+    options
+        .get(name)
+        .filter(|v| !v.to_string_lossy().trim().is_empty())
+        .cloned()
+        .ok_or_else(|| invalid(format!("Missing updater option: {name}")))
+}
+
+/// `bool.TryParse`: `true` / `false`, case-insensitive, surrounding white space allowed.
+fn parse_bool(value: &OsStr) -> Option<bool> {
+    let value = value.to_string_lossy();
+    let value = value.trim();
+    if value.eq_ignore_ascii_case("true") {
+        Some(true)
+    } else if value.eq_ignore_ascii_case("false") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+fn optional_path(options: &HashMap<String, OsString>, name: &str) -> Option<PathBuf> {
+    options
+        .get(name)
+        .filter(|v| !v.to_string_lossy().trim().is_empty())
+        .map(PathBuf::from)
+}
+
+pub fn parse(args: &[OsString]) -> Result<HelperCommand, UpdateError> {
+    let Some(first) = args.first().map(|a| a.to_string_lossy().into_owned()) else {
+        return Err(invalid("No helper mode was given."));
+    };
+    if first == APPLY_INITIAL_SETUP {
+        // `ApplyInitialGameUpdateAsync`: strict shape.
+        let options = parse_options(&args[1..]);
+        let allowed = [
+            "--staging",
+            "--target",
+            "--documents",
+            "--version",
+            "--install-eac",
+        ];
+        let exact_names = args[1..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .all(|pair| allowed.contains(&pair[0].to_string_lossy().as_ref()));
+        if args.len() != 11 || options.len() != allowed.len() || !exact_names {
+            return Err(invalid("The tracked game setup options are invalid."));
+        }
+        let install_eac = parse_bool(&required(&options, "--install-eac")?)
+            .ok_or_else(|| invalid("The tracked game setup choices are invalid."))?;
+        return Ok(HelperCommand::Apply {
+            request: ApplyRequest {
+                staging: required(&options, "--staging")?.into(),
+                target: required(&options, "--target")?.into(),
+                documents: required(&options, "--documents")?.into(),
+                version: required(&options, "--version")?
+                    .to_string_lossy()
+                    .into_owned(),
+                install_eac,
+                mode: Mode::Tracked,
+            },
+            restart_executable: None,
+            parent_pid: None,
+            data_dir: None,
+        });
+    }
+    let options = parse_options(&args[1..]);
+    if first.eq_ignore_ascii_case(APPLY_UPDATE) {
+        let pid = required(&options, "--parent-pid")?;
+        let parent_pid = pid
+            .to_string_lossy()
+            .trim()
+            .parse::<u32>()
+            .map_err(|_| invalid("The parent process id is invalid."))?;
+        return Ok(HelperCommand::Apply {
+            request: ApplyRequest {
+                staging: required(&options, "--staging")?.into(),
+                target: required(&options, "--target")?.into(),
+                documents: required(&options, "--documents")?.into(),
+                version: required(&options, "--version")?
+                    .to_string_lossy()
+                    .into_owned(),
+                // Interactive: anything but "true" is false.
+                install_eac: parse_bool(&required(&options, "--install-eac")?).unwrap_or(false),
+                mode: Mode::Interactive,
+            },
+            restart_executable: Some(required(&options, "--restart-executable")?.into()),
+            parent_pid: Some(parent_pid),
+            data_dir: optional_path(&options, "--data-dir"),
+        });
+    }
+    if first.eq_ignore_ascii_case(RECOVER_UPDATE) {
+        return Ok(HelperCommand::Recover {
+            target: required(&options, "--target")?.into(),
+            documents: required(&options, "--documents")?.into(),
+            restart_executable: optional_path(&options, "--restart-executable"),
+            data_dir: optional_path(&options, "--data-dir"),
+        });
+    }
+    Err(invalid(format!("Unknown helper mode {first}")))
+}
+
+/// `CreateApplyStartInfo` (interactive): the argument list for `--apply-update`.
+pub fn apply_arguments(
+    request: &ApplyRequest,
+    restart_executable: &Path,
+    parent_pid: u32,
+    data_dir: Option<&Path>,
+) -> Vec<OsString> {
+    let mut args: Vec<OsString> = vec![APPLY_UPDATE.into()];
+    let mut add = |name: &str, value: OsString| {
+        args.push(name.into());
+        args.push(value);
+    };
+    add("--staging", request.staging.clone().into());
+    add("--target", request.target.clone().into());
+    add("--documents", request.documents.clone().into());
+    add("--version", request.version.clone().into());
+    add(
+        "--install-eac",
+        if request.install_eac { "True" } else { "False" }.into(),
+    );
+    add("--restart-executable", restart_executable.into());
+    add("--parent-pid", parent_pid.to_string().into());
+    if let Some(dir) = data_dir {
+        add("--data-dir", dir.into());
+    }
+    args
+}
+
+/// `--recover-update` arguments.
+pub fn recover_arguments(
+    target: &Path,
+    documents: &Path,
+    restart_executable: Option<&Path>,
+    data_dir: Option<&Path>,
+) -> Vec<OsString> {
+    let mut args: Vec<OsString> = vec![RECOVER_UPDATE.into()];
+    args.extend(["--target".into(), target.into()]);
+    args.extend(["--documents".into(), documents.into()]);
+    if let Some(exe) = restart_executable {
+        args.extend(["--restart-executable".into(), exe.into()]);
+    }
+    if let Some(dir) = data_dir {
+        args.extend(["--data-dir".into(), dir.into()]);
+    }
+    args
+}
+
+/// Starts a program elevated (UAC). Returns once the process was created; a declined prompt is
+/// an `io::Error` with `raw_os_error() == Some(1223)`. Tests run the helper in-process instead.
+pub trait Elevator: Send + Sync {
+    fn launch(&self, program: &Path, args: &[OsString], working_dir: &Path) -> io::Result<()>;
+}
+
+/// `Process.Start` with `UseShellExecute=true` and `Verb="runas"`: always asks for elevation,
+/// even when the game folder is writable (spec 16(b)).
+pub struct RunasElevator;
+
+/// Quotes one argument for `CommandLineToArgvW` (backslashes before a quote are doubled).
+pub fn quote_argument(arg: &OsStr) -> String {
+    let arg = arg.to_string_lossy();
+    if !arg.is_empty() && !arg.contains([' ', '\t', '\n', '\u{b}', '"']) {
+        return arg.into_owned();
+    }
+    let mut out = String::from("\"");
+    let mut backslashes = 0;
+    for c in arg.chars() {
+        match c {
+            '\\' => backslashes += 1,
+            '"' => {
+                out.push_str(&"\\".repeat(backslashes * 2 + 1));
+                out.push('"');
+                backslashes = 0;
+            }
+            _ => {
+                out.push_str(&"\\".repeat(backslashes));
+                out.push(c);
+                backslashes = 0;
+            }
+        }
+    }
+    out.push_str(&"\\".repeat(backslashes * 2));
+    out.push('"');
+    out
+}
+
+impl Elevator for RunasElevator {
+    #[cfg(windows)]
+    fn launch(&self, program: &Path, args: &[OsString], working_dir: &Path) -> io::Result<()> {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::{
+            Foundation::{CloseHandle, GetLastError},
+            UI::{
+                Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
+                WindowsAndMessaging::SW_SHOWNORMAL,
+            },
+        };
+        fn wide(value: &OsStr) -> Vec<u16> {
+            value.encode_wide().chain(std::iter::once(0)).collect()
+        }
+        let parameters: Vec<String> = args.iter().map(|a| quote_argument(a)).collect();
+        let verb = wide("runas".as_ref());
+        let file = wide(program.as_os_str());
+        let directory = wide(working_dir.as_os_str());
+        let parameters = wide(parameters.join(" ").as_ref());
+        // SAFETY: a zeroed SHELLEXECUTEINFOW is valid once `cbSize` and the fields below are
+        // set; every pointer refers to a NUL-terminated buffer that outlives the call, and the
+        // returned process handle is closed exactly once.
+        unsafe {
+            let mut info: SHELLEXECUTEINFOW = std::mem::zeroed();
+            info.cbSize = u32::try_from(std::mem::size_of::<SHELLEXECUTEINFOW>()).unwrap_or(0);
+            info.fMask = SEE_MASK_NOCLOSEPROCESS;
+            info.lpVerb = verb.as_ptr();
+            info.lpFile = file.as_ptr();
+            info.lpParameters = parameters.as_ptr();
+            info.lpDirectory = directory.as_ptr();
+            info.nShow = SW_SHOWNORMAL;
+            if ShellExecuteExW(&mut info) == 0 {
+                return Err(io::Error::from_raw_os_error(
+                    i32::try_from(GetLastError()).unwrap_or(i32::MAX),
+                ));
+            }
+            if !info.hProcess.is_null() {
+                CloseHandle(info.hProcess);
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(not(windows))]
+    fn launch(&self, _program: &Path, _args: &[OsString], _working_dir: &Path) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Elevation is only available on Windows",
+        ))
+    }
+}
+
+/// What the helper needs from the machine; faked in tests.
+pub trait HelperSystem {
+    /// Waits until the launcher that started the helper has exited.
+    fn wait_for_exit(&self, pid: u32);
+    fn current_exe(&self) -> Option<PathBuf>;
+    fn game_running(&self) -> bool;
+    fn eac(&self) -> &dyn EacInstaller;
+    /// Starts the launcher again (`TryRestartLauncher`).
+    fn relaunch(&self, executable: &Path, data_dir: Option<&Path>) -> io::Result<()>;
+    /// The last resort when the launcher cannot be relaunched to show a failure.
+    fn show_error(&self, message: &str);
+}
+
+/// The real machine.
+pub struct SystemHelper {
+    eac: apply::SystemEacInstaller,
+}
+
+impl SystemHelper {
+    pub fn new() -> Self {
+        Self {
+            eac: apply::SystemEacInstaller,
+        }
+    }
+}
+
+impl Default for SystemHelper {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl HelperSystem for SystemHelper {
+    fn wait_for_exit(&self, pid: u32) {
+        wait_for_process_exit(pid);
+    }
+
+    fn current_exe(&self) -> Option<PathBuf> {
+        std::env::current_exe().ok()
+    }
+
+    fn game_running(&self) -> bool {
+        crate::process::is_game_running(&crate::process::SystemProcessTable)
+    }
+
+    fn eac(&self) -> &dyn EacInstaller {
+        &self.eac
+    }
+
+    fn relaunch(&self, executable: &Path, data_dir: Option<&Path>) -> io::Result<()> {
+        let mut command = std::process::Command::new(executable);
+        if let Some(dir) = data_dir {
+            command.arg("--data-dir").arg(dir);
+        }
+        if let Some(parent) = executable.parent() {
+            command.current_dir(parent);
+        }
+        command.spawn().map(drop)
+    }
+
+    fn show_error(&self, message: &str) {
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("Generals Online update")
+            .set_description(format!("The update could not be completed\n\n{message}"))
+            .show();
+    }
+}
+
+/// `WaitForProcessExitAsync`: a process that cannot be opened has already exited.
+#[cfg(windows)]
+pub fn wait_for_process_exit(pid: u32) {
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject},
+    };
+    // SAFETY: the handle is checked for null and closed exactly once.
+    unsafe {
+        let handle = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if handle.is_null() {
+            return;
+        }
+        WaitForSingleObject(handle, INFINITE);
+        CloseHandle(handle);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn wait_for_process_exit(_pid: u32) {}
+
+fn same_file_path(a: &Path, b: &Path) -> bool {
+    fsutil::is_within_or_equal(a, b) && fsutil::is_within_or_equal(b, a)
+}
+
+/// The helper must run as `<staging>\helper\Launcher.exe`, with no link on the staging path, the
+/// helper folder or the payload (`ValidateTrackedSetupPaths`; checked in both modes here).
+fn validate_helper_location(staging: &Path, current: Option<&Path>) -> Result<(), UpdateError> {
+    let staging = std::path::absolute(staging)?;
+    let expected = staging.join("helper").join(HELPER_EXE);
+    let current = current.ok_or_else(|| invalid("The update helper path is unavailable."))?;
+    if !same_file_path(current, &expected) {
+        return Err(invalid(
+            "The update helper must run from its prepared helper directory.",
+        ));
+    }
+    for path in [
+        expected.clone(),
+        staging.join("helper"),
+        staging.join("payload"),
+    ] {
+        if fsutil::is_reparse_point(&path).unwrap_or(true) {
+            return Err(invalid(
+                "The update staging folder contains a file-system link.",
+            ));
+        }
+    }
+    if fsutil::has_reparse_ancestor(&staging).unwrap_or(true) {
+        return Err(invalid(
+            "The update staging folder must not pass through file-system links.",
+        ));
+    }
+    Ok(())
+}
+
+/// Runs a helper command and returns the process exit code.
+pub fn execute(command: HelperCommand, system: &dyn HelperSystem) -> i32 {
+    match command {
+        HelperCommand::Apply {
+            request,
+            restart_executable,
+            parent_pid,
+            data_dir,
+        } => execute_apply(
+            &request,
+            restart_executable.as_deref(),
+            parent_pid,
+            data_dir.as_deref(),
+            system,
+        ),
+        HelperCommand::Recover {
+            target,
+            documents,
+            restart_executable,
+            data_dir,
+        } => {
+            let outcome = UpdateLock::acquire(&target)
+                .and_then(|_lock| journal::recover(&target, &documents, None));
+            let code = match &outcome {
+                Ok(recovery) => {
+                    log::info(AREA, &format!("Recovery finished: {recovery:?}"));
+                    EXIT_OK
+                }
+                Err(error) => {
+                    log::error(AREA, "Recovery failed", error);
+                    EXIT_FAILED
+                }
+            };
+            if let Some(exe) = restart_executable
+                && let Err(error) = system.relaunch(&exe, data_dir.as_deref())
+            {
+                log::error(AREA, "Could not restart the launcher", &error);
+                if let Err(failure) = &outcome {
+                    system.show_error(&failure.to_string());
+                }
+            }
+            code
+        }
+    }
+}
+
+fn execute_apply(
+    request: &ApplyRequest,
+    restart_executable: Option<&Path>,
+    parent_pid: Option<u32>,
+    data_dir: Option<&Path>,
+    system: &dyn HelperSystem,
+) -> i32 {
+    if let Some(pid) = parent_pid {
+        system.wait_for_exit(pid);
+    }
+    let paths = data_dir.map_or_else(AppPaths::system, AppPaths::with_data_dir);
+    let outcome = validate_helper_location(&request.staging, system.current_exe().as_deref())
+        .and_then(|()| UpdaterSettings::load_validated().map_err(|e| invalid(e.to_string())))
+        .map_err(|error| apply::ApplyFailure {
+            error,
+            changed: false,
+            restored: true,
+        })
+        .and_then(|settings| {
+            let control_bar = ControlBarPro::new(paths.control_bar_state()).ok();
+            let managed = control_bar
+                .as_ref()
+                .and_then(|cbp| cbp.managed_files(&request.target));
+            let env = ApplyEnv {
+                settings: &settings,
+                eac: system.eac(),
+                game_running: &|| system.game_running(),
+                control_bar_files: managed.clone().unwrap_or_default(),
+                restart_marker: Some(paths.pending_restart()),
+                faults: None,
+            };
+            let outcome = apply::apply_staged(request, &env)?;
+            if managed.is_some()
+                && let Some(cbp) = &control_bar
+            {
+                cbp.forget();
+            }
+            Ok(outcome)
+        });
+    let report = match &outcome {
+        Ok(applied) => UpdateResult {
+            ok: true,
+            version: request.version.trim().to_owned(),
+            message: None,
+            restored: true,
+            restart_required: applied.restart_required,
+        },
+        Err(failure) => {
+            log::warning(AREA, &format!("Staged update failed: {}", failure.error));
+            UpdateResult {
+                ok: false,
+                version: request.version.trim().to_owned(),
+                message: Some(failure.error.to_string()),
+                restored: failure.restored,
+                restart_required: false,
+            }
+        }
+    };
+    if request.mode == Mode::Interactive
+        && let Some(updates) = result::updates_root_of(&request.staging)
+        && let Err(error) = result::write(&updates, &report)
+    {
+        log::warning(
+            AREA,
+            &format!("Could not record the update result: {error}"),
+        );
+    }
+    match request.mode {
+        Mode::Interactive => {
+            if let Some(exe) = restart_executable
+                && let Err(error) = system.relaunch(exe, data_dir)
+            {
+                log::error(AREA, "Could not restart the launcher", &error);
+                if let Some(message) = &report.message {
+                    system.show_error(message);
+                }
+            }
+            if report.ok { EXIT_OK } else { EXIT_FAILED }
+        }
+        Mode::Tracked => match outcome {
+            Ok(applied) if applied.restart_required => EXIT_RESTART_REQUIRED,
+            Ok(_) => EXIT_OK,
+            Err(_) => EXIT_TRACKED_FAILED,
+        },
+    }
+}
+
+/// Recovery the launcher runs itself at start-up: only when no helper holds the lock. Returns
+/// `Ok(Recovery::Nothing)` when there is no journal.
+pub fn recover_in_process(target: &Path, documents: &Path) -> Result<Recovery, UpdateError> {
+    if !journal::journal_exists(target) {
+        return Ok(Recovery::Nothing);
+    }
+    let _lock = UpdateLock::acquire(target)?;
+    journal::recover(target, documents, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn os(list: &[&str]) -> Vec<OsString> {
+        list.iter().map(OsString::from).collect()
+    }
+
+    fn request() -> ApplyRequest {
+        ApplyRequest {
+            staging: PathBuf::from(r"C:\L\Updates\240117-ab"),
+            target: PathBuf::from(r"C:\Games\Zero Hour"),
+            documents: PathBuf::from(
+                r"C:\Users\A B\Documents\Command and Conquer Generals Zero Hour Data",
+            ),
+            version: "240117".into(),
+            install_eac: false,
+            mode: Mode::Interactive,
+        }
+    }
+
+    #[test]
+    fn apply_arguments_round_trip() {
+        let args = apply_arguments(&request(), Path::new(r"C:\L\Launcher.exe"), 42, None);
+        assert_eq!(args.len(), 15);
+        assert!(is_helper_invocation(&args));
+        assert_eq!(
+            parse(&args).unwrap(),
+            HelperCommand::Apply {
+                request: request(),
+                restart_executable: Some(PathBuf::from(r"C:\L\Launcher.exe")),
+                parent_pid: Some(42),
+                data_dir: None,
+            }
+        );
+        let with_dir = apply_arguments(&request(), Path::new("E"), 1, Some(Path::new(r"D:\s")));
+        assert_eq!(with_dir.len(), 17);
+        let HelperCommand::Apply { data_dir, .. } = parse(&with_dir).unwrap() else {
+            panic!()
+        };
+        assert_eq!(data_dir, Some(PathBuf::from(r"D:\s")));
+    }
+
+    #[test]
+    fn interactive_parsing_is_lenient_like_csharp() {
+        let args = os(&[
+            "--APPLY-UPDATE",
+            "--Staging",
+            "S",
+            "--target",
+            "T",
+            "--documents",
+            "D",
+            "--version",
+            "V",
+            "--install-eac",
+            " TRUE ",
+            "--restart-executable",
+            "E",
+            "--parent-pid",
+            "7",
+            "--target",
+            "T2",
+            "dangling",
+        ]);
+        let HelperCommand::Apply {
+            request,
+            parent_pid,
+            ..
+        } = parse(&args).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(request.target, PathBuf::from("T2"));
+        assert!(request.install_eac);
+        assert_eq!(parent_pid, Some(7));
+        let mut bad_bool = args.clone();
+        bad_bool[10] = "yes".into();
+        let HelperCommand::Apply { request, .. } = parse(&bad_bool).unwrap() else {
+            panic!()
+        };
+        assert!(!request.install_eac);
+        let mut missing = args.clone();
+        missing[6] = " ".into();
+        assert!(parse(&missing).is_err());
+        let mut bad_pid = args;
+        bad_pid[14] = "x".into();
+        assert!(parse(&bad_pid).is_err());
+    }
+
+    #[test]
+    fn tracked_parsing_is_strict() {
+        let good = os(&[
+            APPLY_INITIAL_SETUP,
+            "--staging",
+            "S",
+            "--target",
+            "T",
+            "--documents",
+            "D",
+            "--version",
+            "V",
+            "--install-eac",
+            "False",
+        ]);
+        let HelperCommand::Apply {
+            request,
+            restart_executable,
+            ..
+        } = parse(&good).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(request.mode, Mode::Tracked);
+        assert_eq!(restart_executable, None);
+        let mut extra = good.clone();
+        extra.extend(os(&["--parent-pid", "1"]));
+        assert!(parse(&extra).is_err());
+        let mut wrong_case = good.clone();
+        wrong_case[1] = "--Staging".into();
+        assert!(parse(&wrong_case).is_err());
+        let mut duplicate = good.clone();
+        duplicate[3] = "--staging".into();
+        assert!(parse(&duplicate).is_err());
+        let mut bad_bool = good.clone();
+        bad_bool[10] = "maybe".into();
+        assert!(parse(&bad_bool).is_err());
+        // The mode name itself is compared exactly.
+        let mut upper = good;
+        upper[0] = "--APPLY-INITIAL-GAME-SETUP".into();
+        assert!(parse(&upper).is_err());
+    }
+
+    #[test]
+    fn recover_arguments_round_trip() {
+        let args = recover_arguments(Path::new("T"), Path::new("D"), Some(Path::new("E")), None);
+        assert_eq!(
+            parse(&args).unwrap(),
+            HelperCommand::Recover {
+                target: "T".into(),
+                documents: "D".into(),
+                restart_executable: Some("E".into()),
+                data_dir: None,
+            }
+        );
+        assert!(!is_helper_invocation(&os(&["-win"])));
+        assert!(!is_helper_invocation(&[]));
+    }
+
+    #[test]
+    fn arguments_are_quoted_for_command_line_to_argv() {
+        assert_eq!(quote_argument(OsStr::new("plain")), "plain");
+        assert_eq!(quote_argument(OsStr::new("")), "\"\"");
+        assert_eq!(quote_argument(OsStr::new(r"C:\A B\")), r#""C:\A B\\""#);
+        assert_eq!(quote_argument(OsStr::new(r#"a"b"#)), r#""a\"b""#);
+        assert_eq!(quote_argument(OsStr::new(r#"a\"b c"#)), r#""a\\\"b c""#);
+    }
+
+    #[test]
+    fn the_helper_must_run_from_its_staging_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = dir.path().join("Updates").join("x");
+        std::fs::create_dir_all(staging.join("helper")).unwrap();
+        std::fs::create_dir_all(staging.join("payload")).unwrap();
+        std::fs::write(staging.join("helper").join(HELPER_EXE), "exe").unwrap();
+        let exe = staging.join("helper").join("launcher.EXE");
+        assert!(validate_helper_location(&staging, Some(&exe)).is_ok());
+        assert!(
+            validate_helper_location(&staging, Some(&dir.path().join("Launcher.exe"))).is_err()
+        );
+        assert!(validate_helper_location(&staging, None).is_err());
+    }
+}

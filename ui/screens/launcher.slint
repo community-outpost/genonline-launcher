@@ -140,9 +140,17 @@ export component LauncherScreen inherits Rectangle {
     in property <bool> eac-action-enabled;
     in property <string> eac-message;
     in property <bool> eac-message-error;
-    // Screenshot fixture only: the placeholder update download. No update flow exists yet.
-    in property <bool> preview-update: false;
+    // Action bar: detail tone (muted | tan | danger), progress line (0..1, hidden below 0),
+    // the link under the primary button, the Options gear and the "What's new" link.
+    in property <string> status-tone: "tan";
+    in property <float> progress: -1;
+    in property <string> secondary-text;
+    in property <bool> secondary-enabled;
+    in property <bool> options-enabled: true;
+    in property <bool> patch-notes-available;
     callback play();
+    callback secondary-action();
+    callback open-patch-notes();
     callback channel-changed(int);
     callback options-opened();
     callback eac-action();
@@ -153,8 +161,6 @@ export component LauncherScreen inherits Rectangle {
         }
     }
 
-    private property <bool> updating: root.preview-update;
-    private property <float> progress: 0.62;
     private property <length> gutter: 48px;
     private property <bool> compact: root.height < 760px;
 
@@ -187,7 +193,7 @@ export component LauncherScreen inherits Rectangle {
                 border-width: 1px;
                 border-color: settings-touch.has-hover ? Theme.line : transparent;
                 background: root.launcher-view == 1 ? Theme.tan-10 : transparent;
-                opacity: root.game-running ? 0.45 : 1;
+                opacity: root.options-enabled ? 1 : 0.45;
                 animate border-color { duration: 150ms; }
                 Icon {
                     x: (parent.width - self.width) / 2;
@@ -197,7 +203,7 @@ export component LauncherScreen inherits Rectangle {
                     tint: root.launcher-view == 1 ? Theme.tan : (settings-touch.has-hover ? Theme.text : Theme.muted);
                 }
                 settings-touch := TouchArea {
-                    enabled: !root.game-running;
+                    enabled: root.options-enabled;
                     clicked => { root.launcher-view = 1; }
                 }
             }
@@ -309,13 +315,13 @@ export component LauncherScreen inherits Rectangle {
                         height: 1px;
                         background: Theme.line;
                     }
-                    if root.updating: Rectangle {
+                    if root.progress >= 0: Rectangle {
                         y: 0px;
                         height: 3px;
                         background: Theme.panel-3;
                         Rectangle {
                             x: 0px;
-                            width: parent.width * root.progress;
+                            width: parent.width * clamp(root.progress, 0, 1);
                             background: Theme.green;
                         }
                     }
@@ -325,31 +331,16 @@ export component LauncherScreen inherits Rectangle {
                         width: parent.width - root.gutter - right-group.width - 96px;
                         alignment: center;
                         spacing: 6px;
-                        if root.updating: HorizontalLayout {
-                            spacing: 8px;
-                            alignment: start;
-                            Text {
-                                text: root.de ? "Update 1.0.2 wird geladen" : "Downloading update 1.0.2";
-                                color: Theme.text;
-                                font-size: 15px;
-                                font-weight: 700;
-                            }
-                            Text { text: Math.round(root.progress * 100) + "%"; color: Theme.green; font-size: 15px; font-weight: 700; }
-                            Tag {
-                                text: root.de ? "Beispieldaten" : "Preview data";
-                                width: self.preferred-width;
-                                y: (parent.height - self.height) / 2;
-                            }
-                        }
-                        if !root.updating && root.status-title != "": Text {
+                        if root.status-title != "": Text {
                             text: root.status-title;
                             color: Theme.text;
                             font-size: 15px;
                             font-weight: 700;
+                            overflow: elide;
                         }
-                        if root.status-detail != "" && !root.updating: Text {
+                        if root.status-detail != "": Text {
                             text: root.status-detail;
-                            color: Theme.tan;
+                            color: root.status-tone == "danger" ? Theme.danger-text : root.status-tone == "muted" ? Theme.muted : Theme.tan;
                             font-size: 13px;
                             font-weight: 600;
                             overflow: elide;
@@ -363,6 +354,19 @@ export component LauncherScreen inherits Rectangle {
                             Text { text: root.version-text; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
                             FactSeparator { y: (parent.height - self.height) / 2; }
                             Text { text: root.patch-fact; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
+                            if root.patch-notes-available: FactSeparator { y: (parent.height - self.height) / 2; }
+                            // Ghost link to the patch notes (spec 4.4).
+                            if root.patch-notes-available: Text {
+                                text: root.de ? "Was ist neu" : "What's new";
+                                color: notes-touch.has-hover ? Theme.sand : Theme.tan;
+                                font-size: 13px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                notes-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.open-patch-notes(); }
+                                }
+                            }
                         }
                         if root.launch-error != "": Text {
                             text: root.launch-error;
@@ -388,29 +392,34 @@ export component LauncherScreen inherits Rectangle {
                             width: max(260px, go.preferred-width);
                             height: 54px;
                             go := GoButton {
-                                text: root.updating ? (root.de ? "Aktualisieren und spielen" : "Update and play") : root.play-text;
+                                text: root.play-text;
                                 icon: "play";
                                 large: true;
-                                enabled: root.updating || root.can-play;
+                                enabled: root.can-play;
                                 clicked => { root.play(); }
                             }
                         }
-                        if root.updating: Rectangle {
+                        if root.secondary-text != "": Rectangle {
                             x: play.x;
                             y: play.y + play.height + 2px;
                             width: play.width;
                             height: 24px;
+                            opacity: root.secondary-enabled ? 1 : 0.45;
                             Text {
                                 width: parent.width;
                                 height: parent.height;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
-                                text: root.de ? "Ohne Update spielen" : "Play without updating";
-                                color: skip-touch.has-hover ? Theme.sand : Theme.tan;
+                                text: root.secondary-text;
+                                color: skip-touch.has-hover && root.secondary-enabled ? Theme.sand : Theme.tan;
                                 font-size: 13px;
                                 font-weight: 700;
                             }
-                            skip-touch := TouchArea { }
+                            skip-touch := TouchArea {
+                                enabled: root.secondary-enabled;
+                                mouse-cursor: root.secondary-enabled ? pointer : default;
+                                clicked => { root.secondary-action(); }
+                            }
                         }
                         channel-select := ChannelSelect {
                             visible: root.has-test-client;

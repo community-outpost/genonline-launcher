@@ -428,6 +428,28 @@ impl ControlBarPro {
         Ok(removed)
     }
 
+    /// The files `remove_managed` would delete (contained in the game folder, not through a
+    /// link, existing), or `None` when no management file belongs to this folder. The updater
+    /// removes them through its rollback journal and then calls `forget`.
+    pub fn managed_files(&self, install_dir: &Path) -> Option<Vec<PathBuf>> {
+        let management = self.load_management(install_dir)?;
+        Some(
+            management
+                .files
+                .iter()
+                .filter_map(|name| fsutil::resolve_below(install_dir, name).ok())
+                .filter(|path| {
+                    fsutil::ensure_no_reparse_below(install_dir, path).is_ok() && path.is_file()
+                })
+                .collect(),
+        )
+    }
+
+    /// Deletes the management file (the end of `RemoveManaged`).
+    pub fn forget(&self) {
+        let _ = fs::remove_file(&self.state_file);
+    }
+
     /// `CleanupManagedInstallation`: best effort, for before an update.
     pub fn cleanup_managed_installation(&self, install_dir: &Path) {
         if let Err(error) = self.remove_managed(install_dir) {
