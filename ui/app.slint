@@ -4,7 +4,7 @@ import { LauncherScreen } from "screens/launcher.slint";
 import { Candidate, DiagItem, PrefValues } from "types.slint";
 import { Render } from "components/radar.slint";
 import { Diagnostics, ContentInfo, Prefs } from "state.slint";
-import { Chrome, ResizeFrame } from "components/window.slint";
+import { Chrome } from "components/window.slint";
 
 export { Render, Chrome, Candidate, DiagItem, PrefValues, Diagnostics, ContentInfo, Prefs }
 
@@ -15,9 +15,11 @@ export component App inherits Window {
     no-frame: true;
     preferred-width: 960px;
     preferred-height: 600px;
-    // Design size of the launcher home; larger windows stretch the hero.
+    // Fixed design size of the launcher: the window cannot be resized or maximised.
     min-width: 960px;
     min-height: 600px;
+    max-width: 960px;
+    max-height: 600px;
     background: Theme.ground;
     // Frame probe for GO_LAUNCHER_FPS when the renderer has no rendering notifier (software).
     // Off by default: reading animation-tick keeps the window redrawing.
@@ -203,5 +205,4 @@ export component App inherits Window {
         options-opened => { root.options-opened(); }
         eac-action => { root.eac-action(); }
     }
-    ResizeFrame { }
 }
