@@ -138,6 +138,15 @@ pub enum Secondary {
     PlayAnyway,
 }
 
+/// The patch notes page found for a release (spec 4.4): the offered release when an update is
+/// required, else the installed one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PatchNotes {
+    pub url: String,
+    /// Release identity the notes describe ("What's new in 240214").
+    pub release: String,
+}
+
 /// What a start-up recovery check found (`updater::helper::recover_in_process`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecoveryCheck {
@@ -166,7 +175,7 @@ pub struct MainPage {
     /// `_gameUpdateCheckInProgress`.
     pub check_in_flight: bool,
     /// The "What's new" link (spec 4.4).
-    pub patch_notes: Option<String>,
+    pub patch_notes: Option<PatchNotes>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -210,7 +219,7 @@ pub enum Event {
     Recovery(RecoveryCheck),
     /// "Restore installation".
     RecoveryRequested,
-    PatchNotes(Option<String>),
+    PatchNotes(Option<PatchNotes>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -503,7 +512,7 @@ impl MainPage {
                     effects.push(Effect::StartRecovery);
                 }
             }
-            Event::PatchNotes(url) => self.patch_notes = url,
+            Event::PatchNotes(notes) => self.patch_notes = notes,
         }
         effects
     }

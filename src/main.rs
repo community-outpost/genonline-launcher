@@ -10,7 +10,10 @@ use generals_online_prototype::{
     detect::{self, Candidate as DetectedFolder, SystemSources},
     eac::{EacError, EacLocations, EacService, EacStatus, SystemEacRunner},
     log,
-    main_page::{Effect, Event, MainPage, Network, Offer, Primary, RecoveryCheck, Secondary, View},
+    main_page::{
+        Effect, Event, MainPage, Network, Offer, PatchNotes, Primary, RecoveryCheck, Secondary,
+        View,
+    },
     mapcache,
     patch::{PatchDetector, ReleaseClient},
     paths::AppPaths,
@@ -41,6 +44,7 @@ slint::include_modules!();
 
 mod options_ui;
 mod prefs_ui;
+mod window_ui;
 
 /// At most this many detected folders are offered as cards.
 const MAX_CANDIDATE_CARDS: usize = 2;
@@ -166,7 +170,7 @@ fn apply_pills(ui: &App, release: Option<&str>, patch: &PatchStatus, language: L
 
 fn apply_home(ui: &App, home: &Home, language: Language) {
     apply_pills(ui, home.release.as_deref(), &home.patch, language);
-    ui.set_version_text(set_text(text::version_label(home.release.as_deref())));
+    ui.set_release_text(set_text(text::release_label(home.release.as_deref())));
     ui.set_patch_fact(set_text(text::patch_fact(&home.patch, language)));
     ui.set_anticheat_text(set_text(text::anticheat_fact(
         &home.anticheat_provider,
@@ -182,16 +186,23 @@ fn apply_page(ui: &App, shared: &Shared) {
     let view = page.view();
     ui.set_game_running(page.game_running);
     let home = text::home_text(page, language);
-    ui.set_status_title(set_text(home.title));
-    ui.set_status_detail(set_text(home.detail));
-    ui.set_status_tone(home.detail_tone.into());
+    ui.set_status_text(set_text(home.status));
+    ui.set_status_note(set_text(home.note));
+    ui.set_status_note_tone(home.note_tone.into());
     ui.set_progress(home.progress.unwrap_or(-1.0));
     ui.set_play_text(set_text(home.primary));
     ui.set_can_play(home.primary_enabled);
     ui.set_secondary_text(set_text(home.secondary));
     ui.set_secondary_enabled(home.secondary_enabled);
+    ui.set_cancel_available(home.cancel);
     ui.set_options_enabled(page.options_enabled());
     ui.set_patch_notes_available(page.patch_notes.is_some());
+    ui.set_patch_notes_release(set_text(
+        page.patch_notes
+            .as_ref()
+            .map(|notes| notes.release.clone())
+            .unwrap_or_default(),
+    ));
     ui.global::<Diagnostics>()
         .set_install_repair_enabled(page.options_enabled() && shared.launcher.is_some());
     ui.set_home_state(match view {
@@ -203,11 +214,7 @@ fn apply_page(ui: &App, shared: &Shared) {
     ui.set_home_note(set_text(text::home_note(view, language)));
     // The counters come from the API only; nothing is shown without a result.
     let stats = page.stats.unwrap_or_default();
-    ui.set_chip_text(set_text(if page.stats.is_some() {
-        text::players_online(stats.players, language)
-    } else {
-        String::new()
-    }));
+    ui.set_has_stats(page.stats.is_some());
     ui.set_lobbies(stats.lobbies.max(0));
     ui.set_lobbies_text(set_text(text::format_count(stats.lobbies, language)));
     ui.set_players_text(set_text(text::format_count(stats.players, language)));
@@ -377,7 +384,13 @@ fn spawn_update_check(ui: &App, state: &State) {
         let patch_notes = match notes_identity {
             Some(id) => {
                 let candidates = manifest::patch_notes_candidates(&settings, &id, notes.as_deref());
-                client.find_patch_notes(&candidates).await.map(String::from)
+                client
+                    .find_patch_notes(&candidates)
+                    .await
+                    .map(|url| PatchNotes {
+                        url: url.to_string(),
+                        release: id,
+                    })
             }
             None => None,
         };
@@ -793,7 +806,7 @@ fn enter_launcher(ui: &App, state: &State) {
         {
             log::error("Startup", "Could not remember the game folder", &error);
         }
-        ui.set_version_text(set_text(text::version_label(None)));
+        ui.set_release_text(set_text(text::release_label(None)));
         ui.set_patch_fact(SharedString::default());
         ui.set_anticheat_text(SharedString::default());
     }
@@ -1071,6 +1084,7 @@ fn run() -> Result<(), String> {
     if start_in_launcher {
         enter_launcher(&ui, &state);
     }
+    window_ui::wire(&ui);
     wire_setup(&ui, &state);
     wire_launcher(&ui, &state);
     options_ui::wire(&ui, &state);
@@ -1111,6 +1125,7 @@ fn select_renderer() -> &'static str {
         match slint::BackendSelector::new()
             .backend_name("winit".into())
             .renderer_name((*name).into())
+            .with_winit_window_attributes_hook(window_ui::window_attributes)
             .select()
         {
             Ok(()) => {
@@ -1323,13 +1338,27 @@ fn wire_launcher(ui: &App, state: &State) {
 
     let shared = state.clone();
     ui.on_open_patch_notes(move || {
-        let url = shared.borrow().page.patch_notes.clone();
+        let url = shared
+            .borrow()
+            .page
+            .patch_notes
+            .as_ref()
+            .map(|n| n.url.clone());
         if let Some(url) = url
             && let Err(error) = shell::open_url(&url)
         {
             log::warning(
                 "Launcher",
                 &format!("Could not open the patch notes: {error}"),
+            );
+        }
+    });
+
+    ui.on_open_help(|| {
+        if let Err(error) = shell::open_url(shell::SUPPORT_URL) {
+            log::warning(
+                "Launcher",
+                &format!("Could not open the support link: {error}"),
             );
         }
     });

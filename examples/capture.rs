@@ -5,7 +5,7 @@ use generals_online_prototype::{
     diagnostics::{CheckResult, DiagnosticsResult, GraphicsAdapter, NatType, view},
     eac::EacStatus,
     integrity::IntegrityResult,
-    main_page::{Event, MainPage, Offer, RecoveryCheck},
+    main_page::{Event, MainPage, Offer, PatchNotes, RecoveryCheck},
     mapcache,
     options_text::{self, Latest},
     pref_values,
@@ -68,9 +68,10 @@ impl Upd {
         }
         let required = !matches!(self, Self::UpToDate);
         page.reduce(Event::UpdateChecked(required.then(|| offer.clone())));
-        page.reduce(Event::PatchNotes(Some(
-            "https://www.playgenerals.online/patchnotes/240214".into(),
-        )));
+        page.reduce(Event::PatchNotes(Some(PatchNotes {
+            url: "https://www.playgenerals.online/patchnotes/240214".into(),
+            release: if required { "240214" } else { "240117" }.into(),
+        })));
         match self {
             Self::Downloading | Self::Verifying | Self::Permission | Self::Applying => {
                 page.reduce(Event::UpdateRequested);
@@ -170,8 +171,8 @@ impl Net {
             Self::Online => {
                 page.reduce(Event::StatsSucceeded {
                     stats: BasicStats {
-                        players: 1_412,
-                        lobbies: 34,
+                        players: 1_968,
+                        lobbies: 519,
                     },
                     protocol_label: "HTTP/2.0 · primary".into(),
                     latency_ms: 83,
@@ -199,6 +200,8 @@ struct Shot {
     /// 4 reset all).
     prompt: i32,
     channel: i32,
+    /// The channel menu of the version picker is open.
+    menu_open: bool,
     /// State of the Gameplay, Display, Audio and Social pages.
     prefs: PrefFix,
     /// Detected folders offered on the game-location page.
@@ -228,6 +231,7 @@ const BASE: Shot = Shot {
     options_tab: 1,
     prompt: 0,
     channel: 0,
+    menu_open: false,
     prefs: PrefFix::Clean,
     candidates: true,
     update: Upd::UpToDate,
@@ -236,7 +240,7 @@ const BASE: Shot = Shot {
     eac_error: false,
     diag: Diag::Idle,
     cbp: Cbp::Installed,
-    size: (1280., 800.),
+    size: (960., 600.),
 };
 
 /// A finished run with passed, warning and failed checks (fixture data, nothing measured).
@@ -615,15 +619,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
-            name: "launcher-home-min",
+            name: "launcher-home-large",
             stage: 3,
             update: Upd::Available,
-            size: (1120., 700.),
+            size: (1280., 800.),
             ..BASE
         },
         Shot {
             name: "launcher-home-ready",
             stage: 3,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-home-menu",
+            stage: 3,
+            menu_open: true,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-home-menu-test",
+            stage: 3,
+            channel: 1,
+            menu_open: true,
             ..BASE
         },
         Shot {
@@ -697,10 +714,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
-            name: "update-downloading-min",
+            name: "update-downloading-large",
             stage: 3,
             update: Upd::Downloading,
-            size: (1120., 700.),
+            size: (1280., 800.),
             ..BASE
         },
         Shot {
@@ -827,12 +844,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
-            name: "content-min",
+            name: "content-large",
             stage: 3,
             launcher_view: 1,
             options_tab: 4,
             cbp: Cbp::NotInstalled,
-            size: (1120., 700.),
+            size: (1280., 800.),
             ..BASE
         },
         Shot {
@@ -861,19 +878,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
-            name: "troubleshooting-results-min",
+            name: "troubleshooting-results-large",
             stage: 3,
             launcher_view: 1,
             options_tab: 5,
             diag: Diag::Done,
-            size: (1120., 700.),
+            size: (1280., 800.),
             ..BASE
         },
         Shot {
-            name: "launcher-options-min",
+            name: "launcher-options-large",
             stage: 3,
             launcher_view: 1,
-            size: (1120., 700.),
+            size: (1280., 800.),
             ..BASE
         },
         Shot {
@@ -926,11 +943,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
-            name: "options-gameplay-min",
+            name: "options-gameplay-large",
             stage: 3,
             launcher_view: 1,
             options_tab: 0,
-            size: (1120., 700.),
+            size: (1280., 800.),
             ..BASE
         },
         Shot {
@@ -942,12 +959,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
-            name: "options-gameplay-de-min",
+            name: "options-gameplay-de-large",
             stage: 3,
             language: 1,
             launcher_view: 1,
             options_tab: 0,
-            size: (1120., 700.),
+            size: (1280., 800.),
             ..BASE
         },
         Shot {
@@ -958,11 +975,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
-            name: "options-display-min",
+            name: "options-display-large",
             stage: 3,
             launcher_view: 1,
             options_tab: 1,
-            size: (1120., 700.),
+            size: (1280., 800.),
             ..BASE
         },
         Shot {
@@ -974,12 +991,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
-            name: "options-display-de-min",
+            name: "options-display-de-large",
             stage: 3,
             language: 1,
             launcher_view: 1,
             options_tab: 1,
-            size: (1120., 700.),
+            size: (1280., 800.),
             ..BASE
         },
         Shot {
@@ -990,11 +1007,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
-            name: "options-audio-min",
+            name: "options-audio-large",
             stage: 3,
             launcher_view: 1,
             options_tab: 2,
-            size: (1120., 700.),
+            size: (1280., 800.),
             ..BASE
         },
         Shot {
@@ -1006,12 +1023,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
-            name: "options-audio-de-min",
+            name: "options-audio-de-large",
             stage: 3,
             language: 1,
             launcher_view: 1,
             options_tab: 2,
-            size: (1120., 700.),
+            size: (1280., 800.),
             ..BASE
         },
         Shot {
@@ -1022,11 +1039,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
-            name: "options-social-min",
+            name: "options-social-large",
             stage: 3,
             launcher_view: 1,
             options_tab: 3,
-            size: (1120., 700.),
+            size: (1280., 800.),
             ..BASE
         },
         Shot {
@@ -1038,12 +1055,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
-            name: "options-social-de-min",
+            name: "options-social-de-large",
             stage: 3,
             language: 1,
             launcher_view: 1,
             options_tab: 3,
-            size: (1120., 700.),
+            size: (1280., 800.),
             ..BASE
         },
         Shot {
@@ -1088,12 +1105,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
-            name: "options-dirty-min",
+            name: "options-dirty-large",
             stage: 3,
             launcher_view: 1,
             options_tab: 0,
             prefs: PrefFix::Dirty,
-            size: (1120., 700.),
+            size: (1280., 800.),
             ..BASE
         },
         Shot {
@@ -1106,13 +1123,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
-            name: "options-dirty-de-min",
+            name: "options-dirty-de-large",
             stage: 3,
             language: 1,
             launcher_view: 1,
             options_tab: 1,
             prefs: PrefFix::Dirty,
-            size: (1120., 700.),
+            size: (1280., 800.),
             ..BASE
         },
         Shot {
@@ -1133,14 +1150,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
-            name: "options-prompt-leave-de-min",
+            name: "options-prompt-leave-de-large",
             stage: 3,
             language: 1,
             launcher_view: 1,
             options_tab: 1,
             prompt: 1,
             prefs: PrefFix::Dirty,
-            size: (1120., 700.),
+            size: (1280., 800.),
             ..BASE
         },
         Shot {
@@ -1187,14 +1204,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
-            name: "options-game-running-de-min",
+            name: "options-game-running-de-large",
             stage: 3,
             language: 1,
             launcher_view: 1,
             options_tab: 3,
             prefs: PrefFix::Running,
             net: Net::Running,
-            size: (1120., 700.),
+            size: (1280., 800.),
             ..BASE
         },
         Shot {
@@ -1241,6 +1258,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         slint::platform::update_timers_and_animations();
         app.set_options_prompt(shot.prompt);
         app.set_channel(shot.channel);
+        app.set_channel_menu_open(shot.menu_open);
         let de = shot.language == 1;
         let cards = if shot.candidates {
             vec![
@@ -1263,46 +1281,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.set_exe_tone("green".into());
         app.set_patch_text("1.0.1".into());
         app.set_patch_tone("green".into());
-        app.set_version_text("Version 240117".into());
-        app.set_patch_fact(
-            if de {
-                "Community-Patch 1.0.1"
-            } else {
-                "Community patch 1.0.1"
-            }
-            .into(),
-        );
-        app.set_anticheat_text(
-            if de {
-                "Easy Anti-Cheat bereit"
-            } else {
-                "Easy Anti-Cheat ready"
-            }
-            .into(),
-        );
-        app.set_anticheat_ready(true);
-        app.set_has_test_client(true);
         let language = if de {
             Language::German
         } else {
             Language::English
         };
+        app.set_release_text(text::release_label(Some("240117")).into());
+        app.set_patch_fact(
+            text::patch_fact(&PatchStatus::Recognized("1.0.1".into()), language).into(),
+        );
+        app.set_anticheat_text(text::anticheat_fact("easyanticheat", true, language).into());
+        app.set_anticheat_ready(true);
+        app.set_has_test_client(true);
         let mut page = shot.net.page();
         shot.update.apply(&mut page);
         let view = page.view();
         let stats = page.stats.unwrap_or_default();
         app.set_game_running(page.game_running);
         let home = text::home_text(&page, language);
-        app.set_status_title(home.title.into());
-        app.set_status_detail(home.detail.into());
-        app.set_status_tone(home.detail_tone.into());
+        app.set_status_text(home.status.into());
+        app.set_status_note(home.note.into());
+        app.set_status_note_tone(home.note_tone.into());
         app.set_progress(home.progress.unwrap_or(-1.0));
         app.set_play_text(home.primary.into());
         app.set_can_play(home.primary_enabled);
         app.set_secondary_text(home.secondary.into());
         app.set_secondary_enabled(home.secondary_enabled);
+        app.set_cancel_available(home.cancel);
         app.set_options_enabled(page.options_enabled());
         app.set_patch_notes_available(page.patch_notes.is_some());
+        app.set_patch_notes_release(
+            page.patch_notes
+                .as_ref()
+                .map(|notes| notes.release.clone())
+                .unwrap_or_default()
+                .into(),
+        );
         app.set_home_state(match shot.net {
             Net::Online => 0,
             Net::Checking => 1,
@@ -1310,14 +1324,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Net::Running => 3,
         });
         app.set_home_note(text::home_note(view, language).into());
-        app.set_chip_text(
-            if page.stats.is_some() {
-                text::players_online(stats.players, language)
-            } else {
-                String::new()
-            }
-            .into(),
-        );
+        app.set_has_stats(page.stats.is_some());
         app.set_lobbies(stats.lobbies);
         app.set_lobbies_text(text::format_count(stats.lobbies, language).into());
         app.set_players_text(text::format_count(stats.players, language).into());

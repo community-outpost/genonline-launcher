@@ -4,17 +4,20 @@ import { LauncherScreen } from "screens/launcher.slint";
 import { Candidate, DiagItem, PrefValues } from "types.slint";
 import { Render } from "components/radar.slint";
 import { Diagnostics, ContentInfo, Prefs } from "state.slint";
+import { Chrome, ResizeFrame } from "components/window.slint";
 
-export { Render, Candidate, DiagItem, PrefValues, Diagnostics, ContentInfo, Prefs }
+export { Render, Chrome, Candidate, DiagItem, PrefValues, Diagnostics, ContentInfo, Prefs }
 
 export component App inherits Window {
     title: "Generals Online";
     icon: @image-url("assets/generals-online-icon-256.png");
-    preferred-width: 1280px;
-    preferred-height: 800px;
-    // The launcher home adapts down to this size: the radar scales with the stage.
-    min-width: 1120px;
-    min-height: 700px;
+    // Frameless: the screens draw the title area, drag region and window controls (`Chrome`).
+    no-frame: true;
+    preferred-width: 960px;
+    preferred-height: 600px;
+    // Design size of the launcher home; larger windows stretch the hero.
+    min-width: 960px;
+    min-height: 600px;
     background: Theme.ground;
     // Frame probe for GO_LAUNCHER_FPS when the renderer has no rendering notifier (software).
     // Off by default: reading animation-tick keeps the window redrawing.
@@ -40,21 +43,22 @@ export component App inherits Window {
     in property <string> patch-text;
     in property <string> patch-tone: "tan";
     // Launcher home facts and state.
-    in property <string> version-text: "Version —";
+    // The installed release for the version picker ("240117" or "—").
+    in property <string> release-text: "—";
     in property <string> patch-fact;
     in property <string> anticheat-text;
     in property <bool> anticheat-ready;
     in property <bool> has-test-client;
     in property <bool> game-running;
-    in property <string> status-title;
     in property <string> launch-error;
     in property <string> play-text;
     in property <bool> can-play: true;
     // Network and game state: 0 online (stats shown), 1 checking, 2 unavailable, 3 game running.
     in property <int> home-state: 1;
+    // The live pill without counters ("Checking…", "Online services unavailable"); empty hides it.
     in property <string> home-note;
-    in property <string> status-detail;
-    in property <string> chip-text;
+    // Stats from the API are available: the pill shows players and open lobbies.
+    in property <bool> has-stats;
     in property <int> lobbies;
     in property <string> lobbies-text;
     in property <string> players-text;
@@ -69,20 +73,27 @@ export component App inherits Window {
     in property <bool> eac-action-enabled;
     in property <string> eac-message;
     in property <bool> eac-message-error;
-    // Action bar: detail tone (muted | tan | danger), the progress line (0..1, hidden below 0),
-    // the link under the primary button, the Options gear and the "What's new" link.
-    in property <string> status-tone: "tan";
+    // Play bar: the status line and its note (tone muted | tan | danger), the progress of the
+    // primary button (0..1, hidden below 0), the secondary action and whether it is "Cancel
+    // download", the Options button and the patch notes (with the release they describe).
+    in property <string> status-text;
+    in property <string> status-note;
+    in property <string> status-note-tone: "muted";
     in property <float> progress: -1;
     in property <string> secondary-text;
     in property <bool> secondary-enabled;
+    in property <bool> cancel-available;
     in property <bool> options-enabled: true;
     in property <bool> patch-notes-available;
+    in property <string> patch-notes-release;
     // Launcher stage only: 0 home, 1 options. Options tab: 0 Gameplay ... 5 Troubleshooting.
     in-out property <int> launcher-view: 0;
     in-out property <int> options-tab: 1;
     // Screenshot fixture only: the question open in the Options action bar.
     in-out property <int> options-prompt: 0;
     in-out property <int> channel: 0;
+    // The channel menu of the version picker (in-out for the screenshot example).
+    in-out property <bool> channel-menu-open;
     private property <bool> de: root.language == 1;
     callback advance();
     callback go-back();
@@ -93,16 +104,18 @@ export component App inherits Window {
     callback pick-candidate(int);
     // The primary button: Play, Update and play, Retry update or Restore installation.
     callback play();
-    // The link under it: Play without updating, Cancel download or Play anyway.
+    // The secondary action: Play without updating, Cancel download or Play anyway.
     callback secondary-action();
     callback open-patch-notes();
+    // Header Help button: the community support link.
+    callback open-help();
     callback channel-changed(int);
     // The Options view was opened: refresh the anti-cheat service state.
     callback options-opened();
     // Install or repair the anti-cheat service (elevated, user click only).
     callback eac-action();
 
-    // Ground with a soft tan glow near the top right.
+    // Ground with a soft tan glow near the top right (setup screens; the home covers it).
     Rectangle {
         clip: true;
         Rectangle {
@@ -142,20 +155,18 @@ export component App inherits Window {
         exe-tone: root.exe-tone;
         patch-text: root.patch-text;
         patch-tone: root.patch-tone;
-        version-text: root.version-text;
+        release-text: root.release-text;
         patch-fact: root.patch-fact;
         anticheat-text: root.anticheat-text;
         anticheat-ready: root.anticheat-ready;
         has-test-client: root.has-test-client;
         game-running: root.game-running;
-        status-title: root.status-title;
         launch-error: root.launch-error;
         play-text: root.play-text;
         can-play: root.can-play;
         home-state: root.home-state;
         home-note: root.home-note;
-        status-detail: root.status-detail;
-        chip-text: root.chip-text;
+        has-stats: root.has-stats;
         lobbies: root.lobbies;
         lobbies-text: root.lobbies-text;
         players-text: root.players-text;
@@ -169,21 +180,28 @@ export component App inherits Window {
         eac-action-enabled: root.eac-action-enabled;
         eac-message: root.eac-message;
         eac-message-error: root.eac-message-error;
-        status-tone: root.status-tone;
+        status-text: root.status-text;
+        status-note: root.status-note;
+        status-note-tone: root.status-note-tone;
         progress: root.progress;
         secondary-text: root.secondary-text;
         secondary-enabled: root.secondary-enabled;
+        cancel-available: root.cancel-available;
         options-enabled: root.options-enabled;
         patch-notes-available: root.patch-notes-available;
+        patch-notes-release: root.patch-notes-release;
         launcher-view <=> root.launcher-view;
         options-tab <=> root.options-tab;
         options-prompt <=> root.options-prompt;
         channel <=> root.channel;
+        channel-menu-open <=> root.channel-menu-open;
         play => { root.play(); }
         secondary-action => { root.secondary-action(); }
         open-patch-notes => { root.open-patch-notes(); }
+        open-help => { root.open-help(); }
         channel-changed(index) => { root.channel-changed(index); }
         options-opened => { root.options-opened(); }
         eac-action => { root.eac-action(); }
     }
+    ResizeFrame { }
 }

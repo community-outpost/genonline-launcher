@@ -1,0 +1,95 @@
+import { Theme } from "../theme.slint";
+
+// The window is frameless (`no-frame`): the screens draw their own title area. Rust wires these
+// callbacks to the winit window (see `wire_window` in src/main.rs).
+export global Chrome {
+    // The window is maximised: the resize border is hidden.
+    in property <bool> maximized;
+    // A left press on an empty part of a title area: move the window (a second press within the
+    // double-click time toggles maximise instead).
+    callback drag();
+    callback minimize();
+    // Close through the normal shutdown path (same as the system close).
+    callback close();
+    // Start resizing from an edge: 0 north, 1 south, 2 east, 3 west, 4 north-east, 5 north-west,
+    // 6 south-east, 7 south-west.
+    callback resize(int);
+}
+
+// Empty title-area surface: a left press starts moving the window. Put it below the interactive
+// children of the title area so their own touch areas win.
+export component DragArea inherits TouchArea {
+    pointer-event(event) => {
+        if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+            Chrome.drag();
+        }
+    }
+}
+
+component CaptionButton inherits Rectangle {
+    in property <bool> danger;
+    // "minimize" or "close".
+    in property <string> glyph;
+    callback clicked();
+    width: 46px;
+    height: 32px;
+    background: touch.has-hover ? (root.danger ? Theme.red : Theme.surface) : transparent;
+    accessible-role: button;
+    accessible-label: root.glyph == "close" ? "Close" : "Minimise";
+    accessible-action-default => { root.clicked(); }
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 10px;
+        height: 10px;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        commands: root.glyph == "close" ? "M0 0 L10 10 M10 0 L0 10" : "M0 5 L10 5";
+        stroke: touch.has-hover ? (root.danger ? #FFFFFF : Theme.text) : Theme.muted;
+        stroke-width: 1px;
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// Minimise and Close, 46 x 32 each, for the top-right corner of a title area.
+export component WindowControls inherits HorizontalLayout {
+    height: 32px;
+    width: 92px;
+    CaptionButton {
+        glyph: "minimize";
+        clicked => { Chrome.minimize(); }
+    }
+    CaptionButton {
+        glyph: "close";
+        danger: true;
+        clicked => { Chrome.close(); }
+    }
+}
+
+component Edge inherits TouchArea {
+    in property <int> direction;
+    pointer-event(event) => {
+        if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+            Chrome.resize(root.direction);
+        }
+    }
+}
+
+// Invisible resize border over the window edges (a frameless window has no native one).
+// Declare it last so it sits above the content.
+export component ResizeFrame inherits Rectangle {
+    private property <length> edge: 5px;
+    private property <length> corner: 10px;
+    if !Chrome.maximized: Rectangle {
+        Edge { x: root.corner; y: 0px; width: root.width - 2 * root.corner; height: root.edge; direction: 0; mouse-cursor: ns-resize; }
+        Edge { x: root.corner; y: root.height - root.edge; width: root.width - 2 * root.corner; height: root.edge; direction: 1; mouse-cursor: ns-resize; }
+        Edge { x: root.width - root.edge; y: root.corner; width: root.edge; height: root.height - 2 * root.corner; direction: 2; mouse-cursor: ew-resize; }
+        Edge { x: 0px; y: root.corner; width: root.edge; height: root.height - 2 * root.corner; direction: 3; mouse-cursor: ew-resize; }
+        Edge { x: root.width - root.corner; y: 0px; width: root.corner; height: root.edge; direction: 4; mouse-cursor: nesw-resize; }
+        Edge { x: 0px; y: 0px; width: root.corner; height: root.edge; direction: 5; mouse-cursor: nwse-resize; }
+        Edge { x: root.width - root.corner; y: root.height - root.corner; width: root.corner; height: root.corner; direction: 6; mouse-cursor: nwse-resize; }
+        Edge { x: 0px; y: root.height - root.corner; width: root.corner; height: root.corner; direction: 7; mouse-cursor: nesw-resize; }
+    }
+}

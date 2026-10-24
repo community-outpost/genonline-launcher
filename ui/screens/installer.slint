@@ -5,6 +5,7 @@ import { Field, Select, Checkbox } from "../components/field.slint";
 import { Plate, StatusPill, NoticeTag, Tag, KeyValue } from "../components/surface.slint";
 import { StepItem } from "../components/nav.slint";
 import { Candidate } from "../types.slint";
+import { DragArea, WindowControls } from "../components/window.slint";
 
 component Scrims inherits Rectangle {
     // The website hero scrims, in order: horizontal, bottom, top.
@@ -121,10 +122,11 @@ export component InstallerScreen inherits Rectangle {
     private property <bool> on-review: root.stage == 2;
 
     VerticalLayout {
-        // Top bar
+        // Title bar (the window is frameless): drag region, legal note and the window controls.
         Rectangle {
-            height: 36px;
+            height: 32px;
             background: Theme.topbar;
+            DragArea { }
             Rectangle {
                 y: parent.height - 1px;
                 height: 1px;
@@ -138,8 +140,12 @@ export component InstallerScreen inherits Rectangle {
                 font-size: 12.5px;
                 vertical-alignment: center;
             }
+            WindowControls {
+                x: parent.width - self.width;
+                y: 0px;
+            }
             Text {
-                x: parent.width - self.width - 28px;
+                x: parent.width - self.width - 92px - 16px;
                 height: parent.height;
                 text: root.de ? "Einrichtung" : "Setup";
                 color: Theme.legal;
@@ -150,7 +156,7 @@ export component InstallerScreen inherits Rectangle {
         }
         // Header
         Rectangle {
-            height: 72px;
+            height: 60px;
             background: Theme.header;
             Rectangle {
                 y: parent.height - 1px;
@@ -159,9 +165,9 @@ export component InstallerScreen inherits Rectangle {
             }
             Image {
                 x: 28px;
-                y: 12px;
-                height: 48px;
-                width: 127px;
+                y: 10px;
+                height: 40px;
+                width: 106px;
                 source: @image-url("../assets/generals-online-horizontal.svg");
                 image-fit: contain;
             }
@@ -177,12 +183,12 @@ export component InstallerScreen inherits Rectangle {
         HorizontalLayout {
             // Step rail
             Rectangle {
-                width: 288px;
+                width: 248px;
                 VerticalLayout {
-                    padding-left: 24px;
-                    padding-right: 20px;
-                    padding-top: 32px;
-                    padding-bottom: 24px;
+                    padding-left: 20px;
+                    padding-right: 18px;
+                    padding-top: 22px;
+                    padding-bottom: 20px;
                     spacing: 6px;
                     Text {
                         text: root.de ? "Einrichtung" : "Setup";
@@ -230,10 +236,10 @@ export component InstallerScreen inherits Rectangle {
                 horizontal-stretch: 1;
                 // Stage 0: hero
                 if root.stage == 0: Rectangle {
-                    x: 28px;
-                    y: 28px;
-                    width: parent.width - 56px;
-                    height: parent.height - 48px;
+                    x: 24px;
+                    y: 20px;
+                    width: parent.width - 48px;
+                    height: parent.height - 40px;
                     border-radius: 8px;
                     border-width: 1px;
                     border-color: Theme.plate-ring;
@@ -246,12 +252,12 @@ export component InstallerScreen inherits Rectangle {
                     }
                     Scrims { }
                     VerticalLayout {
-                        padding-left: 48px;
-                        padding-right: 48px;
-                        padding-top: 40px;
-                        padding-bottom: 40px;
+                        padding-left: 36px;
+                        padding-right: 36px;
+                        padding-top: 24px;
+                        padding-bottom: 24px;
                         alignment: center;
-                        spacing: 22px;
+                        spacing: 16px;
                         HorizontalLayout {
                             alignment: start;
                             NoticeTag { text: root.de ? "VORSCHAU-BUILD" : "PREVIEW BUILD"; }
@@ -260,13 +266,13 @@ export component InstallerScreen inherits Rectangle {
                             Text {
                                 text: root.de ? "WILLKOMMEN BEI" : "WELCOME TO";
                                 color: Theme.text;
-                                font-size: 54px;
+                                font-size: 44px;
                                 font-weight: 700;
                             }
                             Text {
                                 text: "GENERALS ONLINE.";
                                 color: Theme.tan;
-                                font-size: 54px;
+                                font-size: 44px;
                                 font-weight: 700;
                             }
                         }
@@ -309,21 +315,21 @@ export component InstallerScreen inherits Rectangle {
                 if root.stage == 1: VerticalLayout {
                     padding-left: 32px;
                     padding-right: 28px;
-                    padding-top: 30px;
-                    padding-bottom: 12px;
-                    spacing: 16px;
+                    padding-top: 18px;
+                    padding-bottom: 10px;
+                    spacing: 10px;
                     VerticalLayout {
                         spacing: 6px;
                         Text {
                             text: root.de ? "FINDE DEIN SPIEL." : "LOCATE YOUR GAME.";
                             color: Theme.text;
-                            font-size: 34px;
+                            font-size: 30px;
                             font-weight: 700;
                         }
                         Text {
                             text: root.de ? "Wähle den vorhandenen Zero-Hour-Ordner. Deine Dateien bleiben unverändert." : "Use your existing Zero Hour folder. Your files stay untouched.";
                             color: Theme.muted;
-                            font-size: 16px;
+                            font-size: 15px;
                         }
                     }
                     Plate {
@@ -386,36 +392,36 @@ export component InstallerScreen inherits Rectangle {
                 if root.stage == 2: VerticalLayout {
                     padding-left: 32px;
                     padding-right: 28px;
-                    padding-top: 30px;
-                    padding-bottom: 12px;
-                    spacing: 16px;
+                    padding-top: 18px;
+                    padding-bottom: 10px;
+                    spacing: 10px;
                     VerticalLayout {
                         spacing: 6px;
                         Text {
                             text: root.de ? "ALLES IM BLICK." : "REVIEW YOUR SETUP.";
                             color: Theme.text;
-                            font-size: 34px;
+                            font-size: 30px;
                             font-weight: 700;
                         }
                         Text {
                             text: root.de ? "Prüfe die Angaben, bevor deine Einrichtung gespeichert wird." : "Check the details before your setup is saved.";
                             color: Theme.muted;
-                            font-size: 16px;
+                            font-size: 15px;
                         }
                     }
                     HorizontalLayout {
                         spacing: 12px;
                         Plate {
-                            preferred-width: 540px;
-                            horizontal-stretch: 0;
-                            pad: 24px;
-                            gap: 4px;
+                            preferred-width: 100px;
+                            horizontal-stretch: 3;
+                            pad: 18px;
+                            gap: 0px;
                             Text {
                                 text: root.de ? "Spielordner" : "Game folder";
                                 color: Theme.text;
                                 font-size: 20px;
                                 font-weight: 700;
-                                height: 34px;
+                                height: 28px;
                             }
                             KeyValue { label: root.de ? "Ordner" : "Folder"; value: root.game-path; }
                             KeyValue {
@@ -430,9 +436,9 @@ export component InstallerScreen inherits Rectangle {
                         }
                         Plate {
                             preferred-width: 100px;
-                            horizontal-stretch: 1;
-                            pad: 24px;
-                            gap: 12px;
+                            horizontal-stretch: 2;
+                            pad: 18px;
+                            gap: 8px;
                             accent: true;
                             Text {
                                 text: root.de ? "Was passiert" : "What happens";
@@ -448,12 +454,12 @@ export component InstallerScreen inherits Rectangle {
                             ]: HorizontalLayout {
                                 spacing: 10px;
                                 Icon { name: "check"; size: 16px; tint: Theme.green; y: 2px; }
-                                Text { text: line; color: Theme.nav; font-size: 14.5px; wrap: word-wrap; }
+                                Text { text: line; color: Theme.nav; font-size: 14px; wrap: word-wrap; }
                             }
                         }
                     }
                     Plate {
-                        pad: 20px;
+                        pad: 16px;
                         Checkbox {
                             checked <=> root.acknowledged;
                             text: root.de ? "Das ist mein Zero-Hour-Ordner." : "This is my Zero Hour folder.";
@@ -466,7 +472,7 @@ export component InstallerScreen inherits Rectangle {
         }
         // Footer
         Rectangle {
-            height: 76px;
+            height: 68px;
             background: Theme.topbar;
             Rectangle {
                 y: 0px;
