@@ -20,6 +20,8 @@ cargo run --manifest-path prototypes/rust-launcher/Cargo.toml -- --data-dir D:\S
 
 Without the flag the app uses the real locations. With `--data-dir`, the environment variable `GO_LAUNCHER_UPDATE_BASE=<url>` points the updater at another base URL (`<url>manifest.json`, `<url>VersionManifest`, `<url><package>`; plain http allowed) for local testing; it is ignored without `--data-dir`. Detection of the game is always read-only against the real registry, Steam libraries and file system. Any other command-line argument is forwarded to the game, as the C# launcher does (`-win`, `-xres N` and `-yres N` also override the saved launch options).
 
+**Renderer.** The app tries Skia (Direct3D on Windows), then FemtoVG if compiled in, then Slint's software renderer, and logs the one in use (`[Renderer]` in the log). `GO_LAUNCHER_RENDERER=software|skia|femtovg` forces a renderer for troubleshooting (software is always the last fallback; a GPU surface that fails when the window is shown restarts the app once on software). `GO_LAUNCHER_FPS=1` logs the average frame rate every two seconds, counted from the animation clock.
+
 Do **not** point `--data-dir` at your game folder. Pressing Play in a `--data-dir` session still starts the real game executable of the selected folder, and **"Update and play" or "Repair installation" really updates the selected game folder** (after a UAC prompt): use a copy of the game for that.
 
 ### What you see
@@ -123,4 +125,4 @@ The launcher home is a thin header (logo, live-count chip, Options gear), a full
 
 **Fonts.** The site's typeface, Play (400, 700), is bundled in `ui/fonts/` from [google/fonts](https://github.com/google/fonts/tree/main/ofl/play) under the SIL Open Font License 1.1 (`ui/fonts/OFL.txt`) and imported at the top of `ui/theme.slint`.
 
-Approximations: no backdrop blur (near-opaque header), no inset shadows (child rectangles), uppercase headings are written in the strings, and the radar sweep is drawn as recomputed path wedges because the software renderer cannot rotate paths. The minimum window is 1120×700; the radar scales with the stage. Elements without explicit `x`/`y` are centred by Slint, so full-width or full-height overlays pin their position explicitly.
+Approximations: no backdrop blur (near-opaque header), no inset shadows (child rectangles), uppercase headings are written in the strings, and the radar sweep is drawn as recomputed path wedges only on the software renderer, which cannot rotate paths (GPU renderers rotate one static cached sweep layer; `Render.gpu` selects the variant, and the screenshots use the software one). The minimum window is 1120×700; the radar scales with the stage. Elements without explicit `x`/`y` are centred by Slint, so full-width or full-height overlays pin their position explicitly.

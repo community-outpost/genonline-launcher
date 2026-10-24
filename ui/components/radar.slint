@@ -1,5 +1,11 @@
 import { Theme } from "../theme.slint";
 
+// Set from Rust: true when a GPU renderer is active. The software renderer cannot rotate paths,
+// so it keeps the recomputed-wedge sweep; GPU renderers rotate one static, cached sweep layer.
+export global Render {
+    in property <bool> gpu: false;
+}
+
 // One slice of the radar sweep: a circular sector ending at `head`.
 component Wedge inherits Path {
     in property <angle> head;
@@ -96,69 +102,102 @@ export component Radar inherits Rectangle {
 
     clip: true;
 
-    // Soft green glow centred on the van. Kept inside the bounds: the software renderer
-    // drops parts of radial gradients whose rectangle extends past the clip.
+    // Static atmosphere (nothing here depends on animation-tick): cached as one layer on GPU renderers.
     Rectangle {
-        x: root.cx - self.width / 2;
-        y: 0px;
-        width: (root.width - root.cx) * 2;
-        height: root.height;
-        background: @radial-gradient(circle, Theme.radar-core.with-alpha(0.95) 0%, Theme.radar-core.with-alpha(0.55) 30%, Theme.radar-edge.with-alpha(0.25) 55%, transparent 70%);
-    }
-    // 24px grid over the radar half only.
-    for i in 60: Rectangle {
-        x: root.width * 0.3 + i * 24px;
-        width: 1px;
-        height: parent.height;
-        background: Theme.radar-grid;
-    }
-    for i in 50: Rectangle {
-        y: Math.mod(root.cy / 1px, 24) * 1px + i * 24px - 24px;
-        x: root.width * 0.3;
-        height: 1px;
-        width: parent.width;
-        background: Theme.radar-grid;
-    }
-    // World dot map (viewBox 360 x 134).
-    Image {
-        x: root.map-x;
-        y: root.cy - self.height / 2;
-        width: root.map-w;
-        height: root.map-w * 134 / 360;
-        source: @image-url("../assets/world-dots.svg");
-        image-fit: fill;
-        opacity: 0.45;
-    }
-    // Rings.
-    for i in 8: Rectangle {
-        x: root.cx - (i + 1) * root.ring;
-        y: root.cy - (i + 1) * root.ring;
-        width: (i + 1) * root.ring * 2;
-        height: self.width;
-        border-radius: self.width / 2;
-        border-width: 1.5px;
-        border-color: Theme.radar-ring.with-alpha(0.16 * (1 - i * 0.07));
+        cache-rendering-hint: Render.gpu;
+        // Soft green glow centred on the van. Kept inside the bounds: the software renderer
+        // drops parts of radial gradients whose rectangle extends past the clip.
+        Rectangle {
+            x: root.cx - self.width / 2;
+            y: 0px;
+            width: (root.width - root.cx) * 2;
+            height: root.height;
+            background: @radial-gradient(circle, Theme.radar-core.with-alpha(0.95) 0%, Theme.radar-core.with-alpha(0.55) 30%, Theme.radar-edge.with-alpha(0.25) 55%, transparent 70%);
+        }
+        // 24px grid over the radar half only.
+        for i in 60: Rectangle {
+            x: root.width * 0.3 + i * 24px;
+            width: 1px;
+            height: parent.height;
+            background: Theme.radar-grid;
+        }
+        for i in 50: Rectangle {
+            y: Math.mod(root.cy / 1px, 24) * 1px + i * 24px - 24px;
+            x: root.width * 0.3;
+            height: 1px;
+            width: parent.width;
+            background: Theme.radar-grid;
+        }
+        // World dot map (viewBox 360 x 134).
+        Image {
+            x: root.map-x;
+            y: root.cy - self.height / 2;
+            width: root.map-w;
+            height: root.map-w * 134 / 360;
+            source: @image-url("../assets/world-dots.svg");
+            image-fit: fill;
+            opacity: 0.45;
+        }
+        // Rings.
+        for i in 8: Rectangle {
+            x: root.cx - (i + 1) * root.ring;
+            y: root.cy - (i + 1) * root.ring;
+            width: (i + 1) * root.ring * 2;
+            height: self.width;
+            border-radius: self.width / 2;
+            border-width: 1.5px;
+            border-color: Theme.radar-ring.with-alpha(0.16 * (1 - i * 0.07));
+        }
     }
     // Sweep: fading wedges whose geometry follows the rotation (one turn every 5 seconds).
-    for k in 14: Wedge {
-        x: root.cx - root.sweep;
-        y: root.cy - root.sweep;
-        width: root.sweep * 2;
-        height: root.sweep * 2;
-        head: root.angle - (13 - k) * 3.2deg;
-        span: 3.4deg;
-        alpha: 0.03 + 0.26 * Math.pow((k + 1) / 14, 1.7);
+    if !Render.gpu: Rectangle {
+        for k in 14: Wedge {
+            x: root.cx - root.sweep;
+            y: root.cy - root.sweep;
+            width: root.sweep * 2;
+            height: root.sweep * 2;
+            head: root.angle - (13 - k) * 3.2deg;
+            span: 3.4deg;
+            alpha: 0.03 + 0.26 * Math.pow((k + 1) / 14, 1.7);
+        }
+        Path {
+            x: root.cx - root.sweep;
+            y: root.cy - root.sweep;
+            width: root.sweep * 2;
+            height: root.sweep * 2;
+            viewbox-width: 720;
+            viewbox-height: 720;
+            commands: "M 360 360 L " + (360 + 360 * Math.cos(root.angle)) + " " + (360 + 360 * Math.sin(root.angle));
+            stroke: #A0E68C.with-alpha(0.6);
+            stroke-width: 1.5px;
+        }
     }
-    Path {
+    // GPU sweep: the same wedges at a fixed geometry inside one layer that only rotates.
+    if Render.gpu: Rectangle {
         x: root.cx - root.sweep;
         y: root.cy - root.sweep;
         width: root.sweep * 2;
         height: root.sweep * 2;
-        viewbox-width: 720;
-        viewbox-height: 720;
-        commands: "M 360 360 L " + (360 + 360 * Math.cos(root.angle)) + " " + (360 + 360 * Math.sin(root.angle));
-        stroke: #A0E68C.with-alpha(0.6);
-        stroke-width: 1.5px;
+        cache-rendering-hint: true;
+        transform-rotation: root.angle;
+        for k in 14: Wedge {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            head: -(13 - k) * 3.2deg;
+            span: 3.4deg;
+            alpha: 0.03 + 0.26 * Math.pow((k + 1) / 14, 1.7);
+        }
+        Path {
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: 720;
+            viewbox-height: 720;
+            commands: "M 360 360 L 720 360";
+            stroke: #A0E68C.with-alpha(0.6);
+            stroke-width: 1.5px;
+        }
     }
     // Edge scrims: fade the field into the ground on the left, top and bottom.
     Rectangle {

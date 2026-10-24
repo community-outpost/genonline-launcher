@@ -944,12 +944,10 @@ fn run() -> Result<(), String> {
     let session = app_state::initial_session(&paths, &updater);
     log::info("Startup", &format!("Starting in {:?}", session.stage));
 
-    slint::BackendSelector::new()
-        .backend_name("winit".into())
-        .renderer_name("software".into())
-        .select()
-        .map_err(|e| e.to_string())?;
+    let renderer = select_renderer();
     let ui = App::new().map_err(|e| e.to_string())?;
+    ui.global::<Render>().set_gpu(renderer != "software");
+    install_fps_counter(&ui);
     ui.set_play_text(set_text(text::play_label(session.language)));
     // Spec 7: a pending Windows restart is announced at startup.
     if let Some(pending) = restart::pending_now(&paths.pending_restart()) {
@@ -1078,9 +1076,105 @@ fn run() -> Result<(), String> {
     options_ui::wire(&ui, &state);
     prefs_ui::wire(&ui, &state);
     let result = ui.run().map_err(|e| e.to_string());
+    if let Err(error) = &result
+        && renderer != "software"
+    {
+        // The GPU surface can fail only once the window is shown: start again on software.
+        log::warning(
+            "Renderer",
+            &format!("The {renderer} renderer failed ({error}); restarting on software"),
+        );
+        runtime.shutdown_background();
+        return relaunch_with_software(error);
+    }
     // Do not wait for a slow request or setup check on exit.
     runtime.shutdown_background();
     result
+}
+
+/// Environment variable that forces a renderer (`software`, `skia`, `femtovg`) for troubleshooting.
+const RENDERER_ENV: &str = "GO_LAUNCHER_RENDERER";
+/// Environment variable that logs the average frame rate every two seconds when set to `1`.
+const FPS_ENV: &str = "GO_LAUNCHER_FPS";
+
+/// Picks the first renderer that initialises: GPU first (Skia, then FemtoVG), software last.
+/// Returns the name of the renderer that is active.
+fn select_renderer() -> &'static str {
+    let forced = std::env::var(RENDERER_ENV).ok().map(|v| v.to_lowercase());
+    let candidates: &[&'static str] = match forced.as_deref() {
+        Some("software") => &["software"],
+        Some("skia") => &["skia", "software"],
+        Some("femtovg") => &["femtovg", "software"],
+        _ => &["skia", "femtovg", "software"],
+    };
+    for name in candidates {
+        match slint::BackendSelector::new()
+            .backend_name("winit".into())
+            .renderer_name((*name).into())
+            .select()
+        {
+            Ok(()) => {
+                log::info("Renderer", &format!("Using the {name} renderer"));
+                return name;
+            }
+            Err(error) => log::warning(
+                "Renderer",
+                &format!("The {name} renderer is unavailable: {error}"),
+            ),
+        }
+    }
+    // Reached only when even software failed; App::new reports the real error.
+    "software"
+}
+
+fn relaunch_with_software(error: &str) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    std::process::Command::new(exe)
+        .args(std::env::args_os().skip(1))
+        .env(RENDERER_ENV, "software")
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("{error}; could not restart on software: {e}"))
+}
+
+/// Counts frames and logs the average rate every two seconds.
+struct FpsMeter {
+    since: std::time::Instant,
+    frames: u32,
+    source: &'static str,
+}
+
+impl FpsMeter {
+    fn new(source: &'static str) -> Self {
+        Self {
+            since: std::time::Instant::now(),
+            frames: 0,
+            source,
+        }
+    }
+
+    fn frame(&mut self) {
+        self.frames += 1;
+        let elapsed = self.since.elapsed();
+        if elapsed >= Duration::from_secs(2) {
+            let fps = f64::from(self.frames) / elapsed.as_secs_f64();
+            log::info("Renderer", &format!("{fps:.1} fps ({})", self.source));
+            self.since = std::time::Instant::now();
+            self.frames = 0;
+        }
+    }
+}
+
+/// Opt-in (`GO_LAUNCHER_FPS=1`): logs the average frames per second every two seconds.
+/// Slint's rendering notifier does not fire on Skia's Direct3D surface or the software renderer,
+/// so frames are counted from the animation clock (one event-loop turn per presented frame).
+fn install_fps_counter(ui: &App) {
+    if std::env::var(FPS_ENV).as_deref() != Ok("1") {
+        return;
+    }
+    let mut meter = FpsMeter::new("animation clock");
+    ui.set_fps_probe(true);
+    ui.on_frame(move || meter.frame());
 }
 
 fn wire_setup(ui: &App, state: &State) {

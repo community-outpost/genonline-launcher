@@ -2,9 +2,10 @@ import { Theme } from "theme.slint";
 import { InstallerScreen } from "screens/installer.slint";
 import { LauncherScreen } from "screens/launcher.slint";
 import { Candidate, DiagItem, PrefValues } from "types.slint";
+import { Render } from "components/radar.slint";
 import { Diagnostics, ContentInfo, Prefs } from "state.slint";
 
-export { Candidate, DiagItem, PrefValues, Diagnostics, ContentInfo, Prefs }
+export { Render, Candidate, DiagItem, PrefValues, Diagnostics, ContentInfo, Prefs }
 
 export component App inherits Window {
     title: "Generals Online";
@@ -15,6 +16,12 @@ export component App inherits Window {
     min-width: 1120px;
     min-height: 700px;
     background: Theme.ground;
+    // Frame probe for GO_LAUNCHER_FPS when the renderer has no rendering notifier (software).
+    // Off by default: reading animation-tick keeps the window redrawing.
+    callback frame();
+    in property <bool> fps-probe: false;
+    private property <duration> frame-clock: root.fps-probe ? animation-tick() : 0ms;
+    changed frame-clock => { root.frame(); }
     default-font-family: Theme.font;
     default-font-size: 15px;
 
