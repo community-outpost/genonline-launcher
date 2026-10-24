@@ -5,7 +5,7 @@
 
 use crate::{App, ContentInfo, DiagItem, Diagnostics, Shared, State, set_text};
 use generals_online_prototype::{
-    Language,
+    Language, app_state,
     controlbar::{self, ControlBarError, ControlBarPro, State as ControlBarState},
     diagnostics::{
         self, Context, DiagnosticsResult, net::Endpoints, report, system::SystemMachine, view,
@@ -15,7 +15,7 @@ use generals_online_prototype::{
     options_text::{self, Latest},
     patch::PatchDetector,
     process, shell, text,
-    version::PatchStatus,
+    version::{self, PatchStatus},
 };
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 use std::{
@@ -62,6 +62,8 @@ pub struct OptionsState {
     control_bar: Arc<ControlBarPro>,
     /// The patch status the home facts show (offline check first, then the GitHub lookup).
     pub patch_status: Option<PatchStatus>,
+    /// `data_packs.use_community_data_patch`: a disabled patch never recommends a repair.
+    pub patch_enabled: bool,
     patch_page: Option<String>,
     patch_latest: Latest,
     cbp_state: Option<ControlBarState>,
@@ -89,6 +91,7 @@ impl OptionsState {
             patch,
             control_bar,
             patch_status: None,
+            patch_enabled: true,
             patch_page: None,
             patch_latest: Latest::Checking,
             cbp_state: None,
@@ -110,6 +113,20 @@ impl OptionsState {
             copy_timer: Timer::default(),
             game_running: false,
         }
+    }
+}
+
+impl OptionsState {
+    /// The patch service (the watcher invalidates its cache and reads the patch file path).
+    pub fn patch_detector(&self) -> Arc<PatchDetector> {
+        self.patch.clone()
+    }
+
+    /// Spec 6.1: the patch is Missing or Unrecognized and turned on (`RequiresRepair`).
+    pub fn patch_repair_recommended(&self) -> bool {
+        self.patch_status.as_ref().is_some_and(|status| {
+            version::community_patch_repair_recommended(status, self.patch_enabled)
+        })
     }
 }
 
@@ -201,6 +218,15 @@ pub fn apply_content(ui: &App, shared: &Shared) {
         language,
     )));
     c.set_patch_link(o.patch_page.is_some());
+    let (installed, installed_tone) =
+        options_text::patch_installed(o.patch_status.as_ref(), language);
+    c.set_patch_installed(set_text(installed));
+    c.set_patch_installed_tone(installed_tone.into());
+    let recommended = o.patch_repair_recommended();
+    c.set_patch_repair_notice(set_text(
+        options_text::patch_repair_notice(o.patch_status.as_ref(), recommended, language)
+            .unwrap_or_default(),
+    ));
     let view = options_text::control_bar_view(
         o.cbp_state.as_ref(),
         recommended_preset(shared),
@@ -229,7 +255,7 @@ pub fn apply_content(ui: &App, shared: &Shared) {
             c.set_mapcache_tone(cache_tone.into());
             c.set_integrity_summary(set_text(options_text::integrity_summary(
                 integrity,
-                o.patch_status.as_ref(),
+                o.patch_status.as_ref().filter(|_| o.patch_enabled),
                 language,
             )));
         }
@@ -265,23 +291,24 @@ pub fn sync_game_state(ui: &App, shared: &mut Shared) {
 }
 
 /// Shows a Community Patch status on the home facts and the Options pills.
-fn apply_patch(ui: &App, status: &PatchStatus, language: Language) {
+fn apply_patch(ui: &App, status: &PatchStatus, enabled: bool, language: Language) {
     let (patch_text, tone) = text::patch_pill(status, language);
     ui.set_patch_text(set_text(patch_text));
     ui.set_patch_tone(tone.into());
-    ui.set_patch_fact(set_text(text::patch_fact(status, language)));
+    crate::apply_patch_fact(ui, status, enabled, language);
 }
 
 // ------------------------------------------------------------------------------ Community Patch
 
 /// The home refresh found the patch by local hash only. An unknown hash is resolved against the
 /// GitHub releases (and retried on the next refresh while that fails).
-pub fn home_loaded(ui: &App, state: &State, status: PatchStatus) {
+pub fn home_loaded(ui: &App, state: &State, status: PatchStatus, enabled: bool) {
     let unresolved = status == PatchStatus::VerificationUnavailable;
     {
         let mut s = state.borrow_mut();
         s.options.patch_page = s.options.patch.release_page(&status);
         s.options.patch_status = Some(status);
+        s.options.patch_enabled = enabled;
         apply_content(ui, &s);
     }
     if unresolved {
@@ -289,29 +316,54 @@ pub fn home_loaded(ui: &App, state: &State, status: PatchStatus) {
     }
 }
 
+/// The patch file changed on disk (the watcher settled): runs the detection again off the UI
+/// thread and updates the home fact and the Content tab (spec 6.1).
+pub fn patch_file_changed(ui: &App, state: &State) {
+    log::info(
+        "Community patch",
+        "The patch file changed; checking it again",
+    );
+    spawn_patch_detection(ui, state, false);
+}
+
 /// Hashes the patch file (and asks GitHub for an unknown hash) off the UI thread, then updates
 /// the pills, the home fact and the Content tab. `with_latest` also looks up the newest release.
 fn spawn_patch_detection(ui: &App, state: &State, with_latest: bool) {
-    let (detector, runtime) = {
+    let (detector, runtime, settings_json) = {
         let mut s = state.borrow_mut();
         if with_latest {
             s.options.patch_latest = Latest::Checking;
             apply_content(ui, &s);
         }
-        (s.options.patch.clone(), s.runtime.clone())
+        (
+            s.options.patch.clone(),
+            s.runtime.clone(),
+            s.paths.settings_json(),
+        )
     };
     let detect = {
         let detector = detector.clone();
-        runtime.spawn(async move { detector.detect().await })
+        runtime.spawn(async move {
+            let result = detector.detect().await;
+            let enabled = tokio::task::spawn_blocking(move || {
+                app_state::community_patch_enabled_in(&settings_json)
+            })
+            .await
+            .unwrap_or(true);
+            (result, enabled)
+        })
     };
     let (weak, shared) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
-        let Ok(result) = detect.await else { return };
+        let Ok((result, enabled)) = detect.await else {
+            return;
+        };
         let Some(ui) = weak.upgrade() else { return };
         let mut s = shared.borrow_mut();
         s.options.patch_page = s.options.patch.release_page(&result.status);
         s.options.patch_status = Some(result.status.clone());
-        apply_patch(&ui, &result.status, s.session.language);
+        s.options.patch_enabled = enabled;
+        apply_patch(&ui, &result.status, enabled, s.session.language);
         apply_content(&ui, &s);
     });
     if with_latest {

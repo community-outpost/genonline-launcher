@@ -56,6 +56,60 @@ pub fn patch_issue(status: &PatchStatus, language: Language) -> Option<String> {
     }
 }
 
+/// The "Installed version" pill of Content & plugins (`PopulateCommunityPatchDetailsAsync`):
+/// the version when recognised, else the C# wording ("Missing - repair required",
+/// "Unrecognized - repair required"), shortened to fit the pill where C# has a long sentence
+/// ("Present - release verification unavailable"). `None` while checking.
+pub fn patch_installed(status: Option<&PatchStatus>, language: Language) -> (String, &'static str) {
+    match status {
+        None => (
+            pick(language, "Checking", "Wird gepr\u{fc}ft").to_owned(),
+            "muted",
+        ),
+        Some(PatchStatus::Recognized(version)) => (version.clone(), "green"),
+        Some(PatchStatus::Missing) => (
+            pick(language, "Missing - repair required", "Fehlt - reparieren").to_owned(),
+            "tan",
+        ),
+        Some(PatchStatus::Unrecognized) => (
+            pick(
+                language,
+                "Unrecognized - repair required",
+                "Unbekannt - reparieren",
+            )
+            .to_owned(),
+            "danger",
+        ),
+        Some(PatchStatus::VerificationUnavailable) => (
+            pick(
+                language,
+                "Present - not verified",
+                "Vorhanden - nicht gepr\u{fc}ft",
+            )
+            .to_owned(),
+            "tan",
+        ),
+    }
+}
+
+/// The repair recommendation of the patch plate (the `RepairNoticeBar` message): the patch issue,
+/// only while a repair is recommended (`repair_recommended` already includes "the patch is turned
+/// on").
+pub fn patch_repair_notice(
+    status: Option<&PatchStatus>,
+    repair_recommended: bool,
+    language: Language,
+) -> Option<String> {
+    if !repair_recommended {
+        return None;
+    }
+    let issue = patch_issue(status?, language)?;
+    Some(match language {
+        Language::English => format!("Repair recommended: {issue}."),
+        Language::German => format!("Reparatur empfohlen: {issue}."),
+    })
+}
+
 /// What the Control Bar Pro plate shows and enables.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ControlBarView {
@@ -653,6 +707,51 @@ mod tests {
             !integrity_summary(&integrity, Some(&PatchStatus::VerificationUnavailable), EN)
                 .contains("Repair")
         );
+    }
+
+    #[test]
+    fn the_patch_plate_uses_the_csharp_texts_and_recommends_a_repair() {
+        assert_eq!(patch_installed(None, EN), ("Checking".to_owned(), "muted"));
+        assert_eq!(
+            patch_installed(Some(&PatchStatus::Recognized("v1.0.1".into())), EN),
+            ("v1.0.1".to_owned(), "green")
+        );
+        assert_eq!(
+            patch_installed(Some(&PatchStatus::Missing), EN),
+            ("Missing - repair required".to_owned(), "tan")
+        );
+        assert_eq!(
+            patch_installed(Some(&PatchStatus::Unrecognized), EN),
+            ("Unrecognized - repair required".to_owned(), "danger")
+        );
+        assert_eq!(
+            patch_installed(Some(&PatchStatus::VerificationUnavailable), EN).0,
+            "Present - not verified"
+        );
+        assert_eq!(
+            patch_installed(Some(&PatchStatus::Missing), DE).0,
+            "Fehlt - reparieren"
+        );
+
+        assert_eq!(
+            patch_repair_notice(Some(&PatchStatus::Missing), true, EN).unwrap(),
+            "Repair recommended: Community Data Patch is missing."
+        );
+        assert!(
+            patch_repair_notice(Some(&PatchStatus::Unrecognized), true, DE)
+                .unwrap()
+                .starts_with("Reparatur empfohlen: Community-Daten-Patch entspricht keiner")
+        );
+        // Not recommended (disabled patch, or a status without a repair): no notice.
+        assert_eq!(
+            patch_repair_notice(Some(&PatchStatus::Missing), false, EN),
+            None
+        );
+        assert_eq!(
+            patch_repair_notice(Some(&PatchStatus::VerificationUnavailable), true, EN),
+            None
+        );
+        assert_eq!(patch_repair_notice(None, true, EN), None);
     }
 
     #[test]

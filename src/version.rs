@@ -5,7 +5,7 @@
 //! Resolving an unknown Community Patch hash through GitHub needs the network and belongs to
 //! the updater phase; here an unknown hash is reported as "could not verify".
 
-use crate::{config::UpdaterSettings, fsutil};
+use crate::{config::UpdaterSettings, fsutil, settings::json::GameSettingsFile};
 use regex::bytes::RegexBuilder;
 use std::{collections::BTreeMap, path::Path};
 
@@ -67,6 +67,20 @@ impl PatchStatus {
     pub fn requires_repair(&self) -> bool {
         matches!(self, Self::Missing | Self::Unrecognized)
     }
+}
+
+/// The "repair recommended" condition of the Community Patch (`LauncherPage.
+/// UpdateCommunityPatchIndicatorAsync`: `isEnabled && result.RequiresRepair`): the patch is
+/// turned on in `settings.json` and its status is Missing or Unrecognized. "Could not verify"
+/// never recommends a repair.
+pub fn community_patch_repair_recommended(status: &PatchStatus, enabled: bool) -> bool {
+    enabled && status.requires_repair()
+}
+
+/// `data_packs.use_community_data_patch`, true when `settings.json` is missing or unreadable
+/// (`GetCurrentGameSettings()?.data_packs?.use_community_data_patch ?? true`).
+pub fn community_patch_enabled(settings: Option<&GameSettingsFile>) -> bool {
+    settings.is_none_or(|s| s.data_packs.use_community_data_patch)
 }
 
 /// Known hashes: the embedded `hash_versions` merged with the local cache
@@ -257,6 +271,36 @@ mod tests {
         // Malformed cache files are ignored wholesale.
         fs::write(&cache, "{").unwrap();
         assert_eq!(known_patch_hashes(&s, &cache).len(), 2);
+    }
+
+    #[test]
+    fn repair_is_recommended_for_a_missing_or_unrecognized_patch_that_is_enabled() {
+        let recognized = PatchStatus::Recognized("v1".into());
+        for (status, enabled, expected) in [
+            (PatchStatus::Missing, true, true),
+            (PatchStatus::Unrecognized, true, true),
+            (PatchStatus::VerificationUnavailable, true, false),
+            (recognized.clone(), true, false),
+            // A patch the user turned off never asks for a repair.
+            (PatchStatus::Missing, false, false),
+            (PatchStatus::Unrecognized, false, false),
+            (recognized, false, false),
+        ] {
+            assert_eq!(
+                community_patch_repair_recommended(&status, enabled),
+                expected,
+                "{status:?} enabled={enabled}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_patch_is_enabled_unless_settings_json_says_otherwise() {
+        assert!(community_patch_enabled(None));
+        let mut settings = GameSettingsFile::default();
+        assert!(community_patch_enabled(Some(&settings)));
+        settings.data_packs.use_community_data_patch = false;
+        assert!(!community_patch_enabled(Some(&settings)));
     }
 
     #[test]

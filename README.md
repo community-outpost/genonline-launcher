@@ -42,11 +42,11 @@ Do **not** point `--data-dir` at your game folder. Pressing Play in a `--data-di
 | Home network and update states (checking, online, server unavailable, offline Play, update available, downloading, installing, failed, interrupted) | Locate-game state |
 | Anti-cheat status, Install and Repair through UAC, setup download, pending-restart marker | Uninstall button |
 | Log file with rotation and redaction | Radar blip positions (decorative; the count follows the open lobbies) |
-| `settings.json` / `launcher.json` / `Options.ini` read and write, including the Options pages (Gameplay, Display, Audio, Social: presets, Defaults and Undo, Discard, dirty tracking, Apply) | Esc and window-close confirmations of the Options page |
-| Game detection (registry 32/64, Steam, saved path) and setup validation | "Update and play" does not auto-launch after the helper relaunch |
-| Launch: exe selection, EAC launcher, args, working dir, restart marker, offline launch | Community Patch "repair recommended" state |
+| `settings.json` / `launcher.json` / `Options.ini` read and write, including the Options pages (Gameplay, Display, Audio, Social: presets, Defaults and Undo, Discard, dirty tracking, Apply), Esc and the window-close confirmation of the Options page | |
+| Game detection (registry 32/64, Steam, saved path) and setup validation, "Update and play" starts the game after the helper relaunch (an addition: the C# launcher does not) | |
+| Launch: exe selection, EAC launcher, args, working dir, restart marker, offline launch | Home primary button turning into REPAIR (the repair recommendation is a play-bar fact and a Content tab notice) |
 | 1 s process monitor with the 3-quiet-polls exit rule | |
-| Installed executable identity, Community Patch hash and GitHub lookup | |
+| Installed executable identity, Community Patch hash and GitHub lookup, file watcher with a 650 ms debounce, 10 s game-state warning log | |
 | Diagnostics suite and copy report, Open logs folder, Control Bar Pro, map-cache repair, integrity | |
 
 ## Architecture
@@ -67,11 +67,12 @@ Do **not** point `--data-dir` at your game folder. Pressing Play in a `--data-di
 | `anticheat` | Provider availability and selection | 7 |
 | `eac` | Easy Anti-Cheat service wrapper: setup lookup, verify, elevated install and uninstall, restart marker, `EacRunner` trait | 7 |
 | `api` | Stats client: endpoint list, HTTP/2 and HTTP/1.1 probe, cached connection, persisted selection, `BasicStats` | 8 |
-| `version` | Embedded release identity, `.generalsonline-version`, Community Patch hash | 4.3, 6.1 |
+| `version` | Embedded release identity, `.generalsonline-version`, Community Patch hash, "repair recommended" condition | 4.3, 6.1 |
 | `inventory` | `.generalsonline-files.json`: read, C#-identical write, obsolete entries | 11 |
 | `updater` | Content updater: `manifest`, `client` (CDN fallback, gate, download), `check`, `extract`, `plan`, `prepare` (staging, helper start, EAC setup download), `helper` (the elevated `--apply-update` mode), `apply`, `journal` (write-ahead rollback), `result` | 4, 4.7, 11, 15, 16(b) |
 | `restart` | `pending-system-restart.json` marker | 1.3, 3 |
-| `process` | Exe selection, args, `Spawner`/`ProcessTable` traits, 3-quiet-polls session tracker | 3, 15 |
+| `process` | Exe selection, args, `Spawner`/`ProcessTable` traits, 3-quiet-polls session tracker, 10 s game-state warning (`OpenStateWatch`) | 3, 15 |
+| `patch_watch` | Community Patch file watcher (`notify`) and its 650 ms `Debouncer` | 6.1 |
 | `display` | Native resolution (fallback for `-xres/-yres`) and the supported-resolution list | 10.3 |
 | `app_state` | Setup state machine, persisted setup, launcher state, game monitor | 13 |
 | `main_page` | Pure reducer for the home: network, game running, update check, update progress, failures and recovery, and the effects to run | 13 |

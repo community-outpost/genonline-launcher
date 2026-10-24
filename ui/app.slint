@@ -48,6 +48,8 @@ export component App inherits Window {
     // The installed release for the version picker ("240117" or "—").
     in property <string> release-text: "—";
     in property <string> patch-fact;
+    // The patch fact is a warning (repair recommended).
+    in property <bool> patch-fact-warn;
     in property <string> anticheat-text;
     in property <bool> anticheat-ready;
     in property <bool> has-test-client;
@@ -159,6 +161,7 @@ export component App inherits Window {
         patch-tone: root.patch-tone;
         release-text: root.release-text;
         patch-fact: root.patch-fact;
+        patch-fact-warn: root.patch-fact-warn;
         anticheat-text: root.anticheat-text;
         anticheat-ready: root.anticheat-ready;
         has-test-client: root.has-test-client;

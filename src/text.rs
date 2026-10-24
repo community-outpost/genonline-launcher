@@ -152,6 +152,36 @@ pub fn patch_fact(status: &PatchStatus, language: Language) -> String {
     }
 }
 
+/// The play-bar fact when the Community Patch needs a repair (spec 6.1: "Repair recommended"):
+/// shown in the warning tone. Only Missing and Unrecognized recommend a repair.
+pub fn patch_repair_fact(status: &PatchStatus, language: Language) -> String {
+    let state = match (status, language) {
+        (PatchStatus::Unrecognized, Language::English) => "unrecognized",
+        (PatchStatus::Unrecognized, Language::German) => "unbekannt",
+        (_, Language::English) => "missing",
+        (_, Language::German) => "fehlt",
+    };
+    match language {
+        Language::English => format!("Patch {state} \u{b7} repair recommended"),
+        // "ratsam" keeps the play-bar fact inside the bar next to the anti-cheat fact.
+        Language::German => format!("Patch {state} \u{b7} Reparatur ratsam"),
+    }
+}
+
+/// The play-bar patch fact and whether it is a warning: the repair recommendation when
+/// `repair_recommended`, else the plain status.
+pub fn patch_fact_view(
+    status: &PatchStatus,
+    repair_recommended: bool,
+    language: Language,
+) -> (String, bool) {
+    if repair_recommended {
+        (patch_repair_fact(status, language), true)
+    } else {
+        (patch_fact(status, language), false)
+    }
+}
+
 /// Anti-cheat fact of the play bar: a short "Anti-cheat" (shown with a check) when its files are
 /// present, else the provider and what is missing.
 pub fn anticheat_fact(provider: &str, available: bool, language: Language) -> String {
@@ -316,7 +346,8 @@ pub fn home_text(page: &MainPage, language: Language) -> HomeText {
         primary: match primary {
             Primary::Play => play_label(language).to_owned(),
             Primary::PlayOffline => play_offline_label(language).to_owned(),
-            Primary::Update => busy("Update", "Aktualisieren"),
+            // The helper starts the game after a successful update (`play_after`).
+            Primary::Update => busy("Update and play", "Update und spielen"),
             Primary::Retry => busy("Retry update", "Erneut versuchen"),
             Primary::Restore => busy("Restore", "Wiederherstellen"),
             Primary::Busy => match &page.update {
@@ -801,6 +832,19 @@ mod tests {
             patch_pill(&PatchStatus::Unrecognized, Language::English).1,
             "danger"
         );
+        // The repair recommendation replaces the fact and turns it into a warning.
+        assert_eq!(
+            patch_fact_view(&PatchStatus::Missing, true, Language::English),
+            ("Patch missing \u{b7} repair recommended".to_owned(), true)
+        );
+        assert_eq!(
+            patch_fact_view(&PatchStatus::Unrecognized, true, Language::German),
+            ("Patch unbekannt \u{b7} Reparatur ratsam".to_owned(), true)
+        );
+        assert_eq!(
+            patch_fact_view(&PatchStatus::Missing, false, Language::German),
+            ("Patch: fehlt".to_owned(), false)
+        );
         assert_eq!(exe_pill(None, Language::English).0, "Not installed");
         assert_eq!(
             exe_pill(Some("1"), Language::English),
@@ -927,7 +971,7 @@ mod tests {
         };
         let text = home_text(&page, Language::German);
         assert_eq!(text.status, "Update verfügbar · 3,3 MB");
-        assert_eq!(text.primary, "Aktualisieren");
+        assert_eq!(text.primary, "Update und spielen");
         assert_eq!(text.secondary, "Ohne Update spielen");
         assert!(!text.cancel);
         page.reduce(Event::UpdateRequested);

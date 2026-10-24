@@ -1,7 +1,7 @@
 import { Theme } from "../theme.slint";
 import { Icon } from "../components/icon.slint";
 import { Radar } from "../components/radar.slint";
-import { DragArea, WindowControls } from "../components/window.slint";
+import { DragArea, TextFocus, WindowControls } from "../components/window.slint";
 import { Prefs } from "../state.slint";
 import { OptionsView } from "options.slint";
 
@@ -376,7 +376,10 @@ component ProgressButton inherits Rectangle {
     }
 }
 
-export component LauncherScreen inherits Rectangle {
+// The root is a focus scope so Esc reaches it from anywhere in the launcher (the capture phase
+// runs before the focused control sees the key): in Options it leaves a text box first, then
+// behaves like Back (with the unapplied-changes question), as `MainWindow_PreviewKeyDown` does.
+export component LauncherScreen inherits FocusScope {
     in property <bool> de;
     in property <string> game-path;
     in property <string> storage-note;
@@ -393,6 +396,8 @@ export component LauncherScreen inherits Rectangle {
     // The installed release for the version picker ("240117" or "—").
     in property <string> release-text: "—";
     in property <string> patch-fact;
+    // The patch fact is a warning (repair recommended): warning tone, like a missing anti-cheat.
+    in property <bool> patch-fact-warn;
     in property <string> anticheat-text;
     in property <bool> anticheat-ready;
     in property <bool> has-test-client;
@@ -441,11 +446,31 @@ export component LauncherScreen inherits Rectangle {
     callback options-opened();
     callback eac-action();
 
+    init => { root.focus(); }
     changed launcher-view => {
         root.channel-menu-open = false;
+        TextFocus.editing = 0;
+        // Keys only reach the scope while something inside it has the focus.
+        root.focus();
         if (root.launcher-view == 1) {
             root.options-opened();
         }
+    }
+    capture-key-pressed(event) => {
+        if (event.text != Key.Escape || root.launcher-view != 1) {
+            return reject;
+        }
+        if (TextFocus.editing > 0) {
+            // Leave the text box (it commits its text as it loses the focus).
+            TextFocus.editing = 0;
+            root.focus();
+        } else if (root.options-prompt != 0) {
+            // A question is open: Esc answers it with "stay".
+            root.options-prompt = 0;
+        } else {
+            root.go-home();
+        }
+        return accept;
     }
 
     private property <length> gutter: 28px;
@@ -457,7 +482,9 @@ export component LauncherScreen inherits Rectangle {
     private property <string> note: root.launch-error != "" ? root.launch-error : root.status-note;
     private property <string> note-tone: root.launch-error != "" ? "danger" : root.status-note-tone;
 
-    background: Theme.ground;
+    Rectangle {
+        background: Theme.ground;
+    }
 
     // Leaves Options for the home, asking first when there are unapplied changes.
     function go-home() {
@@ -682,7 +709,7 @@ export component LauncherScreen inherits Rectangle {
                 }
                 if root.patch-fact != "": Text {
                     text: root.patch-fact;
-                    color: Theme.muted;
+                    color: root.patch-fact-warn ? Theme.tan : Theme.muted;
                     font-size: 12px;
                     vertical-alignment: center;
                 }

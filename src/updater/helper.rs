@@ -5,17 +5,18 @@
 //!
 //! ```text
 //! --apply-update --staging S --target T --documents D --version V --install-eac True|False
-//!                --restart-executable E --parent-pid P [--data-dir X]
+//!                --restart-executable E --parent-pid P [--data-dir X] [--play-after True|False]
 //! --apply-initial-game-setup --staging S --target T --documents D --version V --install-eac B
 //! --recover-update --target T --documents D [--restart-executable E] [--data-dir X]
 //! ```
 //!
 //! `--apply-update` options are read in pairs with case-insensitive names, the last value wins
 //! (`ParseOptions`). `--apply-initial-game-setup` (tracked setup, used by the Burn installer's
-//! worker) must have exactly 11 arguments and exactly those five options. `--data-dir` and
-//! `--recover-update` are additions of the port: the first keeps a `--data-dir` sandbox across
-//! the relaunch, the second lets the launcher ask for an elevated rollback of an interrupted
-//! update.
+//! worker) must have exactly 11 arguments and exactly those five options. `--data-dir`,
+//! `--play-after` and `--recover-update` are additions of the port: the first keeps a
+//! `--data-dir` sandbox across the relaunch, the second carries "Update and play" into
+//! `last-update-result.json` (the relaunched launcher then starts the game), the third lets the
+//! launcher ask for an elevated rollback of an interrupted update.
 
 use super::{
     AREA, UpdateError,
@@ -50,6 +51,8 @@ pub enum HelperCommand {
         restart_executable: Option<PathBuf>,
         parent_pid: Option<u32>,
         data_dir: Option<PathBuf>,
+        /// "Update and play": reported in the result file when the update succeeds.
+        play_after: bool,
     },
     Recover {
         target: PathBuf,
@@ -151,6 +154,7 @@ pub fn parse(args: &[OsString]) -> Result<HelperCommand, UpdateError> {
             restart_executable: None,
             parent_pid: None,
             data_dir: None,
+            play_after: false,
         });
     }
     let options = parse_options(&args[1..]);
@@ -176,6 +180,10 @@ pub fn parse(args: &[OsString]) -> Result<HelperCommand, UpdateError> {
             restart_executable: Some(required(&options, "--restart-executable")?.into()),
             parent_pid: Some(parent_pid),
             data_dir: optional_path(&options, "--data-dir"),
+            play_after: options
+                .get("--play-after")
+                .and_then(|value| parse_bool(value))
+                .unwrap_or(false),
         });
     }
     if first.eq_ignore_ascii_case(RECOVER_UPDATE) {
@@ -195,6 +203,7 @@ pub fn apply_arguments(
     restart_executable: &Path,
     parent_pid: u32,
     data_dir: Option<&Path>,
+    play_after: bool,
 ) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec![APPLY_UPDATE.into()];
     let mut add = |name: &str, value: OsString| {
@@ -213,6 +222,9 @@ pub fn apply_arguments(
     add("--parent-pid", parent_pid.to_string().into());
     if let Some(dir) = data_dir {
         add("--data-dir", dir.into());
+    }
+    if play_after {
+        add("--play-after", "True".into());
     }
     args
 }
@@ -458,11 +470,13 @@ pub fn execute(command: HelperCommand, system: &dyn HelperSystem) -> i32 {
             restart_executable,
             parent_pid,
             data_dir,
+            play_after,
         } => execute_apply(
             &request,
             restart_executable.as_deref(),
             parent_pid,
             data_dir.as_deref(),
+            play_after,
             system,
         ),
         HelperCommand::Recover {
@@ -501,6 +515,7 @@ fn execute_apply(
     restart_executable: Option<&Path>,
     parent_pid: Option<u32>,
     data_dir: Option<&Path>,
+    play_after: bool,
     system: &dyn HelperSystem,
 ) -> i32 {
     if let Some(pid) = parent_pid {
@@ -542,6 +557,8 @@ fn execute_apply(
             message: None,
             restored: true,
             restart_required: applied.restart_required,
+            // "Update and play" only counts when the update was installed.
+            play_after,
         },
         Err(failure) => {
             log::warning(AREA, &format!("Staged update failed: {}", failure.error));
@@ -551,6 +568,8 @@ fn execute_apply(
                 message: Some(failure.error.to_string()),
                 restored: failure.restored,
                 restart_required: false,
+                // Never launch after a failure or rollback.
+                play_after: false,
             }
         }
     };
@@ -616,7 +635,7 @@ mod tests {
 
     #[test]
     fn apply_arguments_round_trip() {
-        let args = apply_arguments(&request(), Path::new(r"C:\L\Launcher.exe"), 42, None);
+        let args = apply_arguments(&request(), Path::new(r"C:\L\Launcher.exe"), 42, None, false);
         assert_eq!(args.len(), 15);
         assert!(is_helper_invocation(&args));
         assert_eq!(
@@ -626,14 +645,55 @@ mod tests {
                 restart_executable: Some(PathBuf::from(r"C:\L\Launcher.exe")),
                 parent_pid: Some(42),
                 data_dir: None,
+                play_after: false,
             }
         );
-        let with_dir = apply_arguments(&request(), Path::new("E"), 1, Some(Path::new(r"D:\s")));
+        let with_dir = apply_arguments(
+            &request(),
+            Path::new("E"),
+            1,
+            Some(Path::new(r"D:\s")),
+            false,
+        );
         assert_eq!(with_dir.len(), 17);
         let HelperCommand::Apply { data_dir, .. } = parse(&with_dir).unwrap() else {
             panic!()
         };
         assert_eq!(data_dir, Some(PathBuf::from(r"D:\s")));
+    }
+
+    #[test]
+    fn update_and_play_is_carried_by_an_optional_argument() {
+        let exe = Path::new(r"C:\L\Launcher.exe");
+        // Not asked for: the argument is absent, and the parser says no.
+        let plain = apply_arguments(&request(), exe, 42, None, false);
+        assert!(!plain.iter().any(|a| a == "--play-after"));
+        let HelperCommand::Apply { play_after, .. } = parse(&plain).unwrap() else {
+            panic!()
+        };
+        assert!(!play_after);
+        // Asked for: the pair is appended, so the C# argument list keeps its shape.
+        let play = apply_arguments(&request(), exe, 42, Some(Path::new(r"D:\s")), true);
+        assert_eq!(play.len(), 19);
+        assert_eq!(&play[play.len() - 2..], ["--play-after", "True"]);
+        let HelperCommand::Apply {
+            play_after,
+            data_dir,
+            ..
+        } = parse(&play).unwrap()
+        else {
+            panic!()
+        };
+        assert!(play_after);
+        assert_eq!(data_dir, Some(PathBuf::from(r"D:\s")));
+        // Anything but a boolean true means no (lenient like the other interactive options).
+        let mut odd = play.clone();
+        let last = odd.len() - 1;
+        odd[last] = "maybe".into();
+        let HelperCommand::Apply { play_after, .. } = parse(&odd).unwrap() else {
+            panic!()
+        };
+        assert!(!play_after);
     }
 
     #[test]

@@ -11,6 +11,12 @@ export global Chrome {
     callback close();
 }
 
+// Whether a text box has the keyboard focus (a count: boxes report gaining and losing it). Esc
+// first leaves the box, like the WPF `MainWindow_PreviewKeyDown`, and only then leaves Options.
+export global TextFocus {
+    in-out property <int> editing: 0;
+}
+
 // Empty title-area surface: a left press starts moving the window. Put it below the interactive
 // children of the title area so their own touch areas win.
 export component DragArea inherits TouchArea {

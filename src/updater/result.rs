@@ -24,6 +24,19 @@ pub struct UpdateResult {
     pub restored: bool,
     #[serde(default)]
     pub restart_required: bool,
+    /// The user chose "Update and play" and the update was installed: the relaunched launcher
+    /// starts the game. Never true on a failure or rollback, nor for a repair. Absent in files
+    /// of older helpers (false).
+    #[serde(default)]
+    pub play_after: bool,
+}
+
+impl UpdateResult {
+    /// The relaunched launcher starts the game itself: the helper finished successfully and
+    /// the update was started as "Update and play".
+    pub fn should_auto_launch(&self) -> bool {
+        self.ok && self.play_after
+    }
 }
 
 pub fn result_path(updates_root: &Path) -> PathBuf {
@@ -66,10 +79,47 @@ mod tests {
             message: Some("disk full".into()),
             restored: true,
             restart_required: false,
+            play_after: false,
         };
         write(dir.path(), &result).unwrap();
         assert_eq!(take(dir.path()), Some(result));
         assert_eq!(take(dir.path()), None);
+    }
+
+    fn report(ok: bool, play_after: bool) -> UpdateResult {
+        UpdateResult {
+            ok,
+            version: "240117".into(),
+            message: (!ok).then(|| "failed".into()),
+            restored: true,
+            restart_required: false,
+            play_after,
+        }
+    }
+
+    #[test]
+    fn only_a_successful_update_and_play_starts_the_game() {
+        assert!(report(true, true).should_auto_launch());
+        // Plain update or repair: the user presses Play.
+        assert!(!report(true, false).should_auto_launch());
+        // A failure or rollback never launches, whatever the intent was.
+        assert!(!report(false, true).should_auto_launch());
+        assert!(!report(false, false).should_auto_launch());
+    }
+
+    #[test]
+    fn the_intent_survives_the_file_and_old_files_mean_no() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), &report(true, true)).unwrap();
+        assert!(take(dir.path()).unwrap().should_auto_launch());
+        // A file written by a helper without the field.
+        fs::write(
+            result_path(dir.path()),
+            r#"{"ok":true,"version":"240117","restored":true}"#,
+        )
+        .unwrap();
+        let old = take(dir.path()).unwrap();
+        assert!(old.ok && !old.play_after && !old.should_auto_launch());
     }
 
     #[test]

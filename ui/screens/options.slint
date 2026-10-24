@@ -4,6 +4,7 @@ import { GoButton } from "../components/button.slint";
 import { Plate, StatusPill, KeyValue } from "../components/surface.slint";
 import { TabItem } from "../components/nav.slint";
 import { Diagnostics, ContentInfo, Prefs } from "../state.slint";
+import { Chrome } from "../components/window.slint";
 import { GameplayTab, DisplayTab, AudioTab, SocialTab } from "settings-tabs.slint";
 
 // One diagnostics line: tone dot, title, detail and an optional status pill.
@@ -169,7 +170,8 @@ component PathRow inherits Rectangle {
 component ActionBar inherits Rectangle {
     in property <bool> de;
     in property <int> tab;
-    // 0 none, 1 leave Options, 2 discard all, 3 reset this page, 4 reset all pages.
+    // 0 none, 1 leave Options, 2 discard all, 3 reset this page, 4 reset all pages, 5 close the
+    // launcher window.
     in-out property <int> prompt;
     callback leave();
 
@@ -178,15 +180,18 @@ component ActionBar inherits Rectangle {
         : root.tab == 2 ? "Audio" : "Social";
     private property <string> question: root.prompt == 1
         ? (root.de ? "Nicht übernommene Änderungen in: " + Prefs.changed-pages + ". Verwerfen und zum Launcher zurückkehren?" : "You have unapplied changes in: " + Prefs.changed-pages + ". Discard them and return to the launcher?")
+        : root.prompt == 5
+        ? (root.de ? "Nicht übernommene Änderungen in: " + Prefs.changed-pages + ". Verwerfen und den Launcher schließen?" : "You have unapplied changes in: " + Prefs.changed-pages + ". Discard them and close the launcher?")
         : root.prompt == 2
         ? (root.de ? "Nicht übernommene Änderungen auf allen Seiten verwerfen (" + Prefs.changed-pages + ")? Gespeicherte Einstellungen bleiben unverändert." : "Discard unapplied changes on all pages (" + Prefs.changed-pages + ")? Saved settings stay as they are.")
         : root.prompt == 3
         ? (root.de ? root.tab-name + " auf Standardwerte zurücksetzen? Gespeichert wird erst mit „Übernehmen“. Der letzte Reset lässt sich rückgängig machen." : "Reset " + root.tab-name + " to defaults? Nothing is saved until you apply. You can undo the latest reset.")
         : (root.de ? "Alle Seiten auf Standardwerte zurücksetzen? Gespeichert wird erst mit „Übernehmen“. Der letzte Reset lässt sich rückgängig machen." : "Reset all pages to defaults? Nothing is saved until you apply. You can undo the latest reset.");
     private property <string> yes-text: root.prompt == 1 ? (root.de ? "Verwerfen und zurück" : "Discard and leave")
+        : root.prompt == 5 ? (root.de ? "Verwerfen und schließen" : "Discard and close")
         : root.prompt == 2 ? (root.de ? "Verwerfen" : "Discard")
         : (root.de ? "Zurücksetzen" : "Reset");
-    private property <string> no-text: root.prompt == 1 ? (root.de ? "Hier bleiben" : "Stay")
+    private property <string> no-text: root.prompt == 1 || root.prompt == 5 ? (root.de ? "Hier bleiben" : "Stay")
         : root.prompt == 2 ? (root.de ? "Weiter bearbeiten" : "Keep editing")
         : (root.de ? "Abbrechen" : "Cancel");
     private property <color> notice-color: Prefs.notice-tone == "danger" ? Theme.danger-text
@@ -250,6 +255,11 @@ component ActionBar inherits Rectangle {
                     Prefs.discard();
                     root.prompt = 0;
                     root.leave();
+                } else if (root.prompt == 5) {
+                    // Nothing is unapplied any more, so the close request goes through.
+                    Prefs.discard();
+                    root.prompt = 0;
+                    Chrome.close();
                 } else if (root.prompt == 2) {
                     Prefs.discard();
                     root.prompt = 0;
@@ -685,12 +695,31 @@ export component OptionsView inherits Rectangle {
                         }
                         KeyValue {
                             label: root.de ? "Installierte Version" : "Installed version";
-                            StatusPill { tone: root.patch-tone; text: root.patch-text; y: (parent.height - self.height) / 2; }
+                            StatusPill { tone: ContentInfo.patch-installed-tone; text: ContentInfo.patch-installed; y: (parent.height - self.height) / 2; }
                         }
                         KeyValue {
                             label: root.de ? "Neueste Veröffentlichung" : "Latest release";
                             value: ContentInfo.patch-latest;
                             last: true;
+                        }
+                        if ContentInfo.patch-repair-notice != "": Text {
+                            text: ContentInfo.patch-repair-notice;
+                            color: Theme.tan;
+                            font-size: 13.5px;
+                            font-weight: 600;
+                            wrap: word-wrap;
+                        }
+                        if ContentInfo.patch-repair-notice != "": HorizontalLayout {
+                            alignment: start;
+                            padding-top: 6px;
+                            padding-bottom: 4px;
+                            GoButton {
+                                kind: "outline";
+                                icon: "refresh";
+                                text: root.de ? "Installation reparieren" : "Repair installation";
+                                enabled: Diagnostics.install-repair-enabled;
+                                clicked => { Diagnostics.repair-installation(); }
+                            }
                         }
                         HorizontalLayout {
                             alignment: start;

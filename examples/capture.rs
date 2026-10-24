@@ -16,7 +16,7 @@ use generals_online_prototype::{
     },
     text,
     updater::Progress,
-    version::PatchStatus,
+    version::{self, PatchStatus},
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::{path::PathBuf, time::Duration};
@@ -141,6 +141,26 @@ enum Cbp {
     Failed,
 }
 
+/// The Community Patch status of a fixture (play-bar fact and Content & plugins plate).
+#[derive(Clone, Copy, PartialEq)]
+enum PatchFix {
+    Recognized,
+    /// Missing: repair recommended.
+    Missing,
+    /// Present but not a published release: repair recommended.
+    Unrecognized,
+}
+
+impl PatchFix {
+    fn status(self) -> PatchStatus {
+        match self {
+            Self::Recognized => PatchStatus::Recognized("1.0.1".into()),
+            Self::Missing => PatchStatus::Missing,
+            Self::Unrecognized => PatchStatus::Unrecognized,
+        }
+    }
+}
+
 /// The state of the Gameplay, Display, Audio and Social pages in a fixture.
 #[derive(Clone, Copy, PartialEq)]
 enum PrefFix {
@@ -197,7 +217,7 @@ struct Shot {
     launcher_view: i32,
     options_tab: i32,
     /// The question open in the Options action bar (0 none, 1 leave, 2 discard, 3 reset page,
-    /// 4 reset all).
+    /// 4 reset all, 5 close the window).
     prompt: i32,
     channel: i32,
     /// The channel menu of the version picker is open.
@@ -218,6 +238,8 @@ struct Shot {
     diag: Diag,
     /// Control Bar Pro and patch state of Content & plugins.
     cbp: Cbp,
+    /// Community Patch status (home fact, Content plate).
+    patch: PatchFix,
     size: (f32, f32),
 }
 
@@ -240,6 +262,7 @@ const BASE: Shot = Shot {
     eac_error: false,
     diag: Diag::Idle,
     cbp: Cbp::Installed,
+    patch: PatchFix::Recognized,
     size: (960., 600.),
 };
 
@@ -402,6 +425,19 @@ fn apply_options_fixtures(app: &App, shot: &Shot, language: Language) {
     content.set_cbp_message(message.into());
     content.set_cbp_message_error(is_error);
 
+    let patch = shot.patch.status();
+    let (installed, installed_tone) = options_text::patch_installed(Some(&patch), language);
+    content.set_patch_installed(installed.into());
+    content.set_patch_installed_tone(installed_tone.into());
+    content.set_patch_repair_notice(
+        options_text::patch_repair_notice(
+            Some(&patch),
+            version::community_patch_repair_recommended(&patch, true),
+            language,
+        )
+        .unwrap_or_default()
+        .into(),
+    );
     let integrity = IntegrityResult {
         missing_managed_map_files: 2,
         tracked_map_files: 14,
@@ -424,12 +460,7 @@ fn apply_options_fixtures(app: &App, shot: &Shot, language: Language) {
     content.set_mapcache_status(cache.into());
     content.set_mapcache_tone(cache_tone.into());
     content.set_integrity_summary(
-        options_text::integrity_summary(
-            &integrity,
-            Some(&PatchStatus::Recognized("v1.0.1".into())),
-            language,
-        )
-        .into(),
+        options_text::integrity_summary(&integrity, Some(&patch), language).into(),
     );
     content.set_patch_latest(
         options_text::latest_text(&Latest::Known("v1.0.1".into()), language).into(),
@@ -844,6 +875,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
+            name: "home-patch-repair",
+            stage: 3,
+            patch: PatchFix::Missing,
+            ..BASE
+        },
+        Shot {
+            name: "home-patch-repair-de",
+            stage: 3,
+            language: 1,
+            patch: PatchFix::Unrecognized,
+            ..BASE
+        },
+        Shot {
+            name: "home-patch-repair-update-available",
+            stage: 3,
+            patch: PatchFix::Missing,
+            update: Upd::Available,
+            ..BASE
+        },
+        Shot {
+            name: "content-patch-repair",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 4,
+            patch: PatchFix::Missing,
+            ..BASE
+        },
+        Shot {
+            name: "content-patch-repair-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 4,
+            patch: PatchFix::Unrecognized,
+            ..BASE
+        },
+        Shot {
             name: "content-large",
             stage: 3,
             launcher_view: 1,
@@ -1161,6 +1229,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
+            name: "options-prompt-close",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 1,
+            prompt: 5,
+            prefs: PrefFix::Dirty,
+            ..BASE
+        },
+        Shot {
+            name: "options-prompt-close-de-large",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 2,
+            prompt: 5,
+            prefs: PrefFix::Dirty,
+            size: (1280., 800.),
+            ..BASE
+        },
+        Shot {
             name: "options-prompt-discard",
             stage: 3,
             launcher_view: 1,
@@ -1279,17 +1367,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.set_candidates(ModelRc::new(VecModel::from(cards)));
         app.set_exe_text("240117".into());
         app.set_exe_tone("green".into());
-        app.set_patch_text("1.0.1".into());
-        app.set_patch_tone("green".into());
         let language = if de {
             Language::German
         } else {
             Language::English
         };
+        let patch = shot.patch.status();
+        let (patch_text, patch_tone) = text::patch_pill(&patch, language);
+        app.set_patch_text(patch_text.into());
+        app.set_patch_tone(patch_tone.into());
         app.set_release_text(text::release_label(Some("240117")).into());
-        app.set_patch_fact(
-            text::patch_fact(&PatchStatus::Recognized("1.0.1".into()), language).into(),
+        let (fact, fact_warn) = text::patch_fact_view(
+            &patch,
+            version::community_patch_repair_recommended(&patch, true),
+            language,
         );
+        app.set_patch_fact(fact.into());
+        app.set_patch_fact_warn(fact_warn);
         app.set_anticheat_text(text::anticheat_fact("easyanticheat", true, language).into());
         app.set_anticheat_ready(true);
         app.set_has_test_client(true);

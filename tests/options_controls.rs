@@ -212,4 +212,79 @@ fn options_controls_report_edits() {
         shown, "30",
         "the model did not take the edit, the box shows the model again"
     );
+
+    // Esc (WPF `MainWindow_PreviewKeyDown`): the first press leaves the focused text box and
+    // stays in Options, the second behaves like Back.
+    assert_eq!(app.get_launcher_view(), 1);
+    press(&app, Key::Escape);
+    assert_eq!(
+        app.get_launcher_view(),
+        1,
+        "the first Esc only blurs the text box"
+    );
+    press(&app, Key::Escape);
+    assert_eq!(
+        app.get_launcher_view(),
+        0,
+        "no unapplied changes: back to the home"
+    );
+
+    // With unapplied changes Esc asks the Back question instead of leaving.
+    app.set_launcher_view(1);
+    slint::platform::update_timers_and_animations();
+    app.global::<Prefs>().set_has_changes(true);
+    press(&app, Key::Escape);
+    assert_eq!(app.get_launcher_view(), 1);
+    assert_eq!(app.get_options_prompt(), 1, "the leave question is open");
+    // Esc answers an open question with "stay".
+    press(&app, Key::Escape);
+    assert_eq!(app.get_options_prompt(), 0);
+    assert_eq!(app.get_launcher_view(), 1);
+    app.set_options_prompt(5);
+    press(&app, Key::Escape);
+    assert_eq!(
+        app.get_options_prompt(),
+        0,
+        "the close question is cancelled too"
+    );
+    assert_eq!(app.get_launcher_view(), 1);
+
+    // On the home Esc does nothing.
+    app.global::<Prefs>().set_has_changes(false);
+    app.set_launcher_view(0);
+    slint::platform::update_timers_and_animations();
+    press(&app, Key::Escape);
+    assert_eq!(app.get_launcher_view(), 0);
+    assert_eq!(app.get_options_prompt(), 0);
+
+    // The window-close question: "Discard and close" discards, then asks the window to close
+    // again (by then nothing is unapplied, so the Rust handler lets it through); "Stay" only
+    // dismisses the question.
+    let closes = Rc::new(std::cell::Cell::new(0));
+    let discards = Rc::new(std::cell::Cell::new(0));
+    let counter = closes.clone();
+    app.global::<Chrome>()
+        .on_close(move || counter.set(counter.get() + 1));
+    let counter = discards.clone();
+    app.global::<Prefs>()
+        .on_discard(move || counter.set(counter.get() + 1));
+    app.window().set_size(slint::LogicalSize::new(960., 600.));
+    app.set_launcher_view(1);
+    app.set_options_tab(1);
+    slint::platform::update_timers_and_animations();
+    app.global::<Prefs>().set_has_changes(true);
+    app.set_options_prompt(5);
+    slint::platform::update_timers_and_animations();
+    click(&app, 883., 529.);
+    assert_eq!(
+        (app.get_options_prompt(), closes.get(), discards.get()),
+        (0, 0, 0)
+    );
+    app.set_options_prompt(5);
+    slint::platform::update_timers_and_animations();
+    click(&app, 753., 528.);
+    assert_eq!(
+        (app.get_options_prompt(), closes.get(), discards.get()),
+        (0, 1, 1)
+    );
 }

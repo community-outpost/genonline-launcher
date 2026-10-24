@@ -371,8 +371,15 @@ impl GameMonitor {
 pub struct Home {
     pub release: Option<String>,
     pub patch: PatchStatus,
+    /// `data_packs.use_community_data_patch` (a disabled patch never recommends a repair).
+    pub patch_enabled: bool,
     pub anticheat_provider: String,
     pub anticheat_available: bool,
+}
+
+/// `use_community_data_patch` of the `settings.json` at `path` (true when it cannot be read).
+pub fn community_patch_enabled_in(path: &Path) -> bool {
+    version::community_patch_enabled(GameSettingsFile::try_load(path).ok().flatten().as_ref())
 }
 
 /// Reads the executable and the patch file, so run it off the UI thread.
@@ -383,15 +390,16 @@ pub fn gather_home(paths: &AppPaths, updater: &UpdaterSettings, game_dir: &Path)
         updater,
         &paths.community_patch_cache(),
     );
-    let configured = GameSettingsFile::try_load(&paths.settings_json())
+    let settings = GameSettingsFile::try_load(&paths.settings_json())
         .ok()
-        .flatten()
-        .map(|s| s.plugins.anticheat);
+        .flatten();
+    let configured = settings.as_ref().map(|s| s.plugins.anticheat.clone());
     let provider = anticheat::resolve(game_dir, configured.as_deref());
     let available = anticheat::is_available(game_dir, &provider);
     Home {
         release: facts.release,
         patch: facts.patch,
+        patch_enabled: version::community_patch_enabled(settings.as_ref()),
         anticheat_provider: provider,
         anticheat_available: available,
     }

@@ -11,11 +11,12 @@ use generals_online_prototype::{
     eac::{EacError, EacLocations, EacService, EacStatus, SystemEacRunner},
     log,
     main_page::{
-        Effect, Event, MainPage, Network, Offer, PatchNotes, Primary, RecoveryCheck, Secondary,
-        View,
+        AutoLaunch, Effect, Event, MainPage, Network, Offer, PatchNotes, Primary, RecoveryCheck,
+        Secondary, View,
     },
     mapcache,
     patch::{PatchDetector, ReleaseClient},
+    patch_watch::PatchWatcher,
     paths::AppPaths,
     process::{self, ProcessTable, SystemProcessTable, SystemSpawner},
     restart, shell, text,
@@ -37,7 +38,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 slint::include_modules!();
@@ -120,6 +121,14 @@ struct Shared {
     update_cancel: Option<Cancel>,
     /// The previous helper's report, shown once the home is entered.
     last_result: Option<result::UpdateResult>,
+    /// The relaunch after a successful "Update and play": start the game as soon as the home
+    /// has finished its checks and offers Play (`MainPage::auto_launch`).
+    auto_launch: bool,
+    /// Watches the Community Patch file (spec 6.1); restarted whenever the launcher is entered
+    /// for a (possibly different) game folder and documents path.
+    patch_watcher: Option<PatchWatcher>,
+    /// How long the game-running state has lasted (the 10 s warning of spec 3).
+    open_watch: process::OpenStateWatch,
 }
 
 type State = Rc<RefCell<Shared>>;
@@ -168,10 +177,19 @@ fn apply_pills(ui: &App, release: Option<&str>, patch: &PatchStatus, language: L
     ui.set_patch_tone(patch_tone.into());
 }
 
+/// The Community Patch fact of the play bar: the status, or in the warning tone the repair
+/// recommendation (spec 6.1, `isEnabled && RequiresRepair`).
+fn apply_patch_fact(ui: &App, status: &PatchStatus, enabled: bool, language: Language) {
+    let recommended = version::community_patch_repair_recommended(status, enabled);
+    let (fact, warn) = text::patch_fact_view(status, recommended, language);
+    ui.set_patch_fact(set_text(fact));
+    ui.set_patch_fact_warn(warn);
+}
+
 fn apply_home(ui: &App, home: &Home, language: Language) {
     apply_pills(ui, home.release.as_deref(), &home.patch, language);
     ui.set_release_text(set_text(text::release_label(home.release.as_deref())));
-    ui.set_patch_fact(set_text(text::patch_fact(&home.patch, language)));
+    apply_patch_fact(ui, &home.patch, home.patch_enabled, language);
     ui.set_anticheat_text(set_text(text::anticheat_fact(
         &home.anticheat_provider,
         home.anticheat_available,
@@ -242,9 +260,20 @@ fn apply_eac(ui: &App, shared: &Shared) {
 
 /// Feeds one event to the page state machine, redraws and performs the requested effects.
 fn dispatch(ui: &App, state: &State, event: Event) {
-    let effects = state.borrow_mut().page.reduce(event);
+    let effects = {
+        let mut s = state.borrow_mut();
+        let was_running = s.page.game_running;
+        let effects = s.page.reduce(event);
+        let running = s.page.game_running;
+        if running != was_running {
+            // The game started (poll or launch) or ended: the 10 s warning clock restarts.
+            s.open_watch.state_changed(running, Instant::now());
+        }
+        effects
+    };
     apply_page(ui, &state.borrow());
     options_ui::sync_game_state(ui, &mut state.borrow_mut());
+    maybe_auto_launch(ui, state);
     for effect in effects {
         match effect {
             Effect::FetchStats => spawn_stats(ui, state),
@@ -258,6 +287,37 @@ fn dispatch(ui: &App, state: &State, event: Event) {
             }
             Effect::ExitForHelper => exit_for_helper(),
             Effect::StartRecovery => spawn_recovery(ui, state),
+        }
+    }
+}
+
+/// "Update and play": once the relaunched home has finished its checks the game starts through
+/// the same path as the Play button (map cache, EAC / channel / offline rules, the pending
+/// restart gate). The intent is dropped as soon as the page offers anything but Play.
+fn maybe_auto_launch(ui: &App, state: &State) {
+    let decision = {
+        let s = state.borrow();
+        if !s.auto_launch {
+            return;
+        }
+        s.page.auto_launch()
+    };
+    match decision {
+        AutoLaunch::Wait => {}
+        AutoLaunch::Cancel => {
+            state.borrow_mut().auto_launch = false;
+            log::info(
+                "Game",
+                "Not starting the game after the update: the launcher shows something else",
+            );
+        }
+        AutoLaunch::Launch => {
+            state.borrow_mut().auto_launch = false;
+            log::info(
+                "Game",
+                "Starting the game after the update (Update and play)",
+            );
+            launch_game(ui, state);
         }
     }
 }
@@ -497,6 +557,8 @@ fn spawn_update(ui: &App, state: &State, repair: bool) {
                 &game_dir,
                 &documents,
                 false,
+                // "Update and play": a repair is started from Options and never plays.
+                !repair,
                 &current_exe,
                 std::process::id(),
                 data_dir.as_deref(),
@@ -679,10 +741,32 @@ fn spawn_process_poll(ui: &App, state: &State) {
         release.store(false, Ordering::SeqCst);
         if let (Some(ui), Ok(running)) = (weak.upgrade(), result) {
             dispatch(&ui, &shared, Event::GameRunning(running));
+            warn_if_open_state_persists(&shared, running);
         }
     });
     if spawned.is_err() {
         flag.store(false, Ordering::SeqCst);
+    }
+}
+
+/// `LogPersistentGameOpenState`: after the game-running state lasted 10 s, one warning with the
+/// process list. The process list is read on a blocking worker.
+fn warn_if_open_state_persists(state: &State, running: bool) {
+    let (due, table, runtime) = {
+        let mut s = state.borrow_mut();
+        (
+            s.open_watch.tick(running, Instant::now()),
+            s.table.clone(),
+            s.runtime.clone(),
+        )
+    };
+    if due {
+        runtime.spawn_blocking(move || {
+            log::warning(
+                "Game",
+                &process::open_state_warning(&process::describe_running_processes(table.as_ref())),
+            );
+        });
     }
 }
 
@@ -780,7 +864,7 @@ fn spawn_home_refresh(ui: &App, state: &State) {
         let Ok(home) = handle.await else { return };
         let Some(ui) = weak.upgrade() else { return };
         apply_home(&ui, &home, language);
-        options_ui::home_loaded(&ui, &state, home.patch.clone());
+        options_ui::home_loaded(&ui, &state, home.patch.clone(), home.patch_enabled);
     });
 }
 
@@ -808,9 +892,11 @@ fn enter_launcher(ui: &App, state: &State) {
         }
         ui.set_release_text(set_text(text::release_label(None)));
         ui.set_patch_fact(SharedString::default());
+        ui.set_patch_fact_warn(false);
         ui.set_anticheat_text(SharedString::default());
     }
     spawn_home_refresh(ui, state);
+    restart_patch_watcher(ui, state);
     // 1 s process poll (spec 3) and the 10 s stats refresh (spec 13.5). Both only schedule
     // background work; the state machine decides what is actually needed.
     let (weak, shared) = (ui.as_weak(), state.clone());
@@ -848,6 +934,16 @@ fn enter_launcher(ui: &App, state: &State) {
             // The previous helper failed: show it with a retry (new in the port; the C# helper
             // shows a message box).
             let last = shared.borrow_mut().last_result.take();
+            if let Some(report) = &last
+                && report.should_auto_launch()
+            {
+                log::info(
+                    "Game",
+                    "The update was started as Update and play: the game starts once the launcher is ready",
+                );
+                shared.borrow_mut().auto_launch = true;
+                maybe_auto_launch(&ui, &shared);
+            }
             if let Some(report) = last.filter(|r| !r.ok) {
                 let language = shared.borrow().session.language;
                 let message = report
@@ -866,6 +962,42 @@ fn enter_launcher(ui: &App, state: &State) {
             }
         }
     });
+}
+
+/// Stops the running Community Patch watcher (if any) and starts one for the current patch
+/// location. Every file event invalidates the detector's cache at once; 650 ms after the last
+/// event the detection runs again off the UI thread and the home fact and the Content tab are
+/// updated (`EnsureCommunityPatchWatcher` / `CommunityPatchFileChanged`).
+fn restart_patch_watcher(ui: &App, state: &State) {
+    // Drop the old watcher first: its thread and the UI task below end with it.
+    state.borrow_mut().patch_watcher = None;
+    let detector = state.borrow().options.patch_detector();
+    let (events, mut settled) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let invalidate = detector.clone();
+    let started = PatchWatcher::start(
+        detector.patch_file(),
+        move || invalidate.invalidate(),
+        move || {
+            let _ = events.send(());
+        },
+    );
+    match started {
+        Ok(watcher) => {
+            state.borrow_mut().patch_watcher = Some(watcher);
+            let (weak, shared) = (ui.as_weak(), state.clone());
+            let _ = slint::spawn_local(async move {
+                // Ends when the watcher (and with it the sender) is dropped.
+                while settled.recv().await.is_some() {
+                    let Some(ui) = weak.upgrade() else { return };
+                    options_ui::patch_file_changed(&ui, &shared);
+                }
+            });
+        }
+        Err(error) => log::warning(
+            "Community patch",
+            &format!("The patch file cannot be watched: {error}"),
+        ),
+    }
 }
 
 fn enter_game_stage(shared: &mut Shared) {
@@ -1079,6 +1211,9 @@ fn run() -> Result<(), String> {
         manifest: None,
         update_cancel: None,
         last_result,
+        auto_launch: false,
+        patch_watcher: None,
+        open_watch: process::OpenStateWatch::default(),
     }));
     refresh(&ui, &state.borrow());
     if start_in_launcher {
