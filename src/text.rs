@@ -68,6 +68,14 @@ pub fn launch_error_text(error: &LaunchError, language: Language) -> String {
                 "{name} wurde im Spielordner nicht gefunden. Spiel-Updates sind in diesem Build noch nicht enthalten."
             ),
         },
+        LaunchError::InvalidClientExe(name) => match language {
+            Language::English => format!(
+                "\"{name}\" in launcher.json is not a valid client executable. Use a plain file name ending in .exe."
+            ),
+            Language::German => format!(
+                "\"{name}\" in launcher.json ist keine gültige Client-Programmdatei. Verwende einen einfachen Dateinamen mit der Endung .exe."
+            ),
+        },
         LaunchError::RestartRequired(component) => match language {
             Language::English => format!(
                 "Windows must restart before {component} protected play is available. Restart Windows, then reopen Generals Online."
@@ -797,9 +805,16 @@ mod tests {
 
     #[test]
     fn launch_errors_are_readable() {
-        let missing =
-            launch_error_text(&LaunchError::ExecutableMissing("a.exe"), Language::English);
+        let missing = launch_error_text(
+            &LaunchError::ExecutableMissing("a.exe".into()),
+            Language::English,
+        );
         assert!(missing.starts_with("a.exe was not found"));
+        let invalid = launch_error_text(
+            &LaunchError::InvalidClientExe("..\\x.exe".into()),
+            Language::German,
+        );
+        assert!(invalid.contains("launcher.json"));
         let de = launch_error_text(
             &LaunchError::RestartRequired("EAC".into()),
             Language::German,

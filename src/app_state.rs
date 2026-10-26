@@ -284,7 +284,7 @@ impl LauncherState {
 
     /// The channel selector is only offered when the test executable exists.
     pub fn has_test_client(&self) -> bool {
-        process::has_test_client(&self.game_dir)
+        process::has_test_client(&self.game_dir, &self.launcher.clients)
     }
 
     /// `prefer_experiemental_client == false` selects the test environment.
@@ -325,6 +325,7 @@ impl LauncherState {
         let pending = restart::pending_now(&paths.pending_restart()).map(|p| p.component);
         process::plan_launch(&LaunchInputs {
             game_dir: &self.game_dir,
+            clients: &self.launcher.clients,
             incoming_args: game_args,
             options: self.options,
             use_test_client: self.use_test_client(),
@@ -729,7 +730,7 @@ mod tests {
         let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
         assert!(matches!(
             state.plan_play(&paths, &[], false),
-            Err(LaunchError::ExecutableMissing(LIVE_EXE))
+            Err(LaunchError::ExecutableMissing(name)) if name == LIVE_EXE
         ));
     }
 

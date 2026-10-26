@@ -49,6 +49,31 @@ Do **not** point `--data-dir` at your game folder. Pressing Play in a `--data-di
 | Installed executable identity, Community Patch hash and GitHub lookup, file watcher with a 650 ms debounce, 10 s game-state warning log | |
 | Diagnostics suite and copy report, Open logs folder, Control Bar Pro, map-cache repair, integrity | |
 
+## launcher.json clients
+
+`launcher.json` can name the executables each client starts. The block is optional; missing or partial values use the defaults below, and unknown fields are kept.
+
+```json
+{
+  "prefer_experiemental_client": true,
+  "clients": {
+    "live": {
+      "exe": "GeneralsOnlineZH_60.exe",
+      "eac_launcher": "EAC_LaunchGeneralsOnline.exe"
+    },
+    "test": {
+      "exe": "GeneralsOnlineZH_TestEnvironment.exe",
+      "eac_launcher": null
+    }
+  }
+}
+```
+
+- `prefer_experiemental_client` stays the channel selector (`true` = live, `false` = test); switching channels never rewrites `clients`.
+- `eac_launcher` is the Easy Anti-Cheat launcher of that client. It starts instead of `exe` when `settings.json` selects Easy Anti-Cheat and the game is not played offline. `null` or omitted means the client never uses Easy Anti-Cheat, so the live client can have its own launcher and the test client another (or none).
+- The pending-restart gate only applies when an EAC launcher would start.
+- Names must be plain file names ending in `.exe` (no folders, drive letters or `..`). An invalid live name makes Play fail with a message; an invalid test name hides the test client.
+
 ## Architecture
 
 `src/lib.rs` is the module root; everything except the Slint glue lives in the library so it is unit-testable without a window. `src/main.rs` maps state onto the `App` properties.

@@ -3,7 +3,13 @@
 //! Process creation and enumeration sit behind [`Spawner`] and [`ProcessTable`] so tests never
 //! start or inspect real processes.
 
-use crate::settings::{ini::IniValues, json::GameSettingsFile, json::LauncherSettingsFile};
+use crate::settings::{
+    ini::IniValues,
+    json::{
+        ClientConfig, ClientsConfig, DEFAULT_LIVE_EAC_LAUNCHER, DEFAULT_LIVE_EXE, DEFAULT_TEST_EXE,
+        GameSettingsFile, LauncherSettingsFile,
+    },
+};
 use std::{
     ffi::{OsStr, OsString},
     io,
@@ -11,9 +17,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const LIVE_EXE: &str = "GeneralsOnlineZH_60.exe";
-pub const TEST_EXE: &str = "GeneralsOnlineZH_TestEnvironment.exe";
-pub const EAC_EXE: &str = "EAC_LaunchGeneralsOnline.exe";
+/// Default executable names (the `clients` block of launcher.json overrides them).
+pub const LIVE_EXE: &str = DEFAULT_LIVE_EXE;
+pub const TEST_EXE: &str = DEFAULT_TEST_EXE;
+pub const EAC_EXE: &str = DEFAULT_LIVE_EAC_LAUNCHER;
 
 /// A running process whose name looks like the game (name without `.exe`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -184,30 +191,48 @@ pub fn build_args(incoming: &[OsString], options: &LaunchOptions) -> Vec<OsStrin
     args
 }
 
-/// Executable choice (spec section 3, step 5). The client selector only exists when the test
-/// executable is present. Selecting the live client never uses the EAC launcher.
-pub fn select_executable(
-    has_test_client: bool,
-    use_test_client: bool,
-    easy_anticheat: bool,
-) -> &'static str {
-    if has_test_client {
-        if use_test_client {
-            if easy_anticheat { EAC_EXE } else { TEST_EXE }
-        } else {
-            LIVE_EXE
-        }
-    } else if easy_anticheat {
-        EAC_EXE
+/// Whether Play starts the test client: the selector only exists when the test executable is
+/// present.
+pub fn runs_test_client(has_test_client: bool, use_test_client: bool) -> bool {
+    has_test_client && use_test_client
+}
+
+/// A client executable from launcher.json must be a bare `.exe` file name: no directories,
+/// drive letters, parent references or control characters.
+pub fn checked_client_exe(name: &str) -> Result<&str, LaunchError> {
+    let has_exe_extension = name
+        .len()
+        .checked_sub(4)
+        .and_then(|at| name.get(at..))
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(".exe"));
+    let bare = !name.is_empty()
+        && !name.contains(['/', '\\', ':'])
+        && name != "."
+        && name != ".."
+        && !name.chars().any(char::is_control)
+        && Path::new(name).file_name() == Some(OsStr::new(name));
+    if bare && has_exe_extension {
+        Ok(name)
     } else {
-        LIVE_EXE
+        Err(LaunchError::InvalidClientExe(name.to_owned()))
+    }
+}
+
+/// Executable choice (spec section 3, step 5), deliberately not the C# matrix: each client names
+/// its own plain executable and, optionally, its own Easy Anti-Cheat launcher, which starts it
+/// directly. (C# ran the plain live exe for live + EAC whenever a test exe existed, and the EAC
+/// launcher, which starts the live exe, for test + EAC.)
+pub fn select_executable(client: &ClientConfig, easy_anticheat: bool) -> Result<&str, LaunchError> {
+    match (&client.eac_launcher, easy_anticheat) {
+        (Some(launcher), true) => checked_client_exe(launcher),
+        _ => checked_client_exe(&client.exe),
     }
 }
 
 /// A fully resolved game launch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LaunchPlan {
-    pub exe_name: &'static str,
+    pub exe_name: String,
     pub exe_path: PathBuf,
     pub working_dir: PathBuf,
     pub args: Vec<OsString>,
@@ -219,7 +244,9 @@ pub struct LaunchPlan {
 #[derive(Debug)]
 pub enum LaunchError {
     /// The chosen executable is not in the game folder (for example before the first update).
-    ExecutableMissing(&'static str),
+    ExecutableMissing(String),
+    /// A client executable in launcher.json is not a bare `.exe` file name.
+    InvalidClientExe(String),
     /// Easy Anti-Cheat was installed but Windows has not restarted yet.
     RestartRequired(String),
     Spawn(io::Error),
@@ -229,6 +256,9 @@ impl std::fmt::Display for LaunchError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::ExecutableMissing(name) => write!(f, "{name} was not found in the game folder"),
+            Self::InvalidClientExe(name) => {
+                write!(f, "\"{name}\" is not a valid client executable name")
+            }
             Self::RestartRequired(component) => {
                 write!(
                     f,
@@ -244,6 +274,8 @@ impl std::error::Error for LaunchError {}
 
 pub struct LaunchInputs<'a> {
     pub game_dir: &'a Path,
+    /// launcher.json `clients`.
+    pub clients: &'a ClientsConfig,
     /// Arguments the launcher itself received, forwarded verbatim.
     pub incoming_args: &'a [OsString],
     pub options: LaunchOptions,
@@ -257,27 +289,31 @@ pub struct LaunchInputs<'a> {
     pub pending_restart: Option<String>,
 }
 
-/// Whether the game folder offers the test environment (the client selector's visibility).
-pub fn has_test_client(game_dir: &Path) -> bool {
-    game_dir.join(TEST_EXE).is_file()
+/// Whether the game folder offers the test environment (the client selector's visibility): the
+/// configured test executable is a valid name and exists. An invalid name means no test client.
+pub fn has_test_client(game_dir: &Path, clients: &ClientsConfig) -> bool {
+    checked_client_exe(&clients.test.exe).is_ok_and(|exe| game_dir.join(exe).is_file())
 }
 
 pub fn plan_launch(inputs: &LaunchInputs<'_>) -> Result<LaunchPlan, LaunchError> {
-    let mut easy_anticheat = inputs
+    let clients = inputs.clients;
+    let has_test = has_test_client(inputs.game_dir, clients);
+    let client = if runs_test_client(has_test, inputs.use_test_client) {
+        &clients.test
+    } else {
+        &clients.live
+    };
+    // Easy Anti-Cheat needs the setting, online play and a launcher configured for this client.
+    let easy_anticheat = inputs
         .settings
-        .is_some_and(GameSettingsFile::is_easy_anticheat);
-    if inputs.offline {
-        easy_anticheat = false;
-    }
+        .is_some_and(GameSettingsFile::is_easy_anticheat)
+        && !inputs.offline
+        && client.eac_launcher.is_some();
     if easy_anticheat && let Some(component) = &inputs.pending_restart {
         return Err(LaunchError::RestartRequired(component.clone()));
     }
-    let exe_name = select_executable(
-        has_test_client(inputs.game_dir),
-        inputs.use_test_client,
-        easy_anticheat,
-    );
-    let exe_path = inputs.game_dir.join(exe_name);
+    let exe_name = select_executable(client, easy_anticheat)?.to_owned();
+    let exe_path = inputs.game_dir.join(&exe_name);
     if !exe_path.is_file() {
         return Err(LaunchError::ExecutableMissing(exe_name));
     }
@@ -446,6 +482,9 @@ mod tests {
         },
     };
 
+    static DEFAULTS: std::sync::LazyLock<ClientsConfig> =
+        std::sync::LazyLock::new(ClientsConfig::default);
+
     fn os(args: &[&str]) -> Vec<OsString> {
         args.iter().map(OsString::from).collect()
     }
@@ -496,22 +535,59 @@ mod tests {
 
     #[test]
     fn executable_selection_matrix() {
-        // (has_test_client, use_test, eac) -> exe
-        let cases = [
-            (false, false, false, LIVE_EXE),
-            (false, true, false, LIVE_EXE),
-            (false, false, true, EAC_EXE),
-            (false, true, true, EAC_EXE),
-            (true, false, false, LIVE_EXE),
-            (true, false, true, LIVE_EXE), // live + EAC still runs the plain live exe
-            (true, true, false, TEST_EXE),
-            (true, true, true, EAC_EXE),
+        let live = ClientConfig::default_live();
+        let test = ClientConfig::default_test();
+        let live_no_eac = ClientConfig {
+            eac_launcher: None,
+            ..ClientConfig::default_live()
+        };
+        let test_eac = ClientConfig {
+            eac_launcher: Some("EAC_LaunchGeneralsOnline_Test.exe".into()),
+            ..ClientConfig::default_test()
+        };
+        let custom = ClientConfig {
+            exe: "My.EXE".into(),
+            eac_launcher: Some("MyEac.exe".into()),
+            extra: Default::default(),
+        };
+        let cases: [(&ClientConfig, bool, &str); 8] = [
+            (&live, false, LIVE_EXE),
+            (&live, true, EAC_EXE), // live + EAC goes through the EAC launcher
+            (&test, false, TEST_EXE),
+            (&test, true, TEST_EXE), // no launcher configured: the test client never uses EAC
+            (&live_no_eac, true, LIVE_EXE),
+            (&test_eac, true, "EAC_LaunchGeneralsOnline_Test.exe"),
+            (&custom, false, "My.EXE"),
+            (&custom, true, "MyEac.exe"),
         ];
-        for (has_test, use_test, eac, expected) in cases {
-            assert_eq!(
-                select_executable(has_test, use_test, eac),
-                expected,
-                "{has_test} {use_test} {eac}"
+        for (client, eac, expected) in cases {
+            assert_eq!(select_executable(client, eac).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn client_exe_names_must_be_bare_exe_files() {
+        for ok in ["a.exe", "GeneralsOnlineZH_60.exe", "My Game.EXE", "a.b.exe"] {
+            assert_eq!(checked_client_exe(ok).unwrap(), ok);
+        }
+        for bad in [
+            "",
+            ".",
+            "..",
+            "..\\x.exe",
+            "C:\\x.exe",
+            "C:x.exe",
+            "sub/x.exe",
+            "sub\\x.exe",
+            "x.bat",
+            "x",
+            ".exe.txt",
+            "x\u{7}.exe",
+            "x\n.exe",
+        ] {
+            assert!(
+                matches!(checked_client_exe(bad), Err(LaunchError::InvalidClientExe(n)) if n == bad),
+                "{bad:?}"
             );
         }
     }
@@ -588,6 +664,7 @@ mod tests {
         let s = settings("goanticheat");
         let plan = plan_launch(&LaunchInputs {
             game_dir: dir.path(),
+            clients: &DEFAULTS,
             incoming_args: &os(&["-foo"]),
             options: opts(),
             use_test_client: true,
@@ -609,6 +686,7 @@ mod tests {
         let s = settings("easyanticheat");
         let make = |offline| LaunchInputs {
             game_dir: dir.path(),
+            clients: &DEFAULTS,
             incoming_args: &[],
             options: opts(),
             use_test_client: false,
@@ -630,6 +708,7 @@ mod tests {
         let s = settings("easyanticheat");
         let mut inputs = LaunchInputs {
             game_dir: dir.path(),
+            clients: &DEFAULTS,
             incoming_args: &[],
             options: opts(),
             use_test_client: false,
@@ -646,10 +725,138 @@ mod tests {
     }
 
     #[test]
+    fn live_uses_eac_and_test_runs_without_it() {
+        let dir = game_folder(&[LIVE_EXE, TEST_EXE, EAC_EXE]);
+        let s = settings("easyanticheat");
+        let make = |use_test_client, pending_restart: Option<String>| LaunchInputs {
+            game_dir: dir.path(),
+            clients: &DEFAULTS,
+            incoming_args: &[],
+            options: opts(),
+            use_test_client,
+            settings: Some(&s),
+            offline: false,
+            pending_restart,
+        };
+        let live = plan_launch(&make(false, None)).unwrap();
+        assert_eq!(live.exe_name, EAC_EXE);
+        assert!(live.easy_anticheat);
+        let test = plan_launch(&make(true, None)).unwrap();
+        assert_eq!(test.exe_name, TEST_EXE);
+        assert!(!test.easy_anticheat);
+        // A pending EAC restart blocks only the live client.
+        let restart = || Some("Easy Anti-Cheat".to_owned());
+        assert!(matches!(
+            plan_launch(&make(false, restart())),
+            Err(LaunchError::RestartRequired(_))
+        ));
+        assert_eq!(
+            plan_launch(&make(true, restart())).unwrap().exe_name,
+            TEST_EXE
+        );
+    }
+
+    fn clients_from(json: &str) -> ClientsConfig {
+        LauncherSettingsFile::parse(json).unwrap().clients
+    }
+
+    #[test]
+    fn custom_test_client_and_its_own_eac_launcher() {
+        let clients = clients_from(
+            r#"{"clients":{"test":{"exe":"Test2.exe","eac_launcher":"EAC_LaunchGeneralsOnline_Test.exe"}}}"#,
+        );
+        let dir = game_folder(&[
+            LIVE_EXE,
+            EAC_EXE,
+            "Test2.exe",
+            "EAC_LaunchGeneralsOnline_Test.exe",
+        ]);
+        assert!(has_test_client(dir.path(), &clients));
+        assert!(!has_test_client(dir.path(), &ClientsConfig::default()));
+        let s = settings("easyanticheat");
+        let make = |use_test_client, offline| LaunchInputs {
+            game_dir: dir.path(),
+            clients: &clients,
+            incoming_args: &[],
+            options: opts(),
+            use_test_client,
+            settings: Some(&s),
+            offline,
+            pending_restart: None,
+        };
+        let test = plan_launch(&make(true, false)).unwrap();
+        assert_eq!(test.exe_name, "EAC_LaunchGeneralsOnline_Test.exe");
+        assert!(test.easy_anticheat);
+        // Offline the test client starts its plain executable.
+        let offline = plan_launch(&make(true, true)).unwrap();
+        assert_eq!(offline.exe_name, "Test2.exe");
+        assert!(!offline.easy_anticheat);
+        // The live client keeps its own launcher.
+        assert_eq!(plan_launch(&make(false, false)).unwrap().exe_name, EAC_EXE);
+    }
+
+    #[test]
+    fn live_without_an_eac_launcher_starts_the_plain_exe() {
+        let clients = clients_from(r#"{"clients":{"live":{"eac_launcher":null}}}"#);
+        let dir = game_folder(&[LIVE_EXE, EAC_EXE]);
+        let s = settings("easyanticheat");
+        let plan = plan_launch(&LaunchInputs {
+            game_dir: dir.path(),
+            clients: &clients,
+            incoming_args: &[],
+            options: opts(),
+            use_test_client: false,
+            settings: Some(&s),
+            offline: false,
+            pending_restart: Some("Easy Anti-Cheat".into()),
+        })
+        .unwrap();
+        assert_eq!(plan.exe_name, LIVE_EXE);
+        assert!(
+            !plan.easy_anticheat,
+            "no launcher, so no restart gate either"
+        );
+    }
+
+    #[test]
+    fn invalid_client_names_are_rejected() {
+        let s = settings("easyanticheat");
+        let dir = game_folder(&[LIVE_EXE, TEST_EXE, EAC_EXE]);
+        let plan = |clients: &ClientsConfig, use_test_client| {
+            plan_launch(&LaunchInputs {
+                game_dir: dir.path(),
+                clients,
+                incoming_args: &[],
+                options: opts(),
+                use_test_client,
+                settings: Some(&s),
+                offline: false,
+                pending_restart: None,
+            })
+        };
+        let bad_eac = clients_from(r#"{"clients":{"live":{"eac_launcher":"..\\x.exe"}}}"#);
+        assert!(matches!(
+            plan(&bad_eac, false),
+            Err(LaunchError::InvalidClientExe(n)) if n == "..\\x.exe"
+        ));
+        let bad_live =
+            clients_from(r#"{"clients":{"live":{"exe":"C:\\x.exe","eac_launcher":null}}}"#);
+        assert!(matches!(
+            plan(&bad_live, false),
+            Err(LaunchError::InvalidClientExe(_))
+        ));
+        // An invalid test exe means there is no test client: the live client runs.
+        let bad_test = clients_from(r#"{"clients":{"test":{"exe":"sub/x.exe"}}}"#);
+        assert!(!has_test_client(dir.path(), &bad_test));
+        assert_eq!(plan(&bad_test, true).unwrap().exe_name, EAC_EXE);
+    }
+
+    #[test]
     fn missing_executable_is_reported() {
         let dir = game_folder(&["Generals.exe"]);
         let err = plan_launch(&LaunchInputs {
             game_dir: dir.path(),
+            clients: &DEFAULTS,
             incoming_args: &[],
             options: opts(),
             use_test_client: false,
@@ -658,7 +865,7 @@ mod tests {
             pending_restart: None,
         })
         .unwrap_err();
-        assert!(matches!(err, LaunchError::ExecutableMissing(LIVE_EXE)));
+        assert!(matches!(&err, LaunchError::ExecutableMissing(n) if n == LIVE_EXE));
         assert!(err.to_string().contains(LIVE_EXE));
     }
 
@@ -711,7 +918,7 @@ mod tests {
 
     fn sample_plan() -> LaunchPlan {
         LaunchPlan {
-            exe_name: LIVE_EXE,
+            exe_name: LIVE_EXE.into(),
             exe_path: PathBuf::from("C:\\x\\a.exe"),
             working_dir: PathBuf::from("C:\\x"),
             args: vec![],
