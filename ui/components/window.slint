@@ -1,0 +1,70 @@
+import { Theme } from "../theme.slint";
+
+// The window is frameless (`no-frame`): the screens draw their own title area. Rust wires these
+// callbacks to the winit window (see `wire_window` in src/main.rs).
+// The window has a fixed size: no resize border and no maximise.
+export global Chrome {
+    // A left press on an empty part of a title area: move the window.
+    callback drag();
+    callback minimize();
+    // Close through the normal shutdown path (same as the system close).
+    callback close();
+}
+
+// Whether a text box has the keyboard focus (a count: boxes report gaining and losing it). Esc
+// first leaves the box, like the WPF `MainWindow_PreviewKeyDown`, and only then leaves Options.
+export global TextFocus {
+    in-out property <int> editing: 0;
+}
+
+// Empty title-area surface: a left press starts moving the window. Put it below the interactive
+// children of the title area so their own touch areas win.
+export component DragArea inherits TouchArea {
+    pointer-event(event) => {
+        if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+            Chrome.drag();
+        }
+    }
+}
+
+component CaptionButton inherits Rectangle {
+    in property <bool> danger;
+    // "minimize" or "close".
+    in property <string> glyph;
+    callback clicked();
+    width: 46px;
+    height: 32px;
+    background: touch.has-hover ? (root.danger ? Theme.red : Theme.surface) : transparent;
+    accessible-role: button;
+    accessible-label: root.glyph == "close" ? "Close" : "Minimise";
+    accessible-action-default => { root.clicked(); }
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 10px;
+        height: 10px;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        commands: root.glyph == "close" ? "M0 0 L10 10 M10 0 L0 10" : "M0 5 L10 5";
+        stroke: touch.has-hover ? (root.danger ? #FFFFFF : Theme.text) : Theme.muted;
+        stroke-width: 1px;
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// Minimise and Close, 46 x 32 each, for the top-right corner of a title area.
+export component WindowControls inherits HorizontalLayout {
+    height: 32px;
+    width: 92px;
+    CaptionButton {
+        glyph: "minimize";
+        clicked => { Chrome.minimize(); }
+    }
+    CaptionButton {
+        glyph: "close";
+        danger: true;
+        clicked => { Chrome.close(); }
+    }
+}

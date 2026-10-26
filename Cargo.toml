@@ -12,7 +12,7 @@ name = "Launcher"
 path = "src/main.rs"
 
 [dependencies]
-slint = { version = "=1.18.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "accessibility", "compat-1-2"] }
+slint = { version = "=1.18.1", default-features = false, features = ["std", "backend-winit", "renderer-skia", "renderer-software", "accessibility", "compat-1-2", "unstable-winit-030"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 regex = "1"
@@ -27,6 +27,8 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 arboard = { version = "3.7.0", default-features = false }
 unicode-segmentation = "1.13.3"
+# Community Patch file watcher (spec 6.1); the closure handler needs no extra channel crate.
+notify = { version = "8", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"

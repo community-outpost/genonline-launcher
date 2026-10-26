@@ -28,6 +28,10 @@ pub fn open_folder(path: &Path) -> io::Result<()> {
         .map(|_| ())
 }
 
+/// The community support link (the WPF Troubleshooting "Support" button, `BtnSupport_Click`),
+/// opened by the Help button of the launcher header.
+pub const SUPPORT_URL: &str = "https://discord.playgenerals.online";
+
 /// Opens an https URL in the default browser. Anything else is refused.
 pub fn open_url(url: &str) -> io::Result<()> {
     let parsed = url::Url::parse(url)

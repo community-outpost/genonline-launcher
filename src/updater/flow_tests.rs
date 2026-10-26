@@ -684,6 +684,7 @@ async fn update_end_to_end_with_a_mock_cdn() {
         &fx.game,
         &fx.docs,
         false,
+        true,
         &launcher_exe,
         4242,
         Some(&data_dir),
@@ -704,6 +705,11 @@ async fn update_end_to_end_with_a_mock_cdn() {
     assert!(!update_required(&fx.game, &s, &check.manifest, None));
     let report = result::take(&fx.updates).unwrap();
     assert!(report.ok && report.version == "240117", "{report:?}");
+    // "Update and play" was requested: the relaunched launcher starts the game.
+    assert!(
+        report.play_after && report.should_auto_launch(),
+        "{report:?}"
+    );
     // The next start removes the staging folder.
     prepare::cleanup_stale(&fx.updates);
     assert!(fs::read_dir(&fx.updates).unwrap().next().is_none());
@@ -761,6 +767,7 @@ async fn a_declined_uac_prompt_deletes_the_staging_folder() {
         &fx.game,
         &fx.docs,
         false,
+        false,
         &launcher_exe,
         1,
         None,
@@ -787,12 +794,18 @@ async fn a_failed_apply_reports_the_rollback_to_the_relaunched_launcher() {
         Path::new("Launcher.exe"),
         9,
         Some(&data_dir),
+        true,
     );
     let code = helper::execute(helper::parse(&args).unwrap(), &system);
     assert_eq!(code, helper::EXIT_FAILED);
     assert_eq!(tree(&fx), before);
     let report = result::take(&fx.updates).unwrap();
     assert!(!report.ok && report.restored, "{report:?}");
+    // "Update and play" never launches after a failure.
+    assert!(
+        !report.play_after && !report.should_auto_launch(),
+        "{report:?}"
+    );
     assert_eq!(system.relaunched.lock().unwrap().len(), 1);
 }
 

@@ -114,9 +114,9 @@ fn options_controls_report_edits() {
     app.show().unwrap();
     let log = record(&app);
 
-    // Audio: the Music slider track spans x 342..506 at y 342 (1280 x 800 layout).
+    // Audio: the Music slider track spans x 342..506 at y 264 (1280 x 800 layout).
     open(&app, 2, &model());
-    click(&app, 424., 342.);
+    click(&app, 424., 264.);
     assert_eq!(
         log.borrow().last().map(String::as_str),
         Some("text MusicVolume=50"),
@@ -127,7 +127,7 @@ fn options_controls_report_edits() {
     // The value is owned by the model, which has not changed: a drag reports positions.
     log.borrow_mut().clear();
     let window = app.window();
-    let start = LogicalPosition::new(360., 342.);
+    let start = LogicalPosition::new(360., 264.);
     window.dispatch_event(WindowEvent::PointerMoved { position: start });
     window.dispatch_event(WindowEvent::PointerPressed {
         position: start,
@@ -135,11 +135,11 @@ fn options_controls_report_edits() {
     });
     for x in [400., 450., 600., 100.] {
         window.dispatch_event(WindowEvent::PointerMoved {
-            position: LogicalPosition::new(x, 342.),
+            position: LogicalPosition::new(x, 264.),
         });
     }
     window.dispatch_event(WindowEvent::PointerReleased {
-        position: LogicalPosition::new(100., 342.),
+        position: LogicalPosition::new(100., 264.),
         button: PointerEventButton::Left,
     });
     let drag = log.borrow().clone();
@@ -156,7 +156,7 @@ fn options_controls_report_edits() {
 
     // Keyboard: the press focused the slider; arrows step by 5, End jumps to the maximum.
     log.borrow_mut().clear();
-    click(&app, 424., 342.);
+    click(&app, 424., 264.);
     log.borrow_mut().clear();
     press(&app, Key::RightArrow);
     press(&app, Key::PageUp);
@@ -178,14 +178,14 @@ fn options_controls_report_edits() {
     log.borrow_mut().clear();
     open(&app, 3, &model());
     // "In game" column of "Friend comes online" (checked by default).
-    click(&app, 1068., 365.);
+    click(&app, 1088., 287.);
     assert_eq!(
         *log.borrow(),
         ["check FriendOnlineInGame=false"],
         "{:?}",
         log.borrow()
     );
-    click(&app, 1068., 365.);
+    click(&app, 1088., 287.);
     assert_eq!(
         log.borrow().last().map(String::as_str),
         Some("check FriendOnlineInGame=false"),
@@ -194,7 +194,7 @@ fn options_controls_report_edits() {
 
     // The number box: typing is reported with the full text; the owner's text comes back.
     log.borrow_mut().clear();
-    click(&app, 530., 346.);
+    click(&app, 530., 268.);
     type_text(&app, "7");
     let typed = log.borrow().clone();
     assert!(
@@ -211,5 +211,80 @@ fn options_controls_report_edits() {
     assert_eq!(
         shown, "30",
         "the model did not take the edit, the box shows the model again"
+    );
+
+    // Esc (WPF `MainWindow_PreviewKeyDown`): the first press leaves the focused text box and
+    // stays in Options, the second behaves like Back.
+    assert_eq!(app.get_launcher_view(), 1);
+    press(&app, Key::Escape);
+    assert_eq!(
+        app.get_launcher_view(),
+        1,
+        "the first Esc only blurs the text box"
+    );
+    press(&app, Key::Escape);
+    assert_eq!(
+        app.get_launcher_view(),
+        0,
+        "no unapplied changes: back to the home"
+    );
+
+    // With unapplied changes Esc asks the Back question instead of leaving.
+    app.set_launcher_view(1);
+    slint::platform::update_timers_and_animations();
+    app.global::<Prefs>().set_has_changes(true);
+    press(&app, Key::Escape);
+    assert_eq!(app.get_launcher_view(), 1);
+    assert_eq!(app.get_options_prompt(), 1, "the leave question is open");
+    // Esc answers an open question with "stay".
+    press(&app, Key::Escape);
+    assert_eq!(app.get_options_prompt(), 0);
+    assert_eq!(app.get_launcher_view(), 1);
+    app.set_options_prompt(5);
+    press(&app, Key::Escape);
+    assert_eq!(
+        app.get_options_prompt(),
+        0,
+        "the close question is cancelled too"
+    );
+    assert_eq!(app.get_launcher_view(), 1);
+
+    // On the home Esc does nothing.
+    app.global::<Prefs>().set_has_changes(false);
+    app.set_launcher_view(0);
+    slint::platform::update_timers_and_animations();
+    press(&app, Key::Escape);
+    assert_eq!(app.get_launcher_view(), 0);
+    assert_eq!(app.get_options_prompt(), 0);
+
+    // The window-close question: "Discard and close" discards, then asks the window to close
+    // again (by then nothing is unapplied, so the Rust handler lets it through); "Stay" only
+    // dismisses the question.
+    let closes = Rc::new(std::cell::Cell::new(0));
+    let discards = Rc::new(std::cell::Cell::new(0));
+    let counter = closes.clone();
+    app.global::<Chrome>()
+        .on_close(move || counter.set(counter.get() + 1));
+    let counter = discards.clone();
+    app.global::<Prefs>()
+        .on_discard(move || counter.set(counter.get() + 1));
+    app.window().set_size(slint::LogicalSize::new(960., 600.));
+    app.set_launcher_view(1);
+    app.set_options_tab(1);
+    slint::platform::update_timers_and_animations();
+    app.global::<Prefs>().set_has_changes(true);
+    app.set_options_prompt(5);
+    slint::platform::update_timers_and_animations();
+    click(&app, 883., 529.);
+    assert_eq!(
+        (app.get_options_prompt(), closes.get(), discards.get()),
+        (0, 0, 0)
+    );
+    app.set_options_prompt(5);
+    slint::platform::update_timers_and_animations();
+    click(&app, 753., 528.);
+    assert_eq!(
+        (app.get_options_prompt(), closes.get(), discards.get()),
+        (0, 1, 1)
     );
 }

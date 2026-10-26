@@ -262,6 +262,7 @@ async fn run_update(
         game,
         paths.documents_data(),
         false,
+        false,
         &std::env::current_exe()?,
         parent,
         Some(sandbox),

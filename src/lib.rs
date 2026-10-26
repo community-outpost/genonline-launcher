@@ -19,6 +19,7 @@ pub mod main_page;
 pub mod mapcache;
 pub mod options_text;
 pub mod patch;
+pub mod patch_watch;
 pub mod paths;
 pub mod process;
 pub mod registry;

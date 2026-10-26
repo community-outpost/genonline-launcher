@@ -1,105 +1,385 @@
 import { Theme } from "../theme.slint";
 import { Icon } from "../components/icon.slint";
-import { GoButton } from "../components/button.slint";
-import { Tag, LiveDot } from "../components/surface.slint";
 import { Radar } from "../components/radar.slint";
+import { DragArea, TextFocus, WindowControls } from "../components/window.slint";
+import { Prefs } from "../state.slint";
 import { OptionsView } from "options.slint";
 
-// Quiet text dropdown for the client channel ("Live client v"). The popup opens upward.
-component ChannelSelect inherits Rectangle {
-    in property <[string]> options;
-    in-out property <int> index;
-    callback selected(int);
+// Launcher home, design A10: a 52 px header (page tabs, Help, Options, window controls), the hero
+// (logo, live pill, radar, patch notes card) and a 96 px play bar (version picker, primary
+// button, status). The Options view replaces the hero and the play bar.
 
-    height: 28px;
-    width: channel-label.preferred-width + 24px;
+// A page tab of the header: 14 px bold, a 2 px tan underline when current.
+component HeaderTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> current;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: label.preferred-width;
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    label := Text {
+        text: root.text;
+        color: root.current || (touch.has-hover && root.enabled) ? Theme.text : Theme.muted;
+        font-size: 14px;
+        font-weight: 700;
+        vertical-alignment: center;
+        animate color { duration: 150ms; }
+    }
+    if root.current: Rectangle {
+        y: parent.height - 2px;
+        height: 2px;
+        background: Theme.tan;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
 
-    HorizontalLayout {
-        spacing: 6px;
-        alignment: start;
-        channel-label := Text {
-            text: root.options[root.index];
-            color: touch.has-hover ? Theme.text : Theme.muted;
+// A 36 px square icon button of the header (Help, Options).
+component HeaderButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: 36px;
+    height: 36px;
+    border-radius: 4px;
+    background: root.active ? Theme.tan-10 : (touch.has-hover && root.enabled ? Theme.surface : transparent);
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    animate background { duration: 150ms; }
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        name: root.icon;
+        size: 18px;
+        weight: 0.083;
+        tint: root.active ? Theme.tan : (touch.has-hover && root.enabled ? Theme.text : Theme.muted);
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The live counters (or the network state) under the logo, in radar greens.
+component LivePill inherits Rectangle {
+    in property <bool> de;
+    in property <bool> has-stats;
+    in property <string> players-text;
+    in property <string> lobbies-text;
+    // Shown instead of the counters ("Checking…", "Online services unavailable").
+    in property <string> note;
+    in property <bool> checking;
+    private property <float> phase: Math.mod(animation-tick() / 1.2s, 1.0);
+    width: row.preferred-width;
+    height: 30px;
+    border-radius: 15px;
+    background: #0A170F.with-alpha(0.7);
+    border-width: 1px;
+    border-color: Theme.green.with-alpha(root.has-stats ? 0.28 : 0.16);
+    row := HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 10px;
+        Rectangle {
+            width: 8px;
+            Rectangle {
+                x: -3px;
+                y: (parent.height - self.height) / 2;
+                width: 14px;
+                height: 14px;
+                border-radius: 7px;
+                background: Theme.green.with-alpha(root.has-stats ? 0.2 : 0);
+            }
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: root.has-stats ? Theme.green : Theme.muted;
+                opacity: root.checking ? 0.45 + 0.55 * Math.abs(Math.sin(root.phase * 180deg)) : 1;
+            }
+        }
+        if root.has-stats: HorizontalLayout {
+            spacing: 4px;
+            Text { text: root.players-text; color: Theme.pill-value; font-size: 13px; font-weight: 700; vertical-alignment: center; }
+            Text { text: "online"; color: Theme.pill-text; font-size: 13px; vertical-alignment: center; }
+        }
+        if root.has-stats: Rectangle {
+            width: 1px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 12px;
+                background: Theme.green.with-alpha(0.3);
+            }
+        }
+        if root.has-stats: HorizontalLayout {
+            spacing: 4px;
+            Text { text: root.lobbies-text; color: Theme.pill-value; font-size: 13px; font-weight: 700; vertical-alignment: center; }
+            Text { text: root.de ? "offene Lobbys" : "open lobbies"; color: Theme.pill-text; font-size: 13px; vertical-alignment: center; }
+        }
+        if !root.has-stats: Text {
+            text: root.note;
+            color: Theme.muted;
             font-size: 13px;
             vertical-alignment: center;
         }
-        Icon {
-            name: "chevron";
-            size: 14px;
-            tint: touch.has-hover ? Theme.text : Theme.muted;
-            y: (parent.height - self.height) / 2;
+    }
+}
+
+// "Patch notes / What's new in <release> →", bottom left of the hero.
+component PatchNotesCard inherits Rectangle {
+    in property <bool> de;
+    in property <string> release;
+    callback clicked();
+    width: 340px;
+    height: 62px;
+    border-radius: 8px;
+    background: Theme.panel.with-alpha(0.88);
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.tan-ring : Theme.line;
+    accessible-role: button;
+    accessible-label: root.de ? "Patchnotes" : "Patch notes";
+    accessible-action-default => { root.clicked(); }
+    animate border-color { duration: 150ms; }
+    VerticalLayout {
+        x: 16px;
+        width: parent.width - 16px - 46px;
+        alignment: center;
+        spacing: 3px;
+        Text { text: root.de ? "Patchnotes" : "Patch notes"; color: Theme.tan; font-size: 11px; font-weight: 700; }
+        Text {
+            text: (root.de ? "Neu in " : "What's new in ") + root.release;
+            color: Theme.text;
+            font-size: 14px;
+            font-weight: 700;
+            overflow: elide;
         }
     }
-    touch := TouchArea {
-        clicked => { popup.show(); }
+    Icon {
+        x: parent.width - 16px - self.width;
+        y: (parent.height - self.height) / 2;
+        name: "arrow-right";
+        size: 16px;
+        weight: 0.083;
+        tint: touch.has-hover ? Theme.sand : Theme.tan;
     }
-    popup := PopupWindow {
-        x: 0px;
-        y: -(root.options.length * 34px + 10px) - 4px;
-        width: 190px;
-        height: root.options.length * 34px + 10px;
-        Rectangle {
-            background: Theme.surface;
-            border-radius: 8px;
-            border-width: 1px;
-            border-color: Theme.line;
-            VerticalLayout {
-                padding: 5px;
-                for option[i] in root.options: Rectangle {
-                    height: 34px;
-                    border-radius: 4px;
-                    background: item-touch.has-hover ? Theme.tan-08 : transparent;
-                    Text {
-                        x: 12px;
-                        width: parent.width - 24px;
-                        height: parent.height;
-                        text: option;
-                        color: i == root.index ? Theme.tan : Theme.text;
-                        font-size: 14px;
-                        font-weight: i == root.index ? 700 : 400;
-                        vertical-alignment: center;
-                    }
-                    item-touch := TouchArea {
-                        clicked => {
-                            root.index = i;
-                            popup.close();
-                            root.selected(i);
-                        }
-                    }
-                }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The version picker of the play bar: channel and installed version, opens the channel menu.
+component VersionPicker inherits Rectangle {
+    in property <string> channel-name;
+    in property <string> version;
+    in property <bool> test;
+    in property <bool> open;
+    // Only with a test client there is something to choose.
+    in property <bool> enabled;
+    callback clicked();
+    width: 220px;
+    height: 52px;
+    border-radius: 4px;
+    background: Theme.ground;
+    border-width: 1px;
+    border-color: root.test || root.open || (touch.has-hover && root.enabled) ? Theme.tan : Theme.line;
+    accessible-role: button;
+    accessible-label: root.channel-name + ", " + root.version;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        x: 14px;
+        y: (parent.height - self.height) / 2;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: root.test ? Theme.tan : Theme.green;
+    }
+    VerticalLayout {
+        x: 34px;
+        width: parent.width - 34px - 38px;
+        alignment: center;
+        spacing: 2px;
+        Text { text: root.channel-name; color: root.test ? Theme.tan : Theme.text; font-size: 14px; font-weight: 700; overflow: elide; }
+        Text { text: root.version; color: Theme.muted; font-size: 12px; overflow: elide; }
+    }
+    if root.enabled: Icon {
+        x: parent.width - 14px - self.width;
+        y: (parent.height - self.height) / 2;
+        name: "chevron-up";
+        size: 12px;
+        weight: 0.104;
+        tint: Theme.muted;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A row of the channel menu.
+component MenuItem inherits Rectangle {
+    in property <string> text;
+    in property <string> detail;
+    in property <bool> checked;
+    callback clicked();
+    height: 38px;
+    border-radius: 4px;
+    background: touch.has-hover ? Theme.tan-08 : (root.checked ? Theme.tan.with-alpha(0.06) : transparent);
+    accessible-role: button;
+    accessible-checked: root.checked;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        Text { width: 14px; text: root.checked ? "✓" : ""; color: Theme.tan; font-size: 14px; vertical-alignment: center; }
+        Text { horizontal-stretch: 1; text: root.text; color: Theme.text; font-size: 14px; vertical-alignment: center; overflow: elide; }
+        Text { text: root.detail; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// The primary button of the play bar (Play, Update, Play offline, Retry, Restore): tan with a
+// 4 px bronze bevel at the bottom.
+component PlayButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled;
+    callback clicked();
+    private property <bool> lit: touch.has-hover && root.enabled;
+    width: 260px;
+    height: 60px;
+    border-radius: 4px;
+    background: Theme.bronze;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        y: touch.pressed && root.enabled ? 2px : 0px;
+        height: parent.height - 4px;
+        border-top-left-radius: 4px;
+        border-top-right-radius: 4px;
+        background: root.lit ? Theme.sand : Theme.tan;
+        animate background { duration: 150ms; }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 12px;
+            Icon {
+                y: (parent.height - self.height) / 2;
+                name: "play";
+                size: 16px;
+                filled: true;
+                weight: 0;
+                tint: Theme.ink;
+            }
+            Text {
+                text: root.text.to-uppercase();
+                color: Theme.ink;
+                // Long German labels step down so they stay inside the button.
+                font-size: root.text.character-count > 14 ? 16px : 20px;
+                font-weight: 700;
+                letter-spacing: root.text.character-count > 14 ? 0.5px : 0.8px;
+                vertical-alignment: center;
+            }
+        }
+    }
+    if focus.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 6px;
+        border-width: 2px;
+        border-color: Theme.sand;
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+        touch := TouchArea {
+            enabled: root.enabled;
+            clicked => {
+                focus.focus();
+                root.clicked();
             }
         }
     }
 }
 
-component FactSeparator inherits Rectangle {
-    width: 1px;
-    height: 12px;
-    background: Theme.line;
+// The primary button while an update runs: the fill is the real progress. When the download can
+// be cancelled, hovering shows "✕ Cancel download" and a click cancels.
+component ProgressButton inherits Rectangle {
+    in property <string> text;
+    in property <float> progress;
+    in property <bool> can-cancel;
+    in property <string> cancel-text;
+    callback cancel();
+    private property <bool> armed: root.can-cancel && touch.has-hover;
+    width: 260px;
+    height: 60px;
+    border-radius: 4px;
+    background: Theme.surface;
+    clip: true;
+    accessible-role: button;
+    accessible-label: root.can-cancel ? root.text + ". " + root.cancel-text : root.text;
+    accessible-enabled: root.can-cancel;
+    accessible-action-default => { if (root.can-cancel) { root.cancel(); } }
+    Rectangle {
+        x: 0px;
+        width: parent.width * clamp(root.progress, 0, 1);
+        background: Theme.tan.with-alpha(0.32);
+        animate width { duration: 200ms; }
+    }
+    Rectangle {
+        border-radius: 4px;
+        border-width: root.armed ? 1.5px : 1px;
+        border-color: root.armed ? Theme.tan : Theme.tan.with-alpha(0.45);
+    }
+    if !root.armed: Text {
+        text: root.text;
+        color: Theme.text;
+        font-size: root.text.character-count > 20 ? 15px : 17px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.armed: HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        Icon { y: (parent.height - self.height) / 2; name: "x"; size: 14px; weight: 0.13; tint: Theme.text; }
+        Text { text: root.cancel-text; color: Theme.text; font-size: 17px; font-weight: 700; vertical-alignment: center; }
+    }
+    touch := TouchArea {
+        enabled: root.can-cancel;
+        mouse-cursor: root.can-cancel ? pointer : default;
+        clicked => { root.cancel(); }
+    }
 }
 
-// Green number + muted label, for the compact stats line.
-component Stat inherits HorizontalLayout {
-    in property <string> value;
-    in property <string> label;
-    spacing: 6px;
-    Text { text: root.value; color: Theme.green; font-size: 15px; font-weight: 700; vertical-alignment: center; }
-    Text { text: root.label; color: Theme.muted; font-size: 14px; vertical-alignment: center; }
-}
-
-// Small state dot for the checking and unavailable notes; pulses while checking.
-component NetDot inherits Rectangle {
-    in property <string> tone: "muted";
-    in property <bool> pulse: false;
-    private property <float> phase: Math.mod(animation-tick() / 1.2s, 1.0);
-    width: 10px;
-    height: 10px;
-    border-radius: 5px;
-    background: root.tone == "tan" ? Theme.tan : Theme.muted;
-    opacity: root.pulse ? 0.45 + 0.55 * Math.abs(Math.sin(root.phase * 180deg)) : 1;
-}
-
-export component LauncherScreen inherits Rectangle {
+// The root is a focus scope so Esc reaches it from anywhere in the launcher (the capture phase
+// runs before the focused control sees the key): in Options it leaves a text box first, then
+// behaves like Back (with the unapplied-changes question), as `MainWindow_PreviewKeyDown` does.
+export component LauncherScreen inherits FocusScope {
     in property <bool> de;
     in property <string> game-path;
     in property <string> storage-note;
@@ -107,27 +387,31 @@ export component LauncherScreen inherits Rectangle {
     in-out property <int> options-tab;
     in-out property <int> options-prompt;
     in-out property <int> channel;
+    // The channel menu of the version picker is open (in-out so the screenshot example can open it).
+    in-out property <bool> channel-menu-open;
     in property <string> exe-text;
     in property <string> exe-tone: "tan";
     in property <string> patch-text;
     in property <string> patch-tone: "tan";
-    in property <string> version-text: "Version —";
+    // The installed release for the version picker ("240117" or "—").
+    in property <string> release-text: "—";
     in property <string> patch-fact;
+    // The patch fact is a warning (repair recommended): warning tone, like a missing anti-cheat.
+    in property <bool> patch-fact-warn;
     in property <string> anticheat-text;
     in property <bool> anticheat-ready;
     in property <bool> has-test-client;
     in property <bool> game-running;
-    in property <string> status-title;
     in property <string> launch-error;
     in property <string> play-text;
     in property <bool> can-play: true;
     // Network and game state of the home: 0 online (stats), 1 checking, 2 unavailable, 3 game running.
     in property <int> home-state: 0;
+    // The live pill without counters ("Checking…", "Online services unavailable"); empty hides it.
     in property <string> home-note;
-    in property <string> status-detail;
-    in property <string> chip-text;
-    in property <int> lobbies;
+    in property <bool> has-stats;
     in property <string> lobbies-text;
+    in property <int> lobbies;
     in property <string> players-text;
     // Troubleshooting rows and the anti-cheat repair action (see Options).
     in property <string> net-detail;
@@ -140,321 +424,380 @@ export component LauncherScreen inherits Rectangle {
     in property <bool> eac-action-enabled;
     in property <string> eac-message;
     in property <bool> eac-message-error;
-    // Action bar: detail tone (muted | tan | danger), progress line (0..1, hidden below 0),
-    // the link under the primary button, the Options gear and the "What's new" link.
-    in property <string> status-tone: "tan";
+    // Play bar: the status line, an optional note under it (tone muted | tan | danger), the
+    // progress of the primary button (0..1, hidden below 0) and the secondary action.
+    in property <string> status-text;
+    in property <string> status-note;
+    in property <string> status-note-tone: "muted";
     in property <float> progress: -1;
     in property <string> secondary-text;
     in property <bool> secondary-enabled;
+    // The secondary action is "Cancel download" (offered on hover of the progress button).
+    in property <bool> cancel-available;
     in property <bool> options-enabled: true;
     in property <bool> patch-notes-available;
+    // The release the patch notes describe ("What's new in <release>").
+    in property <string> patch-notes-release;
     callback play();
     callback secondary-action();
     callback open-patch-notes();
+    callback open-help();
     callback channel-changed(int);
     callback options-opened();
     callback eac-action();
 
+    init => { root.focus(); }
     changed launcher-view => {
+        root.channel-menu-open = false;
+        TextFocus.editing = 0;
+        // Keys only reach the scope while something inside it has the focus.
+        root.focus();
         if (root.launcher-view == 1) {
             root.options-opened();
         }
     }
+    capture-key-pressed(event) => {
+        if (event.text != Key.Escape || root.launcher-view != 1) {
+            return reject;
+        }
+        if (TextFocus.editing > 0) {
+            // Leave the text box (it commits its text as it loses the focus).
+            TextFocus.editing = 0;
+            root.focus();
+        } else if (root.options-prompt != 0) {
+            // A question is open: Esc answers it with "stay".
+            root.options-prompt = 0;
+        } else {
+            root.go-home();
+        }
+        return accept;
+    }
 
-    private property <length> gutter: 48px;
-    private property <bool> compact: root.height < 760px;
+    private property <length> gutter: 28px;
+    private property <bool> home: root.launcher-view == 0;
+    private property <string> live-name: root.de ? "Live-Client" : "Live client";
+    private property <string> test-name: root.de ? "Testumgebung" : "Test environment";
+    private property <string> test-version: root.de ? "Test-Build" : "Test build";
+    // The note line under the status: a launch error wins over the state note.
+    private property <string> note: root.launch-error != "" ? root.launch-error : root.status-note;
+    private property <string> note-tone: root.launch-error != "" ? "danger" : root.status-note-tone;
 
-    VerticalLayout {
-        // Header
+    Rectangle {
+        background: Theme.ground;
+    }
+
+    // Leaves Options for the home, asking first when there are unapplied changes.
+    function go-home() {
+        if (root.launcher-view == 0) {
+            return;
+        }
+        if (Prefs.has-changes) {
+            root.options-prompt = 1;
+        } else {
+            root.launcher-view = 0;
+        }
+    }
+
+    // Header: page tabs, Help, Options and the window controls. Empty space drags the window.
+    header := Rectangle {
+        y: 0px;
+        height: 52px;
+        background: Theme.ground;
+        z: 5;
+        DragArea { }
         Rectangle {
-            height: 64px;
-            background: Theme.header;
-            z: 5;
-            Rectangle {
-                y: parent.height - 1px;
-                height: 1px;
-                background: Theme.topbar-line;
+            y: parent.height - 1px;
+            height: 1px;
+            background: Theme.topbar-line;
+        }
+        HorizontalLayout {
+            x: root.gutter;
+            width: self.preferred-width;
+            spacing: 28px;
+            HeaderTab {
+                text: root.de ? "Spielen" : "Play";
+                current: root.home;
+                clicked => { root.go-home(); }
             }
-            Image {
-                x: root.gutter;
-                y: 12px;
-                height: 40px;
-                width: 106px;
-                source: @image-url("../assets/generals-online-horizontal.svg");
-                image-fit: contain;
+            // Replays and Versions tabs go here (out of scope for v1).
+            HeaderTab {
+                text: root.de ? "Patchnotes" : "Patch notes";
+                enabled: root.patch-notes-available;
+                clicked => { root.open-patch-notes(); }
             }
-            // Settings: quiet square icon button
-            settings-button := Rectangle {
-                x: parent.width - self.width - root.gutter + 6px;
-                y: (parent.height - self.height) / 2;
-                width: 36px;
-                height: 36px;
-                border-radius: 4px;
-                border-width: 1px;
-                border-color: settings-touch.has-hover ? Theme.line : transparent;
-                background: root.launcher-view == 1 ? Theme.tan-10 : transparent;
-                opacity: root.options-enabled ? 1 : 0.45;
-                animate border-color { duration: 150ms; }
-                Icon {
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    name: "settings";
-                    size: 20px;
-                    tint: root.launcher-view == 1 ? Theme.tan : (settings-touch.has-hover ? Theme.text : Theme.muted);
-                }
-                settings-touch := TouchArea {
-                    enabled: root.options-enabled;
-                    clicked => { root.launcher-view = 1; }
-                }
+        }
+        options-button := HeaderButton {
+            x: controls.x - 8px - self.width;
+            y: (parent.height - self.height) / 2;
+            icon: "cog";
+            label: root.de ? "Optionen" : "Options";
+            active: root.launcher-view == 1;
+            enabled: root.options-enabled;
+            clicked => { root.launcher-view = 1; }
+        }
+        HeaderButton {
+            x: options-button.x - self.width;
+            y: (parent.height - self.height) / 2;
+            icon: "help";
+            label: root.de ? "Hilfe" : "Help";
+            clicked => { root.open-help(); }
+        }
+        controls := WindowControls {
+            x: parent.width - self.width;
+            y: 0px;
+        }
+    }
+
+    // Hero: radar on the right, logo and live pill top left, patch notes bottom left.
+    if root.home: hero := Rectangle {
+        y: header.height;
+        height: root.height - header.height - bar.height;
+        background: Theme.hero;
+        clip: true;
+        Radar {
+            // 560 px in the 960 x 600 design, centred at 2/3 of the width; grows with taller windows.
+            width: max(560px, parent.height * 1.24);
+            x: parent.width * 2 / 3 - self.width / 2;
+            y: (parent.height - self.height) / 2;
+            lobbies: root.has-stats ? min(root.lobbies, 5) : 0;
+        }
+        // Scrims: left-to-right and bottom-up, so the text and the card read over the radar.
+        Rectangle {
+            background: @linear-gradient(90deg, #0A1210EB 0%, #0A12108C 38%, #0A121000 62%);
+        }
+        Rectangle {
+            background: @linear-gradient(0deg, #0A1210E6 0%, #0A121000 30%);
+        }
+        Image {
+            x: 40px;
+            y: 40px;
+            height: 96px;
+            width: 96px * 2164 / 820;
+            source: @image-url("../assets/generals-online-horizontal.svg");
+            image-fit: contain;
+        }
+        if root.has-stats || root.home-note != "": LivePill {
+            x: 40px;
+            y: 152px;
+            de: root.de;
+            has-stats: root.has-stats;
+            players-text: root.players-text;
+            lobbies-text: root.lobbies-text;
+            note: root.home-note;
+            checking: root.home-state == 1;
+        }
+        if root.patch-notes-available: PatchNotesCard {
+            x: 40px;
+            y: parent.height - 28px - self.height;
+            de: root.de;
+            release: root.patch-notes-release;
+            clicked => { root.open-patch-notes(); }
+        }
+        if root.storage-note != "": Text {
+            x: parent.width - root.gutter - self.width;
+            y: parent.height - 12px - self.height;
+            width: min(self.preferred-width, parent.width - 420px);
+            text: root.storage-note;
+            color: Theme.legal;
+            font-size: 11px;
+            horizontal-alignment: right;
+            overflow: elide;
+        }
+    }
+
+    // Play bar: version picker | primary button | status.
+    bar := Rectangle {
+        y: root.height - self.height;
+        height: root.home ? 96px : 0px;
+        visible: root.home;
+        background: Theme.panel;
+        // Three columns: minmax(0, 1fr) 260px minmax(0, 1fr) with 24 px gaps.
+        property <length> side: (self.width - 2 * root.gutter - 2 * 24px - 260px) / 2;
+        Rectangle {
+            y: 0px;
+            height: 1px;
+            background: Theme.line;
+        }
+        VersionPicker {
+            x: root.gutter;
+            y: (parent.height - self.height) / 2;
+            channel-name: root.channel == 1 ? root.test-name : root.live-name;
+            version: root.channel == 1 ? root.test-version : root.release-text;
+            test: root.channel == 1;
+            open: root.channel-menu-open;
+            enabled: root.has-test-client;
+            clicked => { root.channel-menu-open = !root.channel-menu-open; }
+        }
+        if root.progress < 0: PlayButton {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            text: root.play-text;
+            enabled: root.can-play;
+            clicked => { root.play(); }
+        }
+        if root.progress >= 0: ProgressButton {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            text: root.play-text;
+            progress: root.progress;
+            can-cancel: root.cancel-available && root.secondary-enabled;
+            cancel-text: root.secondary-text;
+            cancel => { root.secondary-action(); }
+        }
+        VerticalLayout {
+            x: parent.width - root.gutter - parent.side;
+            width: parent.side;
+            alignment: center;
+            spacing: 3px;
+            Text {
+                text: root.status-text;
+                color: Theme.text;
+                font-size: 14px;
+                font-weight: 700;
+                horizontal-alignment: right;
+                overflow: elide;
             }
-            // Live count chip: only with real data.
-            if root.home-state == 0 && root.chip-text != "": Rectangle {
-                x: settings-button.x - self.width - 12px;
-                y: (parent.height - self.height) / 2;
-                height: 32px;
-                width: live-text.preferred-width + 44px;
-                border-radius: 999px;
-                background: Theme.panel-3;
-                border-width: 1px;
-                border-color: Theme.line;
-                LiveDot { x: 9px; y: (parent.height - self.height) / 2; }
-                live-text := Text {
-                    x: 32px;
-                    height: parent.height;
-                    text: root.chip-text;
-                    color: Theme.text;
-                    font-size: 13px;
+            if root.note != "": Text {
+                text: root.note;
+                color: root.note-tone == "danger" ? Theme.danger-text : root.note-tone == "tan" ? Theme.tan : Theme.muted;
+                font-size: 12px;
+                horizontal-alignment: right;
+                overflow: elide;
+            }
+            // Play without updating / Play anyway (Cancel lives on the progress button).
+            if root.secondary-text != "" && !root.cancel-available: HorizontalLayout {
+                alignment: end;
+                Text {
+                    text: root.secondary-text + " →";
+                    color: !root.secondary-enabled ? Theme.muted : (link-touch.has-hover ? Theme.sand : Theme.tan);
+                    font-size: 12px;
                     font-weight: 700;
+                    link-touch := TouchArea {
+                        enabled: root.secondary-enabled;
+                        mouse-cursor: root.secondary-enabled ? pointer : default;
+                        clicked => { root.secondary-action(); }
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 5px;
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        name: root.anticheat-ready ? "check" : "alert";
+                        size: root.anticheat-ready ? 11px : 12px;
+                        weight: root.anticheat-ready ? 0.125 : 0.1;
+                        tint: root.anticheat-ready ? Theme.green : Theme.tan;
+                    }
+                    Text {
+                        text: root.anticheat-text;
+                        color: root.anticheat-ready ? Theme.muted : Theme.tan;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
+                }
+                if root.patch-fact != "": Rectangle {
+                    width: 3px;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        height: 3px;
+                        border-radius: 1.5px;
+                        background: Theme.line;
+                    }
+                }
+                if root.patch-fact != "": Text {
+                    text: root.patch-fact;
+                    color: root.patch-fact-warn ? Theme.tan : Theme.muted;
+                    font-size: 12px;
                     vertical-alignment: center;
                 }
             }
         }
-        // Body
-        Rectangle {
-            vertical-stretch: 1;
-            clip: true;
-            if root.launcher-view == 0: Rectangle {
-                // Opaque ground: the radar supplies the atmosphere, so the window glow is covered.
-                background: Theme.ground;
-                // Stage: full-bleed radar atmosphere with the title overlaid on the left.
-                Rectangle {
-                    y: 0px;
-                    height: parent.height - bar.height;
-                    Radar {
-                        lobbies: root.home-state == 0 ? min(root.lobbies, 5) : 0;
-                        lobbies-text: root.lobbies-text;
-                        open-label: root.de ? "offen" : "open";
-                    }
-                    VerticalLayout {
-                        x: root.gutter;
-                        width: min(600px, parent.width * 0.52);
-                        alignment: center;
-                        // Eyebrow, with the channel tag beside it on the test environment.
-                        HorizontalLayout {
-                            spacing: 12px;
-                            alignment: start;
-                            height: 22px;
-                            Text {
-                                text: "COMMAND & CONQUER: GENERALS";
-                                color: Theme.tan;
-                                font-size: 12px;
-                                font-weight: 700;
-                                letter-spacing: 2px;
-                                vertical-alignment: center;
-                            }
-                            if root.channel == 1: Tag {
-                                width: self.preferred-width;
-                                tint: Theme.tan;
-                                text: root.de ? "Testumgebung" : "Test environment";
-                            }
-                        }
-                        Text {
-                            text: "ZERO HOUR";
-                            color: Theme.text;
-                            font-size: root.compact ? 64px : 80px;
-                            font-weight: 700;
-                        }
-                        Text {
-                            width: min(460px, parent.width);
-                            text: root.de ? "Online spielen ohne Portweiterleitung, mit schnellen Relays und automatischen Updates." : "Online play without port forwarding, with low-latency relays and automatic updates.";
-                            color: Theme.muted;
-                            font-size: 17px;
-                            wrap: word-wrap;
-                        }
-                        Rectangle { height: 24px; }
-                        // Real counters when online; otherwise the state message (spec 13.4).
-                        if root.home-state == 0: HorizontalLayout {
-                            spacing: 20px;
-                            alignment: start;
-                            height: 24px;
-                            Stat { value: root.lobbies-text; label: root.de ? "offen" : "open"; }
-                            Stat { value: root.players-text; label: root.de ? "Spieler online" : "players online"; }
-                        }
-                        if root.home-state != 0: HorizontalLayout {
-                            spacing: 10px;
-                            alignment: start;
-                            height: 24px;
-                            NetDot { tone: root.home-state == 1 ? "muted" : "tan"; pulse: root.home-state == 1; y: (parent.height - self.height) / 2; }
-                            Text {
-                                text: root.home-note;
-                                color: root.home-state == 1 ? Theme.muted : Theme.tan;
-                                font-size: 14px;
-                                font-weight: 700;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
+    }
+
+    if root.launcher-view == 1: OptionsView {
+        y: header.height;
+        height: root.height - header.height;
+        de: root.de;
+        game-path: root.game-path;
+        tab <=> root.options-tab;
+        prompt <=> root.options-prompt;
+        storage-note: root.storage-note;
+        exe-text: root.exe-text;
+        exe-tone: root.exe-tone;
+        patch-text: root.patch-text;
+        patch-tone: root.patch-tone;
+        net-detail: root.net-detail;
+        net-status: root.net-status;
+        net-tone: root.net-tone;
+        eac-detail: root.eac-detail;
+        eac-status: root.eac-status;
+        eac-tone: root.eac-tone;
+        eac-action-text: root.eac-action-text;
+        eac-action-enabled: root.eac-action-enabled;
+        eac-message: root.eac-message;
+        eac-message-error: root.eac-message-error;
+        eac-action => { root.eac-action(); }
+        back => { root.launcher-view = 0; }
+    }
+
+    // Channel menu, opening upward from the version picker. A click outside closes it.
+    if root.channel-menu-open && root.home: TouchArea {
+        clicked => { root.channel-menu-open = false; }
+    }
+    if root.channel-menu-open && root.home: Rectangle {
+        x: root.gutter;
+        y: bar.y + (bar.height - 52px) / 2 - 8px - self.height;
+        width: 280px;
+        height: menu.preferred-height;
+        border-radius: 6px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.line;
+        drop-shadow-offset-y: 16px;
+        drop-shadow-blur: 32px;
+        drop-shadow-color: #00000073;
+        menu := VerticalLayout {
+            padding: 6px;
+            spacing: 2px;
+            HorizontalLayout {
+                padding-left: 10px;
+                height: 24px;
+                Text {
+                    text: root.de ? "Kanal" : "Channel";
+                    color: Theme.muted;
+                    font-size: 11px;
+                    font-weight: 700;
+                    vertical-alignment: center;
                 }
-                // Anchored action bar.
-                bar := Rectangle {
-                    y: parent.height - self.height;
-                    height: 112px;
-                    background: Theme.panel.with-alpha(0.95);
-                    Rectangle {
-                        y: 0px;
-                        height: 1px;
-                        background: Theme.line;
-                    }
-                    if root.progress >= 0: Rectangle {
-                        y: 0px;
-                        height: 3px;
-                        background: Theme.panel-3;
-                        Rectangle {
-                            x: 0px;
-                            width: parent.width * clamp(root.progress, 0, 1);
-                            background: Theme.green;
-                        }
-                    }
-                    // Status block
-                    VerticalLayout {
-                        x: root.gutter;
-                        width: parent.width - root.gutter - right-group.width - 96px;
-                        alignment: center;
-                        spacing: 6px;
-                        if root.status-title != "": Text {
-                            text: root.status-title;
-                            color: Theme.text;
-                            font-size: 15px;
-                            font-weight: 700;
-                            overflow: elide;
-                        }
-                        if root.status-detail != "": Text {
-                            text: root.status-detail;
-                            color: root.status-tone == "danger" ? Theme.danger-text : root.status-tone == "muted" ? Theme.muted : Theme.tan;
-                            font-size: 13px;
-                            font-weight: 600;
-                            overflow: elide;
-                        }
-                        HorizontalLayout {
-                            spacing: 10px;
-                            alignment: start;
-                            Icon { name: root.anticheat-ready ? "check" : "shield"; size: 14px; tint: root.anticheat-ready ? Theme.green : Theme.tan; y: (parent.height - self.height) / 2; }
-                            Text { text: root.anticheat-text; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
-                            FactSeparator { y: (parent.height - self.height) / 2; }
-                            Text { text: root.version-text; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
-                            FactSeparator { y: (parent.height - self.height) / 2; }
-                            Text { text: root.patch-fact; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
-                            if root.patch-notes-available: FactSeparator { y: (parent.height - self.height) / 2; }
-                            // Ghost link to the patch notes (spec 4.4).
-                            if root.patch-notes-available: Text {
-                                text: root.de ? "Was ist neu" : "What's new";
-                                color: notes-touch.has-hover ? Theme.sand : Theme.tan;
-                                font-size: 13px;
-                                font-weight: 700;
-                                vertical-alignment: center;
-                                notes-touch := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { root.open-patch-notes(); }
-                                }
-                            }
-                        }
-                        if root.launch-error != "": Text {
-                            text: root.launch-error;
-                            color: Theme.danger-text;
-                            font-size: 13px;
-                            font-weight: 600;
-                            wrap: word-wrap;
-                        }
-                        if root.storage-note != "": Text {
-                            text: root.storage-note;
-                            color: Theme.legal;
-                            font-size: 12px;
-                            overflow: elide;
-                        }
-                    }
-                    // Channel, primary action and its secondary link.
-                    right-group := Rectangle {
-                        x: parent.width - self.width - root.gutter;
-                        width: (root.has-test-client ? channel-select.width + 24px : 0px) + play.width;
-                        play := Rectangle {
-                            x: parent.width - self.width;
-                            y: 16px;
-                            width: max(260px, go.preferred-width);
-                            height: 54px;
-                            go := GoButton {
-                                text: root.play-text;
-                                icon: "play";
-                                large: true;
-                                enabled: root.can-play;
-                                clicked => { root.play(); }
-                            }
-                        }
-                        if root.secondary-text != "": Rectangle {
-                            x: play.x;
-                            y: play.y + play.height + 2px;
-                            width: play.width;
-                            height: 24px;
-                            opacity: root.secondary-enabled ? 1 : 0.45;
-                            Text {
-                                width: parent.width;
-                                height: parent.height;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                                text: root.secondary-text;
-                                color: skip-touch.has-hover && root.secondary-enabled ? Theme.sand : Theme.tan;
-                                font-size: 13px;
-                                font-weight: 700;
-                            }
-                            skip-touch := TouchArea {
-                                enabled: root.secondary-enabled;
-                                mouse-cursor: root.secondary-enabled ? pointer : default;
-                                clicked => { root.secondary-action(); }
-                            }
-                        }
-                        channel-select := ChannelSelect {
-                            visible: root.has-test-client;
-                            x: 0px;
-                            y: play.y + (play.height - self.height) / 2;
-                            options: [root.de ? "Live-Client" : "Live client", root.de ? "Testumgebung" : "Test environment"];
-                            index <=> root.channel;
-                            selected(index) => { root.channel-changed(index); }
-                        }
+            }
+            MenuItem {
+                text: root.live-name;
+                detail: root.release-text;
+                checked: root.channel == 0;
+                clicked => {
+                    root.channel-menu-open = false;
+                    if (root.channel != 0) {
+                        root.channel = 0;
+                        root.channel-changed(0);
                     }
                 }
             }
-            if root.launcher-view == 1: OptionsView {
-                de: root.de;
-                game-path: root.game-path;
-                tab <=> root.options-tab;
-                prompt <=> root.options-prompt;
-                storage-note: root.storage-note;
-                exe-text: root.exe-text;
-                exe-tone: root.exe-tone;
-                patch-text: root.patch-text;
-                patch-tone: root.patch-tone;
-                net-detail: root.net-detail;
-                net-status: root.net-status;
-                net-tone: root.net-tone;
-                eac-detail: root.eac-detail;
-                eac-status: root.eac-status;
-                eac-tone: root.eac-tone;
-                eac-action-text: root.eac-action-text;
-                eac-action-enabled: root.eac-action-enabled;
-                eac-message: root.eac-message;
-                eac-message-error: root.eac-message-error;
-                eac-action => { root.eac-action(); }
-                back => { root.launcher-view = 0; }
+            MenuItem {
+                text: root.test-name;
+                detail: root.test-version;
+                checked: root.channel == 1;
+                clicked => {
+                    root.channel-menu-open = false;
+                    if (root.channel != 1) {
+                        root.channel = 1;
+                        root.channel-changed(1);
+                    }
+                }
             }
+            // "Recent" versions and "All versions…" go here (out of scope for v1).
         }
     }
 }

@@ -10,6 +10,10 @@ use std::{fmt, fs, io, path::Path};
 pub const ANTICHEAT_GENERALS_ONLINE: &str = "goanticheat";
 pub const ANTICHEAT_EASY: &str = "easyanticheat";
 
+pub const DEFAULT_LIVE_EXE: &str = "GeneralsOnlineZH_60.exe";
+pub const DEFAULT_TEST_EXE: &str = "GeneralsOnlineZH_TestEnvironment.exe";
+pub const DEFAULT_LIVE_EAC_LAUNCHER: &str = "EAC_LaunchGeneralsOnline.exe";
+
 #[derive(Debug)]
 pub enum SettingsError {
     Io(io::Error),
@@ -193,11 +197,25 @@ impl GameSettingsFile {
     }
 }
 
-/// `launcher.json`. The misspelt key `prefer_experiemental_client` is the real on-disk name.
+/// The client Play starts (`launcher.json` `channel`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Channel {
+    Live,
+    Test,
+}
+
+/// `launcher.json`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LauncherSettingsFile {
-    /// `true` selects the live client, `false` the test environment.
+    /// The selected client. Missing in files written by the C# launcher (which also drops it
+    /// when it saves): `prefer_experiemental_client` decides then. Use [`Self::channel`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<Channel>,
+    /// Legacy channel key of the C# launcher, misspelt on disk and inverted in meaning: `true`
+    /// selects the live client. Still written as a mirror of `channel` so the C# launcher keeps
+    /// the choice; drop it once that launcher is retired.
     pub prefer_experiemental_client: bool,
     pub windowed: bool,
     pub resolution_width: i32,
@@ -205,25 +223,140 @@ pub struct LauncherSettingsFile {
     /// Retained for migration from launcher versions where resolution was windowed-only.
     pub windowed_width: i32,
     pub windowed_height: i32,
+    /// Per-client launch configuration (`launcher.json` `clients`).
+    #[serde(deserialize_with = "nullable")]
+    pub clients: ClientsConfig,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+/// How one client starts: its executable and, optionally, the Easy Anti-Cheat launcher that
+/// starts it when EAC is enabled.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ClientConfig {
+    pub exe: String,
+    /// `None` (omitted or `null`): this client never uses Easy Anti-Cheat.
+    pub eac_launcher: Option<String>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+impl ClientConfig {
+    pub fn default_live() -> Self {
+        Self {
+            exe: DEFAULT_LIVE_EXE.to_owned(),
+            eac_launcher: Some(DEFAULT_LIVE_EAC_LAUNCHER.to_owned()),
+            extra: Map::new(),
+        }
+    }
+
+    pub fn default_test() -> Self {
+        Self {
+            exe: DEFAULT_TEST_EXE.to_owned(),
+            eac_launcher: None,
+            extra: Map::new(),
+        }
+    }
+}
+
+/// `launcher.json` `clients`: the live and test client.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ClientsConfig {
+    pub live: ClientConfig,
+    pub test: ClientConfig,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+impl Default for ClientsConfig {
+    fn default() -> Self {
+        Self {
+            live: ClientConfig::default_live(),
+            test: ClientConfig::default_test(),
+            extra: Map::new(),
+        }
+    }
+}
+
+/// A client block as read from disk: absent fields fall back to that client's own default,
+/// while an explicit `null` for `eac_launcher` means "no EAC launcher".
+#[derive(Deserialize)]
+struct RawClient {
+    exe: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    eac_launcher: Option<Option<String>>,
+    #[serde(flatten)]
+    extra: Map<String, Value>,
+}
+
+fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(d).map(Some)
+}
+
+impl RawClient {
+    fn resolve(raw: Option<Self>, default: ClientConfig) -> ClientConfig {
+        match raw {
+            None => default,
+            Some(raw) => ClientConfig {
+                exe: raw.exe.unwrap_or(default.exe),
+                eac_launcher: raw.eac_launcher.unwrap_or(default.eac_launcher),
+                extra: raw.extra,
+            },
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct RawClients {
+    live: Option<RawClient>,
+    test: Option<RawClient>,
+    #[serde(flatten)]
+    extra: Map<String, Value>,
+}
+
+impl<'de> Deserialize<'de> for ClientsConfig {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = RawClients::deserialize(deserializer)?;
+        Ok(Self {
+            live: RawClient::resolve(raw.live, ClientConfig::default_live()),
+            test: RawClient::resolve(raw.test, ClientConfig::default_test()),
+            extra: raw.extra,
+        })
+    }
 }
 
 impl Default for LauncherSettingsFile {
     fn default() -> Self {
         Self {
+            channel: Some(Channel::Live),
             prefer_experiemental_client: true,
             windowed: false,
             resolution_width: 0,
             resolution_height: 0,
             windowed_width: 0,
             windowed_height: 0,
+            clients: ClientsConfig::default(),
             extra: Map::new(),
         }
     }
 }
 
 impl LauncherSettingsFile {
+    /// The selected client: `channel`, else the legacy key.
+    pub fn channel(&self) -> Channel {
+        self.channel.unwrap_or(if self.prefer_experiemental_client {
+            Channel::Live
+        } else {
+            Channel::Test
+        })
+    }
+
+    /// Selects a client, keeping the legacy key in step for the C# launcher.
+    pub fn set_channel(&mut self, channel: Channel) {
+        self.channel = Some(channel);
+        self.prefer_experiemental_client = channel == Channel::Live;
+    }
+
     pub fn parse(text: &str) -> Result<Self, SettingsError> {
         parse_object(text)
     }
@@ -452,6 +585,36 @@ mod tests {
     }
 
     #[test]
+    fn channel_key_wins_and_the_legacy_key_is_the_fallback() {
+        // New files carry both keys.
+        let text = LauncherSettingsFile::default().to_pretty_json();
+        assert!(text.contains("\"channel\": \"live\""));
+        assert!(text.contains("\"prefer_experiemental_client\": true"));
+        // C# files have only the legacy key (true = live).
+        let legacy =
+            LauncherSettingsFile::parse(r#"{"prefer_experiemental_client":false}"#).unwrap();
+        assert_eq!(legacy.channel, None);
+        assert_eq!(legacy.channel(), Channel::Test);
+        // `channel` decides when present.
+        let both = LauncherSettingsFile::parse(
+            r#"{"channel":"live","prefer_experiemental_client":false}"#,
+        )
+        .unwrap();
+        assert_eq!(both.channel(), Channel::Live);
+        // Selecting mirrors the legacy key.
+        let mut file = legacy;
+        file.set_channel(Channel::Live);
+        assert_eq!(file.channel, Some(Channel::Live));
+        assert!(file.prefer_experiemental_client);
+        file.set_channel(Channel::Test);
+        let saved = file.to_pretty_json();
+        assert!(saved.contains("\"channel\": \"test\""));
+        assert!(saved.contains("\"prefer_experiemental_client\": false"));
+        // An unknown channel value is an error, like any other malformed field.
+        assert!(LauncherSettingsFile::parse(r#"{"channel":"beta"}"#).is_err());
+    }
+
+    #[test]
     fn launcher_json_keeps_the_misspelt_key() {
         let defaults = LauncherSettingsFile::default();
         assert!(defaults.prefer_experiemental_client);
@@ -465,6 +628,74 @@ mod tests {
         assert!(!parsed.prefer_experiemental_client);
         assert!(parsed.windowed);
         assert!(parsed.to_pretty_json().contains("\"future\""));
+    }
+
+    #[test]
+    fn clients_block_defaults_and_round_trips() {
+        let defaults = LauncherSettingsFile::default();
+        assert_eq!(defaults.clients.live.exe, "GeneralsOnlineZH_60.exe");
+        assert_eq!(
+            defaults.clients.live.eac_launcher.as_deref(),
+            Some("EAC_LaunchGeneralsOnline.exe")
+        );
+        assert_eq!(
+            defaults.clients.test.exe,
+            "GeneralsOnlineZH_TestEnvironment.exe"
+        );
+        assert_eq!(defaults.clients.test.eac_launcher, None);
+        // Without a block the defaults apply, and they round-trip.
+        let without = LauncherSettingsFile::parse(r#"{"windowed":true}"#).unwrap();
+        assert_eq!(without.clients, ClientsConfig::default());
+        let text = without.to_pretty_json();
+        assert!(text.contains("\"clients\""));
+        assert_eq!(LauncherSettingsFile::parse(&text).unwrap(), without);
+        // A null clients block or null client blocks take the defaults too.
+        let nulls = LauncherSettingsFile::parse(r#"{"clients":null}"#).unwrap();
+        assert_eq!(nulls.clients, ClientsConfig::default());
+        let nulls =
+            LauncherSettingsFile::parse(r#"{"clients":{"live":null,"test":null}}"#).unwrap();
+        assert_eq!(nulls.clients, ClientsConfig::default());
+    }
+
+    #[test]
+    fn partial_clients_block_falls_back_per_field() {
+        let s = LauncherSettingsFile::parse(
+            r#"{"clients":{"test":{"exe":"T.exe"},"live":{"eac_launcher":null}}}"#,
+        )
+        .unwrap();
+        assert_eq!(s.clients.test.exe, "T.exe");
+        assert_eq!(s.clients.test.eac_launcher, None);
+        assert_eq!(s.clients.live.exe, DEFAULT_LIVE_EXE);
+        assert_eq!(
+            s.clients.live.eac_launcher, None,
+            "explicit null disables EAC"
+        );
+        let s = LauncherSettingsFile::parse(
+            r#"{"clients":{"test":{"eac_launcher":"EAC_Test.exe"},"live":{"exe":"L.exe"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(s.clients.test.exe, DEFAULT_TEST_EXE);
+        assert_eq!(s.clients.test.eac_launcher.as_deref(), Some("EAC_Test.exe"));
+        assert_eq!(s.clients.live.exe, "L.exe");
+        assert_eq!(
+            s.clients.live.eac_launcher.as_deref(),
+            Some(DEFAULT_LIVE_EAC_LAUNCHER)
+        );
+    }
+
+    #[test]
+    fn clients_unknown_fields_are_kept() {
+        let input = r#"{"clients":{"live":{"exe":"L.exe","eac_launcher":"E.exe","note":1},"test":{"exe":"T.exe","args":["a"]},"beta":{"exe":"B.exe"}},"future":true}"#;
+        let parsed = LauncherSettingsFile::parse(input).unwrap();
+        assert_eq!(parsed.clients.live.extra["note"], 1);
+        assert_eq!(parsed.clients.test.extra["args"][0], "a");
+        assert_eq!(parsed.clients.extra["beta"]["exe"], "B.exe");
+        let again = LauncherSettingsFile::parse(&parsed.to_pretty_json()).unwrap();
+        assert_eq!(parsed, again);
+        let out: Value = serde_json::from_str(&parsed.to_pretty_json()).unwrap();
+        assert_eq!(out["clients"]["live"]["note"], 1);
+        assert_eq!(out["clients"]["beta"]["exe"], "B.exe");
+        assert_eq!(out["future"], true);
     }
 
     #[test]

@@ -115,6 +115,7 @@ pub fn start_helper(
     target: &Path,
     documents: &Path,
     install_eac: bool,
+    play_after: bool,
     restart_executable: &Path,
     parent_pid: u32,
     data_dir: Option<&Path>,
@@ -129,7 +130,13 @@ pub fn start_helper(
         install_eac,
         mode: Mode::Interactive,
     };
-    let args = helper::apply_arguments(&request, restart_executable, parent_pid, data_dir);
+    let args = helper::apply_arguments(
+        &request,
+        restart_executable,
+        parent_pid,
+        data_dir,
+        play_after,
+    );
     let working_dir = prepared
         .helper
         .parent()

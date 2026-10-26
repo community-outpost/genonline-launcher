@@ -16,7 +16,7 @@ use crate::{
     restart,
     settings::{
         ini::IniDocument,
-        json::{GameSettingsFile, LauncherSettingsFile, SettingsError},
+        json::{Channel, GameSettingsFile, LauncherSettingsFile, SettingsError},
     },
     version::{self, PatchStatus},
 };
@@ -284,16 +284,16 @@ impl LauncherState {
 
     /// The channel selector is only offered when the test executable exists.
     pub fn has_test_client(&self) -> bool {
-        process::has_test_client(&self.game_dir)
+        process::has_test_client(&self.game_dir, &self.launcher.clients)
     }
 
-    /// `prefer_experiemental_client == false` selects the test environment.
+    /// `channel` (or the legacy key) selects the test environment.
     pub fn use_test_client(&self) -> bool {
-        !self.launcher.prefer_experiemental_client
+        self.launcher.channel() == Channel::Test
     }
 
-    /// Persists the channel choice. Only `prefer_experiemental_client` changes: the file is read
-    /// again first so edits made elsewhere survive, and unknown fields are kept.
+    /// Persists the channel choice. Only `channel` and its legacy mirror change: the file is
+    /// read again first so edits made elsewhere survive, and unknown fields are kept.
     pub fn set_use_test_client(
         &mut self,
         paths: &AppPaths,
@@ -301,7 +301,11 @@ impl LauncherState {
     ) -> Result<(), SettingsError> {
         let path = paths.launcher_json();
         let mut latest = LauncherSettingsFile::load_or_create(&path)?;
-        latest.prefer_experiemental_client = !use_test;
+        latest.set_channel(if use_test {
+            Channel::Test
+        } else {
+            Channel::Live
+        });
         latest.save(&path)?;
         self.launcher = latest;
         Ok(())
@@ -325,6 +329,7 @@ impl LauncherState {
         let pending = restart::pending_now(&paths.pending_restart()).map(|p| p.component);
         process::plan_launch(&LaunchInputs {
             game_dir: &self.game_dir,
+            clients: &self.launcher.clients,
             incoming_args: game_args,
             options: self.options,
             use_test_client: self.use_test_client(),
@@ -371,8 +376,15 @@ impl GameMonitor {
 pub struct Home {
     pub release: Option<String>,
     pub patch: PatchStatus,
+    /// `data_packs.use_community_data_patch` (a disabled patch never recommends a repair).
+    pub patch_enabled: bool,
     pub anticheat_provider: String,
     pub anticheat_available: bool,
+}
+
+/// `use_community_data_patch` of the `settings.json` at `path` (true when it cannot be read).
+pub fn community_patch_enabled_in(path: &Path) -> bool {
+    version::community_patch_enabled(GameSettingsFile::try_load(path).ok().flatten().as_ref())
 }
 
 /// Reads the executable and the patch file, so run it off the UI thread.
@@ -383,15 +395,16 @@ pub fn gather_home(paths: &AppPaths, updater: &UpdaterSettings, game_dir: &Path)
         updater,
         &paths.community_patch_cache(),
     );
-    let configured = GameSettingsFile::try_load(&paths.settings_json())
+    let settings = GameSettingsFile::try_load(&paths.settings_json())
         .ok()
-        .flatten()
-        .map(|s| s.plugins.anticheat);
+        .flatten();
+    let configured = settings.as_ref().map(|s| s.plugins.anticheat.clone());
     let provider = anticheat::resolve(game_dir, configured.as_deref());
     let available = anticheat::is_available(game_dir, &provider);
     Home {
         release: facts.release,
         patch: facts.patch,
+        patch_enabled: version::community_patch_enabled(settings.as_ref()),
         anticheat_provider: provider,
         anticheat_available: available,
     }
@@ -635,6 +648,7 @@ mod tests {
         let saved =
             LauncherSettingsFile::parse(&fs::read_to_string(paths.launcher_json()).unwrap())
                 .unwrap();
+        assert_eq!(saved.channel, Some(Channel::Test));
         assert!(!saved.prefer_experiemental_client);
         assert!(saved.windowed);
         assert_eq!(saved.resolution_width, 1280);
@@ -721,7 +735,7 @@ mod tests {
         let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
         assert!(matches!(
             state.plan_play(&paths, &[], false),
-            Err(LaunchError::ExecutableMissing(LIVE_EXE))
+            Err(LaunchError::ExecutableMissing(name)) if name == LIVE_EXE
         ));
     }
 

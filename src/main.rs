@@ -10,9 +10,13 @@ use generals_online_prototype::{
     detect::{self, Candidate as DetectedFolder, SystemSources},
     eac::{EacError, EacLocations, EacService, EacStatus, SystemEacRunner},
     log,
-    main_page::{Effect, Event, MainPage, Network, Offer, Primary, RecoveryCheck, Secondary, View},
+    main_page::{
+        AutoLaunch, Effect, Event, MainPage, Network, Offer, PatchNotes, Primary, RecoveryCheck,
+        Secondary, View,
+    },
     mapcache,
     patch::{PatchDetector, ReleaseClient},
+    patch_watch::PatchWatcher,
     paths::AppPaths,
     process::{self, ProcessTable, SystemProcessTable, SystemSpawner},
     restart, shell, text,
@@ -34,13 +38,14 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 slint::include_modules!();
 
 mod options_ui;
 mod prefs_ui;
+mod window_ui;
 
 /// At most this many detected folders are offered as cards.
 const MAX_CANDIDATE_CARDS: usize = 2;
@@ -116,6 +121,14 @@ struct Shared {
     update_cancel: Option<Cancel>,
     /// The previous helper's report, shown once the home is entered.
     last_result: Option<result::UpdateResult>,
+    /// The relaunch after a successful "Update and play": start the game as soon as the home
+    /// has finished its checks and offers Play (`MainPage::auto_launch`).
+    auto_launch: bool,
+    /// Watches the Community Patch file (spec 6.1); restarted whenever the launcher is entered
+    /// for a (possibly different) game folder and documents path.
+    patch_watcher: Option<PatchWatcher>,
+    /// How long the game-running state has lasted (the 10 s warning of spec 3).
+    open_watch: process::OpenStateWatch,
 }
 
 type State = Rc<RefCell<Shared>>;
@@ -164,10 +177,19 @@ fn apply_pills(ui: &App, release: Option<&str>, patch: &PatchStatus, language: L
     ui.set_patch_tone(patch_tone.into());
 }
 
+/// The Community Patch fact of the play bar: the status, or in the warning tone the repair
+/// recommendation (spec 6.1, `isEnabled && RequiresRepair`).
+fn apply_patch_fact(ui: &App, status: &PatchStatus, enabled: bool, language: Language) {
+    let recommended = version::community_patch_repair_recommended(status, enabled);
+    let (fact, warn) = text::patch_fact_view(status, recommended, language);
+    ui.set_patch_fact(set_text(fact));
+    ui.set_patch_fact_warn(warn);
+}
+
 fn apply_home(ui: &App, home: &Home, language: Language) {
     apply_pills(ui, home.release.as_deref(), &home.patch, language);
-    ui.set_version_text(set_text(text::version_label(home.release.as_deref())));
-    ui.set_patch_fact(set_text(text::patch_fact(&home.patch, language)));
+    ui.set_release_text(set_text(text::release_label(home.release.as_deref())));
+    apply_patch_fact(ui, &home.patch, home.patch_enabled, language);
     ui.set_anticheat_text(set_text(text::anticheat_fact(
         &home.anticheat_provider,
         home.anticheat_available,
@@ -182,16 +204,23 @@ fn apply_page(ui: &App, shared: &Shared) {
     let view = page.view();
     ui.set_game_running(page.game_running);
     let home = text::home_text(page, language);
-    ui.set_status_title(set_text(home.title));
-    ui.set_status_detail(set_text(home.detail));
-    ui.set_status_tone(home.detail_tone.into());
+    ui.set_status_text(set_text(home.status));
+    ui.set_status_note(set_text(home.note));
+    ui.set_status_note_tone(home.note_tone.into());
     ui.set_progress(home.progress.unwrap_or(-1.0));
     ui.set_play_text(set_text(home.primary));
     ui.set_can_play(home.primary_enabled);
     ui.set_secondary_text(set_text(home.secondary));
     ui.set_secondary_enabled(home.secondary_enabled);
+    ui.set_cancel_available(home.cancel);
     ui.set_options_enabled(page.options_enabled());
     ui.set_patch_notes_available(page.patch_notes.is_some());
+    ui.set_patch_notes_release(set_text(
+        page.patch_notes
+            .as_ref()
+            .map(|notes| notes.release.clone())
+            .unwrap_or_default(),
+    ));
     ui.global::<Diagnostics>()
         .set_install_repair_enabled(page.options_enabled() && shared.launcher.is_some());
     ui.set_home_state(match view {
@@ -203,11 +232,7 @@ fn apply_page(ui: &App, shared: &Shared) {
     ui.set_home_note(set_text(text::home_note(view, language)));
     // The counters come from the API only; nothing is shown without a result.
     let stats = page.stats.unwrap_or_default();
-    ui.set_chip_text(set_text(if page.stats.is_some() {
-        text::players_online(stats.players, language)
-    } else {
-        String::new()
-    }));
+    ui.set_has_stats(page.stats.is_some());
     ui.set_lobbies(stats.lobbies.max(0));
     ui.set_lobbies_text(set_text(text::format_count(stats.lobbies, language)));
     ui.set_players_text(set_text(text::format_count(stats.players, language)));
@@ -235,9 +260,20 @@ fn apply_eac(ui: &App, shared: &Shared) {
 
 /// Feeds one event to the page state machine, redraws and performs the requested effects.
 fn dispatch(ui: &App, state: &State, event: Event) {
-    let effects = state.borrow_mut().page.reduce(event);
+    let effects = {
+        let mut s = state.borrow_mut();
+        let was_running = s.page.game_running;
+        let effects = s.page.reduce(event);
+        let running = s.page.game_running;
+        if running != was_running {
+            // The game started (poll or launch) or ended: the 10 s warning clock restarts.
+            s.open_watch.state_changed(running, Instant::now());
+        }
+        effects
+    };
     apply_page(ui, &state.borrow());
     options_ui::sync_game_state(ui, &mut state.borrow_mut());
+    maybe_auto_launch(ui, state);
     for effect in effects {
         match effect {
             Effect::FetchStats => spawn_stats(ui, state),
@@ -251,6 +287,37 @@ fn dispatch(ui: &App, state: &State, event: Event) {
             }
             Effect::ExitForHelper => exit_for_helper(),
             Effect::StartRecovery => spawn_recovery(ui, state),
+        }
+    }
+}
+
+/// "Update and play": once the relaunched home has finished its checks the game starts through
+/// the same path as the Play button (map cache, EAC / channel / offline rules, the pending
+/// restart gate). The intent is dropped as soon as the page offers anything but Play.
+fn maybe_auto_launch(ui: &App, state: &State) {
+    let decision = {
+        let s = state.borrow();
+        if !s.auto_launch {
+            return;
+        }
+        s.page.auto_launch()
+    };
+    match decision {
+        AutoLaunch::Wait => {}
+        AutoLaunch::Cancel => {
+            state.borrow_mut().auto_launch = false;
+            log::info(
+                "Game",
+                "Not starting the game after the update: the launcher shows something else",
+            );
+        }
+        AutoLaunch::Launch => {
+            state.borrow_mut().auto_launch = false;
+            log::info(
+                "Game",
+                "Starting the game after the update (Update and play)",
+            );
+            launch_game(ui, state);
         }
     }
 }
@@ -377,7 +444,13 @@ fn spawn_update_check(ui: &App, state: &State) {
         let patch_notes = match notes_identity {
             Some(id) => {
                 let candidates = manifest::patch_notes_candidates(&settings, &id, notes.as_deref());
-                client.find_patch_notes(&candidates).await.map(String::from)
+                client
+                    .find_patch_notes(&candidates)
+                    .await
+                    .map(|url| PatchNotes {
+                        url: url.to_string(),
+                        release: id,
+                    })
             }
             None => None,
         };
@@ -484,6 +557,8 @@ fn spawn_update(ui: &App, state: &State, repair: bool) {
                 &game_dir,
                 &documents,
                 false,
+                // "Update and play": a repair is started from Options and never plays.
+                !repair,
                 &current_exe,
                 std::process::id(),
                 data_dir.as_deref(),
@@ -666,10 +741,32 @@ fn spawn_process_poll(ui: &App, state: &State) {
         release.store(false, Ordering::SeqCst);
         if let (Some(ui), Ok(running)) = (weak.upgrade(), result) {
             dispatch(&ui, &shared, Event::GameRunning(running));
+            warn_if_open_state_persists(&shared, running);
         }
     });
     if spawned.is_err() {
         flag.store(false, Ordering::SeqCst);
+    }
+}
+
+/// `LogPersistentGameOpenState`: after the game-running state lasted 10 s, one warning with the
+/// process list. The process list is read on a blocking worker.
+fn warn_if_open_state_persists(state: &State, running: bool) {
+    let (due, table, runtime) = {
+        let mut s = state.borrow_mut();
+        (
+            s.open_watch.tick(running, Instant::now()),
+            s.table.clone(),
+            s.runtime.clone(),
+        )
+    };
+    if due {
+        runtime.spawn_blocking(move || {
+            log::warning(
+                "Game",
+                &process::open_state_warning(&process::describe_running_processes(table.as_ref())),
+            );
+        });
     }
 }
 
@@ -767,7 +864,7 @@ fn spawn_home_refresh(ui: &App, state: &State) {
         let Ok(home) = handle.await else { return };
         let Some(ui) = weak.upgrade() else { return };
         apply_home(&ui, &home, language);
-        options_ui::home_loaded(&ui, &state, home.patch.clone());
+        options_ui::home_loaded(&ui, &state, home.patch.clone(), home.patch_enabled);
     });
 }
 
@@ -793,11 +890,13 @@ fn enter_launcher(ui: &App, state: &State) {
         {
             log::error("Startup", "Could not remember the game folder", &error);
         }
-        ui.set_version_text(set_text(text::version_label(None)));
+        ui.set_release_text(set_text(text::release_label(None)));
         ui.set_patch_fact(SharedString::default());
+        ui.set_patch_fact_warn(false);
         ui.set_anticheat_text(SharedString::default());
     }
     spawn_home_refresh(ui, state);
+    restart_patch_watcher(ui, state);
     // 1 s process poll (spec 3) and the 10 s stats refresh (spec 13.5). Both only schedule
     // background work; the state machine decides what is actually needed.
     let (weak, shared) = (ui.as_weak(), state.clone());
@@ -835,6 +934,16 @@ fn enter_launcher(ui: &App, state: &State) {
             // The previous helper failed: show it with a retry (new in the port; the C# helper
             // shows a message box).
             let last = shared.borrow_mut().last_result.take();
+            if let Some(report) = &last
+                && report.should_auto_launch()
+            {
+                log::info(
+                    "Game",
+                    "The update was started as Update and play: the game starts once the launcher is ready",
+                );
+                shared.borrow_mut().auto_launch = true;
+                maybe_auto_launch(&ui, &shared);
+            }
             if let Some(report) = last.filter(|r| !r.ok) {
                 let language = shared.borrow().session.language;
                 let message = report
@@ -853,6 +962,42 @@ fn enter_launcher(ui: &App, state: &State) {
             }
         }
     });
+}
+
+/// Stops the running Community Patch watcher (if any) and starts one for the current patch
+/// location. Every file event invalidates the detector's cache at once; 650 ms after the last
+/// event the detection runs again off the UI thread and the home fact and the Content tab are
+/// updated (`EnsureCommunityPatchWatcher` / `CommunityPatchFileChanged`).
+fn restart_patch_watcher(ui: &App, state: &State) {
+    // Drop the old watcher first: its thread and the UI task below end with it.
+    state.borrow_mut().patch_watcher = None;
+    let detector = state.borrow().options.patch_detector();
+    let (events, mut settled) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let invalidate = detector.clone();
+    let started = PatchWatcher::start(
+        detector.patch_file(),
+        move || invalidate.invalidate(),
+        move || {
+            let _ = events.send(());
+        },
+    );
+    match started {
+        Ok(watcher) => {
+            state.borrow_mut().patch_watcher = Some(watcher);
+            let (weak, shared) = (ui.as_weak(), state.clone());
+            let _ = slint::spawn_local(async move {
+                // Ends when the watcher (and with it the sender) is dropped.
+                while settled.recv().await.is_some() {
+                    let Some(ui) = weak.upgrade() else { return };
+                    options_ui::patch_file_changed(&ui, &shared);
+                }
+            });
+        }
+        Err(error) => log::warning(
+            "Community patch",
+            &format!("The patch file cannot be watched: {error}"),
+        ),
+    }
 }
 
 fn enter_game_stage(shared: &mut Shared) {
@@ -944,12 +1089,10 @@ fn run() -> Result<(), String> {
     let session = app_state::initial_session(&paths, &updater);
     log::info("Startup", &format!("Starting in {:?}", session.stage));
 
-    slint::BackendSelector::new()
-        .backend_name("winit".into())
-        .renderer_name("software".into())
-        .select()
-        .map_err(|e| e.to_string())?;
+    let renderer = select_renderer();
     let ui = App::new().map_err(|e| e.to_string())?;
+    ui.global::<Render>().set_gpu(renderer != "software");
+    install_fps_counter(&ui);
     ui.set_play_text(set_text(text::play_label(session.language)));
     // Spec 7: a pending Windows restart is announced at startup.
     if let Some(pending) = restart::pending_now(&paths.pending_restart()) {
@@ -1068,19 +1211,120 @@ fn run() -> Result<(), String> {
         manifest: None,
         update_cancel: None,
         last_result,
+        auto_launch: false,
+        patch_watcher: None,
+        open_watch: process::OpenStateWatch::default(),
     }));
     refresh(&ui, &state.borrow());
     if start_in_launcher {
         enter_launcher(&ui, &state);
     }
+    window_ui::wire(&ui);
     wire_setup(&ui, &state);
     wire_launcher(&ui, &state);
     options_ui::wire(&ui, &state);
     prefs_ui::wire(&ui, &state);
     let result = ui.run().map_err(|e| e.to_string());
+    if let Err(error) = &result
+        && renderer != "software"
+    {
+        // The GPU surface can fail only once the window is shown: start again on software.
+        log::warning(
+            "Renderer",
+            &format!("The {renderer} renderer failed ({error}); restarting on software"),
+        );
+        runtime.shutdown_background();
+        return relaunch_with_software(error);
+    }
     // Do not wait for a slow request or setup check on exit.
     runtime.shutdown_background();
     result
+}
+
+/// Environment variable that forces a renderer (`software`, `skia`, `femtovg`) for troubleshooting.
+const RENDERER_ENV: &str = "GO_LAUNCHER_RENDERER";
+/// Environment variable that logs the average frame rate every two seconds when set to `1`.
+const FPS_ENV: &str = "GO_LAUNCHER_FPS";
+
+/// Picks the first renderer that initialises: GPU first (Skia, then FemtoVG), software last.
+/// Returns the name of the renderer that is active.
+fn select_renderer() -> &'static str {
+    let forced = std::env::var(RENDERER_ENV).ok().map(|v| v.to_lowercase());
+    let candidates: &[&'static str] = match forced.as_deref() {
+        Some("software") => &["software"],
+        Some("skia") => &["skia", "software"],
+        Some("femtovg") => &["femtovg", "software"],
+        _ => &["skia", "femtovg", "software"],
+    };
+    for name in candidates {
+        match slint::BackendSelector::new()
+            .backend_name("winit".into())
+            .renderer_name((*name).into())
+            .with_winit_window_attributes_hook(window_ui::window_attributes)
+            .select()
+        {
+            Ok(()) => {
+                log::info("Renderer", &format!("Using the {name} renderer"));
+                return name;
+            }
+            Err(error) => log::warning(
+                "Renderer",
+                &format!("The {name} renderer is unavailable: {error}"),
+            ),
+        }
+    }
+    // Reached only when even software failed; App::new reports the real error.
+    "software"
+}
+
+fn relaunch_with_software(error: &str) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    std::process::Command::new(exe)
+        .args(std::env::args_os().skip(1))
+        .env(RENDERER_ENV, "software")
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("{error}; could not restart on software: {e}"))
+}
+
+/// Counts frames and logs the average rate every two seconds.
+struct FpsMeter {
+    since: std::time::Instant,
+    frames: u32,
+    source: &'static str,
+}
+
+impl FpsMeter {
+    fn new(source: &'static str) -> Self {
+        Self {
+            since: std::time::Instant::now(),
+            frames: 0,
+            source,
+        }
+    }
+
+    fn frame(&mut self) {
+        self.frames += 1;
+        let elapsed = self.since.elapsed();
+        if elapsed >= Duration::from_secs(2) {
+            let fps = f64::from(self.frames) / elapsed.as_secs_f64();
+            log::info("Renderer", &format!("{fps:.1} fps ({})", self.source));
+            self.since = std::time::Instant::now();
+            self.frames = 0;
+        }
+    }
+}
+
+/// Opt-in (`GO_LAUNCHER_FPS=1`): logs the average frames per second every two seconds.
+/// Slint's rendering notifier does not fire on Skia's Direct3D surface or the software renderer,
+/// so frames are counted from the animation clock (one event-loop turn per presented frame).
+fn install_fps_counter(ui: &App) {
+    if std::env::var(FPS_ENV).as_deref() != Ok("1") {
+        return;
+    }
+    let mut meter = FpsMeter::new("animation clock");
+    ui.set_fps_probe(true);
+    ui.on_frame(move || meter.frame());
 }
 
 fn wire_setup(ui: &App, state: &State) {
@@ -1229,13 +1473,27 @@ fn wire_launcher(ui: &App, state: &State) {
 
     let shared = state.clone();
     ui.on_open_patch_notes(move || {
-        let url = shared.borrow().page.patch_notes.clone();
+        let url = shared
+            .borrow()
+            .page
+            .patch_notes
+            .as_ref()
+            .map(|n| n.url.clone());
         if let Some(url) = url
             && let Err(error) = shell::open_url(&url)
         {
             log::warning(
                 "Launcher",
                 &format!("Could not open the patch notes: {error}"),
+            );
+        }
+    });
+
+    ui.on_open_help(|| {
+        if let Err(error) = shell::open_url(shell::SUPPORT_URL) {
+            log::warning(
+                "Launcher",
+                &format!("Could not open the support link: {error}"),
             );
         }
     });

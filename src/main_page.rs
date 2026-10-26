@@ -4,8 +4,9 @@
 //! caller performs the returned `Effect`s (stats request, update check, download, helper start,
 //! fact refresh) and feeds results back as `Event`s.
 //!
-//! Not part of this reducer: locate-game (setup handles a missing game) and the Community Patch
-//! "repair recommended" state (the Content tab shows the patch status instead).
+//! Not part of this reducer: locate-game (setup handles a missing game). The Community Patch
+//! "repair recommended" state is a play-bar fact and a Content tab notice, not a page state (see
+//! `version::community_patch_repair_recommended`).
 
 use crate::{api::BasicStats, updater::Progress};
 
@@ -114,6 +115,18 @@ impl Update {
     }
 }
 
+/// What a pending "Update and play" does now (see [`MainPage::auto_launch`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AutoLaunch {
+    /// The first checks of the relaunched launcher are still running.
+    Wait,
+    /// Start the game through the Play button's path.
+    Launch,
+    /// The page offers something else (an update, a failure, a recovery) or the game already
+    /// runs: forget the intent.
+    Cancel,
+}
+
 /// What the primary button does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Primary {
@@ -136,6 +149,15 @@ pub enum Secondary {
     PlayWithoutUpdating,
     Cancel,
     PlayAnyway,
+}
+
+/// The patch notes page found for a release (spec 4.4): the offered release when an update is
+/// required, else the installed one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PatchNotes {
+    pub url: String,
+    /// Release identity the notes describe ("What's new in 240214").
+    pub release: String,
 }
 
 /// What a start-up recovery check found (`updater::helper::recover_in_process`).
@@ -166,7 +188,7 @@ pub struct MainPage {
     /// `_gameUpdateCheckInProgress`.
     pub check_in_flight: bool,
     /// The "What's new" link (spec 4.4).
-    pub patch_notes: Option<String>,
+    pub patch_notes: Option<PatchNotes>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -210,7 +232,7 @@ pub enum Event {
     Recovery(RecoveryCheck),
     /// "Restore installation".
     RecoveryRequested,
-    PatchNotes(Option<String>),
+    PatchNotes(Option<PatchNotes>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -309,6 +331,27 @@ impl MainPage {
     /// The Options button is off while the game runs or an update is being installed.
     pub fn options_enabled(&self) -> bool {
         !self.game_running && !self.update.in_progress()
+    }
+
+    /// The relaunched launcher after a successful "Update and play": wait for the update check
+    /// and the network check (Play is disabled until both are done), then start the game exactly
+    /// when the Play button would be enabled and offer Play (or Play offline). Anything else the
+    /// page shows (another update, a failed or interrupted update, a running game) drops the
+    /// intent, so the launcher never starts the game over a problem.
+    pub fn auto_launch(&self) -> AutoLaunch {
+        if self.game_running {
+            return AutoLaunch::Cancel;
+        }
+        let checking = self.check_in_flight
+            || matches!(self.update, Update::Idle | Update::Checking)
+            || self.network == Network::Checking;
+        if checking {
+            return AutoLaunch::Wait;
+        }
+        match self.primary() {
+            (Primary::Play | Primary::PlayOffline, true) => AutoLaunch::Launch,
+            _ => AutoLaunch::Cancel,
+        }
     }
 
     fn start_check(&mut self, effects: &mut Vec<Effect>) {
@@ -503,7 +546,7 @@ impl MainPage {
                     effects.push(Effect::StartRecovery);
                 }
             }
-            Event::PatchNotes(url) => self.patch_notes = url,
+            Event::PatchNotes(notes) => self.patch_notes = notes,
         }
         effects
     }
@@ -813,6 +856,87 @@ mod tests {
         let mut page = checking_updates();
         page.reduce(Event::Recovery(RecoveryCheck::Busy));
         assert_eq!(page.primary(), (Primary::Busy, false));
+    }
+
+    /// The relaunch after "Update and play": entered, checks running.
+    fn relaunched() -> MainPage {
+        let mut page = MainPage::default();
+        page.reduce(Event::Entered {
+            game_running: false,
+        });
+        page
+    }
+
+    #[test]
+    fn auto_launch_waits_for_both_checks_then_plays() {
+        let mut page = relaunched();
+        assert_eq!(page.auto_launch(), AutoLaunch::Wait);
+        // Only the network answered: the update check is still running.
+        page.reduce(stats());
+        assert_eq!(page.auto_launch(), AutoLaunch::Wait);
+        // Only the update check answered: the network is still being checked.
+        let mut other = relaunched();
+        other.reduce(Event::UpdateChecked(None));
+        assert_eq!(other.auto_launch(), AutoLaunch::Wait);
+        // Both done and up to date: Play.
+        page.reduce(Event::UpdateChecked(None));
+        assert_eq!(page.auto_launch(), AutoLaunch::Launch);
+        assert_eq!(page.primary(), (Primary::Play, true));
+    }
+
+    #[test]
+    fn auto_launch_plays_offline_when_the_server_is_down() {
+        let mut page = relaunched();
+        page.reduce(Event::StatsFailed);
+        page.reduce(Event::UpdateChecked(None));
+        assert_eq!(page.primary(), (Primary::PlayOffline, true));
+        assert_eq!(page.auto_launch(), AutoLaunch::Launch);
+        // An unreachable update service never blocks Play, so it does not block this either.
+        let mut down = relaunched();
+        down.reduce(stats());
+        down.reduce(Event::UpdateCheckFailed);
+        assert_eq!(down.auto_launch(), AutoLaunch::Launch);
+    }
+
+    #[test]
+    fn auto_launch_never_starts_over_a_problem() {
+        // Another update is offered.
+        let mut page = relaunched();
+        page.reduce(stats());
+        page.reduce(Event::UpdateChecked(Some(offer())));
+        assert_eq!(page.auto_launch(), AutoLaunch::Cancel);
+        // The previous helper's report said it failed (or a rollback was found).
+        let mut failed = relaunched();
+        failed.reduce(stats());
+        failed.reduce(Event::LastUpdateFailed {
+            message: "disk full".into(),
+            restored: true,
+        });
+        failed.reduce(Event::UpdateChecked(None));
+        assert_eq!(failed.auto_launch(), AutoLaunch::Cancel);
+        let mut rolled = relaunched();
+        rolled.reduce(stats());
+        rolled.reduce(Event::Recovery(RecoveryCheck::RolledBack));
+        rolled.reduce(Event::UpdateChecked(None));
+        assert_eq!(rolled.auto_launch(), AutoLaunch::Cancel);
+        // An interrupted update that needs the elevated restore.
+        let mut interrupted = relaunched();
+        interrupted.reduce(stats());
+        interrupted.reduce(Event::Recovery(RecoveryCheck::NeedsElevation));
+        interrupted.reduce(Event::UpdateChecked(None));
+        assert_eq!(interrupted.auto_launch(), AutoLaunch::Cancel);
+        // A helper still applying.
+        let mut busy = relaunched();
+        busy.reduce(stats());
+        busy.reduce(Event::Recovery(RecoveryCheck::Busy));
+        busy.reduce(Event::UpdateChecked(None));
+        assert_eq!(busy.auto_launch(), AutoLaunch::Cancel);
+        // The game is already running (started by hand meanwhile).
+        let mut running = relaunched();
+        running.reduce(stats());
+        running.reduce(Event::UpdateChecked(None));
+        running.reduce(Event::GameRunning(true));
+        assert_eq!(running.auto_launch(), AutoLaunch::Cancel);
     }
 
     #[test]

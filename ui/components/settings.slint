@@ -1,6 +1,7 @@
 import { Theme } from "../theme.slint";
 import { Icon } from "icon.slint";
 import { Checkbox } from "field.slint";
+import { TextFocus } from "window.slint";
 
 // A setting row: label and one or two lines of description on the left, the control (children)
 // on the right. `lines` is how many description lines the row has room for.
@@ -122,7 +123,10 @@ export component NumberBox inherits Rectangle {
         }
         accepted => { root.committed(); }
         changed has-focus => {
-            if (!self.has-focus) {
+            if (self.has-focus) {
+                TextFocus.editing += 1;
+            } else {
+                TextFocus.editing = max(0, TextFocus.editing - 1);
                 root.committed();
             }
         }
