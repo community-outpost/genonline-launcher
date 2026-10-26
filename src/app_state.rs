@@ -16,7 +16,7 @@ use crate::{
     restart,
     settings::{
         ini::IniDocument,
-        json::{GameSettingsFile, LauncherSettingsFile, SettingsError},
+        json::{Channel, GameSettingsFile, LauncherSettingsFile, SettingsError},
     },
     version::{self, PatchStatus},
 };
@@ -287,13 +287,13 @@ impl LauncherState {
         process::has_test_client(&self.game_dir, &self.launcher.clients)
     }
 
-    /// `prefer_experiemental_client == false` selects the test environment.
+    /// `channel` (or the legacy key) selects the test environment.
     pub fn use_test_client(&self) -> bool {
-        !self.launcher.prefer_experiemental_client
+        self.launcher.channel() == Channel::Test
     }
 
-    /// Persists the channel choice. Only `prefer_experiemental_client` changes: the file is read
-    /// again first so edits made elsewhere survive, and unknown fields are kept.
+    /// Persists the channel choice. Only `channel` and its legacy mirror change: the file is
+    /// read again first so edits made elsewhere survive, and unknown fields are kept.
     pub fn set_use_test_client(
         &mut self,
         paths: &AppPaths,
@@ -301,7 +301,11 @@ impl LauncherState {
     ) -> Result<(), SettingsError> {
         let path = paths.launcher_json();
         let mut latest = LauncherSettingsFile::load_or_create(&path)?;
-        latest.prefer_experiemental_client = !use_test;
+        latest.set_channel(if use_test {
+            Channel::Test
+        } else {
+            Channel::Live
+        });
         latest.save(&path)?;
         self.launcher = latest;
         Ok(())
@@ -644,6 +648,7 @@ mod tests {
         let saved =
             LauncherSettingsFile::parse(&fs::read_to_string(paths.launcher_json()).unwrap())
                 .unwrap();
+        assert_eq!(saved.channel, Some(Channel::Test));
         assert!(!saved.prefer_experiemental_client);
         assert!(saved.windowed);
         assert_eq!(saved.resolution_width, 1280);

@@ -197,11 +197,25 @@ impl GameSettingsFile {
     }
 }
 
-/// `launcher.json`. The misspelt key `prefer_experiemental_client` is the real on-disk name.
+/// The client Play starts (`launcher.json` `channel`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Channel {
+    Live,
+    Test,
+}
+
+/// `launcher.json`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LauncherSettingsFile {
-    /// `true` selects the live client, `false` the test environment.
+    /// The selected client. Missing in files written by the C# launcher (which also drops it
+    /// when it saves): `prefer_experiemental_client` decides then. Use [`Self::channel`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<Channel>,
+    /// Legacy channel key of the C# launcher, misspelt on disk and inverted in meaning: `true`
+    /// selects the live client. Still written as a mirror of `channel` so the C# launcher keeps
+    /// the choice; drop it once that launcher is retired.
     pub prefer_experiemental_client: bool,
     pub windowed: bool,
     pub resolution_width: i32,
@@ -314,6 +328,7 @@ impl<'de> Deserialize<'de> for ClientsConfig {
 impl Default for LauncherSettingsFile {
     fn default() -> Self {
         Self {
+            channel: Some(Channel::Live),
             prefer_experiemental_client: true,
             windowed: false,
             resolution_width: 0,
@@ -327,6 +342,21 @@ impl Default for LauncherSettingsFile {
 }
 
 impl LauncherSettingsFile {
+    /// The selected client: `channel`, else the legacy key.
+    pub fn channel(&self) -> Channel {
+        self.channel.unwrap_or(if self.prefer_experiemental_client {
+            Channel::Live
+        } else {
+            Channel::Test
+        })
+    }
+
+    /// Selects a client, keeping the legacy key in step for the C# launcher.
+    pub fn set_channel(&mut self, channel: Channel) {
+        self.channel = Some(channel);
+        self.prefer_experiemental_client = channel == Channel::Live;
+    }
+
     pub fn parse(text: &str) -> Result<Self, SettingsError> {
         parse_object(text)
     }
@@ -552,6 +582,36 @@ mod tests {
         assert_eq!(loaded.plugins.anticheat, "goanticheat");
         assert_eq!(loaded.render.fps_limit, 30);
         assert_eq!(loaded.extra["keep"], 1);
+    }
+
+    #[test]
+    fn channel_key_wins_and_the_legacy_key_is_the_fallback() {
+        // New files carry both keys.
+        let text = LauncherSettingsFile::default().to_pretty_json();
+        assert!(text.contains("\"channel\": \"live\""));
+        assert!(text.contains("\"prefer_experiemental_client\": true"));
+        // C# files have only the legacy key (true = live).
+        let legacy =
+            LauncherSettingsFile::parse(r#"{"prefer_experiemental_client":false}"#).unwrap();
+        assert_eq!(legacy.channel, None);
+        assert_eq!(legacy.channel(), Channel::Test);
+        // `channel` decides when present.
+        let both = LauncherSettingsFile::parse(
+            r#"{"channel":"live","prefer_experiemental_client":false}"#,
+        )
+        .unwrap();
+        assert_eq!(both.channel(), Channel::Live);
+        // Selecting mirrors the legacy key.
+        let mut file = legacy;
+        file.set_channel(Channel::Live);
+        assert_eq!(file.channel, Some(Channel::Live));
+        assert!(file.prefer_experiemental_client);
+        file.set_channel(Channel::Test);
+        let saved = file.to_pretty_json();
+        assert!(saved.contains("\"channel\": \"test\""));
+        assert!(saved.contains("\"prefer_experiemental_client\": false"));
+        // An unknown channel value is an error, like any other malformed field.
+        assert!(LauncherSettingsFile::parse(r#"{"channel":"beta"}"#).is_err());
     }
 
     #[test]

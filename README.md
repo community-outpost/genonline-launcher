@@ -55,7 +55,7 @@ Do **not** point `--data-dir` at your game folder. Pressing Play in a `--data-di
 
 ```json
 {
-  "prefer_experiemental_client": true,
+  "channel": "live",
   "clients": {
     "live": {
       "exe": "GeneralsOnlineZH_60.exe",
@@ -69,7 +69,7 @@ Do **not** point `--data-dir` at your game folder. Pressing Play in a `--data-di
 }
 ```
 
-- `prefer_experiemental_client` stays the channel selector (`true` = live, `false` = test); switching channels never rewrites `clients`.
+- `channel` (`"live"` or `"test"`) selects the client Play starts; switching channels never rewrites `clients`. Files from the C# launcher only have its legacy key `prefer_experiemental_client` (misspelt and inverted: `true` = live), which decides when `channel` is missing. The launcher keeps writing that key as a mirror of `channel` while the C# launcher is still in use (the C# launcher drops `channel` when it saves, so the two never disagree).
 - `eac_launcher` is the Easy Anti-Cheat launcher of that client. It starts instead of `exe` when `settings.json` selects Easy Anti-Cheat and the game is not played offline. `null` or omitted means the client never uses Easy Anti-Cheat, so the live client can have its own launcher and the test client another (or none).
 - The pending-restart gate only applies when an EAC launcher would start.
 - Names must be plain file names ending in `.exe` (no folders, drive letters or `..`). An invalid live name makes Play fail with a message; an invalid test name hides the test client.
