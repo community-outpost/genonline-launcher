@@ -45,6 +45,7 @@ slint::include_modules!();
 
 mod options_ui;
 mod prefs_ui;
+mod selfupdate_ui;
 mod window_ui;
 
 /// At most this many detected folders are offered as cards.
@@ -129,6 +130,8 @@ struct Shared {
     patch_watcher: Option<PatchWatcher>,
     /// How long the game-running state has lasted (the 10 s warning of spec 3).
     open_watch: process::OpenStateWatch,
+    /// Launcher self-update (spec 5): release check, hero notice, Setup hand-off.
+    self_update: selfupdate_ui::SelfUpdateState,
 }
 
 type State = Rc<RefCell<Shared>>;
@@ -240,6 +243,7 @@ fn apply_page(ui: &App, shared: &Shared) {
     ui.set_net_detail(set_text(detail));
     ui.set_net_status(set_text(status));
     ui.set_net_tone(tone.into());
+    selfupdate_ui::apply(ui, shared);
 }
 
 /// Maps the anti-cheat state onto the Troubleshooting row and its Install / Repair button.
@@ -369,6 +373,8 @@ fn create_update_client(paths: &AppPaths, settings: &UpdaterSettings) -> Option<
 /// the server gate and the identities decide whether an update is required. Afterwards the
 /// patch-notes link is resolved.
 fn spawn_update_check(ui: &App, state: &State) {
+    // The launcher release is checked with every game update check (off the UI thread).
+    selfupdate_ui::check(ui, state);
     let (client, settings, game_dir, documents, runtime) = {
         let s = state.borrow();
         let Some(launcher) = &s.launcher else {
@@ -1160,6 +1166,8 @@ fn run() -> Result<(), String> {
         );
     }
     runtime.spawn_blocking(move || prepare::cleanup_stale(&updates_root));
+    selfupdate_ui::cleanup(&paths, runtime.handle());
+    let self_update = selfupdate_ui::SelfUpdateState::new(&paths, &updater);
     let table: Arc<dyn ProcessTable> = Arc::new(SystemProcessTable);
     // Spec 9.1: the map cache is checked at startup, before the window is shown.
     mapcache::repair_automatically(
@@ -1214,6 +1222,7 @@ fn run() -> Result<(), String> {
         auto_launch: false,
         patch_watcher: None,
         open_watch: process::OpenStateWatch::default(),
+        self_update,
     }));
     refresh(&ui, &state.borrow());
     if start_in_launcher {
@@ -1528,6 +1537,13 @@ fn wire_launcher(ui: &App, state: &State) {
     ui.on_eac_action(move || {
         if let Some(ui) = weak.upgrade() {
             spawn_eac_install(&ui, &shared);
+        }
+    });
+
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    ui.on_launcher_update(move || {
+        if let Some(ui) = weak.upgrade() {
+            selfupdate_ui::install(&ui, &shared);
         }
     });
 

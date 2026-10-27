@@ -401,10 +401,11 @@ impl LauncherUpdates {
         {
             return invalid("Publisher certificate pins must be SHA-256 hashes.");
         }
+        // `UpdaterSettings.cs:324-330`: the manifest hash alone cannot authenticate Setup (it
+        // comes from the same origin), so enabled updates must pin the signer. Hash-only is left
+        // to the `--data-dir` sandbox override (`selfupdate::SelfUpdateConfig::new`).
         if self.enabled && self.publisher_certificate_thumbprints.is_empty() {
-            return invalid(
-                "Installer updates cannot be enabled without publisher certificate pins.",
-            );
+            return invalid("Enabled installer updates require publisher certificate pins.");
         }
         Ok(())
     }
@@ -686,7 +687,8 @@ mod tests {
     }
 
     #[test]
-    fn launcher_updates_need_pins_when_enabled() {
+    fn launcher_update_pins_are_sha256_and_required_when_enabled() {
+        // Enabled without pins fails closed: hash-only is for the sandbox override only.
         let s = mutated(|v| v["launcher_updates"]["enabled"] = serde_json::json!(true));
         assert!(s.validate().unwrap_err().0.contains("pins"));
         let pin = "a".repeat(64);

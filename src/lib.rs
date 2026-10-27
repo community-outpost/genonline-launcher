@@ -24,6 +24,7 @@ pub mod paths;
 pub mod process;
 pub mod registry;
 pub mod restart;
+pub mod selfupdate;
 pub mod settings;
 pub mod shell;
 #[cfg(test)]

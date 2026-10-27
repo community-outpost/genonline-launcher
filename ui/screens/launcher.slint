@@ -179,6 +179,52 @@ component PatchNotesCard inherits Rectangle {
     }
 }
 
+// Launcher self-update notice, top right of the hero: "Launcher update 1.0.14 available ·
+// Restart to update" (clickable), then the download progress. Never shown while the game runs.
+component LauncherUpdateNotice inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled;
+    callback clicked();
+    private property <bool> lit: touch.has-hover && root.enabled;
+    width: min(row.preferred-width + 28px, 520px);
+    height: 32px;
+    border-radius: 16px;
+    background: root.lit ? Theme.tan-14 : Theme.panel.with-alpha(0.88);
+    border-width: 1px;
+    border-color: root.lit ? Theme.tan : Theme.tan-ring;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    animate background, border-color { duration: 150ms; }
+    row := HorizontalLayout {
+        x: 14px;
+        width: parent.width - 28px;
+        spacing: 8px;
+        alignment: center;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            name: root.enabled ? "download" : "refresh";
+            size: 14px;
+            weight: 0.1;
+            tint: Theme.tan;
+        }
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: 12px;
+            font-weight: 700;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
 // The version picker of the play bar: channel and installed version, opens the channel menu.
 component VersionPicker inherits Rectangle {
     in property <string> channel-name;
@@ -438,6 +484,9 @@ export component LauncherScreen inherits FocusScope {
     in property <bool> patch-notes-available;
     // The release the patch notes describe ("What's new in <release>").
     in property <string> patch-notes-release;
+    // Launcher self-update notice (empty hides it) and whether a click starts the update.
+    in property <string> launcher-update-text;
+    in property <bool> launcher-update-enabled;
     callback play();
     callback secondary-action();
     callback open-patch-notes();
@@ -445,6 +494,7 @@ export component LauncherScreen inherits FocusScope {
     callback channel-changed(int);
     callback options-opened();
     callback eac-action();
+    callback launcher-update();
 
     init => { root.focus(); }
     changed launcher-view => {
@@ -592,6 +642,13 @@ export component LauncherScreen inherits FocusScope {
             de: root.de;
             release: root.patch-notes-release;
             clicked => { root.open-patch-notes(); }
+        }
+        if root.launcher-update-text != "" && !root.game-running: LauncherUpdateNotice {
+            x: parent.width - root.gutter - self.width;
+            y: 16px;
+            text: root.launcher-update-text;
+            enabled: root.launcher-update-enabled;
+            clicked => { root.launcher-update(); }
         }
         if root.storage-note != "": Text {
             x: parent.width - root.gutter - self.width;

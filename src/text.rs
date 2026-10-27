@@ -7,6 +7,7 @@ use crate::{
     eac::{EacError, EacStatus},
     main_page::{FailureStage, MainPage, Network, Offer, Primary, Secondary, Update, View},
     process::LaunchError,
+    selfupdate::Notice,
     updater::UpdateError,
     version::PatchStatus,
 };
@@ -255,6 +256,45 @@ pub fn format_count(value: i32, language: Language) -> String {
         out.push(ch);
     }
     out
+}
+
+/// The launcher self-update notice in the hero (empty hides it). The version is shown short
+/// (`1.0.14` for `1.0.14.0`).
+pub fn launcher_update_notice(notice: &Notice, language: Language) -> String {
+    let de = language == Language::German;
+    match notice {
+        Notice::None => String::new(),
+        Notice::Available(v) if de => {
+            format!(
+                "Launcher-Update {} verfügbar · Neu starten zum Aktualisieren",
+                v.short()
+            )
+        }
+        Notice::Available(v) => {
+            format!(
+                "Launcher update {} available · Restart to update",
+                v.short()
+            )
+        }
+        Notice::Downloading { version, percent } if de => {
+            format!(
+                "Launcher-Update {} wird geladen · {percent} %",
+                version.short()
+            )
+        }
+        Notice::Downloading { version, percent } => {
+            format!(
+                "Downloading launcher update {} · {percent}%",
+                version.short()
+            )
+        }
+        Notice::Verifying(v) if de => format!("Launcher-Update {} wird geprüft…", v.short()),
+        Notice::Verifying(v) => format!("Checking launcher update {}…", v.short()),
+        Notice::Starting(_) if de => "Launcher wird zum Aktualisieren neu gestartet…".to_owned(),
+        Notice::Starting(_) => "Restarting to update the launcher…".to_owned(),
+        Notice::Failed(_) if de => "Launcher-Update fehlgeschlagen · Erneut versuchen".to_owned(),
+        Notice::Failed(_) => "Launcher update failed · Try again".to_owned(),
+    }
 }
 
 /// The live pill of the hero when there are no counters to show (spec 13.4); empty hides it.
@@ -780,6 +820,40 @@ pub fn eac_done_text(status: &EacStatus, language: Language) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launcher_update_notice_in_both_languages() {
+        use crate::selfupdate::Version;
+        let v = Version([1, 0, 14, 0]);
+        assert_eq!(launcher_update_notice(&Notice::None, Language::German), "");
+        assert_eq!(
+            launcher_update_notice(&Notice::Available(v), Language::English),
+            "Launcher update 1.0.14 available · Restart to update"
+        );
+        assert_eq!(
+            launcher_update_notice(&Notice::Available(v), Language::German),
+            "Launcher-Update 1.0.14 verfügbar · Neu starten zum Aktualisieren"
+        );
+        let downloading = Notice::Downloading {
+            version: v,
+            percent: 42,
+        };
+        assert_eq!(
+            launcher_update_notice(&downloading, Language::English),
+            "Downloading launcher update 1.0.14 · 42%"
+        );
+        assert_eq!(
+            launcher_update_notice(&downloading, Language::German),
+            "Launcher-Update 1.0.14 wird geladen · 42 %"
+        );
+        for notice in [Notice::Verifying(v), Notice::Starting(v), Notice::Failed(v)] {
+            let (en, de) = (
+                launcher_update_notice(&notice, Language::English),
+                launcher_update_notice(&notice, Language::German),
+            );
+            assert!(!en.is_empty() && !de.is_empty() && en != de, "{notice:?}");
+        }
+    }
 
     #[test]
     fn every_validation_has_text_in_both_languages() {
