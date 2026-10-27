@@ -1296,30 +1296,55 @@ fn relaunch_with_software(error: &str) -> Result<(), String> {
         .map_err(|e| format!("{error}; could not restart on software: {e}"))
 }
 
-/// Counts frames and logs the average rate every two seconds.
+/// Counts frames and logs the average rate every two seconds, with the longest frame interval
+/// and how many intervals exceeded 25 ms (a missed frame at 60 Hz) as a measure of smoothness.
 struct FpsMeter {
     since: std::time::Instant,
+    last: std::time::Instant,
     frames: u32,
+    longest: Duration,
+    hitches: u32,
     source: &'static str,
 }
 
 impl FpsMeter {
     fn new(source: &'static str) -> Self {
+        let now = std::time::Instant::now();
         Self {
-            since: std::time::Instant::now(),
+            since: now,
+            last: now,
             frames: 0,
+            longest: Duration::ZERO,
+            hitches: 0,
             source,
         }
     }
 
     fn frame(&mut self) {
+        let now = std::time::Instant::now();
+        let interval = now - self.last;
+        self.last = now;
         self.frames += 1;
-        let elapsed = self.since.elapsed();
+        self.longest = self.longest.max(interval);
+        if interval > Duration::from_millis(25) {
+            self.hitches += 1;
+        }
+        let elapsed = now - self.since;
         if elapsed >= Duration::from_secs(2) {
             let fps = f64::from(self.frames) / elapsed.as_secs_f64();
-            log::info("Renderer", &format!("{fps:.1} fps ({})", self.source));
-            self.since = std::time::Instant::now();
+            log::info(
+                "Renderer",
+                &format!(
+                    "{fps:.1} fps, longest frame {:.1} ms, {} over 25 ms ({})",
+                    self.longest.as_secs_f64() * 1000.0,
+                    self.hitches,
+                    self.source
+                ),
+            );
+            self.since = now;
             self.frames = 0;
+            self.longest = Duration::ZERO;
+            self.hitches = 0;
         }
     }
 }
