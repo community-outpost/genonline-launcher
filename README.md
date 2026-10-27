@@ -1,6 +1,6 @@
 # Generals Online launcher: Rust + Slint port
 
-A Rust + Slint port of the C# WPF launcher, built in phases (see [`docs/PORTING_SPEC.md`](docs/PORTING_SPEC.md) for the behaviour being ported and [`docs/PORT_STATUS.md`](docs/PORT_STATUS.md) for what is done). **Phases 1 to 5 are in: configuration, logging, settings I/O, game detection, launching, the real setup flow, the stats/network check, Easy Anti-Cheat management (including the setup download), the Troubleshooting and Content & plugins tabs, the Options pages (Gameplay, Display, Audio, Social) with real loading and saving, and the game content updater** (manifest with CDN fallback, server version gate, download with SHA-256 verification, safe extraction, an elevated helper that applies the update with a rollback journal, repair). Still open: the initial-setup pipe worker for the Burn installer, launcher self-update (disabled, as in C#) and Sentry. Existing C# / Burn code is untouched.
+A Rust + Slint port of the C# WPF launcher, built in phases (see [`docs/PORTING_SPEC.md`](docs/PORTING_SPEC.md) for the behaviour being ported and [`docs/PORT_STATUS.md`](docs/PORT_STATUS.md) for what is done). **Phases 1 to 5 are in: configuration, logging, settings I/O, game detection, launching, the real setup flow, the stats/network check, Easy Anti-Cheat management (including the setup download), the Troubleshooting and Content & plugins tabs, the Options pages (Gameplay, Display, Audio, Social) with real loading and saving, and the game content updater** (manifest with CDN fallback, server version gate, download with SHA-256 verification, safe extraction, an elevated helper that applies the update with a rollback journal, repair). The launcher ships with a per-user **Inno Setup installer** ([`installer/`](installer/README.md)) and **updates itself** through it (implemented, disabled in the shipped config as in C#). Still open: the initial-setup pipe worker for the Burn installer and Sentry. Existing C# / Burn code is untouched.
 
 ## Try it
 
@@ -37,11 +37,12 @@ Do **not** point `--data-dir` at your game folder. Pressing Play in a `--data-di
 | Real (Phases 1 to 5) | Still preview data or not implemented |
 |---|---|
 | Embedded `updater.settings.json`, validation, URL helpers | Initial-setup pipe worker (spec 12) |
-| Update check, download, verification, elevated install with rollback, repair, patch-notes link | Launcher self-update (disabled in config) |
+| Update check, download, verification, elevated install with rollback, repair, patch-notes link | Code signing of the launcher and Setup (not configured) |
 | Stats API with endpoint fallback, HTTP/2 and HTTP/1.1, persisted protocol, players and lobbies | HTTP/3, Sentry |
 | Home network and update states (checking, online, server unavailable, offline Play, update available, downloading, installing, failed, interrupted) | Locate-game state |
 | Anti-cheat status, Install and Repair through UAC, setup download, pending-restart marker | Uninstall button |
 | Log file with rotation and redaction | Radar blip positions (decorative; the count follows the open lobbies) |
+| Inno Setup installer (per user, VC++ runtime check, upgrade, uninstall) and the launcher self-update (disabled in config) | |
 | `settings.json` / `launcher.json` / `Options.ini` read and write, including the Options pages (Gameplay, Display, Audio, Social: presets, Defaults and Undo, Discard, dirty tracking, Apply), Esc and the window-close confirmation of the Options page | |
 | Game detection (registry 32/64, Steam, saved path) and setup validation, "Update and play" starts the game after the helper relaunch (an addition: the C# launcher does not) | |
 | Launch: exe selection, EAC launcher, args, working dir, restart marker, offline launch | Home primary button turning into REPAIR (the repair recommendation is a play-bar fact and a Content tab notice) |
@@ -101,11 +102,16 @@ Do **not** point `--data-dir` at your game folder. Pressing Play in a `--data-di
 | `display` | Native resolution (fallback for `-xres/-yres`) and the supported-resolution list | 10.3 |
 | `app_state` | Setup state machine, persisted setup, launcher state, game monitor | 13 |
 | `main_page` | Pure reducer for the home: network, game running, update check, update progress, failures and recovery, and the effects to run | 13 |
+| `selfupdate` | Launcher self-update: release manifest, version decision, Setup download and verification, Authenticode pinning, Setup command line (`selfupdate_ui` in the binary wires it to the home) | 5 |
 | `text` | English/German strings that depend on runtime values | - |
 
 Registry, known folders, process creation, process enumeration and the Easy Anti-Cheat setup runner are behind small traits, so no test starts the real game or reads the machine. Tests that must read the real machine are `#[ignore]`d.
 
-Embedded manifest (`resources/app.manifest`): `asInvoker`, PerMonitorV2 DPI, long paths. The resource script also stamps PE FileVersion 1.0.13.0, which the Burn installer requires of the worker. Release builds use the Windows GUI subsystem (no console window).
+Embedded manifest (`resources/app.manifest`): `asInvoker`, PerMonitorV2 DPI, long paths. The resource script also stamps PE FileVersion 1.0.13.0, which the Burn installer requires of the worker; it is the launcher version (`build.rs` exports it to the self-update and the installer build reads it from the executable) and embeds the app icon (`installer/generals-online.ico`). Release builds use the Windows GUI subsystem (no console window).
+
+## Installer and self-update
+
+`pwsh -File prototypes/rust-launcher/installer/build-installer.ps1` builds `artifacts/installer/GeneralsOnlineSetup-<version>.exe` (Inno Setup 6.6+): a per-user install into `%LOCALAPPDATA%\Programs\GeneralsOnline` without administrator rights, the pinned VC++ x86 runtime installed only when missing (the only step that asks for permission), the app-local VC++ x64 DLLs the x86_64 launcher needs, Start menu and optional desktop shortcuts, in-place upgrades, refused downgrades and an uninstaller that never touches the game or Documents. With `launcher_updates.enabled` the home offers newer launcher releases from the release manifest, then downloads, verifies (hashes, Authenticode signer pins) and runs that Setup silently with a relaunch. Details, the manifest format and release steps: [`installer/README.md`](installer/README.md). With `--data-dir`, `GO_LAUNCHER_SELF_UPDATE_URL=<manifest url>` enables the self-update against a test server.
 
 ## Development
 
@@ -128,7 +134,7 @@ From the repository root:
 cargo run --manifest-path prototypes/rust-launcher/Cargo.toml --example capture -- artifacts/installer/rust-prototype-preview
 ```
 
-The example renders the same compiled `App` component with Slint's headless software renderer at the 960×600 design size (and 1280×800, `*-large.png`). It writes PNGs for Welcome (English/German), game location (plus error and "none found"), review, launcher home (update available, test channel, ready, channel menu open, game running, checking, offline, German), every update state (`update-*.png`: checking, available, downloading, verifying, waiting for permission, installing, rolled back, download failed, interrupted, service down, up to date; driven through the real reducer) and the Options tabs (every settings tab at 960x600 and 1280x800 in English and German, tall renders of the long pages, unapplied changes, the leave/discard/reset questions, staged reset, game running, unreadable `settings.json`, saved and failed saves), without opening a native window or touching game or launcher state. The Options pages are filled from a real `OptionsModel` loaded from an in-memory `Options.ini` fixture. It sets properties directly with fixture data (`Zero Hour (screenshot fixture)` paths, version `240117`); it does not exercise the callbacks.
+The example renders the same compiled `App` component with Slint's headless software renderer at the 960×600 design size (and 1280×800, `*-large.png`). It writes PNGs for Welcome (English/German), game location (plus error and "none found"), review, launcher home (update available, test channel, ready, channel menu open, game running, checking, offline, German, launcher update notice `home-launcher-update*.png`), every update state (`update-*.png`: checking, available, downloading, verifying, waiting for permission, installing, rolled back, download failed, interrupted, service down, up to date; driven through the real reducer) and the Options tabs (every settings tab at 960x600 and 1280x800 in English and German, tall renders of the long pages, unapplied changes, the leave/discard/reset questions, staged reset, game running, unreadable `settings.json`, saved and failed saves), without opening a native window or touching game or launcher state. The Options pages are filled from a real `OptionsModel` loaded from an in-memory `Options.ini` fixture. It sets properties directly with fixture data (`Zero Hour (screenshot fixture)` paths, version `240117`); it does not exercise the callbacks.
 
 Sources: [Slint Rust integration](https://docs.slint.dev/latest/docs/rust/slint_build/), [Slint 1.18.1 package](https://crates.io/crates/slint/1.18.1). The package declares `GPL-3.0-only`; a full dependency/distribution licensing audit remains required before release.
 

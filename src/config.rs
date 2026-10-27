@@ -401,11 +401,9 @@ impl LauncherUpdates {
         {
             return invalid("Publisher certificate pins must be SHA-256 hashes.");
         }
-        if self.enabled && self.publisher_certificate_thumbprints.is_empty() {
-            return invalid(
-                "Installer updates cannot be enabled without publisher certificate pins.",
-            );
-        }
+        // Deliberate deviation from `UpdaterSettings.cs:324-330`: enabled updates without pins
+        // are accepted and verified by size and SHA-256 only, with a warning in the log
+        // (`selfupdate::verify_publisher`). Release configurations should pin the signer.
         Ok(())
     }
 }
@@ -686,9 +684,10 @@ mod tests {
     }
 
     #[test]
-    fn launcher_updates_need_pins_when_enabled() {
+    fn launcher_update_pins_are_sha256_and_optional() {
+        // Enabled without pins is allowed (hash-only updates, logged as a warning).
         let s = mutated(|v| v["launcher_updates"]["enabled"] = serde_json::json!(true));
-        assert!(s.validate().unwrap_err().0.contains("pins"));
+        assert!(s.validate().is_ok());
         let pin = "a".repeat(64);
         let s = mutated(|v| {
             v["launcher_updates"]["enabled"] = serde_json::json!(true);

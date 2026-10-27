@@ -90,6 +90,9 @@ export component App inherits Window {
     in property <bool> options-enabled: true;
     in property <bool> patch-notes-available;
     in property <string> patch-notes-release;
+    // Launcher self-update notice of the home (empty hides it) and whether it can be clicked.
+    in property <string> launcher-update-text;
+    in property <bool> launcher-update-enabled;
     // Launcher stage only: 0 home, 1 options. Options tab: 0 Gameplay ... 5 Troubleshooting.
     in-out property <int> launcher-view: 0;
     in-out property <int> options-tab: 1;
@@ -118,6 +121,8 @@ export component App inherits Window {
     callback options-opened();
     // Install or repair the anti-cheat service (elevated, user click only).
     callback eac-action();
+    // Download, verify and run the launcher Setup (user click only).
+    callback launcher-update();
 
     // Ground with a soft tan glow near the top right (setup screens; the home covers it).
     Rectangle {
@@ -195,6 +200,8 @@ export component App inherits Window {
         options-enabled: root.options-enabled;
         patch-notes-available: root.patch-notes-available;
         patch-notes-release: root.patch-notes-release;
+        launcher-update-text: root.launcher-update-text;
+        launcher-update-enabled: root.launcher-update-enabled;
         launcher-view <=> root.launcher-view;
         options-tab <=> root.options-tab;
         options-prompt <=> root.options-prompt;
@@ -207,5 +214,6 @@ export component App inherits Window {
         channel-changed(index) => { root.channel-changed(index); }
         options-opened => { root.options-opened(); }
         eac-action => { root.eac-action(); }
+        launcher-update => { root.launcher-update(); }
     }
 }

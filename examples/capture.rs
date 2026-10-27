@@ -9,6 +9,7 @@ use generals_online_prototype::{
     mapcache,
     options_text::{self, Latest},
     pref_values,
+    selfupdate::{Notice, Version},
     settings::{
         ini::IniDocument,
         json::GameSettingsFile,
@@ -240,6 +241,8 @@ struct Shot {
     cbp: Cbp,
     /// Community Patch status (home fact, Content plate).
     patch: PatchFix,
+    /// The launcher self-update notice of the hero.
+    launcher_update: Notice,
     size: (f32, f32),
 }
 
@@ -263,8 +266,11 @@ const BASE: Shot = Shot {
     diag: Diag::Idle,
     cbp: Cbp::Installed,
     patch: PatchFix::Recognized,
+    launcher_update: Notice::None,
     size: (960., 600.),
 };
+
+const NEXT_LAUNCHER: Version = Version([1, 0, 14, 0]);
 
 /// A finished run with passed, warning and failed checks (fixture data, nothing measured).
 fn mixed_result() -> DiagnosticsResult {
@@ -875,6 +881,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
+            name: "home-launcher-update",
+            stage: 3,
+            launcher_update: Notice::Available(NEXT_LAUNCHER),
+            ..BASE
+        },
+        Shot {
+            name: "home-launcher-update-de",
+            stage: 3,
+            language: 1,
+            launcher_update: Notice::Available(NEXT_LAUNCHER),
+            ..BASE
+        },
+        Shot {
+            name: "home-launcher-update-downloading",
+            stage: 3,
+            launcher_update: Notice::Downloading {
+                version: NEXT_LAUNCHER,
+                percent: 42,
+            },
+            ..BASE
+        },
+        Shot {
             name: "home-patch-repair",
             stage: 3,
             patch: PatchFix::Missing,
@@ -1394,6 +1422,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.set_game_running(page.game_running);
         let home = text::home_text(&page, language);
         app.set_status_text(home.status.into());
+        app.set_launcher_update_text(
+            text::launcher_update_notice(&shot.launcher_update, language).into(),
+        );
+        app.set_launcher_update_enabled(shot.launcher_update.clickable());
         app.set_status_note(home.note.into());
         app.set_status_note_tone(home.note_tone.into());
         app.set_progress(home.progress.unwrap_or(-1.0));
