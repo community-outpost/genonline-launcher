@@ -11,7 +11,7 @@
 //! 3. On the user's click `SelfUpdateClient::download` saves Setup into a fresh private folder
 //!    below `%LOCALAPPDATA%\GeneralsOnline\LauncherUpdate\`, checks size, SHA-256 (and SHA-512
 //!    when given), then `verify_publisher` checks the Authenticode signature and the pinned
-//!    signer certificate (hash-only with a logged warning when no pins are configured).
+//!    signer certificate (hash-only with a logged warning only for the `--data-dir` sandbox override; `launcher.json` rejects enabled updates without pins).
 //! 4. `start_setup` runs Setup silently over the current install folder with `/RELAUNCH=1`
 //!    (and `/DATADIR=` for a `--data-dir` sandbox); Setup restarts the launcher when it is done
 //!    and the launcher exits. Setup is never started while the game runs.
@@ -159,7 +159,7 @@ pub struct SelfUpdateConfig {
     pub enabled: bool,
     /// The manifest URL; the Setup URL must share its origin.
     pub source: Url,
-    /// SHA-256 of the signer (leaf) certificate, 64 hex digits each; empty = hash-only.
+    /// SHA-256 of the signer (leaf) certificate, 64 hex digits each; empty = hash-only (sandbox override only).
     pub pins: Vec<String>,
     /// Sandbox override only: plain http is accepted.
     pub allow_http: bool,
