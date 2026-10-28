@@ -1356,9 +1356,19 @@ fn install_fps_counter(ui: &App) {
     if std::env::var(FPS_ENV).as_deref() != Ok("1") {
         return;
     }
+    // Presented frames where the renderer reports them (OpenGL), else the animation clock.
+    let mut presented = FpsMeter::new("presented frames");
+    let notifier = ui.window().set_rendering_notifier(move |state, _| {
+        if matches!(state, slint::RenderingState::AfterRendering) {
+            presented.frame();
+        }
+    });
     let mut meter = FpsMeter::new("animation clock");
     ui.set_fps_probe(true);
     ui.on_frame(move || meter.frame());
+    if notifier.is_err() {
+        log::info("Renderer", "No rendering notifier: counting the animation clock only");
+    }
 }
 
 fn wire_setup(ui: &App, state: &State) {
