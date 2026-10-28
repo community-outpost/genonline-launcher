@@ -109,25 +109,29 @@ export component Radar inherits Rectangle {
         y: root.height / 2 - root.sweep;
         width: root.sweep * 2;
         height: root.sweep * 2;
-        cache-rendering-hint: true;
         transform-rotation: root.angle;
-        for k in 14: Wedge {
-            x: 0px;
-            y: 0px;
-            width: parent.width;
-            height: parent.height;
-            head: -(13 - k) * 2.1deg;
-            span: 2.2deg;
-            alpha: 0.34 * (0.35 + 0.65 * (k + 1) / 14);
-        }
-        Path {
-            width: parent.width;
-            height: parent.height;
-            viewbox-width: 720;
-            viewbox-height: 720;
-            commands: "M 360 360 L 720 360";
-            stroke: #A0E68C.with-alpha(0.75);
-            stroke-width: 1.5px;
+        // The cached layer sits inside the rotating element: on the same element, every
+        // rotation change would invalidate the cache and re-render the wedges each frame.
+        Rectangle {
+            cache-rendering-hint: true;
+            for k in 14: Wedge {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                head: -(13 - k) * 2.1deg;
+                span: 2.2deg;
+                alpha: 0.34 * (0.35 + 0.65 * (k + 1) / 14);
+            }
+            Path {
+                width: parent.width;
+                height: parent.height;
+                viewbox-width: 720;
+                viewbox-height: 720;
+                commands: "M 360 360 L 720 360";
+                stroke: #A0E68C.with-alpha(0.75);
+                stroke-width: 1.5px;
+            }
         }
     }
     // Blips on the 560 grid, one per open lobby.
