@@ -1297,13 +1297,11 @@ fn relaunch_with_software(error: &str) -> Result<(), String> {
 }
 
 /// Counts frames and logs the average rate every two seconds, with the longest frame interval
-/// and how many intervals exceeded 25 ms (a missed frame at 60 Hz) as a measure of smoothness.
+/// and how many intervals exceeded 1.5x the average (a dropped frame at any refresh rate).
 struct FpsMeter {
     since: std::time::Instant,
     last: std::time::Instant,
-    frames: u32,
-    longest: Duration,
-    hitches: u32,
+    intervals: Vec<Duration>,
     source: &'static str,
 }
 
@@ -1313,38 +1311,36 @@ impl FpsMeter {
         Self {
             since: now,
             last: now,
-            frames: 0,
-            longest: Duration::ZERO,
-            hitches: 0,
+            intervals: Vec::new(),
             source,
         }
     }
 
     fn frame(&mut self) {
         let now = std::time::Instant::now();
-        let interval = now - self.last;
+        self.intervals.push(now - self.last);
         self.last = now;
-        self.frames += 1;
-        self.longest = self.longest.max(interval);
-        if interval > Duration::from_millis(25) {
-            self.hitches += 1;
-        }
         let elapsed = now - self.since;
         if elapsed >= Duration::from_secs(2) {
-            let fps = f64::from(self.frames) / elapsed.as_secs_f64();
+            let frames = self.intervals.len() as u32;
+            let average = elapsed / frames;
+            let longest = self.intervals.iter().max().copied().unwrap_or_default();
+            let dropped = self
+                .intervals
+                .iter()
+                .filter(|interval| **interval * 2 > average * 3)
+                .count();
             log::info(
                 "Renderer",
                 &format!(
-                    "{fps:.1} fps, longest frame {:.1} ms, {} over 25 ms ({})",
-                    self.longest.as_secs_f64() * 1000.0,
-                    self.hitches,
+                    "{:.1} fps, longest frame {:.1} ms, {dropped} over 1.5x average ({})",
+                    f64::from(frames) / elapsed.as_secs_f64(),
+                    longest.as_secs_f64() * 1000.0,
                     self.source
                 ),
             );
             self.since = now;
-            self.frames = 0;
-            self.longest = Duration::ZERO;
-            self.hitches = 0;
+            self.intervals.clear();
         }
     }
 }
