@@ -1250,20 +1250,21 @@ fn run() -> Result<(), String> {
     result
 }
 
-/// Environment variable that forces a renderer (`software`, `skia`, `femtovg`) for troubleshooting.
+/// Environment variable that forces a renderer (`software`, `skia`, `femtovg-wgpu`, `femtovg`) for troubleshooting.
 const RENDERER_ENV: &str = "GO_LAUNCHER_RENDERER";
 /// Environment variable that logs the average frame rate every two seconds when set to `1`.
 const FPS_ENV: &str = "GO_LAUNCHER_FPS";
 
-/// Picks the first renderer that initialises: GPU first (Skia, then FemtoVG), software last.
+/// Picks the first renderer that initialises: GPU first (Skia, then FemtoVG on wgpu or OpenGL), software last.
 /// Returns the name of the renderer that is active.
 fn select_renderer() -> &'static str {
     let forced = std::env::var(RENDERER_ENV).ok().map(|v| v.to_lowercase());
     let candidates: &[&'static str] = match forced.as_deref() {
         Some("software") => &["software"],
         Some("skia") => &["skia", "software"],
+        Some("femtovg-wgpu") => &["femtovg-wgpu", "software"],
         Some("femtovg") => &["femtovg", "software"],
-        _ => &["skia", "femtovg", "software"],
+        _ => &["skia", "femtovg-wgpu", "femtovg", "software"],
     };
     for name in candidates {
         match slint::BackendSelector::new()
@@ -1345,26 +1346,36 @@ impl FpsMeter {
     }
 }
 
-/// Opt-in (`GO_LAUNCHER_FPS=1`): logs the average frames per second every two seconds.
-/// Slint's rendering notifier does not fire on Skia's Direct3D surface or the software renderer,
-/// so frames are counted from the animation clock (one event-loop turn per presented frame).
+/// Opt-in (`GO_LAUNCHER_FPS=1`): logs the frame rate every two seconds. Counts presented frames
+/// where the renderer reports them (OpenGL, wgpu). Skia's Direct3D surface and the software
+/// renderer do not, so they fall back to the animation clock, which keeps the event loop busy:
+/// CPU use measured with that fallback is inflated.
 fn install_fps_counter(ui: &App) {
     if std::env::var(FPS_ENV).as_deref() != Ok("1") {
         return;
     }
-    // Presented frames where the renderer reports them (OpenGL), else the animation clock.
     let mut presented = FpsMeter::new("presented frames");
+    let reported = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = reported.clone();
     let notifier = ui.window().set_rendering_notifier(move |state, _| {
         if matches!(state, slint::RenderingState::AfterRendering) {
+            seen.set(true);
             presented.frame();
         }
     });
-    let mut meter = FpsMeter::new("animation clock");
-    ui.set_fps_probe(true);
-    ui.on_frame(move || meter.frame());
     if notifier.is_err() {
-        log::info("Renderer", "No rendering notifier: counting the animation clock only");
+        log::info("Renderer", "No rendering notifier: counting the animation clock");
     }
+    // Fall back to the animation clock only when no frame was reported shortly after start.
+    let weak = ui.as_weak();
+    Timer::single_shot(Duration::from_secs(1), move || {
+        let Some(ui) = weak.upgrade() else { return };
+        if !reported.get() {
+            let mut meter = FpsMeter::new("animation clock");
+            ui.set_fps_probe(true);
+            ui.on_frame(move || meter.frame());
+        }
+    });
 }
 
 fn wire_setup(ui: &App, state: &State) {
