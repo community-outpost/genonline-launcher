@@ -23,6 +23,7 @@ pub mod extract;
 pub mod helper;
 pub mod journal;
 pub mod manifest;
+pub mod pack;
 pub mod plan;
 pub mod prepare;
 pub mod result;
