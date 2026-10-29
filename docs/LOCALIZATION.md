@@ -177,16 +177,26 @@ box and Back clicks with `Locale.rtl` on, at the mirrored positions.
 
 ## Fonts
 
-Rubik (400, 600, 700; SIL OFL 1.1, `ui/fonts/OFL.txt`) is the only UI font: it is the one family
-covering Latin, Cyrillic and Arabic. The files are the Google Fonts `arabic`, `cyrillic` and `latin`
-subsets; Latin Extended is not included (German needs only Latin-1).
+"Noto Sans Launcher" (400, 600, 700; SIL OFL 1.1, `ui/fonts/OFL.txt`) is the only UI family. It is
+built from two Noto families: Noto Sans (Latin, Cyrillic, symbols) and Noto Sans Arabic. They are
+merged into one family because **Slint 1.18 does not fall back from one bundled family to another**:
+a glyph the requested family lacks is taken from a *system* font (checked: the Arabic captures were
+pixel-identical with Noto Sans Arabic bundled or not, and with Noto Sans Arabic as the family the
+Latin text came from the system font too). Noto Sans Arabic has no Latin letters, digits or
+punctuation and Noto Sans has no Arabic, so a per-language family would still leave the Latin runs of
+an Arabic message (`Visual C++`, paths, numbers) to the system.
 
-The descender metrics of the three files are raised (`hhea`/typo descender -250 to -440,
-`usWinDescent` 466 to 440; glyphs untouched) with `ui/fonts/patch_descender.py`. Slint clips a text
-to its line box and the dots of the Arabic final yeh reach -432 units, so with the stock metrics
-"في" lost its dots and read like the Egyptian "فى". Rubik has no Reserved Font Name, so the modified
-files keep the name; `OFL.txt` applies. Arabic text also gets no letter spacing (`Theme.tracking`),
-because spacing breaks the joined letters.
+`ui/fonts/build_fonts.py` builds the three files from the hinted static TTFs of the notofonts
+project (the script's docstring gives the URLs): Noto Sans is subset to Latin, Latin Extended A/B,
+Cyrillic, general punctuation (with the bidi isolates), currency, letterlike symbols, arrows and
+maths, and `fontTools.merge` joins it with the complete Noto Sans Arabic, layout tables included so
+Arabic still shapes (joining, marks, the isolates). Both sources have 1000 units per em.
+
+The line metrics of the merged files are set to ascent 1000 and descent 440 (a line is 1.44 em; the stock Noto Sans is 1.36). Slint clips a text to
+its line box, and the final yeh of "في" reaches -421 units (the stock Noto Sans descent is 293), so
+with the stock metrics the dots were cut off and the word read like the Egyptian "فى". The glyphs are
+untouched; the family name differs from the sources because the files are modified. Arabic text
+also gets no letter spacing (`Theme.tracking`), because spacing breaks the joined letters.
 
 ## Screenshots
 
