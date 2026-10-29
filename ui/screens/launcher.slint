@@ -522,6 +522,8 @@ export component LauncherScreen inherits FocusScope {
     // The secondary action is "Cancel download" (offered on hover of the progress button).
     in property <bool> cancel-available;
     in property <bool> options-enabled: true;
+    // Off hides the "Patch notes" tab and the home card whatever the state.
+    in property <bool> patch-notes-enabled: false;
     in property <bool> patch-notes-available;
     // The release the patch notes describe ("What's new in <release>").
     in property <string> patch-notes-release;
@@ -611,7 +613,7 @@ export component LauncherScreen inherits FocusScope {
             clicked => { root.go-home(); }
         }
         // Replays and Versions tabs go here (out of scope for v1).
-        HeaderTab {
+        if root.patch-notes-enabled: HeaderTab {
             x: Locale.rtl ? play-tab.x - 28px - self.width : play-tab.x + play-tab.width + 28px;
             height: parent.height;
             text: @tr("Patch notes");
@@ -678,7 +680,7 @@ export component LauncherScreen inherits FocusScope {
             note: root.home-note;
             checking: root.home-state == 1;
         }
-        if root.patch-notes-available: PatchNotesCard {
+        if root.patch-notes-enabled && root.patch-notes-available: PatchNotesCard {
             x: Locale.start-x(40px, self.width, parent.width);
             y: parent.height - 28px - self.height;
             release: root.patch-notes-release;

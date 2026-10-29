@@ -4,7 +4,7 @@ use generals_online_prototype::{
     diagnostics::{CheckResult, DiagnosticsResult, GraphicsAdapter, NatType, view},
     eac::EacStatus,
     integrity::IntegrityResult,
-    main_page::{Event, MainPage, Offer, PatchNotes, RecoveryCheck},
+    main_page::{Event, MainPage, Offer, PATCH_NOTES_ENABLED, PatchNotes, RecoveryCheck},
     mapcache,
     options_text::{self, Latest},
     pref_values,
@@ -1634,6 +1634,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.set_secondary_enabled(home.secondary_enabled);
         app.set_cancel_available(home.cancel);
         app.set_options_enabled(page.options_enabled());
+        app.set_patch_notes_enabled(PATCH_NOTES_ENABLED);
         app.set_patch_notes_available(page.patch_notes.is_some());
         app.set_patch_notes_release(
             page.patch_notes

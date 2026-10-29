@@ -204,6 +204,12 @@ pub enum Secondary {
     PlayAnyway,
 }
 
+/// The one switch of the patch notes feature. While it is `false` the launcher neither probes the
+/// patch notes URLs (no network request) nor shows the "Patch notes" header tab and the "What's
+/// new" card of the home; the code, the reducer event and the catalog strings stay. Flip it to
+/// bring everything back (`App.patch-notes-enabled` follows it).
+pub const PATCH_NOTES_ENABLED: bool = false;
+
 /// The patch notes page found for a release (spec 4.4): the offered release when an update is
 /// required, else the installed one.
 #[derive(Clone, Debug, PartialEq, Eq)]

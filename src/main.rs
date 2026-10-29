@@ -10,8 +10,8 @@ use generals_online_prototype::{
     eac::{EacError, EacLocations, EacService, EacStatus, SystemEacRunner},
     log,
     main_page::{
-        AutoLaunch, Effect, Event, MainPage, Network, Offer, PatchNotes, Primary, RecoveryCheck,
-        Secondary, View,
+        AutoLaunch, Effect, Event, MainPage, Network, Offer, PATCH_NOTES_ENABLED, PatchNotes,
+        Primary, RecoveryCheck, Secondary, View,
     },
     mapcache,
     patch::{PatchDetector, ReleaseClient},
@@ -163,6 +163,7 @@ fn refresh(ui: &App, shared: &Shared) {
         Stage::Launcher => 3,
     });
     ui.set_language(session.language.index());
+    ui.set_patch_notes_enabled(PATCH_NOTES_ENABLED);
     ui.global::<Theme>()
         .set_joined_script(session.language.joins_letters());
     ui.global::<Locale>().set_rtl(session.language.is_rtl());
@@ -655,7 +656,8 @@ fn spawn_update_check(ui: &App, state: &State) {
                 check.manifest.release_notes.clone().filter(|_| same),
             )
         };
-        let patch_notes = match notes_identity {
+        // Nothing is requested while the feature is off.
+        let patch_notes = match notes_identity.filter(|_| PATCH_NOTES_ENABLED) {
             Some(id) => {
                 let candidates = manifest::patch_notes_candidates(&settings, &id, notes.as_deref());
                 client
