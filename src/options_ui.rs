@@ -5,7 +5,7 @@
 
 use crate::{App, ContentInfo, DiagItem, Diagnostics, Shared, State, set_text};
 use generals_online_prototype::{
-    Language, app_state,
+    app_state,
     diagnostics::{
         self, Context, DiagnosticsResult, net::Endpoints, report, system::SystemMachine, view,
     },
@@ -244,12 +244,16 @@ pub fn sync_game_state(ui: &App, shared: &mut Shared) {
     crate::prefs_ui::sync_game_state(ui, shared);
 }
 
-/// Shows a Community Patch status on the home facts and the Options pills.
-fn apply_patch(ui: &App, status: &PatchStatus, enabled: bool, language: Language) {
-    let (patch_text, tone) = text::patch_pill(status, language);
+/// Shows a Community Patch status on the home (status list and notice) and the Options pills.
+fn apply_patch(ui: &App, shared: &mut Shared, status: &PatchStatus, enabled: bool) {
+    let (patch_text, tone) = text::patch_pill(status, shared.session.language);
     ui.set_patch_text(set_text(patch_text));
     ui.set_patch_tone(tone.into());
-    crate::apply_patch_fact(ui, status, enabled, language);
+    if let Some(home) = &mut shared.home {
+        home.patch = status.clone();
+        home.patch_enabled = enabled;
+    }
+    crate::apply_page(ui, shared);
 }
 
 // ------------------------------------------------------------------------------ Community Patch
@@ -317,7 +321,7 @@ fn spawn_patch_detection(ui: &App, state: &State, with_latest: bool) {
         s.options.patch_page = s.options.patch.release_page(&result.status);
         s.options.patch_status = Some(result.status.clone());
         s.options.patch_enabled = enabled;
-        apply_patch(&ui, &result.status, enabled, s.session.language);
+        apply_patch(&ui, &mut s, &result.status, enabled);
         apply_content(&ui, &s);
     });
     if with_latest {

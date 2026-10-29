@@ -119,6 +119,10 @@ struct Shared {
     options: options_ui::OptionsState,
     /// Gameplay, Display, Audio and Social: the settings view-model.
     prefs: prefs_ui::PrefsState,
+    /// What the home read from the game folder (`None` until the first read).
+    home: Option<Home>,
+    /// The last failure the home reports in its notice area (cleared by a successful launch).
+    home_error: Option<text::HomeError>,
     /// `None` while the service check runs.
     eac_status: Option<EacStatus>,
     eac_busy: bool,
@@ -144,7 +148,7 @@ struct Shared {
     patch_watcher: Option<PatchWatcher>,
     /// How long the game-running state has lasted (the 10 s warning of spec 3).
     open_watch: process::OpenStateWatch,
-    /// Launcher self-update (spec 5): release check, hero notice, Setup hand-off.
+    /// Launcher self-update (spec 5): release check, update pill on the home, Setup hand-off.
     self_update: selfupdate_ui::SelfUpdateState,
 }
 
@@ -198,25 +202,32 @@ fn apply_pills(ui: &App, release: Option<&str>, patch: &PatchStatus, language: L
     ui.set_patch_tone(patch_tone.into());
 }
 
-/// The Community Patch fact of the play bar: the status, or in the warning tone the repair
-/// recommendation (spec 6.1, `isEnabled && RequiresRepair`).
-fn apply_patch_fact(ui: &App, status: &PatchStatus, enabled: bool, language: Language) {
-    let recommended = version::community_patch_repair_recommended(status, enabled);
-    let (fact, warn) = text::patch_fact_view(status, recommended, language);
-    ui.set_patch_fact(set_text(fact));
-    ui.set_patch_fact_warn(warn);
-}
-
-fn apply_home(ui: &App, home: &Home, language: Language) {
+/// The facts the home read from the game folder: the release and pills now, the status list and
+/// the notice (through the page view) from `apply_page`.
+fn apply_home(ui: &App, shared: &mut Shared, home: Home) {
+    let language = shared.session.language;
     apply_pills(ui, home.release.as_deref(), &home.patch, language);
-    ui.set_release_text(set_text(text::release_label(home.release.as_deref(), language)));
-    apply_patch_fact(ui, &home.patch, home.patch_enabled, language);
-    ui.set_anticheat_text(set_text(text::anticheat_fact(
-        &home.anticheat_provider,
-        home.anticheat_available,
+    ui.set_release_text(set_text(text::release_label(
+        home.release.as_deref(),
         language,
     )));
-    ui.set_anticheat_ready(home.anticheat_available);
+    ui.set_release_installed(home.release.is_some());
+    shared.home = Some(home);
+    apply_page(ui, shared);
+}
+
+/// The home view of the current state: the status list, the play bar's end column and the notice.
+fn home_view(shared: &Shared) -> text::HomeView {
+    text::home_view(
+        &shared.page,
+        &text::HomeFacts {
+            installation: shared.home.as_ref(),
+            eac_service: shared.eac_status.as_ref(),
+            eac_busy: shared.eac_busy,
+            error: shared.home_error.as_ref(),
+        },
+        shared.session.language,
+    )
 }
 
 /// Maps the page state machine onto the home properties.
@@ -224,16 +235,7 @@ fn apply_page(ui: &App, shared: &Shared) {
     let (page, language) = (&shared.page, shared.session.language);
     let view = page.view();
     ui.set_game_running(page.game_running);
-    let home = text::home_text(page, language);
-    ui.set_status_text(set_text(home.status));
-    ui.set_status_note(set_text(home.note));
-    ui.set_status_note_tone(home.note_tone.into());
-    ui.set_progress(home.progress.unwrap_or(-1.0));
-    ui.set_play_text(set_text(home.primary));
-    ui.set_can_play(home.primary_enabled);
-    ui.set_secondary_text(set_text(home.secondary));
-    ui.set_secondary_enabled(home.secondary_enabled);
-    ui.set_cancel_available(home.cancel);
+    apply_home_view(ui, shared);
     ui.set_options_enabled(page.options_enabled());
     ui.set_patch_notes_available(page.patch_notes.is_some());
     ui.set_patch_notes_release(set_text(
@@ -263,6 +265,44 @@ fn apply_page(ui: &App, shared: &Shared) {
     ui.set_net_tone(tone.into());
     selfupdate_ui::apply(ui, shared);
     apply_runtime(ui, shared);
+}
+
+/// Maps the home view onto the status list, the play bar and the notice area.
+fn apply_home_view(ui: &App, shared: &Shared) {
+    let view = home_view(shared);
+    ui.set_anticheat_value(set_text(view.anticheat.value));
+    ui.set_anticheat_warn(view.anticheat.warn);
+    ui.set_patch_value(set_text(view.patch.value));
+    ui.set_patch_warn(view.patch.warn);
+    ui.set_runtime_value(set_text(view.runtime.value));
+    ui.set_runtime_warn(view.runtime.warn);
+    ui.set_bar_title(set_text(view.bar_title));
+    ui.set_bar_detail(set_text(view.bar_detail));
+    ui.set_progress(view.progress.unwrap_or(-1.0));
+    ui.set_play_text(set_text(view.primary));
+    ui.set_can_play(view.primary_enabled);
+    ui.set_secondary_text(set_text(view.secondary));
+    ui.set_secondary_enabled(view.secondary_enabled);
+    ui.set_cancel_available(view.cancel);
+    let notice = view.notice.unwrap_or_else(|| text::HomeNotice {
+        tone: "muted",
+        icon: "info",
+        title: String::new(),
+        body: String::new(),
+        action: None,
+    });
+    ui.set_notice_tone(notice.tone.into());
+    ui.set_notice_icon(notice.icon.into());
+    ui.set_notice_title(set_text(notice.title));
+    ui.set_notice_body(set_text(notice.body));
+    ui.set_notice_action_text(set_text(
+        notice
+            .action
+            .as_ref()
+            .map(|a| a.label.clone())
+            .unwrap_or_default(),
+    ));
+    ui.set_notice_action_enabled(notice.action.as_ref().is_some_and(|a| a.enabled));
 }
 
 /// Maps the Visual C++ runtime state onto the Troubleshooting row, its Install / Repair button
@@ -465,6 +505,8 @@ fn apply_eac(ui: &App, shared: &Shared) {
     let (message, is_error) = shared.eac_message.clone().unwrap_or_default();
     ui.set_eac_message(set_text(message));
     ui.set_eac_message_error(is_error);
+    // The home's anti-cheat row and notice follow the same state.
+    apply_home_view(ui, shared);
 }
 
 /// Feeds one event to the page state machine, redraws and performs the requested effects.
@@ -1104,7 +1146,7 @@ fn spawn_eac_install(ui: &App, state: &State) {
 /// Reads the executable and patch file on a blocking worker, then updates the home facts. A
 /// patch hash that is not known locally is resolved against the GitHub releases afterwards.
 fn spawn_home_refresh(ui: &App, state: &State) {
-    let (paths, updater, game_dir, runtime, language) = {
+    let (paths, updater, game_dir, clients, use_test_client, runtime) = {
         let s = state.borrow();
         let Some(launcher) = &s.launcher else {
             return;
@@ -1113,18 +1155,21 @@ fn spawn_home_refresh(ui: &App, state: &State) {
             s.paths.clone(),
             s.updater.clone(),
             launcher.game_dir.clone(),
+            launcher.launcher.clients.clone(),
+            launcher.use_test_client(),
             s.runtime.clone(),
-            s.session.language,
         )
     };
-    let handle =
-        runtime.spawn_blocking(move || app_state::gather_home(&paths, &updater, &game_dir));
+    let handle = runtime.spawn_blocking(move || {
+        app_state::gather_home(&paths, &updater, &game_dir, &clients, use_test_client)
+    });
     let (weak, state) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
         let Ok(home) = handle.await else { return };
         let Some(ui) = weak.upgrade() else { return };
-        apply_home(&ui, &home, language);
-        options_ui::home_loaded(&ui, &state, home.patch.clone(), home.patch_enabled);
+        let (patch, enabled) = (home.patch.clone(), home.patch_enabled);
+        apply_home(&ui, &mut state.borrow_mut(), home);
+        options_ui::home_loaded(&ui, &state, patch, enabled);
     });
 }
 
@@ -1139,6 +1184,8 @@ fn enter_launcher(ui: &App, state: &State) {
         ui.set_has_test_client(launcher.has_test_client());
         s.launcher = Some(launcher);
         s.page = MainPage::default();
+        s.home = None;
+        s.home_error = None;
         s.eac_status = None;
         s.eac_message = None;
         apply_page(ui, &s);
@@ -1151,11 +1198,11 @@ fn enter_launcher(ui: &App, state: &State) {
             log::error("Startup", "Could not remember the game folder", &error);
         }
         ui.set_release_text(set_text(text::release_label(None, s.session.language)));
-        ui.set_patch_fact(SharedString::default());
-        ui.set_patch_fact_warn(false);
-        ui.set_anticheat_text(SharedString::default());
+        ui.set_release_installed(true);
     }
     spawn_home_refresh(ui, state);
+    // The home's anti-cheat row needs the service state too (the same check Options runs).
+    spawn_eac_inspect(ui, state);
     restart_patch_watcher(ui, state);
     // 1 s process poll (spec 3) and the 10 s stats refresh (spec 13.5). Both only schedule
     // background work; the state machine decides what is actually needed.
@@ -1495,6 +1542,8 @@ fn run() -> Result<(), String> {
         page: MainPage::default(),
         options: options_ui::OptionsState::new(patch),
         prefs: prefs_ui::PrefsState::new(),
+        home: None,
+        home_error: None,
         eac_status: None,
         eac_busy: false,
         eac_message: None,
@@ -1805,21 +1854,24 @@ fn wire_setup(ui: &App, state: &State) {
 fn wire_launcher(ui: &App, state: &State) {
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.on_play(move || {
-        let Some(ui) = weak.upgrade() else { return };
-        let (primary, enabled) = shared.borrow().page.primary();
-        if !enabled {
-            return;
+        if let Some(ui) = weak.upgrade() {
+            press_primary(&ui, &shared);
         }
-        match primary {
-            Primary::Play | Primary::PlayOffline => launch_game(&ui, &shared),
-            Primary::Update | Primary::Retry => dispatch(&ui, &shared, Event::UpdateRequested),
-            Primary::Restore => dispatch(&ui, &shared, Event::RecoveryRequested),
-            Primary::InstallRuntime => dispatch(
-                &ui,
-                &shared,
-                Event::RuntimeInstallRequested(RuntimeAction::Install),
-            ),
-            Primary::Busy => {}
+    });
+
+    // The button of the notice area does what the control it names does.
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    ui.on_notice_action(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let button = home_view(&shared.borrow()).notice.and_then(|n| n.action);
+        let Some(button) = button.filter(|button| button.enabled) else {
+            return;
+        };
+        match button.action {
+            text::NoticeAction::Primary => press_primary(&ui, &shared),
+            text::NoticeAction::RetryLaunch => launch_game(&ui, &shared),
+            text::NoticeAction::Repair => dispatch(&ui, &shared, Event::RepairRequested),
+            text::NoticeAction::InstallAnticheat => spawn_eac_install(&ui, &shared),
         }
     });
 
@@ -1937,22 +1989,26 @@ fn wire_launcher(ui: &App, state: &State) {
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.on_channel_changed(move |index| {
         let Some(ui) = weak.upgrade() else { return };
-        let mut s = shared.borrow_mut();
-        let language = s.session.language;
-        let paths = s.paths.clone();
-        let Some(launcher) = s.launcher.as_mut() else {
-            return;
-        };
-        match launcher.set_use_test_client(&paths, index == 1) {
-            Ok(()) => ui.set_launch_error(SharedString::default()),
-            Err(error) => {
-                log::error("Settings", "Could not save the client channel", &error);
+        {
+            let mut s = shared.borrow_mut();
+            let language = s.session.language;
+            let paths = s.paths.clone();
+            let Some(launcher) = s.launcher.as_mut() else {
+                return;
+            };
+            let saved = launcher.set_use_test_client(&paths, index == 1);
+            if let Err(error) = &saved {
+                log::error("Settings", "Could not save the client channel", error);
                 // Show what is actually saved.
                 ui.set_channel(i32::from(launcher.use_test_client()));
-                let summary = tr!(language, "Could not save the client channel");
-                ui.set_launch_error(set_text(format!("{summary}: {error}")));
             }
+            s.home_error = saved
+                .err()
+                .map(|error| text::HomeError::channel(&error, language));
+            apply_home_view(&ui, &s);
         }
+        // The other client may use another Easy Anti-Cheat launcher.
+        spawn_home_refresh(&ui, &shared);
     });
 }
 
@@ -1974,16 +2030,39 @@ fn launch_game(ui: &App, shared: &State) {
                 .and_then(|plan| s.monitor.launch(&plan, &SystemSpawner));
             outcome.map_err(|error| {
                 log::error("Game", "Game launch failed", &error);
-                text::launch_error_text(&error, language)
+                text::HomeError::launch(&error, language)
             })
         };
         match outcome {
             Ok(()) => {
-                ui.set_launch_error(SharedString::default());
+                shared.borrow_mut().home_error = None;
                 dispatch(ui, shared, Event::GameRunning(true));
             }
-            Err(message) => ui.set_launch_error(set_text(message)),
+            Err(error) => {
+                shared.borrow_mut().home_error = Some(error);
+                apply_home_view(ui, &shared.borrow());
+            }
         }
+    }
+}
+
+/// The primary button of the play bar (Play, Update, Retry update, Restore, Install game
+/// runtime); the notice area's button calls it too.
+fn press_primary(ui: &App, shared: &State) {
+    let (primary, enabled) = shared.borrow().page.primary();
+    if !enabled {
+        return;
+    }
+    match primary {
+        Primary::Play | Primary::PlayOffline => launch_game(ui, shared),
+        Primary::Update | Primary::Retry => dispatch(ui, shared, Event::UpdateRequested),
+        Primary::Restore => dispatch(ui, shared, Event::RecoveryRequested),
+        Primary::InstallRuntime => dispatch(
+            ui,
+            shared,
+            Event::RuntimeInstallRequested(RuntimeAction::Install),
+        ),
+        Primary::Busy => {}
     }
 }
 

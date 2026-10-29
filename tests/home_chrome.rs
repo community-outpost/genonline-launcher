@@ -1,6 +1,7 @@
 //! Drives the window chrome of the launcher home in the compiled UI (headless software renderer):
 //! the 32 px title bar with its caption buttons and icon buttons, the tab bar that exists only with
-//! more than one page, and the status chip that opens Troubleshooting.
+//! more than one page, and the start-side panel: the status rows that open Troubleshooting, the
+//! notice area with its button and the sandbox's data folder.
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use slint::{
@@ -44,9 +45,9 @@ fn home() -> App {
     app.window().set_size(slint::LogicalSize::new(960., 600.));
     app.set_stage(3);
     app.set_launcher_view(0);
-    app.set_anticheat_text("Anti-cheat".into());
-    app.set_anticheat_ready(true);
-    app.set_patch_fact("Patch 1.0.1".into());
+    app.set_anticheat_value("Ready".into());
+    app.set_patch_value("1.0.1".into());
+    app.set_runtime_value("Installed".into());
     app.set_has_stats(true);
     slint::platform::update_timers_and_animations();
     app
@@ -99,9 +100,11 @@ fn title_bar_buttons_click_and_the_rest_drags() {
         Rc::new(Cell::new(0)),
     );
     let counter = dragged.clone();
-    app.global::<Chrome>().on_drag(move || counter.set(counter.get() + 1));
+    app.global::<Chrome>()
+        .on_drag(move || counter.set(counter.get() + 1));
     let counter = closed.clone();
-    app.global::<Chrome>().on_close(move || counter.set(counter.get() + 1));
+    app.global::<Chrome>()
+        .on_close(move || counter.set(counter.get() + 1));
     let counter = helped.clone();
     app.on_open_discord(move || counter.set(counter.get() + 1));
 
@@ -117,7 +120,11 @@ fn title_bar_buttons_click_and_the_rest_drags() {
     let (x, y) = centre(&discord);
     assert!(y < 32., "the icons sit in the 32 px title bar");
     click(&app, x, y);
-    assert_eq!((helped.get(), dragged.get()), (1, 0), "an icon is not a drag handle");
+    assert_eq!(
+        (helped.get(), dragged.get()),
+        (1, 0),
+        "an icon is not a drag handle"
+    );
 
     let (x, y) = centre(&element(&app, AccessibleRole::Button, "Close"));
     click(&app, x, y);
@@ -165,40 +172,120 @@ fn the_tab_bar_exists_only_with_more_than_one_page() {
 }
 
 #[test]
-fn the_status_chip_lists_the_issues_and_opens_troubleshooting() {
+fn the_status_rows_list_the_health_and_open_troubleshooting() {
     let app = home();
-    let healthy = element(&app, AccessibleRole::Button, "Anti-cheat \u{b7} Patch 1.0.1");
+    let healthy = element(&app, AccessibleRole::Button, "Anti-cheat: Ready");
     assert_eq!(
         healthy.accessible_description().as_deref(),
         Some("Opens Troubleshooting")
     );
+    element(&app, AccessibleRole::Button, "Community patch: 1.0.1");
+    element(&app, AccessibleRole::Button, "Game runtime: Installed");
 
-    app.set_anticheat_text("Easy Anti-Cheat not installed".into());
-    app.set_anticheat_ready(false);
-    app.set_patch_fact("Patch missing \u{b7} repair recommended".into());
-    app.set_patch_fact_warn(true);
+    app.set_anticheat_value("Not installed".into());
+    app.set_anticheat_warn(true);
+    app.set_patch_value("Missing \u{b7} repair".into());
+    app.set_patch_warn(true);
     slint::platform::update_timers_and_animations();
-    let chip = element(
-        &app,
-        AccessibleRole::Button,
-        "Easy Anti-Cheat not installed \u{b7} Patch missing \u{b7} repair recommended",
-    );
-    // Bottom end corner of the hero: above the play bar, on the end gutter.
-    let (at, size) = (chip.absolute_position(), chip.size());
-    assert_eq!(at.x + size.width, 960. - 28.);
-    assert!(at.y + size.height <= 600. - 96.);
+    // The three rows are on the start side, one under the other, inside the 320 px panel.
+    let rows: Vec<ElementHandle> = [
+        "Anti-cheat: Not installed",
+        "Community patch: Missing \u{b7} repair",
+        "Game runtime: Installed",
+    ]
+    .iter()
+    .map(|label| element(&app, AccessibleRole::Button, label))
+    .collect();
+    let mut bottom = 0.;
+    for row in &rows {
+        let (at, size) = (row.absolute_position(), row.size());
+        assert!(
+            at.x >= 0. && at.x + size.width <= 320.,
+            "inside the panel: {at:?} {size:?}"
+        );
+        assert!(at.y >= bottom && at.y + size.height <= 600. - 96.);
+        bottom = at.y + size.height;
+    }
 
-    let (x, y) = centre(&chip);
+    // A click (or the accessible action: Space and Enter go through the same callback) opens
+    // Options > Troubleshooting.
+    let (x, y) = centre(&rows[1]);
     click(&app, x, y);
     assert_eq!((app.get_launcher_view(), app.get_options_tab()), (1, 5));
+    app.set_launcher_view(0);
+    slint::platform::update_timers_and_animations();
+    element(&app, AccessibleRole::Button, "Game runtime: Installed")
+        .invoke_accessible_default_action();
+    assert_eq!((app.get_launcher_view(), app.get_options_tab()), (1, 5));
+
+    // While the game runs or an update installs, Options is off and so are the rows.
+    app.set_launcher_view(0);
+    app.set_options_enabled(false);
+    slint::platform::update_timers_and_animations();
+    let row = element(&app, AccessibleRole::Button, "Anti-cheat: Not installed");
+    assert_eq!(row.accessible_enabled(), Some(false));
+    let (x, y) = centre(&row);
+    click(&app, x, y);
+    assert_eq!(app.get_launcher_view(), 0);
 }
 
 #[test]
-fn the_test_data_folder_sits_in_the_start_corner_clear_of_the_chip() {
+fn the_panel_moves_to_the_end_side_in_a_right_to_left_language() {
     let app = home();
-    app.set_storage_note("Test data folder: C:\\Temp\\x".into());
+    app.global::<Locale>().set_rtl(true);
     slint::platform::update_timers_and_animations();
-    let chip = element(&app, AccessibleRole::Button, "Anti-cheat \u{b7} Patch 1.0.1");
+    let row = element(&app, AccessibleRole::Button, "Anti-cheat: Ready");
+    let (at, size) = (row.absolute_position(), row.size());
+    assert!(
+        at.x >= 960. - 320. && at.x + size.width <= 960.,
+        "{at:?} {size:?}"
+    );
+    // The title bar controls stay in the top-right corner.
+    assert_eq!(
+        element(&app, AccessibleRole::Button, "Close")
+            .absolute_position()
+            .x,
+        914.
+    );
+}
+
+#[test]
+fn the_notice_button_calls_back() {
+    let app = home();
+    let presses = Rc::new(Cell::new(0));
+    let counter = presses.clone();
+    app.on_notice_action(move || counter.set(counter.get() + 1));
+    // No notice: nothing is shown in the area.
+    assert!(elements(&app, AccessibleRole::Button, "Repair").is_empty());
+
+    app.set_notice_tone("danger".into());
+    app.set_notice_icon("alert".into());
+    app.set_notice_title("Anti-cheat launcher missing".into());
+    app.set_notice_body("EAC_LaunchGeneralsOnline.exe was not found in the game folder.".into());
+    app.set_notice_action_text("Repair".into());
+    slint::platform::update_timers_and_animations();
+    let button = element(&app, AccessibleRole::Button, "Repair");
+    let (at, size) = (button.absolute_position(), button.size());
+    assert!(at.x >= 28. && at.x + size.width <= 320., "{at:?} {size:?}");
+    let (x, y) = centre(&button);
+    click(&app, x, y);
+    assert_eq!(presses.get(), 1);
+
+    // Disabled: the button does not call back.
+    app.set_notice_action_enabled(false);
+    slint::platform::update_timers_and_animations();
+    click(&app, x, y);
+    assert_eq!(presses.get(), 1);
+}
+
+#[test]
+fn the_test_data_folder_sits_at_the_bottom_of_the_panel_and_wraps() {
+    let app = home();
+    app.set_storage_note(
+        "Test data folder: C:\\Temp\\a-rather-long-folder-name-that-does-not-fit-on-one-line\\x"
+            .into(),
+    );
+    slint::platform::update_timers_and_animations();
     let note = ElementQuery::from_root(&app)
         .match_predicate(|e| {
             e.accessible_label()
@@ -206,7 +293,16 @@ fn the_test_data_folder_sits_in_the_start_corner_clear_of_the_chip() {
         })
         .find_all();
     let note = note.first().expect("the sandbox note is shown");
-    let (note_at, note_size) = (note.absolute_position(), note.size());
-    assert_eq!(note_at.x, 28., "start gutter");
-    assert!(note_at.x + note_size.width < chip.absolute_position().x);
+    let (at, size) = (note.absolute_position(), note.size());
+    assert_eq!(at.x, 28., "start gutter");
+    assert!(at.x + size.width <= 320. - 24., "inside the panel");
+    assert!(
+        size.height > 20.,
+        "wrapped onto more than one line: {size:?}"
+    );
+    assert_eq!(
+        at.y + size.height,
+        600. - 96. - 14.,
+        "14 px above the play bar"
+    );
 }
