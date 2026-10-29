@@ -39,6 +39,9 @@ component Blip inherits Rectangle {
     in property <length> cy;
     in property <length> radius;
     in property <float> offset: 0;
+    in property <color> tint: #B9F2AA;
+    // How far the ring grows, in dot diameters, over one pulse.
+    in property <float> ring-scale: 2.2;
     private property <float> phase: Math.mod(animation-tick() / 2.4s + root.offset, 1.0);
 
     x: root.cx - root.radius;
@@ -49,21 +52,21 @@ component Blip inherits Rectangle {
     Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        width: root.radius * 2 * (1 + 2.2 * root.phase);
+        width: root.radius * 2 * (1 + root.ring-scale * root.phase);
         height: self.width;
         border-radius: self.width / 2;
         border-width: 1px;
-        border-color: #B9F2AA.with-alpha(0.5 * (1 - root.phase));
+        border-color: root.tint.with-alpha(0.5 * (1 - root.phase));
     }
     Rectangle {
         border-radius: root.radius;
-        background: #B9F2AA;
+        background: root.tint;
     }
 }
 
 // The launcher hero radar (design A10): a square of `size` drawn on a 560-unit grid with a green
 // core glow, four rings, a rotating sweep, one blip per open lobby (at most five), a radial fade
-// into the hero ground and the van mark in the middle.
+// into the hero ground and a pulsing dot in the middle.
 export component Radar inherits Rectangle {
     // Real data: the number of open lobbies drives how many blips show. Blip positions are
     // decorative; the API has no location data.
@@ -165,7 +168,7 @@ export component Radar inherits Rectangle {
     // `world-dots.svg` (viewBox 360 x 134, drawn at 560/360 scale and centred vertically, so a dot
     // (x, y) is at (1.5556 x, 175.8 + 1.5556 y)) with all of its neighbours present, picked near
     // the hub. They stay inside 170 units of the centre: the fade below starts at 174, and clear
-    // of the van mark. The radar is not mirrored in right-to-left languages, so neither are they.
+    // of the centre dot. The radar is not mirrored in right-to-left languages, so neither are they.
     // North America (91.25, 26.25)
     if root.lobbies > 0: Blip { cx: 141.9 * root.u; cy: 216.6 * root.u; radius: 4.5 * root.u; offset: 0.1; }
     // Eastern Europe (231.25, 16.25)
@@ -180,23 +183,12 @@ export component Radar inherits Rectangle {
     Rectangle {
         background: @radial-gradient(circle, #0A121000 0%, #0A121000 43.8%, Theme.hero 70.7%);
     }
-    // Van mark (120 px wide on the 560 grid, lifted 6% above centre) with a soft ground shadow.
-    Rectangle {
-        x: (root.width - self.width) / 2;
-        y: root.height / 2 + 44 * root.u;
-        width: 104 * root.u;
-        height: 12 * root.u;
-        border-radius: self.height / 2;
-        background: #00000066;
-        drop-shadow-blur: 14px;
-        drop-shadow-color: #00000099;
-    }
-    mark := Image {
-        width: 120 * root.u;
-        height: self.width * 824 / 760.5;
-        x: (root.width - self.width) / 2;
-        y: root.height / 2 - self.height * 0.56;
-        source: @image-url("../assets/generals-online-mark.svg");
-        image-fit: contain;
+    // The radar centre: a small pulsing dot in the radar green (the van mark lives in the logo).
+    Blip {
+        cx: root.width / 2;
+        cy: root.height / 2;
+        radius: 5 * root.u;
+        tint: #A0E68C;
+        ring-scale: 3.4;
     }
 }

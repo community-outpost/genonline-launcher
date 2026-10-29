@@ -295,14 +295,50 @@ pub fn has_test_client(game_dir: &Path, clients: &ClientsConfig) -> bool {
     checked_client_exe(&clients.test.exe).is_ok_and(|exe| game_dir.join(exe).is_file())
 }
 
-pub fn plan_launch(inputs: &LaunchInputs<'_>) -> Result<LaunchPlan, LaunchError> {
-    let clients = inputs.clients;
-    let has_test = has_test_client(inputs.game_dir, clients);
-    let client = if runs_test_client(has_test, inputs.use_test_client) {
+/// The client a launch starts: the test client when it is installed and chosen, else the live one.
+fn selected_client<'a>(
+    game_dir: &Path,
+    clients: &'a ClientsConfig,
+    use_test_client: bool,
+) -> &'a ClientConfig {
+    if runs_test_client(has_test_client(game_dir, clients), use_test_client) {
         &clients.test
     } else {
         &clients.live
-    };
+    }
+}
+
+/// The Easy Anti-Cheat launcher a launch would start, and whether it is in the game folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EacLauncherFile {
+    pub name: String,
+    pub present: bool,
+}
+
+/// The launcher file an online launch needs, checked before Play: `Some` when Easy Anti-Cheat is
+/// switched on in `settings.json` and the selected client names a valid launcher, the same
+/// conditions as `plan_launch` (which fails with `ExecutableMissing` for it). Offline play never
+/// needs it; the caller decides that.
+pub fn eac_launcher_file(
+    game_dir: &Path,
+    clients: &ClientsConfig,
+    use_test_client: bool,
+    settings: Option<&GameSettingsFile>,
+) -> Option<EacLauncherFile> {
+    if !settings.is_some_and(GameSettingsFile::is_easy_anticheat) {
+        return None;
+    }
+    let client = selected_client(game_dir, clients, use_test_client);
+    let name = checked_client_exe(client.eac_launcher.as_deref()?).ok()?;
+    Some(EacLauncherFile {
+        name: name.to_owned(),
+        present: game_dir.join(name).is_file(),
+    })
+}
+
+pub fn plan_launch(inputs: &LaunchInputs<'_>) -> Result<LaunchPlan, LaunchError> {
+    let clients = inputs.clients;
+    let client = selected_client(inputs.game_dir, clients, inputs.use_test_client);
     // Easy Anti-Cheat needs the setting, online play and a launcher configured for this client.
     let easy_anticheat = inputs
         .settings
@@ -849,6 +885,40 @@ mod tests {
         let bad_test = clients_from(r#"{"clients":{"test":{"exe":"sub/x.exe"}}}"#);
         assert!(!has_test_client(dir.path(), &bad_test));
         assert_eq!(plan(&bad_test, true).unwrap().exe_name, EAC_EXE);
+    }
+
+    #[test]
+    fn the_eac_launcher_is_checked_before_play_with_the_conditions_of_the_launch() {
+        let easy = settings("easyanticheat");
+        let builtin = settings("goanticheat");
+        let missing = game_folder(&[LIVE_EXE]);
+        let found = |dir: &tempfile::TempDir, use_test, settings| {
+            eac_launcher_file(dir.path(), &DEFAULTS, use_test, settings)
+        };
+        // Easy Anti-Cheat on, the launcher not in the folder: the file the launch would fail on.
+        assert_eq!(
+            found(&missing, false, Some(&easy)),
+            Some(EacLauncherFile {
+                name: EAC_EXE.to_owned(),
+                present: false
+            })
+        );
+        let present = game_folder(&[LIVE_EXE, EAC_EXE]);
+        assert!(found(&present, false, Some(&easy)).unwrap().present);
+        // Not needed: the built-in provider, no settings.json, or a client without a launcher.
+        assert_eq!(found(&missing, false, Some(&builtin)), None);
+        assert_eq!(found(&missing, false, None), None);
+        let both = game_folder(&[LIVE_EXE, TEST_EXE]);
+        assert_eq!(
+            found(&both, true, Some(&easy)),
+            None,
+            "the test client has no launcher"
+        );
+        let invalid = clients_from(r#"{"clients":{"live":{"eac_launcher":"..\\x.exe"}}}"#);
+        assert_eq!(
+            eac_launcher_file(missing.path(), &invalid, false, Some(&easy)),
+            None
+        );
     }
 
     #[test]

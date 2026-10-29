@@ -52,15 +52,17 @@ export component StepItem inherits Rectangle {
     }
 }
 
-// Sidebar entry of the Options screen: a bold label, a 3px tan bar and a faint tint while current,
-// and a small tan dot when the page has unapplied changes.
+// Sidebar entry of the Options screen: a 16 px icon, a bold label, a 3px tan bar and a faint tint
+// while current, and a small tan dot when the page has unapplied changes.
 export component SideNavItem inherits Rectangle {
     in property <string> text;
+    in property <string> icon;
     in property <bool> current: false;
     in property <bool> dirty: false;
     callback clicked();
 
     height: 34px;
+    private property <color> tone: root.current ? Theme.tan : (touch.has-hover ? Theme.text : Theme.muted);
     background: root.current ? Theme.tan-10 : (touch.has-hover ? Theme.tan-04 : transparent);
     animate background { duration: 120ms; }
 
@@ -69,16 +71,24 @@ export component SideNavItem inherits Rectangle {
         width: 3px;
         background: Theme.tan;
     }
+    if root.icon != "": Icon {
+        x: Locale.start-x(18px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        name: root.icon;
+        size: 16px;
+        tint: root.tone;
+    }
     Text {
-        x: Locale.start-x(20px, self.width, parent.width);
-        width: parent.width - 20px - (root.dirty ? 34px : 20px);
+        x: Locale.start-x(root.icon == "" ? 20px : 44px, self.width, parent.width);
+        width: parent.width - (root.icon == "" ? 20px : 44px) - (root.dirty ? 34px : 20px);
         height: parent.height;
         text: root.text;
         horizontal-alignment: Locale.start;
         font-size: 14.5px;
         font-weight: 600;
-        color: root.current ? Theme.tan : (touch.has-hover ? Theme.text : Theme.muted);
+        color: root.tone;
         vertical-alignment: center;
+        // value: a page name in the fixed-width sidebar
         overflow: elide;
     }
     if root.dirty: Rectangle {

@@ -230,10 +230,6 @@ msgid "Checking"
 msgstr "Проверка"
 
 #: src/main.rs
-msgid "Could not save the client channel"
-msgstr "Не удалось сохранить канал клиента"
-
-#: src/main.rs
 msgid "Locate Command & Conquer: Generals – Zero Hour"
 msgstr "Найдите Command & Conquer: Generals – Zero Hour"
 
@@ -431,8 +427,16 @@ msgid "Another update is being installed."
 msgstr "Уже устанавливается другое обновление."
 
 #: src/text.rs
-msgid "Anti-cheat"
-msgstr "Античит"
+msgid "Anti-cheat files missing"
+msgstr "Файлы античита отсутствуют"
+
+#: src/text.rs
+msgid "Anti-cheat launcher missing"
+msgstr "Не найден загрузчик античита"
+
+#: src/text.rs
+msgid "Can't launch"
+msgstr "Запуск невозможен"
 
 #: src/text.rs
 msgid "Cancel download"
@@ -483,6 +487,10 @@ msgid "Close Zero Hour before updating."
 msgstr "Закройте Zero Hour перед обновлением."
 
 #: src/text.rs
+msgid "Community Patch needs repair"
+msgstr "Community Patch нужно восстановить"
+
+#: src/text.rs
 msgid "Confirm the Windows prompt"
 msgstr "Подтвердите запрос Windows"
 
@@ -495,8 +503,16 @@ msgid "Connected"
 msgstr "Подключено"
 
 #: src/text.rs
+msgid "Could not save the client channel"
+msgstr "Не удалось сохранить канал клиента"
+
+#: src/text.rs
 msgid "Could not save your setup"
 msgstr "Не удалось сохранить настройку"
+
+#: src/text.rs
+msgid "Could not start the game"
+msgstr "Не удалось запустить игру"
 
 #: src/text.rs
 msgid "Could not verify"
@@ -515,8 +531,16 @@ msgid "Downloading · {percent}%"
 msgstr "Загрузка · {percent}%"
 
 #: src/text.rs
+msgid "Downloading…"
+msgstr "Загрузка…"
+
+#: src/text.rs
 msgid "Easy Anti-Cheat change failed"
 msgstr "Не удалось изменить Easy Anti-Cheat"
+
+#: src/text.rs
+msgid "Easy Anti-Cheat is not installed"
+msgstr "Easy Anti-Cheat не установлен"
 
 #: src/text.rs
 msgid "Easy Anti-Cheat is up to date."
@@ -537,10 +561,6 @@ msgstr "Не удалось запустить игру"
 #: src/text.rs ui/screens/installer.slint
 msgid "Folder"
 msgstr "Папка"
-
-#: src/text.rs
-msgid "Game is running"
-msgstr "Игра запущена"
 
 #: src/text.rs
 msgid "Game running"
@@ -579,12 +599,20 @@ msgid "Installing game runtime"
 msgstr "Установка игровой среды"
 
 #: src/text.rs
+msgid "Installing it needs administrator permission."
+msgstr "Для установки нужны права администратора."
+
+#: src/text.rs
 msgid "Installing update"
 msgstr "Установка обновления"
 
 #: src/text.rs
 msgid "Installing…"
 msgstr "Установка…"
+
+#: src/text.rs
+msgid "Launch failed"
+msgstr "Не удалось запустить"
 
 #: src/text.rs
 msgid "Launcher update failed · Try again"
@@ -599,6 +627,14 @@ msgid "Microsoft Visual C++ runtime for Zero Hour."
 msgstr "Среда выполнения Microsoft Visual C++ для Zero Hour."
 
 #: src/text.rs
+msgid "Missing · repair"
+msgstr "Отсутствует · восстановить"
+
+#: src/text.rs
+msgid "Needs restart"
+msgstr "Нужна перезагрузка"
+
+#: src/text.rs
 msgid "Not installed"
 msgstr "Не установлено"
 
@@ -611,20 +647,20 @@ msgid "Not installed. Setup will be downloaded when needed."
 msgstr "Не установлено. Установщик будет загружен при необходимости."
 
 #: src/text.rs
+msgid "Offline"
+msgstr "Офлайн"
+
+#: src/text.rs
+msgid "Online play needs the anti-cheat service. Installing it asks for administrator permission."
+msgstr "Для онлайн-игры нужна служба античита. При установке будет запрошено разрешение администратора."
+
+#: src/text.rs
 msgid "Online services unavailable"
 msgstr "Онлайн-службы недоступны"
 
 #: src/text.rs
 msgid "Outdated"
 msgstr "Устарело"
-
-#: src/text.rs
-msgid "Patch missing · repair recommended"
-msgstr "Патч отсутствует · нужен ремонт"
-
-#: src/text.rs
-msgid "Patch unrecognized · repair recommended"
-msgstr "Патч не распознан · нужен ремонт"
 
 #: src/text.rs ui/screens/launcher.slint
 msgid "Play"
@@ -643,6 +679,10 @@ msgid "Play without updating"
 msgstr "Играть без обновления"
 
 #: src/text.rs
+msgid "Ready"
+msgstr "Готово"
+
+#: src/text.rs
 msgid "Ready to play"
 msgstr "Готово к игре"
 
@@ -657,6 +697,10 @@ msgstr "Восстановление недоступно, пока игра з�
 #: src/text.rs
 msgid "Repairing · {percent}%"
 msgstr "Восстановление · {percent}%"
+
+#: src/text.rs ui/screens/options.slint
+msgid "Repairing…"
+msgstr "Восстановление…"
 
 #: src/text.rs
 msgid "Restart Windows to finish Easy Anti-Cheat setup."
@@ -689,6 +733,10 @@ msgstr "Восстановить"
 #: src/text.rs
 msgid "Restore your installation before playing online"
 msgstr "Восстановите установку перед игрой онлайн"
+
+#: src/text.rs
+msgid "Retry"
+msgstr "Повторить"
 
 #: src/text.rs
 msgid "Retry update"
@@ -725,6 +773,18 @@ msgstr "Начало загрузки…"
 #: src/text.rs
 msgid "Test data folder"
 msgstr "Папка тестовых данных"
+
+#: src/text.rs
+msgid "The Community Patch file is not a published release. Repairing the installation restores it."
+msgstr "Файл Community Patch не соответствует ни одному выпуску. Восстановление установки вернёт его."
+
+#: src/text.rs
+msgid "The Community Patch is missing. Repairing the installation restores it."
+msgstr "Community Patch отсутствует. Восстановление установки вернёт его."
+
+#: src/text.rs
+msgid "The Easy Anti-Cheat files are not in the game folder. Repairing the installation restores them."
+msgstr "Файлов Easy Anti-Cheat нет в папке игры. Восстановление установки вернёт их."
 
 #: src/text.rs
 msgid "The Easy Anti-Cheat setup could not be downloaded. Check your connection and try again."
@@ -771,6 +831,10 @@ msgid "The runtime cannot be changed while the game runs or an update is being i
 msgstr "Среду нельзя изменить, пока игра запущена или устанавливается обновление."
 
 #: src/text.rs
+msgid "The server did not answer and the launcher retries automatically. Play offline starts the game without Easy Anti-Cheat."
+msgstr "Сервер не ответил, лаунчер повторяет попытку автоматически. Офлайн-игра запускает игру без Easy Anti-Cheat."
+
+#: src/text.rs
 msgid "The service check timed out. Reopen Options to retry."
 msgstr "Время проверки службы истекло. Откройте настройки снова."
 
@@ -805,6 +869,10 @@ msgstr "Не удалось проверить службу. Откройте н
 #: src/text.rs
 msgid "Unrecognized"
 msgstr "Не распознан"
+
+#: src/text.rs
+msgid "Unrecognized · repair"
+msgstr "Не распознан · восстановить"
 
 #: src/text.rs
 msgid "Update and play"
@@ -859,6 +927,10 @@ msgid "Working…"
 msgstr "Подождите…"
 
 #: src/text.rs
+msgid "You can still play. The launcher checks again after the game closes."
+msgstr "Играть всё равно можно. Лаунчер проверит снова после закрытия игры."
+
+#: src/text.rs
 msgid "Zero Hour (EA app)"
 msgstr "Zero Hour (EA app)"
 
@@ -877,10 +949,6 @@ msgstr "Zero Hour требуется среда Microsoft Visual C++"
 #: src/text.rs
 msgid "Zero Hour needs the Microsoft Visual C++ runtime (x86)."
 msgstr "Zero Hour требуется среда Microsoft Visual C++ (x86)."
-
-#: src/text.rs
-msgid "not installed"
-msgstr "не установлено"
 
 #: src/text.rs
 msgid "{name} was not found in the game folder. Game updates are not part of this build yet."
@@ -915,7 +983,7 @@ msgstr "Обзор"
 msgid "Check the details before your setup is saved."
 msgstr "Проверьте данные, прежде чем настройка будет сохранена."
 
-#: ui/screens/installer.slint ui/screens/options.slint
+#: ui/screens/installer.slint ui/screens/launcher.slint ui/screens/options.slint
 msgid "Community patch"
 msgstr "Community patch"
 
@@ -1024,16 +1092,32 @@ msgid "Your game folder and language are saved for this launcher."
 msgstr "Папка игры и язык сохраняются для этого лаунчера."
 
 #: ui/screens/launcher.slint
+msgid "Anti-cheat"
+msgstr "Античит"
+
+#: ui/screens/launcher.slint
 msgid "Channel"
 msgstr "Канал"
 
 #: ui/screens/launcher.slint
-msgid "Help"
-msgstr "Справка"
+msgid "Discord"
+msgstr "Discord"
+
+#: ui/screens/launcher.slint
+msgid "Game runtime"
+msgstr "Игровая среда"
+
+#: ui/screens/launcher.slint
+msgid "Join the community on Discord"
+msgstr "Присоединиться к сообществу в Discord"
 
 #: ui/screens/launcher.slint
 msgid "Live client"
 msgstr "Основной клиент"
+
+#: ui/screens/launcher.slint
+msgid "Opens Troubleshooting"
+msgstr "Открывает диагностику"
 
 #: ui/screens/launcher.slint
 msgid "Options"
@@ -1181,10 +1265,6 @@ msgstr "Исправить установку"
 #: ui/screens/options.slint
 msgid "Repair map cache"
 msgstr "Исправить кэш карт"
-
-#: ui/screens/options.slint
-msgid "Repairing…"
-msgstr "Восстановление…"
 
 #: ui/screens/options.slint
 msgid "Reset"

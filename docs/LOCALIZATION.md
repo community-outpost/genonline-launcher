@@ -89,9 +89,11 @@ the moment the language changes (no restart). `Language::is_rtl` feeds the Slint
 always had: the English, German and Russian screenshots are pixel-identical to the ones before the
 mirroring (the one exception is the clock in the `troubleshooting-results` fixture).
 
-What mirrors: the setup wizard (rail, header, footer, plates, step badges), the home (header tabs,
-Help and Options, hero, radar position, logo, live pill, patch notes card, update notice, play bar,
-version picker and its menu, progress fill), Options (sidebar, title row, every row, slider
+What mirrors: the setup wizard (rail, header, footer, plates, step badges), the home (tab bar,
+Discord and Options in the title bar, the 320 px panel moving to the end edge with the radar to the
+start edge, logo, live pill, the three status rows, the notice area with its icon, text, button and
+scroll bar, the sandbox data folder, patch notes card, update pill, play bar, client card and its
+menu, progress fill), Options (sidebar, title row, every row, slider
 direction, number box suffix, scroll thumb, Apply/Reset bar, prompts) and every dialog. What stays:
 the window controls (always top right: the two title-bar labels trade places around them), the
 logo, radar, world map and poster images, the play triangle and the other pictograms (refresh,
@@ -122,7 +124,7 @@ edge in English and the right edge in Arabic). The helpers, all in `ui/locale.sl
   (`property <int> i: Locale.rtl ? n - 1 - pos : pos;`: `Segmented`, the folder cards);
 * the row written twice (`if !Locale.rtl: HorizontalLayout {...} if Locale.rtl: HorizontalLayout {...}`
   with the children reversed and `alignment` swapped): the button rows of Options, the live pill,
-  the play-bar facts, the two plates of Review.
+  the two plates of Review.
 
 The English branch must stay the plain layout it was, so that nothing moves in the other languages.
 
@@ -158,7 +160,9 @@ and overrides are not used.**
 * A message that *starts* with a Latin run and goes on in Arabic (`Community Patch: {}`, `Zero Hour (...)`,
   `Easy Anti-Cheat ...`) would get a left-to-right base direction and read in the wrong order, so
   that leading run is isolated too (the first strong character outside an isolate sets the
-  direction). `text::anticheat_fact` isolates the provider name for the same reason.
+  direction): `Easy Anti-Cheat is not installed` and `The Community Patch is missing...` of the home
+  notices. `text::patch_value` isolates the version of the Community patch row (`1.0.1`), and the
+  launch failure notice keeps the operating system text after its translated lead-in.
 * Fixed runs in the Arabic catalog, only where the algorithm gets them wrong: `Visual C++`,
   `Microsoft Visual C++`, the product title `Command & Conquer: Generals - Zero Hour`, `.exe` (the
   leading dot would jump to the other side), `Generals.exe`, `W3DZH.big`, the example path and the
@@ -177,7 +181,23 @@ Arabic screen on a real run before shipping.
 `cargo run --example capture -- <empty dir> -ar` renders every Arabic screenshot (the name filters
 after the directory also select the other languages), and the English ones must not move: compare
 them with a capture of the commit before. `tests/options_controls.rs` repeats the slider, check
-box and Back clicks with `Locale.rtl` on, at the mirrored positions.
+box and Back clicks with `Locale.rtl` on, at the mirrored positions, and `tests/home_chrome.rs`
+checks that the home panel is on the start side (the end side with `Locale.rtl`).
+
+### Messages never elide
+
+A message is shown whole: it wraps (the diagnostics lines, the setting labels and hints, the
+section notes, the home notice, the bar title) and grows its box, or it scrolls (the notice area of
+the home, whose last line `tests/home_layout.rs` scrolls into view). `overflow: elide` is only for a
+value (a path, a page or channel name, a version, the option shown in a select) and carries a
+`// value` comment on its line or on one of the two lines above; a test fails on any other.
+`tests/home_layout.rs` renders every home state of `tests/common/home_fixture.rs` in English,
+German, Russian and Arabic at 960 x 600, with and without the sandbox note, and checks that every
+text stays inside its row, column or the panel and that texts do not overlap. A status row value
+that does not fit beside its label wraps and the row grows (the German "Unbekannt · Reparatur").
+Wrapping text is measured in a one-child `HorizontalLayout` (see "Writing RTL-safe UI"), and the
+element tree of the testing backend only contains what is not clipped away: a notice button below
+the visible part of the area exists once the area has scrolled to it.
 
 ## Fonts
 
@@ -238,4 +258,8 @@ To change the metrics without the source fonts: `python ui/fonts/build_fonts.py 
 
 `cargo run --example capture -- <empty dir>` renders every fixture in English; the hand-written
 `*-de` fixtures are German, and the fixtures listed in `LOCALIZED` in `examples/capture.rs` are
-rendered again as `*-ru` and `*-ar`.
+rendered again as `*-ru` and `*-ar`. The states of the home (`Net`, `Upd`, `Rt`, `Eac`, `PatchFix`,
+`Fail`) are driven through the real reducer and `text::home_view` by `tests/common/home_fixture.rs`,
+which the capture example and `tests/home_layout.rs` both include; `home-launch-error` and
+`home-launch-error-long` carry a long operating system message to show the wrapping in every
+language.

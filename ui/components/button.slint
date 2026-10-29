@@ -21,6 +21,10 @@ export component GoButton inherits Rectangle {
     height: root.compact ? (root.ghost ? 30px : 32px) : root.ghost ? 36px : (root.large ? 54px : 44px);
     preferred-width: content.text-width + root.pad * 2 + (root.icon != "" ? 26px : 0px) + (root.ghost ? 24px : 0px);
     opacity: root.enabled ? 1 : 0.45;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
 
     if root.primary: Rectangle {
         border-radius: 4px;
@@ -44,7 +48,6 @@ export component GoButton inherits Rectangle {
             icon: root.icon;
             icon-size: root.large ? 20px : 18px;
             tint: root.primary ? Theme.ink : Theme.tan;
-            filled: root.icon == "play";
             after-icon: root.ghost ? "arrow-right" : "";
             after-tint: root.lit ? Theme.sand : Theme.tan;
             text: root.text;

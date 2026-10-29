@@ -48,14 +48,17 @@ export component App inherits Window {
     // Launcher home facts and state.
     // The installed release for the version picker ("240117" or "—").
     in property <string> release-text: "—";
-    in property <string> patch-fact;
-    // The patch fact is a warning (repair recommended).
-    in property <bool> patch-fact-warn;
-    in property <string> anticheat-text;
-    in property <bool> anticheat-ready;
+    // The status list of the home: a value and whether it needs attention for each row.
+    in property <string> anticheat-value;
+    in property <bool> anticheat-warn;
+    in property <string> patch-value;
+    in property <bool> patch-warn;
+    in property <string> runtime-value;
+    in property <bool> runtime-warn;
     in property <bool> has-test-client;
+    // The online client is installed (its release shows in the version picker).
+    in property <bool> release-installed: true;
     in property <bool> game-running;
-    in property <string> launch-error;
     in property <string> play-text;
     in property <bool> can-play: true;
     // Network and game state: 0 online (stats shown), 1 checking, 2 unavailable, 3 game running.
@@ -78,12 +81,19 @@ export component App inherits Window {
     in property <bool> eac-action-enabled;
     in property <string> eac-message;
     in property <bool> eac-message-error;
-    // Play bar: the status line and its note (tone muted | tan | danger), the progress of the
-    // primary button (0..1, hidden below 0), the secondary action and whether it is "Cancel
-    // download", the Options button and the patch notes (with the release they describe).
-    in property <string> status-text;
-    in property <string> status-note;
-    in property <string> status-note-tone: "muted";
+    // Play bar, end column: the update state (title and progress detail), the primary button's
+    // progress (0..1, hidden below 0), the secondary action and whether it is "Cancel download", the
+    // Options button and the patch notes (with the release they describe).
+    in property <string> bar-title;
+    in property <string> bar-detail;
+    // The notice area of the home: tone muted | tan | danger, icon info | alert, the message and an
+    // optional button (empty text: none).
+    in property <string> notice-tone: "muted";
+    in property <string> notice-icon: "info";
+    in property <string> notice-title;
+    in property <string> notice-body;
+    in property <string> notice-action-text;
+    in property <bool> notice-action-enabled: true;
     in property <float> progress: -1;
     in property <string> secondary-text;
     in property <bool> secondary-enabled;
@@ -118,12 +128,14 @@ export component App inherits Window {
     callback secondary-action();
     callback open-patch-notes();
     // Header Help button: the community support link.
-    callback open-help();
+    callback open-discord();
     callback channel-changed(int);
     // The Options view was opened: refresh the anti-cheat service state.
     callback options-opened();
     // Install or repair the anti-cheat service (elevated, user click only).
     callback eac-action();
+    // The button of the notice area.
+    callback notice-action();
     // Download, verify and run the launcher Setup (user click only).
     callback launcher-update();
 
@@ -168,13 +180,15 @@ export component App inherits Window {
         patch-text: root.patch-text;
         patch-tone: root.patch-tone;
         release-text: root.release-text;
-        patch-fact: root.patch-fact;
-        patch-fact-warn: root.patch-fact-warn;
-        anticheat-text: root.anticheat-text;
-        anticheat-ready: root.anticheat-ready;
+        anticheat-value: root.anticheat-value;
+        anticheat-warn: root.anticheat-warn;
+        patch-value: root.patch-value;
+        patch-warn: root.patch-warn;
+        runtime-value: root.runtime-value;
+        runtime-warn: root.runtime-warn;
         has-test-client: root.has-test-client;
+        release-installed: root.release-installed;
         game-running: root.game-running;
-        launch-error: root.launch-error;
         play-text: root.play-text;
         can-play: root.can-play;
         home-state: root.home-state;
@@ -193,9 +207,14 @@ export component App inherits Window {
         eac-action-enabled: root.eac-action-enabled;
         eac-message: root.eac-message;
         eac-message-error: root.eac-message-error;
-        status-text: root.status-text;
-        status-note: root.status-note;
-        status-note-tone: root.status-note-tone;
+        bar-title: root.bar-title;
+        bar-detail: root.bar-detail;
+        notice-tone: root.notice-tone;
+        notice-icon: root.notice-icon;
+        notice-title: root.notice-title;
+        notice-body: root.notice-body;
+        notice-action-text: root.notice-action-text;
+        notice-action-enabled: root.notice-action-enabled;
         progress: root.progress;
         secondary-text: root.secondary-text;
         secondary-enabled: root.secondary-enabled;
@@ -214,10 +233,11 @@ export component App inherits Window {
         play => { root.play(); }
         secondary-action => { root.secondary-action(); }
         open-patch-notes => { root.open-patch-notes(); }
-        open-help => { root.open-help(); }
+        open-discord => { root.open-discord(); }
         channel-changed(index) => { root.channel-changed(index); }
         options-opened => { root.options-opened(); }
         eac-action => { root.eac-action(); }
+        notice-action => { root.notice-action(); }
         launcher-update => { root.launcher-update(); }
     }
 }

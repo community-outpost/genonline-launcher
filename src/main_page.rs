@@ -5,8 +5,8 @@
 //! fact refresh) and feeds results back as `Event`s.
 //!
 //! Not part of this reducer: locate-game (setup handles a missing game). The Community Patch
-//! "repair recommended" state is a play-bar fact and a Content tab notice, not a page state (see
-//! `version::community_patch_repair_recommended`).
+//! "repair recommended" state is a status-list row, a home notice and a Content tab notice, not a
+//! page state (see `version::community_patch_repair_recommended`).
 
 use crate::{
     api::BasicStats,

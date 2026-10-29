@@ -128,18 +128,22 @@ export component KeyValue inherits Rectangle {
     in property <bool> last: false;
     // The 40 px row of the settings pages.
     in property <bool> compact: false;
-    height: root.compact ? 40px : 48px;
-    Text {
+    // The row is 48 px (40 px compact) with a one-line label; a label that wraps makes it taller.
+    height: Math.max(root.compact ? 40px : 48px, label-box.preferred-height + 14px);
+    // With a value the label gets 38 %; with a control (a pill) it gets all but the control. It
+    // wraps (in a one-child layout, which measures it right) and is centred on the row.
+    label-box := HorizontalLayout {
         x: Locale.start-x(0px, self.width, parent.width);
-        // With a value the label gets 38 %; with a control (a pill) it gets all but the control.
+        y: (root.height - self.height) / 2;
         width: root.value != "" ? parent.width * 0.38 : parent.width - 124px;
-        height: parent.height;
-        text: root.label;
-        horizontal-alignment: Locale.start;
-        color: Theme.muted;
-        font-size: 14px;
-        vertical-alignment: center;
-        overflow: elide;
+        height: self.preferred-height;
+        Text {
+            text: root.label;
+            wrap: word-wrap;
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 14px;
+        }
     }
     if root.value != "": Text {
         x: Locale.end-x(0px, self.width, parent.width);
@@ -150,6 +154,7 @@ export component KeyValue inherits Rectangle {
         font-size: 14px;
         vertical-alignment: center;
         horizontal-alignment: Locale.end;
+        // value: a path or a version
         overflow: elide;
     }
     HorizontalLayout {
