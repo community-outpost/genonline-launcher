@@ -1,11 +1,15 @@
 // Design tokens ported from the Generals Online website (final theme layer).
 //
-// Font: the website uses "Play" (400, 700), bundled under SIL OFL 1.1 (see fonts/OFL.txt).
-import "./fonts/Play-Regular.ttf";
-import "./fonts/Play-Bold.ttf";
+// Font: Rubik (400, 600, 700) for every language: it is the one family that covers Latin, Cyrillic
+// and Arabic. Bundled under SIL OFL 1.1 (see fonts/OFL.txt); the files are the Google Fonts
+// arabic + cyrillic + latin subsets with a raised descender so Arabic dots are not clipped
+// (fonts/patch_descender.py).
+import "./fonts/Rubik-Regular.ttf";
+import "./fonts/Rubik-SemiBold.ttf";
+import "./fonts/Rubik-Bold.ttf";
 
 export global Theme {
-    out property <string> font: "Play";
+    out property <string> font: "Rubik";
 
     // Surfaces
     out property <color> ground: #0B1114;
