@@ -152,7 +152,7 @@ The UI is a hand port of the Generals Online website theme (dark ground, tan acc
 | `ui/theme.slint` | `Theme` global: colour, tint and radar tokens, font family |
 | `ui/types.slint` | `Candidate` (a detected game folder) and `DiagItem` (a diagnostics row) |
 | `ui/state.slint` | `Diagnostics`, `ContentInfo` and `Prefs` globals for the Options tabs |
-| `ui/components/` | `GoButton`, `Field`/`Select`/`Checkbox`, `Plate`/`StatusPill`/`Tag`/`KeyValue`/`ProgressBar`/`LiveDot`, `StepItem`/`TabItem`/`Segmented`, `Radar`, `Icon`, `Chrome`/`DragArea`/`WindowControls`/`ResizeFrame` (`window.slint`, the frameless window chrome), and in `settings.slint` `SettingRow`/`NumberBox`/`Slider`/`SliderBox`/`ToggleRow`/`DualRow` for the settings pages |
+| `ui/components/` | `GoButton`, `Field`/`Select`/`Checkbox`, `Plate`/`StatusPill`/`Tag`/`KeyValue`/`ProgressBar`/`LiveDot`, `StepItem`/`TabItem`/`Segmented`, `Radar`, `Icon`, `Chrome`/`DragArea`/`WindowControls`/`ResizeFrame` (`window.slint`, the frameless window chrome), and in `settings.slint` `SettingRow` (as tall as its wrapped text, dims and locks with `enabled`) with `ToggleRow`/`DualRow`/`NumberRow`/`SliderRow`/`SelectRow`/`SegmentedRow`, and `NumberBox`/`Slider`/`SliderBox` for the settings pages |
 | `ui/screens/` | `installer.slint` (stages 0-2), `launcher.slint` (stage 3 home), `options.slint` (launcher Options view and its action bar), `settings-tabs.slint` (Gameplay, Display, Audio, Social) |
 | `ui/assets/` | Logo, mark, icon and hero poster copied from the website brand assets |
 
