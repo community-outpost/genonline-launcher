@@ -615,3 +615,69 @@ fn a_locked_page_ignores_every_control() {
         ["check Retaliation=false"]
     );
 }
+
+/// The languages of the row checks: English, German, Russian, Arabic (mirrored).
+const LANGUAGES: [(&str, bool); 4] = [("", false), ("de", false), ("ru", false), ("ar", true)];
+
+/// The texts of every settings row at `width`, per language: the row, its height, its texts.
+fn setting_rows(app: &App, width: f32, languages: &[(&str, bool)]) -> Vec<(String, f32, bool)> {
+    let model = model();
+    let mut found = Vec::new();
+    for &(code, rtl) in languages {
+        slint::select_bundled_translation(code).unwrap();
+        app.global::<Locale>().set_rtl(rtl);
+        for tab in 0..4 {
+            app.window().set_size(slint::LogicalSize::new(width, 2600.));
+            open(app, tab, &model);
+            app.window().set_size(slint::LogicalSize::new(width, 2600.));
+            slint::platform::update_timers_and_animations();
+            let texts = ElementQuery::from_root(app)
+                .match_accessible_role(AccessibleRole::Text)
+                .find_all();
+            for row in ElementQuery::from_root(app)
+                .match_inherits("SettingRow")
+                .find_all()
+            {
+                let (at, size) = (row.absolute_position(), row.size());
+                let inside: Vec<_> = texts
+                    .iter()
+                    .filter(|t| {
+                        let p = t.absolute_position();
+                        p.y >= at.y
+                            && p.y < at.y + size.height
+                            && p.x >= at.x
+                            && p.x < at.x + size.width
+                    })
+                    .collect();
+                let name = inside
+                    .first()
+                    .and_then(|t| t.accessible_label())
+                    .map_or_else(String::new, |l| format!("{code}/{tab}: {l}"));
+                let clipped = inside
+                    .iter()
+                    .any(|t| t.absolute_position().y + t.size().height > at.y + size.height + 0.5);
+                found.push((name, size.height, clipped));
+            }
+        }
+    }
+    slint::select_bundled_translation("").unwrap();
+    app.global::<Locale>().set_rtl(false);
+    found
+}
+
+#[test]
+fn settings_rows_grow_with_wrapped_text() {
+    platform();
+    let app = App::new().unwrap();
+    app.show().unwrap();
+    // In a narrow window the descriptions wrap and the rows grow with them instead of cutting
+    // the second line off.
+    let narrow = setting_rows(&app, 700., &LANGUAGES);
+    assert!(
+        narrow.iter().any(|(_, height, _)| *height > 56.),
+        "a wrapped description makes its row taller"
+    );
+    for (name, height, clipped) in narrow {
+        assert!(!clipped, "{name}: {height} px, the text is cut off");
+    }
+}

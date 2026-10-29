@@ -5,12 +5,14 @@ import { Locale } from "../locale.slint";
 import { Prefs } from "../state.slint";
 import { Segmented } from "nav.slint";
 
-// A setting row: label and one or two lines of description on the left, the control (children)
-// on the right. `lines` is how many description lines the row has room for.
+// A setting row: label and a short description on the left, the control (children) on the right.
+// The row is as tall as its text: a description that does not fit on one line wraps and the row
+// grows, so nothing is cut off.
 export component SettingRow inherits Rectangle {
     in property <string> label;
     in property <string> hint;
-    in property <int> lines: 1;
+    // A value (a path) instead of a sentence: one line, cut with an ellipsis, never wrapped.
+    in property <bool> hint-is-value: false;
     in property <length> control-width: 210px;
     in property <bool> last: false;
     // Off while the setting this row depends on is off: the row is dimmed and its control ignores
@@ -19,34 +21,43 @@ export component SettingRow inherits Rectangle {
     in property <bool> enabled: true;
     // What the control of the row binds to: the dependency is met and the page is writable.
     out property <bool> live: root.enabled && !Prefs.read-only;
-    height: root.hint == "" ? 38px : 24px + root.lines * 18px;
+
+    // The label column (at the start edge) is `column` wide, 20 px from the control column.
+    private property <length> column: root.width - root.control-width - 20px;
+    private property <length> text-height: label-text.preferred-height
+        + (root.hint == "" ? 0px : 2px + hint-box.preferred-height);
+    // 40 px with a label only (room for the 32 px controls), about 48 px with a one-line hint.
+    height: Math.max(40px, Math.ceil((root.text-height + 6px) / 1px) * 1px);
     clip: true;
-    // The label column at the start edge, the control column at the end edge, 20 px apart.
-    VerticalLayout {
+    label-text := Text {
         x: Locale.start-x(0px, self.width, parent.width);
-        width: parent.width - root.control-width - 20px;
-        height: parent.height;
-        alignment: center;
-        spacing: 0px;
+        y: (root.height - root.text-height) / 2;
+        width: root.column;
+        height: self.preferred-height;
+        text: root.label;
+        horizontal-alignment: Locale.start;
+        color: Theme.text;
+        font-size: 15px;
+        font-weight: 700;
+        overflow: elide;
+        opacity: root.enabled ? 1 : 0.4;
+    }
+    // A wrapping text is measured right only in a layout of its own that is a direct child of an
+    // item with a width (see docs/LOCALIZATION.md): a one-child `HorizontalLayout` whose
+    // `preferred-height` the row reads.
+    hint-box := HorizontalLayout {
+        x: Locale.start-x(0px, self.width, parent.width);
+        y: (root.height - root.text-height) / 2 + label-text.preferred-height + 2px;
+        width: root.column;
+        height: root.hint == "" ? 0px : self.preferred-height;
         opacity: root.enabled ? 1 : 0.4;
         Text {
-            text: root.label;
-            horizontal-alignment: Locale.start;
-            color: Theme.text;
-            font-size: 15px;
-            font-weight: 700;
-            overflow: elide;
-        }
-        if root.hint != "": Text {
             text: root.hint;
             horizontal-alignment: Locale.start;
             color: Theme.muted;
             font-size: 12.5px;
-            // One line elides, two wrap.
-            wrap: root.lines > 1 ? TextWrap.word-wrap : TextWrap.no-wrap;
+            wrap: root.hint-is-value ? TextWrap.no-wrap : TextWrap.word-wrap;
             overflow: elide;
-            height: root.lines * 18px;
-            vertical-alignment: top;
         }
     }
     VerticalLayout {
@@ -123,7 +134,7 @@ export component NumberBox inherits Rectangle {
     callback committed();
 
     width: root.box-width;
-    height: 30px;
+    height: 32px;
     background: Theme.ground;
     border-radius: 4px;
     border-width: input.has-focus ? 2px : 1px;
@@ -318,7 +329,7 @@ export component SliderBox inherits Rectangle {
     callback edited(string);
     callback committed();
     min-width: 60px + 12px + 84px;
-    preferred-height: 30px;
+    preferred-height: 32px;
     // The slider at the start edge, its value box after it (the row is written twice: a
     // `HorizontalLayout` cannot reverse its children).
     if !Locale.rtl: HorizontalLayout {
@@ -438,7 +449,8 @@ export component DualRow inherits SettingRow {
 export component ToggleRow inherits SettingRow {
     in property <bool> checked;
     callback toggled(bool);
-    control-width: 24px;
+    // The box is 20 px wide: it sits flush with the end edge like the other controls.
+    control-width: 20px;
     Checkbox {
         enabled: root.live;
         accessible-name: root.label;

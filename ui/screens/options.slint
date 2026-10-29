@@ -18,7 +18,7 @@ component DiagLine inherits Rectangle {
     in property <string> status;
     in property <string> tone: "muted";
     in property <bool> last: false;
-    height: 40px;
+    height: 48px;
     private property <length> pill-room: root.status == "" ? 0px : 104px;
     Rectangle {
         x: Locale.start-x(0px, self.width, parent.width);
@@ -35,7 +35,7 @@ component DiagLine inherits Rectangle {
         x: Locale.start-x(24px, self.width, parent.width);
         y: 3px;
         width: parent.width - 24px - root.pill-room;
-        height: 19px;
+        height: 21px;
         horizontal-alignment: Locale.start;
         text: root.title;
         color: Theme.text;
@@ -45,9 +45,9 @@ component DiagLine inherits Rectangle {
     }
     Text {
         x: Locale.start-x(24px, self.width, parent.width);
-        y: 21px;
+        y: 26px;
         width: parent.width - 24px - root.pill-room;
-        height: 17px;
+        height: 19px;
         horizontal-alignment: Locale.start;
         text: root.detail;
         color: Theme.muted;
@@ -643,7 +643,7 @@ export component OptionsView inherits Rectangle {
                 min-height: 80px;
                 preferred-height: 80px;
                 VerticalLayout {
-                    spacing: 14px;
+                    spacing: 18px;
                     alignment: start;
                     // The language is a launcher setting, not a game option: it applies at once and
                     // is saved on its own, so it does not belong on the pages with Apply and Reset.
@@ -786,7 +786,7 @@ export component OptionsView inherits Rectangle {
                 min-height: 80px;
                 preferred-height: 80px;
                 VerticalLayout {
-                    spacing: 14px;
+                    spacing: 18px;
                     alignment: start;
                     Section {
                         title: @tr("Fix a problem");
