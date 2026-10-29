@@ -300,6 +300,7 @@ const LOCALIZED: &[&str] = &[
     "home-launcher-update",
     "home-patch-repair",
     "home-bar-warnings",
+    "home-eac-missing",
     "home-patch-notes",
     "home-patch-notes-warnings",
     "options-patch-notes",
@@ -1011,6 +1012,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             eac: Eac::NotInstalled,
             test_client: false,
             client_installed: false,
+            ..BASE
+        },
+        // Anti-cheat missing only: one amber chip in the bottom end corner of the hero.
+        Shot {
+            name: "home-eac-missing",
+            stage: 3,
+            eac: Eac::NotInstalled,
             ..BASE
         },
         // The patch notes switch forced on: the tab bar appears under the title bar.

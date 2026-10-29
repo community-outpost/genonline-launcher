@@ -154,3 +154,50 @@ fn the_tab_bar_exists_only_with_more_than_one_page() {
     slint::platform::update_timers_and_animations();
     assert!(elements(&app, AccessibleRole::Tab, "Play").is_empty());
 }
+
+#[test]
+fn the_status_chip_lists_the_issues_and_opens_troubleshooting() {
+    let app = home();
+    let healthy = element(&app, AccessibleRole::Button, "Anti-cheat \u{b7} Patch 1.0.1");
+    assert_eq!(
+        healthy.accessible_description().as_deref(),
+        Some("Opens Troubleshooting")
+    );
+
+    app.set_anticheat_text("Easy Anti-Cheat not installed".into());
+    app.set_anticheat_ready(false);
+    app.set_patch_fact("Patch missing \u{b7} repair recommended".into());
+    app.set_patch_fact_warn(true);
+    slint::platform::update_timers_and_animations();
+    let chip = element(
+        &app,
+        AccessibleRole::Button,
+        "Easy Anti-Cheat not installed \u{b7} Patch missing \u{b7} repair recommended",
+    );
+    // Bottom end corner of the hero: above the play bar, on the end gutter.
+    let (at, size) = (chip.absolute_position(), chip.size());
+    assert_eq!(at.x + size.width, 960. - 28.);
+    assert!(at.y + size.height <= 600. - 96.);
+
+    let (x, y) = centre(&chip);
+    click(&app, x, y);
+    assert_eq!((app.get_launcher_view(), app.get_options_tab()), (1, 5));
+}
+
+#[test]
+fn the_test_data_folder_sits_in_the_start_corner_clear_of_the_chip() {
+    let app = home();
+    app.set_storage_note("Test data folder: C:\\Temp\\x".into());
+    slint::platform::update_timers_and_animations();
+    let chip = element(&app, AccessibleRole::Button, "Anti-cheat \u{b7} Patch 1.0.1");
+    let note = ElementQuery::from_root(&app)
+        .match_predicate(|e| {
+            e.accessible_label()
+                .is_some_and(|l| l.starts_with("Test data folder"))
+        })
+        .find_all();
+    let note = note.first().expect("the sandbox note is shown");
+    let (note_at, note_size) = (note.absolute_position(), note.size());
+    assert_eq!(note_at.x, 28., "start gutter");
+    assert!(note_at.x + note_size.width < chip.absolute_position().x);
+}

@@ -1031,6 +1031,10 @@ msgid "Live client"
 msgstr ""
 
 #: ui/screens/launcher.slint
+msgid "Opens Troubleshooting"
+msgstr ""
+
+#: ui/screens/launcher.slint
 msgid "Options"
 msgstr ""
 
@@ -1057,6 +1061,12 @@ msgstr ""
 #: ui/screens/launcher.slint
 msgid "open lobby"
 msgid_plural "open lobbies"
+msgstr[0] ""
+msgstr[1] ""
+
+#: ui/screens/launcher.slint
+msgid "{} issue"
+msgid_plural "{} issues"
 msgstr[0] ""
 msgstr[1] ""
 

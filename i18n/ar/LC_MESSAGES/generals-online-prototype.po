@@ -1048,6 +1048,10 @@ msgid "Live client"
 msgstr "العميل الرسمي"
 
 #: ui/screens/launcher.slint
+msgid "Opens Troubleshooting"
+msgstr "يفتح استكشاف الأخطاء"
+
+#: ui/screens/launcher.slint
 msgid "Options"
 msgstr "الإعدادات"
 
@@ -1080,6 +1084,16 @@ msgstr[2] "ردهتان مفتوحتان"
 msgstr[3] "ردهات مفتوحة"
 msgstr[4] "ردهة مفتوحة"
 msgstr[5] "ردهة مفتوحة"
+
+#: ui/screens/launcher.slint
+msgid "{} issue"
+msgid_plural "{} issues"
+msgstr[0] "{} مشكلات"
+msgstr[1] "{} مشكلة"
+msgstr[2] "{} مشكلات"
+msgstr[3] "{} مشكلات"
+msgstr[4] "{} مشكلة"
+msgstr[5] "{} مشكلة"
 
 #: ui/screens/options.slint
 msgid "Anti-cheat service"

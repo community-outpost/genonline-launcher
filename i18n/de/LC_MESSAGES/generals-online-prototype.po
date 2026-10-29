@@ -1032,6 +1032,10 @@ msgid "Live client"
 msgstr "Live-Client"
 
 #: ui/screens/launcher.slint
+msgid "Opens Troubleshooting"
+msgstr "Öffnet die Fehlerbehebung"
+
+#: ui/screens/launcher.slint
 msgid "Options"
 msgstr "Optionen"
 
@@ -1060,6 +1064,12 @@ msgid "open lobby"
 msgid_plural "open lobbies"
 msgstr[0] "offene Lobby"
 msgstr[1] "offene Lobbys"
+
+#: ui/screens/launcher.slint
+msgid "{} issue"
+msgid_plural "{} issues"
+msgstr[0] "{} Problem"
+msgstr[1] "{} Probleme"
 
 #: ui/screens/options.slint
 msgid "Anti-cheat service"

@@ -9,8 +9,8 @@ import { OptionsView } from "options.slint";
 
 // Launcher home: a 32 px title bar (drag region, Help, Options, window controls), a 40 px tab bar
 // that appears only when there is more than one page (Play, Patch notes), the hero (logo, live
-// pill, radar, patch notes card) and a 96 px play bar (version picker, primary button, status).
-// The Options view replaces the hero and the play bar.
+// pill, radar, patch notes card, status chip) and a 96 px play bar (version picker, primary
+// button, state title and one secondary line). The Options view replaces the hero and the play bar.
 
 // A page tab of the tab bar: 14 px bold, a 2 px tan underline when current.
 component HeaderTab inherits Rectangle {
@@ -105,6 +105,88 @@ component TabBar inherits Rectangle {
         text: @tr("Patch notes");
         enabled: root.notes-available;
         clicked => { root.notes(); }
+    }
+}
+
+// The status chip in the bottom end corner of the hero: one line for the health facts that used to
+// crowd the play bar. Quiet and muted when everything is in order ("✓ Anti-cheat · Patch 1.0.1"),
+// amber with the issues when not ("⚠ Easy Anti-Cheat not installed · Patch missing"), or with
+// their count ("⚠ 2 issues") when the issues do not fit in `limit`. It never elides. A click
+// opens Troubleshooting, where the anti-cheat install and the repairs are.
+component StatusChip inherits Rectangle {
+    in property <string> anticheat-text;
+    in property <bool> anticheat-ready;
+    in property <string> patch-fact;
+    in property <bool> patch-warn;
+    in property <length> limit: 440px;
+    in property <bool> enabled: true;
+    callback clicked();
+    private property <bool> ac-issue: !root.anticheat-ready;
+    private property <int> issues: (root.ac-issue ? 1 : 0) + (root.patch-warn ? 1 : 0);
+    private property <bool> warn: root.issues > 0;
+    // Everything the chip knows: the issues when there are any, else the facts.
+    private property <string> full: root.issues == 0
+        ? root.join(root.anticheat-text, root.patch-fact)
+        : root.join(root.ac-issue ? root.anticheat-text : "", root.patch-warn ? root.patch-fact : "");
+    private property <string> short: root.issues > 1 ? @tr("{} issue" | "{} issues" % root.issues, root.issues) : root.full;
+    // Icon, 5 px, text, with 12 px of padding on both sides.
+    private property <bool> fits: full-probe.preferred-width + 12px + 5px + 24px <= root.limit;
+    private property <bool> lit: touch.has-hover && root.enabled;
+    pure function join(a: string, b: string) -> string {
+        return a == "" ? b : b == "" ? a : a + " \u{b7} " + b;
+    }
+    full-probe := Text { visible: false; text: root.full; font-size: 12px; }
+    short-probe := Text { visible: false; text: root.short; font-size: 12px; }
+    width: (root.fits ? full-probe.preferred-width : short-probe.preferred-width) + 12px + 5px + 24px;
+    height: 26px;
+    border-radius: 13px;
+    background: root.warn ? (root.lit ? Theme.tan-14 : Theme.tan.with-alpha(0.1)) : (root.lit ? Theme.panel : Theme.panel.with-alpha(0.7));
+    border-width: 1px;
+    border-color: root.warn ? (root.lit ? Theme.tan : Theme.tan-ring) : (root.lit ? Theme.muted : Theme.line);
+    accessible-role: button;
+    accessible-label: root.full;
+    accessible-description: @tr("Opens Troubleshooting");
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    animate background, border-color { duration: 150ms; }
+    IconLabel {
+        x: 12px;
+        width: parent.width - 24px;
+        spacing: 5px;
+        icon: root.warn ? "alert" : "check";
+        icon-size: root.warn ? 12px : 11px;
+        weight: root.warn ? 0.1 : 0.125;
+        tint: root.warn ? Theme.tan : Theme.green;
+        text: root.fits ? root.full : root.short;
+        text-color: root.warn ? Theme.tan : Theme.muted;
+        font-size: 12px;
+    }
+    if focus.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 16px;
+        border-width: 2px;
+        border-color: Theme.sand;
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+        touch := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: root.enabled ? pointer : default;
+            clicked => {
+                focus.focus();
+                root.clicked();
+            }
+        }
     }
 }
 
@@ -615,6 +697,16 @@ export component LauncherScreen inherits FocusScope {
     // The note line under the status: a launch error wins over the state note.
     private property <string> note: root.launch-error != "" ? root.launch-error : root.status-note;
     private property <string> note-tone: root.launch-error != "" ? "danger" : root.status-note-tone;
+    // The second line of the play bar is the secondary action when there is one (the progress
+    // button carries Cancel itself); the note then goes to the hero.
+    private property <bool> bar-link: root.secondary-text != "" && !root.cancel-available;
+    private property <string> hero-notice: root.bar-link ? root.note : "";
+    // The status chip: the anti-cheat and patch facts, once they are known.
+    private property <bool> health-visible: root.anticheat-text != "";
+    // The bottom end corner of the hero (chip and notice) and the bottom start corner share a baseline.
+    private property <length> corner-width: 440px;
+    private property <length> corner-margin: 14px;
+    private property <length> chip-height: 26px;
 
     Rectangle {
         background: Theme.ground;
@@ -669,7 +761,8 @@ export component LauncherScreen inherits FocusScope {
         notes => { root.open-patch-notes(); }
     }
 
-    // Hero: radar on the right, logo and live pill top left, patch notes bottom left.
+    // Hero: radar on the right, logo and live pill top left, patch notes bottom left, the status
+    // chip bottom right.
     if root.home: hero := Rectangle {
         y: root.top-height;
         height: root.height - root.top-height - bar.height;
@@ -709,7 +802,7 @@ export component LauncherScreen inherits FocusScope {
         }
         if root.patch-notes-enabled && root.patch-notes-available: PatchNotesCard {
             x: Locale.start-x(40px, self.width, parent.width);
-            y: parent.height - 28px - self.height;
+            y: parent.height - (root.storage-note != "" ? 48px : 28px) - self.height;
             release: root.patch-notes-release;
             clicked => { root.open-patch-notes(); }
         }
@@ -720,15 +813,44 @@ export component LauncherScreen inherits FocusScope {
             enabled: root.launcher-update-enabled;
             clicked => { root.launcher-update(); }
         }
+        // Bottom start corner: the test data folder of the sandbox (test mode only).
         if root.storage-note != "": Text {
-            x: Locale.end-x(root.gutter, self.width, parent.width);
-            y: parent.height - 12px - self.height;
-            width: min(self.preferred-width, parent.width - 420px);
+            x: Locale.start-x(root.gutter, self.width, parent.width);
+            y: parent.height - root.corner-margin - root.chip-height / 2 - self.height / 2;
+            width: min(self.preferred-width, parent.width - 2 * root.gutter - root.corner-width - 16px);
             text: root.storage-note;
             color: Theme.legal;
             font-size: 11px;
-            horizontal-alignment: Locale.end;
+            horizontal-alignment: Locale.start;
             overflow: elide;
+        }
+        // Bottom end corner: the status chip, and above it a note the play bar had no line for
+        // (up to two lines, bottom aligned so that it sits on the chip).
+        if root.hero-notice != "": Text {
+            x: Locale.end-x(root.gutter, self.width, parent.width);
+            y: parent.height - root.corner-margin - (root.health-visible ? root.chip-height + 6px : 0px) - self.height;
+            width: root.corner-width;
+            height: 2 * 12px * 1.6;
+            text: root.hero-notice;
+            color: root.note-tone == "danger" ? Theme.danger-text : root.note-tone == "tan" ? Theme.tan : Theme.muted;
+            font-size: 12px;
+            horizontal-alignment: Locale.end;
+            vertical-alignment: bottom;
+            wrap: word-wrap;
+        }
+        if root.health-visible: StatusChip {
+            x: Locale.end-x(root.gutter, self.width, parent.width);
+            y: parent.height - root.corner-margin - self.height;
+            anticheat-text: root.anticheat-text;
+            anticheat-ready: root.anticheat-ready;
+            patch-fact: root.patch-fact;
+            patch-warn: root.patch-fact-warn;
+            limit: root.corner-width;
+            enabled: root.options-enabled;
+            clicked => {
+                root.options-tab = 5;
+                root.launcher-view = 1;
+            }
         }
     }
 
@@ -740,12 +862,6 @@ export component LauncherScreen inherits FocusScope {
         background: Theme.panel;
         // Three columns: minmax(0, 1fr) 260px minmax(0, 1fr) with 24 px gaps.
         property <length> side: (self.width - 2 * root.gutter - 2 * 24px - 260px) / 2;
-        // The anti-cheat and patch facts share one line when they fit in the column (icon, 5 px,
-        // text, 8 px, dot, 8 px, text) and take one line each when they do not (a missing
-        // anti-cheat plus "Patch missing · repair recommended", German, Russian, Arabic).
-        property <bool> facts-fit: root.patch-fact == "" || ac-probe.preferred-width + 17px + 19px + pf-probe.preferred-width <= self.side;
-        ac-probe := Text { visible: false; text: root.anticheat-text; font-size: 12px; }
-        pf-probe := Text { visible: false; text: root.patch-fact; font-size: 12px; }
         Rectangle {
             y: 0px;
             height: 1px;
@@ -777,6 +893,10 @@ export component LauncherScreen inherits FocusScope {
             cancel-text: root.secondary-text;
             cancel => { root.secondary-action(); }
         }
+        // The state: a title and one line under it, centred on the button's centre line. The line
+        // is the secondary action (Play without updating, Play anyway) when there is one, else the
+        // note of the state (an explanation, a failure, the UAC prompt). A note that loses the line
+        // to the action shows in the hero, above the status chip.
         VerticalLayout {
             x: Locale.end-x(root.gutter, self.width, parent.width);
             width: parent.side;
@@ -790,15 +910,8 @@ export component LauncherScreen inherits FocusScope {
                 horizontal-alignment: Locale.end;
                 overflow: elide;
             }
-            if root.note != "": Text {
-                text: root.note;
-                color: root.note-tone == "danger" ? Theme.danger-text : root.note-tone == "tan" ? Theme.tan : Theme.muted;
-                font-size: 12px;
-                horizontal-alignment: Locale.end;
-                overflow: elide;
-            }
             // Play without updating / Play anyway (Cancel lives on the progress button).
-            if root.secondary-text != "" && !root.cancel-available: HorizontalLayout {
+            if root.bar-link: HorizontalLayout {
                 alignment: Locale.pack-end;
                 Text {
                     text: root.secondary-text + (Locale.rtl ? " ←" : " →");
@@ -812,85 +925,9 @@ export component LauncherScreen inherits FocusScope {
                     }
                 }
             }
-            // Anti-cheat, a dot and the patch fact, in reading order from the start edge.
-            if !Locale.rtl && bar.facts-fit: HorizontalLayout {
-                alignment: end;
-                spacing: 8px;
-                IconLabel {
-                    spacing: 5px;
-                    pack: stretch;
-                    icon: root.anticheat-ready ? "check" : "alert";
-                    icon-size: root.anticheat-ready ? 11px : 12px;
-                    weight: root.anticheat-ready ? 0.125 : 0.1;
-                    tint: root.anticheat-ready ? Theme.green : Theme.tan;
-                    text: root.anticheat-text;
-                    text-color: root.anticheat-ready ? Theme.muted : Theme.tan;
-                    font-size: 12px;
-                }
-                if root.patch-fact != "": Rectangle {
-                    width: 3px;
-                    Rectangle {
-                        y: (parent.height - self.height) / 2;
-                        height: 3px;
-                        border-radius: 1.5px;
-                        background: Theme.line;
-                    }
-                }
-                if root.patch-fact != "": Text {
-                    text: root.patch-fact;
-                    color: root.patch-fact-warn ? Theme.tan : Theme.muted;
-                    font-size: 12px;
-                    vertical-alignment: center;
-                }
-            }
-            if Locale.rtl && bar.facts-fit: HorizontalLayout {
-                alignment: start;
-                spacing: 8px;
-                if root.patch-fact != "": Text {
-                    text: root.patch-fact;
-                    color: root.patch-fact-warn ? Theme.tan : Theme.muted;
-                    font-size: 12px;
-                    vertical-alignment: center;
-                }
-                if root.patch-fact != "": Rectangle {
-                    width: 3px;
-                    Rectangle {
-                        y: (parent.height - self.height) / 2;
-                        height: 3px;
-                        border-radius: 1.5px;
-                        background: Theme.line;
-                    }
-                }
-                IconLabel {
-                    spacing: 5px;
-                    pack: stretch;
-                    icon: root.anticheat-ready ? "check" : "alert";
-                    icon-size: root.anticheat-ready ? 11px : 12px;
-                    weight: root.anticheat-ready ? 0.125 : 0.1;
-                    tint: root.anticheat-ready ? Theme.green : Theme.tan;
-                    text: root.anticheat-text;
-                    text-color: root.anticheat-ready ? Theme.muted : Theme.tan;
-                    font-size: 12px;
-                }
-            }
-            // Too wide for one line: the anti-cheat fact above, the patch fact below.
-            if !bar.facts-fit: HorizontalLayout {
-                alignment: Locale.pack-end;
-                IconLabel {
-                    spacing: 5px;
-                    pack: stretch;
-                    icon: root.anticheat-ready ? "check" : "alert";
-                    icon-size: root.anticheat-ready ? 11px : 12px;
-                    weight: root.anticheat-ready ? 0.125 : 0.1;
-                    tint: root.anticheat-ready ? Theme.green : Theme.tan;
-                    text: root.anticheat-text;
-                    text-color: root.anticheat-ready ? Theme.muted : Theme.tan;
-                    font-size: 12px;
-                }
-            }
-            if !bar.facts-fit: Text {
-                text: root.patch-fact;
-                color: root.patch-fact-warn ? Theme.tan : Theme.muted;
+            if !root.bar-link && root.note != "": Text {
+                text: root.note;
+                color: root.note-tone == "danger" ? Theme.danger-text : root.note-tone == "tan" ? Theme.tan : Theme.muted;
                 font-size: 12px;
                 horizontal-alignment: Locale.end;
                 overflow: elide;

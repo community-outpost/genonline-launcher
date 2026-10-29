@@ -113,13 +113,17 @@ pub fn patch_pill(status: &PatchStatus, language: Language) -> (String, &'static
     }
 }
 
-/// The play-bar fact for the Community Patch (`"Patch 1.0.1"`).
+/// The status-chip fact for the Community Patch (`"Patch 1.0.1"`, `"Patch: missing"`). The Latin
+/// "Patch" and the version are isolated as one run in Arabic: the chip starts with Arabic text, and
+/// a bare `Patch <isolated version>` would read `1.0.1 Patch`.
 pub fn patch_fact(status: &PatchStatus, language: Language) -> String {
     let name = "Patch";
-    let (value, _) = patch_pill(status, language);
     match status {
-        PatchStatus::Recognized(_) => format!("{name} {value}"),
-        _ => format!("{name}: {}", value.to_lowercase()),
+        PatchStatus::Recognized(v) => language.isolate(&format!("{name} {v}")).into_owned(),
+        _ => {
+            let (value, _) = patch_pill(status, language);
+            format!("{}: {}", language.isolate(name), value.to_lowercase())
+        }
     }
 }
 
@@ -1004,6 +1008,14 @@ mod tests {
         assert_eq!(
             patch_fact(&PatchStatus::VerificationUnavailable, Language::English),
             "Patch: could not verify"
+        );
+        // Arabic: "Patch 1.0.1" is one isolated run, so it does not read `1.0.1 Patch` in the chip.
+        assert_eq!(
+            patch_fact(&PatchStatus::Recognized("1.0.1".into()), Language::Arabic),
+            "\u{2066}Patch 1.0.1\u{2069}"
+        );
+        assert!(
+            patch_fact(&PatchStatus::Missing, Language::Arabic).starts_with("\u{2066}Patch\u{2069}:")
         );
         assert_eq!(
             patch_pill(&PatchStatus::Unrecognized, Language::English).1,
