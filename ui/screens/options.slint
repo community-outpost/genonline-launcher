@@ -545,12 +545,12 @@ export component OptionsView inherits Rectangle {
                     }
                 }
                 Rectangle { height: 6px; }
-                SideNavItem { text: @tr("Gameplay"); current: root.tab == 0; dirty: Prefs.page-dirty[0]; clicked => { root.tab = 0; } }
-                SideNavItem { text: @tr("Display"); current: root.tab == 1; dirty: Prefs.page-dirty[1]; clicked => { root.tab = 1; } }
-                SideNavItem { text: @tr("Audio"); current: root.tab == 2; dirty: Prefs.page-dirty[2]; clicked => { root.tab = 2; } }
-                SideNavItem { text: @tr("Social"); current: root.tab == 3; dirty: Prefs.page-dirty[3]; clicked => { root.tab = 3; } }
-                SideNavItem { text: @tr("Content & plugins"); current: root.tab == 4; clicked => { root.tab = 4; } }
-                SideNavItem { text: @tr("Troubleshooting"); current: root.tab == 5; clicked => { root.tab = 5; } }
+                SideNavItem { icon: "gameplay"; text: @tr("Gameplay"); current: root.tab == 0; dirty: Prefs.page-dirty[0]; clicked => { root.tab = 0; } }
+                SideNavItem { icon: "display"; text: @tr("Display"); current: root.tab == 1; dirty: Prefs.page-dirty[1]; clicked => { root.tab = 1; } }
+                SideNavItem { icon: "audio"; text: @tr("Audio"); current: root.tab == 2; dirty: Prefs.page-dirty[2]; clicked => { root.tab = 2; } }
+                SideNavItem { icon: "social"; text: @tr("Social"); current: root.tab == 3; dirty: Prefs.page-dirty[3]; clicked => { root.tab = 3; } }
+                SideNavItem { icon: "content"; text: @tr("Content & plugins"); current: root.tab == 4; clicked => { root.tab = 4; } }
+                SideNavItem { icon: "support"; text: @tr("Troubleshooting"); current: root.tab == 5; clicked => { root.tab = 5; } }
             }
             if root.storage-note != "": Text {
                 x: Locale.start-x(20px, self.width, parent.width);
