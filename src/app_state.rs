@@ -18,7 +18,7 @@ use crate::{
     restart,
     settings::{
         ini::IniDocument,
-        json::{Channel, GameSettingsFile, LauncherSettingsFile, SettingsError},
+        json::{Channel, ClientsConfig, GameSettingsFile, LauncherSettingsFile, SettingsError},
     },
     version::{self, PatchStatus},
 };
@@ -385,6 +385,9 @@ pub struct Home {
     pub patch_enabled: bool,
     pub anticheat_provider: String,
     pub anticheat_available: bool,
+    /// The Easy Anti-Cheat launcher the selected client starts online and whether it is in the
+    /// game folder (`None`: Easy Anti-Cheat is not used for it). A missing file makes Play fail.
+    pub eac_launcher: Option<process::EacLauncherFile>,
 }
 
 /// `use_community_data_patch` of the `settings.json` at `path` (true when it cannot be read).
@@ -392,8 +395,15 @@ pub fn community_patch_enabled_in(path: &Path) -> bool {
     version::community_patch_enabled(GameSettingsFile::try_load(path).ok().flatten().as_ref())
 }
 
-/// Reads the executable and the patch file, so run it off the UI thread.
-pub fn gather_home(paths: &AppPaths, updater: &UpdaterSettings, game_dir: &Path) -> Home {
+/// Reads the executable, the patch file and the anti-cheat files, so run it off the UI thread.
+/// `clients` and `use_test_client` pick the client whose Easy Anti-Cheat launcher is checked.
+pub fn gather_home(
+    paths: &AppPaths,
+    updater: &UpdaterSettings,
+    game_dir: &Path,
+    clients: &ClientsConfig,
+    use_test_client: bool,
+) -> Home {
     let facts = version::gather_facts(
         game_dir,
         paths.documents_data(),
@@ -412,6 +422,12 @@ pub fn gather_home(paths: &AppPaths, updater: &UpdaterSettings, game_dir: &Path)
         patch_enabled: version::community_patch_enabled(settings.as_ref()),
         anticheat_provider: provider,
         anticheat_available: available,
+        eac_launcher: process::eac_launcher_file(
+            game_dir,
+            clients,
+            use_test_client,
+            settings.as_ref(),
+        ),
     }
 }
 
@@ -791,11 +807,30 @@ mod tests {
         let game = game();
         let scratch = tempfile::tempdir().unwrap();
         let paths = AppPaths::with_data_dir(scratch.path());
-        let home = gather_home(&paths, &updater(), game.path());
+        let clients = ClientsConfig::default();
+        let home = gather_home(&paths, &updater(), game.path(), &clients, false);
         assert_eq!(home.release, None);
         assert_eq!(home.patch, PatchStatus::Missing);
         assert_eq!(home.anticheat_provider, "goanticheat");
         assert!(!home.anticheat_available);
+        // No settings.json: Easy Anti-Cheat is off, so no launcher file is expected.
+        assert_eq!(home.eac_launcher, None);
+        // With Easy Anti-Cheat on, the launcher file the launch needs is reported as missing.
+        let mut settings = GameSettingsFile::default();
+        settings.plugins.anticheat = "easyanticheat".into();
+        fs::create_dir_all(paths.settings_json().parent().unwrap()).unwrap();
+        fs::write(paths.settings_json(), settings.to_pretty_json()).unwrap();
+        let home = gather_home(&paths, &updater(), game.path(), &clients, false);
+        assert_eq!(
+            home.eac_launcher,
+            Some(process::EacLauncherFile {
+                name: process::EAC_EXE.to_owned(),
+                present: false
+            })
+        );
+        fs::write(game.path().join(process::EAC_EXE), "inert test fixture").unwrap();
+        let home = gather_home(&paths, &updater(), game.path(), &clients, false);
+        assert!(home.eac_launcher.is_some_and(|file| file.present));
     }
 
     #[test]
