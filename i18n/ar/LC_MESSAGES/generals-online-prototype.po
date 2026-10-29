@@ -1040,8 +1040,12 @@ msgid "Channel"
 msgstr "القناة"
 
 #: ui/screens/launcher.slint
-msgid "Help"
-msgstr "مساعدة"
+msgid "Discord"
+msgstr "Discord"
+
+#: ui/screens/launcher.slint
+msgid "Join the community on Discord"
+msgstr "انضم إلى المجتمع على Discord"
 
 #: ui/screens/launcher.slint
 msgid "Live client"

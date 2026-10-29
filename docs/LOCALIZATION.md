@@ -90,7 +90,7 @@ always had: the English, German and Russian screenshots are pixel-identical to t
 mirroring (the one exception is the clock in the `troubleshooting-results` fixture).
 
 What mirrors: the setup wizard (rail, header, footer, plates, step badges), the home (tab bar,
-Help and Options in the title bar, hero, radar position, logo, live pill, patch notes card, update notice, play bar,
+Discord and Options in the title bar, hero, radar position, logo, live pill, patch notes card, update notice, play bar,
 version picker and its menu, progress fill), Options (sidebar, title row, every row, slider
 direction, number box suffix, scroll thumb, Apply/Reset bar, prompts) and every dialog. What stays:
 the window controls (always top right: the two title-bar labels trade places around them), the

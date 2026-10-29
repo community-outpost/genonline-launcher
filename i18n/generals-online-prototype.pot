@@ -1023,7 +1023,11 @@ msgid "Channel"
 msgstr ""
 
 #: ui/screens/launcher.slint
-msgid "Help"
+msgid "Discord"
+msgstr ""
+
+#: ui/screens/launcher.slint
+msgid "Join the community on Discord"
 msgstr ""
 
 #: ui/screens/launcher.slint

@@ -103,9 +103,18 @@ fn title_bar_buttons_click_and_the_rest_drags() {
     let counter = closed.clone();
     app.global::<Chrome>().on_close(move || counter.set(counter.get() + 1));
     let counter = helped.clone();
-    app.on_open_help(move || counter.set(counter.get() + 1));
+    app.on_open_discord(move || counter.set(counter.get() + 1));
 
-    let (x, y) = centre(&element(&app, AccessibleRole::Button, "Help"));
+    let discord = element(&app, AccessibleRole::Button, "Discord");
+    assert_eq!(
+        discord.accessible_description().as_deref(),
+        Some("Join the community on Discord")
+    );
+    assert!(
+        elements(&app, AccessibleRole::Button, "Help").is_empty(),
+        "the Help button became the Discord button"
+    );
+    let (x, y) = centre(&discord);
     assert!(y < 32., "the icons sit in the 32 px title bar");
     click(&app, x, y);
     assert_eq!((helped.get(), dragged.get()), (1, 0), "an icon is not a drag handle");

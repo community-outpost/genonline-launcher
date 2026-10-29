@@ -1024,8 +1024,12 @@ msgid "Channel"
 msgstr "Kanal"
 
 #: ui/screens/launcher.slint
-msgid "Help"
-msgstr "Hilfe"
+msgid "Discord"
+msgstr "Discord"
+
+#: ui/screens/launcher.slint
+msgid "Join the community on Discord"
+msgstr "Der Community auf Discord beitreten"
 
 #: ui/screens/launcher.slint
 msgid "Live client"

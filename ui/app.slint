@@ -118,7 +118,7 @@ export component App inherits Window {
     callback secondary-action();
     callback open-patch-notes();
     // Header Help button: the community support link.
-    callback open-help();
+    callback open-discord();
     callback channel-changed(int);
     // The Options view was opened: refresh the anti-cheat service state.
     callback options-opened();
@@ -214,7 +214,7 @@ export component App inherits Window {
         play => { root.play(); }
         secondary-action => { root.secondary-action(); }
         open-patch-notes => { root.open-patch-notes(); }
-        open-help => { root.open-help(); }
+        open-discord => { root.open-discord(); }
         channel-changed(index) => { root.channel-changed(index); }
         options-opened => { root.options-opened(); }
         eac-action => { root.eac-action(); }

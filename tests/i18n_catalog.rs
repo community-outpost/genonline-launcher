@@ -28,6 +28,7 @@ const SAME_AS_ENGLISH: &[&str] = &[
     "Community Data Patch",
     "Community patch",
     "Community patch: ",
+    "Discord",
     "Gameplay",
     "INSTALLATION",
     "INTERNET",

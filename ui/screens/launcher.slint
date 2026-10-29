@@ -7,7 +7,7 @@ import { Chrome, TextFocus, TitleBar } from "../components/window.slint";
 import { Prefs } from "../state.slint";
 import { OptionsView } from "options.slint";
 
-// Launcher home: a 32 px title bar (drag region, Help, Options, window controls), a 40 px tab bar
+// Launcher home: a 32 px title bar (drag region, Discord, Options, window controls), a 40 px tab bar
 // that appears only when there is more than one page (Play, Patch notes), the hero (logo, live
 // pill, radar, patch notes card, status chip) and a 96 px play bar (version picker, primary
 // button, state title and one secondary line). The Options view replaces the hero and the play bar.
@@ -43,10 +43,12 @@ component HeaderTab inherits Rectangle {
     }
 }
 
-// A small icon button of the title bar (Help, Options): 30 x 24 px, centred in the 32 px bar.
+// A small icon button of the title bar (Discord, Options): 30 x 24 px, centred in the 32 px bar.
 component TitleButton inherits Rectangle {
     in property <string> icon;
     in property <string> label;
+    // The longer accessible description, when the label alone does not say what the button does.
+    in property <string> description;
     in property <bool> active;
     in property <bool> enabled: true;
     callback clicked();
@@ -57,6 +59,7 @@ component TitleButton inherits Rectangle {
     opacity: root.enabled ? 1 : 0.45;
     accessible-role: button;
     accessible-label: root.label;
+    accessible-description: root.description;
     accessible-action-default => { root.clicked(); }
     animate background { duration: 150ms; }
     Icon {
@@ -643,7 +646,7 @@ export component LauncherScreen inherits FocusScope {
     callback play();
     callback secondary-action();
     callback open-patch-notes();
-    callback open-help();
+    callback open-discord();
     callback channel-changed(int);
     callback options-opened();
     callback eac-action();
@@ -716,7 +719,7 @@ export component LauncherScreen inherits FocusScope {
         }
     }
 
-    // Title bar: Help and Options at the end side, before the window controls. Empty space drags
+    // Title bar: Discord and Options at the end side, before the window controls. Empty space drags
     // the window. The controls stay top right in every language; in a right-to-left language the
     // two icons go to the opposite (left) edge.
     title-bar := TitleBar {
@@ -734,9 +737,10 @@ export component LauncherScreen inherits FocusScope {
         TitleButton {
             x: Locale.rtl ? options-button.x + options-button.width + 2px : options-button.x - 2px - self.width;
             y: (parent.height - self.height) / 2;
-            icon: "help";
-            label: @tr("Help");
-            clicked => { root.open-help(); }
+            icon: "discord";
+            label: @tr("Discord");
+            description: @tr("Join the community on Discord");
+            clicked => { root.open-discord(); }
         }
     }
 

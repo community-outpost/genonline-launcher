@@ -1855,11 +1855,11 @@ fn wire_launcher(ui: &App, state: &State) {
         }
     });
 
-    ui.on_open_help(|| {
+    ui.on_open_discord(|| {
         if let Err(error) = shell::open_url(shell::SUPPORT_URL) {
             log::warning(
                 "Launcher",
-                &format!("Could not open the support link: {error}"),
+                &format!("Could not open the Discord link: {error}"),
             );
         }
     });
