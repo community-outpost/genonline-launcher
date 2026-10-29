@@ -1247,21 +1247,18 @@ fn run() -> Result<(), String> {
     result
 }
 
-/// Environment variable that forces a renderer (`software`, `skia`, `femtovg-wgpu`, `femtovg`) for troubleshooting.
+/// Environment variable that forces a renderer (`femtovg-wgpu` or `software`) for troubleshooting.
 const RENDERER_ENV: &str = "GO_LAUNCHER_RENDERER";
 /// Environment variable that logs the average frame rate every two seconds when set to `1`.
 const FPS_ENV: &str = "GO_LAUNCHER_FPS";
 
-/// Picks the first renderer that initialises: GPU first (Skia, then FemtoVG on wgpu or OpenGL), software last.
+/// Picks the first renderer that initialises: FemtoVG on wgpu first, software last.
 /// Returns the name of the renderer that is active.
 fn select_renderer() -> &'static str {
     let forced = std::env::var(RENDERER_ENV).ok().map(|v| v.to_lowercase());
     let candidates: &[&'static str] = match forced.as_deref() {
         Some("software") => &["software"],
-        Some("skia") => &["skia", "software"],
-        Some("femtovg-wgpu") => &["femtovg-wgpu", "software"],
-        Some("femtovg") => &["femtovg", "software"],
-        _ => &["skia", "femtovg-wgpu", "femtovg", "software"],
+        _ => &["femtovg-wgpu", "software"],
     };
     for name in candidates {
         match slint::BackendSelector::new()
@@ -1344,9 +1341,9 @@ impl FpsMeter {
 }
 
 /// Opt-in (`GO_LAUNCHER_FPS=1`): logs the frame rate every two seconds. Counts presented frames
-/// where the renderer reports them (OpenGL, wgpu). Skia's Direct3D surface and the software
-/// renderer do not, so they fall back to the animation clock, which keeps the event loop busy:
-/// CPU use measured with that fallback is inflated.
+/// where the renderer reports them (wgpu). The software renderer does not, so it falls back to
+/// the animation clock, which keeps the event loop busy: CPU use measured with that fallback is
+/// inflated.
 fn install_fps_counter(ui: &App) {
     if std::env::var(FPS_ENV).as_deref() != Ok("1") {
         return;

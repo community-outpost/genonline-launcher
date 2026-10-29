@@ -12,7 +12,9 @@ name = "Launcher"
 path = "src/main.rs"
 
 [dependencies]
-slint = { version = "=1.18.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "accessibility", "compat-1-2", "unstable-winit-030"] }
+# The GPU renderer is FemtoVG on wgpu (pure Rust, so the CRT can be linked statically, see
+# `.cargo/config.toml`); `renderer-software` is the fallback when no GPU surface can be created.
+slint = { version = "=1.18.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg-wgpu", "renderer-software", "accessibility", "compat-1-2", "unstable-winit-030"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 regex = "1"
@@ -29,14 +31,6 @@ arboard = { version = "3.7.0", default-features = false }
 unicode-segmentation = "1.13.3"
 # Community Patch file watcher (spec 6.1); the closure handler needs no extra channel crate.
 notify = { version = "8", default-features = false }
-
-# The GPU renderer: Skia (C++, needs the MSVC runtime) by default, or FemtoVG (Rust) on wgpu or
-# OpenGL, which can be linked with a static CRT (`-C target-feature=+crt-static`).
-[features]
-default = ["renderer-skia"]
-renderer-skia = ["slint/renderer-skia"]
-renderer-femtovg = ["slint/renderer-femtovg"]
-renderer-femtovg-wgpu = ["slint/renderer-femtovg-wgpu"]
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"

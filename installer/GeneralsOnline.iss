@@ -35,10 +35,6 @@
 #ifndef ArchAllowed
   #define ArchAllowed "x64compatible"
 #endif
-; Optional folder with app-local VC++ x64 runtime DLLs for an x86_64 Launcher.exe.
-#ifndef AppLocalCrt
-  #define AppLocalCrt ""
-#endif
 
 ; The AppId never changes: it identifies the installation for upgrades and uninstall.
 #define AppId "{D35CAFB8-03DC-40C7-8B06-7E946C2D140A}"
@@ -108,9 +104,6 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "{#AppExe}"; Flags: ignoreversion
-#if AppLocalCrt != ""
-Source: "{#AppLocalCrt}\*.dll"; DestDir: "{app}"; Flags: ignoreversion
-#endif
 ; Extracted into {tmp} by the [Code] below only when the runtime is missing.
 Source: "{#VcRedist}"; DestDir: "{tmp}"; Flags: dontcopy
 

@@ -1,0 +1,4 @@
+# Link the C runtime statically so Launcher.exe imports no MSVCP140/VCRUNTIME140 DLLs.
+# The renderers are pure Rust (FemtoVG on wgpu, Slint software), so nothing needs the DLL CRT.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
