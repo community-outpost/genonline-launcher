@@ -34,6 +34,8 @@ arboard = { version = "3.7.0", default-features = false }
 unicode-segmentation = "1.13.3"
 # Community Patch file watcher (spec 6.1); the closure handler needs no extra channel crate.
 notify = { version = "8", default-features = false }
+# Launcher self-update (minisign-verified NSIS Setup); reuses reqwest with rustls and the system roots.
+cargo-packager-updater = { version = "0.2.3", default-features = false, features = ["rustls-tls"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
@@ -41,10 +43,6 @@ windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_NetworkManagement_IpHelper",
-    "Win32_Security_Cryptography",
-    "Win32_Security_Cryptography_Catalog",
-    "Win32_Security_Cryptography_Sip",
-    "Win32_Security_WinTrust",
     "Win32_Networking_WinSock",
     "Wdk_System_SystemServices",
     "Win32_System_Com",
@@ -68,6 +66,10 @@ tempfile = "3"
 i-slint-backend-testing = { version = "=1.18.1", features = ["renderer-software"] }
 tokio = { version = "1", features = ["net", "io-util", "macros", "rt-multi-thread", "time"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
+# Self-update tests sign a throwaway release with a generated key pair.
+minisign = "0.7"
+minisign-verify = "0.2"
+base64 = "0.22"
 
 # ---- Installer: cargo-packager (NSIS) -------------------------------------------------------
 # Build it with installer/package.ps1 (it verifies the pinned VC++ runtime, sets the environment
@@ -99,16 +101,15 @@ allow-downgrades = false
 # the uninstaller and Setup.
 
 [package.metadata.packager.nsis]
-# Per user (HKCU, no administrator rights): %LOCALAPPDATA%\Generals Online.
+# A custom template (installer/nsis/installer.nsi, derived from cargo-packager 0.11.8): no wizard
+# pages, a small progress window, English only, per user (no administrator rights).
+template = "installer/nsis/installer.nsi"
 installer-mode = "currentUser"
-languages = ["English", "German"]
-custom-language-file = { English = "installer/nsis/English.nsh", German = "installer/nsis/German.nsh" }
+languages = ["English"]
+custom-language-file = { English = "installer/nsis/English.nsh" }
 installer-icon = "installer/generals-online.ico"
 # The uninstaller shows a checkbox, unchecked by default and never ticked by a silent uninstall,
 # that removes the launcher's own logs and caches. This is the ONLY path it can remove; the game
 # folder, Documents\Command and Conquer Generals Zero Hour Data and HKCU\Software\GeneralsOnline
 # are never touched. Do not add other paths here.
 appdata-paths = ['$LOCALAPPDATA\GeneralsOnline']
-# The downgrade guard and the pinned VC++ x86 runtime step (installer/nsis/preinstall.nsh);
-# GO_NSIS_DIR is set by package.ps1.
-preinstall-section = '!include "$%GO_NSIS_DIR%\preinstall.nsh"'

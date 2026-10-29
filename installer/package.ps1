@@ -4,16 +4,12 @@ Packages the Generals Online launcher: NSIS Setup (cargo-packager), updater sign
 
 .DESCRIPTION
 1. cargo build --release (prototypes/rust-launcher), unless -SkipCargoBuild.
-2. Fetches the pinned Microsoft VC++ x86 runtime (installer/GeneralsOnline.Bundle/vc-redist-x86.pin.json)
-   into artifacts/vendor/vc-x86/<version>/ and verifies size, SHA-256, SHA-512, Authenticode signer,
-   file version and PE machine. A cached copy is verified again on every run.
-3. Runs `cargo packager --release` (configuration: [package.metadata.packager] in Cargo.toml). The
-   NSIS include installer/nsis/preinstall.nsh embeds the verified runtime; this script passes it
-   through GO_VC_REDIST_* environment variables.
-4. Renames the Setup to GeneralsOnlineSetup-<version>.exe, signs it for the self-update with the
+2. Runs `cargo packager --release` (configuration: [package.metadata.packager] in Cargo.toml and the
+   NSIS template installer/nsis/installer.nsi).
+3. Renames the Setup to GeneralsOnlineSetup-<version>.exe, signs it for the self-update with the
    updater private key (`cargo packager signer sign`) and writes installer-release.json, the release
    manifest cargo-packager-updater reads (see installer/README.md).
-5. Prints sizes and SHA-256 hashes.
+4. Prints sizes and SHA-256 hashes.
 
 Output: artifacts/installer/ (gitignored). Nothing outside artifacts/ and target/ is written.
 
@@ -53,11 +49,9 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $project = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$repository = [IO.Path]::GetFullPath((Join-Path $project '../..'))
 $artifacts = Join-Path $project 'artifacts'
 $outputDir = Join-Path $artifacts 'installer'
 $exe = Join-Path $project 'target/release/Launcher.exe'
-$pinFile = Join-Path $repository 'installer/GeneralsOnline.Bundle/vc-redist-x86.pin.json'
 $publicKeyFile = Join-Path $PSScriptRoot 'updater.key.pub'
 
 function Assert-Inside([string]$Path, [string]$Root) {
@@ -109,63 +103,7 @@ if ($crt -match '(?i)(vcruntime140(_1)?|msvcp140)\.dll') {
 }
 Write-Host "Launcher.exe $version (x86_64, no CRT DLL imports)"
 
-# ---- 2. Pinned VC++ x86 runtime (same rules as installer/GeneralsOnline.Bundle/Get-PinnedVCRuntime.ps1) ----
-$pin = Get-Content -LiteralPath $pinFile -Raw | ConvertFrom-Json
-if ($pin.schemaVersion -ne 1 -or $pin.architecture -ne 'x86' -or $pin.fileName -cne 'VC_redist.x86.exe' -or
-    $pin.fileVersion -notmatch '^\d+\.\d+\.\d+\.\d+$') {
-    throw 'Unsupported VC runtime pin metadata.'
-}
-$pinUrl = [uri]$pin.downloadUrl
-if ($pinUrl.Scheme -cne 'https' -or $pinUrl.Host -cne 'download.visualstudio.microsoft.com') {
-    throw 'The pinned payload must use the official Microsoft HTTPS download host.'
-}
-$vendorDir = Assert-Inside (Join-Path $artifacts "vendor/vc-x86/$($pin.fileVersion)") $project
-$vcRedist = Join-Path $vendorDir $pin.fileName
-
-function Assert-PinnedPayload([string]$Path) {
-    $file = Get-Item -LiteralPath $Path
-    if ($file.Length -ne $pin.size -or
-        (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -cne $pin.sha256 -or
-        (Get-FileHash -LiteralPath $Path -Algorithm SHA512).Hash -cne $pin.sha512) {
-        throw 'VC runtime bytes do not match the committed size and hash pin. No automatic pin refresh is allowed.'
-    }
-    $signature = Get-AuthenticodeSignature -LiteralPath $Path
-    if ($signature.Status -ne 'Valid' -or $null -eq $signature.SignerCertificate -or
-        $signature.SignerCertificate.Subject -cne $pin.signerSubject -or
-        $signature.SignerCertificate.Thumbprint -cne $pin.signerThumbprint) {
-        throw "VC runtime Microsoft Authenticode verification failed: $($signature.Status)."
-    }
-    if ($file.VersionInfo.FileVersion -cne $pin.fileVersion) {
-        throw 'VC runtime file version does not match the committed pin.'
-    }
-    if ((Get-PeMachine $Path) -ne 0x14c) { throw 'VC runtime must be an x86 PE executable.' }
-}
-
-if (-not (Test-Path -LiteralPath $vcRedist -PathType Leaf)) {
-    [IO.Directory]::CreateDirectory($vendorDir) | Out-Null
-    $temporary = Join-Path $vendorDir ([guid]::NewGuid().ToString('N') + '.download')
-    try {
-        # The repository-level cache of the Burn build holds the same pinned bytes; reuse it if present.
-        $seed = Join-Path $repository "artifacts/installer/vendor/vc-x86/$($pin.fileVersion)/$($pin.fileName)"
-        if (Test-Path -LiteralPath $seed -PathType Leaf) {
-            Copy-Item -LiteralPath $seed -Destination $temporary
-        }
-        else {
-            & curl.exe --fail --location --proto '=https' --proto-redir '=https' --output $temporary $pin.downloadUrl
-            if ($LASTEXITCODE -ne 0) { throw "Pinned VC runtime download failed with curl exit code $LASTEXITCODE." }
-        }
-        Assert-PinnedPayload $temporary
-        Move-Item -LiteralPath $temporary -Destination $vcRedist
-    }
-    finally {
-        if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary }
-    }
-}
-Assert-PinnedPayload $vcRedist
-$vcVersion = [version]$pin.fileVersion
-Write-Host "Verified Microsoft VC++ x86 runtime $($pin.fileVersion): $vcRedist"
-
-# ---- 3. cargo-packager (NSIS) ----------------------------------------------------------------
+# ---- 2. cargo-packager (NSIS) ----------------------------------------------------------------
 if (-not (Get-Command cargo-packager -ErrorAction SilentlyContinue)) {
     throw 'cargo-packager is not installed: cargo install cargo-packager --locked'
 }
@@ -175,11 +113,6 @@ $setup = Join-Path $outputDir "GeneralsOnlineSetup-$version.exe"
 foreach ($stale in @($produced, $setup, "$setup.sig", (Join-Path $outputDir 'installer-release.json'))) {
     if (Test-Path -LiteralPath $stale) { Remove-Item -LiteralPath $stale }
 }
-$env:GO_NSIS_DIR = Join-Path $PSScriptRoot 'nsis'
-$env:GO_VC_REDIST_X86 = $vcRedist
-$env:GO_VC_REDIST_MAJOR = "$($vcVersion.Major)"
-$env:GO_VC_REDIST_MINOR = "$($vcVersion.Minor)"
-$env:GO_VC_REDIST_BLD = "$($vcVersion.Build)"
 Push-Location $project
 try {
     Invoke-Native 'cargo packager' { cargo packager --release --formats nsis }
@@ -188,7 +121,7 @@ finally { Pop-Location }
 if (-not (Test-Path -LiteralPath $produced -PathType Leaf)) { throw "cargo-packager did not produce $produced." }
 Move-Item -LiteralPath $produced -Destination $setup
 
-# ---- 4. Updater signature and release manifest ----------------------------------------------
+# ---- 3. Updater signature and release manifest ----------------------------------------------
 $file = Get-Item -LiteralPath $setup
 $sha256 = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
 Write-Host ''
