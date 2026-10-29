@@ -70,6 +70,17 @@ export component Radar inherits Rectangle {
             // Opaque stops: the hero ground is the same colour, and it keeps the falloff smooth.
             background: @radial-gradient(circle, #1F4430 0%, Theme.hero 50.9%);
         }
+        // World dot map (viewBox 360 x 134) across the full radar width; the fade below blends
+        // its ends into the hero ground.
+        Image {
+            x: 0px;
+            y: (root.height - self.height) / 2;
+            width: root.width;
+            height: self.width * 134 / 360;
+            source: @image-url("../assets/world-dots.svg");
+            image-fit: fill;
+            opacity: 0.4;
+        }
         for i in 4: Rectangle {
             x: root.width / 2 - (i + 1) * 64 * root.u;
             y: root.height / 2 - (i + 1) * 64 * root.u;
@@ -109,25 +120,27 @@ export component Radar inherits Rectangle {
         y: root.height / 2 - root.sweep;
         width: root.sweep * 2;
         height: root.sweep * 2;
-        cache-rendering-hint: true;
         transform-rotation: root.angle;
-        for k in 14: Wedge {
-            x: 0px;
-            y: 0px;
-            width: parent.width;
-            height: parent.height;
-            head: -(13 - k) * 2.1deg;
-            span: 2.2deg;
-            alpha: 0.34 * (0.35 + 0.65 * (k + 1) / 14);
-        }
-        Path {
-            width: parent.width;
-            height: parent.height;
-            viewbox-width: 720;
-            viewbox-height: 720;
-            commands: "M 360 360 L 720 360";
-            stroke: #A0E68C.with-alpha(0.75);
-            stroke-width: 1.5px;
+        // The cached layer sits inside the rotating element: on the same element, every
+        // rotation change would invalidate the cache and re-render the wedges each frame.
+        Rectangle {
+            cache-rendering-hint: true;
+            // One conic fill instead of overlapping wedges, whose anti-aliased edges left seams.
+            // FemtoVG (the only GPU renderer) starts conic angles at the head direction (3 o'clock),
+            // a quarter turn from CSS and Skia: the trail fades in over the 30 degrees before 360.
+            Rectangle {
+                border-radius: self.width / 2;
+                background: @conic-gradient(#A0E68C00 0deg, #A0E68C00 330deg, #A0E68C57 360deg);
+            }
+            Path {
+                width: parent.width;
+                height: parent.height;
+                viewbox-width: 720;
+                viewbox-height: 720;
+                commands: "M 360 360 L 720 360";
+                stroke: #A0E68C.with-alpha(0.75);
+                stroke-width: 1.5px;
+            }
         }
     }
     // Blips on the 560 grid, one per open lobby.

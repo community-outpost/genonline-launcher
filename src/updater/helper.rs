@@ -530,10 +530,8 @@ fn execute_apply(
             restored: true,
         })
         .and_then(|settings| {
-            let control_bar = ControlBarPro::new(paths.control_bar_state()).ok();
-            let managed = control_bar
-                .as_ref()
-                .and_then(|cbp| cbp.managed_files(&request.target));
+            let control_bar = ControlBarPro::new(paths.control_bar_state());
+            let managed = control_bar.managed_files(&request.target);
             let env = ApplyEnv {
                 settings: &settings,
                 eac: system.eac(),
@@ -543,10 +541,8 @@ fn execute_apply(
                 faults: None,
             };
             let outcome = apply::apply_staged(request, &env)?;
-            if managed.is_some()
-                && let Some(cbp) = &control_bar
-            {
-                cbp.forget();
+            if managed.is_some() {
+                control_bar.forget();
             }
             Ok(outcome)
         });

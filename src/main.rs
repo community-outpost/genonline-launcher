@@ -6,7 +6,6 @@ use generals_online_prototype::{
     api::{self, StatsClient},
     app_state::{self, GameMonitor, Home, LauncherState, SetupChoice},
     config::UpdaterSettings,
-    controlbar::ControlBarPro,
     detect::{self, Candidate as DetectedFolder, SystemSources},
     eac::{EacError, EacLocations, EacService, EacStatus, SystemEacRunner},
     log,
@@ -1191,8 +1190,6 @@ fn run() -> Result<(), String> {
         paths.community_patch_cache(),
         release_client,
     ));
-    let control_bar =
-        Arc::new(ControlBarPro::new(paths.control_bar_state()).map_err(|e| e.to_string())?);
     let start_in_launcher = session.stage == Stage::Launcher;
     let state: State = Rc::new(RefCell::new(Shared {
         paths,
@@ -1208,7 +1205,7 @@ fn run() -> Result<(), String> {
         stats,
         eac,
         page: MainPage::default(),
-        options: options_ui::OptionsState::new(patch, control_bar),
+        options: options_ui::OptionsState::new(patch),
         prefs: prefs_ui::PrefsState::new(),
         eac_status: None,
         eac_busy: false,
@@ -1250,20 +1247,18 @@ fn run() -> Result<(), String> {
     result
 }
 
-/// Environment variable that forces a renderer (`software`, `skia`, `femtovg`) for troubleshooting.
+/// Environment variable that forces a renderer (`femtovg-wgpu` or `software`) for troubleshooting.
 const RENDERER_ENV: &str = "GO_LAUNCHER_RENDERER";
 /// Environment variable that logs the average frame rate every two seconds when set to `1`.
 const FPS_ENV: &str = "GO_LAUNCHER_FPS";
 
-/// Picks the first renderer that initialises: GPU first (Skia, then FemtoVG), software last.
+/// Picks the first renderer that initialises: FemtoVG on wgpu first, software last.
 /// Returns the name of the renderer that is active.
 fn select_renderer() -> &'static str {
     let forced = std::env::var(RENDERER_ENV).ok().map(|v| v.to_lowercase());
     let candidates: &[&'static str] = match forced.as_deref() {
         Some("software") => &["software"],
-        Some("skia") => &["skia", "software"],
-        Some("femtovg") => &["femtovg", "software"],
-        _ => &["skia", "femtovg", "software"],
+        _ => &["femtovg-wgpu", "software"],
     };
     for name in candidates {
         match slint::BackendSelector::new()
@@ -1296,44 +1291,85 @@ fn relaunch_with_software(error: &str) -> Result<(), String> {
         .map_err(|e| format!("{error}; could not restart on software: {e}"))
 }
 
-/// Counts frames and logs the average rate every two seconds.
+/// Counts frames and logs the average rate every two seconds, with the longest frame interval
+/// and how many intervals exceeded 1.5x the average (a dropped frame at any refresh rate).
 struct FpsMeter {
     since: std::time::Instant,
-    frames: u32,
+    last: std::time::Instant,
+    intervals: Vec<Duration>,
     source: &'static str,
 }
 
 impl FpsMeter {
     fn new(source: &'static str) -> Self {
+        let now = std::time::Instant::now();
         Self {
-            since: std::time::Instant::now(),
-            frames: 0,
+            since: now,
+            last: now,
+            intervals: Vec::new(),
             source,
         }
     }
 
     fn frame(&mut self) {
-        self.frames += 1;
-        let elapsed = self.since.elapsed();
+        let now = std::time::Instant::now();
+        self.intervals.push(now - self.last);
+        self.last = now;
+        let elapsed = now - self.since;
         if elapsed >= Duration::from_secs(2) {
-            let fps = f64::from(self.frames) / elapsed.as_secs_f64();
-            log::info("Renderer", &format!("{fps:.1} fps ({})", self.source));
-            self.since = std::time::Instant::now();
-            self.frames = 0;
+            let frames = self.intervals.len() as u32;
+            let average = elapsed / frames;
+            let longest = self.intervals.iter().max().copied().unwrap_or_default();
+            let dropped = self
+                .intervals
+                .iter()
+                .filter(|interval| **interval * 2 > average * 3)
+                .count();
+            log::info(
+                "Renderer",
+                &format!(
+                    "{:.1} fps, longest frame {:.1} ms, {dropped} over 1.5x average ({})",
+                    f64::from(frames) / elapsed.as_secs_f64(),
+                    longest.as_secs_f64() * 1000.0,
+                    self.source
+                ),
+            );
+            self.since = now;
+            self.intervals.clear();
         }
     }
 }
 
-/// Opt-in (`GO_LAUNCHER_FPS=1`): logs the average frames per second every two seconds.
-/// Slint's rendering notifier does not fire on Skia's Direct3D surface or the software renderer,
-/// so frames are counted from the animation clock (one event-loop turn per presented frame).
+/// Opt-in (`GO_LAUNCHER_FPS=1`): logs the frame rate every two seconds. Counts presented frames
+/// where the renderer reports them (wgpu). The software renderer does not, so it falls back to
+/// the animation clock, which keeps the event loop busy: CPU use measured with that fallback is
+/// inflated.
 fn install_fps_counter(ui: &App) {
     if std::env::var(FPS_ENV).as_deref() != Ok("1") {
         return;
     }
-    let mut meter = FpsMeter::new("animation clock");
-    ui.set_fps_probe(true);
-    ui.on_frame(move || meter.frame());
+    let mut presented = FpsMeter::new("presented frames");
+    let reported = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = reported.clone();
+    let notifier = ui.window().set_rendering_notifier(move |state, _| {
+        if matches!(state, slint::RenderingState::AfterRendering) {
+            seen.set(true);
+            presented.frame();
+        }
+    });
+    if notifier.is_err() {
+        log::info("Renderer", "No rendering notifier: counting the animation clock");
+    }
+    // Fall back to the animation clock only when no frame was reported shortly after start.
+    let weak = ui.as_weak();
+    Timer::single_shot(Duration::from_secs(1), move || {
+        let Some(ui) = weak.upgrade() else { return };
+        if !reported.get() {
+            let mut meter = FpsMeter::new("animation clock");
+            ui.set_fps_probe(true);
+            ui.on_frame(move || meter.frame());
+        }
+    });
 }
 
 fn wire_setup(ui: &App, state: &State) {

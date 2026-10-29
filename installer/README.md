@@ -21,13 +21,13 @@ Output in `prototypes/rust-launcher/artifacts/installer/` (gitignored):
 - `GeneralsOnlineSetup-<version>.exe`, where `<version>` is the FileVersion of the built `Launcher.exe` (from `resources/app.rc`, currently 1.0.13.0). The script prints its size and SHA-256.
 - `GeneralsOnlineSetup-<version>.release.json`, a sample launcher release manifest (see below). `-ReleaseBaseUrl` sets the folder URL the Setup is published under (default: the folder of `launcher_updates.source_url`); `-ReleaseNotesUrl` adds `releaseNotesUrl`.
 
-Options: `-SkipCargoBuild` packages the existing `target/release/Launcher.exe`; `-NoAppLocalCrt` leaves out the VC++ x64 DLLs (see below); `-Sign -CertificateThumbprint <sha1>` is the code-signing hook (see below).
+Options: `-SkipCargoBuild` packages the existing `target/release/Launcher.exe`; `-Sign -CertificateThumbprint <sha1>` is the code-signing hook (see below).
 
 ## What gets installed where
 
 | What | Where |
 |---|---|
-| `Launcher.exe` (name kept: the update helper and the Burn contract use it) and the app-local VC++ x64 DLLs | `%LOCALAPPDATA%\Programs\GeneralsOnline\` (no folder page) |
+| `Launcher.exe` (name kept: the update helper and the Burn contract use it) | `%LOCALAPPDATA%\Programs\GeneralsOnline\` (no folder page) |
 | Start menu shortcut "Generals Online" | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\` (skipped with `/NOICONS`) |
 | Desktop shortcut "Generals Online" | optional task, checked by default (`/TASKS=""` skips it) |
 | Uninstall entry | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{D35CAFB8-03DC-40C7-8B06-7E946C2D140A}_is1` |
@@ -37,7 +37,7 @@ Options: `-SkipCargoBuild` packages the existing `target/release/Launcher.exe`; 
 - No administrator rights (`PrivilegesRequired=lowest`, no override dialog). Only the VC++ runtime step asks Windows for permission, and only when the runtime is missing.
 - `WizardStyle=modern dark`, English and German (picked from the Windows language), finish page with "Launch Generals Online".
 - `CloseApplications=force`, `RestartApplications=no`: a running launcher is closed before its files are replaced.
-- Architecture: `build-installer.ps1` reads the PE machine type of `Launcher.exe`. The launcher is built for x86_64 today (Skia has no prebuilt i686 binaries), so Setup uses `ArchitecturesAllowed=x64compatible` and installs in 64-bit mode. An i686 build would get `x86compatible`.
+- Architecture: `build-installer.ps1` reads the PE machine type of `Launcher.exe`. The launcher is built for x86_64 today, so Setup uses `ArchitecturesAllowed=x64compatible` and installs in 64-bit mode. An i686 build would get `x86compatible`.
 - Upgrades: a newer Setup installs over the existing one in place (same AppId, same folder). An older Setup refuses to replace a newer installation with a message (exit code 1) unless `/ALLOWDOWNGRADE` is given.
 - Uninstall (Apps & features or `unins000.exe`) removes the app folder, the shortcuts and the uninstall entry. It then asks whether to also remove the launcher's own logs and caches in `%LOCALAPPDATA%\GeneralsOnline` (default No; a silent uninstall keeps them; a linked folder is never removed). The game folder, `Documents\Command and Conquer Generals Zero Hour Data` and `HKCU\Software\GeneralsOnline` are never touched.
 
@@ -45,7 +45,7 @@ Options: `-SkipCargoBuild` packages the existing `target/release/Launcher.exe`; 
 
 - **x86 (for the game), pinned.** The pin is the Burn bundle's `installer/GeneralsOnline.Bundle/vc-redist-x86.pin.json` (Microsoft URL, size, SHA-256, SHA-512, signer subject and thumbprint, file version 14.51.36247.0). `build-installer.ps1` applies the same checks as `Get-PinnedVCRuntime.ps1` (it reuses the repository's `artifacts/installer/vendor` copy when present, else downloads with `curl.exe`, https only) and caches the file in `artifacts/vendor/vc-x86/<version>/`. There is no automatic pin refresh: a different file fails the build. `VC_redist.x86.exe` is embedded in Setup and extracted to `{tmp}` only when needed.
   At install time Setup reads `SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X86` in the 32-bit and the 64-bit registry view; `Installed=1` with `Major.Minor.Bld` at least the pin's 14.51.36247 counts as present (a newer runtime is kept, never downgraded). Otherwise it explains the step and runs `VC_redist.x86.exe /install /quiet /norestart` through `runas`. Exit codes: 0 and 1638 (newer present) succeed; 3010 and 1641 tell the user to restart Windows before playing; 1602 or a declined prompt (1223) warn that the game needs the runtime; anything else warns with the code. The launcher install always continues.
-- **x64 (for the launcher itself), app-local.** `Launcher.exe` is an x86_64 binary that imports `MSVCP140.dll` and `VCRUNTIME140.dll` (Skia's C++ code; a static-CRT build needs a from-source Skia build). The x86 runtime does not provide them, and a fresh Windows does not have the x64 runtime. `build-installer.ps1` therefore copies `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` from the newest Visual Studio `VC\Redist\MSVC\<version>\x64\Microsoft.VC14x.CRT` folder (checked: valid Microsoft signature, x64) into the app folder. These are redistributable files; app-local copies are not serviced by Windows Update, so rebuild the installer with current build tools for releases. The alternative is a second pinned redist (`VC_redist.x64.exe`) installed like the x86 one.
+- **x64 (for the launcher itself): none.** `Launcher.exe` is an x86_64 binary built with a static CRT (`.cargo/config.toml`, `-C target-feature=+crt-static`) and renders with FemtoVG on wgpu (pure Rust), so it imports no `MSVCP140.dll`, `VCRUNTIME140.dll` or `VCRUNTIME140_1.dll` and works on a fresh Windows without any Visual C++ runtime. Check a build with `rg -a -o -i "(vcruntime140(_1)?|msvcp140)\.dll" target/release/Launcher.exe`, which must print nothing.
 
 ### Command line
 

@@ -6,7 +6,6 @@
 use crate::{App, ContentInfo, DiagItem, Diagnostics, Shared, State, set_text};
 use generals_online_prototype::{
     Language, app_state,
-    controlbar::{self, ControlBarError, ControlBarPro, State as ControlBarState},
     diagnostics::{
         self, Context, DiagnosticsResult, net::Endpoints, report, system::SystemMachine, view,
     },
@@ -48,27 +47,15 @@ struct DiagRun {
     copy: CopyState,
 }
 
-/// What a Control Bar Pro change ended with.
-enum CbpOutcome {
-    Installed(&'static controlbar::Preset),
-    Removed(usize),
-    GameRunning,
-    Failed(ControlBarError),
-}
-
 /// All state of the two tabs. `Shared` owns one.
 pub struct OptionsState {
     patch: Arc<PatchDetector>,
-    control_bar: Arc<ControlBarPro>,
     /// The patch status the home facts show (offline check first, then the GitHub lookup).
     pub patch_status: Option<PatchStatus>,
     /// `data_packs.use_community_data_patch`: a disabled patch never recommends a repair.
     pub patch_enabled: bool,
     patch_page: Option<String>,
     patch_latest: Latest,
-    cbp_state: Option<ControlBarState>,
-    cbp_busy: bool,
-    cbp_message: Option<(String, bool)>,
     game_found: bool,
     integrity: Option<IntegrityResult>,
     diag: DiagRun,
@@ -82,21 +69,17 @@ pub struct OptionsState {
 }
 
 impl OptionsState {
-    pub fn new(patch: Arc<PatchDetector>, control_bar: Arc<ControlBarPro>) -> Self {
+    pub fn new(patch: Arc<PatchDetector>) -> Self {
         let launcher_dir = std::env::current_exe()
             .ok()
             .and_then(|exe| exe.parent().map(Path::to_path_buf))
             .unwrap_or_default();
         Self {
             patch,
-            control_bar,
             patch_status: None,
             patch_enabled: true,
             patch_page: None,
             patch_latest: Latest::Checking,
-            cbp_state: None,
-            cbp_busy: false,
-            cbp_message: None,
             game_found: false,
             integrity: None,
             diag: DiagRun {
@@ -135,14 +118,6 @@ fn game_folder(shared: &Shared) -> PathBuf {
         || PathBuf::from(&shared.session.game_directory),
         |launcher| launcher.game_dir.clone(),
     )
-}
-
-fn recommended_preset(shared: &Shared) -> &'static controlbar::Preset {
-    let (width, height) = shared
-        .launcher
-        .as_ref()
-        .map_or((1920, 1080), |l| (l.options.width, l.options.height));
-    controlbar::recommended_preset(width, height)
 }
 
 // ------------------------------------------------------------------------------ applying state
@@ -227,23 +202,6 @@ pub fn apply_content(ui: &App, shared: &Shared) {
         options_text::patch_repair_notice(o.patch_status.as_ref(), recommended, language)
             .unwrap_or_default(),
     ));
-    let view = options_text::control_bar_view(
-        o.cbp_state.as_ref(),
-        recommended_preset(shared),
-        o.game_found,
-        shared.page.game_running,
-        language,
-    );
-    c.set_cbp_status(set_text(view.status));
-    c.set_cbp_tone(view.tone.into());
-    c.set_cbp_detail(set_text(view.detail));
-    c.set_cbp_install_text(set_text(view.install_text));
-    c.set_cbp_install_enabled(view.install_enabled);
-    c.set_cbp_uninstall_enabled(view.uninstall_enabled);
-    c.set_cbp_busy(o.cbp_busy);
-    let (message, is_error) = o.cbp_message.clone().unwrap_or_default();
-    c.set_cbp_message(set_text(message));
-    c.set_cbp_message_error(is_error);
     match &o.integrity {
         Some(integrity) => {
             let (maps, maps_tone) = options_text::maps_pill(integrity, language);
@@ -381,13 +339,12 @@ fn spawn_patch_detection(ui: &App, state: &State, with_latest: bool) {
 
 // ------------------------------------------------------------------------------ Options opened
 
-/// The Options view was opened: inspect Control Bar Pro and the integrity, and look up the
+/// The Options view was opened: inspect the integrity, and look up the
 /// patch. The anti-cheat inspection has its own entry point in `main.rs`.
 pub fn opened(ui: &App, state: &State) {
-    let (control_bar, game_dir, documents, runtime) = {
+    let (game_dir, documents, runtime) = {
         let s = state.borrow();
         (
-            s.options.control_bar.clone(),
             game_folder(&s),
             s.paths.documents_data().to_path_buf(),
             s.runtime.clone(),
@@ -395,19 +352,17 @@ pub fn opened(ui: &App, state: &State) {
     };
     let handle = runtime.spawn_blocking(move || {
         (
-            control_bar.inspect(&game_dir),
             integrity::inspect(&game_dir, &documents),
             game_dir.join("W3DZH.big").is_file(),
         )
     });
     let (weak, shared) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
-        let Ok((cbp, integrity, game_found)) = handle.await else {
+        let Ok((integrity, game_found)) = handle.await else {
             return;
         };
         let Some(ui) = weak.upgrade() else { return };
         let mut s = shared.borrow_mut();
-        s.options.cbp_state = Some(cbp);
         s.options.integrity = Some(integrity);
         s.options.game_found = game_found;
         apply_content(&ui, &s);
@@ -620,127 +575,6 @@ fn opened_integrity_only(ui: &App, state: &State) {
     });
 }
 
-// ------------------------------------------------------------------------------ Control Bar Pro
-
-fn change_control_bar(ui: &App, state: &State, install: bool) {
-    let (service, game_dir, preset, runtime, table, language) = {
-        let mut s = state.borrow_mut();
-        let language = s.session.language;
-        if s.options.cbp_busy || s.page.game_running {
-            return;
-        }
-        let preset = recommended_preset(&s);
-        s.options.cbp_busy = true;
-        s.options.cbp_message = Some((
-            options_text::control_bar_busy_text(install, language).to_owned(),
-            false,
-        ));
-        apply_content(ui, &s);
-        (
-            s.options.control_bar.clone(),
-            game_folder(&s),
-            preset,
-            s.runtime.clone(),
-            s.table.clone(),
-            language,
-        )
-    };
-    let handle = runtime.spawn(async move {
-        // The game must not be running (it holds the .big files open).
-        let running = {
-            let table = table.clone();
-            tokio::task::spawn_blocking(move || process::is_game_running(table.as_ref()))
-                .await
-                .unwrap_or(false)
-        };
-        if running {
-            return CbpOutcome::GameRunning;
-        }
-        if install {
-            match service.install(&game_dir, preset.id).await {
-                Ok(()) => CbpOutcome::Installed(preset),
-                Err(error) => CbpOutcome::Failed(error),
-            }
-        } else {
-            let removal =
-                tokio::task::spawn_blocking(move || service.remove_managed(&game_dir)).await;
-            match removal {
-                Ok(Ok(count)) => CbpOutcome::Removed(count),
-                Ok(Err(error)) => CbpOutcome::Failed(ControlBarError::Io(error)),
-                Err(error) => CbpOutcome::Failed(ControlBarError::Io(std::io::Error::other(error))),
-            }
-        }
-    });
-    let (weak, shared) = (ui.as_weak(), state.clone());
-    let _ = slint::spawn_local(async move {
-        let outcome = handle.await;
-        let Some(ui) = weak.upgrade() else { return };
-        {
-            let mut s = shared.borrow_mut();
-            s.options.cbp_busy = false;
-            s.options.cbp_message = Some(match outcome {
-                Ok(CbpOutcome::Installed(preset)) => {
-                    log::info("Control Bar Pro", &format!("Installed {}", preset.id));
-                    (
-                        options_text::control_bar_installed_text(preset, language),
-                        false,
-                    )
-                }
-                Ok(CbpOutcome::Removed(count)) => {
-                    log::info("Control Bar Pro", &format!("Removed {count} files"));
-                    (
-                        options_text::control_bar_removed_text(count, language),
-                        false,
-                    )
-                }
-                Ok(CbpOutcome::GameRunning) => (
-                    options_text::control_bar_view(
-                        None,
-                        recommended_preset(&s),
-                        true,
-                        true,
-                        language,
-                    )
-                    .detail,
-                    true,
-                ),
-                Ok(CbpOutcome::Failed(error)) => {
-                    log::warning("Control Bar Pro", &format!("Change failed: {error}"));
-                    (options_text::control_bar_error_text(&error, language), true)
-                }
-                Err(error) => {
-                    log::warning("Control Bar Pro", &format!("Change task failed: {error}"));
-                    (
-                        options_text::control_bar_error_text(
-                            &ControlBarError::Io(std::io::Error::other(error)),
-                            language,
-                        ),
-                        true,
-                    )
-                }
-            });
-            apply_content(&ui, &s);
-        }
-        // Re-inspect what is on disk now.
-        let (service, game_dir, runtime) = {
-            let s = shared.borrow();
-            (
-                s.options.control_bar.clone(),
-                game_folder(&s),
-                s.runtime.clone(),
-            )
-        };
-        let inspected = runtime
-            .spawn_blocking(move || service.inspect(&game_dir))
-            .await;
-        if let Ok(state) = inspected {
-            let mut s = shared.borrow_mut();
-            s.options.cbp_state = Some(state);
-            apply_content(&ui, &s);
-        }
-    });
-}
-
 // ------------------------------------------------------------------------------ folders
 
 fn open_known_folder(state: &State, kind: &str) {
@@ -802,18 +636,6 @@ pub fn wire(ui: &App, state: &State) {
     let c = ui.global::<ContentInfo>();
     let shared = state.clone();
     c.on_open_patch_page(move || open_patch_page(&shared));
-    let (weak, shared) = (ui.as_weak(), state.clone());
-    c.on_install_cbp(move || {
-        if let Some(ui) = weak.upgrade() {
-            change_control_bar(&ui, &shared, true);
-        }
-    });
-    let (weak, shared) = (ui.as_weak(), state.clone());
-    c.on_uninstall_cbp(move || {
-        if let Some(ui) = weak.upgrade() {
-            change_control_bar(&ui, &shared, false);
-        }
-    });
     let shared = state.clone();
     c.on_open_folder(move |kind| open_known_folder(&shared, kind.as_str()));
 }

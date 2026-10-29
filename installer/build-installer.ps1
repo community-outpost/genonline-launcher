@@ -7,10 +7,9 @@ Builds the Generals Online launcher installer (Inno Setup) from the Rust launche
 2. Fetches the pinned Microsoft VC++ x86 runtime (installer/GeneralsOnline.Bundle/vc-redist-x86.pin.json)
    into artifacts/vendor/vc-x86/<version>/ and verifies size, SHA-256, SHA-512, Authenticode signer,
    file version and PE machine. A cached copy is verified again on every build.
-3. For an x86_64 Launcher.exe: copies the app-local VC++ x64 runtime DLLs (msvcp140, vcruntime140,
-   vcruntime140_1) from the newest Visual Studio redist folder, after checking their Microsoft signature.
-4. Reads the launcher version from the built executable and runs ISCC.
-5. Writes artifacts/installer/GeneralsOnlineSetup-<version>.exe, prints its SHA-256 and writes a sample
+3. Reads the launcher version from the built executable and runs ISCC. Launcher.exe links the CRT
+   statically (.cargo/config.toml), so no VC++ x64 runtime is shipped; the x86 runtime is for the game.
+4. Writes artifacts/installer/GeneralsOnlineSetup-<version>.exe, prints its SHA-256 and writes a sample
    launcher release manifest (GeneralsOnlineSetup-<version>.release.json) next to it.
 
 All paths are relative to prototypes/rust-launcher. Nothing outside artifacts/ and target/ is written.
@@ -21,9 +20,6 @@ launcher_updates.source_url in config/updater.settings.json; it must share that 
 
 .PARAMETER ReleaseNotesUrl
 Optional releaseNotesUrl for the sample manifest.
-
-.PARAMETER NoAppLocalCrt
-Do not ship the VC++ x64 runtime DLLs next to Launcher.exe.
 
 .PARAMETER SkipCargoBuild
 Package the existing target/release/Launcher.exe.
@@ -37,7 +33,6 @@ timestamp. Not required for development builds. See README.md (code signing).
 param(
     [string]$ReleaseBaseUrl,
     [string]$ReleaseNotesUrl,
-    [switch]$NoAppLocalCrt,
     [switch]$SkipCargoBuild,
     [switch]$Sign,
     [string]$CertificateThumbprint,
@@ -159,41 +154,7 @@ Assert-PinnedPayload $vcRedist
 $vcVersion = [version]$pin.fileVersion
 Write-Host "Verified Microsoft VC++ x86 runtime $($pin.fileVersion): $vcRedist"
 
-# ---- 3. App-local VC++ x64 runtime for an x86_64 launcher -----------------------------------
-$appLocalCrt = ''
-if ($archAllowed -eq 'x64compatible' -and -not $NoAppLocalCrt) {
-    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-    if (-not (Test-Path -LiteralPath $vswhere)) { throw 'vswhere.exe not found; install Visual Studio C++ build tools or pass -NoAppLocalCrt.' }
-    $candidates = foreach ($install in (& $vswhere -all -products '*' -property installationPath)) {
-        $redist = Join-Path $install 'VC/Redist/MSVC'
-        if (Test-Path -LiteralPath $redist) {
-            foreach ($dir in Get-ChildItem -LiteralPath $redist -Directory) {
-                $crt = Get-ChildItem -LiteralPath (Join-Path $dir.FullName 'x64') -Directory -Filter 'Microsoft.VC*.CRT' -ErrorAction SilentlyContinue |
-                    Select-Object -First 1
-                $parsed = $null
-                if ($crt -and (Test-Path -LiteralPath (Join-Path $crt.FullName 'vcruntime140.dll')) -and [version]::TryParse($dir.Name, [ref]$parsed)) {
-                    [pscustomobject]@{ Version = $parsed; Path = $crt.FullName }
-                }
-            }
-        }
-    }
-    $best = $candidates | Sort-Object Version -Descending | Select-Object -First 1
-    if (-not $best) { throw 'No Visual Studio x64 CRT redist folder found; install the MSVC x64 tools or pass -NoAppLocalCrt.' }
-    $appLocalCrt = Assert-Inside (Join-Path $artifacts "vendor/crt-x64/$($best.Version)") $project
-    [IO.Directory]::CreateDirectory($appLocalCrt) | Out-Null
-    foreach ($name in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
-        $source = Join-Path $best.Path $name
-        $signature = Get-AuthenticodeSignature -LiteralPath $source
-        if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|, )O=Microsoft Corporation(,|$)') {
-            throw "$source is not a valid Microsoft-signed file ($($signature.Status))."
-        }
-        if ((Get-PeMachine $source) -ne 0x8664) { throw "$source is not an x64 DLL." }
-        Copy-Item -LiteralPath $source -Destination (Join-Path $appLocalCrt $name) -Force
-    }
-    Write-Host "App-local VC++ x64 runtime $($best.Version): $($best.Path)"
-}
-
-# ---- 4. Inno Setup ---------------------------------------------------------------------------
+# ---- 3. Inno Setup ---------------------------------------------------------------------------
 if (-not (Test-Path -LiteralPath $Iscc -PathType Leaf)) { throw "ISCC.exe not found at $Iscc (Inno Setup 6.6 or newer)." }
 if ($Sign) { Invoke-SignTool $exe }
 [IO.Directory]::CreateDirectory((Assert-Inside $outputDir $project)) | Out-Null
@@ -207,7 +168,6 @@ $defines = @(
     "/DVcBuild=$($vcVersion.Build)",
     "/DArchAllowed=$archAllowed"
 )
-if ($appLocalCrt) { $defines += "/DAppLocalCrt=$appLocalCrt" }
 & $Iscc /Qp @defines (Join-Path $PSScriptRoot 'GeneralsOnline.iss')
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)." }
 $setup = Join-Path $outputDir "GeneralsOnlineSetup-$version.exe"
