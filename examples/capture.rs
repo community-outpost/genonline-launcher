@@ -299,6 +299,7 @@ const LOCALIZED: &[&str] = &[
     "update-download-failed",
     "home-launcher-update",
     "home-patch-repair",
+    "home-bar-warnings",
     "home-runtime-missing",
     "home-runtime-update-available",
     "home-runtime-failed",
@@ -360,6 +361,10 @@ struct Shot {
     patch: PatchFix,
     /// The launcher self-update notice of the hero.
     launcher_update: Notice,
+    /// A test client is installed (the version picker has a menu and a chevron).
+    test_client: bool,
+    /// The online client is installed (its release shows in the version picker).
+    client_installed: bool,
     size: (f32, f32),
 }
 
@@ -384,6 +389,8 @@ const BASE: Shot = Shot {
     diag: Diag::Idle,
     patch: PatchFix::Recognized,
     launcher_update: Notice::None,
+    test_client: true,
+    client_installed: true,
     size: (960., 600.),
 };
 
@@ -968,6 +975,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             stage: 3,
             patch: PatchFix::Missing,
             update: Upd::Available,
+            ..BASE
+        },
+        // The sandbox state: update available, anti-cheat not installed, Community Patch missing,
+        // no test client. The facts of the bar's right column used to run off the window.
+        Shot {
+            name: "home-bar-warnings",
+            stage: 3,
+            update: Upd::Available,
+            patch: PatchFix::Missing,
+            eac: Eac::NotInstalled,
+            test_client: false,
+            client_installed: false,
+            ..BASE
+        },
+        Shot {
+            name: "home-bar-warnings-de",
+            stage: 3,
+            language: 1,
+            update: Upd::Available,
+            patch: PatchFix::Unrecognized,
+            eac: Eac::NotInstalled,
+            test_client: false,
+            client_installed: false,
             ..BASE
         },
         Shot {
@@ -1632,7 +1662,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let (patch_text, patch_tone) = text::patch_pill(&patch, language);
         app.set_patch_text(patch_text.into());
         app.set_patch_tone(patch_tone.into());
-        app.set_release_text(text::release_label(Some("240117")).into());
+        app.set_release_text(text::release_label(shot.client_installed.then_some("240117"), language).into());
         let (fact, fact_warn) = text::patch_fact_view(
             &patch,
             version::community_patch_repair_recommended(&patch, true),
@@ -1640,9 +1670,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         app.set_patch_fact(fact.into());
         app.set_patch_fact_warn(fact_warn);
-        app.set_anticheat_text(text::anticheat_fact("easyanticheat", true, language).into());
-        app.set_anticheat_ready(true);
-        app.set_has_test_client(true);
+        // The anti-cheat fact of the play bar follows the Troubleshooting fixture state.
+        let anticheat_ready = !matches!(shot.eac, Eac::NotInstalled | Eac::Failed);
+        app.set_anticheat_text(
+            text::anticheat_fact("easyanticheat", anticheat_ready, language).into(),
+        );
+        app.set_anticheat_ready(anticheat_ready);
+        app.set_has_test_client(shot.test_client);
         let mut page = shot.net.page();
         shot.update.apply(&mut page);
         shot.rt.apply(&mut page, language);

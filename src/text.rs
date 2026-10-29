@@ -85,9 +85,12 @@ pub fn origin_tag(origin: Origin, language: Language) -> &'static str {
     }
 }
 
-/// The installed release for the version picker (`"240117"`), or `"—"` when none is known.
-pub fn release_label(release: Option<&str>) -> String {
-    release.unwrap_or("—").to_owned()
+/// The installed release for the version picker (`"240117"`), or "Not installed" when there is none.
+pub fn release_label(release: Option<&str>, language: Language) -> String {
+    match release {
+        Some(v) => language.isolate(v).into_owned(),
+        None => tr!(language, "Not installed").to_owned(),
+    }
 }
 
 /// Text and tone (`green`, `tan`, `danger`) for the executable pill.
@@ -157,7 +160,8 @@ pub fn anticheat_fact(provider: &str, available: bool, language: Language) -> St
     if available {
         tr!(language, "Anti-cheat").to_owned()
     } else {
-        format!("{name} {}", tr!(language, "not installed"))
+        // Isolated so that the Latin provider name does not decide the direction of an Arabic line.
+        format!("{} {}", language.isolate(name), tr!(language, "not installed"))
     }
 }
 
@@ -986,8 +990,9 @@ mod tests {
 
     #[test]
     fn fact_labels() {
-        assert_eq!(release_label(Some("240117")), "240117");
-        assert_eq!(release_label(None), "—");
+        assert_eq!(release_label(Some("240117"), Language::English), "240117");
+        assert_eq!(release_label(None, Language::English), "Not installed");
+        assert_eq!(release_label(None, Language::German), "Nicht installiert");
         assert_eq!(
             patch_fact(&PatchStatus::Recognized("1.0.1".into()), Language::English),
             "Patch 1.0.1"

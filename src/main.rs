@@ -209,7 +209,7 @@ fn apply_patch_fact(ui: &App, status: &PatchStatus, enabled: bool, language: Lan
 
 fn apply_home(ui: &App, home: &Home, language: Language) {
     apply_pills(ui, home.release.as_deref(), &home.patch, language);
-    ui.set_release_text(set_text(text::release_label(home.release.as_deref())));
+    ui.set_release_text(set_text(text::release_label(home.release.as_deref(), language)));
     apply_patch_fact(ui, &home.patch, home.patch_enabled, language);
     ui.set_anticheat_text(set_text(text::anticheat_fact(
         &home.anticheat_provider,
@@ -1150,7 +1150,7 @@ fn enter_launcher(ui: &App, state: &State) {
         {
             log::error("Startup", "Could not remember the game folder", &error);
         }
-        ui.set_release_text(set_text(text::release_label(None)));
+        ui.set_release_text(set_text(text::release_label(None, s.session.language)));
         ui.set_patch_fact(SharedString::default());
         ui.set_patch_fact_warn(false);
         ui.set_anticheat_text(SharedString::default());
