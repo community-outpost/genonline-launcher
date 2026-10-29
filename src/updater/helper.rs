@@ -36,7 +36,7 @@ use crate::{
     controlbar::ControlBarPro,
     fsutil, log,
     paths::AppPaths,
-    restart,
+    restart, unelevated,
     vcruntime::{self, RuntimeAction, RuntimeOutcome, RuntimeReport},
 };
 use std::{
@@ -497,14 +497,10 @@ impl HelperSystem for SystemHelper {
     }
 
     fn relaunch(&self, executable: &Path, data_dir: Option<&Path>) -> io::Result<()> {
-        let mut command = std::process::Command::new(executable);
-        if let Some(dir) = data_dir {
-            command.arg("--data-dir").arg(dir);
-        }
-        if let Some(parent) = executable.parent() {
-            command.current_dir(parent);
-        }
-        command.spawn().map(drop)
+        // The helper is elevated: the launcher must not inherit that token (nor, with an
+        // over-the-shoulder administrator, that account), so it starts as the shell user.
+        let request = relaunch_request(executable, data_dir);
+        unelevated::launch_unelevated(&unelevated::SystemPlatform, &request).map(drop)
     }
 
     fn show_error(&self, message: &str) {
@@ -513,6 +509,20 @@ impl HelperSystem for SystemHelper {
             .set_title("Generals Online update")
             .set_description(format!("The update could not be completed\n\n{message}"))
             .show();
+    }
+}
+
+/// The relaunch command: the launcher's folder as working directory and the `--data-dir`
+/// sandbox, if any. "Update and play" needs no argument: it travels in `last-update-result.json`.
+fn relaunch_request(executable: &Path, data_dir: Option<&Path>) -> unelevated::Request {
+    let mut args: Vec<OsString> = Vec::new();
+    if let Some(dir) = data_dir {
+        args.extend(["--data-dir".into(), dir.into()]);
+    }
+    unelevated::Request {
+        program: executable.to_path_buf(),
+        args,
+        working_dir: executable.parent().map(Path::to_path_buf),
     }
 }
 
@@ -842,6 +852,20 @@ pub fn recover_in_process(target: &Path, documents: &Path) -> Result<Recovery, U
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_relaunch_request_keeps_the_sandbox_and_the_launcher_folder() {
+        let exe = Path::new(r"C:\Launcher\GenOnlineLauncher.exe");
+        let plain = relaunch_request(exe, None);
+        assert!(plain.args.is_empty());
+        assert_eq!(
+            plain.working_dir.as_deref(),
+            Some(Path::new(r"C:\Launcher"))
+        );
+        let sandbox = relaunch_request(exe, Some(Path::new(r"C:\Temp\sandbox")));
+        assert_eq!(sandbox.program, exe);
+        assert_eq!(sandbox.args, os(&["--data-dir", r"C:\Temp\sandbox"]));
+    }
 
     fn os(list: &[&str]) -> Vec<OsString> {
         list.iter().map(OsString::from).collect()

@@ -30,6 +30,7 @@ pub mod shell;
 #[cfg(test)]
 mod testutil;
 pub mod text;
+pub mod unelevated;
 pub mod updater;
 pub mod vcruntime;
 pub mod version;
