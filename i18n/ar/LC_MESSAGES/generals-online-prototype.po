@@ -959,7 +959,7 @@ msgstr "موقع اللعبة"
 msgid "LOCATE YOUR GAME."
 msgstr "حدّد موقع لعبتك."
 
-#: ui/screens/installer.slint
+#: ui/screens/installer.slint ui/screens/options.slint
 msgid "Language"
 msgstr "اللغة"
 
@@ -1090,6 +1090,10 @@ msgid "Anti-cheat: {}"
 msgstr "مكافحة الغش: {}"
 
 #: ui/screens/options.slint
+msgid "Applies immediately and is saved for this launcher"
+msgstr "يُطبَّق فورًا ويُحفظ لهذا المشغّل"
+
+#: ui/screens/options.slint
 msgid "Apply"
 msgstr "تطبيق"
 
@@ -1152,6 +1156,10 @@ msgstr "سلامة التثبيت"
 #: ui/screens/options.slint
 msgid "Installed version"
 msgstr "الإصدار المثبّت"
+
+#: ui/screens/options.slint
+msgid "Interface language"
+msgstr "لغة الواجهة"
 
 #: ui/screens/options.slint
 msgid "Keep editing"

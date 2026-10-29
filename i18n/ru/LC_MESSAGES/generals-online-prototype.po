@@ -947,7 +947,7 @@ msgstr "Путь к игре"
 msgid "LOCATE YOUR GAME."
 msgstr "УКАЖИТЕ ИГРУ."
 
-#: ui/screens/installer.slint
+#: ui/screens/installer.slint ui/screens/options.slint
 msgid "Language"
 msgstr "Язык"
 
@@ -1075,6 +1075,10 @@ msgid "Anti-cheat: {}"
 msgstr "Античит: {}"
 
 #: ui/screens/options.slint
+msgid "Applies immediately and is saved for this launcher"
+msgstr "Применяется сразу и сохраняется для этого лаунчера"
+
+#: ui/screens/options.slint
 msgid "Apply"
 msgstr "Применить"
 
@@ -1137,6 +1141,10 @@ msgstr "Целостность установки"
 #: ui/screens/options.slint
 msgid "Installed version"
 msgstr "Установленная версия"
+
+#: ui/screens/options.slint
+msgid "Interface language"
+msgstr "Язык интерфейса"
 
 #: ui/screens/options.slint
 msgid "Keep editing"

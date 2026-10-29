@@ -943,7 +943,7 @@ msgstr "Spielordner"
 msgid "LOCATE YOUR GAME."
 msgstr "FINDE DEIN SPIEL."
 
-#: ui/screens/installer.slint
+#: ui/screens/installer.slint ui/screens/options.slint
 msgid "Language"
 msgstr "Sprache"
 
@@ -1070,6 +1070,10 @@ msgid "Anti-cheat: {}"
 msgstr "Anti-Cheat: {}"
 
 #: ui/screens/options.slint
+msgid "Applies immediately and is saved for this launcher"
+msgstr "Wird sofort übernommen und für diesen Launcher gespeichert"
+
+#: ui/screens/options.slint
 msgid "Apply"
 msgstr "Übernehmen"
 
@@ -1132,6 +1136,10 @@ msgstr "Installationsintegrität"
 #: ui/screens/options.slint
 msgid "Installed version"
 msgstr "Installierte Version"
+
+#: ui/screens/options.slint
+msgid "Interface language"
+msgstr "Sprache der Oberfläche"
 
 #: ui/screens/options.slint
 msgid "Keep editing"

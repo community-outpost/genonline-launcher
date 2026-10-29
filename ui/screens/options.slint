@@ -5,7 +5,8 @@ import { StatusPill, KeyValue } from "../components/surface.slint";
 import { SideNavItem } from "../components/nav.slint";
 import { Diagnostics, ContentInfo, Prefs } from "../state.slint";
 import { Chrome } from "../components/window.slint";
-import { Section } from "../components/settings.slint";
+import { Section, SettingRow } from "../components/settings.slint";
+import { Select } from "../components/field.slint";
 import { GameplayTab, DisplayTab, AudioTab, SocialTab } from "settings-tabs.slint";
 
 // One diagnostics line: tone dot, title, detail and an optional status pill.
@@ -422,6 +423,8 @@ export component OptionsView inherits Rectangle {
     in-out property <int> tab;
     in property <string> storage-note;
     in property <string> game-path;
+    in-out property <int> language;
+    callback language-changed(int);
     in property <string> exe-text;
     in property <string> exe-tone: "tan";
     in property <string> patch-text;
@@ -580,6 +583,22 @@ export component OptionsView inherits Rectangle {
                 VerticalLayout {
                     spacing: 22px;
                     alignment: start;
+                    // The language is a launcher setting, not a game option: it applies at once and
+                    // is saved on its own, so it does not belong on the pages with Apply and Reset.
+                    Section {
+                        title: @tr("Language");
+                        SettingRow {
+                            label: @tr("Interface language");
+                            hint: @tr("Applies immediately and is saved for this launcher");
+                            control-width: 210px;
+                            last: true;
+                            Select {
+                                options: ["English", "Deutsch", "Русский", "العربية"];
+                                index <=> root.language;
+                                selected(index) => { root.language-changed(index); }
+                            }
+                        }
+                    }
                     Section {
                         title: @tr("Community patch");
                         Note {

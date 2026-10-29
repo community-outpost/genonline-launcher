@@ -156,6 +156,8 @@ export component App inherits Window {
     }
     if root.stage == 3: LauncherScreen {
         game-path: root.game-path;
+        language <=> root.language;
+        language-changed(index) => { root.language-changed(index); }
         storage-note: root.storage-note;
         exe-text: root.exe-text;
         exe-tone: root.exe-tone;

@@ -431,6 +431,9 @@ export component LauncherScreen inherits FocusScope {
     in-out property <int> launcher-view;
     in-out property <int> options-tab;
     in-out property <int> options-prompt;
+    // The UI language (index of `Language::ALL`), changed from Options > Content & plugins.
+    in-out property <int> language;
+    callback language-changed(int);
     in-out property <int> channel;
     // The channel menu of the version picker is open (in-out so the screenshot example can open it).
     in-out property <bool> channel-menu-open;
@@ -776,6 +779,8 @@ export component LauncherScreen inherits FocusScope {
         y: header.height;
         height: root.height - header.height;
         game-path: root.game-path;
+        language <=> root.language;
+        language-changed(index) => { root.language-changed(index); }
         tab <=> root.options-tab;
         prompt <=> root.options-prompt;
         storage-note: root.storage-note;

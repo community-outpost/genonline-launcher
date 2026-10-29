@@ -292,7 +292,7 @@ export component InstallerScreen inherits Rectangle {
                                 font-weight: 700;
                             }
                             Select {
-                                options: ["English", "Deutsch"];
+                                options: ["English", "Deutsch", "Русский", "العربية"];
                                 index <=> root.language;
                                 selected(index) => { root.language-changed(index); }
                             }

@@ -1662,6 +1662,40 @@ fn install_fps_counter(ui: &App) {
     });
 }
 
+/// Switches the UI language everywhere at once: the Slint `@tr` texts, the texts the Rust side
+/// pushed into properties and, in the launcher, the home, Options and Troubleshooting. The choice
+/// is saved right away once the launcher is running (setup saves it with "Finish setup").
+fn change_language(ui: &App, state: &State, language: Language) {
+    language.select_for_slint();
+    let launcher = {
+        let mut s = state.borrow_mut();
+        if s.session.stage != Stage::Launcher {
+            s.session.set_game_directory(&ui.get_game_path());
+            s.session.acknowledged = ui.get_acknowledged();
+        }
+        s.session.language = language;
+        ui.set_play_text(set_text(text::play_label(language)));
+        ui.set_error_message(SharedString::default());
+        refresh(ui, &s);
+        let launcher = s.session.stage == Stage::Launcher && s.launcher.is_some();
+        if launcher {
+            apply_page(ui, &s);
+            apply_eac(ui, &s);
+            options_ui::apply_content(ui, &s);
+            options_ui::apply_diagnostics(ui, &s);
+            prefs_ui::language_changed(ui, &s);
+            if let Err(error) = app_state::save_ui_state(&s.paths.ui_state(), language) {
+                log::error("Language", "Could not save the language", &error);
+            }
+        }
+        launcher
+    };
+    if launcher {
+        // The pills, facts and the anti-cheat text come from the home data; read it again.
+        spawn_home_refresh(ui, state);
+    }
+}
+
 fn wire_setup(ui: &App, state: &State) {
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.on_advance(move || {
@@ -1696,14 +1730,7 @@ fn wire_setup(ui: &App, state: &State) {
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.on_language_changed(move |index| {
         let Some(ui) = weak.upgrade() else { return };
-        let mut s = shared.borrow_mut();
-        s.session.set_game_directory(&ui.get_game_path());
-        s.session.acknowledged = ui.get_acknowledged();
-        s.session.language = Language::from_index(index);
-        s.session.language.select_for_slint();
-        ui.set_play_text(set_text(text::play_label(s.session.language)));
-        ui.set_error_message(SharedString::default());
-        refresh(&ui, &s);
+        change_language(&ui, &shared, Language::from_index(index));
     });
 
     let (weak, shared) = (ui.as_weak(), state.clone());
