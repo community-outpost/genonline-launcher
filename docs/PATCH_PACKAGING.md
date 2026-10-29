@@ -9,7 +9,7 @@ packaged by cargo-packager (only `GenOnlineLauncher` is) and `cargo run` stays u
 
 ```text
 cargo run -j 2 --example patch_pack -- <input folder> --version <ver> --out <output dir>
-    [--url-base <https://cdn/...>] [--notes <file|text>] [--name <zip file name>] [--required]
+    [--url-base <https://cdn/...>] [--notes <file|text>] [--name <zip file name>]
 ```
 
 - `<input folder>`: the files exactly as they should land in the game folder
@@ -25,9 +25,17 @@ cargo run -j 2 --example patch_pack -- <input folder> --version <ver> --out <out
 - `--name`: zip file name, default `GeneralsOnline_portable_<version>.zip`.
 - `--notes`: a file whose text is used, else the text itself. The launcher only shows
   `release_notes` when it is an https URL.
-- `--required`: writes `"required": true`. See below.
 
 Exit code 0 on success, 1 on any problem (message on stderr), 2 for a bad command line.
+
+## The window
+
+`cargo run -j 2 --example patch_pack` without arguments opens a small window with the same
+fields (input folder, version, URL base, zip name, release notes, output folder) and a Pack button. It calls the same `updater::pack::pack` as the command line, on a
+worker thread, and shows the same summary (or the error) in the log area; "Open output folder"
+opens the output folder in Explorer. The fields are remembered in
+`%LOCALAPPDATA%\GeneralsOnline\patch-pack.json` (a file of its own; `PATCH_PACK_STATE` overrides
+the path). The folder pickers are the native dialogs from `rfd`, which the launcher already uses.
 
 ## What it checks
 
@@ -52,21 +60,17 @@ same bytes (and the same hash).
   "download_url": "https://cdn.playgenerals.online/GeneralsOnline_portable_250101.zip",
   "size": 364,
   "release_notes": "https://playgenerals.online/patchnotes/250101",
-  "sha256": "C340466B6981013EA1F342809A3A089854A4730492B2FAF6892143051B6E736B",
-  "required": true
+  "sha256": "C340466B6981013EA1F342809A3A089854A4730492B2FAF6892143051B6E736B"
 }
 ```
 
 `sha256` is upper-case (as the C# launcher writes it). `release_notes` is `null` without
-`--notes`. `required` is omitted unless `--required` is given. The C# launcher ignores unknown
-properties, so a manifest with `required` still works there.
+`--notes`. There is no "required" field: every content update is mandatory.
 
-### `required`
+### Updates are mandatory
 
-`required: true` means the online service needs this version: the launcher treats the update as
-mandatory and hides "Play without updating". Absent or `false` keeps today's behaviour, where
-the player may skip the update. (The launcher reads it from `UpdateManifest.required`; a value
-that is not a boolean makes the manifest invalid.)
+Every content update is mandatory: the launcher only lets the game start without updating when
+the update server cannot be reached (offline). There is nothing to mark in the manifest.
 
 ## What it does not do
 
