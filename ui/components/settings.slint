@@ -24,32 +24,35 @@ export component SettingRow inherits Rectangle {
 
     // The label column (at the start edge) is `column` wide, 20 px from the control column.
     private property <length> column: root.width - root.control-width - 20px;
-    private property <length> text-height: label-text.preferred-height
+    private property <length> text-height: label-box.preferred-height
         + (root.hint == "" ? 0px : 2px + hint-box.preferred-height);
     // 40 px with a label only (room for the 32 px controls), about 48 px with a one-line hint. The
     // padding is 3 px (it was 6 px with the 1.44 em line height of the first merged font): the lines
     // grew with the 1.54 em metrics and the rows keep their height.
     height: Math.max(40px, Math.ceil((root.text-height + 3px) / 1px) * 1px);
     clip: true;
-    label-text := Text {
+    // Wrapping text is measured right in a one-child layout (see docs/LOCALIZATION.md).
+    label-box := HorizontalLayout {
         x: Locale.start-x(0px, self.width, parent.width);
         y: (root.height - root.text-height) / 2;
         width: root.column;
         height: self.preferred-height;
-        text: root.label;
-        horizontal-alignment: Locale.start;
-        color: Theme.text;
-        font-size: 15px;
-        font-weight: 700;
-        overflow: elide;
         opacity: root.enabled ? 1 : 0.4;
+        Text {
+            text: root.label;
+            wrap: word-wrap;
+            horizontal-alignment: Locale.start;
+            color: Theme.text;
+            font-size: 15px;
+            font-weight: 700;
+        }
     }
     // A wrapping text is measured right only in a layout of its own that is a direct child of an
     // item with a width (see docs/LOCALIZATION.md): a one-child `HorizontalLayout` whose
     // `preferred-height` the row reads.
     hint-box := HorizontalLayout {
         x: Locale.start-x(0px, self.width, parent.width);
-        y: (root.height - root.text-height) / 2 + label-text.preferred-height + 2px;
+        y: (root.height - root.text-height) / 2 + label-box.preferred-height + 2px;
         width: root.column;
         height: root.hint == "" ? 0px : self.preferred-height;
         opacity: root.enabled ? 1 : 0.4;
@@ -59,7 +62,8 @@ export component SettingRow inherits Rectangle {
             color: Theme.muted;
             font-size: 12.5px;
             wrap: root.hint-is-value ? TextWrap.no-wrap : TextWrap.word-wrap;
-            overflow: elide;
+            // value: a path, when `hint-is-value` (a hint is wrapped and the row grows)
+            overflow: root.hint-is-value ? TextOverflow.elide : TextOverflow.clip;
         }
     }
     VerticalLayout {
@@ -87,10 +91,11 @@ export component Section inherits VerticalLayout {
     in property <color> note-color: Theme.muted;
     spacing: 0px;
     Rectangle {
-        height: 26px;
+        // 26 px with a one-line note; a note that wraps (it is a message) makes the header taller.
+        height: root.note == "" ? 26px : Math.max(26px, note-box.preferred-height + 5px);
         Text {
             x: Locale.start-x(0px, self.width, parent.width);
-            y: parent.height - self.height - 5px;
+            y: 5px;
             horizontal-alignment: Locale.start;
             width: parent.width - (root.note == "" ? 0px : parent.width * 0.5);
             height: 16px;
@@ -99,19 +104,22 @@ export component Section inherits VerticalLayout {
             font-size: 12px;
             font-weight: 700;
             letter-spacing: Theme.tracking(1.4px);
+            // value: a short heading
             overflow: elide;
         }
-        if root.note != "": Text {
+        note-box := HorizontalLayout {
             x: Locale.end-x(0px, self.width, parent.width);
-            y: parent.height - self.height - 5px;
+            y: 5px;
             width: parent.width * 0.5;
-            height: 16px;
-            text: root.note;
-            color: root.note-color;
-            font-size: 13px;
-            font-weight: 600;
-            horizontal-alignment: Locale.end;
-            overflow: elide;
+            height: root.note == "" ? 0px : self.preferred-height;
+            Text {
+                text: root.note;
+                wrap: word-wrap;
+                color: root.note-color;
+                font-size: 13px;
+                font-weight: 600;
+                horizontal-alignment: Locale.end;
+            }
         }
         Rectangle {
             y: parent.height - 1px;

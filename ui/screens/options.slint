@@ -11,15 +11,20 @@ import { Section, SettingRow } from "../components/settings.slint";
 import { Select } from "../components/field.slint";
 import { GameplayTab, DisplayTab, AudioTab, SocialTab } from "settings-tabs.slint";
 
-// One diagnostics line: tone dot, title, detail and an optional status pill.
+// One diagnostics line: tone dot, title, detail and an optional status pill. Title and detail wrap
+// when they do not fit beside the pill, and the line grows by the extra lines (48 px with one line
+// each); nothing is elided.
 component DiagLine inherits Rectangle {
     in property <string> title;
     in property <string> detail;
     in property <string> status;
     in property <string> tone: "muted";
     in property <bool> last: false;
-    height: 48px;
     private property <length> pill-room: root.status == "" ? 0px : 104px;
+    // The extra height of wrapped lines: a line is 1.54 em tall.
+    private property <length> title-extra: Math.max(0px, title-box.preferred-height - 14.5px * 1.54);
+    private property <length> detail-extra: Math.max(0px, detail-box.preferred-height - 13px * 1.54);
+    height: 48px + root.title-extra + root.detail-extra;
     Rectangle {
         x: Locale.start-x(0px, self.width, parent.width);
         y: (parent.height - self.height) / 2;
@@ -31,28 +36,33 @@ component DiagLine inherits Rectangle {
             : root.tone == "danger" ? Theme.danger
             : Theme.empty;
     }
-    Text {
+    // Wrapping text is measured right in a one-child layout (see docs/LOCALIZATION.md).
+    title-box := HorizontalLayout {
         x: Locale.start-x(24px, self.width, parent.width);
         y: 3px;
         width: parent.width - 24px - root.pill-room;
-        height: 21px;
-        horizontal-alignment: Locale.start;
-        text: root.title;
-        color: Theme.text;
-        font-size: 14.5px;
-        font-weight: 700;
-        overflow: elide;
+        height: self.preferred-height;
+        Text {
+            horizontal-alignment: Locale.start;
+            text: root.title;
+            wrap: word-wrap;
+            color: Theme.text;
+            font-size: 14.5px;
+            font-weight: 700;
+        }
     }
-    Text {
+    detail-box := HorizontalLayout {
         x: Locale.start-x(24px, self.width, parent.width);
-        y: 26px;
+        y: 26px + root.title-extra;
         width: parent.width - 24px - root.pill-room;
-        height: 19px;
-        horizontal-alignment: Locale.start;
-        text: root.detail;
-        color: Theme.muted;
-        font-size: 13px;
-        overflow: elide;
+        height: self.preferred-height;
+        Text {
+            horizontal-alignment: Locale.start;
+            text: root.detail;
+            wrap: word-wrap;
+            color: Theme.muted;
+            font-size: 13px;
+        }
     }
     if root.status != "": Rectangle {
         x: Locale.end-x(0px, self.width, parent.width);
@@ -158,6 +168,7 @@ component PathRow inherits Rectangle {
         text: root.path;
         color: Theme.text;
         font-size: 14px;
+        // value: a folder path
         overflow: elide;
     }
     Rectangle {
@@ -227,10 +238,15 @@ component ResetAction inherits Rectangle {
         pack: stretch;
     }
     touch := TouchArea { clicked => { menu.show(); } }
+    // The widest of the three menu labels (hidden twins), so that the menu is as wide as the
+    // longest translation needs and no label is cut.
+    m-page := Text { visible: false; text: @tr("Reset {} to defaults", root.tab-name); font-size: 15px; }
+    m-all := Text { visible: false; text: @tr("Reset all pages"); font-size: 15px; }
+    m-undo := Text { visible: false; text: @tr("Undo last reset"); font-size: 15px; }
     menu := PopupWindow {
         x: Locale.end-x(0px, self.width, parent.width);
         y: parent.height + 6px;
-        width: 292px;
+        width: max(292px, Math.max(m-page.preferred-width, Math.max(m-all.preferred-width, m-undo.preferred-width)) + 24px + 10px);
         height: 3 * 34px + 10px;
         Rectangle {
             background: Theme.surface;
@@ -252,7 +268,6 @@ component ResetAction inherits Rectangle {
                         color: Theme.text;
                         font-size: 15px;
                         vertical-alignment: center;
-                        overflow: elide;
                     }
                     page-touch := TouchArea {
                         clicked => {
@@ -589,6 +604,7 @@ export component OptionsView inherits Rectangle {
                     font-size: 22px;
                     font-weight: 700;
                     vertical-alignment: center;
+                    // value: a page name (at most 280 px of 22 px bold in the longest language)
                     overflow: elide;
                 }
                 if root.settings-page: ResetAction {
@@ -619,6 +635,7 @@ export component OptionsView inherits Rectangle {
                     font-size: 22px;
                     font-weight: 700;
                     vertical-alignment: center;
+                    // value: a page name
                     overflow: elide;
                 }
             }
