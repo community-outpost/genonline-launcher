@@ -18,8 +18,13 @@ pub mod system;
 pub mod view;
 
 use crate::{
-    api::StatsClient, config::UpdaterSettings, fsutil, inventory, log, patch::PatchDetector,
-    settings::json::GameSettingsFile, version,
+    api::StatsClient,
+    config::UpdaterSettings,
+    fsutil, inventory, log,
+    patch::PatchDetector,
+    settings::json::GameSettingsFile,
+    vcruntime::{RuntimeStatus, RuntimeVersion},
+    version,
 };
 use chrono::{DateTime, Local};
 use std::{
@@ -540,10 +545,17 @@ pub fn run_local_checks(context: &Context, result: &mut DiagnosticsResult) {
     } else {
         CheckResult::failed(format!("Unsupported {}", os.version_string()))
     };
-    result.visual_cpp_runtime = if context.system.visual_cpp_x86_installed() {
-        CheckResult::passed("Visual C++ 2015\u{2013}2022 x86 installed")
-    } else {
-        CheckResult::failed("Visual C++ 2015\u{2013}2022 x86 is missing")
+    let minimum =
+        RuntimeVersion::parse(&context.updater.game_runtime.minimum_version).unwrap_or_default();
+    result.visual_cpp_runtime = match context.system.visual_cpp_x86(minimum) {
+        RuntimeStatus::Present { version } => CheckResult::passed(format!(
+            "Visual C++ 2015\u{2013}2022 x86 installed ({version})"
+        )),
+        RuntimeStatus::Outdated { version } => CheckResult::warning(format!(
+            "Visual C++ 2015\u{2013}2022 x86 {version} is older than the required {minimum}; \
+             install it in Options > Troubleshooting"
+        )),
+        RuntimeStatus::Missing => CheckResult::failed("Visual C++ 2015\u{2013}2022 x86 is missing"),
     };
 }
 
@@ -729,7 +741,7 @@ mod tests {
         );
         assert_eq!(
             r.visual_cpp_runtime,
-            CheckResult::passed("Visual C++ 2015\u{2013}2022 x86 installed")
+            CheckResult::passed("Visual C++ 2015\u{2013}2022 x86 installed (14.51.36247)")
         );
         assert_eq!(r.cpu_name, "Test CPU");
         assert_eq!(r.graphics_adapters.len(), 1);
@@ -807,6 +819,7 @@ mod tests {
                 build: 9600,
             },
             vc: false,
+            vc_version: None,
         });
         let mut r = DiagnosticsResult::default();
         run_local_checks(&context, &mut r);
@@ -818,6 +831,26 @@ mod tests {
         assert_eq!(
             r.visual_cpp_runtime,
             CheckResult::failed("Visual C++ 2015\u{2013}2022 x86 is missing")
+        );
+    }
+
+    #[test]
+    fn an_outdated_visual_cpp_runtime_is_a_warning_with_the_versions() {
+        let game = tempfile::tempdir().unwrap();
+        let docs = tempfile::tempdir().unwrap();
+        let mut context = context(game.path(), docs.path());
+        context.system = Arc::new(FakeSystem {
+            vc: true,
+            vc_version: Some(RuntimeVersion::new(14, 30, 30704)),
+            ..FakeSystem::default()
+        });
+        let mut r = DiagnosticsResult::default();
+        run_local_checks(&context, &mut r);
+        assert_eq!(r.visual_cpp_runtime.status, CheckStatus::Warning);
+        let detail = &r.visual_cpp_runtime.detail;
+        assert!(
+            detail.contains("14.30.30704") && detail.contains("14.51.36247"),
+            "{detail}"
         );
     }
 

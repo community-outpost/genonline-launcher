@@ -16,6 +16,7 @@ use generals_online_prototype::{
     },
     text,
     updater::Progress,
+    vcruntime::{RuntimeAction, RuntimeOutcome, RuntimeReport, RuntimeStatus, RuntimeVersion},
     version::{self, PatchStatus},
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -108,6 +109,87 @@ impl Upd {
                 page.reduce(Event::Recovery(RecoveryCheck::NeedsElevation));
             }
             _ => {}
+        }
+    }
+}
+
+/// The Visual C++ runtime of a fixture: the home offer and the Troubleshooting row.
+#[derive(Clone, Copy, PartialEq)]
+enum Rt {
+    Present,
+    Missing,
+    Outdated,
+    /// The last attempt failed with the exit code of the Microsoft installer.
+    MissingFailed,
+    /// Troubleshooting: the user declined the prompt (a note, no error).
+    MissingCancelled,
+    /// The installation is running: downloading, waiting for the prompt, applying.
+    Downloading,
+    Permission,
+    Applying,
+    /// Troubleshooting: the helper finished and Windows must restart.
+    RestartNote,
+}
+
+impl Rt {
+    fn status(self) -> RuntimeStatus {
+        match self {
+            Self::Present | Self::RestartNote => RuntimeStatus::Present {
+                version: RuntimeVersion::new(14, 51, 36247),
+            },
+            Self::Outdated => RuntimeStatus::Outdated {
+                version: RuntimeVersion::new(14, 38, 33135),
+            },
+            _ => RuntimeStatus::Missing,
+        }
+    }
+
+    /// Drives the real reducer to the state.
+    fn apply(self, page: &mut MainPage, language: Language) {
+        page.reduce(Event::RuntimeChecked(self.status()));
+        match self {
+            Self::MissingFailed => {
+                page.reduce(Event::LastRuntimeFailed {
+                    message: text::runtime_failure_text(
+                        &RuntimeReport::from_outcome(RuntimeOutcome::Failed(1603)),
+                        language,
+                    ),
+                });
+            }
+            Self::Downloading | Self::Permission | Self::Applying => {
+                page.reduce(Event::RuntimeInstallRequested(RuntimeAction::Install));
+                page.reduce(Event::RuntimeProgress(Progress::Downloading {
+                    received: 3_145_728,
+                    total: 6_941_536,
+                }));
+                if matches!(self, Self::Permission | Self::Applying) {
+                    page.reduce(Event::RuntimeProgress(Progress::Verifying));
+                    page.reduce(Event::RuntimeProgress(Progress::WaitingForPermission));
+                }
+                if self == Self::Applying {
+                    page.reduce(Event::RuntimeHelperStarted);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The result line under the Troubleshooting action: text and whether it is an error.
+    fn message(self, language: Language) -> (String, bool) {
+        match self {
+            Self::MissingFailed => text::runtime_result_line(
+                &RuntimeReport::from_outcome(RuntimeOutcome::Failed(1603)),
+                language,
+            ),
+            Self::MissingCancelled => text::runtime_result_line(
+                &RuntimeReport::from_outcome(RuntimeOutcome::Cancelled),
+                language,
+            ),
+            Self::RestartNote => text::runtime_result_line(
+                &RuntimeReport::from_outcome(RuntimeOutcome::RestartRequired),
+                language,
+            ),
+            _ => (String::new(), false),
         }
     }
 }
@@ -221,6 +303,8 @@ struct Shot {
     net: Net,
     /// Anti-cheat row of Troubleshooting.
     eac: Eac,
+    /// Visual C++ runtime (home offer and Troubleshooting row).
+    rt: Rt,
     /// An install-or-repair failure line under the button.
     eac_error: bool,
     /// The diagnostics run of Troubleshooting.
@@ -248,6 +332,7 @@ const BASE: Shot = Shot {
     update: Upd::UpToDate,
     net: Net::Online,
     eac: Eac::Installed,
+    rt: Rt::Present,
     eac_error: false,
     diag: Diag::Idle,
     patch: PatchFix::Recognized,
@@ -938,6 +1023,122 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
+            name: "home-runtime-missing",
+            stage: 3,
+            rt: Rt::Missing,
+            ..BASE
+        },
+        Shot {
+            name: "home-runtime-missing-de",
+            stage: 3,
+            language: 1,
+            rt: Rt::Missing,
+            ..BASE
+        },
+        Shot {
+            name: "home-runtime-outdated",
+            stage: 3,
+            rt: Rt::Outdated,
+            ..BASE
+        },
+        Shot {
+            name: "home-runtime-failed",
+            stage: 3,
+            rt: Rt::MissingFailed,
+            ..BASE
+        },
+        Shot {
+            name: "home-runtime-failed-de",
+            stage: 3,
+            language: 1,
+            rt: Rt::MissingFailed,
+            ..BASE
+        },
+        Shot {
+            name: "home-runtime-downloading",
+            stage: 3,
+            rt: Rt::Downloading,
+            ..BASE
+        },
+        Shot {
+            name: "home-runtime-permission-de",
+            stage: 3,
+            language: 1,
+            rt: Rt::Permission,
+            ..BASE
+        },
+        Shot {
+            name: "home-runtime-applying",
+            stage: 3,
+            rt: Rt::Applying,
+            ..BASE
+        },
+        Shot {
+            name: "home-runtime-update-available",
+            stage: 3,
+            rt: Rt::Missing,
+            update: Upd::Available,
+            ..BASE
+        },
+        Shot {
+            name: "home-runtime-update-available-de",
+            stage: 3,
+            language: 1,
+            rt: Rt::Missing,
+            update: Upd::Available,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-options-troubleshooting-runtime-missing",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 5,
+            rt: Rt::Missing,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-options-troubleshooting-runtime-outdated-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 5,
+            rt: Rt::Outdated,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-options-troubleshooting-runtime-failed",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 5,
+            rt: Rt::MissingFailed,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-options-troubleshooting-runtime-cancelled-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 5,
+            rt: Rt::MissingCancelled,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-options-troubleshooting-runtime-restart",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 5,
+            rt: Rt::RestartNote,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-options-troubleshooting-runtime-present-de",
+            stage: 3,
+            language: 1,
+            launcher_view: 1,
+            options_tab: 5,
+            ..BASE
+        },
+        Shot {
             name: "options-gameplay",
             stage: 3,
             launcher_view: 1,
@@ -1323,6 +1524,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.set_has_test_client(true);
         let mut page = shot.net.page();
         shot.update.apply(&mut page);
+        shot.rt.apply(&mut page, language);
         let view = page.view();
         let stats = page.stats.unwrap_or_default();
         app.set_game_running(page.game_running);
@@ -1390,6 +1592,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         app.set_eac_message(message.into());
         app.set_eac_message_error(shot.eac_error);
+        let runtime_status = shot.rt.status();
+        let (detail, status, tone) =
+            text::runtime_row(Some(&runtime_status), "14.51.36247", language);
+        let diagnostics = app.global::<Diagnostics>();
+        diagnostics.set_runtime_detail(detail.into());
+        diagnostics.set_runtime_status(status.into());
+        diagnostics.set_runtime_tone(tone.into());
+        let (action, enabled) = text::runtime_action(Some(&runtime_status), page.busy(), language);
+        diagnostics.set_runtime_action_text(action.into());
+        diagnostics.set_runtime_action_enabled(enabled);
+        let (message, is_error) = shot.rt.message(language);
+        diagnostics.set_runtime_message(message.into());
+        diagnostics.set_runtime_message_error(is_error);
         apply_options_fixtures(&app, &shot, language);
         apply_prefs_fixture(&app, &shot, language);
         // Mock time also drives the radar sweep and pings; 1.13s steps keep the sweep off its start angle.

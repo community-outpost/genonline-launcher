@@ -11,13 +11,17 @@ use super::{
     helper::{self, Elevator, HelperSystem},
     journal::{self, FaultPlan, Recovery},
     prepare, result,
-    testkit::{Node, make_dir_link, snapshot},
+    runtime::{self, RuntimeRunner},
+    testkit::{Node, fake_runtime_pin, make_dir_link, snapshot},
     update_required,
 };
 use crate::{
-    config::UpdaterSettings,
+    config::{GameRuntime, UpdaterSettings},
     inventory,
+    paths::AppPaths,
+    restart,
     testutil::{Reply, Server, zip_bytes},
+    vcruntime::{self, RuntimeAction, RuntimeOutcome},
 };
 use std::{
     collections::BTreeMap,
@@ -566,10 +570,35 @@ impl Elevator for CancelledUac {
     }
 }
 
+/// Answers every redistributable run with `code`; never starts anything.
+#[derive(Default)]
+struct FakeRuntime {
+    code: i32,
+    calls: Mutex<Vec<Vec<String>>>,
+    /// The game's executable as seen by the redistributable (proves the files committed first).
+    seen_game_exe: Mutex<Vec<Option<Vec<u8>>>>,
+    game_exe: Option<PathBuf>,
+}
+
+impl RuntimeRunner for FakeRuntime {
+    fn run(&self, _installer: &Path, args: &[&str], _working_dir: &Path) -> io::Result<i32> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(args.iter().map(|a| (*a).to_owned()).collect());
+        self.seen_game_exe
+            .lock()
+            .unwrap()
+            .push(self.game_exe.as_ref().and_then(|p| fs::read(p).ok()));
+        Ok(self.code)
+    }
+}
+
 #[derive(Default)]
 struct FakeSystem {
     exe: Mutex<Option<PathBuf>>,
     eac: FakeEac,
+    runtime: FakeRuntime,
     relaunched: Mutex<Vec<(PathBuf, Option<PathBuf>)>>,
     waited: Mutex<Vec<u32>>,
 }
@@ -586,6 +615,12 @@ impl HelperSystem for FakeSystem {
     }
     fn eac(&self) -> &dyn EacInstaller {
         &self.eac
+    }
+    fn runtime_runner(&self) -> &dyn RuntimeRunner {
+        &self.runtime
+    }
+    fn game_runtime(&self) -> Result<GameRuntime, UpdateError> {
+        Ok(fake_runtime_pin(RUNTIME_BYTES))
     }
     fn relaunch(&self, executable: &Path, data_dir: Option<&Path>) -> io::Result<()> {
         self.relaunched
@@ -840,4 +875,452 @@ fn tracked_setup_returns_3010_when_eac_needs_a_restart() {
     assert_eq!(code, helper::EXIT_RESTART_REQUIRED);
     assert!(system.relaunched.lock().unwrap().is_empty());
     assert!(fx.game.join("EasyAntiCheat/Settings.json").is_file());
+}
+
+// ---- Visual C++ runtime through the helper ---------------------------------------------------
+
+const RUNTIME_BYTES: &[u8] = b"fake VC runtime installer";
+
+/// Puts the (fake) redistributable where the launcher stages it.
+fn stage_runtime(staging: &Path, bytes: &[u8]) {
+    let path = runtime::staged_path(staging, "VC_redist.x86.exe");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, bytes).unwrap();
+}
+
+/// A helper run of an update with a staged runtime. Returns the exit code, the system and the
+/// sandbox paths.
+fn update_with_runtime(
+    fx: &Fixture,
+    staging: &Path,
+    exit_code: i32,
+    play_after: bool,
+) -> (i32, FakeSystem, AppPaths) {
+    let data_dir = fx.dir.path().join("data");
+    let system = FakeSystem {
+        runtime: FakeRuntime {
+            code: exit_code,
+            game_exe: Some(fx.game.join("GeneralsOnlineZH_60.exe")),
+            ..FakeRuntime::default()
+        },
+        ..FakeSystem::default()
+    };
+    *system.exe.lock().unwrap() = Some(staging.join("helper").join(helper::HELPER_EXE));
+    let args = helper::apply_arguments_with_runtime(
+        &request(fx, staging, false),
+        Path::new("GenOnlineLauncher.exe"),
+        9,
+        Some(&data_dir),
+        play_after,
+        Some(RuntimeAction::Install),
+    );
+    let code = helper::execute(helper::parse(&args).unwrap(), &system);
+    (code, system, AppPaths::with_data_dir(&data_dir))
+}
+
+#[test]
+fn the_runtime_runs_after_the_game_files_committed() {
+    let fx = fixture();
+    let staging = stage(&fx, &package());
+    stage_runtime(&staging, RUNTIME_BYTES);
+    let (code, system, _) = update_with_runtime(&fx, &staging, 0, true);
+    assert_eq!(code, helper::EXIT_OK);
+    assert_eq!(
+        *system.runtime.calls.lock().unwrap(),
+        [["/install", "/quiet", "/norestart"]]
+    );
+    // By the time the redistributable ran, the new executable was already in place.
+    assert_eq!(
+        *system.runtime.seen_game_exe.lock().unwrap(),
+        [Some(NEW_EXE.to_vec())]
+    );
+    let report = result::take(&fx.updates).unwrap();
+    assert!(report.ok && !report.runtime_only, "{report:?}");
+    assert_eq!(
+        report.runtime.as_ref().map(|r| r.outcome),
+        Some(RuntimeOutcome::Installed)
+    );
+    // The runtime is in place: "Update and play" still starts the game.
+    assert!(report.should_auto_launch());
+}
+
+#[test]
+fn a_failed_runtime_does_not_roll_back_the_game_files() {
+    let fx = fixture();
+    let staging = stage(&fx, &package());
+    stage_runtime(&staging, RUNTIME_BYTES);
+    let (code, system, _) = update_with_runtime(&fx, &staging, 1603, true);
+    // The update itself succeeded.
+    assert_eq!(code, helper::EXIT_OK);
+    assert_eq!(
+        fs::read(fx.game.join("GeneralsOnlineZH_60.exe")).unwrap(),
+        NEW_EXE
+    );
+    assert_eq!(fs::read(fx.game.join("Data/INI/new.ini")).unwrap(), b"ini");
+    assert_eq!(
+        fs::read(fx.game.join(".generalsonline-version")).unwrap(),
+        b"240117"
+    );
+    assert!(!fx.game.join("dbghelp.dll").exists());
+    assert_eq!(system.relaunched.lock().unwrap().len(), 1);
+    let report = result::take(&fx.updates).unwrap();
+    assert!(report.ok && report.restored, "{report:?}");
+    assert_eq!(
+        report.runtime.as_ref().map(|r| r.outcome),
+        Some(RuntimeOutcome::Failed(1603))
+    );
+    // The game would not start without the runtime: no auto-launch.
+    assert!(!report.play_after && !report.should_auto_launch());
+}
+
+#[test]
+fn a_cancelled_runtime_setup_is_reported_without_an_error() {
+    let fx = fixture();
+    let staging = stage(&fx, &package());
+    stage_runtime(&staging, RUNTIME_BYTES);
+    let (code, _, _) = update_with_runtime(&fx, &staging, 1602, true);
+    assert_eq!(code, helper::EXIT_OK);
+    let report = result::take(&fx.updates).unwrap();
+    let runtime = report.runtime.unwrap();
+    assert_eq!(runtime.outcome, RuntimeOutcome::Cancelled);
+    assert!(runtime.failure_message().is_none());
+    assert!(!report.play_after);
+}
+
+#[test]
+fn a_runtime_restart_writes_the_marker_and_the_result() {
+    for exit_code in [3010, 1641] {
+        let fx = fixture();
+        let staging = stage(&fx, &package());
+        stage_runtime(&staging, RUNTIME_BYTES);
+        let (code, _, paths) = update_with_runtime(&fx, &staging, exit_code, true);
+        assert_eq!(code, helper::EXIT_OK);
+        let report = result::take(&fx.updates).unwrap();
+        assert!(report.ok && report.restart_required, "{report:?}");
+        assert_eq!(
+            report.runtime.map(|r| r.outcome),
+            Some(RuntimeOutcome::RestartRequired)
+        );
+        // Installed, so the game can start; Windows still has to restart.
+        assert!(report.play_after);
+        let marker = restart::pending_now(&paths.pending_restart()).unwrap();
+        assert_eq!(marker.component, vcruntime::COMPONENT);
+    }
+}
+
+#[test]
+fn a_swapped_runtime_installer_is_not_executed_but_the_update_stands() {
+    let fx = fixture();
+    let staging = stage(&fx, &package());
+    // Different bytes of the same length, as a local attacker would drop in.
+    stage_runtime(&staging, b"FAKE vc RUNTIME INSTALLER");
+    let (code, system, _) = update_with_runtime(&fx, &staging, 0, true);
+    assert_eq!(code, helper::EXIT_OK);
+    assert!(system.runtime.calls.lock().unwrap().is_empty());
+    assert_eq!(
+        fs::read(fx.game.join("GeneralsOnlineZH_60.exe")).unwrap(),
+        NEW_EXE
+    );
+    let report = result::take(&fx.updates).unwrap();
+    let runtime = report.runtime.unwrap();
+    assert!(runtime.did_not_run() && !runtime.outcome.succeeded());
+    assert!(!report.play_after);
+}
+
+#[test]
+fn a_failed_apply_never_runs_the_runtime() {
+    let fx = fixture();
+    // The copy of this destination fails midway and rolls back.
+    fs::create_dir_all(fx.game.join("Data/INI/new.ini")).unwrap();
+    let staging = stage(&fx, &package());
+    stage_runtime(&staging, RUNTIME_BYTES);
+    let before = tree(&fx);
+    let (code, system, _) = update_with_runtime(&fx, &staging, 0, true);
+    assert_eq!(code, helper::EXIT_FAILED);
+    assert_eq!(tree(&fx), before);
+    assert!(system.runtime.calls.lock().unwrap().is_empty());
+    let report = result::take(&fx.updates).unwrap();
+    assert!(!report.ok && report.runtime.is_none(), "{report:?}");
+}
+
+#[test]
+fn an_update_without_a_runtime_action_never_runs_one() {
+    let fx = fixture();
+    let staging = stage(&fx, &package());
+    // Even a staged installer is ignored without the explicit argument.
+    stage_runtime(&staging, RUNTIME_BYTES);
+    let system = FakeSystem::default();
+    *system.exe.lock().unwrap() = Some(staging.join("helper").join(helper::HELPER_EXE));
+    let args = helper::apply_arguments(
+        &request(&fx, &staging, false),
+        Path::new("GenOnlineLauncher.exe"),
+        9,
+        Some(&fx.dir.path().join("data")),
+        false,
+    );
+    assert_eq!(
+        helper::execute(helper::parse(&args).unwrap(), &system),
+        helper::EXIT_OK
+    );
+    assert!(system.runtime.calls.lock().unwrap().is_empty());
+    assert!(result::take(&fx.updates).unwrap().runtime.is_none());
+}
+
+/// A runtime-only staging folder: the helper copy and the installer, no payload.
+fn runtime_staging(fx: &Fixture, bytes: &[u8]) -> PathBuf {
+    let staging = fx.updates.join("runtime-test");
+    fs::create_dir_all(staging.join("helper")).unwrap();
+    fs::write(staging.join("helper").join(helper::HELPER_EXE), b"helper").unwrap();
+    stage_runtime(&staging, bytes);
+    staging
+}
+
+fn run_runtime_only(
+    fx: &Fixture,
+    staging: &Path,
+    exe: Option<PathBuf>,
+    exit_code: i32,
+    action: RuntimeAction,
+) -> (i32, FakeSystem, AppPaths) {
+    let data_dir = fx.dir.path().join("data");
+    let system = FakeSystem {
+        runtime: FakeRuntime {
+            code: exit_code,
+            ..FakeRuntime::default()
+        },
+        ..FakeSystem::default()
+    };
+    *system.exe.lock().unwrap() = exe;
+    let args = helper::install_runtime_arguments(
+        staging,
+        action,
+        Path::new("GenOnlineLauncher.exe"),
+        77,
+        Some(&data_dir),
+    );
+    let code = helper::execute(helper::parse(&args).unwrap(), &system);
+    (code, system, AppPaths::with_data_dir(&data_dir))
+}
+
+fn helper_in(staging: &Path) -> Option<PathBuf> {
+    Some(staging.join("helper").join(helper::HELPER_EXE))
+}
+
+#[test]
+fn the_runtime_only_mode_installs_reports_and_relaunches() {
+    let fx = fixture();
+    let before = tree(&fx);
+    let staging = runtime_staging(&fx, RUNTIME_BYTES);
+    let (code, system, _) = run_runtime_only(
+        &fx,
+        &staging,
+        helper_in(&staging),
+        0,
+        RuntimeAction::Install,
+    );
+    assert_eq!(code, helper::EXIT_OK);
+    assert_eq!(*system.waited.lock().unwrap(), [77]);
+    assert_eq!(
+        *system.runtime.calls.lock().unwrap(),
+        [["/install", "/quiet", "/norestart"]]
+    );
+    assert_eq!(system.relaunched.lock().unwrap().len(), 1);
+    let report = result::take(&fx.updates).unwrap();
+    assert!(report.ok && report.runtime_only && report.version.is_empty());
+    assert!(!report.should_auto_launch());
+    assert_eq!(
+        report.runtime.map(|r| r.outcome),
+        Some(RuntimeOutcome::Installed)
+    );
+    // No game or documents file was touched.
+    assert_eq!(tree(&fx), before);
+}
+
+#[test]
+fn the_runtime_only_mode_can_repair() {
+    let fx = fixture();
+    let staging = runtime_staging(&fx, RUNTIME_BYTES);
+    let (_, system, _) =
+        run_runtime_only(&fx, &staging, helper_in(&staging), 0, RuntimeAction::Repair);
+    assert_eq!(
+        *system.runtime.calls.lock().unwrap(),
+        [["/repair", "/quiet", "/norestart"]]
+    );
+}
+
+#[test]
+fn the_runtime_only_exit_codes_and_the_restart_marker() {
+    let fx = fixture();
+    let staging = runtime_staging(&fx, RUNTIME_BYTES);
+    let run = |exit_code: i32| {
+        let (code, _, paths) = run_runtime_only(
+            &fx,
+            &staging,
+            helper_in(&staging),
+            exit_code,
+            RuntimeAction::Install,
+        );
+        (code, result::take(&fx.updates).unwrap(), paths)
+    };
+    let (code, report, _) = run(1638);
+    assert!(code == helper::EXIT_OK && report.ok);
+    let (code, report, paths) = run(3010);
+    assert_eq!(code, helper::EXIT_RESTART_REQUIRED);
+    assert!(report.ok && report.restart_required);
+    let marker = restart::pending_now(&paths.pending_restart()).unwrap();
+    assert_eq!(marker.component, vcruntime::COMPONENT);
+    let _ = fs::remove_file(paths.pending_restart());
+    let (code, report, paths) = run(1223);
+    assert_eq!(code, helper::EXIT_FAILED);
+    assert!(!report.ok && report.message.is_none(), "{report:?}");
+    assert_eq!(
+        report.runtime.map(|r| r.outcome),
+        Some(RuntimeOutcome::Cancelled)
+    );
+    let (code, report, _) = run(1603);
+    assert_eq!(code, helper::EXIT_FAILED);
+    assert!(!report.ok && report.message.unwrap().contains("1603"));
+    // Neither failure nor cancellation left a restart marker.
+    assert!(restart::pending_now(&paths.pending_restart()).is_none());
+}
+
+#[test]
+fn the_runtime_only_mode_refuses_a_foreign_helper_and_a_swapped_file() {
+    let fx = fixture();
+    let staging = runtime_staging(&fx, RUNTIME_BYTES);
+    // Not started from `<staging>\helper\GenOnlineLauncher.exe`.
+    let (code, system, _) = run_runtime_only(
+        &fx,
+        &staging,
+        Some(fx.dir.path().join("GenOnlineLauncher.exe")),
+        0,
+        RuntimeAction::Install,
+    );
+    assert_eq!(code, helper::EXIT_FAILED);
+    assert!(system.runtime.calls.lock().unwrap().is_empty());
+    assert!(!result::take(&fx.updates).unwrap().ok);
+    // Swapped bytes.
+    let swapped = runtime_staging(&fx, b"FAKE VC runtime INSTALLER");
+    let (code, system, _) = run_runtime_only(
+        &fx,
+        &swapped,
+        helper_in(&swapped),
+        0,
+        RuntimeAction::Install,
+    );
+    assert_eq!(code, helper::EXIT_FAILED);
+    assert!(system.runtime.calls.lock().unwrap().is_empty());
+    let report = result::take(&fx.updates).unwrap();
+    assert!(!report.ok && report.runtime.unwrap().did_not_run());
+}
+
+async fn serve_runtime(body: &[u8]) -> (Server, runtime::RuntimePackage) {
+    let server = Server::start().await;
+    server.route("GET /VC_redist.x86.exe", Reply::ok(body.to_vec()));
+    let package = runtime::RuntimePackage::for_test(
+        &fake_runtime_pin(RUNTIME_BYTES),
+        &server.url("/VC_redist.x86.exe"),
+    );
+    (server, package)
+}
+
+#[tokio::test]
+async fn the_runtime_only_flow_end_to_end_with_a_mock_download() {
+    let (_server, package) = serve_runtime(RUNTIME_BYTES).await;
+    let fx = fixture();
+    let launcher_exe = fx.dir.path().join("GenOnlineLauncher.exe");
+    fs::write(&launcher_exe, b"launcher").unwrap();
+    let prepared = prepare::prepare_runtime(
+        &runtime::http_client().unwrap(),
+        &package,
+        &fx.updates,
+        &launcher_exe,
+        &|_| {},
+        &Cancel::new(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        prepared
+            .staging
+            .parent()
+            .is_some_and(|p| p.ends_with("Updates"))
+    );
+    assert_eq!(fs::read(&prepared.helper).unwrap(), b"launcher");
+    assert_eq!(
+        fs::read(runtime::staged_path(&prepared.staging, "VC_redist.x86.exe")).unwrap(),
+        RUNTIME_BYTES
+    );
+    let elevator = InProcessElevator {
+        system: FakeSystem::default(),
+        exit_code: Mutex::new(None),
+    };
+    prepare::start_runtime_helper(
+        &prepared,
+        RuntimeAction::Install,
+        &launcher_exe,
+        4242,
+        Some(&fx.dir.path().join("data")),
+        &elevator,
+        &fx.updates,
+    )
+    .unwrap();
+    assert_eq!(*elevator.exit_code.lock().unwrap(), Some(helper::EXIT_OK));
+    assert_eq!(*elevator.system.waited.lock().unwrap(), [4242]);
+    assert_eq!(
+        *elevator.system.runtime.calls.lock().unwrap(),
+        [["/install", "/quiet", "/norestart"]]
+    );
+    let report = result::take(&fx.updates).unwrap();
+    assert!(report.ok && report.runtime_only, "{report:?}");
+    // The next start removes the staging folder.
+    prepare::cleanup_stale(&fx.updates);
+    assert!(fs::read_dir(&fx.updates).unwrap().next().is_none());
+}
+
+#[tokio::test]
+async fn a_bad_runtime_download_stages_nothing() {
+    let (_server, package) = serve_runtime(b"FAKE VC runtime INSTALLER").await;
+    let fx = fixture();
+    let error = prepare::prepare_runtime(
+        &runtime::http_client().unwrap(),
+        &package,
+        &fx.updates,
+        &fx.game.join("Generals.exe"),
+        &|_| {},
+        &Cancel::new(),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(error, UpdateError::Download(_)), "{error}");
+    assert!(fs::read_dir(&fx.updates).unwrap().next().is_none());
+}
+
+#[tokio::test]
+async fn a_declined_uac_prompt_for_the_runtime_deletes_the_staging_folder() {
+    let (_server, package) = serve_runtime(RUNTIME_BYTES).await;
+    let fx = fixture();
+    let launcher_exe = fx.game.join("Generals.exe");
+    let prepared = prepare::prepare_runtime(
+        &runtime::http_client().unwrap(),
+        &package,
+        &fx.updates,
+        &launcher_exe,
+        &|_| {},
+        &Cancel::new(),
+    )
+    .await
+    .unwrap();
+    let error = prepare::start_runtime_helper(
+        &prepared,
+        RuntimeAction::Install,
+        &launcher_exe,
+        1,
+        None,
+        &CancelledUac,
+        &fx.updates,
+    )
+    .unwrap_err();
+    assert!(matches!(error, UpdateError::UacCancelled));
+    assert!(!prepared.staging.exists());
 }

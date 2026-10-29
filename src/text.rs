@@ -5,10 +5,14 @@ use crate::{
     app_state::{Language, Validation},
     detect::Origin,
     eac::{EacError, EacStatus},
-    main_page::{FailureStage, MainPage, Network, Offer, Primary, Secondary, Update, View},
+    main_page::{
+        FailureStage, MainPage, Network, Offer, Primary, RuntimeStage, RuntimeState, Secondary,
+        Update, View,
+    },
     process::LaunchError,
     selfupdate::Notice,
     updater::UpdateError,
+    vcruntime::{RuntimeOutcome, RuntimeReport, RuntimeStatus},
     version::PatchStatus,
 };
 
@@ -398,8 +402,10 @@ pub fn home_text(page: &MainPage, language: Language) -> HomeText {
             Primary::Update => busy("Update and play", "Update und spielen"),
             Primary::Retry => busy("Retry update", "Erneut versuchen"),
             Primary::Restore => busy("Restore", "Wiederherstellen"),
+            Primary::InstallRuntime => busy("Install game runtime", "Laufzeit installieren"),
             Primary::Busy => match &page.update {
                 _ if page.game_running => running_label(language).to_owned(),
+                _ if page.runtime.installing() => runtime_busy_label(&page.runtime, language),
                 Update::Downloading {
                     received, total, ..
                 } => {
@@ -461,6 +467,9 @@ pub fn home_text(page: &MainPage, language: Language) -> HomeText {
                     format!("Update verfügbar · {} MB", format_mb(offer.size, language))
                 }
             };
+            if page.runtime_needed() {
+                text.note = update_includes_runtime_note(language);
+            }
         }
         Update::Downloading {
             received, total, ..
@@ -550,6 +559,14 @@ pub fn home_text(page: &MainPage, language: Language) -> HomeText {
             );
             text.note_tone = "tan";
         }
+    }
+    // The runtime replaces "Ready to play" (and shows its own progress) when the update part
+    // has nothing more important to say.
+    if matches!(
+        page.update,
+        Update::Idle | Update::UpToDate | Update::ServiceUnavailable
+    ) {
+        apply_runtime_home(page, language, &mut text);
     }
     text
 }
@@ -815,6 +832,319 @@ pub fn eac_done_text(status: &EacStatus, language: Language) -> &'static str {
             "Easy Anti-Cheat ist auf dem neuesten Stand.",
         ),
     }
+}
+
+// ---- Visual C++ runtime (new in the port) ----------------------------------------------------
+
+/// The fraction of a runtime download, 0..=1, for the primary button's progress fill.
+fn runtime_fraction(stage: RuntimeStage) -> f32 {
+    match stage {
+        RuntimeStage::Downloading { received, total } => {
+            #[allow(clippy::cast_possible_truncation)]
+            let fraction = download_fraction(received, total).0 as f32;
+            fraction
+        }
+        _ => 1.0,
+    }
+}
+
+/// The primary button label while the runtime installs.
+fn runtime_busy_label(state: &RuntimeState, language: Language) -> String {
+    let busy = |en: &str, de: &str| pick(language, en, de).to_owned();
+    match state {
+        RuntimeState::Installing {
+            stage: RuntimeStage::Downloading { received, total },
+            ..
+        } => {
+            let (_, percent) = download_fraction(*received, *total);
+            match language {
+                Language::English => format!("Downloading · {percent}%"),
+                Language::German => format!("Wird geladen · {percent}%"),
+            }
+        }
+        RuntimeState::Installing {
+            stage: RuntimeStage::Verifying,
+            ..
+        } => busy("Verifying…", "Wird geprüft…"),
+        RuntimeState::Installing {
+            stage: RuntimeStage::WaitingForPermission,
+            ..
+        } => busy("Waiting for permission", "Warte auf Freigabe"),
+        _ => busy("Installing…", "Wird installiert…"),
+    }
+}
+
+/// The note under the play bar while an update that includes the runtime is offered.
+fn update_includes_runtime_note(language: Language) -> String {
+    pick(
+        language,
+        "Also installs the Microsoft Visual C++ runtime",
+        "Installiert auch die Microsoft-Visual-C++-Laufzeit",
+    )
+    .to_owned()
+}
+
+/// The play bar status and note for the runtime states that replace "Ready to play": the
+/// runtime is missing or outdated (offered, with the last failure when there was one), or its
+/// installation is running.
+fn apply_runtime_home(page: &MainPage, language: Language, text: &mut HomeText) {
+    let busy = |en: &str, de: &str| pick(language, en, de).to_owned();
+    match &page.runtime {
+        RuntimeState::Needed { outdated, failure } => {
+            text.status = if *outdated {
+                busy("Game runtime outdated", "Spiel-Laufzeit veraltet")
+            } else {
+                busy("Game runtime missing", "Spiel-Laufzeit fehlt")
+            };
+            match failure {
+                Some(message) => {
+                    text.note.clone_from(message);
+                    text.note_tone = "danger";
+                }
+                None => {
+                    text.note = busy(
+                        "Zero Hour needs the Microsoft Visual C++ runtime",
+                        "Zero Hour benötigt die Microsoft-Visual-C++-Laufzeit",
+                    );
+                    text.note_tone = "tan";
+                }
+            }
+        }
+        RuntimeState::Installing { stage, .. } => {
+            text.progress = Some(runtime_fraction(*stage));
+            match stage {
+                RuntimeStage::Downloading { received, total } => {
+                    text.status = if *total == 0 {
+                        busy("Starting the download…", "Download wird gestartet…")
+                    } else {
+                        match language {
+                            Language::English => format!(
+                                "{} of {} MB",
+                                format_mb(*received, language),
+                                format_mb(*total, language)
+                            ),
+                            Language::German => format!(
+                                "{} von {} MB",
+                                format_mb(*received, language),
+                                format_mb(*total, language)
+                            ),
+                        }
+                    };
+                    text.note = busy(
+                        "Downloading the game runtime",
+                        "Spiel-Laufzeit wird geladen",
+                    );
+                }
+                RuntimeStage::Verifying => {
+                    text.status = busy("Verifying game runtime", "Spiel-Laufzeit wird geprüft");
+                }
+                RuntimeStage::WaitingForPermission => {
+                    text.status = busy(
+                        "Confirm the Windows prompt",
+                        "Bestätige die Windows-Abfrage",
+                    );
+                    text.note = busy(
+                        "Administrator permission installs the runtime",
+                        "Die Administratorfreigabe installiert die Laufzeit",
+                    );
+                    text.note_tone = "tan";
+                }
+                RuntimeStage::Applying => {
+                    text.status =
+                        busy("Installing game runtime", "Spiel-Laufzeit wird installiert");
+                    text.note = busy(
+                        "The launcher restarts when it is done",
+                        "Der Launcher startet danach neu",
+                    );
+                }
+            }
+        }
+        RuntimeState::Unknown | RuntimeState::Ready => {}
+    }
+}
+
+/// A short sentence for a runtime preparation error (download, verification, the helper start).
+pub fn runtime_error_text(error: &UpdateError, language: Language) -> String {
+    match error {
+        UpdateError::Download(_) | UpdateError::ManifestUnavailable(_) => pick(
+            language,
+            "The game runtime could not be downloaded. Check your connection and try again.",
+            "Die Spiel-Laufzeit konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut.",
+        )
+        .to_owned(),
+        UpdateError::Verification(_) => pick(
+            language,
+            "The game runtime download was damaged (size or checksum mismatch). Try again.",
+            "Der Download der Spiel-Laufzeit war beschädigt (Größe oder Prüfsumme falsch). Versuche es erneut.",
+        )
+        .to_owned(),
+        UpdateError::UacCancelled => pick(
+            language,
+            "Administrator permission was declined. The game runtime was not installed.",
+            "Die Administratorfreigabe wurde abgelehnt. Die Spiel-Laufzeit wurde nicht installiert.",
+        )
+        .to_owned(),
+        UpdateError::GameRunning => pick(
+            language,
+            "Close Zero Hour before installing the game runtime.",
+            "Schließe Zero Hour, bevor du die Spiel-Laufzeit installierst.",
+        )
+        .to_owned(),
+        UpdateError::Cancelled => pick(language, "Cancelled.", "Abgebrochen.").to_owned(),
+        other => format!(
+            "{}: {other}",
+            pick(
+                language,
+                "The game runtime could not be installed",
+                "Die Spiel-Laufzeit konnte nicht installiert werden"
+            )
+        ),
+    }
+}
+
+/// The helper's report of a failed runtime setup (from `last-update-result.json`): the exit
+/// code of the Microsoft installer, or why it never ran.
+pub fn runtime_failure_text(report: &RuntimeReport, language: Language) -> String {
+    // Short: the home shows it on one line of the play bar.
+    match (&report.message, report.outcome) {
+        (Some(detail), _) => format!(
+            "{}: {detail}",
+            pick(
+                language,
+                "Runtime setup failed",
+                "Laufzeit-Setup fehlgeschlagen"
+            )
+        ),
+        (None, RuntimeOutcome::Failed(code)) => match language {
+            Language::English => format!("Runtime setup failed (exit code {code})"),
+            Language::German => format!("Laufzeit-Setup fehlgeschlagen (Code {code})"),
+        },
+        (None, _) => String::new(),
+    }
+}
+
+/// The Troubleshooting result line after the helper ran (shown after the relaunch). The flag is
+/// true for an error.
+pub fn runtime_result_line(report: &RuntimeReport, language: Language) -> (String, bool) {
+    match report.outcome {
+        RuntimeOutcome::Installed => (
+            pick(
+                language,
+                "The Visual C++ runtime is up to date.",
+                "Die Visual-C++-Laufzeit ist auf dem neuesten Stand.",
+            )
+            .to_owned(),
+            false,
+        ),
+        RuntimeOutcome::RestartRequired => (
+            pick(
+                language,
+                "Restart Windows to finish the Visual C++ runtime setup.",
+                "Starte Windows neu, um die Einrichtung der Visual-C++-Laufzeit abzuschließen.",
+            )
+            .to_owned(),
+            false,
+        ),
+        RuntimeOutcome::Cancelled => (
+            pick(
+                language,
+                "Cancelled. The Visual C++ runtime was not installed.",
+                "Abgebrochen. Die Visual-C++-Laufzeit wurde nicht installiert.",
+            )
+            .to_owned(),
+            false,
+        ),
+        RuntimeOutcome::Failed(_) => (runtime_failure_text(report, language), true),
+    }
+}
+
+/// A diagnostics row whose status label can carry a value: detail, label, tone.
+pub type RuntimeRow = (String, String, &'static str);
+
+/// Diagnostics "Visual C++ runtime (x86)" row; `None` while the check is still running.
+/// `minimum` is the configured minimum version, shown for an outdated runtime.
+pub fn runtime_row(
+    status: Option<&RuntimeStatus>,
+    minimum: &str,
+    language: Language,
+) -> RuntimeRow {
+    let row = |detail: String, label: String, tone| (detail, label, tone);
+    match status {
+        None => row(
+            pick(
+                language,
+                "Checking the registry…",
+                "Registrierung wird geprüft…",
+            )
+            .to_owned(),
+            pick(language, "Checking", "Wird geprüft").to_owned(),
+            "tan",
+        ),
+        Some(RuntimeStatus::Present { version }) => row(
+            pick(
+                language,
+                "Microsoft Visual C++ runtime for Zero Hour.",
+                "Microsoft-Visual-C++-Laufzeit für Zero Hour.",
+            )
+            .to_owned(),
+            // The pill carries the version: the row has room for one short value.
+            match language {
+                Language::English => format!("Installed {version}"),
+                Language::German => format!("Installiert {version}"),
+            },
+            "green",
+        ),
+        Some(RuntimeStatus::Outdated { version }) => row(
+            match language {
+                Language::English => {
+                    format!("Version {version} is older than the required {minimum}.")
+                }
+                Language::German => {
+                    format!("Version {version} ist älter als die benötigte {minimum}.")
+                }
+            },
+            pick(language, "Outdated", "Veraltet").to_owned(),
+            "tan",
+        ),
+        Some(RuntimeStatus::Missing) => row(
+            pick(
+                language,
+                "Zero Hour needs the Microsoft Visual C++ runtime (x86).",
+                "Zero Hour benötigt die Microsoft-Visual-C++-Laufzeit (x86).",
+            )
+            .to_owned(),
+            pick(language, "Missing", "Fehlt").to_owned(),
+            "tan",
+        ),
+    }
+}
+
+/// The Install / Repair button label and whether it can be clicked: not while the state is
+/// unknown or a change is running.
+pub fn runtime_action(
+    status: Option<&RuntimeStatus>,
+    busy: bool,
+    language: Language,
+) -> (&'static str, bool) {
+    if busy {
+        return (pick(language, "Working…", "Wird ausgeführt…"), false);
+    }
+    match status {
+        Some(RuntimeStatus::Present { .. }) => (pick(language, "Repair", "Reparieren"), true),
+        Some(RuntimeStatus::Missing | RuntimeStatus::Outdated { .. }) => {
+            (pick(language, "Install", "Installieren"), true)
+        }
+        None => (pick(language, "Install", "Installieren"), false),
+    }
+}
+
+/// The Troubleshooting message when an action cannot start now.
+pub fn runtime_unavailable_text(language: Language) -> &'static str {
+    pick(
+        language,
+        "The runtime cannot be changed while the game runs or an update is being installed.",
+        "Die Laufzeit kann nicht geändert werden, solange das Spiel läuft oder ein Update installiert wird.",
+    )
 }
 
 #[cfg(test)]
@@ -1114,5 +1444,241 @@ mod tests {
                 .contains("beschädigt")
         );
         assert_eq!(format_mb(1_572_864, Language::German), "1,5");
+    }
+
+    // ---- Visual C++ runtime -----------------------------------------------------------------
+
+    fn version() -> crate::vcruntime::RuntimeVersion {
+        crate::vcruntime::RuntimeVersion::new(14, 51, 36247)
+    }
+
+    fn page_with(runtime: RuntimeState) -> MainPage {
+        MainPage {
+            network: Network::Online,
+            update: Update::UpToDate,
+            runtime,
+            ..MainPage::default()
+        }
+    }
+
+    #[test]
+    fn the_troubleshooting_runtime_row_covers_every_status_in_both_languages() {
+        let present = RuntimeStatus::Present { version: version() };
+        let outdated = RuntimeStatus::Outdated {
+            version: crate::vcruntime::RuntimeVersion::new(14, 30, 1),
+        };
+        for language in [Language::English, Language::German] {
+            for (status, tone) in [
+                (None, "tan"),
+                (Some(present), "green"),
+                (Some(outdated), "tan"),
+                (Some(RuntimeStatus::Missing), "tan"),
+            ] {
+                let (detail, label, row_tone) =
+                    runtime_row(status.as_ref(), "14.51.36247", language);
+                assert!(!detail.is_empty() && !label.is_empty());
+                assert_eq!(row_tone, tone, "{status:?}");
+            }
+        }
+        assert_eq!(
+            runtime_row(Some(&present), "14.51.36247", Language::English).1,
+            "Installed 14.51.36247"
+        );
+        assert_eq!(
+            runtime_row(Some(&present), "14.51.36247", Language::German).1,
+            "Installiert 14.51.36247"
+        );
+        assert_eq!(
+            runtime_row(Some(&RuntimeStatus::Missing), "x", Language::English).1,
+            "Missing"
+        );
+        assert_eq!(
+            runtime_row(Some(&RuntimeStatus::Missing), "x", Language::German).1,
+            "Fehlt"
+        );
+        let (detail, label, _) = runtime_row(Some(&outdated), "14.51.36247", Language::English);
+        assert_eq!(label, "Outdated");
+        assert_eq!(
+            detail,
+            "Version 14.30.1 is older than the required 14.51.36247."
+        );
+        assert_eq!(
+            runtime_row(Some(&outdated), "14.51.36247", Language::German).1,
+            "Veraltet"
+        );
+    }
+
+    #[test]
+    fn the_troubleshooting_runtime_action_installs_repairs_and_waits() {
+        let present = RuntimeStatus::Present { version: version() };
+        assert_eq!(
+            runtime_action(Some(&present), false, Language::English),
+            ("Repair", true)
+        );
+        assert_eq!(
+            runtime_action(Some(&RuntimeStatus::Missing), false, Language::German),
+            ("Installieren", true)
+        );
+        assert_eq!(
+            runtime_action(
+                Some(&RuntimeStatus::Outdated { version: version() }),
+                false,
+                Language::English
+            ),
+            ("Install", true)
+        );
+        assert!(!runtime_action(None, false, Language::English).1);
+        assert!(!runtime_action(Some(&present), true, Language::English).1);
+    }
+
+    #[test]
+    fn the_home_offers_the_runtime_with_a_short_reason() {
+        let missing = page_with(RuntimeState::Needed {
+            outdated: false,
+            failure: None,
+        });
+        let en = home_text(&missing, Language::English);
+        assert_eq!(en.primary, "Install game runtime");
+        assert!(en.primary_enabled);
+        assert_eq!(en.status, "Game runtime missing");
+        assert_eq!(en.note, "Zero Hour needs the Microsoft Visual C++ runtime");
+        assert_eq!(en.note_tone, "tan");
+        assert_eq!(en.secondary, "Play anyway");
+        let de = home_text(&missing, Language::German);
+        assert_eq!(de.primary, "Laufzeit installieren");
+        assert_eq!(de.status, "Spiel-Laufzeit fehlt");
+        assert_eq!(de.secondary, "Trotzdem spielen");
+        assert!(de.note.starts_with("Zero Hour benötigt"));
+        let outdated = page_with(RuntimeState::Needed {
+            outdated: true,
+            failure: None,
+        });
+        assert_eq!(
+            home_text(&outdated, Language::English).status,
+            "Game runtime outdated"
+        );
+        // A present runtime changes nothing.
+        let ready = home_text(&page_with(RuntimeState::Ready), Language::English);
+        assert_eq!(ready.primary, "Play");
+        assert_eq!(ready.status, "Ready to play");
+        assert!(ready.note.is_empty());
+    }
+
+    #[test]
+    fn a_failed_attempt_is_shown_in_the_danger_tone_and_offered_again() {
+        let failed = page_with(RuntimeState::Needed {
+            outdated: false,
+            failure: Some("Runtime setup failed (exit code 1603)".into()),
+        });
+        let text = home_text(&failed, Language::English);
+        assert_eq!(text.note, "Runtime setup failed (exit code 1603)");
+        assert_eq!(text.note_tone, "danger");
+        assert_eq!(text.primary, "Install game runtime");
+    }
+
+    #[test]
+    fn an_update_that_includes_the_runtime_says_so() {
+        let mut page = page_with(RuntimeState::Needed {
+            outdated: false,
+            failure: None,
+        });
+        page.update = Update::Available(Offer {
+            version: "240117".into(),
+            size: 100,
+            repair: false,
+        });
+        let en = home_text(&page, Language::English);
+        assert_eq!(en.primary, "Update and play");
+        assert_eq!(en.note, "Also installs the Microsoft Visual C++ runtime");
+        assert_eq!(en.note_tone, "muted");
+        assert!(
+            home_text(&page, Language::German)
+                .note
+                .starts_with("Installiert auch")
+        );
+        // Without the runtime need the update shows no note.
+        page.runtime = RuntimeState::Ready;
+        assert!(home_text(&page, Language::English).note.is_empty());
+    }
+
+    #[test]
+    fn the_runtime_installation_shows_its_stages() {
+        let installing = |stage| {
+            page_with(RuntimeState::Installing {
+                stage,
+                action: crate::vcruntime::RuntimeAction::Install,
+                outdated: false,
+            })
+        };
+        let download = home_text(
+            &installing(RuntimeStage::Downloading {
+                received: 3 * 1024 * 1024,
+                total: 6 * 1024 * 1024,
+            }),
+            Language::English,
+        );
+        assert_eq!(download.primary, "Downloading · 50%");
+        assert_eq!(download.status, "3.0 of 6.0 MB");
+        assert!(!download.primary_enabled);
+        assert!(download.cancel);
+        assert_eq!(download.secondary, "Cancel download");
+        let permission = home_text(
+            &installing(RuntimeStage::WaitingForPermission),
+            Language::German,
+        );
+        assert_eq!(permission.primary, "Warte auf Freigabe");
+        assert_eq!(permission.status, "Bestätige die Windows-Abfrage");
+        assert!(permission.note.contains("Laufzeit"));
+        let applying = home_text(&installing(RuntimeStage::Applying), Language::English);
+        assert_eq!(applying.status, "Installing game runtime");
+        assert_eq!(applying.primary, "Installing…");
+        assert!(!applying.cancel);
+        assert_eq!(applying.progress, Some(1.0));
+    }
+
+    #[test]
+    fn runtime_errors_and_reports_are_readable() {
+        use crate::vcruntime::RuntimeReport;
+        assert!(
+            runtime_error_text(&UpdateError::Download("x".into()), Language::English)
+                .contains("downloaded")
+        );
+        assert!(
+            runtime_error_text(&UpdateError::Verification("x".into()), Language::German)
+                .contains("beschädigt")
+        );
+        assert!(
+            runtime_error_text(&UpdateError::UacCancelled, Language::English).contains("declined")
+        );
+        let failed = RuntimeReport::from_outcome(RuntimeOutcome::Failed(1603));
+        assert_eq!(
+            runtime_failure_text(&failed, Language::English),
+            "Runtime setup failed (exit code 1603)"
+        );
+        assert!(runtime_failure_text(&failed, Language::German).contains("Code 1603"));
+        let refused = RuntimeReport::not_run("hash mismatch");
+        assert!(runtime_failure_text(&refused, Language::English).ends_with("hash mismatch"));
+        let (line, error) = runtime_result_line(&failed, Language::English);
+        assert!(error && line.contains("1603"));
+        for (outcome, is_error) in [
+            (RuntimeOutcome::Installed, false),
+            (RuntimeOutcome::RestartRequired, false),
+            (RuntimeOutcome::Cancelled, false),
+        ] {
+            for language in [Language::English, Language::German] {
+                let (line, error) =
+                    runtime_result_line(&RuntimeReport::from_outcome(outcome), language);
+                assert!(!line.is_empty());
+                assert_eq!(error, is_error);
+            }
+        }
+        assert!(
+            runtime_result_line(
+                &RuntimeReport::from_outcome(RuntimeOutcome::RestartRequired),
+                Language::English
+            )
+            .0
+            .contains("Restart Windows")
+        );
     }
 }

@@ -24,7 +24,9 @@ use generals_online_prototype::{
         helper::{self, RunasElevator},
         journal::Recovery,
         manifest, prepare, result,
+        runtime::{self as vcdownload, RuntimePackage},
     },
+    vcruntime::{self, RuntimeAction, RuntimeStatus},
     version::{self, PatchStatus},
 };
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -122,6 +124,10 @@ struct Shared {
     eac_busy: bool,
     /// Result line below the anti-cheat action: text and whether it is an error.
     eac_message: Option<(String, bool)>,
+    /// The Visual C++ runtime row of Troubleshooting; `None` until the first registry read.
+    runtime_status: Option<RuntimeStatus>,
+    /// Result line below the runtime action: text and whether it is an error.
+    runtime_message: Option<(String, bool)>,
     poll_in_flight: Arc<AtomicBool>,
     timers: Vec<Timer>,
     /// Content updater (spec 4): HTTP client, the last manifest check, the running download.
@@ -252,6 +258,193 @@ fn apply_page(ui: &App, shared: &Shared) {
     ui.set_net_status(set_text(status));
     ui.set_net_tone(tone.into());
     selfupdate_ui::apply(ui, shared);
+    apply_runtime(ui, shared);
+}
+
+/// Maps the Visual C++ runtime state onto the Troubleshooting row, its Install / Repair button
+/// and the result line.
+fn apply_runtime(ui: &App, shared: &Shared) {
+    let language = shared.session.language;
+    let status = shared.runtime_status.as_ref();
+    let (detail, label, tone) = text::runtime_row(
+        status,
+        &shared.updater.game_runtime.minimum_version,
+        language,
+    );
+    let d = ui.global::<Diagnostics>();
+    d.set_runtime_detail(set_text(detail));
+    d.set_runtime_status(set_text(label));
+    d.set_runtime_tone(tone.into());
+    let busy = shared.page.busy();
+    let (action, enabled) = text::runtime_action(status, busy, language);
+    d.set_runtime_action_text(set_text(action));
+    d.set_runtime_action_enabled(enabled && !shared.page.game_running && shared.launcher.is_some());
+    let (message, is_error) = shared.runtime_message.clone().unwrap_or_default();
+    d.set_runtime_message(set_text(message));
+    d.set_runtime_message_error(is_error);
+}
+
+/// Reads the Visual C++ runtime from the registry (a few key reads, off the UI thread) and tells
+/// the home and the Troubleshooting row. Read-only: nothing is ever installed from here.
+fn spawn_runtime_check(ui: &App, state: &State) {
+    let (minimum, runtime) = {
+        let s = state.borrow();
+        (
+            s.updater.game_runtime.minimum_version.clone(),
+            s.runtime.clone(),
+        )
+    };
+    let handle = runtime.spawn_blocking(move || vcruntime::detect_system(&minimum));
+    let (weak, state) = (ui.as_weak(), state.clone());
+    let _ = slint::spawn_local(async move {
+        let Ok(status) = handle.await else { return };
+        let Some(ui) = weak.upgrade() else { return };
+        apply_runtime_status(&ui, &state, status);
+    });
+}
+
+fn apply_runtime_status(ui: &App, state: &State, status: RuntimeStatus) {
+    {
+        let mut s = state.borrow_mut();
+        // While the install runs, the row keeps showing what was there before.
+        if !s.page.busy() {
+            s.runtime_status = Some(status);
+        }
+    }
+    dispatch(ui, state, Event::RuntimeChecked(status));
+}
+
+/// "Install game runtime" (home) or Install / Repair (Troubleshooting): downloads and verifies
+/// the Microsoft redistributable into the update staging area, then asks for administrator
+/// permission once for the helper that runs it. Only reachable from a user click.
+fn spawn_runtime_install(ui: &App, state: &State, action: RuntimeAction) {
+    let cancel = Cancel::new();
+    let (settings, local_root, data_dir, table, runtime) = {
+        let mut s = state.borrow_mut();
+        s.update_cancel = Some(cancel.clone());
+        s.runtime_message = None;
+        (
+            s.updater.clone(),
+            s.paths.local_root().to_path_buf(),
+            s.paths.override_root().map(PathBuf::from),
+            s.table.clone(),
+            s.runtime.clone(),
+        )
+    };
+    let (sender, mut receiver) = tokio::sync::watch::channel(None::<Progress>);
+    let task = runtime.spawn(async move {
+        if process::is_game_running(table.as_ref()) {
+            return Err(UpdateError::GameRunning);
+        }
+        let package = RuntimePackage::from_settings(&settings.game_runtime)?;
+        let http = vcdownload::http_client().map_err(|e| UpdateError::Download(e.to_string()))?;
+        let current_exe = std::env::current_exe()?;
+        let updates_root = prepare::updates_root(&local_root);
+        let progress = {
+            let sender = sender.clone();
+            move |p: Progress| {
+                let _ = sender.send(Some(p));
+            }
+        };
+        let prepared = prepare::prepare_runtime(
+            &http,
+            &package,
+            &updates_root,
+            &current_exe,
+            &progress,
+            &cancel,
+        )
+        .await?;
+        if process::is_game_running(table.as_ref()) {
+            prepare::delete_staging(&updates_root, &prepared.staging);
+            return Err(UpdateError::GameRunning);
+        }
+        progress(Progress::WaitingForPermission);
+        log::info(
+            updater::AREA,
+            "Starting the runtime helper (administrator permission)",
+        );
+        tokio::task::spawn_blocking(move || {
+            prepare::start_runtime_helper(
+                &prepared,
+                action,
+                &current_exe,
+                std::process::id(),
+                data_dir.as_deref(),
+                &RunasElevator,
+                &updates_root,
+            )
+        })
+        .await
+        .map_err(|e| UpdateError::Io(std::io::Error::other(e)))?
+    });
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    let _ = slint::spawn_local(async move {
+        while receiver.changed().await.is_ok() {
+            let progress = receiver.borrow_and_update().clone();
+            let Some(ui) = weak.upgrade() else { return };
+            if let Some(progress) = progress {
+                dispatch(&ui, &shared, Event::RuntimeProgress(progress));
+            }
+        }
+    });
+    let (weak, state) = (ui.as_weak(), state.clone());
+    let _ = slint::spawn_local(async move {
+        let outcome = task.await;
+        let Some(ui) = weak.upgrade() else { return };
+        let language = state.borrow().session.language;
+        state.borrow_mut().update_cancel = None;
+        let (event, message) = match outcome {
+            Ok(Ok(())) => (Event::RuntimeHelperStarted, None),
+            // The user cancelled the download or declined the prompt: not an error.
+            Ok(Err(error @ (UpdateError::Cancelled | UpdateError::UacCancelled))) => {
+                log::info(updater::AREA, &format!("Runtime installation: {error}"));
+                let text = text::runtime_error_text(&error, language);
+                (
+                    Event::RuntimeInstallFailed {
+                        message: String::new(),
+                        cancelled: true,
+                    },
+                    Some((text, false)),
+                )
+            }
+            Ok(Err(error)) => {
+                log::warning(
+                    updater::AREA,
+                    &format!("Runtime installation failed: {error}"),
+                );
+                let text = text::runtime_error_text(&error, language);
+                (
+                    Event::RuntimeInstallFailed {
+                        message: text.clone(),
+                        cancelled: false,
+                    },
+                    Some((text, true)),
+                )
+            }
+            Err(error) => {
+                log::warning(
+                    updater::AREA,
+                    &format!("Runtime installation task failed: {error}"),
+                );
+                let text = text::runtime_error_text(
+                    &UpdateError::Io(std::io::Error::other(error.to_string())),
+                    language,
+                );
+                (
+                    Event::RuntimeInstallFailed {
+                        message: text.clone(),
+                        cancelled: false,
+                    },
+                    Some((text, true)),
+                )
+            }
+        };
+        if let Some(message) = message {
+            state.borrow_mut().runtime_message = Some(message);
+        }
+        dispatch(&ui, &state, event);
+    });
 }
 
 /// Maps the anti-cheat state onto the Troubleshooting row and its Install / Repair button.
@@ -289,7 +482,10 @@ fn dispatch(ui: &App, state: &State, event: Event) {
     for effect in effects {
         match effect {
             Effect::FetchStats => spawn_stats(ui, state),
-            Effect::RefreshHome => spawn_home_refresh(ui, state),
+            Effect::RefreshHome => {
+                spawn_home_refresh(ui, state);
+                spawn_runtime_check(ui, state);
+            }
             Effect::CheckUpdates => spawn_update_check(ui, state),
             Effect::StartUpdate { repair } => spawn_update(ui, state, repair),
             Effect::CancelUpdate => {
@@ -299,6 +495,7 @@ fn dispatch(ui: &App, state: &State, event: Event) {
             }
             Effect::ExitForHelper => exit_for_helper(),
             Effect::StartRecovery => spawn_recovery(ui, state),
+            Effect::StartRuntimeInstall(action) => spawn_runtime_install(ui, state, action),
         }
     }
 }
@@ -508,7 +705,18 @@ fn spawn_update_check(ui: &App, state: &State) {
 /// it elevated. Progress arrives through a watch channel; the result ends the attempt.
 fn spawn_update(ui: &App, state: &State, repair: bool) {
     let cancel = Cancel::new();
-    let (client, settings, manifest, game_dir, documents, local_root, data_dir, table, runtime) = {
+    let (
+        client,
+        settings,
+        manifest,
+        game_dir,
+        documents,
+        local_root,
+        data_dir,
+        table,
+        runtime,
+        with_runtime,
+    ) = {
         let mut s = state.borrow_mut();
         s.update_cancel = Some(cancel.clone());
         let launcher = s.launcher.as_ref().map(|l| l.game_dir.clone());
@@ -522,6 +730,8 @@ fn spawn_update(ui: &App, state: &State, repair: bool) {
             s.paths.override_root().map(PathBuf::from),
             s.table.clone(),
             s.runtime.clone(),
+            // A missing runtime is staged with the update: one UAC prompt covers both.
+            s.page.runtime_needed(),
         )
     };
     let (sender, mut receiver) = tokio::sync::watch::channel(None::<Progress>);
@@ -555,6 +765,36 @@ fn spawn_update(ui: &App, state: &State, repair: bool) {
             &cancel,
         )
         .await?;
+        // The runtime is optional for the update: when its download fails, the files are still
+        // installed and the home offers the runtime afterwards.
+        let mut runtime_action = None;
+        if with_runtime {
+            let staged = match RuntimePackage::from_settings(&settings.game_runtime) {
+                Ok(package) => {
+                    vcdownload::stage(
+                        &vcdownload::http_client()
+                            .map_err(|e| UpdateError::Download(e.to_string()))?,
+                        &package,
+                        &prepared.staging,
+                        &progress,
+                        &cancel,
+                    )
+                    .await
+                }
+                Err(error) => Err(error),
+            };
+            match staged {
+                Ok(_) => runtime_action = Some(RuntimeAction::Install),
+                Err(UpdateError::Cancelled) => {
+                    prepare::delete_staging(&updates_root, &prepared.staging);
+                    return Err(UpdateError::Cancelled);
+                }
+                Err(error) => log::warning(
+                    updater::AREA,
+                    &format!("The runtime was not staged with the update: {error}"),
+                ),
+            }
+        }
         // Updates never run while the game runs.
         if process::is_game_running(table.as_ref()) {
             prepare::delete_staging(&updates_root, &prepared.staging);
@@ -566,13 +806,14 @@ fn spawn_update(ui: &App, state: &State, repair: bool) {
             "Starting the update helper (administrator permission)",
         );
         tokio::task::spawn_blocking(move || {
-            prepare::start_helper(
+            prepare::start_helper_with_runtime(
                 &prepared,
                 &game_dir,
                 &documents,
                 false,
                 // "Update and play": a repair is started from Options and never plays.
                 !repair,
+                runtime_action,
                 &current_exe,
                 std::process::id(),
                 data_dir.as_deref(),
@@ -929,14 +1170,21 @@ fn enter_launcher(ui: &App, state: &State) {
     });
     state.borrow_mut().timers = vec![process_timer, refresh_timer];
     // First process check, then the page starts: it loads the stats unless the game runs.
-    let (monitor, runtime) = {
+    let (monitor, runtime, minimum) = {
         let s = state.borrow();
-        (s.monitor.clone(), s.runtime.clone())
+        (
+            s.monitor.clone(),
+            s.runtime.clone(),
+            s.updater.game_runtime.minimum_version.clone(),
+        )
     };
-    let handle = runtime.spawn_blocking(move || monitor.poll());
+    // The runtime is read with the first process check, so the home knows it from the start
+    // (and the previous helper's report below can attach to it).
+    let handle =
+        runtime.spawn_blocking(move || (monitor.poll(), vcruntime::detect_system(&minimum)));
     let (weak, shared) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
-        let running = handle.await.unwrap_or(false);
+        let (running, runtime_status) = handle.await.unwrap_or((false, RuntimeStatus::Missing));
         if let Some(ui) = weak.upgrade() {
             dispatch(
                 &ui,
@@ -945,6 +1193,7 @@ fn enter_launcher(ui: &App, state: &State) {
                     game_running: running,
                 },
             );
+            apply_runtime_status(&ui, &shared, runtime_status);
             // The previous helper failed: show it with a retry (new in the port; the C# helper
             // shows a message box).
             let last = shared.borrow_mut().last_result.take();
@@ -958,7 +1207,28 @@ fn enter_launcher(ui: &App, state: &State) {
                 shared.borrow_mut().auto_launch = true;
                 maybe_auto_launch(&ui, &shared);
             }
-            if let Some(report) = last.filter(|r| !r.ok) {
+            // The runtime step of the previous helper run: shown in Troubleshooting, and on the
+            // home when the runtime is still missing.
+            if let Some(runtime) = last.as_ref().and_then(|r| r.runtime.as_ref()) {
+                let language = shared.borrow().session.language;
+                let (line, is_error) = text::runtime_result_line(runtime, language);
+                if !line.is_empty() {
+                    shared.borrow_mut().runtime_message = Some((line, is_error));
+                }
+                if runtime.failure_message().is_some() {
+                    dispatch(
+                        &ui,
+                        &shared,
+                        Event::LastRuntimeFailed {
+                            message: text::runtime_failure_text(runtime, language),
+                        },
+                    );
+                } else {
+                    apply_page(&ui, &shared.borrow());
+                }
+            }
+            // A runtime-only run reports through the runtime step above, not as a failed update.
+            if let Some(report) = last.filter(|r| !r.ok && !r.runtime_only) {
                 let language = shared.borrow().session.language;
                 let message = report
                     .message
@@ -1061,12 +1331,13 @@ fn main() {
     }
 }
 
-/// `--apply-update`, `--apply-initial-game-setup` or `--recover-update`.
+/// `--apply-update`, `--apply-initial-game-setup`, `--recover-update` or `--install-runtime`.
 fn run_helper(args: &[OsString]) -> i32 {
     let command = helper::parse(args);
     let data_dir = match &command {
         Ok(
             helper::HelperCommand::Apply { data_dir, .. }
+            | helper::HelperCommand::InstallRuntime { data_dir, .. }
             | helper::HelperCommand::Recover { data_dir, .. },
         ) => data_dir.clone(),
         Err(_) => None,
@@ -1221,6 +1492,8 @@ fn run() -> Result<(), String> {
         eac_status: None,
         eac_busy: false,
         eac_message: None,
+        runtime_status: None,
+        runtime_message: None,
         poll_in_flight: Arc::new(AtomicBool::new(false)),
         timers: Vec::new(),
         updates,
@@ -1512,6 +1785,11 @@ fn wire_launcher(ui: &App, state: &State) {
             Primary::Play | Primary::PlayOffline => launch_game(&ui, &shared),
             Primary::Update | Primary::Retry => dispatch(&ui, &shared, Event::UpdateRequested),
             Primary::Restore => dispatch(&ui, &shared, Event::RecoveryRequested),
+            Primary::InstallRuntime => dispatch(
+                &ui,
+                &shared,
+                Event::RuntimeInstallRequested(RuntimeAction::Install),
+            ),
             Primary::Busy => {}
         }
     });
@@ -1574,10 +1852,40 @@ fn wire_launcher(ui: &App, state: &State) {
         dispatch(&ui, &shared, Event::RepairRequested);
     });
 
+    // Options > Troubleshooting > Visual C++ runtime: Install (missing, outdated) or Repair
+    // (present). Back to the home, where the progress shows.
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    ui.global::<Diagnostics>().on_install_runtime(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let (status, options_enabled, language) = {
+            let s = shared.borrow();
+            (
+                s.runtime_status,
+                s.page.options_enabled() && s.launcher.is_some(),
+                s.session.language,
+            )
+        };
+        let Some(status) = status else { return };
+        if !options_enabled {
+            shared.borrow_mut().runtime_message =
+                Some((text::runtime_unavailable_text(language).to_owned(), true));
+            apply_runtime(&ui, &shared.borrow());
+            return;
+        }
+        let action = if status.needs_install() {
+            RuntimeAction::Install
+        } else {
+            RuntimeAction::Repair
+        };
+        ui.set_launcher_view(0);
+        dispatch(&ui, &shared, Event::RuntimeInstallRequested(action));
+    });
+
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.on_options_opened(move || {
         if let Some(ui) = weak.upgrade() {
             spawn_eac_inspect(&ui, &shared);
+            spawn_runtime_check(&ui, &shared);
             options_ui::opened(&ui, &shared);
             prefs_ui::opened(&ui, &shared);
         }

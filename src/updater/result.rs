@@ -3,7 +3,7 @@
 //! the launcher home shows the outcome (for example "Update failed · installation restored"
 //! with a retry button).
 
-use crate::fsutil;
+use crate::{fsutil, vcruntime::RuntimeReport};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -29,13 +29,21 @@ pub struct UpdateResult {
     /// of older helpers (false).
     #[serde(default)]
     pub play_after: bool,
+    /// The Visual C++ runtime step of this run, when it had one (a game update that staged the
+    /// runtime, or a runtime-only run). Its failure never undoes the game files.
+    #[serde(default)]
+    pub runtime: Option<RuntimeReport>,
+    /// The run only installed the runtime: `ok` and `message` then describe that step alone and
+    /// `version` is empty.
+    #[serde(default)]
+    pub runtime_only: bool,
 }
 
 impl UpdateResult {
     /// The relaunched launcher starts the game itself: the helper finished successfully and
     /// the update was started as "Update and play".
     pub fn should_auto_launch(&self) -> bool {
-        self.ok && self.play_after
+        self.ok && self.play_after && !self.runtime_only
     }
 }
 
@@ -80,6 +88,8 @@ mod tests {
             restored: true,
             restart_required: false,
             play_after: false,
+            runtime: None,
+            runtime_only: false,
         };
         write(dir.path(), &result).unwrap();
         assert_eq!(take(dir.path()), Some(result));
@@ -94,6 +104,8 @@ mod tests {
             restored: true,
             restart_required: false,
             play_after,
+            runtime: None,
+            runtime_only: false,
         }
     }
 
@@ -120,6 +132,27 @@ mod tests {
         .unwrap();
         let old = take(dir.path()).unwrap();
         assert!(old.ok && !old.play_after && !old.should_auto_launch());
+    }
+
+    #[test]
+    fn the_runtime_report_survives_the_file_and_old_files_have_none() {
+        use crate::vcruntime::{RuntimeOutcome, RuntimeReport};
+        let dir = tempfile::tempdir().unwrap();
+        let mut result = report(true, true);
+        result.runtime = Some(RuntimeReport::from_outcome(RuntimeOutcome::Failed(1603)));
+        write(dir.path(), &result).unwrap();
+        assert_eq!(take(dir.path()), Some(result));
+        fs::write(
+            result_path(dir.path()),
+            r#"{"ok":true,"version":"240117","restored":true}"#,
+        )
+        .unwrap();
+        let old = take(dir.path()).unwrap();
+        assert!(old.runtime.is_none() && !old.runtime_only);
+        // A runtime-only run never starts the game.
+        let mut runtime_only = report(true, true);
+        runtime_only.runtime_only = true;
+        assert!(!runtime_only.should_auto_launch());
     }
 
     #[test]

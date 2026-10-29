@@ -12,6 +12,17 @@ pub fn sha_upper(bytes: &[u8]) -> String {
     crate::fsutil::sha256_hex_upper(bytes)
 }
 
+/// The embedded runtime pin with the size and hashes of `content`, so tests can stage fake
+/// "redistributable" bytes that pass verification.
+pub fn fake_runtime_pin(content: &[u8]) -> crate::config::GameRuntime {
+    use sha2::{Digest, Sha512};
+    let mut runtime = crate::config::UpdaterSettings::load().unwrap().game_runtime;
+    runtime.size = content.len() as u64;
+    runtime.sha256 = crate::fsutil::sha256_hex_upper(content);
+    runtime.sha512 = crate::fsutil::hex_upper(&Sha512::digest(content));
+    runtime
+}
+
 /// One node of a snapshot: a directory, or a file with its bytes and read-only flag.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Node {

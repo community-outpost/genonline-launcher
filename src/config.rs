@@ -44,6 +44,8 @@ pub struct UpdaterSettings {
     pub installation_discovery: InstallationDiscovery,
     pub easy_anticheat: EasyAntiCheat,
     pub launcher_updates: LauncherUpdates,
+    /// The Microsoft Visual C++ runtime the launcher installs for the game (new in the port).
+    pub game_runtime: GameRuntime,
     pub uninstall_cleanup: UninstallCleanup,
     pub community_patch: CommunityPatch,
 }
@@ -130,6 +132,62 @@ pub struct EasyAntiCheat {
 pub struct LauncherUpdates {
     pub enabled: bool,
     pub source_url: String,
+}
+
+/// The pinned Visual C++ x86 redistributable (same values as
+/// `installer/GeneralsOnline.Bundle/vc-redist-x86.pin.json`). Downloaded by the launcher, checked
+/// against `size`, `sha256` and `sha512`, and run by the elevated helper.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct GameRuntime {
+    pub display_name: String,
+    /// Name of the staged installer, for example `VC_redist.x86.exe`.
+    pub file_name: String,
+    pub url: String,
+    pub size: u64,
+    pub sha256: String,
+    pub sha512: String,
+    /// `major.minor.build` an installed runtime must reach to count as present; a newer one is
+    /// never replaced.
+    pub minimum_version: String,
+}
+
+/// The largest redistributable the launcher will download and stage.
+pub const MAX_RUNTIME_BYTES: u64 = 64 * 1024 * 1024;
+
+impl GameRuntime {
+    fn validate(&self) -> Result<(), ConfigError> {
+        if self.display_name.trim().is_empty() {
+            return invalid("The game runtime configuration is incomplete");
+        }
+        validate_file_name(&self.file_name, "game runtime file name")?;
+        if !self.file_name.to_ascii_lowercase().ends_with(".exe") {
+            return invalid("The game runtime file name must end with .exe");
+        }
+        let Ok(url) = Url::parse(&self.url) else {
+            return invalid("The game runtime URL is invalid");
+        };
+        if url.scheme() != "https"
+            || url.host_str().is_none()
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+        {
+            return invalid(
+                "The game runtime URL must use HTTPS without credentials, query or fragment",
+            );
+        }
+        if self.size == 0 || self.size > MAX_RUNTIME_BYTES {
+            return invalid("The game runtime size is out of range");
+        }
+        if !is_hex(&self.sha256, 64) || !is_hex(&self.sha512, 128) {
+            return invalid("The game runtime hashes must be SHA-256 and SHA-512 hex values");
+        }
+        if crate::vcruntime::RuntimeVersion::parse(&self.minimum_version).is_none() {
+            return invalid("The game runtime minimum version must look like 14.51.36247");
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -266,6 +324,7 @@ impl UpdaterSettings {
         )?;
 
         self.launcher_updates.validate()?;
+        self.game_runtime.validate()?;
 
         for path in &self.uninstall_cleanup.install_files {
             validate_relative_path(path, "uninstall install path", false)?;
@@ -529,7 +588,10 @@ mod tests {
                 .as_object_mut()
                 .unwrap()
                 .remove("publisher_certificate_thumbprints");
-            let embedded: serde_json::Value = serde_json::from_str(EMBEDDED).unwrap();
+            let mut embedded: serde_json::Value = serde_json::from_str(EMBEDDED).unwrap();
+            // Deliberate deviation: the C# stack installed the Visual C++ runtime in the Burn
+            // bundle; the Rust launcher installs it through its helper (`game_runtime`).
+            embedded.as_object_mut().unwrap().remove("game_runtime");
             assert_eq!(original, embedded);
         }
     }
@@ -725,5 +787,51 @@ mod tests {
             s.server_version_gate.manifest_urls(),
             ["https://a.example/v"]
         );
+    }
+
+    #[test]
+    fn game_runtime_matches_the_bundle_pin() {
+        let s = settings();
+        let runtime = &s.game_runtime;
+        assert_eq!(runtime.minimum_version, "14.51.36247");
+        let pin = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../installer/GeneralsOnline.Bundle/vc-redist-x86.pin.json");
+        // The prototype may be built outside the monorepo; only compare when the pin is present.
+        if let Ok(text) = std::fs::read_to_string(pin) {
+            let pin: serde_json::Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(pin["downloadUrl"], runtime.url.as_str());
+            assert_eq!(pin["size"], runtime.size);
+            assert_eq!(pin["sha256"], runtime.sha256.as_str());
+            assert_eq!(pin["sha512"], runtime.sha512.as_str());
+            assert_eq!(pin["fileName"], runtime.file_name.as_str());
+            let version = pin["fileVersion"].as_str().unwrap();
+            assert!(version.starts_with(&runtime.minimum_version), "{version}");
+        }
+    }
+
+    #[test]
+    fn game_runtime_validation_is_strict() {
+        let bad = |edit: &dyn Fn(&mut serde_json::Value)| {
+            let s = mutated(|v| edit(&mut v["game_runtime"]));
+            assert!(s.validate().is_err());
+        };
+        for url in [
+            "http://download.example/VC_redist.x86.exe",
+            "https://user:pw@download.example/VC_redist.x86.exe",
+            "https://download.example/VC_redist.x86.exe?token=1",
+            "https://download.example/VC_redist.x86.exe#x",
+            "not a url",
+        ] {
+            bad(&|r| r["url"] = serde_json::json!(url));
+        }
+        bad(&|r| r["file_name"] = serde_json::json!("sub/VC_redist.x86.exe"));
+        bad(&|r| r["file_name"] = serde_json::json!("VC_redist.x86.msi"));
+        bad(&|r| r["size"] = serde_json::json!(0));
+        bad(&|r| r["size"] = serde_json::json!(MAX_RUNTIME_BYTES + 1));
+        bad(&|r| r["sha256"] = serde_json::json!("ABC"));
+        bad(&|r| r["sha512"] = serde_json::json!("A".repeat(64)));
+        bad(&|r| r["minimum_version"] = serde_json::json!("14.51"));
+        bad(&|r| r["minimum_version"] = serde_json::json!("v14.51.x"));
+        assert!(settings().validate().is_ok());
     }
 }

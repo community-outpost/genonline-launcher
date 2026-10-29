@@ -7,9 +7,10 @@ use super::{
     apply::{ApplyRequest, Mode},
     extract,
     helper::{self, Elevator, HELPER_EXE},
+    runtime::{self, RuntimePackage},
     sanitize_path_segment,
 };
-use crate::{config::UpdaterSettings, fsutil, log};
+use crate::{config::UpdaterSettings, fsutil, log, vcruntime::RuntimeAction};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -106,6 +107,89 @@ pub async fn prepare(
     result
 }
 
+/// Stages a runtime-only run (no game update pending): `<updates>\runtime-<token>` with the
+/// verified redistributable in `runtime\` and `helper\GenOnlineLauncher.exe`, a copy of
+/// `current_exe`. Everything is removed again on failure or cancellation.
+pub async fn prepare_runtime(
+    http: &reqwest::Client,
+    package: &RuntimePackage,
+    updates_root: &Path,
+    current_exe: &Path,
+    progress: &(dyn Fn(Progress) + Send + Sync),
+    cancel: &Cancel,
+) -> Result<Prepared, UpdateError> {
+    let staging = updates_root.join(format!("runtime-{}", fsutil::unique_token()));
+    fs::create_dir_all(&staging)?;
+    let result = async {
+        runtime::stage(http, package, &staging, progress, cancel).await?;
+        cancel.check()?;
+        let helper_dir = staging.join("helper");
+        fs::create_dir_all(&helper_dir)?;
+        let helper = helper_dir.join(HELPER_EXE);
+        fs::copy(current_exe, &helper)?;
+        Ok(Prepared {
+            staging: staging.clone(),
+            helper,
+            identity: "runtime".to_owned(),
+        })
+    }
+    .await;
+    if result.is_err() {
+        delete_staging(updates_root, &staging);
+    }
+    result
+}
+
+/// Starts the prepared helper elevated with `args`; a declined prompt or a failed start deletes
+/// the staging folder.
+fn launch_helper(
+    prepared: &Prepared,
+    args: &[std::ffi::OsString],
+    elevator: &dyn Elevator,
+    updates_root: &Path,
+) -> Result<(), UpdateError> {
+    let working_dir = prepared
+        .helper
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default();
+    match elevator.launch(&prepared.helper, args, &working_dir) {
+        Ok(()) => {
+            log::info(AREA, "Update helper started");
+            Ok(())
+        }
+        Err(error) => {
+            delete_staging(updates_root, &prepared.staging);
+            if error.raw_os_error() == Some(crate::eac::ERROR_CANCELLED) {
+                Err(UpdateError::UacCancelled)
+            } else {
+                Err(UpdateError::HelperStart(error))
+            }
+        }
+    }
+}
+
+/// Starts the runtime-only helper elevated (`--install-runtime`). Blocks while the UAC prompt is
+/// open, so call it off the UI thread.
+pub fn start_runtime_helper(
+    prepared: &Prepared,
+    action: RuntimeAction,
+    restart_executable: &Path,
+    parent_pid: u32,
+    data_dir: Option<&Path>,
+    elevator: &dyn Elevator,
+    updates_root: &Path,
+) -> Result<(), UpdateError> {
+    let args = helper::install_runtime_arguments(
+        &prepared.staging,
+        action,
+        restart_executable,
+        parent_pid,
+        data_dir,
+    );
+    launch_helper(prepared, &args, elevator, updates_root)
+}
+
 /// `DownloadAndStartUpdateAsync` after the prepare step: starts the helper elevated. Blocks while
 /// the UAC prompt is open, so call it off the UI thread. A declined prompt or a failed start
 /// deletes the staging folder.
@@ -122,6 +206,37 @@ pub fn start_helper(
     elevator: &dyn Elevator,
     updates_root: &Path,
 ) -> Result<(), UpdateError> {
+    start_helper_with_runtime(
+        prepared,
+        target,
+        documents,
+        install_eac,
+        play_after,
+        None,
+        restart_executable,
+        parent_pid,
+        data_dir,
+        elevator,
+        updates_root,
+    )
+}
+
+/// `start_helper` for an update whose staging folder also holds the verified runtime
+/// (`runtime`): the helper runs it after the game files committed.
+#[allow(clippy::too_many_arguments)]
+pub fn start_helper_with_runtime(
+    prepared: &Prepared,
+    target: &Path,
+    documents: &Path,
+    install_eac: bool,
+    play_after: bool,
+    runtime: Option<RuntimeAction>,
+    restart_executable: &Path,
+    parent_pid: u32,
+    data_dir: Option<&Path>,
+    elevator: &dyn Elevator,
+    updates_root: &Path,
+) -> Result<(), UpdateError> {
     let request = ApplyRequest {
         staging: prepared.staging.clone(),
         target: target.to_path_buf(),
@@ -130,32 +245,15 @@ pub fn start_helper(
         install_eac,
         mode: Mode::Interactive,
     };
-    let args = helper::apply_arguments(
+    let args = helper::apply_arguments_with_runtime(
         &request,
         restart_executable,
         parent_pid,
         data_dir,
         play_after,
+        runtime,
     );
-    let working_dir = prepared
-        .helper
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_default();
-    match elevator.launch(&prepared.helper, &args, &working_dir) {
-        Ok(()) => {
-            log::info(AREA, "Update helper started");
-            Ok(())
-        }
-        Err(error) => {
-            delete_staging(updates_root, &prepared.staging);
-            if error.raw_os_error() == Some(crate::eac::ERROR_CANCELLED) {
-                Err(UpdateError::UacCancelled)
-            } else {
-                Err(UpdateError::HelperStart(error))
-            }
-        }
-    }
+    launch_helper(prepared, &args, elevator, updates_root)
 }
 
 /// `DownloadEasyAntiCheatSetupAsync`: downloads and verifies the full package into

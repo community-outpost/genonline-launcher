@@ -8,6 +8,8 @@
 //!                --restart-executable E --parent-pid P [--data-dir X] [--play-after True|False]
 //! --apply-initial-game-setup --staging S --target T --documents D --version V --install-eac B
 //! --recover-update --target T --documents D [--restart-executable E] [--data-dir X]
+//! --install-runtime --staging S --action install|repair --restart-executable E --parent-pid P
+//!                   [--data-dir X]
 //! ```
 //!
 //! `--apply-update` options are read in pairs with case-insensitive names, the last value wins
@@ -16,15 +18,27 @@
 //! `--play-after` and `--recover-update` are additions of the port: the first keeps a
 //! `--data-dir` sandbox across the relaunch, the second carries "Update and play" into
 //! `last-update-result.json` (the relaunched launcher then starts the game), the third lets the
-//! launcher ask for an elevated rollback of an interrupted update.
+//! launcher ask for an elevated rollback of an interrupted update. `--runtime-action
+//! install|repair` (optional, `--apply-update` only) and `--install-runtime` run the pinned Visual
+//! C++ redistributable from `<staging>\runtime\` (`runtime`): inside an update after the files
+//! committed, or alone. The installer path and its hashes are never arguments: the helper takes
+//! them from its own embedded configuration.
 
 use super::{
     AREA, UpdateError,
     apply::{self, ApplyEnv, ApplyRequest, EacInstaller, Mode},
     journal::{self, Recovery, UpdateLock},
     result::{self, UpdateResult},
+    runtime::{self, RuntimeRunner, SystemRuntimeRunner},
 };
-use crate::{config::UpdaterSettings, controlbar::ControlBarPro, fsutil, log, paths::AppPaths};
+use crate::{
+    config::{GameRuntime, UpdaterSettings},
+    controlbar::ControlBarPro,
+    fsutil, log,
+    paths::AppPaths,
+    restart, unelevated,
+    vcruntime::{self, RuntimeAction, RuntimeOutcome, RuntimeReport},
+};
 use std::{
     collections::HashMap,
     ffi::{OsStr, OsString},
@@ -35,6 +49,8 @@ use std::{
 pub const APPLY_UPDATE: &str = "--apply-update";
 pub const APPLY_INITIAL_SETUP: &str = "--apply-initial-game-setup";
 pub const RECOVER_UPDATE: &str = "--recover-update";
+/// Installs only the Visual C++ runtime (no game update pending).
+pub const INSTALL_RUNTIME: &str = "--install-runtime";
 /// The helper copy must have exactly this name (`ValidateTrackedSetupPaths`).
 pub const HELPER_EXE: &str = "GenOnlineLauncher.exe";
 /// Exit codes: success, failure, restart required (tracked), tracked failure (`ERROR_INSTALL_FAILURE`).
@@ -53,6 +69,16 @@ pub enum HelperCommand {
         data_dir: Option<PathBuf>,
         /// "Update and play": reported in the result file when the update succeeds.
         play_after: bool,
+        /// Run the staged Visual C++ runtime after the files committed (interactive only).
+        runtime: Option<RuntimeAction>,
+    },
+    /// Only the Visual C++ runtime, from `<staging>\runtime\`.
+    InstallRuntime {
+        staging: PathBuf,
+        action: RuntimeAction,
+        restart_executable: PathBuf,
+        parent_pid: u32,
+        data_dir: Option<PathBuf>,
     },
     Recover {
         target: PathBuf,
@@ -67,9 +93,14 @@ pub enum HelperCommand {
 pub fn is_helper_invocation(args: &[OsString]) -> bool {
     args.first().is_some_and(|first| {
         let first = first.to_string_lossy();
-        [APPLY_UPDATE, APPLY_INITIAL_SETUP, RECOVER_UPDATE]
-            .iter()
-            .any(|mode| first.eq_ignore_ascii_case(mode))
+        [
+            APPLY_UPDATE,
+            APPLY_INITIAL_SETUP,
+            RECOVER_UPDATE,
+            INSTALL_RUNTIME,
+        ]
+        .iter()
+        .any(|mode| first.eq_ignore_ascii_case(mode))
     })
 }
 
@@ -155,6 +186,7 @@ pub fn parse(args: &[OsString]) -> Result<HelperCommand, UpdateError> {
             parent_pid: None,
             data_dir: None,
             play_after: false,
+            runtime: None,
         });
     }
     let options = parse_options(&args[1..]);
@@ -184,6 +216,26 @@ pub fn parse(args: &[OsString]) -> Result<HelperCommand, UpdateError> {
                 .get("--play-after")
                 .and_then(|value| parse_bool(value))
                 .unwrap_or(false),
+            // An unknown value means no runtime step (never a guess).
+            runtime: options
+                .get("--runtime-action")
+                .and_then(|value| RuntimeAction::parse(&value.to_string_lossy())),
+        });
+    }
+    if first.eq_ignore_ascii_case(INSTALL_RUNTIME) {
+        let pid = required(&options, "--parent-pid")?;
+        let action = required(&options, "--action")?;
+        return Ok(HelperCommand::InstallRuntime {
+            staging: required(&options, "--staging")?.into(),
+            action: RuntimeAction::parse(&action.to_string_lossy())
+                .ok_or_else(|| invalid("The runtime action is invalid."))?,
+            restart_executable: required(&options, "--restart-executable")?.into(),
+            parent_pid: pid
+                .to_string_lossy()
+                .trim()
+                .parse::<u32>()
+                .map_err(|_| invalid("The parent process id is invalid."))?,
+            data_dir: optional_path(&options, "--data-dir"),
         });
     }
     if first.eq_ignore_ascii_case(RECOVER_UPDATE) {
@@ -205,6 +257,26 @@ pub fn apply_arguments(
     data_dir: Option<&Path>,
     play_after: bool,
 ) -> Vec<OsString> {
+    apply_arguments_with_runtime(
+        request,
+        restart_executable,
+        parent_pid,
+        data_dir,
+        play_after,
+        None,
+    )
+}
+
+/// `apply_arguments` plus the optional `--runtime-action` pair, appended last so the C# argument
+/// list keeps its shape.
+pub fn apply_arguments_with_runtime(
+    request: &ApplyRequest,
+    restart_executable: &Path,
+    parent_pid: u32,
+    data_dir: Option<&Path>,
+    play_after: bool,
+    runtime: Option<RuntimeAction>,
+) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec![APPLY_UPDATE.into()];
     let mut add = |name: &str, value: OsString| {
         args.push(name.into());
@@ -225,6 +297,28 @@ pub fn apply_arguments(
     }
     if play_after {
         add("--play-after", "True".into());
+    }
+    if let Some(action) = runtime {
+        add("--runtime-action", action.as_str().into());
+    }
+    args
+}
+
+/// `--install-runtime` arguments.
+pub fn install_runtime_arguments(
+    staging: &Path,
+    action: RuntimeAction,
+    restart_executable: &Path,
+    parent_pid: u32,
+    data_dir: Option<&Path>,
+) -> Vec<OsString> {
+    let mut args: Vec<OsString> = vec![INSTALL_RUNTIME.into()];
+    args.extend(["--staging".into(), staging.into()]);
+    args.extend(["--action".into(), action.as_str().into()]);
+    args.extend(["--restart-executable".into(), restart_executable.into()]);
+    args.extend(["--parent-pid".into(), parent_pid.to_string().into()]);
+    if let Some(dir) = data_dir {
+        args.extend(["--data-dir".into(), dir.into()]);
     }
     args
 }
@@ -345,6 +439,15 @@ pub trait HelperSystem {
     fn current_exe(&self) -> Option<PathBuf>;
     fn game_running(&self) -> bool;
     fn eac(&self) -> &dyn EacInstaller;
+    /// Runs the Visual C++ redistributable.
+    fn runtime_runner(&self) -> &dyn RuntimeRunner;
+    /// The pin the staged redistributable is checked against (the embedded configuration;
+    /// tests substitute their own).
+    fn game_runtime(&self) -> Result<GameRuntime, UpdateError> {
+        UpdaterSettings::load_validated()
+            .map(|settings| settings.game_runtime)
+            .map_err(|error| invalid(error.to_string()))
+    }
     /// Starts the launcher again (`TryRestartLauncher`).
     fn relaunch(&self, executable: &Path, data_dir: Option<&Path>) -> io::Result<()>;
     /// The last resort when the launcher cannot be relaunched to show a failure.
@@ -354,12 +457,14 @@ pub trait HelperSystem {
 /// The real machine.
 pub struct SystemHelper {
     eac: apply::SystemEacInstaller,
+    runtime: SystemRuntimeRunner,
 }
 
 impl SystemHelper {
     pub fn new() -> Self {
         Self {
             eac: apply::SystemEacInstaller,
+            runtime: SystemRuntimeRunner,
         }
     }
 }
@@ -387,15 +492,15 @@ impl HelperSystem for SystemHelper {
         &self.eac
     }
 
+    fn runtime_runner(&self) -> &dyn RuntimeRunner {
+        &self.runtime
+    }
+
     fn relaunch(&self, executable: &Path, data_dir: Option<&Path>) -> io::Result<()> {
-        let mut command = std::process::Command::new(executable);
-        if let Some(dir) = data_dir {
-            command.arg("--data-dir").arg(dir);
-        }
-        if let Some(parent) = executable.parent() {
-            command.current_dir(parent);
-        }
-        command.spawn().map(drop)
+        // The helper is elevated: the launcher must not inherit that token (nor, with an
+        // over-the-shoulder administrator, that account), so it starts as the shell user.
+        let request = relaunch_request(executable, data_dir);
+        unelevated::launch_unelevated(&unelevated::SystemPlatform, &request).map(drop)
     }
 
     fn show_error(&self, message: &str) {
@@ -404,6 +509,20 @@ impl HelperSystem for SystemHelper {
             .set_title("Generals Online update")
             .set_description(format!("The update could not be completed\n\n{message}"))
             .show();
+    }
+}
+
+/// The relaunch command: the launcher's folder as working directory and the `--data-dir`
+/// sandbox, if any. "Update and play" needs no argument: it travels in `last-update-result.json`.
+fn relaunch_request(executable: &Path, data_dir: Option<&Path>) -> unelevated::Request {
+    let mut args: Vec<OsString> = Vec::new();
+    if let Some(dir) = data_dir {
+        args.extend(["--data-dir".into(), dir.into()]);
+    }
+    unelevated::Request {
+        program: executable.to_path_buf(),
+        args,
+        working_dir: executable.parent().map(Path::to_path_buf),
     }
 }
 
@@ -433,8 +552,13 @@ fn same_file_path(a: &Path, b: &Path) -> bool {
 }
 
 /// The helper must run as `<staging>\helper\GenOnlineLauncher.exe`, with no link on the staging path, the
-/// helper folder or the payload (`ValidateTrackedSetupPaths`; checked in both modes here).
-fn validate_helper_location(staging: &Path, current: Option<&Path>) -> Result<(), UpdateError> {
+/// helper folder or the payload (`ValidateTrackedSetupPaths`; checked in both modes here). A
+/// runtime-only run has no payload (`payload == false`).
+fn validate_helper_location(
+    staging: &Path,
+    current: Option<&Path>,
+    payload: bool,
+) -> Result<(), UpdateError> {
     let staging = std::path::absolute(staging)?;
     let expected = staging.join("helper").join(HELPER_EXE);
     let current = current.ok_or_else(|| invalid("The update helper path is unavailable."))?;
@@ -443,11 +567,11 @@ fn validate_helper_location(staging: &Path, current: Option<&Path>) -> Result<()
             "The update helper must run from its prepared helper directory.",
         ));
     }
-    for path in [
-        expected.clone(),
-        staging.join("helper"),
-        staging.join("payload"),
-    ] {
+    let mut checked = vec![expected.clone(), staging.join("helper")];
+    if payload {
+        checked.push(staging.join("payload"));
+    }
+    for path in checked {
         if fsutil::is_reparse_point(&path).unwrap_or(true) {
             return Err(invalid(
                 "The update staging folder contains a file-system link.",
@@ -471,12 +595,28 @@ pub fn execute(command: HelperCommand, system: &dyn HelperSystem) -> i32 {
             parent_pid,
             data_dir,
             play_after,
+            runtime,
         } => execute_apply(
             &request,
             restart_executable.as_deref(),
             parent_pid,
             data_dir.as_deref(),
             play_after,
+            runtime,
+            system,
+        ),
+        HelperCommand::InstallRuntime {
+            staging,
+            action,
+            restart_executable,
+            parent_pid,
+            data_dir,
+        } => execute_install_runtime(
+            &staging,
+            action,
+            &restart_executable,
+            parent_pid,
+            data_dir.as_deref(),
             system,
         ),
         HelperCommand::Recover {
@@ -510,19 +650,97 @@ pub fn execute(command: HelperCommand, system: &dyn HelperSystem) -> i32 {
     }
 }
 
+/// Runs the staged redistributable and records a required Windows restart in the pending-restart
+/// marker (the same mechanism as Easy Anti-Cheat). Never fails: every problem is in the report.
+fn run_runtime(
+    staging: &Path,
+    action: RuntimeAction,
+    paths: &AppPaths,
+    system: &dyn HelperSystem,
+) -> RuntimeReport {
+    let pin = match system.game_runtime() {
+        Ok(pin) => pin,
+        Err(error) => return RuntimeReport::not_run(error.to_string()),
+    };
+    let report = runtime::install_staged(staging, &pin, action, system.runtime_runner());
+    if report.outcome == RuntimeOutcome::RestartRequired
+        && let Err(error) = restart::mark_required(
+            &paths.pending_restart(),
+            vcruntime::COMPONENT,
+            chrono::Utc::now(),
+            restart::uptime_millis(),
+        )
+    {
+        log::error("Restart", "Could not write the restart marker", &error);
+    }
+    if let Some(message) = report.failure_message() {
+        log::warning(AREA, &message);
+    }
+    report
+}
+
+/// `--install-runtime`: no game files, only the Visual C++ runtime. One UAC prompt covers it.
+fn execute_install_runtime(
+    staging: &Path,
+    action: RuntimeAction,
+    restart_executable: &Path,
+    parent_pid: u32,
+    data_dir: Option<&Path>,
+    system: &dyn HelperSystem,
+) -> i32 {
+    system.wait_for_exit(parent_pid);
+    let paths = data_dir.map_or_else(AppPaths::system, AppPaths::with_data_dir);
+    let report = match validate_helper_location(staging, system.current_exe().as_deref(), false) {
+        Ok(()) => run_runtime(staging, action, &paths, system),
+        Err(error) => RuntimeReport::not_run(error.to_string()),
+    };
+    let outcome = report.outcome;
+    let message = report.failure_message();
+    let summary = UpdateResult {
+        ok: outcome.succeeded(),
+        version: String::new(),
+        message: message.clone(),
+        restored: true,
+        restart_required: outcome == RuntimeOutcome::RestartRequired,
+        play_after: false,
+        runtime: Some(report),
+        runtime_only: true,
+    };
+    if let Some(updates) = result::updates_root_of(staging)
+        && let Err(error) = result::write(&updates, &summary)
+    {
+        log::warning(
+            AREA,
+            &format!("Could not record the runtime result: {error}"),
+        );
+    }
+    if let Err(error) = system.relaunch(restart_executable, data_dir) {
+        log::error(AREA, "Could not restart the launcher", &error);
+        if let Some(message) = &message {
+            system.show_error(message);
+        }
+    }
+    match outcome {
+        RuntimeOutcome::Installed => EXIT_OK,
+        RuntimeOutcome::RestartRequired => EXIT_RESTART_REQUIRED,
+        RuntimeOutcome::Cancelled | RuntimeOutcome::Failed(_) => EXIT_FAILED,
+    }
+}
+
 fn execute_apply(
     request: &ApplyRequest,
     restart_executable: Option<&Path>,
     parent_pid: Option<u32>,
     data_dir: Option<&Path>,
     play_after: bool,
+    runtime: Option<RuntimeAction>,
     system: &dyn HelperSystem,
 ) -> i32 {
     if let Some(pid) = parent_pid {
         system.wait_for_exit(pid);
     }
     let paths = data_dir.map_or_else(AppPaths::system, AppPaths::with_data_dir);
-    let outcome = validate_helper_location(&request.staging, system.current_exe().as_deref())
+    let outcome = validate_helper_location(&request.staging, system.current_exe().as_deref(), true)
         .and_then(|()| UpdaterSettings::load_validated().map_err(|e| invalid(e.to_string())))
         .map_err(|error| apply::ApplyFailure {
             error,
@@ -546,15 +764,32 @@ fn execute_apply(
             }
             Ok(outcome)
         });
+    // The runtime runs only after the file changes committed and never undoes them: its failure
+    // is reported next to a successful update.
+    let runtime_report = match (&outcome, runtime) {
+        (Ok(_), Some(action)) if request.mode == Mode::Interactive => {
+            Some(run_runtime(&request.staging, action, &paths, system))
+        }
+        _ => None,
+    };
     let report = match &outcome {
         Ok(applied) => UpdateResult {
             ok: true,
             version: request.version.trim().to_owned(),
             message: None,
             restored: true,
-            restart_required: applied.restart_required,
-            // "Update and play" only counts when the update was installed.
-            play_after,
+            restart_required: applied.restart_required
+                || runtime_report
+                    .as_ref()
+                    .is_some_and(|r| r.outcome == RuntimeOutcome::RestartRequired),
+            // "Update and play" only counts when the update was installed and the game has
+            // the runtime it needs.
+            play_after: play_after
+                && runtime_report
+                    .as_ref()
+                    .is_none_or(|r| r.outcome.succeeded()),
+            runtime: runtime_report.clone(),
+            runtime_only: false,
         },
         Err(failure) => {
             log::warning(AREA, &format!("Staged update failed: {}", failure.error));
@@ -566,6 +801,8 @@ fn execute_apply(
                 restart_required: false,
                 // Never launch after a failure or rollback.
                 play_after: false,
+                runtime: None,
+                runtime_only: false,
             }
         }
     };
@@ -584,8 +821,12 @@ fn execute_apply(
                 && let Err(error) = system.relaunch(exe, data_dir)
             {
                 log::error(AREA, "Could not restart the launcher", &error);
-                if let Some(message) = &report.message {
-                    system.show_error(message);
+                if let Some(message) = report.message.clone().or_else(|| {
+                    runtime_report
+                        .as_ref()
+                        .and_then(RuntimeReport::failure_message)
+                }) {
+                    system.show_error(&message);
                 }
             }
             if report.ok { EXIT_OK } else { EXIT_FAILED }
@@ -611,6 +852,20 @@ pub fn recover_in_process(target: &Path, documents: &Path) -> Result<Recovery, U
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_relaunch_request_keeps_the_sandbox_and_the_launcher_folder() {
+        let exe = Path::new(r"C:\Launcher\GenOnlineLauncher.exe");
+        let plain = relaunch_request(exe, None);
+        assert!(plain.args.is_empty());
+        assert_eq!(
+            plain.working_dir.as_deref(),
+            Some(Path::new(r"C:\Launcher"))
+        );
+        let sandbox = relaunch_request(exe, Some(Path::new(r"C:\Temp\sandbox")));
+        assert_eq!(sandbox.program, exe);
+        assert_eq!(sandbox.args, os(&["--data-dir", r"C:\Temp\sandbox"]));
+    }
 
     fn os(list: &[&str]) -> Vec<OsString> {
         list.iter().map(OsString::from).collect()
@@ -648,6 +903,7 @@ mod tests {
                 parent_pid: Some(42),
                 data_dir: None,
                 play_after: false,
+                runtime: None,
             }
         );
         let with_dir = apply_arguments(
@@ -789,6 +1045,105 @@ mod tests {
     }
 
     #[test]
+    fn the_runtime_action_is_an_optional_pair_of_the_apply_arguments() {
+        let exe = Path::new(r"C:\L\GenOnlineLauncher.exe");
+        let plain = apply_arguments(&request(), exe, 42, None, false);
+        assert!(!plain.iter().any(|a| a == "--runtime-action"));
+        let HelperCommand::Apply { runtime, .. } = parse(&plain).unwrap() else {
+            panic!()
+        };
+        assert_eq!(runtime, None);
+        let with = apply_arguments_with_runtime(
+            &request(),
+            exe,
+            42,
+            Some(Path::new(r"D:\s")),
+            true,
+            Some(RuntimeAction::Install),
+        );
+        assert_eq!(&with[with.len() - 2..], ["--runtime-action", "install"]);
+        let HelperCommand::Apply {
+            runtime,
+            play_after,
+            data_dir,
+            ..
+        } = parse(&with).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(runtime, Some(RuntimeAction::Install));
+        assert!(play_after);
+        assert_eq!(data_dir, Some(PathBuf::from(r"D:\s")));
+        // An unknown action means no runtime step, never a guess; the tracked mode has none.
+        let mut odd = with;
+        let last = odd.len() - 1;
+        odd[last] = "uninstall".into();
+        let HelperCommand::Apply { runtime, .. } = parse(&odd).unwrap() else {
+            panic!()
+        };
+        assert_eq!(runtime, None);
+    }
+
+    #[test]
+    fn install_runtime_arguments_round_trip() {
+        let args = install_runtime_arguments(
+            Path::new(r"C:\L\Updates\runtime-ab"),
+            RuntimeAction::Repair,
+            Path::new(r"C:\L\GenOnlineLauncher.exe"),
+            42,
+            Some(Path::new(r"D:\s")),
+        );
+        assert!(is_helper_invocation(&args));
+        assert_eq!(
+            parse(&args).unwrap(),
+            HelperCommand::InstallRuntime {
+                staging: PathBuf::from(r"C:\L\Updates\runtime-ab"),
+                action: RuntimeAction::Repair,
+                restart_executable: PathBuf::from(r"C:\L\GenOnlineLauncher.exe"),
+                parent_pid: 42,
+                data_dir: Some(PathBuf::from(r"D:\s")),
+            }
+        );
+        // The installer path and its hashes are never arguments.
+        assert!(!args.iter().any(|a| a.to_string_lossy().contains("sha")));
+        let without_dir = install_runtime_arguments(
+            Path::new("S"),
+            RuntimeAction::Install,
+            Path::new("E"),
+            1,
+            None,
+        );
+        assert_eq!(without_dir.len(), 9);
+        // Every option is required; the action and the pid must be valid.
+        for index in [2, 4, 6, 8] {
+            let mut blank = without_dir.clone();
+            blank[index] = " ".into();
+            assert!(parse(&blank).is_err(), "{index}");
+        }
+        let mut bad_action = without_dir.clone();
+        bad_action[4] = "uninstall".into();
+        assert!(parse(&bad_action).is_err());
+        let mut bad_pid = without_dir;
+        bad_pid[8] = "x".into();
+        assert!(parse(&bad_pid).is_err());
+    }
+
+    #[test]
+    fn a_runtime_only_helper_needs_no_payload_but_the_helper_location() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = dir.path().join("Updates").join("runtime-x");
+        std::fs::create_dir_all(staging.join("helper")).unwrap();
+        std::fs::write(staging.join("helper").join(HELPER_EXE), "exe").unwrap();
+        let exe = staging.join("helper").join(HELPER_EXE);
+        assert!(validate_helper_location(&staging, Some(&exe), false).is_ok());
+        // An update helper without a payload folder is still refused.
+        assert!(validate_helper_location(&staging, Some(&exe), true).is_err());
+        assert!(
+            validate_helper_location(&staging, Some(&dir.path().join(HELPER_EXE)), false).is_err()
+        );
+    }
+
+    #[test]
     fn recover_arguments_round_trip() {
         let args = recover_arguments(Path::new("T"), Path::new("D"), Some(Path::new("E")), None);
         assert_eq!(
@@ -821,11 +1176,15 @@ mod tests {
         std::fs::create_dir_all(staging.join("payload")).unwrap();
         std::fs::write(staging.join("helper").join(HELPER_EXE), "exe").unwrap();
         let exe = staging.join("helper").join("genonlinelauncher.EXE");
-        assert!(validate_helper_location(&staging, Some(&exe)).is_ok());
+        assert!(validate_helper_location(&staging, Some(&exe), true).is_ok());
         assert!(
-            validate_helper_location(&staging, Some(&dir.path().join("GenOnlineLauncher.exe")))
-                .is_err()
+            validate_helper_location(
+                &staging,
+                Some(&dir.path().join("GenOnlineLauncher.exe")),
+                true
+            )
+            .is_err()
         );
-        assert!(validate_helper_location(&staging, None).is_err());
+        assert!(validate_helper_location(&staging, None, true).is_err());
     }
 }

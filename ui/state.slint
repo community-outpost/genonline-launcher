@@ -20,12 +20,22 @@ export global Diagnostics {
     in property <bool> install-repair-enabled: true;
     in property <string> install-repair-message;
     in property <bool> install-repair-message-error: false;
+    // Visual C++ runtime (x86): the live-status row (tone green | tan), its Install / Repair
+    // action and the result line. Written by src/main.rs.
+    in property <string> runtime-detail;
+    in property <string> runtime-status;
+    in property <string> runtime-tone: "tan";
+    in property <string> runtime-action-text;
+    in property <bool> runtime-action-enabled: false;
+    in property <string> runtime-message;
+    in property <bool> runtime-message-error: false;
     callback run();
     callback cancel();
     callback copy-report();
     callback open-logs();
     callback repair-map-cache();
     callback repair-installation();
+    callback install-runtime();
 }
 
 // Content & plugins: Community Patch, integrity and folders.
