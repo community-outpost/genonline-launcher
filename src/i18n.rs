@@ -77,7 +77,7 @@ impl Language {
         matches!(self, Language::Arabic)
     }
 
-    /// Languages that are written right to left (phase B of the localisation mirrors the layout).
+    /// Languages that are written right to left: the whole UI is mirrored (`Locale.rtl`).
     pub const fn is_rtl(self) -> bool {
         matches!(self, Language::Arabic)
     }

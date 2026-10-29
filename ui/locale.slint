@@ -1,0 +1,52 @@
+// Reading direction of the UI language, set from Rust (`Language::is_rtl`). Slint has no automatic
+// mirroring, so every screen is written in logical terms ("start" is the left edge in English and
+// the right edge in Arabic) with the helpers below. See docs/LOCALIZATION.md, "Right-to-left".
+export global Locale {
+    in-out property <bool> rtl: false;
+
+    // Text alignment of the start and end edge. Use these instead of `left`/`right`; centred text
+    // stays centred. (`TextHorizontalAlignment.start` follows the direction of the text itself, so
+    // an English path in an Arabic row would flip to the other side.)
+    out property <TextHorizontalAlignment> start: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+    out property <TextHorizontalAlignment> end: root.rtl ? TextHorizontalAlignment.left : TextHorizontalAlignment.right;
+
+    // `HorizontalLayout.alignment` that packs to the start / end edge (the layout itself cannot
+    // reverse its children: a row whose order matters is written twice, see `IconLabel`).
+    out property <LayoutAlignment> pack-start: root.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+    out property <LayoutAlignment> pack-end: root.rtl ? LayoutAlignment.start : LayoutAlignment.end;
+
+    // `x` of a box of `width` that sits `offset` from the start edge of a parent of `parent-width`.
+    public pure function start-x(offset: length, width: length, parent-width: length) -> length {
+        return root.rtl ? parent-width - offset - width : offset;
+    }
+    // `x` of a box that sits `offset` from the end edge.
+    public pure function end-x(offset: length, width: length, parent-width: length) -> length {
+        return root.rtl ? offset : parent-width - offset - width;
+    }
+    // Physical paddings from logical ones: `padding-left: Locale.left(start, end)`.
+    public pure function left(start: length, end: length) -> length {
+        return root.rtl ? end : start;
+    }
+    public pure function right(start: length, end: length) -> length {
+        return root.rtl ? start : end;
+    }
+    // A 0..1 position along a track, measured from the start edge, as a position from the left.
+    public pure function from-left(fraction: float) -> float {
+        return root.rtl ? 1 - fraction : fraction;
+    }
+}
+
+// A block that sits at the start edge and is at most `max` wide: a paragraph or a control that
+// must not stretch over the whole line.
+export component StartBox inherits Rectangle {
+    in property <length> max: 520px;
+    preferred-height: kids.preferred-height;
+    min-height: kids.min-height;
+    vertical-stretch: 0;
+    // A one-child horizontal layout: it measures wrapping text correctly, a vertical one does not.
+    kids := HorizontalLayout {
+        x: Locale.start-x(0px, self.width, parent.width);
+        width: min(root.max, parent.width);
+        @children
+    }
+}

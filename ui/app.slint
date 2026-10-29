@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { Locale } from "locale.slint";
 import { InstallerScreen } from "screens/installer.slint";
 import { LauncherScreen } from "screens/launcher.slint";
 import { Candidate, DiagItem, PrefValues } from "types.slint";
@@ -6,7 +7,7 @@ import { Render } from "components/radar.slint";
 import { Diagnostics, ContentInfo, Prefs } from "state.slint";
 import { Chrome } from "components/window.slint";
 
-export { Theme, Render, Chrome, Candidate, DiagItem, PrefValues, Diagnostics, ContentInfo, Prefs }
+export { Theme, Locale, Render, Chrome, Candidate, DiagItem, PrefValues, Diagnostics, ContentInfo, Prefs }
 
 export component App inherits Window {
     title: "Generals Online";
@@ -127,7 +128,7 @@ export component App inherits Window {
     Rectangle {
         clip: true;
         Rectangle {
-            x: parent.width - 700px;
+            x: Locale.end-x(-400px, self.width, parent.width);
             y: -420px;
             width: 1100px;
             height: 1100px;

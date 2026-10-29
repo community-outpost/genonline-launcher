@@ -165,6 +165,7 @@ fn refresh(ui: &App, shared: &Shared) {
     ui.set_language(session.language.index());
     ui.global::<Theme>()
         .set_joined_script(session.language.joins_letters());
+    ui.global::<Locale>().set_rtl(session.language.is_rtl());
     ui.set_game_path(set_text(session.game_directory.clone()));
     ui.set_acknowledged(session.acknowledged);
     ui.set_storage_note(set_text(text::storage_note(
