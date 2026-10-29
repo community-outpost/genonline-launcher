@@ -1,111 +1,139 @@
-# Generals Online installer (Inno Setup)
+# Generals Online installer (cargo-packager, NSIS)
 
-A per-user Inno Setup installer for the Rust launcher, plus the release manifest the launcher's self-update reads (`src/selfupdate.rs`).
+A minimal per-user NSIS Setup for the Rust launcher, built by [cargo-packager](https://github.com/crabnebula-dev/cargo-packager) 0.11, plus the signed release manifest the launcher's self-update reads (`src/selfupdate.rs`, built on `cargo-packager-updater`).
 
 | File | Purpose |
 |---|---|
-| `GeneralsOnline.iss` | The installer script (Inno Setup 6.6 or newer) |
-| `build-installer.ps1` | Builds the launcher, fetches and verifies the VC++ runtime, runs ISCC, writes the hash and a sample manifest |
-| `generals-online.ico` | App and Setup icon (16 to 256 px, made from `ui/assets/generals-online-icon-256.png`); also embedded in `Launcher.exe` through `resources/app.rc` |
+| `../Cargo.toml` `[package.metadata.packager]` | Packager configuration (product, identifier, binaries, NSIS options, signing hooks) |
+| `nsis/installer.nsi` | The NSIS template (derived from cargo-packager 0.11.8, see below) |
+| `nsis/English.nsh` | NSIS message strings (cargo-packager's English file, with the uninstall checkbox reworded) |
+| `package.ps1` | Builds the launcher, runs `cargo packager`, signs Setup for the updater, writes the release manifest |
+| `updater.key.pub` | The updater **public** key; compiled into `Launcher.exe` (`selfupdate::PUBLIC_KEY`) |
+| `generals-online.ico` | App and Setup icon; also embedded in `Launcher.exe` (`build.rs`) |
 
 ## Build
 
-Requirements: Rust toolchain and MSVC build tools (as for the launcher), [Inno Setup 6.6+](https://jrsoftware.org/isinfo.php) at `C:\Program Files (x86)\Inno Setup 6\ISCC.exe` (or pass `-Iscc`), network access to `download.visualstudio.microsoft.com` the first time.
+Requirements: Rust toolchain and MSVC build tools, `cargo install cargo-packager --locked` (0.11.x; it downloads NSIS 3.09 and two plugins into `%LOCALAPPDATA%\.cargo-packager` on first use, with hash checks), PowerShell 7 (`pwsh`), and the updater private key (below).
 
 ```powershell
-pwsh -File prototypes/rust-launcher/installer/build-installer.ps1
+pwsh -File prototypes/rust-launcher/installer/package.ps1
 ```
 
 Output in `prototypes/rust-launcher/artifacts/installer/` (gitignored):
 
-- `GeneralsOnlineSetup-<version>.exe`, where `<version>` is the FileVersion of the built `Launcher.exe` (from `resources/app.rc`, currently 1.0.13.0). The script prints its size and SHA-256.
-- `GeneralsOnlineSetup-<version>.release.json`, a sample launcher release manifest (see below). `-ReleaseBaseUrl` sets the folder URL the Setup is published under (default: the folder of `launcher_updates.source_url`); `-ReleaseNotesUrl` adds `releaseNotesUrl`.
+- `GeneralsOnlineSetup-<version>.exe` (about 12 MB; the script prints size and SHA-256) and `GeneralsOnlineSetup-<version>.exe.sig`.
+- `installer-release.json`, the release manifest (format below). `-ReleaseBaseUrl` sets the folder URL Setup is published under (default: the folder of `launcher_updates.source_url`, same origin required), `-Notes` the release notes.
 
-Options: `-SkipCargoBuild` packages the existing `target/release/Launcher.exe`; `-Sign -CertificateThumbprint <sha1>` is the code-signing hook (see below).
+Options: `-SkipCargoBuild` packages the existing `target/release/Launcher.exe`; `-Jobs` limits cargo jobs (default 4, LLVM can run out of memory at full parallelism); `-NoUpdaterSignature` builds Setup only; `-PrivateKey <path>` names the updater key. The script refuses a `Launcher.exe` that does not match the Cargo version, that is not x86_64, or that imports a CRT DLL.
+
+### Version
+
+`Cargo.toml` `[package] version` (`major.minor.patch`, currently 1.0.13) is the single source: `build.rs` generates the PE version resource of `Launcher.exe` from it (the Burn contract needs a worker version of at least 1.0.13), cargo-packager stamps it on Setup (file name, version resource, uninstall entry) and the self-update compares it with the manifest. Pre-release versions are never offered.
 
 ## What gets installed where
 
 | What | Where |
 |---|---|
-| `Launcher.exe` (name kept: the update helper and the Burn contract use it) | `%LOCALAPPDATA%\Programs\GeneralsOnline\` (no folder page) |
-| Start menu shortcut "Generals Online" | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\` (skipped with `/NOICONS`) |
-| Desktop shortcut "Generals Online" | optional task, checked by default (`/TASKS=""` skips it) |
-| Uninstall entry | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{D35CAFB8-03DC-40C7-8B06-7E946C2D140A}_is1` |
-| VC++ x86 runtime | machine-wide, only when missing (below) |
+| `Launcher.exe` (the name is kept: the elevated update helper is a copy of it) and `uninstall.exe` | `%LOCALAPPDATA%\Generals Online\` (no folder page; `/D=` overrides it) |
+| Start menu shortcut "Generals Online" | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\` (no folder; skipped with `/NS`) |
+| Desktop shortcut "Generals Online" | skipped with `/NS` |
+| Uninstall entry | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Generals Online` |
+| Remembered install folder | `HKCU\Software\Generals Online\Generals Online` (removed on uninstall) |
 
-- **AppId** `{D35CAFB8-03DC-40C7-8B06-7E946C2D140A}`. Never change it: it is how Setup finds an existing installation to upgrade and how Windows lists the uninstaller.
-- No administrator rights (`PrivilegesRequired=lowest`, no override dialog). Only the VC++ runtime step asks Windows for permission, and only when the runtime is missing.
-- `WizardStyle=modern dark`, English and German (picked from the Windows language), finish page with "Launch Generals Online".
-- `CloseApplications=force`, `RestartApplications=no`: a running launcher is closed before its files are replaced.
-- Architecture: `build-installer.ps1` reads the PE machine type of `Launcher.exe`. The launcher is built for x86_64 today, so Setup uses `ArchitecturesAllowed=x64compatible` and installs in 64-bit mode. An i686 build would get `x86compatible`.
-- Upgrades: a newer Setup installs over the existing one in place (same AppId, same folder). An older Setup refuses to replace a newer installation with a message (exit code 1) unless `/ALLOWDOWNGRADE` is given.
-- Uninstall (Apps & features or `unins000.exe`) removes the app folder, the shortcuts and the uninstall entry. It then asks whether to also remove the launcher's own logs and caches in `%LOCALAPPDATA%\GeneralsOnline` (default No; a silent uninstall keeps them; a linked folder is never removed). The game folder, `Documents\Command and Conquer Generals Zero Hour Data` and `HKCU\Software\GeneralsOnline` are never touched.
+- This is **not** the folder of the previous Inno Setup (`%LOCALAPPDATA%\Programs\GeneralsOnline`) and it does not share its registry keys, so an old Inno install is not detected or replaced. The launcher's own data folder `%LOCALAPPDATA%\GeneralsOnline` (no space) is separate from the install folder `%LOCALAPPDATA%\Generals Online`.
+- Setup never asks for administrator rights (`RequestExecutionLevel user`, per-user HKCU).
+- The VC++ x86 runtime the **game** needs is not part of Setup. The launcher is meant to install it itself; that is a follow-up and is **not implemented yet**. `Launcher.exe` is x86_64 with a static CRT (`.cargo/config.toml`, `-C target-feature=+crt-static`) and renders with FemtoVG on wgpu (pure Rust), so it imports no `MSVCP140.dll`, `VCRUNTIME140.dll` or `VCRUNTIME140_1.dll`. `package.ps1` checks that on every run; by hand: `rg -a -o -i "(vcruntime140(_1)?|msvcp140)\.dll" target/release/Launcher.exe` must print nothing.
 
-### VC++ runtimes
+### Behaviour
 
-- **x86 (for the game), pinned.** The pin is the Burn bundle's `installer/GeneralsOnline.Bundle/vc-redist-x86.pin.json` (Microsoft URL, size, SHA-256, SHA-512, signer subject and thumbprint, file version 14.51.36247.0). `build-installer.ps1` applies the same checks as `Get-PinnedVCRuntime.ps1` (it reuses the repository's `artifacts/installer/vendor` copy when present, else downloads with `curl.exe`, https only) and caches the file in `artifacts/vendor/vc-x86/<version>/`. There is no automatic pin refresh: a different file fails the build. `VC_redist.x86.exe` is embedded in Setup and extracted to `{tmp}` only when needed.
-  At install time Setup reads `SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X86` in the 32-bit and the 64-bit registry view; `Installed=1` with `Major.Minor.Bld` at least the pin's 14.51.36247 counts as present (a newer runtime is kept, never downgraded). Otherwise it explains the step and runs `VC_redist.x86.exe /install /quiet /norestart` through `runas`. Exit codes: 0 and 1638 (newer present) succeed; 3010 and 1641 tell the user to restart Windows before playing; 1602 or a declined prompt (1223) warn that the game needs the runtime; anything else warns with the code. The launcher install always continues.
-- **x64 (for the launcher itself): none.** `Launcher.exe` is an x86_64 binary built with a static CRT (`.cargo/config.toml`, `-C target-feature=+crt-static`) and renders with FemtoVG on wgpu (pure Rust), so it imports no `MSVCP140.dll`, `VCRUNTIME140.dll` or `VCRUNTIME140_1.dll` and works on a fresh Windows without any Visual C++ runtime. Check a build with `rg -a -o -i "(vcruntime140(_1)?|msvcp140)\.dll" target/release/Launcher.exe`, which must print nothing.
+- **No wizard.** Double-clicking Setup shows only a small progress window that closes by itself, then starts `Launcher.exe` as the current user. English only.
+- **Upgrade** over an existing install is the same dialog, in place (same folder, from the registry).
+- **Downgrade** (Setup older than the installed version, `allow-downgrades = false`): one message box, nothing is installed. With `/S` it is silent and exits with code 1.
+- A running `Launcher.exe` is closed before its file is replaced. Caveat: cargo-packager's `CheckIfAppIsRunning` ends **every** process named `Launcher.exe` for the user (it matches the name, not the path), so another program with that file name would be closed too.
+- **Uninstall** (Apps & features, or `uninstall.exe`): one confirmation page with the unchecked option "Also delete the launcher logs and caches". Only when it is ticked does it remove `%LOCALAPPDATA%\GeneralsOnline` (`appdata-paths` in `Cargo.toml`, the only path it can remove; NSIS `RmDir /r`). A silent uninstall never ticks it. The game folder, `Documents\Command and Conquer Generals Zero Hour Data` and `HKCU\Software\GeneralsOnline` are never touched. The uninstaller removes the shortcuts, the uninstall entry and the remembered-folder key.
 
 ### Command line
 
-Standard Inno Setup switches work (`/SILENT`, `/VERYSILENT`, `/SUPPRESSMSGBOXES`, `/NORESTART`, `/DIR=`, `/LOG=`, `/TASKS=`). Additional ones:
-
 | Switch | Effect |
 |---|---|
-| `/RELAUNCH` or `/RELAUNCH=1` | After a silent install, start `Launcher.exe` (used by the self-update) |
-| `/DATADIR="dir"` | Pass `--data-dir "dir"` to that relaunch (sandbox sessions) |
-| `/ALLOWDOWNGRADE` | Allow installing over a newer version |
-| `/NOICONS` | No Start menu shortcut |
+| `/S` | Silent: no window; does not start the launcher (unless `/R`) |
+| `/P` | Passive (progress window only, no message boxes); does not start the launcher (unless `/R`) |
+| `/R` | Start `Launcher.exe` after a silent or passive install (the self-update uses `/P /R`) |
+| `/NS` | No Start menu and desktop shortcuts |
+| `/D=<dir>` | Install folder; must be the **last** argument, unquoted |
 
-Sandbox install test (no shortcuts, nothing started):
+`uninstall.exe /S` uninstalls silently (it returns at once and finishes in the background; add `_?=<install dir>` to wait for it).
+
+Sandbox install test (nothing is started, no shortcuts):
 
 ```powershell
-.\GeneralsOnlineSetup-1.0.13.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="C:\Temp\go-test" /NOICONS /TASKS=""
-C:\Temp\go-test\unins000.exe /VERYSILENT /SUPPRESSMSGBOXES
+.\GeneralsOnlineSetup-1.0.13.exe /S /NS /D=C:\Temp\go-test
+C:\Temp\go-test\uninstall.exe /S
 ```
+
+### The NSIS template
+
+`nsis/installer.nsi` is cargo-packager 0.11.8's `src/package/nsis/installer.nsi` (Apache-2.0 / MIT) with these changes. If you update cargo-packager, diff its template against the one here and port changes that matter.
+
+- **Removed:** welcome, license, install-mode, reinstall/uninstall, directory, Start menu and finish pages; the language selector and language registry value; the WiX-uninstall detection; the `both` and `perMachine` install modes and MultiUser; the finish-page "create desktop shortcut" and "run app" buttons; the Start menu folder (the shortcut is `Programs\Generals Online.lnk`). The VC++ runtime step that an earlier version of this template carried is gone too.
+- **Kept:** the install section (files, resources, uninstaller, registry entries for Apps & features, `/NS`), `CheckIfAppIsRunning`, passive mode (`/P`), `/R` relaunch, the remembered install folder, file-association and deep-link blocks, the uninstall section, the app-data checkbox and `appdata-paths`, `uninstfinalize` signing of the uninstaller.
+- **Added:** the progress-only install page with auto-close; the downgrade refusal in `.onInit` (single message box, silent exit code 1; cargo-packager's own check only ran on its reinstall page, which silent runs skip); starting `Launcher.exe` after a normal install; removal of the remembered-folder key on uninstall.
+
+## Updater signing key
+
+Releases are signed with a minisign key pair made by `cargo packager signer generate`.
+
+- **Public key:** `installer/updater.key.pub`, committed and compiled into `Launcher.exe`. A launcher accepts an update only if its Setup is signed by the matching private key.
+- **Private key:** **not in the repository.** The development key is `%USERPROFILE%\.generalsonline-signing\updater.key` on the machine that created it (no password). `package.ps1` reads it from `-PrivateKey`, else `$env:CARGO_PACKAGER_SIGN_PRIVATE_KEY` (a path or the key text), else that default path; a password goes in `$env:CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD`. Release signing needs it; keep a backup in a password manager. The script refuses a key whose id does not match `updater.key.pub`.
+- **Rotation:** replacing the key needs a launcher release that carries the new public key and that users install first (an old launcher rejects Setup signed by the new key). Since nothing is released yet, generate the production key before the first public release, ideally with a password (`cargo packager signer generate --path <file>`), replace `updater.key.pub` and keep the private key out of the repository.
 
 ## Launcher self-update
 
-Disabled in the shipped `config/updater.settings.json` (`launcher_updates.enabled: false`), fully implemented in `src/selfupdate.rs` (logic, tests) and `src/selfupdate_ui.rs` (UI glue).
+Disabled in the shipped `config/updater.settings.json` (`launcher_updates.enabled: false`); `launcher_updates` has only `enabled` and `source_url` (https, no credentials, query or fragment). Implemented in `src/selfupdate.rs` (logic, tests) and `src/selfupdate_ui.rs` (UI glue).
 
-1. With every game update check (when the home is entered, off the UI thread) the launcher fetches `launcher_updates.source_url`: https only, redirects refused, at most 64 KiB, 30 s timeout.
-2. A release whose version is strictly greater than the running `Launcher.exe` FileVersion shows a notice at the top right of the home hero: "Launcher update 1.0.14 available · Restart to update" ("Launcher-Update 1.0.14 verfügbar · Neu starten zum Aktualisieren"). Nothing happens without a click; the notice is hidden while the game runs and cannot be clicked while a game update installs.
-3. The click downloads Setup into a new private folder `%LOCALAPPDATA%\GeneralsOnline\LauncherUpdate\<token>\` (never an existing file), with progress in the notice, then checks size and SHA-256 (and SHA-512 when given). With `publisher_certificate_thumbprints` configured it checks the Authenticode signature (`WinVerifyTrust`, whole-chain revocation) and that the SHA-256 of the leaf signer certificate is one of the pins. `enabled: true` without pins is rejected when `launcher.json` loads; only the `--data-dir` sandbox override below may run hash-only (with a logged warning).
-4. If the game is not running, it starts `Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /RELAUNCH=1 /DIR="<folder of the running Launcher.exe>" [/DATADIR="<--data-dir>"] /LOG="<download folder>\setup.log"` and exits. Setup replaces the files and starts the launcher again. Download folders are deleted at the next start.
+1. With every game update check (when the home is entered, off the UI thread) the launcher fetches `source_url`: no redirects, at most 64 KiB, 30 s.
+2. A release whose version is strictly greater than the running one shows a notice at the top right of the home hero: "Launcher update 1.0.14 available · Restart to update" (German UI: "Launcher-Update 1.0.14 verfügbar · Neu starten zum Aktualisieren"). Nothing happens without a click; the notice is hidden while the game runs and cannot be clicked while a game update installs.
+3. The click downloads Setup into memory with progress in the notice: same origin as the manifest, no redirects, at most 200 MiB (checked against Content-Length and while streaming). Then it verifies the **minisign signature** with the compiled-in public key (always; there is no unsigned path) and binds the version to the signed bytes: the PE version resource of Setup must equal the manifest version and be newer than the running version, so an older but validly signed Setup cannot be offered as an update.
+4. If the game is not running, `cargo-packager-updater` writes Setup to a temporary file, starts it passively (`/P /R`: progress window, no questions) and the launcher exits; Setup replaces the files and starts `Launcher.exe` again (the `/R` flag). The temporary Setup stays in `%TEMP%` (the crate does not delete it).
 
 Any failure shows "Launcher update failed · Try again" and is logged under `Launcher update`; the launcher keeps working.
 
 ### Release manifest
 
-`launcher_updates.source_url` (today `https://cdn.generals.online/launcher/installer-release.json`) serves:
+`installer-release.json` (written by `package.ps1`, published at `launcher_updates.source_url`, today `https://cdn.generals.online/launcher/installer-release.json`), cargo-packager-updater's static format:
 
 ```json
 {
-  "schemaVersion": 1,
-  "version": "1.0.14.0",
-  "fileName": "GeneralsOnlineSetup-1.0.14.0.exe",
-  "url": "https://cdn.generals.online/launcher/GeneralsOnlineSetup-1.0.14.0.exe",
-  "size": 20438965,
-  "sha256": "<64 hex digits>",
-  "sha512": "<128 hex digits, optional>",
-  "releaseNotesUrl": "https://www.playgenerals.online/... (optional)"
+  "version": "1.0.14",
+  "notes": "Release notes",
+  "pub_date": "2026-10-29T12:00:00Z",
+  "platforms": {
+    "windows-x86_64": {
+      "url": "https://cdn.generals.online/launcher/GeneralsOnlineSetup-1.0.14.exe",
+      "signature": "<contents of GeneralsOnlineSetup-1.0.14.exe.sig>",
+      "format": "nsis"
+    }
+  }
 }
 ```
 
-Rules (ported from the C# `BundleUpdateManifest`): member names are case-sensitive and unknown members are rejected; `schemaVersion` is 1; `version` (alias `bundleVersion`) has three or four numeric parts, each at most 65535; `url` uses the manifest's https origin without user info, query or fragment, and its last path segment equals `fileName`; `fileName` is a plain `.exe` name; `0 < size <= 512 MiB`; `sha256` is 64 hex digits; `sha512`, when present, 128.
+The Setup URL must use the manifest's https origin without credentials, query or fragment. Unlike the old design there is no `sha256`/`size` in the manifest: the signature authenticates the bytes.
 
 ### Release steps
 
-1. Bump the version in `resources/app.rc` (`FILEVERSION`, `PRODUCTVERSION` and both strings; keep it at 1.0.13 or higher).
-2. Run `build-installer.ps1` (with `-Sign` for a release) and test the Setup.
-3. Upload `GeneralsOnlineSetup-<version>.exe` next to the manifest URL, then publish the generated `.release.json` as `installer-release.json` (Setup first, manifest last).
-4. To ship the self-update, set `launcher_updates.enabled: true` and the publisher certificate SHA-256 pins in `config/updater.settings.json` (embedded at build time) in a launcher release that users install first.
+1. Bump `version` in `Cargo.toml` (and commit `Cargo.lock`).
+2. Run `package.ps1` on a machine with the updater private key; test the Setup (sandbox install, upgrade, uninstall).
+3. Upload `GeneralsOnlineSetup-<version>.exe` next to the manifest URL, then publish `installer-release.json` (Setup first, manifest last). The `.sig` file is only needed for the manifest.
+4. To ship the self-update itself, set `launcher_updates.enabled: true` in `config/updater.settings.json` (embedded at build time) in a launcher release that users install first.
 
 ### Sandbox testing
 
-With `--data-dir`, `GO_LAUNCHER_SELF_UPDATE_URL=<manifest url>` enables the self-update for that session and reads the manifest from that URL (plain http allowed, Setup URL on the same origin). It is ignored without `--data-dir`. Note that Setup then installs into the folder of the running `Launcher.exe` (for example `target\release`), so use a copy of the executable. The automated tests (`cargo test selfupdate`) cover manifest parsing and validation, version comparison, the offer decision, download and verification against a local mock server, a hash mismatch, redirects, cancellation, pin matching, the hash-only path and the Setup command line. A read-only check of the Windows signature path: `GO_SIGNED_FILE=<signed exe> cargo test -- --ignored live_authenticode --nocapture`.
+With `--data-dir`, `GO_LAUNCHER_SELF_UPDATE_URL=<manifest url>` enables the self-update for that session and reads the manifest from that URL (plain http allowed, Setup URL on the same origin). It is ignored without `--data-dir`. Setup installs into the folder registered by the previous Setup run, so first make a temporary install (`/S /NS /D=<temp dir>`), and use a manifest of a newer version.
 
-## Code signing
+Setup cannot take `--data-dir` for the relaunch, so in a sandbox session the updater hands the directory to the relaunched launcher through `GO_LAUNCHER_RELAUNCH_DATA_DIR` (honoured like `--data-dir`, absolute paths only).
 
-Not configured. `-Sign -CertificateThumbprint <sha1>` signs `Launcher.exe` before packaging and Setup afterwards with `signtool sign /fd sha256 /tr <TimestampUrl> /td sha256` (Windows SDK on `PATH`, certificate in the current user's store). The uninstaller inside Setup is only signed when the script also sets Inno's `SignTool` directive; add that when a certificate exists. Unsigned builds trigger SmartScreen warnings, and the self-update can only be pinned once releases are signed.
+`cargo run --release --example selfupdate_roundtrip -- <absolute scratch data dir>` runs check, download, verification and the Setup start without the UI; `cargo test --test selfupdate_security` covers signature, size caps, redirects, origin and the version binding with a local scripted server and throwaway keys.
+
+## Code signing (Authenticode)
+
+Not configured: no certificate yet. Unsigned builds trigger SmartScreen warnings. The self-update does not depend on Authenticode (it is minisign-verified). To sign `Launcher.exe`, the uninstaller and Setup, fill `[package.metadata.packager.windows]` in `Cargo.toml`: `certificate-thumbprint` (SHA-1 of a certificate in the current user's store) with `digest-algorithm = "sha256"`, `tsp = true`, `timestamp-url = "http://timestamp.digicert.com"`, or `sign-command` (a command with `%1` for the file). `signtool.exe` (Windows SDK) must be on `PATH` for the thumbprint form. `package.ps1` needs no change: cargo-packager signs `Launcher.exe` and Setup (and the NSIS template signs the uninstaller via `uninstfinalize`) when these are set.
