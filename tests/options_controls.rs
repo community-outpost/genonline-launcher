@@ -114,9 +114,9 @@ fn options_controls_report_edits() {
     app.show().unwrap();
     let log = record(&app);
 
-    // Audio: the Music slider track spans x 342..506 at y 264 (1280 x 800 layout).
+    // Audio: the Music slider track spans x 988..1152 at y 174 (1280 x 800 layout).
     open(&app, 2, &model());
-    click(&app, 424., 264.);
+    click(&app, 1070., 174.);
     assert_eq!(
         log.borrow().last().map(String::as_str),
         Some("text MusicVolume=50"),
@@ -127,19 +127,19 @@ fn options_controls_report_edits() {
     // The value is owned by the model, which has not changed: a drag reports positions.
     log.borrow_mut().clear();
     let window = app.window();
-    let start = LogicalPosition::new(360., 264.);
+    let start = LogicalPosition::new(1000., 174.);
     window.dispatch_event(WindowEvent::PointerMoved { position: start });
     window.dispatch_event(WindowEvent::PointerPressed {
         position: start,
         button: PointerEventButton::Left,
     });
-    for x in [400., 450., 600., 100.] {
+    for x in [1040., 1090., 1300., 100.] {
         window.dispatch_event(WindowEvent::PointerMoved {
-            position: LogicalPosition::new(x, 264.),
+            position: LogicalPosition::new(x, 174.),
         });
     }
     window.dispatch_event(WindowEvent::PointerReleased {
-        position: LogicalPosition::new(100., 264.),
+        position: LogicalPosition::new(100., 174.),
         button: PointerEventButton::Left,
     });
     let drag = log.borrow().clone();
@@ -156,7 +156,7 @@ fn options_controls_report_edits() {
 
     // Keyboard: the press focused the slider; arrows step by 5, End jumps to the maximum.
     log.borrow_mut().clear();
-    click(&app, 424., 264.);
+    click(&app, 1070., 174.);
     log.borrow_mut().clear();
     press(&app, Key::RightArrow);
     press(&app, Key::PageUp);
@@ -178,14 +178,14 @@ fn options_controls_report_edits() {
     log.borrow_mut().clear();
     open(&app, 3, &model());
     // "In game" column of "Friend comes online" (checked by default).
-    click(&app, 1088., 287.);
+    click(&app, 1122., 308.);
     assert_eq!(
         *log.borrow(),
         ["check FriendOnlineInGame=false"],
         "{:?}",
         log.borrow()
     );
-    click(&app, 1088., 287.);
+    click(&app, 1122., 308.);
     assert_eq!(
         log.borrow().last().map(String::as_str),
         Some("check FriendOnlineInGame=false"),
@@ -194,7 +194,7 @@ fn options_controls_report_edits() {
 
     // The number box: typing is reported with the full text; the owner's text comes back.
     log.borrow_mut().clear();
-    click(&app, 530., 268.);
+    click(&app, 1190., 178.);
     type_text(&app, "7");
     let typed = log.borrow().clone();
     assert!(
@@ -275,14 +275,14 @@ fn options_controls_report_edits() {
     app.global::<Prefs>().set_has_changes(true);
     app.set_options_prompt(5);
     slint::platform::update_timers_and_animations();
-    click(&app, 883., 529.);
+    click(&app, 893., 551.);
     assert_eq!(
         (app.get_options_prompt(), closes.get(), discards.get()),
         (0, 0, 0)
     );
     app.set_options_prompt(5);
     slint::platform::update_timers_and_animations();
-    click(&app, 753., 528.);
+    click(&app, 763., 551.);
     assert_eq!(
         (app.get_options_prompt(), closes.get(), discards.get()),
         (0, 1, 1)

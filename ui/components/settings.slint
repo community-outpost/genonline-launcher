@@ -1,5 +1,4 @@
 import { Theme } from "../theme.slint";
-import { Icon } from "icon.slint";
 import { Checkbox } from "field.slint";
 import { TextFocus } from "window.slint";
 
@@ -11,7 +10,7 @@ export component SettingRow inherits Rectangle {
     in property <int> lines: 1;
     in property <length> control-width: 210px;
     in property <bool> last: false;
-    height: root.hint == "" ? 52px : 38px + root.lines * 17px;
+    height: root.hint == "" ? 48px : 34px + root.lines * 17px;
     clip: true;
     HorizontalLayout {
         spacing: 20px;
@@ -50,33 +49,48 @@ export component SettingRow inherits Rectangle {
     }
 }
 
-// Plate heading: tan icon and a bold title.
-export component PlateTitle inherits Rectangle {
-    in property <string> icon;
-    in property <string> text;
-    height: 40px;
-    HorizontalLayout {
-        spacing: 10px;
-        alignment: start;
-        if root.icon != "": Icon { name: root.icon; size: 20px; tint: Theme.tan; y: (parent.height - self.height) / 2; }
-        Text { text: root.text; color: Theme.text; font-size: 20px; font-weight: 700; vertical-alignment: center; }
+// A flat group of rows on the page background: a small uppercase tan label over a hairline, then
+// the rows (children).
+export component Section inherits VerticalLayout {
+    in property <string> title;
+    // Optional small text at the right end of the label row, and its color.
+    in property <string> note;
+    in property <color> note-color: Theme.muted;
+    spacing: 0px;
+    Rectangle {
+        height: 30px;
+        Text {
+            x: 0px;
+            y: parent.height - self.height - 7px;
+            horizontal-alignment: left;
+            width: parent.width - (root.note == "" ? 0px : parent.width * 0.5);
+            height: 16px;
+            text: root.title.to-uppercase();
+            color: Theme.tan;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 1.4px;
+            overflow: elide;
+        }
+        if root.note != "": Text {
+            x: parent.width * 0.5;
+            y: parent.height - self.height - 7px;
+            width: parent.width * 0.5;
+            height: 16px;
+            text: root.note;
+            color: root.note-color;
+            font-size: 13px;
+            font-weight: 600;
+            horizontal-alignment: right;
+            overflow: elide;
+        }
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: Theme.line.with-alpha(0.6);
+        }
     }
-}
-
-// Small tan label that opens a group of rows inside a plate.
-export component GroupLabel inherits Rectangle {
-    in property <string> text;
-    height: 36px;
-    Text {
-        y: parent.height - self.height - 6px;
-        width: parent.width;
-        height: 18px;
-        text: root.text;
-        color: Theme.tan;
-        font-size: 13px;
-        font-weight: 700;
-        letter-spacing: 0.6px;
-    }
+    @children
 }
 
 // Whole-number box with an optional unit. Typing is reported through `edited`; the owner decides
