@@ -1,6 +1,7 @@
 //! Launcher self-update glue (`selfupdate`): the release check that runs with the normal update
 //! check, the notice in the hero and the click that downloads, verifies and starts Setup. All
-//! network and file work runs on the tokio runtime; results return through `slint::spawn_local`.
+//! blocking updater work runs on the tokio blocking pool; results return through
+//! `slint::spawn_local`.
 
 use crate::{App, Shared, State, set_text};
 use generals_online_prototype::{
@@ -10,10 +11,8 @@ use generals_online_prototype::{
     process,
     selfupdate::{
         self, AREA, Decision, Notice, Release, SelfUpdateClient, SelfUpdateConfig, SelfUpdateError,
-        Trust,
     },
     text,
-    updater::Cancel,
 };
 use slint::{ComponentHandle, Timer};
 use std::{path::PathBuf, sync::Arc, time::Duration};
@@ -46,13 +45,7 @@ impl SelfUpdateState {
         }
         let config = SelfUpdateConfig::new(&settings.launcher_updates, sandbox.as_deref());
         let client = match config {
-            Some(config) if config.enabled => match SelfUpdateClient::new(config) {
-                Ok(client) => Some(Arc::new(client)),
-                Err(error) => {
-                    log::error(AREA, "Could not create the HTTP client", &error);
-                    None
-                }
-            },
+            Some(config) if config.enabled => Some(Arc::new(SelfUpdateClient::new(config))),
             Some(_) => {
                 log::info(AREA, "Launcher updates are disabled");
                 None
@@ -103,13 +96,13 @@ pub fn check(ui: &App, state: &State) {
     };
     let task = {
         let client = client.clone();
-        runtime.spawn(async move { client.fetch().await })
+        runtime.spawn_blocking(move || client.check(selfupdate::running_version()))
     };
     let (weak, state) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
         let outcome = task
             .await
-            .unwrap_or_else(|e| Err(SelfUpdateError::Manifest(e.to_string())));
+            .unwrap_or_else(|e| Err(SelfUpdateError::Check(e.to_string())));
         let Some(ui) = weak.upgrade() else { return };
         {
             let mut s = state.borrow_mut();
@@ -117,7 +110,12 @@ pub fn check(ui: &App, state: &State) {
             update.checking = false;
             let running = selfupdate::running_version();
             match outcome {
-                Ok(release) => {
+                Ok(None) => {
+                    log::info(AREA, &format!("Launcher is up to date (running {running})"));
+                    update.notice = Notice::None;
+                    update.release = None;
+                }
+                Ok(Some(release)) => {
                     match selfupdate::decide(client.config().enabled, running, release.version) {
                         Decision::Offer(version) => {
                             if update.notice.version() != Some(version) {
@@ -153,11 +151,11 @@ pub fn check(ui: &App, state: &State) {
     });
 }
 
-/// The notice was clicked: download Setup into a private folder, verify it (size, hashes,
-/// signature when pinned), make sure the game is not running, start Setup silently over this
-/// installation with a relaunch, then exit.
+/// The notice was clicked: download Setup, verify its signature, make sure the game is not
+/// running, show "Restarting…" for a moment, then start Setup passively with a relaunch (the
+/// updater exits the process).
 pub fn install(ui: &App, state: &State) {
-    let (client, release, table, root, data_dir, runtime) = {
+    let (client, release, table, data_dir, runtime) = {
         let mut s = state.borrow_mut();
         let allowed = s.self_update.notice.clickable() && s.page.options_enabled();
         let (Some(client), Some(release)) =
@@ -176,7 +174,6 @@ pub fn install(ui: &App, state: &State) {
             client,
             release,
             s.table.clone(),
-            selfupdate::downloads_root(s.paths.local_root()),
             s.paths.override_root().map(PathBuf::from),
             s.runtime.clone(),
         )
@@ -185,50 +182,33 @@ pub fn install(ui: &App, state: &State) {
     let version = release.version;
     log::info(AREA, &format!("Downloading launcher update {version}"));
     let (sender, mut receiver) = tokio::sync::watch::channel(None::<Notice>);
-    let task = runtime.spawn(async move {
-        selfupdate::install_gate(process::is_game_running(table.as_ref()))?;
-        let progress = {
-            let sender = sender.clone();
-            move |received: u64, total: u64| {
-                let percent = (received.saturating_mul(100) / total.max(1)).min(100) as u32;
-                let notice = Notice::Downloading { version, percent };
-                sender.send_if_modified(|current| {
-                    let changed = current.as_ref() != Some(&notice);
-                    *current = Some(notice);
-                    changed
-                });
-            }
-        };
-        let setup = client
-            .download(&release, &root, &progress, &Cancel::new())
-            .await?;
-        let _ = sender.send(Some(Notice::Verifying(version)));
-        let (file, pins) = (setup.clone(), client.config().pins.clone());
-        let trust = tokio::task::spawn_blocking(move || selfupdate::verify_publisher(&file, &pins))
-            .await
-            .map_err(|e| SelfUpdateError::Io(std::io::Error::other(e)))??;
-        match &trust {
-            Trust::HashOnly => log::warning(AREA, "Launcher setup verified by size and hash only"),
-            Trust::Pinned(thumbprint) => log::info(
-                AREA,
-                &format!("Launcher setup signature verified (signer {thumbprint})"),
-            ),
-        }
-        // Setup closes and replaces the launcher: never while the game runs.
-        selfupdate::install_gate(process::is_game_running(table.as_ref()))?;
-        let exe = std::env::current_exe()?;
-        let install_dir = exe
-            .parent()
-            .ok_or_else(|| SelfUpdateError::Start(std::io::Error::other("no install folder")))?;
-        let setup_log = setup.with_file_name("setup.log");
-        let arguments =
-            selfupdate::setup_arguments(install_dir, data_dir.as_deref(), Some(&setup_log))?;
-        log::info(
-            AREA,
-            &format!("Starting launcher setup {version}: {arguments}"),
-        );
-        selfupdate::start_setup(&setup, &arguments)
-    });
+    let task = {
+        let (client, release, table) = (client.clone(), release.clone(), table.clone());
+        runtime.spawn_blocking(move || {
+            selfupdate::install_gate(process::is_game_running(table.as_ref()))?;
+            let progress = {
+                let sender = sender.clone();
+                move |received: u64, total: u64| {
+                    let percent = (received.saturating_mul(100) / total.max(1)).min(100) as u32;
+                    let notice = Notice::Downloading { version, percent };
+                    sender.send_if_modified(|current| {
+                        let changed = current.as_ref() != Some(&notice);
+                        *current = Some(notice);
+                        changed
+                    });
+                }
+            };
+            // The crate verifies the minisign signature right after the download.
+            let bytes =
+                client.download(&release, selfupdate::running_version(), &progress, || {
+                    let _ = sender.send(Some(Notice::Verifying(version)));
+                })?;
+            log::info(AREA, "Launcher setup signature verified");
+            // Setup closes and replaces the launcher: never while the game runs.
+            selfupdate::install_gate(process::is_game_running(table.as_ref()))?;
+            Ok::<_, SelfUpdateError>(bytes)
+        })
+    };
     let (weak, shared) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
         while receiver.changed().await.is_ok() {
@@ -255,29 +235,38 @@ pub fn install(ui: &App, state: &State) {
             .await
             .unwrap_or_else(|e| Err(SelfUpdateError::Io(std::io::Error::other(e.to_string()))));
         let Some(ui) = weak.upgrade() else { return };
-        let started = match outcome {
-            Ok(()) => {
+        match outcome {
+            Ok(bytes) => {
                 log::info(AREA, "Closing the launcher for its setup");
                 state.borrow_mut().self_update.notice = Notice::Starting(version);
-                true
+                apply(&ui, &state.borrow());
+                Timer::single_shot(EXIT_DELAY, move || {
+                    // Starts Setup and exits the process; it returns only on failure.
+                    let (weak, state) = (weak, state);
+                    let task = runtime.spawn_blocking(move || {
+                        selfupdate::install_gate(process::is_game_running(table.as_ref()))?;
+                        log::info(AREA, &format!("Starting launcher setup {version}"));
+                        client.install(&release, bytes, data_dir.as_deref())
+                    });
+                    let _ = slint::spawn_local(async move {
+                        let outcome = task.await.unwrap_or_else(|e| {
+                            Err(SelfUpdateError::Io(std::io::Error::other(e.to_string())))
+                        });
+                        if let Err(error) = outcome {
+                            log::warning(AREA, &format!("Launcher update failed: {error}"));
+                            state.borrow_mut().self_update.notice = Notice::Failed(version);
+                            if let Some(ui) = weak.upgrade() {
+                                apply(&ui, &state.borrow());
+                            }
+                        }
+                    });
+                });
             }
             Err(error) => {
                 log::warning(AREA, &format!("Launcher update failed: {error}"));
                 state.borrow_mut().self_update.notice = Notice::Failed(version);
-                false
+                apply(&ui, &state.borrow());
             }
-        };
-        apply(&ui, &state.borrow());
-        if started {
-            Timer::single_shot(EXIT_DELAY, || {
-                let _ = slint::quit_event_loop();
-            });
         }
     });
-}
-
-/// Removes the download folders of earlier launcher updates (off the UI thread).
-pub fn cleanup(paths: &AppPaths, runtime: &tokio::runtime::Handle) {
-    let root = selfupdate::downloads_root(paths.local_root());
-    runtime.spawn_blocking(move || selfupdate::cleanup_stale(&root));
 }

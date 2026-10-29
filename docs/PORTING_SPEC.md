@@ -284,7 +284,7 @@ The 1s `_gameProcessTimer` also drives state while the page is loaded. If the ga
 4. **Safe extract** (`:783-823`):
    - Every entry is resolved relative to `payload\` and must stay inside it (`GetFullPath` plus a prefix check).
    - Directory entries are created; files use `CreateNew` (a duplicate entry fails).
-5. **Helper preparation** (`PrepareUpdateHelper`, `:825-850`): copy the running exe to `<stage>\helper\<same name>`, plus `*.dll`, `*.deps.json`, `*.runtimeconfig.json` from the entry-assembly directory. In Rust this is simply "copy self". The tracked path requires the helper to be exactly `<stage>\helper\Launcher.exe` (`:587`), so the Rust binary **must be named `Launcher.exe`** (or the validation and the installer expectation must change).
+5. **Helper preparation** (`PrepareUpdateHelper`, `:825-850`): copy the running exe to `<stage>\helper\<same name>`, plus `*.dll`, `*.deps.json`, `*.runtimeconfig.json` from the entry-assembly directory. In Rust this is simply "copy self". The tracked path requires the helper to be exactly `<stage>\helper\Launcher.exe` (`:587`), so the validation name and the binary name must agree. The Rust port names both `GenOnlineLauncher.exe` (the C# one is `Launcher.exe`; see PORT_STATUS).
 6. Documents dir = `MyDocuments\Command and Conquer Generals Zero Hour Data`.
 
 Interactive update (`DownloadAndStartUpdateAsync`, `:296-313`): after the prepare step, `Process.Start` of the helper with `UseShellExecute=true`, `Verb="runas"` (**UAC elevation**), `WorkingDirectory=helper dir` (`:388-409`). Args:

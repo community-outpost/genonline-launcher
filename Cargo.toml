@@ -1,14 +1,18 @@
 [package]
 name = "generals-online-prototype"
-version = "0.1.0"
+# The single source of the launcher version: build.rs stamps it into the PE version resource,
+# the self-update compares it with the release manifest and cargo-packager uses it for Setup.
+# The Burn contract requires a launcher worker version of at least 1.0.13.
+version = "1.0.13"
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false
 
-# The shipped executable must be `Launcher.exe`: the elevated update helper is a copy of it named
-# exactly that (porting spec 4.5), and the Burn installer starts `Launcher.exe` as its worker.
+# The shipped executable is `GenOnlineLauncher.exe`. Its name must match `updater::helper::HELPER_EXE`:
+# the elevated update helper is a copy of the running exe and is validated by that name (porting spec 4.5).
+# It is not `Launcher.exe` so it does not collide with the C# launcher, and the installer closes by name.
 [[bin]]
-name = "Launcher"
+name = "GenOnlineLauncher"
 path = "src/main.rs"
 
 [dependencies]
@@ -25,12 +29,18 @@ sha2 = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 rfd = "0.15"
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "time", "sync", "net", "macros"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "http2"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "http2", "blocking"] }
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 arboard = { version = "3.7.0", default-features = false }
 unicode-segmentation = "1.13.3"
 # Community Patch file watcher (spec 6.1); the closure handler needs no extra channel crate.
 notify = { version = "8", default-features = false }
+# Launcher self-update (minisign-verified NSIS Setup); reuses reqwest with rustls and the system roots.
+cargo-packager-updater = { version = "0.2.3", default-features = false, features = ["rustls-tls"] }
+minisign-verify = "0.2"
+base64 = "0.22"
+# Reads the version resource of a downloaded Setup (binds the offered version to the signed bytes).
+pelite = { version = "0.10", default-features = false, features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
@@ -38,10 +48,6 @@ windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_NetworkManagement_IpHelper",
-    "Win32_Security_Cryptography",
-    "Win32_Security_Cryptography_Catalog",
-    "Win32_Security_Cryptography_Sip",
-    "Win32_Security_WinTrust",
     "Win32_Networking_WinSock",
     "Wdk_System_SystemServices",
     "Win32_System_Com",
@@ -65,3 +71,48 @@ tempfile = "3"
 i-slint-backend-testing = { version = "=1.18.1", features = ["renderer-software"] }
 tokio = { version = "1", features = ["net", "io-util", "macros", "rt-multi-thread", "time"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
+# Self-update tests sign a throwaway release with a generated key pair.
+minisign = "0.7"
+
+# ---- Installer: cargo-packager (NSIS) -------------------------------------------------------
+# Build it with installer/package.ps1 (it verifies the pinned VC++ runtime, sets the environment
+# variables the NSIS include reads, runs `cargo packager --release`, signs Setup for the updater
+# and writes the release manifest). See installer/README.md.
+[package.metadata.packager]
+product-name = "Generals Online"
+# The version comes from [package] above.
+identifier = "online.generals.launcher"
+publisher = "Generals Online"
+description = "Generals Online launcher for Command & Conquer Generals Zero Hour"
+homepage = "https://www.playgenerals.online"
+copyright = "Generals Online community"
+formats = ["nsis"]
+out-dir = "artifacts/installer"
+binaries-dir = "target/release"
+icons = ["installer/generals-online.ico"]
+# The executable name must match `updater::helper::HELPER_EXE` (the elevated helper is a copy of it).
+binaries = [{ path = "GenOnlineLauncher", main = true }]
+
+[package.metadata.packager.windows]
+# Refuse to install over a newer version (a silent Setup aborts; the graphical one disables the
+# "do not uninstall" choice). cargo-packager's default is to allow downgrades.
+allow-downgrades = false
+# Code signing is optional until a certificate exists (installer/README.md, "Code signing"):
+# set `certificate-thumbprint` (SHA-1 of a certificate in the current user's store) together with
+# `digest-algorithm = "sha256"`, `tsp = true` and `timestamp-url = "http://timestamp.digicert.com"`,
+# or give `sign-command` a command with `%1` for the file to sign. It then signs GenOnlineLauncher.exe,
+# the uninstaller and Setup.
+
+[package.metadata.packager.nsis]
+# A custom template (installer/nsis/installer.nsi, derived from cargo-packager 0.11.8): no wizard
+# pages, a small progress window, English only, per user (no administrator rights).
+template = "installer/nsis/installer.nsi"
+installer-mode = "currentUser"
+languages = ["English"]
+custom-language-file = { English = "installer/nsis/English.nsh" }
+installer-icon = "installer/generals-online.ico"
+# The uninstaller shows a checkbox, unchecked by default and never ticked by a silent uninstall,
+# that removes the launcher's own logs and caches. This is the ONLY path it can remove; the game
+# folder, Documents\Command and Conquer Generals Zero Hour Data and HKCU\Software\GeneralsOnline
+# are never touched. Do not add other paths here.
+appdata-paths = ['$LOCALAPPDATA\GeneralsOnline']
