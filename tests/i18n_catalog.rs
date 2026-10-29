@@ -12,7 +12,11 @@ const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const DOMAIN: &str = "generals-online-prototype";
 
 /// Languages with a catalog and the number of plural forms of their `Plural-Forms` header.
-const TRANSLATED: [(Language, usize); 1] = [(Language::German, 2)];
+const TRANSLATED: [(Language, usize); 3] = [
+    (Language::German, 2),
+    (Language::Russian, 3),
+    (Language::Arabic, 6),
+];
 
 /// Messages whose translation may be identical to the English text: product names, file names and
 /// other text that is the same in every language. Everything else must differ from English.
