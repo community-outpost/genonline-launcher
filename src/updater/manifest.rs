@@ -9,7 +9,9 @@ use serde::Deserialize;
 use url::Url;
 
 /// Property names are case-sensitive, like the default `JsonSerializer` options. Every field is
-/// optional here so a missing one is reported by validation rather than as a parse error.
+/// optional here so a missing one is reported by validation rather than as a parse error. Unknown
+/// properties are ignored, as in C# (`JsonSerializer.Deserialize<UpdateManifest>(json)` with the
+/// default options, `LauncherUpdateService.cs`), so `required` does not break the C# launcher.
 #[derive(Deserialize)]
 struct RawManifest {
     version: Option<String>,
@@ -17,6 +19,8 @@ struct RawManifest {
     size: Option<i64>,
     release_notes: Option<String>,
     sha256: Option<String>,
+    /// Rust-only extension (the C# record has no such property). A non-boolean is a parse error.
+    required: Option<bool>,
 }
 
 /// A validated manifest. String fields are trimmed; `sha256` is upper-case hex.
@@ -29,6 +33,9 @@ pub struct UpdateManifest {
     pub sha256: String,
     /// The decoded file name of `download_url` (the package name on every content base).
     pub file_name: String,
+    /// The online service needs this version, so "Play without updating" is not offered.
+    /// Absent or `null` is `false`, which is what every live manifest means.
+    pub required: bool,
 }
 
 impl UpdateManifest {
@@ -86,6 +93,7 @@ impl UpdateManifest {
             release_notes,
             sha256: sha256.to_ascii_uppercase(),
             file_name,
+            required: raw.required.unwrap_or(false),
         })
     }
 
@@ -190,6 +198,34 @@ mod tests {
         }
         let missing_hash = r#"{"version":"1","download_url":"https://x/a.zip","size":1}"#;
         assert!(UpdateManifest::parse(missing_hash.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn required_is_optional_and_boolean() {
+        let with = |field: &str| {
+            let base = json("1", "https://cdn.example/a.zip", 1, SHA);
+            let extra = if field.is_empty() {
+                String::new()
+            } else {
+                format!(",{field}")
+            };
+            UpdateManifest::parse(base.replacen('}', &format!("{extra}}}"), 1).as_bytes())
+        };
+        assert!(!with("").unwrap().required);
+        assert!(!with(r#""required":null"#).unwrap().required);
+        assert!(!with(r#""required":false"#).unwrap().required);
+        assert!(with(r#""required":true"#).unwrap().required);
+        for bad in [
+            r#""required":"true""#,
+            r#""required":1"#,
+            r#""Required":"x""#,
+        ] {
+            let result = with(bad);
+            // A differently cased name is an unknown property (ignored), like in C#.
+            assert_eq!(result.is_err(), !bad.starts_with(r#""Required""#), "{bad}");
+        }
+        let error = with(r#""required":"yes""#).unwrap_err().to_string();
+        assert!(error.contains("not a manifest"), "{error}");
     }
 
     #[test]

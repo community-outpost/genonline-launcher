@@ -25,6 +25,8 @@ pub struct PackRequest {
     /// part is what the launcher reads as the release identity (`download_url_pattern`).
     pub name: Option<String>,
     pub out: PathBuf,
+    /// Writes `"required": true`: the online service needs this version.
+    pub required: bool,
 }
 
 /// The result of a successful, self-checked run.
@@ -151,15 +153,20 @@ fn write_zip(files: &[(String, PathBuf)], zip_path: &Path) -> Result<(), String>
     inner.flush().map_err(|e| path_error(zip_path, e))
 }
 
-/// The manifest the CDN serves: the live field order, `release_notes` null when absent.
-fn manifest_json(version: &str, url: &str, size: u64, notes: Option<&str>, sha: &str) -> String {
-    let value = serde_json::json!({
+/// The manifest the CDN serves: the live field order, `release_notes` null when absent and
+/// `required` only when set.
+fn manifest_json(request: &PackRequest, version: &str, url: &str, size: u64, sha: &str) -> String {
+    let notes = (request.notes.as_deref().map(str::trim)).filter(|n| !n.is_empty());
+    let mut value = serde_json::json!({
         "version": version,
         "download_url": url,
         "size": size,
         "release_notes": notes,
         "sha256": sha,
     });
+    if request.required {
+        value["required"] = true.into();
+    }
     format!("{value:#}\n")
 }
 
@@ -168,14 +175,14 @@ fn manifest_json(version: &str, url: &str, size: u64, notes: Option<&str>, sha: 
 fn self_check(
     zip: &Path,
     manifest_bytes: &[u8],
-    expected: (&str, &str, usize),
+    expected: (&str, &str, usize, bool),
     settings: &UpdaterSettings,
 ) -> Result<UpdateManifest, String> {
-    let (version, name, file_count) = expected;
+    let (version, name, file_count, required) = expected;
     let manifest = UpdateManifest::parse(manifest_bytes).map_err(|e| e.to_string())?;
     let size = fs::metadata(zip).map_err(|e| e.to_string())?.len();
     let sha = fsutil::sha256_file_hex_upper(zip).map_err(|e| e.to_string())?;
-    if manifest.version != version || manifest.file_name != name {
+    if manifest.version != version || manifest.file_name != name || manifest.required != required {
         return Err("self-check: the manifest does not name this package".into());
     }
     if manifest.size != size || manifest.sha256 != sha {
@@ -246,15 +253,20 @@ pub fn pack(request: &PackRequest, settings: &UpdaterSettings) -> Result<PackRep
         warnings.push("the launcher only shows release_notes when it is an https URL".into());
     }
 
-    let zip = out.join(&name);
+    let zip = request.out.join(&name);
     write_zip(&files, &zip)?;
     let size = fs::metadata(&zip).map_err(|e| e.to_string())?.len();
     let sha256 = fsutil::sha256_file_hex_upper(&zip).map_err(|e| e.to_string())?;
-    let json = manifest_json(&version, &url, size, notes, &sha256);
-    let manifest_path = out.join("manifest.json");
+    let json = manifest_json(request, &version, &url, size, &sha256);
+    let manifest_path = request.out.join("manifest.json");
     fs::write(&manifest_path, &json).map_err(|e| path_error(&manifest_path, e))?;
 
-    let expected = (version.as_str(), name.as_str(), files.len());
+    let expected = (
+        version.as_str(),
+        name.as_str(),
+        files.len(),
+        request.required,
+    );
     let manifest = self_check(&zip, json.as_bytes(), expected, settings)?;
     let identity = manifest.release_identity(settings);
     if !identity.eq_ignore_ascii_case(&version) {

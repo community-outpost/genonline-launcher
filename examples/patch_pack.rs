@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! cargo run --example patch_pack -- <input folder> --version <ver> [--url-base <https://cdn/>]
-//!     [--notes <file|text>] [--name <zip file name>] --out <output dir>
+//!     [--notes <file|text>] [--name <zip file name>] [--required] --out <output dir>
 //! ```
 
 use generals_online_prototype::{
@@ -13,11 +13,12 @@ use generals_online_prototype::{
 use std::{env, fs, path::PathBuf, process::ExitCode};
 
 const USAGE: &str = "usage: patch_pack <input folder> --version <ver> [--url-base <https://cdn/>] \
-[--notes <file|text>] [--name <zip file name>] --out <output dir>";
+[--notes <file|text>] [--name <zip file name>] [--required] --out <output dir>";
 
 fn parse(args: Vec<String>) -> Result<PackRequest, String> {
     let (mut input, mut version, mut url_base) = (None, None, None);
     let (mut notes, mut name, mut out) = (None, None, None);
+    let mut required = false;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let slot = match arg.as_str() {
@@ -26,6 +27,10 @@ fn parse(args: Vec<String>) -> Result<PackRequest, String> {
             "--notes" => &mut notes,
             "--name" => &mut name,
             "--out" => &mut out,
+            "--required" => {
+                required = true;
+                continue;
+            }
             flag if flag.starts_with("--") => return Err(format!("unknown option {flag}")),
             _ if input.is_none() => {
                 input = Some(arg);
@@ -49,6 +54,7 @@ fn parse(args: Vec<String>) -> Result<PackRequest, String> {
         notes,
         name,
         out: PathBuf::from(out.ok_or("missing --out")?),
+        required,
     })
 }
 

@@ -32,6 +32,7 @@ fn request(input: &Path, out: &Path) -> PackRequest {
         notes: Some("https://example.com/notes/250101".into()),
         name: None,
         out: out.to_owned(),
+        required: false,
     }
 }
 
@@ -73,6 +74,26 @@ fn the_launcher_accepts_the_manifest_and_the_zip() {
             .any(|p| p.destination.starts_with(&documents))
     );
     assert!(planned.iter().any(|p| p.destination.starts_with(&game)));
+}
+
+#[test]
+fn required_is_written_only_when_asked() {
+    let settings = UpdaterSettings::load_validated().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in");
+    fixture(&input);
+    let plain = pack(&request(&input, &dir.path().join("plain")), &settings).unwrap();
+    let json = fs::read_to_string(&plain.manifest).unwrap();
+    assert!(!json.contains("required"), "{json}");
+    assert!(!UpdateManifest::parse(json.as_bytes()).unwrap().required);
+
+    let mut required = request(&input, &dir.path().join("required"));
+    required.required = true;
+    let report = pack(&required, &settings).unwrap();
+    let json = fs::read_to_string(&report.manifest).unwrap();
+    assert!(json.contains("\"required\": true"), "{json}");
+    assert!(UpdateManifest::parse(json.as_bytes()).unwrap().required);
+    assert_eq!(report.sha256, plain.sha256);
 }
 
 #[test]
