@@ -31,6 +31,7 @@ pub mod shell;
 mod testutil;
 pub mod text;
 pub mod updater;
+pub mod vcruntime;
 pub mod version;
 
 pub use app_state::{Language, Session, Stage, Validation};

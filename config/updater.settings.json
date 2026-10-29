@@ -83,6 +83,15 @@
     "enabled": false,
     "source_url": "https://cdn.generals.online/launcher/installer-release.json"
   },
+  "game_runtime": {
+    "display_name": "Microsoft Visual C++ v14 Redistributable (x86)",
+    "file_name": "VC_redist.x86.exe",
+    "url": "https://download.visualstudio.microsoft.com/download/pr/6ad63323-a427-4c58-8464-9f1f19f62359/F0BAB33A302B3CDB2E11113760D016F54FD3D2632C65BA7834FAC4F0ABD7F1A3/VC_redist.x86.exe",
+    "size": 6941536,
+    "sha256": "F0BAB33A302B3CDB2E11113760D016F54FD3D2632C65BA7834FAC4F0ABD7F1A3",
+    "sha512": "DF8E1806E5FB27522E9F985A21EE79C1853BBDAF8A9F3F586E6033EF67F864C578C0673B6EEFB86E915E16004A42D262D504D000910D9CFC403F5A7F78FCB575",
+    "minimum_version": "14.51.36247"
+  },
   "uninstall_cleanup": {
     "install_files": [
       "GeneralsOnline.exe",

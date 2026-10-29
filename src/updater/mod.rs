@@ -26,6 +26,7 @@ pub mod manifest;
 pub mod plan;
 pub mod prepare;
 pub mod result;
+pub mod runtime;
 
 use std::{
     io,
