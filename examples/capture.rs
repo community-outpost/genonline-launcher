@@ -300,6 +300,9 @@ const LOCALIZED: &[&str] = &[
     "home-launcher-update",
     "home-patch-repair",
     "home-bar-warnings",
+    "caption-close-hover",
+    "caption-minimize-hover",
+    "caption-close-hover-wizard",
     "home-runtime-missing",
     "home-runtime-update-available",
     "home-runtime-failed",
@@ -365,6 +368,8 @@ struct Shot {
     test_client: bool,
     /// The online client is installed (its release shows in the version picker).
     client_installed: bool,
+    /// The pointer rests here (logical pixels) while the shot is taken, to show a hover state.
+    pointer: Option<(f32, f32)>,
     size: (f32, f32),
 }
 
@@ -391,6 +396,7 @@ const BASE: Shot = Shot {
     launcher_update: Notice::None,
     test_client: true,
     client_installed: true,
+    pointer: None,
     size: (960., 600.),
 };
 
@@ -998,6 +1004,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             eac: Eac::NotInstalled,
             test_client: false,
             client_installed: false,
+            ..BASE
+        },
+        // The window controls with the pointer over them (top-right corner).
+        Shot {
+            name: "caption-close-hover",
+            stage: 3,
+            pointer: Some((940., 26.)),
+            ..BASE
+        },
+        Shot {
+            name: "caption-minimize-hover",
+            stage: 3,
+            pointer: Some((894., 26.)),
+            ..BASE
+        },
+        Shot {
+            name: "caption-close-hover-wizard",
+            stage: 0,
+            pointer: Some((940., 16.)),
             ..BASE
         },
         Shot {
@@ -1765,6 +1790,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         apply_prefs_fixture(&app, &shot, language);
         // Mock time also drives the radar sweep and pings; 1.13s steps keep the sweep off its start angle.
         i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(1130));
+        slint::platform::update_timers_and_animations();
+        let pointer = shot.pointer.unwrap_or((-10., -10.));
+        app.window()
+            .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+                position: slint::LogicalPosition::new(pointer.0, pointer.1),
+            });
         slint::platform::update_timers_and_animations();
         let pixels = app.window().take_snapshot()?;
         let path = output.join(format!("{}.png", shot.name));

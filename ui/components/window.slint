@@ -32,8 +32,9 @@ component CaptionButton inherits Rectangle {
     // "minimize" or "close".
     in property <string> glyph;
     callback clicked();
+    // The height is the one of the title area (the layout stretches it), the width is the one of
+    // the Windows 11 caption buttons.
     width: 46px;
-    height: 32px;
     background: touch.has-hover ? (root.danger ? Theme.red : Theme.surface) : transparent;
     accessible-role: button;
     accessible-label: root.glyph == "close" ? @tr("Close") : @tr("Minimise");
@@ -41,20 +42,24 @@ component CaptionButton inherits Rectangle {
     Path {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        width: 10px;
-        height: 10px;
+        width: 11px;
+        height: 11px;
         viewbox-width: 10;
         viewbox-height: 10;
         commands: root.glyph == "close" ? "M0 0 L10 10 M10 0 L0 10" : "M0 5 L10 5";
         stroke: touch.has-hover ? (root.danger ? #FFFFFF : Theme.text) : Theme.muted;
-        stroke-width: 1px;
+        // The stroke of the header icons (18 px at weight 0.083).
+        stroke-width: 1.5px;
+        stroke-line-cap: round;
     }
     touch := TouchArea {
         clicked => { root.clicked(); }
     }
 }
 
-// Minimise and Close, 46 x 32 each, for the top-right corner of a title area.
+// Minimise and Close, 46 px wide each, for the top-right corner of a title area. Give it the height
+// of the title area: the buttons fill it, so the hover boxes reach the top edge and the glyphs sit
+// on the middle line of the header icons.
 export component WindowControls inherits HorizontalLayout {
     height: 32px;
     width: 92px;
