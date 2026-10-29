@@ -1,208 +1,25 @@
 use generals_online_prototype::{
     Language,
-    api::BasicStats,
     diagnostics::{CheckResult, DiagnosticsResult, GraphicsAdapter, NatType, view},
-    eac::EacStatus,
     integrity::IntegrityResult,
-    main_page::{Event, MainPage, Offer, PATCH_NOTES_ENABLED, PatchNotes, RecoveryCheck},
     mapcache,
     options_text::{self, Latest},
     pref_values,
-    selfupdate::{Notice, Version},
+    selfupdate::Notice,
     settings::{
         ini::IniDocument,
         json::GameSettingsFile,
         options::{self, DisplayFacts, Id, Launch, OptionsModel, Page, Scope},
     },
-    text,
-    updater::Progress,
-    vcruntime::{RuntimeAction, RuntimeOutcome, RuntimeReport, RuntimeStatus, RuntimeVersion},
-    version::{self, PatchStatus},
+    text, version,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::{path::PathBuf, time::Duration};
 slint::include_modules!();
 
-/// The launcher home network state of a fixture.
-#[derive(Clone, Copy, PartialEq)]
-enum Net {
-    Online,
-    Checking,
-    Unavailable,
-    Running,
-}
-
-/// The update state of the launcher home, driven through the real reducer.
-#[derive(Clone, Copy, PartialEq)]
-enum Upd {
-    /// The check finished: up to date (with a "What's new" link).
-    UpToDate,
-    Checking,
-    Available,
-    Downloading,
-    Verifying,
-    Permission,
-    Applying,
-    /// The helper failed and the journal restored the installation.
-    RolledBack,
-    /// The download failed (nothing changed).
-    DownloadFailed,
-    /// An interrupted update needs administrator rights to undo.
-    Recovery,
-    /// The manifest could not be loaded.
-    ServiceDown,
-}
-
-impl Upd {
-    fn apply(self, page: &mut MainPage) {
-        let offer = Offer {
-            version: "240214".into(),
-            size: 187_904_819,
-            repair: false,
-        };
-        if self == Self::Checking || page.game_running {
-            return;
-        }
-        if self == Self::ServiceDown {
-            page.reduce(Event::UpdateCheckFailed);
-            return;
-        }
-        let required = !matches!(self, Self::UpToDate);
-        page.reduce(Event::UpdateChecked(required.then(|| offer.clone())));
-        page.reduce(Event::PatchNotes(Some(PatchNotes {
-            url: "https://www.playgenerals.online/patchnotes/240214".into(),
-            release: if required { "240214" } else { "240117" }.into(),
-        })));
-        match self {
-            Self::Downloading | Self::Verifying | Self::Permission | Self::Applying => {
-                page.reduce(Event::UpdateRequested);
-                page.reduce(Event::UpdateProgress(Progress::Downloading {
-                    received: 116_391_936,
-                    total: offer.size,
-                }));
-                if matches!(self, Self::Verifying | Self::Permission | Self::Applying) {
-                    page.reduce(Event::UpdateProgress(Progress::Verifying));
-                }
-                if matches!(self, Self::Permission | Self::Applying) {
-                    page.reduce(Event::UpdateProgress(Progress::WaitingForPermission));
-                }
-                if self == Self::Applying {
-                    page.reduce(Event::HelperStarted);
-                }
-            }
-            Self::RolledBack => {
-                page.reduce(Event::LastUpdateFailed {
-                    message: "The update could not be installed: Access to GeneralsOnlineZH_60.exe was denied.".into(),
-                    restored: true,
-                });
-            }
-            Self::DownloadFailed => {
-                page.reduce(Event::UpdateRequested);
-                page.reduce(Event::UpdateFailed {
-                    message:
-                        "The update could not be downloaded. Check your connection and try again."
-                            .into(),
-                    cancelled: false,
-                });
-            }
-            Self::Recovery => {
-                page.reduce(Event::Recovery(RecoveryCheck::NeedsElevation));
-            }
-            _ => {}
-        }
-    }
-}
-
-/// The Visual C++ runtime of a fixture: the home offer and the Troubleshooting row.
-#[derive(Clone, Copy, PartialEq)]
-enum Rt {
-    Present,
-    Missing,
-    Outdated,
-    /// The last attempt failed with the exit code of the Microsoft installer.
-    MissingFailed,
-    /// Troubleshooting: the user declined the prompt (a note, no error).
-    MissingCancelled,
-    /// The installation is running: downloading, waiting for the prompt, applying.
-    Downloading,
-    Permission,
-    Applying,
-    /// Troubleshooting: the helper finished and Windows must restart.
-    RestartNote,
-}
-
-impl Rt {
-    fn status(self) -> RuntimeStatus {
-        match self {
-            Self::Present | Self::RestartNote => RuntimeStatus::Present {
-                version: RuntimeVersion::new(14, 51, 36247),
-            },
-            Self::Outdated => RuntimeStatus::Outdated {
-                version: RuntimeVersion::new(14, 38, 33135),
-            },
-            _ => RuntimeStatus::Missing,
-        }
-    }
-
-    /// Drives the real reducer to the state.
-    fn apply(self, page: &mut MainPage, language: Language) {
-        page.reduce(Event::RuntimeChecked(self.status()));
-        match self {
-            Self::MissingFailed => {
-                page.reduce(Event::LastRuntimeFailed {
-                    message: text::runtime_failure_text(
-                        &RuntimeReport::from_outcome(RuntimeOutcome::Failed(1603)),
-                        language,
-                    ),
-                });
-            }
-            Self::Downloading | Self::Permission | Self::Applying => {
-                page.reduce(Event::RuntimeInstallRequested(RuntimeAction::Install));
-                page.reduce(Event::RuntimeProgress(Progress::Downloading {
-                    received: 3_145_728,
-                    total: 6_941_536,
-                }));
-                if matches!(self, Self::Permission | Self::Applying) {
-                    page.reduce(Event::RuntimeProgress(Progress::Verifying));
-                    page.reduce(Event::RuntimeProgress(Progress::WaitingForPermission));
-                }
-                if self == Self::Applying {
-                    page.reduce(Event::RuntimeHelperStarted);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// The result line under the Troubleshooting action: text and whether it is an error.
-    fn message(self, language: Language) -> (String, bool) {
-        match self {
-            Self::MissingFailed => text::runtime_result_line(
-                &RuntimeReport::from_outcome(RuntimeOutcome::Failed(1603)),
-                language,
-            ),
-            Self::MissingCancelled => text::runtime_result_line(
-                &RuntimeReport::from_outcome(RuntimeOutcome::Cancelled),
-                language,
-            ),
-            Self::RestartNote => text::runtime_result_line(
-                &RuntimeReport::from_outcome(RuntimeOutcome::RestartRequired),
-                language,
-            ),
-            _ => (String::new(), false),
-        }
-    }
-}
-
-/// The anti-cheat row of the Troubleshooting tab.
-#[derive(Clone, Copy)]
-enum Eac {
-    Installed,
-    NotInstalled,
-    Restart,
-    Busy,
-    Failed,
-}
+#[path = "../tests/common/home_fixture.rs"]
+mod home_fixture;
+use home_fixture::{Eac, Fail, HomeFixture, NEXT_LAUNCHER, Net, PatchFix, Rt, Upd};
 
 /// The diagnostics list of the Troubleshooting tab.
 #[derive(Clone, Copy, PartialEq)]
@@ -210,26 +27,6 @@ enum Diag {
     Idle,
     Running,
     Done,
-}
-
-/// The Community Patch status of a fixture (play-bar fact and Content & plugins plate).
-#[derive(Clone, Copy, PartialEq)]
-enum PatchFix {
-    Recognized,
-    /// Missing: repair recommended.
-    Missing,
-    /// Present but not a published release: repair recommended.
-    Unrecognized,
-}
-
-impl PatchFix {
-    fn status(self) -> PatchStatus {
-        match self {
-            Self::Recognized => PatchStatus::Recognized("1.0.1".into()),
-            Self::Missing => PatchStatus::Missing,
-            Self::Unrecognized => PatchStatus::Unrecognized,
-        }
-    }
 }
 
 /// The state of the Gameplay, Display, Audio and Social pages in a fixture.
@@ -254,33 +51,6 @@ enum PrefFix {
     Saved,
 }
 
-impl Net {
-    /// Drives the real state machine to the state, so fixtures show what the app shows.
-    fn page(self) -> MainPage {
-        let mut page = MainPage::default();
-        page.reduce(Event::Entered {
-            game_running: self == Self::Running,
-        });
-        match self {
-            Self::Online => {
-                page.reduce(Event::StatsSucceeded {
-                    stats: BasicStats {
-                        players: 1_968,
-                        lobbies: 519,
-                    },
-                    protocol_label: "HTTP/2.0 · primary".into(),
-                    latency_ms: 83,
-                });
-            }
-            Self::Unavailable => {
-                page.reduce(Event::StatsFailed);
-            }
-            Self::Checking | Self::Running => {}
-        }
-        page
-    }
-}
-
 /// Fixtures that are also captured in Russian (`-ru`) and Arabic (`-ar`); the German ones are the
 /// hand-written `-de` fixtures below.
 const LOCALIZED: &[&str] = &[
@@ -301,6 +71,10 @@ const LOCALIZED: &[&str] = &[
     "home-patch-repair",
     "home-bar-warnings",
     "home-eac-missing",
+    "home-eac-launcher-missing",
+    "home-eac-restart",
+    "home-launch-error",
+    "home-launch-error-long",
     "home-patch-notes",
     "home-patch-notes-warnings",
     "options-patch-notes",
@@ -375,6 +149,10 @@ struct Shot {
     patch_notes: bool,
     /// The online client is installed (its release shows in the version picker).
     client_installed: bool,
+    /// The failure shown in the notice area of the home.
+    fail: Fail,
+    /// The Easy Anti-Cheat launcher file is not in the game folder.
+    eac_launcher_missing: bool,
     /// The pointer rests here (logical pixels) while the shot is taken, to show a hover state.
     pointer: Option<(f32, f32)>,
     size: (f32, f32),
@@ -404,11 +182,11 @@ const BASE: Shot = Shot {
     test_client: true,
     patch_notes: false,
     client_installed: true,
+    fail: Fail::None,
+    eac_launcher_missing: false,
     pointer: None,
     size: (960., 600.),
 };
-
-const NEXT_LAUNCHER: Version = Version([1, 0, 14, 0]);
 
 /// A finished run with passed, warning and failed checks (fixture data, nothing measured).
 fn mixed_result() -> DiagnosticsResult {
@@ -1014,11 +792,45 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             client_installed: false,
             ..BASE
         },
-        // Anti-cheat missing only: one amber chip in the bottom end corner of the hero.
+        // Anti-cheat service missing only: one amber row and a notice with the install button.
         Shot {
             name: "home-eac-missing",
             stage: 3,
             eac: Eac::NotInstalled,
+            ..BASE
+        },
+        // The service is installed but the launcher file is not in the game folder: Play would
+        // fail with "was not found", so the row and the notice say so before it does.
+        Shot {
+            name: "home-eac-launcher-missing",
+            stage: 3,
+            eac_launcher_missing: true,
+            ..BASE
+        },
+        Shot {
+            name: "home-eac-restart",
+            stage: 3,
+            eac: Eac::Restart,
+            ..BASE
+        },
+        // The launch failed with a long operating system message: the notice wraps it.
+        Shot {
+            name: "home-launch-error",
+            stage: 3,
+            fail: Fail::Launch,
+            ..BASE
+        },
+        // A message longer than the panel: the notice area scrolls.
+        Shot {
+            name: "home-launch-error-long",
+            stage: 3,
+            fail: Fail::LaunchLong,
+            ..BASE
+        },
+        Shot {
+            name: "home-channel-error",
+            stage: 3,
+            fail: Fail::Channel,
             ..BASE
         },
         // The patch notes switch forced on: the tab bar appears under the title bar.
@@ -1726,74 +1538,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let (patch_text, patch_tone) = text::patch_pill(&patch, language);
         app.set_patch_text(patch_text.into());
         app.set_patch_tone(patch_tone.into());
-        app.set_release_text(text::release_label(shot.client_installed.then_some("240117"), language).into());
-        let (fact, fact_warn) = text::patch_fact_view(
-            &patch,
-            version::community_patch_repair_recommended(&patch, true),
+        let fixture = HomeFixture {
             language,
-        );
-        app.set_patch_fact(fact.into());
-        app.set_patch_fact_warn(fact_warn);
-        // The anti-cheat fact of the play bar follows the Troubleshooting fixture state.
-        let anticheat_ready = !matches!(shot.eac, Eac::NotInstalled | Eac::Failed);
-        app.set_anticheat_text(
-            text::anticheat_fact("easyanticheat", anticheat_ready, language).into(),
-        );
-        app.set_anticheat_ready(anticheat_ready);
-        app.set_has_test_client(shot.test_client);
-        let mut page = shot.net.page();
-        shot.update.apply(&mut page);
-        shot.rt.apply(&mut page, language);
-        let view = page.view();
-        let stats = page.stats.unwrap_or_default();
-        app.set_game_running(page.game_running);
-        let home = text::home_text(&page, language);
-        app.set_status_text(home.status.into());
-        app.set_launcher_update_text(
-            text::launcher_update_notice(&shot.launcher_update, language).into(),
-        );
-        app.set_launcher_update_enabled(shot.launcher_update.clickable());
-        app.set_status_note(home.note.into());
-        app.set_status_note_tone(home.note_tone.into());
-        app.set_progress(home.progress.unwrap_or(-1.0));
-        app.set_play_text(home.primary.into());
-        app.set_can_play(home.primary_enabled);
-        app.set_secondary_text(home.secondary.into());
-        app.set_secondary_enabled(home.secondary_enabled);
-        app.set_cancel_available(home.cancel);
-        app.set_options_enabled(page.options_enabled());
-        app.set_patch_notes_enabled(PATCH_NOTES_ENABLED || shot.patch_notes);
-        app.set_patch_notes_available(page.patch_notes.is_some());
-        app.set_patch_notes_release(
-            page.patch_notes
-                .as_ref()
-                .map(|notes| notes.release.clone())
-                .unwrap_or_default()
-                .into(),
-        );
-        app.set_home_state(match shot.net {
-            Net::Online => 0,
-            Net::Checking => 1,
-            Net::Unavailable => 2,
-            Net::Running => 3,
-        });
-        app.set_home_note(text::home_note(view, language).into());
-        app.set_has_stats(page.stats.is_some());
-        app.set_lobbies(stats.lobbies);
-        app.set_lobbies_text(text::format_count(stats.lobbies, language).into());
-        app.set_players_text(text::format_count(stats.players, language).into());
+            net: shot.net,
+            update: shot.update,
+            rt: shot.rt,
+            eac: shot.eac,
+            patch: shot.patch,
+            fail: shot.fail,
+            eac_launcher_missing: shot.eac_launcher_missing,
+            test_client: shot.test_client,
+            client_installed: shot.client_installed,
+            launcher_update: shot.launcher_update,
+            patch_notes: shot.patch_notes,
+        };
+        let page = home_fixture::apply_home(&app, &fixture);
         let (detail, status, tone) = text::network_row(&page, language);
         app.set_net_detail(detail.into());
         app.set_net_status(status.into());
         app.set_net_tone(tone.into());
-        let eac_status = match shot.eac {
-            Eac::Installed | Eac::Busy => EacStatus::Installed,
-            Eac::NotInstalled => EacStatus::NotInstalled,
-            Eac::Restart => EacStatus::RestartRequired {
-                component: "Easy Anti-Cheat".into(),
-            },
-            Eac::Failed => EacStatus::NotInstalled,
-        };
+        let eac_status = fixture.eac_status();
         let (detail, status, tone) = text::eac_row(Some(&eac_status), language);
         app.set_eac_detail(detail.into());
         app.set_eac_status(status.into());

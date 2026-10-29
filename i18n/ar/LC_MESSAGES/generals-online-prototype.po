@@ -233,10 +233,6 @@ msgid "Checking"
 msgstr "فحص"
 
 #: src/main.rs
-msgid "Could not save the client channel"
-msgstr "تعذّر حفظ قناة العميل"
-
-#: src/main.rs
 msgid "Locate Command & Conquer: Generals – Zero Hour"
 msgstr "حدّد موقع ⁦Command & Conquer: Generals – Zero Hour⁩"
 
@@ -443,8 +439,16 @@ msgid "Another update is being installed."
 msgstr "يجري تثبيت تحديث آخر."
 
 #: src/text.rs
-msgid "Anti-cheat"
-msgstr "مكافحة الغش"
+msgid "Anti-cheat files missing"
+msgstr "ملفات مكافحة الغش مفقودة"
+
+#: src/text.rs
+msgid "Anti-cheat launcher missing"
+msgstr "مشغّل مكافحة الغش مفقود"
+
+#: src/text.rs
+msgid "Can't launch"
+msgstr "تعذّر التشغيل"
 
 #: src/text.rs
 msgid "Cancel download"
@@ -495,6 +499,10 @@ msgid "Close Zero Hour before updating."
 msgstr "أغلق Zero Hour قبل التحديث."
 
 #: src/text.rs
+msgid "Community Patch needs repair"
+msgstr "يحتاج Community Patch إلى إصلاح"
+
+#: src/text.rs
 msgid "Confirm the Windows prompt"
 msgstr "أكّد نافذة Windows"
 
@@ -507,8 +515,16 @@ msgid "Connected"
 msgstr "متصل"
 
 #: src/text.rs
+msgid "Could not save the client channel"
+msgstr "تعذّر حفظ قناة العميل"
+
+#: src/text.rs
 msgid "Could not save your setup"
 msgstr "تعذّر حفظ الإعداد"
+
+#: src/text.rs
+msgid "Could not start the game"
+msgstr "تعذّر تشغيل اللعبة"
 
 #: src/text.rs
 msgid "Could not verify"
@@ -527,8 +543,16 @@ msgid "Downloading · {percent}%"
 msgstr "تنزيل · ⁦{percent}%⁩"
 
 #: src/text.rs
+msgid "Downloading…"
+msgstr "جارٍ التنزيل…"
+
+#: src/text.rs
 msgid "Easy Anti-Cheat change failed"
 msgstr "فشل تغيير Easy Anti-Cheat"
+
+#: src/text.rs
+msgid "Easy Anti-Cheat is not installed"
+msgstr "⁦Easy Anti-Cheat⁩ غير مثبّت"
 
 #: src/text.rs
 msgid "Easy Anti-Cheat is up to date."
@@ -549,10 +573,6 @@ msgstr "فشل تشغيل اللعبة"
 #: src/text.rs ui/screens/installer.slint
 msgid "Folder"
 msgstr "مجلد"
-
-#: src/text.rs
-msgid "Game is running"
-msgstr "اللعبة قيد التشغيل"
 
 #: src/text.rs
 msgid "Game running"
@@ -591,12 +611,20 @@ msgid "Installing game runtime"
 msgstr "تثبيت بيئة تشغيل اللعبة"
 
 #: src/text.rs
+msgid "Installing it needs administrator permission."
+msgstr "يتطلب التثبيت إذن المسؤول."
+
+#: src/text.rs
 msgid "Installing update"
 msgstr "تثبيت التحديث"
 
 #: src/text.rs
 msgid "Installing…"
 msgstr "جارٍ التثبيت…"
+
+#: src/text.rs
+msgid "Launch failed"
+msgstr "فشل التشغيل"
 
 #: src/text.rs
 msgid "Launcher update failed · Try again"
@@ -611,6 +639,14 @@ msgid "Microsoft Visual C++ runtime for Zero Hour."
 msgstr "بيئة تشغيل ⁦Microsoft Visual C++⁩ للعبة Zero Hour."
 
 #: src/text.rs
+msgid "Missing · repair"
+msgstr "مفقود · إصلاح"
+
+#: src/text.rs
+msgid "Needs restart"
+msgstr "يتطلب إعادة التشغيل"
+
+#: src/text.rs
 msgid "Not installed"
 msgstr "غير مثبّت"
 
@@ -623,20 +659,20 @@ msgid "Not installed. Setup will be downloaded when needed."
 msgstr "غير مثبّت. سيُنزَّل برنامج الإعداد عند الحاجة."
 
 #: src/text.rs
+msgid "Offline"
+msgstr "غير متصل"
+
+#: src/text.rs
+msgid "Online play needs the anti-cheat service. Installing it asks for administrator permission."
+msgstr "يحتاج اللعب عبر الإنترنت إلى خدمة مكافحة الغش. سيطلب التثبيت إذن المسؤول."
+
+#: src/text.rs
 msgid "Online services unavailable"
 msgstr "الخدمات عبر الإنترنت غير متاحة"
 
 #: src/text.rs
 msgid "Outdated"
 msgstr "قديم"
-
-#: src/text.rs
-msgid "Patch missing · repair recommended"
-msgstr "الباتش مفقود · يُنصح بالإصلاح"
-
-#: src/text.rs
-msgid "Patch unrecognized · repair recommended"
-msgstr "الباتش غير معروف · يُنصح بالإصلاح"
 
 #: src/text.rs ui/screens/launcher.slint
 msgid "Play"
@@ -655,6 +691,10 @@ msgid "Play without updating"
 msgstr "العب دون تحديث"
 
 #: src/text.rs
+msgid "Ready"
+msgstr "جاهز"
+
+#: src/text.rs
 msgid "Ready to play"
 msgstr "جاهز للعب"
 
@@ -669,6 +709,10 @@ msgstr "الإصلاح غير متاح أثناء تشغيل اللعبة أو �
 #: src/text.rs
 msgid "Repairing · {percent}%"
 msgstr "إصلاح · ⁦{percent}%⁩"
+
+#: src/text.rs ui/screens/options.slint
+msgid "Repairing…"
+msgstr "جارٍ الإصلاح…"
 
 #: src/text.rs
 msgid "Restart Windows to finish Easy Anti-Cheat setup."
@@ -701,6 +745,10 @@ msgstr "استعادة"
 #: src/text.rs
 msgid "Restore your installation before playing online"
 msgstr "استعد التثبيت قبل اللعب عبر الإنترنت"
+
+#: src/text.rs
+msgid "Retry"
+msgstr "أعد المحاولة"
 
 #: src/text.rs
 msgid "Retry update"
@@ -737,6 +785,18 @@ msgstr "جارٍ بدء التنزيل…"
 #: src/text.rs
 msgid "Test data folder"
 msgstr "مجلد بيانات الاختبار"
+
+#: src/text.rs
+msgid "The Community Patch file is not a published release. Repairing the installation restores it."
+msgstr "ملف Community Patch ليس إصدارًا منشورًا. سيعيده إصلاح التثبيت."
+
+#: src/text.rs
+msgid "The Community Patch is missing. Repairing the installation restores it."
+msgstr "⁦Community Patch⁩ مفقود. سيعيده إصلاح التثبيت."
+
+#: src/text.rs
+msgid "The Easy Anti-Cheat files are not in the game folder. Repairing the installation restores them."
+msgstr "ملفات Easy Anti-Cheat غير موجودة في مجلد اللعبة. سيعيدها إصلاح التثبيت."
 
 #: src/text.rs
 msgid "The Easy Anti-Cheat setup could not be downloaded. Check your connection and try again."
@@ -783,6 +843,10 @@ msgid "The runtime cannot be changed while the game runs or an update is being i
 msgstr "لا يمكن تغيير بيئة التشغيل أثناء تشغيل اللعبة أو تثبيت تحديث."
 
 #: src/text.rs
+msgid "The server did not answer and the launcher retries automatically. Play offline starts the game without Easy Anti-Cheat."
+msgstr "لم يستجب الخادم، وسيعيد المشغّل المحاولة تلقائيًا. يبدأ اللعب دون اتصال اللعبة بدون Easy Anti-Cheat."
+
+#: src/text.rs
 msgid "The service check timed out. Reopen Options to retry."
 msgstr "انتهت مهلة فحص الخدمة. افتح الإعدادات مجددًا للمحاولة."
 
@@ -817,6 +881,10 @@ msgstr "تعذّر فحص الخدمة. افتح الإعدادات مجددًا
 #: src/text.rs
 msgid "Unrecognized"
 msgstr "غير معروف"
+
+#: src/text.rs
+msgid "Unrecognized · repair"
+msgstr "غير معروف · إصلاح"
 
 #: src/text.rs
 msgid "Update and play"
@@ -871,6 +939,10 @@ msgid "Working…"
 msgstr "جارٍ العمل…"
 
 #: src/text.rs
+msgid "You can still play. The launcher checks again after the game closes."
+msgstr "لا يزال بإمكانك اللعب. سيفحص المشغّل مجددًا بعد إغلاق اللعبة."
+
+#: src/text.rs
 msgid "Zero Hour (EA app)"
 msgstr "Zero Hour (EA app)"
 
@@ -889,10 +961,6 @@ msgstr "تحتاج Zero Hour إلى بيئة تشغيل ⁦Microsoft Visual C++�
 #: src/text.rs
 msgid "Zero Hour needs the Microsoft Visual C++ runtime (x86)."
 msgstr "تحتاج Zero Hour إلى بيئة تشغيل ⁦Microsoft Visual C++⁩ (x86)."
-
-#: src/text.rs
-msgid "not installed"
-msgstr "غير مثبّت"
 
 #: src/text.rs
 msgid "{name} was not found in the game folder. Game updates are not part of this build yet."
@@ -927,7 +995,7 @@ msgstr "استعراض"
 msgid "Check the details before your setup is saved."
 msgstr "راجع التفاصيل قبل حفظ الإعداد."
 
-#: ui/screens/installer.slint ui/screens/options.slint
+#: ui/screens/installer.slint ui/screens/launcher.slint ui/screens/options.slint
 msgid "Community patch"
 msgstr "Community patch"
 
@@ -1036,12 +1104,20 @@ msgid "Your game folder and language are saved for this launcher."
 msgstr "يُحفظ مجلد اللعبة واللغة لهذا المشغّل."
 
 #: ui/screens/launcher.slint
+msgid "Anti-cheat"
+msgstr "مكافحة الغش"
+
+#: ui/screens/launcher.slint
 msgid "Channel"
 msgstr "القناة"
 
 #: ui/screens/launcher.slint
 msgid "Discord"
 msgstr "Discord"
+
+#: ui/screens/launcher.slint
+msgid "Game runtime"
+msgstr "بيئة تشغيل اللعبة"
 
 #: ui/screens/launcher.slint
 msgid "Join the community on Discord"
@@ -1088,16 +1164,6 @@ msgstr[2] "ردهتان مفتوحتان"
 msgstr[3] "ردهات مفتوحة"
 msgstr[4] "ردهة مفتوحة"
 msgstr[5] "ردهة مفتوحة"
-
-#: ui/screens/launcher.slint
-msgid "{} issue"
-msgid_plural "{} issues"
-msgstr[0] "{} مشكلات"
-msgstr[1] "{} مشكلة"
-msgstr[2] "{} مشكلات"
-msgstr[3] "{} مشكلات"
-msgstr[4] "{} مشكلة"
-msgstr[5] "{} مشكلة"
 
 #: ui/screens/options.slint
 msgid "Anti-cheat service"
@@ -1214,10 +1280,6 @@ msgstr "إصلاح التثبيت"
 #: ui/screens/options.slint
 msgid "Repair map cache"
 msgstr "إصلاح ذاكرة الخرائط"
-
-#: ui/screens/options.slint
-msgid "Repairing…"
-msgstr "جارٍ الإصلاح…"
 
 #: ui/screens/options.slint
 msgid "Reset"

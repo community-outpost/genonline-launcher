@@ -228,10 +228,6 @@ msgid "Checking"
 msgstr ""
 
 #: src/main.rs
-msgid "Could not save the client channel"
-msgstr ""
-
-#: src/main.rs
 msgid "Locate Command & Conquer: Generals – Zero Hour"
 msgstr ""
 
@@ -426,7 +422,15 @@ msgid "Another update is being installed."
 msgstr ""
 
 #: src/text.rs
-msgid "Anti-cheat"
+msgid "Anti-cheat files missing"
+msgstr ""
+
+#: src/text.rs
+msgid "Anti-cheat launcher missing"
+msgstr ""
+
+#: src/text.rs
+msgid "Can't launch"
 msgstr ""
 
 #: src/text.rs
@@ -478,6 +482,10 @@ msgid "Close Zero Hour before updating."
 msgstr ""
 
 #: src/text.rs
+msgid "Community Patch needs repair"
+msgstr ""
+
+#: src/text.rs
 msgid "Confirm the Windows prompt"
 msgstr ""
 
@@ -490,7 +498,15 @@ msgid "Connected"
 msgstr ""
 
 #: src/text.rs
+msgid "Could not save the client channel"
+msgstr ""
+
+#: src/text.rs
 msgid "Could not save your setup"
+msgstr ""
+
+#: src/text.rs
+msgid "Could not start the game"
 msgstr ""
 
 #: src/text.rs
@@ -510,7 +526,15 @@ msgid "Downloading · {percent}%"
 msgstr ""
 
 #: src/text.rs
+msgid "Downloading…"
+msgstr ""
+
+#: src/text.rs
 msgid "Easy Anti-Cheat change failed"
+msgstr ""
+
+#: src/text.rs
+msgid "Easy Anti-Cheat is not installed"
 msgstr ""
 
 #: src/text.rs
@@ -531,10 +555,6 @@ msgstr ""
 
 #: src/text.rs ui/screens/installer.slint
 msgid "Folder"
-msgstr ""
-
-#: src/text.rs
-msgid "Game is running"
 msgstr ""
 
 #: src/text.rs
@@ -574,11 +594,19 @@ msgid "Installing game runtime"
 msgstr ""
 
 #: src/text.rs
+msgid "Installing it needs administrator permission."
+msgstr ""
+
+#: src/text.rs
 msgid "Installing update"
 msgstr ""
 
 #: src/text.rs
 msgid "Installing…"
+msgstr ""
+
+#: src/text.rs
+msgid "Launch failed"
 msgstr ""
 
 #: src/text.rs
@@ -594,6 +622,14 @@ msgid "Microsoft Visual C++ runtime for Zero Hour."
 msgstr ""
 
 #: src/text.rs
+msgid "Missing · repair"
+msgstr ""
+
+#: src/text.rs
+msgid "Needs restart"
+msgstr ""
+
+#: src/text.rs
 msgid "Not installed"
 msgstr ""
 
@@ -606,19 +642,19 @@ msgid "Not installed. Setup will be downloaded when needed."
 msgstr ""
 
 #: src/text.rs
+msgid "Offline"
+msgstr ""
+
+#: src/text.rs
+msgid "Online play needs the anti-cheat service. Installing it asks for administrator permission."
+msgstr ""
+
+#: src/text.rs
 msgid "Online services unavailable"
 msgstr ""
 
 #: src/text.rs
 msgid "Outdated"
-msgstr ""
-
-#: src/text.rs
-msgid "Patch missing · repair recommended"
-msgstr ""
-
-#: src/text.rs
-msgid "Patch unrecognized · repair recommended"
 msgstr ""
 
 #: src/text.rs ui/screens/launcher.slint
@@ -638,6 +674,10 @@ msgid "Play without updating"
 msgstr ""
 
 #: src/text.rs
+msgid "Ready"
+msgstr ""
+
+#: src/text.rs
 msgid "Ready to play"
 msgstr ""
 
@@ -651,6 +691,10 @@ msgstr ""
 
 #: src/text.rs
 msgid "Repairing · {percent}%"
+msgstr ""
+
+#: src/text.rs ui/screens/options.slint
+msgid "Repairing…"
 msgstr ""
 
 #: src/text.rs
@@ -683,6 +727,10 @@ msgstr ""
 
 #: src/text.rs
 msgid "Restore your installation before playing online"
+msgstr ""
+
+#: src/text.rs
+msgid "Retry"
 msgstr ""
 
 #: src/text.rs
@@ -719,6 +767,18 @@ msgstr ""
 
 #: src/text.rs
 msgid "Test data folder"
+msgstr ""
+
+#: src/text.rs
+msgid "The Community Patch file is not a published release. Repairing the installation restores it."
+msgstr ""
+
+#: src/text.rs
+msgid "The Community Patch is missing. Repairing the installation restores it."
+msgstr ""
+
+#: src/text.rs
+msgid "The Easy Anti-Cheat files are not in the game folder. Repairing the installation restores them."
 msgstr ""
 
 #: src/text.rs
@@ -766,6 +826,10 @@ msgid "The runtime cannot be changed while the game runs or an update is being i
 msgstr ""
 
 #: src/text.rs
+msgid "The server did not answer and the launcher retries automatically. Play offline starts the game without Easy Anti-Cheat."
+msgstr ""
+
+#: src/text.rs
 msgid "The service check timed out. Reopen Options to retry."
 msgstr ""
 
@@ -799,6 +863,10 @@ msgstr ""
 
 #: src/text.rs
 msgid "Unrecognized"
+msgstr ""
+
+#: src/text.rs
+msgid "Unrecognized · repair"
 msgstr ""
 
 #: src/text.rs
@@ -854,6 +922,10 @@ msgid "Working…"
 msgstr ""
 
 #: src/text.rs
+msgid "You can still play. The launcher checks again after the game closes."
+msgstr ""
+
+#: src/text.rs
 msgid "Zero Hour (EA app)"
 msgstr ""
 
@@ -871,10 +943,6 @@ msgstr ""
 
 #: src/text.rs
 msgid "Zero Hour needs the Microsoft Visual C++ runtime (x86)."
-msgstr ""
-
-#: src/text.rs
-msgid "not installed"
 msgstr ""
 
 #: src/text.rs
@@ -910,7 +978,7 @@ msgstr ""
 msgid "Check the details before your setup is saved."
 msgstr ""
 
-#: ui/screens/installer.slint ui/screens/options.slint
+#: ui/screens/installer.slint ui/screens/launcher.slint ui/screens/options.slint
 msgid "Community patch"
 msgstr ""
 
@@ -1019,11 +1087,19 @@ msgid "Your game folder and language are saved for this launcher."
 msgstr ""
 
 #: ui/screens/launcher.slint
+msgid "Anti-cheat"
+msgstr ""
+
+#: ui/screens/launcher.slint
 msgid "Channel"
 msgstr ""
 
 #: ui/screens/launcher.slint
 msgid "Discord"
+msgstr ""
+
+#: ui/screens/launcher.slint
+msgid "Game runtime"
 msgstr ""
 
 #: ui/screens/launcher.slint
@@ -1065,12 +1141,6 @@ msgstr ""
 #: ui/screens/launcher.slint
 msgid "open lobby"
 msgid_plural "open lobbies"
-msgstr[0] ""
-msgstr[1] ""
-
-#: ui/screens/launcher.slint
-msgid "{} issue"
-msgid_plural "{} issues"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -1188,10 +1258,6 @@ msgstr ""
 
 #: ui/screens/options.slint
 msgid "Repair map cache"
-msgstr ""
-
-#: ui/screens/options.slint
-msgid "Repairing…"
 msgstr ""
 
 #: ui/screens/options.slint

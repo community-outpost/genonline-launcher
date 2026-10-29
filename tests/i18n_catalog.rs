@@ -38,6 +38,7 @@ const SAME_AS_ENGLISH: &[&str] = &[
     "Visual C++: {}",
     "Social",
     "SYSTEM",
+    "Offline",
     "online",
     "Zero Hour (EA app)",
 ];

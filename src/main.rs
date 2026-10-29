@@ -531,6 +531,7 @@ fn dispatch(ui: &App, state: &State, event: Event) {
             Effect::RefreshHome => {
                 spawn_home_refresh(ui, state);
                 spawn_runtime_check(ui, state);
+                spawn_eac_inspect(ui, state);
             }
             Effect::CheckUpdates => spawn_update_check(ui, state),
             Effect::StartUpdate { repair } => spawn_update(ui, state, repair),
