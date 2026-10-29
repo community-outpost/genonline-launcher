@@ -731,57 +731,6 @@ export component OptionsView inherits Rectangle {
                             }
                         }
                     }
-                    Plate {
-                        pad: 24px;
-                        gap: 4px;
-                        HorizontalLayout {
-                            spacing: 10px;
-                            height: 34px;
-                            Icon { name: "sliders"; size: 20px; tint: Theme.tan; y: (parent.height - self.height) / 2; }
-                            Text { text: "Control Bar Pro"; color: Theme.text; font-size: 20px; font-weight: 700; vertical-alignment: center; }
-                        }
-                        Text {
-                            text: root.de ? "Kompakte Befehlsleiste im Spiel. Die Auflösung bestimmt das passende Paket." : "The compact in-game control bar. The game resolution selects the package.";
-                            color: Theme.muted;
-                            font-size: 13.5px;
-                            wrap: word-wrap;
-                        }
-                        KeyValue {
-                            label: root.de ? "Status" : "Status";
-                            StatusPill { tone: ContentInfo.cbp-tone; text: ContentInfo.cbp-status; y: (parent.height - self.height) / 2; }
-                        }
-                        Text {
-                            text: ContentInfo.cbp-detail;
-                            color: Theme.muted;
-                            font-size: 13.5px;
-                            wrap: word-wrap;
-                        }
-                        Rectangle { height: 10px; }
-                        HorizontalLayout {
-                            alignment: start;
-                            spacing: 10px;
-                            GoButton {
-                                kind: "outline";
-                                icon: "download";
-                                text: ContentInfo.cbp-busy ? (root.de ? "Bitte warten…" : "Working…") : ContentInfo.cbp-install-text;
-                                enabled: ContentInfo.cbp-install-enabled && !ContentInfo.cbp-busy;
-                                clicked => { ContentInfo.install-cbp(); }
-                            }
-                            GoButton {
-                                kind: "outline";
-                                text: root.de ? "Deinstallieren" : "Uninstall";
-                                enabled: ContentInfo.cbp-uninstall-enabled && !ContentInfo.cbp-busy;
-                                clicked => { ContentInfo.uninstall-cbp(); }
-                            }
-                        }
-                        if ContentInfo.cbp-message != "": Text {
-                            text: ContentInfo.cbp-message;
-                            color: ContentInfo.cbp-message-error ? Theme.danger-text : Theme.muted;
-                            font-size: 13.5px;
-                            font-weight: 600;
-                            wrap: word-wrap;
-                        }
-                    }
                 }
                 VerticalLayout {
                     horizontal-stretch: 1;

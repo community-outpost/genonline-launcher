@@ -6,7 +6,6 @@ use generals_online_prototype::{
     api::{self, StatsClient},
     app_state::{self, GameMonitor, Home, LauncherState, SetupChoice},
     config::UpdaterSettings,
-    controlbar::ControlBarPro,
     detect::{self, Candidate as DetectedFolder, SystemSources},
     eac::{EacError, EacLocations, EacService, EacStatus, SystemEacRunner},
     log,
@@ -1191,8 +1190,6 @@ fn run() -> Result<(), String> {
         paths.community_patch_cache(),
         release_client,
     ));
-    let control_bar =
-        Arc::new(ControlBarPro::new(paths.control_bar_state()).map_err(|e| e.to_string())?);
     let start_in_launcher = session.stage == Stage::Launcher;
     let state: State = Rc::new(RefCell::new(Shared {
         paths,
@@ -1208,7 +1205,7 @@ fn run() -> Result<(), String> {
         stats,
         eac,
         page: MainPage::default(),
-        options: options_ui::OptionsState::new(patch, control_bar),
+        options: options_ui::OptionsState::new(patch),
         prefs: prefs_ui::PrefsState::new(),
         eac_status: None,
         eac_busy: false,

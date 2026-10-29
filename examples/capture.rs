@@ -1,7 +1,6 @@
 use generals_online_prototype::{
     Language,
     api::BasicStats,
-    controlbar::{self, State as ControlBarState},
     diagnostics::{CheckResult, DiagnosticsResult, GraphicsAdapter, NatType, view},
     eac::EacStatus,
     integrity::IntegrityResult,
@@ -131,17 +130,6 @@ enum Diag {
     Done,
 }
 
-/// The Control Bar Pro plate of the Content tab.
-#[derive(Clone, Copy)]
-enum Cbp {
-    Installed,
-    OtherPreset,
-    NotInstalled,
-    External,
-    Busy,
-    Failed,
-}
-
 /// The Community Patch status of a fixture (play-bar fact and Content & plugins plate).
 #[derive(Clone, Copy, PartialEq)]
 enum PatchFix {
@@ -237,8 +225,6 @@ struct Shot {
     eac_error: bool,
     /// The diagnostics run of Troubleshooting.
     diag: Diag,
-    /// Control Bar Pro and patch state of Content & plugins.
-    cbp: Cbp,
     /// Community Patch status (home fact, Content plate).
     patch: PatchFix,
     /// The launcher self-update notice of the hero.
@@ -264,7 +250,6 @@ const BASE: Shot = Shot {
     eac: Eac::Installed,
     eac_error: false,
     diag: Diag::Idle,
-    cbp: Cbp::Installed,
     patch: PatchFix::Recognized,
     launcher_update: Notice::None,
     size: (960., 600.),
@@ -386,51 +371,6 @@ fn apply_options_fixtures(app: &App, shot: &Shot, language: Language) {
     diag.set_repair_enabled(true);
 
     let content = app.global::<ContentInfo>();
-    let recommended = &controlbar::PRESETS[2];
-    let installed = |preset: &'static str, managed| ControlBarState {
-        installed: true,
-        partial: false,
-        preset_id: Some(preset),
-        managed_by_launcher: managed,
-    };
-    let state = match shot.cbp {
-        Cbp::Installed => installed("1920x1080", true),
-        Cbp::OtherPreset => installed("1280x720", true),
-        Cbp::External => installed("1600x900", false),
-        Cbp::NotInstalled | Cbp::Busy | Cbp::Failed => ControlBarState {
-            installed: false,
-            partial: false,
-            preset_id: None,
-            managed_by_launcher: false,
-        },
-    };
-    let view = options_text::control_bar_view(Some(&state), recommended, true, false, language);
-    content.set_cbp_status(view.status.into());
-    content.set_cbp_tone(view.tone.into());
-    content.set_cbp_detail(view.detail.into());
-    content.set_cbp_install_text(view.install_text.into());
-    content.set_cbp_install_enabled(view.install_enabled);
-    content.set_cbp_uninstall_enabled(view.uninstall_enabled);
-    content.set_cbp_busy(matches!(shot.cbp, Cbp::Busy));
-    let (message, is_error) = match shot.cbp {
-        Cbp::Busy => (
-            options_text::control_bar_busy_text(true, language).to_owned(),
-            false,
-        ),
-        Cbp::Failed => (
-            options_text::control_bar_error_text(
-                &controlbar::ControlBarError::Io(std::io::Error::from(
-                    std::io::ErrorKind::PermissionDenied,
-                )),
-                language,
-            ),
-            true,
-        ),
-        _ => (String::new(), false),
-    };
-    content.set_cbp_message(message.into());
-    content.set_cbp_message_error(is_error);
-
     let patch = shot.patch.status();
     let (installed, installed_tone) = options_text::patch_installed(Some(&patch), language);
     content.set_patch_installed(installed.into());
@@ -840,44 +780,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
-            name: "content-other-preset",
-            stage: 3,
-            launcher_view: 1,
-            options_tab: 4,
-            cbp: Cbp::OtherPreset,
-            ..BASE
-        },
-        Shot {
-            name: "content-not-installed",
-            stage: 3,
-            launcher_view: 1,
-            options_tab: 4,
-            cbp: Cbp::NotInstalled,
-            ..BASE
-        },
-        Shot {
-            name: "content-external",
-            stage: 3,
-            launcher_view: 1,
-            options_tab: 4,
-            cbp: Cbp::External,
-            ..BASE
-        },
-        Shot {
-            name: "content-busy",
-            stage: 3,
-            launcher_view: 1,
-            options_tab: 4,
-            cbp: Cbp::Busy,
-            ..BASE
-        },
-        Shot {
-            name: "content-error-de",
+            name: "content-de",
             stage: 3,
             language: 1,
             launcher_view: 1,
             options_tab: 4,
-            cbp: Cbp::Failed,
             ..BASE
         },
         Shot {
@@ -944,7 +851,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             stage: 3,
             launcher_view: 1,
             options_tab: 4,
-            cbp: Cbp::NotInstalled,
             size: (1280., 800.),
             ..BASE
         },
