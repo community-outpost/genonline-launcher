@@ -199,9 +199,10 @@ pub fn install(ui: &App, state: &State) {
                 }
             };
             // The crate verifies the minisign signature right after the download.
-            let bytes = client.download(&release, &progress, || {
-                let _ = sender.send(Some(Notice::Verifying(version)));
-            })?;
+            let bytes =
+                client.download(&release, selfupdate::running_version(), &progress, || {
+                    let _ = sender.send(Some(Notice::Verifying(version)));
+                })?;
             log::info(AREA, "Launcher setup signature verified");
             // Setup closes and replaces the launcher: never while the game runs.
             selfupdate::install_gate(process::is_game_running(table.as_ref()))?;

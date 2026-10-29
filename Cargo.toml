@@ -28,7 +28,7 @@ sha2 = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 rfd = "0.15"
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "time", "sync", "net", "macros"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "http2"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "http2", "blocking"] }
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 arboard = { version = "3.7.0", default-features = false }
 unicode-segmentation = "1.13.3"
@@ -36,6 +36,10 @@ unicode-segmentation = "1.13.3"
 notify = { version = "8", default-features = false }
 # Launcher self-update (minisign-verified NSIS Setup); reuses reqwest with rustls and the system roots.
 cargo-packager-updater = { version = "0.2.3", default-features = false, features = ["rustls-tls"] }
+minisign-verify = "0.2"
+base64 = "0.22"
+# Reads the version resource of a downloaded Setup (binds the offered version to the signed bytes).
+pelite = { version = "0.10", default-features = false, features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
@@ -68,8 +72,6 @@ tokio = { version = "1", features = ["net", "io-util", "macros", "rt-multi-threa
 image = { version = "0.25", default-features = false, features = ["png"] }
 # Self-update tests sign a throwaway release with a generated key pair.
 minisign = "0.7"
-minisign-verify = "0.2"
-base64 = "0.22"
 
 # ---- Installer: cargo-packager (NSIS) -------------------------------------------------------
 # Build it with installer/package.ps1 (it verifies the pinned VC++ runtime, sets the environment
