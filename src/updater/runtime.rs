@@ -48,11 +48,7 @@ impl RuntimePackage {
         Self::with_url(runtime, &runtime.url, true)
     }
 
-    fn with_url(
-        runtime: &GameRuntime,
-        url: &str,
-        https_only: bool,
-    ) -> Result<Self, UpdateError> {
+    fn with_url(runtime: &GameRuntime, url: &str, https_only: bool) -> Result<Self, UpdateError> {
         let url = Url::parse(url)
             .map_err(|e| UpdateError::InvalidManifest(format!("runtime URL: {e}")))?;
         if https_only && url.scheme() != "https" {
@@ -327,7 +323,9 @@ fn open_locked(path: &Path) -> io::Result<File> {
 fn validate_location(staging: &Path, installer: &Path) -> Result<(), UpdateError> {
     let unsafe_path = |detail: &str| UpdateError::UnsafePath(detail.to_owned());
     if !fsutil::is_strictly_within(staging, installer) {
-        return Err(unsafe_path("The runtime installer is outside the staging folder"));
+        return Err(unsafe_path(
+            "The runtime installer is outside the staging folder",
+        ));
     }
     if fsutil::has_reparse_ancestor(staging).unwrap_or(true) {
         return Err(unsafe_path(
@@ -406,19 +404,11 @@ mod tests {
     use crate::{
         config::UpdaterSettings,
         testutil::{Reply, Server},
+        updater::testkit::fake_runtime_pin as runtime_for,
     };
     use std::sync::Mutex;
 
-    pub(crate) const CONTENT: &[u8] = b"fake redistributable bytes";
-
-    /// The embedded pin with the hashes and size of [`CONTENT`].
-    pub(crate) fn runtime_for(content: &[u8]) -> GameRuntime {
-        let mut runtime = UpdaterSettings::load().unwrap().game_runtime;
-        runtime.size = content.len() as u64;
-        runtime.sha256 = fsutil::sha256_hex_upper(content);
-        runtime.sha512 = fsutil::hex_upper(&Sha512::digest(content));
-        runtime
-    }
+    const CONTENT: &[u8] = b"fake redistributable bytes";
 
     fn fast_cancel() -> Cancel {
         Cancel::new()
@@ -427,10 +417,8 @@ mod tests {
     async fn serve(body: Vec<u8>) -> (Server, RuntimePackage) {
         let server = Server::start().await;
         server.route("GET /VC_redist.x86.exe", Reply::ok(body));
-        let package = RuntimePackage::for_test(
-            &runtime_for(CONTENT),
-            &server.url("/VC_redist.x86.exe"),
-        );
+        let package =
+            RuntimePackage::for_test(&runtime_for(CONTENT), &server.url("/VC_redist.x86.exe"));
         (server, package)
     }
 
@@ -453,9 +441,15 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(path, staging.path().join("runtime").join("VC_redist.x86.exe"));
+        assert_eq!(
+            path,
+            staging.path().join("runtime").join("VC_redist.x86.exe")
+        );
         assert_eq!(fs::read(&path).unwrap(), CONTENT);
-        assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), CONTENT.len() as u64);
+        assert_eq!(
+            seen.load(std::sync::atomic::Ordering::SeqCst),
+            CONTENT.len() as u64
+        );
         assert!(!partial_path(&path).exists());
         assert_eq!(server.requests().len(), 1);
     }
@@ -505,20 +499,30 @@ mod tests {
         let (_server, package) = serve(CONTENT[..5].to_vec()).await;
         let staging = tempfile::tempdir().unwrap();
         assert!(
-            stage(&http_client().unwrap(), &package, staging.path(), &|_| {}, &fast_cancel())
-                .await
-                .is_err()
+            stage(
+                &http_client().unwrap(),
+                &package,
+                staging.path(),
+                &|_| {},
+                &fast_cancel()
+            )
+            .await
+            .is_err()
         );
         let server = Server::start().await;
         server.route("GET /VC_redist.x86.exe", Reply::status(404));
-        let package = RuntimePackage::for_test(
-            &runtime_for(CONTENT),
-            &server.url("/VC_redist.x86.exe"),
-        );
+        let package =
+            RuntimePackage::for_test(&runtime_for(CONTENT), &server.url("/VC_redist.x86.exe"));
         assert!(
-            stage(&http_client().unwrap(), &package, staging.path(), &|_| {}, &fast_cancel())
-                .await
-                .is_err()
+            stage(
+                &http_client().unwrap(),
+                &package,
+                staging.path(),
+                &|_| {},
+                &fast_cancel()
+            )
+            .await
+            .is_err()
         );
     }
 
@@ -531,14 +535,18 @@ mod tests {
         fs::write(&target, CONTENT).unwrap();
         let server = Server::start().await;
         server.route("GET /VC_redist.x86.exe", Reply::status(500));
-        let package = RuntimePackage::for_test(
-            &runtime_for(CONTENT),
-            &server.url("/VC_redist.x86.exe"),
-        );
+        let package =
+            RuntimePackage::for_test(&runtime_for(CONTENT), &server.url("/VC_redist.x86.exe"));
         assert!(
-            stage(&http_client().unwrap(), &package, staging.path(), &|_| {}, &fast_cancel())
-                .await
-                .is_err()
+            stage(
+                &http_client().unwrap(),
+                &package,
+                staging.path(),
+                &|_| {},
+                &fast_cancel()
+            )
+            .await
+            .is_err()
         );
         assert!(!target.exists());
     }
@@ -557,12 +565,14 @@ mod tests {
         assert_eq!(package.url.scheme(), "https");
     }
 
+    type DuringRun = Box<dyn Fn(&Path) + Send + Sync>;
+
     /// Records the call and answers with a scripted exit code.
     struct Fake {
         code: io::Result<i32>,
         calls: Mutex<Vec<(PathBuf, Vec<String>)>>,
         /// Runs while the "installer" runs (tamper attempts).
-        during: Option<Box<dyn Fn(&Path) + Send + Sync>>,
+        during: Option<DuringRun>,
     }
 
     impl Fake {
@@ -610,7 +620,10 @@ mod tests {
             RuntimeAction::Install,
             &runner,
         );
-        assert_eq!(report, RuntimeReport::from_outcome(RuntimeOutcome::Installed));
+        assert_eq!(
+            report,
+            RuntimeReport::from_outcome(RuntimeOutcome::Installed)
+        );
         let calls = runner.calls.lock().unwrap();
         assert_eq!(calls.len(), 1);
         assert_eq!(
@@ -620,7 +633,12 @@ mod tests {
         assert_eq!(calls[0].1, ["/install", "/quiet", "/norestart"]);
         drop(calls);
         let repair = Fake::exits(0);
-        install_staged(&staging, &runtime_for(CONTENT), RuntimeAction::Repair, &repair);
+        install_staged(
+            &staging,
+            &runtime_for(CONTENT),
+            RuntimeAction::Repair,
+            &repair,
+        );
         assert_eq!(
             repair.calls.lock().unwrap()[0].1,
             ["/repair", "/quiet", "/norestart"]
@@ -632,7 +650,13 @@ mod tests {
         let (_dir, staging) = staged(CONTENT);
         let runtime = runtime_for(CONTENT);
         let run = |code| {
-            install_staged(&staging, &runtime, RuntimeAction::Install, &Fake::exits(code)).outcome
+            install_staged(
+                &staging,
+                &runtime,
+                RuntimeAction::Install,
+                &Fake::exits(code),
+            )
+            .outcome
         };
         assert_eq!(run(1638), RuntimeOutcome::Installed);
         assert_eq!(run(3010), RuntimeOutcome::RestartRequired);
@@ -716,12 +740,7 @@ mod tests {
             calls: Mutex::default(),
             during: Some(Box::new(move |installer| {
                 let mut seen = record.lock().unwrap();
-                seen.push(
-                    fs::OpenOptions::new()
-                        .write(true)
-                        .open(installer)
-                        .is_err(),
-                );
+                seen.push(fs::OpenOptions::new().write(true).open(installer).is_err());
                 seen.push(fs::remove_file(installer).is_err());
                 seen.push(fs::rename(installer, installer.with_extension("old")).is_err());
             })),

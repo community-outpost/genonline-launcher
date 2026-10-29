@@ -1061,12 +1061,13 @@ fn main() {
     }
 }
 
-/// `--apply-update`, `--apply-initial-game-setup` or `--recover-update`.
+/// `--apply-update`, `--apply-initial-game-setup`, `--recover-update` or `--install-runtime`.
 fn run_helper(args: &[OsString]) -> i32 {
     let command = helper::parse(args);
     let data_dir = match &command {
         Ok(
             helper::HelperCommand::Apply { data_dir, .. }
+            | helper::HelperCommand::InstallRuntime { data_dir, .. }
             | helper::HelperCommand::Recover { data_dir, .. },
         ) => data_dir.clone(),
         Err(_) => None,

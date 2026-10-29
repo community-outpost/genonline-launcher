@@ -139,6 +139,7 @@ struct InProcess {
     exe: Mutex<Option<PathBuf>>,
     system: SystemHelper,
     eac: SystemEacInstaller,
+    runtime: generals_online_prototype::updater::runtime::SystemRuntimeRunner,
 }
 
 impl Elevator for InProcess {
@@ -162,6 +163,10 @@ impl HelperSystem for InProcess {
     }
     fn eac(&self) -> &dyn EacInstaller {
         &self.eac
+    }
+    fn runtime_runner(&self) -> &dyn generals_online_prototype::updater::runtime::RuntimeRunner {
+        // The smoke test never stages a runtime; the real runner would only run a verified one.
+        &self.runtime
     }
     fn relaunch(&self, executable: &Path, data_dir: Option<&Path>) -> io::Result<()> {
         self.system.relaunch(executable, data_dir)
@@ -255,6 +260,7 @@ async fn run_update(
         exe: Mutex::new(None),
         system: SystemHelper::new(),
         eac: SystemEacInstaller,
+        runtime: generals_online_prototype::updater::runtime::SystemRuntimeRunner,
     };
     let elevator: &dyn Elevator = if real_binary { &child } else { &in_process };
     prepare::start_helper(

@@ -61,9 +61,13 @@ impl fmt::Display for RuntimeVersion {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RuntimeStatus {
     /// Installed and at least the minimum.
-    Present { version: RuntimeVersion },
+    Present {
+        version: RuntimeVersion,
+    },
     /// Installed, but older than the minimum.
-    Outdated { version: RuntimeVersion },
+    Outdated {
+        version: RuntimeVersion,
+    },
     Missing,
 }
 
@@ -228,6 +232,20 @@ impl RuntimeReport {
     pub fn did_not_run(&self) -> bool {
         self.message.is_some()
     }
+
+    /// The English sentence for a failure (logs and the helper's last-resort dialog); `None` for
+    /// success and for a cancellation, which is not an error.
+    pub fn failure_message(&self) -> Option<String> {
+        match (&self.message, self.outcome) {
+            (Some(detail), _) => Some(format!(
+                "The Visual C++ runtime could not be installed: {detail}"
+            )),
+            (None, RuntimeOutcome::Failed(code)) => Some(format!(
+                "The Visual C++ runtime setup failed with exit code {code}"
+            )),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -250,9 +268,9 @@ mod tests {
 
     impl RuntimeRegistry for Fake {
         fn read_u32(&self, view: View, value: &str) -> Option<u32> {
-            self.0.iter().find_map(|((v, name), data)| {
-                (*v == view && *name == value).then_some(*data)
-            })
+            self.0
+                .iter()
+                .find_map(|((v, name), data)| (*v == view && *name == value).then_some(*data))
         }
     }
 
@@ -312,9 +330,11 @@ mod tests {
     #[test]
     fn both_views_are_read_and_the_newest_wins() {
         // Old in the 32-bit view, current in the 64-bit view: present.
-        let fake = Fake::default()
-            .with(View::Registry32, 1, (14, 30, 1))
-            .with(View::Registry64, 1, (14, 51, 36300));
+        let fake = Fake::default().with(View::Registry32, 1, (14, 30, 1)).with(
+            View::Registry64,
+            1,
+            (14, 51, 36300),
+        );
         assert_eq!(
             detect(&fake, MINIMUM),
             RuntimeStatus::Present {
@@ -322,9 +342,11 @@ mod tests {
             }
         );
         // Old everywhere: the newest of the old ones is reported.
-        let old = Fake::default()
-            .with(View::Registry32, 1, (14, 30, 1))
-            .with(View::Registry64, 1, (14, 40, 5));
+        let old = Fake::default().with(View::Registry32, 1, (14, 30, 1)).with(
+            View::Registry64,
+            1,
+            (14, 40, 5),
+        );
         assert_eq!(
             detect(&old, MINIMUM),
             RuntimeStatus::Outdated {
@@ -332,9 +354,11 @@ mod tests {
             }
         );
         // An uninstalled entry in one view does not hide the installed one in the other.
-        let mixed = Fake::default()
-            .with(View::Registry32, 0, (99, 0, 0))
-            .with(View::Registry64, 1, (14, 51, 36247));
+        let mixed = Fake::default().with(View::Registry32, 0, (99, 0, 0)).with(
+            View::Registry64,
+            1,
+            (14, 51, 36247),
+        );
         assert!(matches!(
             detect(&mixed, MINIMUM),
             RuntimeStatus::Present { .. }
@@ -376,7 +400,14 @@ mod tests {
         assert_eq!(RuntimeVersion::parse("14.51.36247"), Some(MINIMUM));
         assert_eq!(RuntimeVersion::parse(" v14.51.36247.0 "), Some(MINIMUM));
         assert_eq!(MINIMUM.to_string(), "14.51.36247");
-        for bad in ["", "14", "14.51", "14.51.x", "14.51.36247.0.1", "14.51.36247.x"] {
+        for bad in [
+            "",
+            "14",
+            "14.51",
+            "14.51.x",
+            "14.51.36247.0.1",
+            "14.51.36247.x",
+        ] {
             assert_eq!(RuntimeVersion::parse(bad), None, "{bad}");
         }
     }
@@ -406,7 +437,10 @@ mod tests {
             RuntimeAction::Repair.arguments(),
             ["/repair", "/quiet", "/norestart"]
         );
-        assert_eq!(RuntimeAction::parse(" Repair "), Some(RuntimeAction::Repair));
+        assert_eq!(
+            RuntimeAction::parse(" Repair "),
+            Some(RuntimeAction::Repair)
+        );
         assert_eq!(RuntimeAction::parse("uninstall"), None);
     }
 
@@ -420,7 +454,10 @@ mod tests {
             RuntimeReport::not_run("hash mismatch"),
         ] {
             let json = serde_json::to_string(&report).unwrap();
-            assert_eq!(serde_json::from_str::<RuntimeReport>(&json).unwrap(), report);
+            assert_eq!(
+                serde_json::from_str::<RuntimeReport>(&json).unwrap(),
+                report
+            );
         }
     }
 }
