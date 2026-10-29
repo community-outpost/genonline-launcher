@@ -3,15 +3,16 @@ import { Locale } from "../locale.slint";
 import { IconLabel } from "../components/iconlabel.slint";
 import { Icon } from "../components/icon.slint";
 import { Radar } from "../components/radar.slint";
-import { DragArea, TextFocus, WindowControls } from "../components/window.slint";
+import { Chrome, TextFocus, TitleBar } from "../components/window.slint";
 import { Prefs } from "../state.slint";
 import { OptionsView } from "options.slint";
 
-// Launcher home, design A10: a 52 px header (page tabs, Help, Options, window controls), the hero
-// (logo, live pill, radar, patch notes card) and a 96 px play bar (version picker, primary
-// button, status). The Options view replaces the hero and the play bar.
+// Launcher home: a 32 px title bar (drag region, Help, Options, window controls), a 40 px tab bar
+// that appears only when there is more than one page (Play, Patch notes), the hero (logo, live
+// pill, radar, patch notes card) and a 96 px play bar (version picker, primary button, status).
+// The Options view replaces the hero and the play bar.
 
-// A page tab of the header: 14 px bold, a 2 px tan underline when current.
+// A page tab of the tab bar: 14 px bold, a 2 px tan underline when current.
 component HeaderTab inherits Rectangle {
     in property <string> text;
     in property <bool> current;
@@ -42,15 +43,15 @@ component HeaderTab inherits Rectangle {
     }
 }
 
-// A 36 px square icon button of the header (Help, Options).
-component HeaderButton inherits Rectangle {
+// A small icon button of the title bar (Help, Options): 30 x 24 px, centred in the 32 px bar.
+component TitleButton inherits Rectangle {
     in property <string> icon;
     in property <string> label;
     in property <bool> active;
     in property <bool> enabled: true;
     callback clicked();
-    width: 36px;
-    height: 36px;
+    width: 30px;
+    height: 24px;
     border-radius: 4px;
     background: root.active ? Theme.tan-10 : (touch.has-hover && root.enabled ? Theme.surface : transparent);
     opacity: root.enabled ? 1 : 0.45;
@@ -62,13 +63,48 @@ component HeaderButton inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         name: root.icon;
-        size: 18px;
-        weight: 0.083;
+        size: 16px;
+        weight: 0.09;
         tint: root.active ? Theme.tan : (touch.has-hover && root.enabled ? Theme.text : Theme.muted);
     }
     touch := TouchArea {
         enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
+    }
+}
+
+// The page tabs under the title bar, start-aligned on the gutter. The owner shows the bar only
+// when there is more than one page; a further page is one more `HeaderTab` here.
+component TabBar inherits Rectangle {
+    in property <length> gutter: 28px;
+    // Play is the current page (the home); Options covers it otherwise.
+    in property <bool> home;
+    in property <bool> notes-enabled;
+    in property <bool> notes-available;
+    callback play();
+    callback notes();
+    height: 40px;
+    background: Theme.ground;
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.topbar-line;
+    }
+    play-tab := HeaderTab {
+        x: Locale.start-x(root.gutter, self.width, parent.width);
+        height: parent.height;
+        text: @tr("Play");
+        current: root.home;
+        clicked => { root.play(); }
+    }
+    // Replays and Versions tabs go here (out of scope for v1).
+    if root.notes-enabled: HeaderTab {
+        x: Locale.rtl ? play-tab.x - 28px - self.width : play-tab.x + play-tab.width + 28px;
+        height: parent.height;
+        text: @tr("Patch notes");
+        enabled: root.notes-available;
+        clicked => { root.notes(); }
     }
 }
 
@@ -568,6 +604,11 @@ export component LauncherScreen inherits FocusScope {
 
     private property <length> gutter: 28px;
     private property <bool> home: root.launcher-view == 0;
+    // The tab bar needs more than one page: Play, and Patch notes when the feature is on.
+    private property <int> tab-count: root.patch-notes-enabled ? 2 : 1;
+    private property <bool> tab-bar-visible: root.tab-count > 1;
+    // Below the title bar and the tab bar: where the hero and Options start.
+    private property <length> top-height: Chrome.title-height + (root.tab-bar-visible ? 40px : 0px);
     private property <string> live-name: @tr("Live client");
     private property <string> test-name: @tr("Test environment");
     private property <string> test-version: @tr("Test build");
@@ -591,37 +632,14 @@ export component LauncherScreen inherits FocusScope {
         }
     }
 
-    // Header: page tabs, Help, Options and the window controls. Empty space drags the window.
-    header := Rectangle {
+    // Title bar: Help and Options at the end side, before the window controls. Empty space drags
+    // the window. The controls stay top right in every language; in a right-to-left language the
+    // two icons go to the opposite (left) edge.
+    title-bar := TitleBar {
         y: 0px;
-        height: 52px;
-        background: Theme.ground;
         z: 5;
-        DragArea { }
-        Rectangle {
-            y: parent.height - 1px;
-            height: 1px;
-            background: Theme.topbar-line;
-        }
-        // The tabs start at the start edge; the window controls stay top right, so in a
-        // right-to-left language the tabs start just left of them.
-        play-tab := HeaderTab {
-            x: Locale.rtl ? parent.width - 92px - 16px - self.width : root.gutter;
-            height: parent.height;
-            text: @tr("Play");
-            current: root.home;
-            clicked => { root.go-home(); }
-        }
-        // Replays and Versions tabs go here (out of scope for v1).
-        if root.patch-notes-enabled: HeaderTab {
-            x: Locale.rtl ? play-tab.x - 28px - self.width : play-tab.x + play-tab.width + 28px;
-            height: parent.height;
-            text: @tr("Patch notes");
-            enabled: root.patch-notes-available;
-            clicked => { root.open-patch-notes(); }
-        }
-        options-button := HeaderButton {
-            x: Locale.rtl ? root.gutter : controls.x - 8px - self.width;
+        options-button := TitleButton {
+            x: Locale.rtl ? root.gutter : parent.width - 92px - 6px - self.width;
             y: (parent.height - self.height) / 2;
             icon: "cog";
             label: @tr("Options");
@@ -629,24 +647,32 @@ export component LauncherScreen inherits FocusScope {
             enabled: root.options-enabled;
             clicked => { root.launcher-view = 1; }
         }
-        HeaderButton {
-            x: Locale.rtl ? options-button.x + options-button.width : options-button.x - self.width;
+        TitleButton {
+            x: Locale.rtl ? options-button.x + options-button.width + 2px : options-button.x - 2px - self.width;
             y: (parent.height - self.height) / 2;
             icon: "help";
             label: @tr("Help");
             clicked => { root.open-help(); }
         }
-        controls := WindowControls {
-            x: parent.width - self.width;
-            y: 0px;
-            height: parent.height;
-        }
+    }
+
+    // Tab bar: only with more than one page (Play and Patch notes), so it is hidden while the patch
+    // notes are off and the hero takes the space.
+    if root.tab-bar-visible: tab-bar := TabBar {
+        y: title-bar.height;
+        z: 5;
+        gutter: root.gutter;
+        home: root.home;
+        notes-enabled: root.patch-notes-enabled;
+        notes-available: root.patch-notes-available;
+        play => { root.go-home(); }
+        notes => { root.open-patch-notes(); }
     }
 
     // Hero: radar on the right, logo and live pill top left, patch notes bottom left.
     if root.home: hero := Rectangle {
-        y: header.height;
-        height: root.height - header.height - bar.height;
+        y: root.top-height;
+        height: root.height - root.top-height - bar.height;
         background: Theme.hero;
         clip: true;
         Radar {
@@ -873,8 +899,8 @@ export component LauncherScreen inherits FocusScope {
     }
 
     if root.launcher-view == 1: OptionsView {
-        y: header.height;
-        height: root.height - header.height;
+        y: root.top-height;
+        height: root.height - root.top-height;
         game-path: root.game-path;
         language <=> root.language;
         language-changed(index) => { root.language-changed(index); }

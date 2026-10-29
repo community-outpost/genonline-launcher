@@ -300,6 +300,9 @@ const LOCALIZED: &[&str] = &[
     "home-launcher-update",
     "home-patch-repair",
     "home-bar-warnings",
+    "home-patch-notes",
+    "home-patch-notes-warnings",
+    "options-patch-notes",
     "caption-close-hover",
     "caption-minimize-hover",
     "caption-close-hover-wizard",
@@ -366,6 +369,9 @@ struct Shot {
     launcher_update: Notice,
     /// A test client is installed (the version picker has a menu and a chevron).
     test_client: bool,
+    /// The patch notes feature switch forced on (`PATCH_NOTES_ENABLED` is off today): the tab bar
+    /// under the title bar shows Play and Patch notes.
+    patch_notes: bool,
     /// The online client is installed (its release shows in the version picker).
     client_installed: bool,
     /// The pointer rests here (logical pixels) while the shot is taken, to show a hover state.
@@ -395,6 +401,7 @@ const BASE: Shot = Shot {
     patch: PatchFix::Recognized,
     launcher_update: Notice::None,
     test_client: true,
+    patch_notes: false,
     client_installed: true,
     pointer: None,
     size: (960., 600.),
@@ -1006,17 +1013,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             client_installed: false,
             ..BASE
         },
+        // The patch notes switch forced on: the tab bar appears under the title bar.
+        Shot {
+            name: "home-patch-notes",
+            stage: 3,
+            patch_notes: true,
+            ..BASE
+        },
+        Shot {
+            name: "home-patch-notes-warnings",
+            stage: 3,
+            patch_notes: true,
+            update: Upd::Available,
+            patch: PatchFix::Missing,
+            eac: Eac::NotInstalled,
+            ..BASE
+        },
+        Shot {
+            name: "options-patch-notes",
+            stage: 3,
+            patch_notes: true,
+            launcher_view: 1,
+            options_tab: 0,
+            ..BASE
+        },
         // The window controls with the pointer over them (top-right corner).
         Shot {
             name: "caption-close-hover",
             stage: 3,
-            pointer: Some((940., 26.)),
+            pointer: Some((940., 16.)),
             ..BASE
         },
         Shot {
             name: "caption-minimize-hover",
             stage: 3,
-            pointer: Some((894., 26.)),
+            pointer: Some((894., 16.)),
             ..BASE
         },
         Shot {
@@ -1723,7 +1754,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.set_secondary_enabled(home.secondary_enabled);
         app.set_cancel_available(home.cancel);
         app.set_options_enabled(page.options_enabled());
-        app.set_patch_notes_enabled(PATCH_NOTES_ENABLED);
+        app.set_patch_notes_enabled(PATCH_NOTES_ENABLED || shot.patch_notes);
         app.set_patch_notes_available(page.patch_notes.is_some());
         app.set_patch_notes_release(
             page.patch_notes

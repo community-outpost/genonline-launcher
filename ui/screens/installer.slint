@@ -6,7 +6,7 @@ import { Field, Select, Checkbox } from "../components/field.slint";
 import { Plate, StatusPill, NoticeTag, Tag, KeyValue } from "../components/surface.slint";
 import { StepItem } from "../components/nav.slint";
 import { Candidate } from "../types.slint";
-import { DragArea, WindowControls } from "../components/window.slint";
+import { TitleBar } from "../components/window.slint";
 
 component Scrims inherits Rectangle {
     // The website hero scrims, in order: horizontal, bottom, top.
@@ -203,16 +203,8 @@ export component InstallerScreen inherits Rectangle {
     private property <bool> on-review: root.stage == 2;
 
     VerticalLayout {
-        // Title bar (the window is frameless): drag region, legal note and the window controls.
-        Rectangle {
-            height: 32px;
-            background: Theme.topbar;
-            DragArea { }
-            Rectangle {
-                y: parent.height - 1px;
-                height: 1px;
-                background: Theme.topbar-line;
-            }
+        // Title bar (the window is frameless): the legal note and the setup label.
+        TitleBar {
             Text {
                 x: Locale.rtl ? parent.width - 92px - 16px - self.width : 28px;
                 height: parent.height;
@@ -221,11 +213,6 @@ export component InstallerScreen inherits Rectangle {
                 color: Theme.legal;
                 font-size: 12.5px;
                 vertical-alignment: center;
-            }
-            WindowControls {
-                x: parent.width - self.width;
-                y: 0px;
-                height: parent.height;
             }
             Text {
                 x: Locale.rtl ? 28px : parent.width - self.width - 92px - 16px;

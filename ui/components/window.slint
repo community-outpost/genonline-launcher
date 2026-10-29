@@ -4,6 +4,8 @@ import { Theme } from "../theme.slint";
 // callbacks to the winit window (see `wire_window` in src/main.rs).
 // The window has a fixed size: no resize border and no maximise.
 export global Chrome {
+    // The height of the title bar, and of the caption buttons in it.
+    out property <length> title-height: 32px;
     // A left press on an empty part of a title area: move the window.
     callback drag();
     callback minimize();
@@ -32,8 +34,8 @@ component CaptionButton inherits Rectangle {
     // "minimize" or "close".
     in property <string> glyph;
     callback clicked();
-    // The height is the one of the title area (the layout stretches it), the width is the one of
-    // the Windows 11 caption buttons.
+    // The height is the one of the title bar (the layout stretches it), the width is the one of
+    // the Windows 11 caption buttons (46 x 32).
     width: 46px;
     background: touch.has-hover ? (root.danger ? Theme.red : Theme.surface) : transparent;
     accessible-role: button;
@@ -48,7 +50,7 @@ component CaptionButton inherits Rectangle {
         viewbox-height: 10;
         commands: root.glyph == "close" ? "M0 0 L10 10 M10 0 L0 10" : "M0 5 L10 5";
         stroke: touch.has-hover ? (root.danger ? #FFFFFF : Theme.text) : Theme.muted;
-        // The stroke of the header icons (18 px at weight 0.083).
+        // The stroke of the title bar icons.
         stroke-width: 1.5px;
         stroke-line-cap: round;
     }
@@ -57,11 +59,11 @@ component CaptionButton inherits Rectangle {
     }
 }
 
-// Minimise and Close, 46 px wide each, for the top-right corner of a title area. Give it the height
-// of the title area: the buttons fill it, so the hover boxes reach the top edge and the glyphs sit
-// on the middle line of the header icons.
+// Minimise and Close, 46 px wide each, for the top-right corner of the title bar. Give it the
+// height of the title bar: the buttons fill it, so the hover boxes reach the top and right edges
+// and the glyphs sit on the middle line.
 export component WindowControls inherits HorizontalLayout {
-    height: 32px;
+    height: Chrome.title-height;
     width: 92px;
     CaptionButton {
         glyph: "minimize";
@@ -71,5 +73,26 @@ export component WindowControls inherits HorizontalLayout {
         glyph: "close";
         danger: true;
         clicked => { Chrome.close(); }
+    }
+}
+
+// The 32 px title bar of every screen (the window is frameless): the drag region, a hairline at
+// the bottom and the window controls, which stay in the top-right corner in every language. The
+// children (labels, icon buttons) sit between the drag region and the controls, so they win the
+// clicks; every other point drags the window.
+export component TitleBar inherits Rectangle {
+    height: Chrome.title-height;
+    background: Theme.topbar;
+    DragArea { }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.topbar-line;
+    }
+    @children
+    WindowControls {
+        x: parent.width - self.width;
+        y: 0px;
+        height: parent.height;
     }
 }
