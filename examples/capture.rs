@@ -278,7 +278,49 @@ impl Net {
     }
 }
 
+/// Fixtures that are also captured in Russian (`-ru`) and Arabic (`-ar`); the German ones are the
+/// hand-written `-de` fixtures below.
+const LOCALIZED: &[&str] = &[
+    "welcome",
+    "game-location",
+    "review",
+    "launcher-home",
+    "launcher-home-offline",
+    "launcher-home-running",
+    "update-available",
+    "update-downloading",
+    "update-applying",
+    "update-rolled-back",
+    "update-recovery",
+    "update-permission",
+    "update-download-failed",
+    "home-launcher-update",
+    "home-patch-repair",
+    "home-runtime-missing",
+    "home-runtime-update-available",
+    "home-runtime-failed",
+    "launcher-options-content",
+    "content-patch-repair",
+    "launcher-options-troubleshooting",
+    "troubleshooting-results",
+    "launcher-options-troubleshooting-runtime-missing",
+    "launcher-options-troubleshooting-eac-restart",
+    "options-gameplay",
+    "options-display",
+    "options-audio",
+    "options-social",
+    "options-gameplay-long",
+    "options-display-long",
+    "options-social-long",
+    "options-dirty",
+    "options-prompt-leave",
+    "options-prompt-reset",
+    "options-game-running",
+    "options-saved",
+];
+
 /// One screenshot fixture: page properties set directly on the compiled `App`.
+#[derive(Clone)]
 struct Shot {
     name: &'static str,
     stage: i32,
@@ -1490,7 +1532,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
     ];
+    // The English fixtures in LOCALIZED also exist in Russian and Arabic.
     let mut shots = Vec::from(shots);
+    let translated: Vec<Shot> = shots
+        .iter()
+        .filter(|shot| shot.language == 0 && LOCALIZED.contains(&shot.name))
+        .flat_map(|shot| {
+            [(2, "ru"), (3, "ar")].map(|(language, code)| Shot {
+                name: Box::leak(format!("{}-{code}", shot.name).into_boxed_str()),
+                language,
+                ..shot.clone()
+            })
+        })
+        .collect();
+    shots.extend(translated);
     shots.retain(|shot| {
         filters.is_empty() || filters.iter().any(|f| shot.name.contains(f.as_str()))
     });
