@@ -276,3 +276,90 @@ fn the_machine_drafted_catalogs_say_so() {
         );
     }
 }
+
+/// Bidirectional control characters that must not appear in a catalog: the marks (LRM, RLM, ALM),
+/// the embeddings and overrides, and the right-to-left and first-strong isolates. They are the
+/// "ad-hoc" way of fixing a run of Latin text and they leak into the UI when copied around.
+const STRAY_BIDI: [char; 12] = [
+    '\u{200e}', '\u{200f}', '\u{61c}', '\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}', '\u{202e}',
+    '\u{2067}', '\u{2068}', '\u{200b}', '\u{feff}',
+];
+
+fn is_rtl_letter(c: char) -> bool {
+    matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}')
+}
+
+/// Every form of every message of a language, with its id (for the failure message).
+fn all_forms(language: Language) -> Vec<(String, String)> {
+    let path = Path::new(ROOT).join(format!("i18n/{}/LC_MESSAGES/{DOMAIN}.po", language.code()));
+    let file = rspolib::pofile(path.as_path()).unwrap();
+    let mut out = Vec::new();
+    for entry in file.entries.iter().filter(|e| !e.obsolete) {
+        out.push((
+            entry.msgid.clone(),
+            entry.msgstr.clone().unwrap_or_default(),
+        ));
+        for form in entry.msgstr_plural.iter() {
+            out.push((entry.msgid.clone(), form.clone()));
+        }
+    }
+    out
+}
+
+#[test]
+fn catalogs_have_no_stray_bidi_controls() {
+    let mut problems = Vec::new();
+    for (language, _) in TRANSLATED {
+        for (id, text) in all_forms(language) {
+            if let Some(c) = text.chars().find(|c| STRAY_BIDI.contains(c)) {
+                problems.push(format!(
+                    "{}: {id:?} has the stray control U+{:04X} (wrap a left-to-right run in LRI/PDI instead)",
+                    language.code(),
+                    c as u32
+                ));
+            }
+            // Only Arabic needs isolates; they must pair up, not nest, and wrap left-to-right
+            // text only.
+            let mut open = false;
+            let mut inside = String::new();
+            for c in text.chars() {
+                match c {
+                    '\u{2066}' => {
+                        if open || language != Language::Arabic {
+                            problems
+                                .push(format!("{}: {id:?} has a misplaced LRI", language.code()));
+                        }
+                        open = true;
+                        inside.clear();
+                    }
+                    '\u{2069}' => {
+                        if !open {
+                            problems.push(format!(
+                                "{}: {id:?} has a PDI without an LRI",
+                                language.code()
+                            ));
+                        }
+                        if inside.chars().any(is_rtl_letter)
+                            || !inside.chars().any(char::is_alphanumeric)
+                        {
+                            problems.push(format!(
+                                "{}: {id:?} isolates {inside:?}, which is not left-to-right text",
+                                language.code()
+                            ));
+                        }
+                        open = false;
+                    }
+                    _ if open => inside.push(c),
+                    _ => {}
+                }
+            }
+            if open {
+                problems.push(format!(
+                    "{}: {id:?} has an LRI without a PDI",
+                    language.code()
+                ));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}

@@ -221,7 +221,7 @@ msgstr "سرعة الرفع"
 
 #: src/diagnostics/view.rs
 msgid "Visual C++ runtime"
-msgstr "بيئة تشغيل Visual C++‎"
+msgstr "بيئة تشغيل ⁦Visual C++⁩"
 
 #: src/diagnostics/view.rs
 msgid "checking…"
@@ -238,7 +238,7 @@ msgstr "تعذّر حفظ قناة العميل"
 
 #: src/main.rs
 msgid "Locate Command & Conquer: Generals – Zero Hour"
-msgstr "حدّد موقع Command & Conquer: Generals – Zero Hour"
+msgstr "حدّد موقع ⁦Command & Conquer: Generals – Zero Hour⁩"
 
 #: src/options_text.rs
 msgid "All present"
@@ -408,7 +408,7 @@ msgstr[5] "ملفات الخرائط المُدارة المتتبَّعة وا�
 
 #: src/text.rs
 msgid "\"{name}\" in launcher.json is not a valid client executable. Use a plain file name ending in .exe."
-msgstr "«{name}» في launcher.json ليس ملف عميل صالحًا. استخدم اسم ملف بسيطًا ينتهي بـ .exe."
+msgstr "«{name}» في launcher.json ليس ملف عميل صالحًا. استخدم اسم ملف بسيطًا ينتهي بـ ⁦.exe⁩."
 
 #: src/text.rs
 msgid "Administrator permission installs the runtime"
@@ -428,7 +428,7 @@ msgstr "رُفض إذن المسؤول. لم يُثبَّت التحديث."
 
 #: src/text.rs
 msgid "Also installs the Microsoft Visual C++ runtime"
-msgstr "يثبّت أيضًا بيئة تشغيل Microsoft Visual C++‎"
+msgstr "يثبّت أيضًا بيئة تشغيل ⁦Microsoft Visual C++⁩"
 
 #: src/text.rs
 msgid "An interrupted update was undone. Try again."
@@ -460,7 +460,7 @@ msgstr "أُلغي. تغيير Easy Anti-Cheat يتطلب إذن المسؤول.
 
 #: src/text.rs
 msgid "Cancelled. The Visual C++ runtime was not installed."
-msgstr "أُلغي. لم تُثبَّت بيئة تشغيل Visual C++‎."
+msgstr "أُلغي. لم تُثبَّت بيئة تشغيل ⁦Visual C++⁩."
 
 #: src/text.rs
 msgid "Checking for updates…"
@@ -516,7 +516,7 @@ msgstr "تعذّر التحقق"
 
 #: src/text.rs
 msgid "Downloading launcher update {version} · {percent}%"
-msgstr "تنزيل تحديث المشغّل {version} · {percent}%"
+msgstr "تنزيل تحديث المشغّل {version} · ⁦{percent}%⁩"
 
 #: src/text.rs
 msgid "Downloading the game runtime"
@@ -524,7 +524,7 @@ msgstr "تنزيل بيئة تشغيل اللعبة"
 
 #: src/text.rs
 msgid "Downloading · {percent}%"
-msgstr "تنزيل · {percent}%"
+msgstr "تنزيل · ⁦{percent}%⁩"
 
 #: src/text.rs
 msgid "Easy Anti-Cheat change failed"
@@ -536,7 +536,7 @@ msgstr "Easy Anti-Cheat محدّث."
 
 #: src/text.rs
 msgid "Enter a full folder path on a local drive, for example C:\\Games\\Zero Hour."
-msgstr "أدخل مسار مجلد كاملًا على قرص محلي، مثل C:\\Games\\Zero Hour."
+msgstr "أدخل مسار مجلد كاملًا على قرص محلي، مثل ⁦C:\\Games\\Zero Hour⁩."
 
 #: src/text.rs
 msgid "Enter your game folder."
@@ -608,7 +608,7 @@ msgstr "تحديث المشغّل {version} متاح · أعد التشغيل ل
 
 #: src/text.rs
 msgid "Microsoft Visual C++ runtime for Zero Hour."
-msgstr "بيئة تشغيل Microsoft Visual C++‎ للعبة Zero Hour."
+msgstr "بيئة تشغيل ⁦Microsoft Visual C++⁩ للعبة Zero Hour."
 
 #: src/text.rs
 msgid "Not installed"
@@ -668,7 +668,7 @@ msgstr "الإصلاح غير متاح أثناء تشغيل اللعبة أو �
 
 #: src/text.rs
 msgid "Repairing · {percent}%"
-msgstr "إصلاح · {percent}%"
+msgstr "إصلاح · ⁦{percent}%⁩"
 
 #: src/text.rs
 msgid "Restart Windows to finish Easy Anti-Cheat setup."
@@ -676,7 +676,7 @@ msgstr "أعد تشغيل Windows لإكمال إعداد Easy Anti-Cheat."
 
 #: src/text.rs
 msgid "Restart Windows to finish the Visual C++ runtime setup."
-msgstr "أعد تشغيل Windows لإكمال تثبيت بيئة تشغيل Visual C++‎."
+msgstr "أعد تشغيل Windows لإكمال تثبيت بيئة تشغيل ⁦Visual C++⁩."
 
 #: src/text.rs
 msgid "Restart Windows to finish {component} setup."
@@ -748,7 +748,7 @@ msgstr "برنامج إعداد Easy Anti-Cheat غير متاح."
 
 #: src/text.rs
 msgid "The Visual C++ runtime is up to date."
-msgstr "بيئة تشغيل Visual C++‎ محدّثة."
+msgstr "بيئة تشغيل ⁦Visual C++⁩ محدّثة."
 
 #: src/text.rs
 msgid "The download was damaged (size or checksum mismatch). Try again."
@@ -756,7 +756,7 @@ msgstr "التنزيل تالف (عدم تطابق الحجم أو المجمو�
 
 #: src/text.rs
 msgid "The folder must contain Generals.exe and W3DZH.big."
-msgstr "يجب أن يحتوي المجلد على Generals.exe وW3DZH.big."
+msgstr "يجب أن يحتوي المجلد على ⁦Generals.exe⁩ و⁦W3DZH.big⁩."
 
 #: src/text.rs
 msgid "The game folder path must not pass through file-system links."
@@ -884,11 +884,11 @@ msgstr "Zero Hour (هذا المجلد)"
 
 #: src/text.rs
 msgid "Zero Hour needs the Microsoft Visual C++ runtime"
-msgstr "تحتاج Zero Hour إلى بيئة تشغيل Microsoft Visual C++‎"
+msgstr "تحتاج Zero Hour إلى بيئة تشغيل ⁦Microsoft Visual C++⁩"
 
 #: src/text.rs
 msgid "Zero Hour needs the Microsoft Visual C++ runtime (x86)."
-msgstr "تحتاج Zero Hour إلى بيئة تشغيل Microsoft Visual C++‎ (x86)."
+msgstr "تحتاج Zero Hour إلى بيئة تشغيل ⁦Microsoft Visual C++⁩ (x86)."
 
 #: src/text.rs
 msgid "not installed"
@@ -965,7 +965,7 @@ msgstr "اللغة"
 
 #: ui/screens/installer.slint
 msgid "Looks for Generals.exe and W3DZH.big. Their presence does not verify a version or file integrity."
-msgstr "يبحث عن Generals.exe وW3DZH.big. وجودهما لا يؤكد الإصدار ولا سلامة الملفات."
+msgstr "يبحث عن ⁦Generals.exe⁩ و⁦W3DZH.big⁩. وجودهما لا يؤكد الإصدار ولا سلامة الملفات."
 
 #: ui/screens/installer.slint
 msgid "No Zero Hour installation was found automatically. Use Browse to pick your folder."
@@ -1263,11 +1263,11 @@ msgstr "التراجع عن آخر إعادة ضبط"
 
 #: ui/screens/options.slint
 msgid "Visual C++ runtime (x86)"
-msgstr "بيئة تشغيل Visual C++‎ (x86)"
+msgstr "بيئة تشغيل ⁦Visual C++⁩ (x86)"
 
 #: ui/screens/options.slint
 msgid "Visual C++: {}"
-msgstr "Visual C++‎: {}"
+msgstr "⁦Visual C++⁩: {}"
 
 #: ui/screens/options.slint
 msgid "You have unapplied changes in: {}. Discard them and close the launcher?"

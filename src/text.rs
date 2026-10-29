@@ -93,7 +93,7 @@ pub fn release_label(release: Option<&str>) -> String {
 /// Text and tone (`green`, `tan`, `danger`) for the executable pill.
 pub fn exe_pill(release: Option<&str>, language: Language) -> (String, &'static str) {
     match release {
-        Some(v) => (v.to_owned(), "green"),
+        Some(v) => (language.isolate(v).into_owned(), "green"),
         None => (tr!(language, "Not installed").to_owned(), "tan"),
     }
 }
@@ -101,7 +101,7 @@ pub fn exe_pill(release: Option<&str>, language: Language) -> (String, &'static 
 /// Text and tone for the Community Patch pill.
 pub fn patch_pill(status: &PatchStatus, language: Language) -> (String, &'static str) {
     match status {
-        PatchStatus::Recognized(v) => (v.clone(), "green"),
+        PatchStatus::Recognized(v) => (language.isolate(v).into_owned(), "green"),
         PatchStatus::Missing => (tr!(language, "Missing").to_owned(), "tan"),
         PatchStatus::Unrecognized => (tr!(language, "Unrecognized").to_owned(), "danger"),
         PatchStatus::VerificationUnavailable => {
@@ -175,7 +175,11 @@ pub fn running_title(language: Language) -> &'static str {
 
 pub fn storage_note(data_dir: Option<&std::path::Path>, language: Language) -> String {
     match data_dir {
-        Some(path) => format!("{}: {}", tr!(language, "Test data folder"), path.display()),
+        Some(path) => format!(
+            "{}: {}",
+            tr!(language, "Test data folder"),
+            language.isolate(&path.display().to_string())
+        ),
         None => String::new(),
     }
 }

@@ -238,7 +238,7 @@ fn apply_page(ui: &App, shared: &Shared) {
     ui.set_patch_notes_release(set_text(
         page.patch_notes
             .as_ref()
-            .map(|notes| notes.release.clone())
+            .map(|notes| language.isolate(&notes.release).into_owned())
             .unwrap_or_default(),
     ));
     ui.global::<Diagnostics>()
