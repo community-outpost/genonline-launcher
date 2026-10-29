@@ -3,16 +3,14 @@
 //! summaries, repair results. The diagnostics rows themselves are in `diagnostics::view`.
 
 use crate::{
-    app_state::Language,
+    i18n::Language,
     integrity::IntegrityResult,
     mapcache::{MapCacheInspection, MapCacheRepairResult},
+    ntr,
     settings::options::{ApplyError, Page},
+    tr,
     version::PatchStatus,
 };
-
-fn pick<'a>(language: Language, en: &'a str, de: &'a str) -> &'a str {
-    if language == Language::German { de } else { en }
-}
 
 /// The "latest release" lookup of the Community Patch.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,30 +22,20 @@ pub enum Latest {
 
 pub fn latest_text(latest: &Latest, language: Language) -> String {
     match latest {
-        Latest::Checking => {
-            pick(language, "Checking\u{2026}", "Wird gepr\u{fc}ft\u{2026}").to_owned()
-        }
+        Latest::Checking => tr!(language, "Checking\u{2026}").to_owned(),
         Latest::Known(version) => version.clone(),
-        Latest::Unavailable => pick(language, "Unavailable", "Nicht verf\u{fc}gbar").to_owned(),
+        Latest::Unavailable => tr!(language, "Unavailable").to_owned(),
     }
 }
 
 /// `RepairDescription` of the patch status, English (it feeds the integrity summary).
 pub fn patch_issue(status: &PatchStatus, language: Language) -> Option<String> {
     match status {
-        PatchStatus::Missing => Some(
-            pick(
-                language,
-                "Community Data Patch is missing",
-                "Community-Daten-Patch fehlt",
-            )
-            .to_owned(),
-        ),
+        PatchStatus::Missing => Some(tr!(language, "Community Data Patch is missing").to_owned()),
         PatchStatus::Unrecognized => Some(
-            pick(
+            tr!(
                 language,
-                "Community Data Patch does not match any published release",
-                "Community-Daten-Patch entspricht keiner ver\u{f6}ffentlichten Version",
+                "Community Data Patch does not match any published release"
             )
             .to_owned(),
         ),
@@ -61,33 +49,18 @@ pub fn patch_issue(status: &PatchStatus, language: Language) -> Option<String> {
 /// ("Present - release verification unavailable"). `None` while checking.
 pub fn patch_installed(status: Option<&PatchStatus>, language: Language) -> (String, &'static str) {
     match status {
-        None => (
-            pick(language, "Checking", "Wird gepr\u{fc}ft").to_owned(),
-            "muted",
-        ),
+        None => (tr!(language, "Checking").to_owned(), "muted"),
         Some(PatchStatus::Recognized(version)) => (version.clone(), "green"),
-        Some(PatchStatus::Missing) => (
-            pick(language, "Missing - repair required", "Fehlt - reparieren").to_owned(),
-            "tan",
-        ),
+        Some(PatchStatus::Missing) => {
+            (tr!(language, "Missing - repair required").to_owned(), "tan")
+        }
         Some(PatchStatus::Unrecognized) => (
-            pick(
-                language,
-                "Unrecognized - repair required",
-                "Unbekannt - reparieren",
-            )
-            .to_owned(),
+            tr!(language, "Unrecognized - repair required").to_owned(),
             "danger",
         ),
-        Some(PatchStatus::VerificationUnavailable) => (
-            pick(
-                language,
-                "Present - not verified",
-                "Vorhanden - nicht gepr\u{fc}ft",
-            )
-            .to_owned(),
-            "tan",
-        ),
+        Some(PatchStatus::VerificationUnavailable) => {
+            (tr!(language, "Present - not verified").to_owned(), "tan")
+        }
     }
 }
 
@@ -103,31 +76,19 @@ pub fn patch_repair_notice(
         return None;
     }
     let issue = patch_issue(status?, language)?;
-    Some(match language {
-        Language::English => format!("Repair recommended: {issue}."),
-        Language::German => format!("Reparatur empfohlen: {issue}."),
-    })
+    Some(tr!(language, "Repair recommended: {issue}.", issue))
 }
 
 /// Status pill for the managed maps.
 pub fn maps_pill(integrity: &IntegrityResult, language: Language) -> (String, &'static str) {
     let missing = integrity.missing_managed_map_files;
     if missing > 0 {
-        let text = match language {
-            Language::English => format!("{missing} missing"),
-            Language::German => format!("{missing} fehlen"),
-        };
+        let text = tr!(language, "{missing} missing", missing);
         (text, "tan")
     } else if integrity.tracked_map_files == 0 {
-        (
-            pick(language, "None tracked", "Keine erfasst").to_owned(),
-            "muted",
-        )
+        (tr!(language, "None tracked").to_owned(), "muted")
     } else {
-        (
-            pick(language, "All present", "Vollst\u{e4}ndig").to_owned(),
-            "green",
-        )
+        (tr!(language, "All present").to_owned(), "green")
     }
 }
 
@@ -137,19 +98,13 @@ pub fn map_cache_pill(
     language: Language,
 ) -> (String, &'static str) {
     if !inspection.exists {
-        (pick(language, "Missing", "Fehlt").to_owned(), "tan")
+        (tr!(language, "Missing").to_owned(), "tan")
     } else if inspection.is_malformed {
-        (
-            pick(language, "Malformed", "Fehlerhaft").to_owned(),
-            "danger",
-        )
+        (tr!(language, "Malformed").to_owned(), "danger")
     } else if inspection.missing_initial_camera_positions > 0 {
-        (
-            pick(language, "Incomplete", "Unvollst\u{e4}ndig").to_owned(),
-            "tan",
-        )
+        (tr!(language, "Incomplete").to_owned(), "tan")
     } else {
-        (pick(language, "Healthy", "In Ordnung").to_owned(), "green")
+        (tr!(language, "Healthy").to_owned(), "green")
     }
 }
 
@@ -163,64 +118,57 @@ pub fn integrity_summary(
     let mut issues: Vec<String> = Vec::new();
     let missing = integrity.missing_managed_map_files;
     if missing > 0 {
-        issues.push(match (language, missing) {
-            (Language::English, 1) => "1 managed map file is missing".to_owned(),
-            (Language::English, n) => format!("{n} managed map files are missing"),
-            (Language::German, 1) => "1 verwaltete Kartendatei fehlt".to_owned(),
-            (Language::German, n) => format!("{n} verwaltete Kartendateien fehlen"),
-        });
+        issues.push(ntr!(
+            language,
+            "{n} managed map file is missing",
+            "{n} managed map files are missing",
+            missing
+        ));
     }
     if let Some(issue) = patch_status.and_then(|s| patch_issue(s, language)) {
         issues.push(issue);
     }
     if !issues.is_empty() {
         let list = issues.join(". ");
-        return match language {
-            Language::English => format!("Repair recommended: {list}."),
-            Language::German => format!("Reparatur empfohlen: {list}."),
-        };
+        return tr!(language, "Repair recommended: {list}.", list);
     }
-    match (language, integrity.tracked_map_files) {
-        (Language::English, 0) => "No managed maps are tracked yet.".to_owned(),
-        (Language::English, n) => format!("{n} managed map files are tracked and present."),
-        (Language::German, 0) => "Noch keine verwalteten Karten erfasst.".to_owned(),
-        (Language::German, n) => {
-            format!("{n} verwaltete Kartendateien sind erfasst und vorhanden.")
-        }
+    match integrity.tracked_map_files {
+        0 => tr!(language, "No managed maps are tracked yet.").to_owned(),
+        n => ntr!(
+            language,
+            "{n} managed map file is tracked and present.",
+            "{n} managed map files are tracked and present.",
+            n
+        ),
     }
 }
 
 pub fn diagnostics_ready(language: Language) -> &'static str {
-    pick(language, "Ready to check", "Bereit zur Pr\u{fc}fung")
+    tr!(language, "Ready to check")
 }
 
 pub fn diagnostics_running(language: Language) -> &'static str {
-    pick(
-        language,
-        "Running checks\u{2026}",
-        "Pr\u{fc}fung l\u{e4}uft\u{2026}",
-    )
+    tr!(language, "Running checks\u{2026}")
 }
 
 pub fn diagnostics_cancelled(language: Language) -> &'static str {
-    pick(language, "Diagnostics cancelled.", "Diagnose abgebrochen.")
+    tr!(language, "Diagnostics cancelled.")
 }
 
 pub fn diagnostics_failed(language: Language) -> &'static str {
-    pick(
+    tr!(
         language,
-        "Diagnostics could not finish. Try again or ask for support.",
-        "Die Diagnose konnte nicht abgeschlossen werden. Versuche es erneut oder frage den Support.",
+        "Diagnostics could not finish. Try again or ask for support."
     )
 }
 
 /// A settings page name as the tabs and the changed-pages list show it.
 pub fn page_title(page: Page, language: Language) -> &'static str {
     match page {
-        Page::Gameplay => "Gameplay",
-        Page::Display => pick(language, "Display", "Anzeige"),
-        Page::Audio => "Audio",
-        Page::Social => "Social",
+        Page::Gameplay => tr!(language, "Gameplay"),
+        Page::Display => tr!(language, "Display"),
+        Page::Audio => tr!(language, "Audio"),
+        Page::Social => tr!(language, "Social"),
     }
 }
 
@@ -230,44 +178,35 @@ pub fn changed_pages_text(pages: &[Page], language: Language) -> String {
         .iter()
         .map(|&page| page_title(page, language))
         .collect::<Vec<_>>()
-        .join(", ")
+        .join(language.list_separator())
 }
 
 pub fn settings_saved(language: Language) -> &'static str {
-    pick(language, "Settings saved", "Einstellungen gespeichert")
+    tr!(language, "Settings saved")
 }
 
 pub fn settings_save_failed(error: &ApplyError, language: Language) -> String {
-    match language {
-        Language::English => format!("The settings could not be saved. {error}"),
-        Language::German => format!("Die Einstellungen konnten nicht gespeichert werden. {error}"),
-    }
+    tr!(language, "The settings could not be saved. {error}", error)
 }
 
 /// Why Apply is off: the game rewrites these files when it closes.
 pub fn settings_game_running(language: Language) -> &'static str {
-    pick(
+    tr!(
         language,
-        "The game is running. Close it to apply changes: it rewrites these files when it exits.",
-        "Das Spiel l\u{e4}uft. Schlie\u{df}e es, um \u{c4}nderungen zu \u{fc}bernehmen: Es schreibt diese Dateien beim Beenden neu.",
+        "The game is running. Close it to apply changes: it rewrites these files when it exits."
     )
 }
 
 /// `settings.json could not be read`: defaults are staged and Apply replaces the file.
 pub fn settings_unreadable(language: Language) -> &'static str {
-    pick(
+    tr!(
         language,
-        "settings.json could not be read. Defaults are staged: Apply replaces the file, Discard leaves it as it is.",
-        "settings.json konnte nicht gelesen werden. Standardwerte sind vorgemerkt: \u{dc}bernehmen ersetzt die Datei, Verwerfen l\u{e4}sst sie unver\u{e4}ndert.",
+        "settings.json could not be read. Defaults are staged: Apply replaces the file, Discard leaves it as it is."
     )
 }
 
 pub fn game_running_notice(language: Language) -> &'static str {
-    pick(
-        language,
-        "Close the game before repairing the map cache.",
-        "Schlie\u{df}e das Spiel, bevor du den Kartencache reparierst.",
-    )
+    tr!(language, "Close the game before repairing the map cache.")
 }
 
 /// Text and error flag for the line below "Repair map cache".
@@ -275,21 +214,19 @@ pub fn repair_result_text(result: &MapCacheRepairResult, language: Language) -> 
     if !result.errors.is_empty() {
         let detail = result.errors.join("; ");
         return (
-            match language {
-                Language::English => format!("The map cache could not be repaired: {detail}"),
-                Language::German => {
-                    format!("Der Kartencache konnte nicht repariert werden: {detail}")
-                }
-            },
+            tr!(
+                language,
+                "The map cache could not be repaired: {detail}",
+                detail
+            ),
             true,
         );
     }
     if result.caches_examined == 0 {
         return (
-            pick(
+            tr!(
                 language,
-                "The Zero Hour Documents folder does not exist yet.",
-                "Der Zero-Hour-Dokumentenordner existiert noch nicht.",
+                "The Zero Hour Documents folder does not exist yet."
             )
             .to_owned(),
             false,
@@ -297,21 +234,15 @@ pub fn repair_result_text(result: &MapCacheRepairResult, language: Language) -> 
     }
     if result.caches_changed == 0 {
         return (
-            pick(
-                language,
-                "The map cache is healthy. Nothing to repair.",
-                "Der Kartencache ist in Ordnung. Nichts zu reparieren.",
-            )
-            .to_owned(),
+            tr!(language, "The map cache is healthy. Nothing to repair.").to_owned(),
             false,
         );
     }
     if result.caches_rebuilt > 0 {
         return (
-            pick(
+            tr!(
                 language,
-                "The map cache was reset. The game rebuilds it on the next start.",
-                "Der Kartencache wurde zur\u{fc}ckgesetzt. Das Spiel baut ihn beim n\u{e4}chsten Start neu auf.",
+                "The map cache was reset. The game rebuilds it on the next start."
             )
             .to_owned(),
             false,
@@ -319,14 +250,12 @@ pub fn repair_result_text(result: &MapCacheRepairResult, language: Language) -> 
     }
     let n = result.camera_positions_added;
     (
-        match (language, n) {
-            (Language::English, 1) => "Repaired 1 incomplete map entry.".to_owned(),
-            (Language::English, n) => format!("Repaired {n} incomplete map entries."),
-            (Language::German, 1) => "1 unvollst\u{e4}ndiger Karteneintrag repariert.".to_owned(),
-            (Language::German, n) => {
-                format!("{n} unvollst\u{e4}ndige Karteneintr\u{e4}ge repariert.")
-            }
-        },
+        ntr!(
+            language,
+            "Repaired {n} incomplete map entry.",
+            "Repaired {n} incomplete map entries.",
+            n
+        ),
         false,
     )
 }

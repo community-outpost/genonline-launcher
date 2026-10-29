@@ -603,6 +603,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .nth(1)
         .map(PathBuf::from)
         .ok_or("Supply an explicit screenshot output directory")?;
+    // Optional name filters after the directory: only fixtures whose name contains one of them.
+    let filters: Vec<String> = std::env::args().skip(2).collect();
     slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
         i_slint_backend_testing::TestingBackendOptions {
             mock_time: true,
@@ -1266,6 +1268,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             size: (1280., 800.),
             ..BASE
         },
+        // The whole page at the design width (960): where long translations elide.
+        Shot {
+            name: "options-gameplay-long",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 0,
+            size: (960., 1500.),
+            ..BASE
+        },
+        Shot {
+            name: "options-display-long",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 1,
+            size: (960., 1700.),
+            ..BASE
+        },
+        Shot {
+            name: "options-social-long",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 3,
+            size: (960., 900.),
+            ..BASE
+        },
         Shot {
             name: "options-gameplay-tall",
             stage: 3,
@@ -1463,7 +1490,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
     ];
+    let mut shots = Vec::from(shots);
+    shots.retain(|shot| {
+        filters.is_empty() || filters.iter().any(|f| shot.name.contains(f.as_str()))
+    });
+    let mut selected = Language::English;
     for shot in shots {
+        // Only switch when the language changes, like the launcher does.
+        let language = Language::from_index(shot.language);
+        if language != selected {
+            language.select_for_slint();
+            app.global::<Theme>()
+                .set_joined_script(language.joins_letters());
+            selected = language;
+        }
         app.window()
             .set_size(slint::LogicalSize::new(shot.size.0, shot.size.1));
         app.set_stage(shot.stage);
@@ -1482,7 +1522,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.set_options_prompt(shot.prompt);
         app.set_channel(shot.channel);
         app.set_channel_menu_open(shot.menu_open);
-        let de = shot.language == 1;
         let cards = if shot.candidates {
             vec![
                 Candidate {
@@ -1502,11 +1541,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.set_candidates(ModelRc::new(VecModel::from(cards)));
         app.set_exe_text("240117".into());
         app.set_exe_tone("green".into());
-        let language = if de {
-            Language::German
-        } else {
-            Language::English
-        };
+        let language = Language::from_index(shot.language);
         let patch = shot.patch.status();
         let (patch_text, patch_tone) = text::patch_pill(&patch, language);
         app.set_patch_text(patch_text.into());

@@ -3,7 +3,7 @@
 //! C# colour thresholds and user-name scrambling.
 
 use super::{CheckResult, CheckStatus, DiagnosticsResult, NatType, report};
-use crate::app_state::Language;
+use crate::{i18n::Language, ntr, tr};
 
 /// One row. `header` is non-empty on the first row of a group.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -15,10 +15,6 @@ pub struct Row {
     pub status: String,
     /// `green`, `tan`, `danger`, or `muted` (information and pending rows).
     pub tone: &'static str,
-}
-
-fn pick<'a>(language: Language, en: &'a str, de: &'a str) -> &'a str {
-    if language == Language::German { de } else { en }
 }
 
 /// Latency colours: green up to 60 ms, tan up to 150 ms, else danger.
@@ -65,7 +61,7 @@ fn check_tone(check: &CheckResult) -> &'static str {
 fn status_text(tone: &str, language: Language) -> &'static str {
     match tone {
         "green" => "OK",
-        "tan" => pick(language, "Review", "Pr\u{fc}fen"),
+        "tan" => tr!(language, "Review"),
         "danger" => "Problem",
         _ => "",
     }
@@ -88,20 +84,15 @@ struct Builder<'a> {
 }
 
 impl Builder<'_> {
-    fn group(&mut self, en: &'static str, de: &'static str) {
-        self.header = Some(pick(self.language, en, de));
+    fn group(&mut self, title: &'static str) {
+        self.header = Some(title);
     }
 
     fn push(&mut self, title: &str, detail: String, tone: &'static str) {
         let (detail, status, tone) = if self.pending {
             (
-                pick(
-                    self.language,
-                    "checking\u{2026}",
-                    "wird gepr\u{fc}ft\u{2026}",
-                )
-                .to_owned(),
-                pick(self.language, "Checking", "Pr\u{fc}fung").to_owned(),
+                tr!(self.language, "checking\u{2026}").to_owned(),
+                tr!(self.language, "diagnostics" => "Checking").to_owned(),
                 "muted",
             )
         } else {
@@ -122,7 +113,7 @@ impl Builder<'_> {
         let value = if known {
             value.to_owned()
         } else {
-            pick(self.language, "Unknown", "Unbekannt").to_owned()
+            tr!(self.language, "Unknown").to_owned()
         };
         self.push(title, value, "muted");
     }
@@ -156,24 +147,20 @@ pub fn rows(result: Option<&DiagnosticsResult>, names: &[String], language: Lang
         names,
         header: None,
     };
-    let de = language == Language::German;
     let scrambled = |text: &str| report::scramble_user_names(text, names);
 
-    b.group("RUN", "LAUF");
+    b.group(tr!(language, "RUN"));
     b.info(
-        pick(language, "Completed", "Abgeschlossen"),
+        tr!(language, "Completed"),
         &r.timestamp.format("%Y-%m-%d %H:%M:%S").to_string(),
     );
 
-    b.group("SYSTEM INFORMATION", "SYSTEMINFORMATIONEN");
-    b.info(pick(language, "Processor", "Prozessor"), &r.cpu_name);
-    b.info(pick(language, "Memory", "Arbeitsspeicher"), &r.ram_amount);
-    let graphics = pick(language, "Graphics", "Grafik");
+    b.group(tr!(language, "SYSTEM INFORMATION"));
+    b.info(tr!(language, "Processor"), &r.cpu_name);
+    b.info(tr!(language, "Memory"), &r.ram_amount);
+    let graphics = tr!(language, "Graphics");
     if r.graphics_adapters.is_empty() {
-        b.info(
-            graphics,
-            pick(language, "Unavailable", "Nicht verf\u{fc}gbar"),
-        );
+        b.info(graphics, tr!(language, "Unavailable"));
     }
     for adapter in &r.graphics_adapters {
         b.info(
@@ -181,61 +168,36 @@ pub fn rows(result: Option<&DiagnosticsResult>, names: &[String], language: Lang
             &format!(
                 "{} \u{b7} {} {}",
                 adapter.name,
-                pick(language, "Driver", "Treiber"),
+                tr!(language, "Driver"),
                 adapter.driver_version
             ),
         );
     }
     b.info(
-        pick(language, "Launcher folder", "Launcher-Ordner"),
+        tr!(language, "Launcher folder"),
         &scrambled(&r.launcher_directory),
     );
     b.info(
-        pick(language, "Game folder", "Spielordner"),
+        tr!(language, "Game folder"),
         &scrambled(&r.game_install_directory),
     );
     b.info(
-        pick(language, "Documents folder path", "Dokumentenordner-Pfad"),
+        tr!(language, "Documents folder path"),
         &scrambled(&r.documents_directory_path),
     );
 
-    b.group("INSTALLATION", "INSTALLATION");
+    b.group(tr!(language, "INSTALLATION"));
     b.check(
-        pick(
-            language,
-            "Generals Online installation",
-            "Generals-Online-Installation",
-        ),
+        tr!(language, "Generals Online installation"),
         &r.game_installation,
     );
-    b.check(
-        pick(language, "Generals Online client", "Generals-Online-Client"),
-        &r.online_client,
-    );
-    b.check(
-        pick(language, "Updater settings", "Updater-Einstellungen"),
-        &r.updater_settings,
-    );
-    b.check(
-        pick(language, "Documents folder", "Dokumentenordner"),
-        &r.documents_directory,
-    );
-    b.check(
-        pick(language, "Settings files", "Einstellungsdateien"),
-        &r.settings_files,
-    );
-    b.info(
-        pick(language, "Anti-cheat provider", "Anti-Cheat-Anbieter"),
-        &r.selected_anti_cheat,
-    );
-    b.check(
-        pick(language, "Community Data Patch", "Community-Daten-Patch"),
-        &r.community_patch,
-    );
-    b.check(
-        pick(language, "Managed maps", "Verwaltete Karten"),
-        &r.managed_maps,
-    );
+    b.check(tr!(language, "Generals Online client"), &r.online_client);
+    b.check(tr!(language, "Updater settings"), &r.updater_settings);
+    b.check(tr!(language, "Documents folder"), &r.documents_directory);
+    b.check(tr!(language, "Settings files"), &r.settings_files);
+    b.info(tr!(language, "Anti-cheat provider"), &r.selected_anti_cheat);
+    b.check(tr!(language, "Community Data Patch"), &r.community_patch);
+    b.check(tr!(language, "Managed maps"), &r.managed_maps);
     b.push(
         "Zero Hour MapCache.ini",
         format!(
@@ -246,49 +208,27 @@ pub fn rows(result: Option<&DiagnosticsResult>, names: &[String], language: Lang
         check_tone(&r.map_cache),
     );
 
-    b.group("SYSTEM", "SYSTEM");
+    b.group(tr!(language, "SYSTEM"));
     b.check("Windows", &r.operating_system);
     b.check(
-        pick(
-            language,
-            "Data path compatibility",
-            "Pfadkompatibilit\u{e4}t",
-        ),
+        tr!(language, "Data path compatibility"),
         &r.path_compatibility,
     );
-    b.check(
-        pick(language, "Visual C++ runtime", "Visual-C++-Laufzeit"),
-        &r.visual_cpp_runtime,
-    );
+    b.check(tr!(language, "Visual C++ runtime"), &r.visual_cpp_runtime);
 
-    b.group("INTERNET", "INTERNET");
+    b.group(tr!(language, "INTERNET"));
     if r.geo_success {
         let mut place = report::location(r);
         if !r.geo_continent.is_empty() {
             place.push_str(&format!(" - {}", r.geo_continent));
         }
-        b.info(
-            pick(language, "Approximate location", "Ungef\u{e4}hrer Standort"),
-            &place,
-        );
-        b.info(
-            pick(language, "Internet provider", "Internetanbieter"),
-            &r.geo_isp,
-        );
-        b.info(
-            pick(language, "External IP", "Externe IP"),
-            &report::redact_ip(&r.geo_ip),
-        );
+        b.info(tr!(language, "Approximate location"), &place);
+        b.info(tr!(language, "Internet provider"), &r.geo_isp);
+        b.info(tr!(language, "External IP"), &report::redact_ip(&r.geo_ip));
     } else {
-        b.info(
-            pick(language, "Approximate location", "Ungef\u{e4}hrer Standort"),
-            "Unknown",
-        );
-        b.info(
-            pick(language, "Internet provider", "Internetanbieter"),
-            "Unknown",
-        );
-        b.info(pick(language, "External IP", "Externe IP"), "Unknown");
+        b.info(tr!(language, "Approximate location"), "Unknown");
+        b.info(tr!(language, "Internet provider"), "Unknown");
+        b.info(tr!(language, "External IP"), "Unknown");
     }
     if r.cloudflare_success {
         b.push(
@@ -302,20 +242,14 @@ pub fn rows(result: Option<&DiagnosticsResult>, names: &[String], language: Lang
     } else {
         b.push(
             "Cloudflare",
-            pick(language, "Unreachable", "Nicht erreichbar").to_owned(),
+            tr!(language, "Unreachable").to_owned(),
             "danger",
         );
     }
-    let failed = pick(language, "Failed", "Fehlgeschlagen").to_owned();
+    let failed = tr!(language, "Failed").to_owned();
     for (title, mbps) in [
-        (
-            pick(language, "Download speed", "Download-Geschwindigkeit"),
-            r.download_mbps,
-        ),
-        (
-            pick(language, "Upload speed", "Upload-Geschwindigkeit"),
-            r.upload_mbps,
-        ),
+        (tr!(language, "Download speed"), r.download_mbps),
+        (tr!(language, "Upload speed"), r.upload_mbps),
     ] {
         if mbps > 0.0 {
             b.push(title, format!("{mbps:.1} Mbps"), speed_tone(mbps));
@@ -324,28 +258,23 @@ pub fn rows(result: Option<&DiagnosticsResult>, names: &[String], language: Lang
         }
     }
 
-    b.group("GAME SERVER", "SPIELSERVER");
+    b.group(tr!(language, "GAME SERVER"));
     if r.dns_success {
         b.push(
-            pick(language, "DNS resolution", "DNS-Aufl\u{f6}sung"),
+            tr!(language, "DNS resolution"),
             r.dns_addresses.clone(),
             "green",
         );
     } else {
         b.push(
-            pick(language, "DNS resolution", "DNS-Aufl\u{f6}sung"),
-            pick(
-                language,
-                "Resolution failed",
-                "Aufl\u{f6}sung fehlgeschlagen",
-            )
-            .to_owned(),
+            tr!(language, "DNS resolution"),
+            tr!(language, "Resolution failed").to_owned(),
             "danger",
         );
     }
     if r.ping_success {
         b.push(
-            pick(language, "Server ping", "Server-Ping"),
+            tr!(language, "Server ping"),
             format!(
                 "{}ms avg  (min {} / max {})  {}% loss",
                 r.ping_avg_ms, r.ping_min_ms, r.ping_max_ms, r.ping_loss_percent
@@ -354,84 +283,64 @@ pub fn rows(result: Option<&DiagnosticsResult>, names: &[String], language: Lang
         );
     } else {
         b.push(
-            pick(language, "Server ping", "Server-Ping"),
-            pick(
-                language,
-                "Unreachable (ICMP may be blocked)",
-                "Nicht erreichbar (ICMP evtl. blockiert)",
-            )
-            .to_owned(),
+            tr!(language, "Server ping"),
+            tr!(language, "Unreachable (ICMP may be blocked)").to_owned(),
             "danger",
         );
     }
-    b.info(pick(language, "Protocol", "Protokoll"), &r.protocol);
+    b.info(tr!(language, "Protocol"), &r.protocol);
     if r.http_success {
         b.push(
-            pick(language, "HTTP latency", "HTTP-Latenz"),
+            tr!(language, "HTTP latency"),
             format!("{}ms", r.http_latency_ms),
             latency_tone(r.http_latency_ms),
         );
     } else {
         b.push(
-            pick(language, "HTTP latency", "HTTP-Latenz"),
-            pick(language, "Request failed", "Anfrage fehlgeschlagen").to_owned(),
+            tr!(language, "HTTP latency"),
+            tr!(language, "Request failed").to_owned(),
             "danger",
         );
     }
     if r.server_online {
-        let (online, players, lobbies) = if de {
-            ("Online", "Spieler", "Lobbys")
-        } else {
-            ("Online", "players", "lobbies")
-        };
         b.push(
-            pick(language, "Server status", "Serverstatus"),
-            format!(
-                "{online} - {} {players}  \u{2022}  {} {lobbies}",
-                r.players_online, r.lobbies
+            tr!(language, "Server status"),
+            tr!(
+                language,
+                "Online - {players} players  \u{2022}  {lobbies} lobbies",
+                players = r.players_online,
+                lobbies = r.lobbies
             ),
             "green",
         );
     } else {
         let detail = if r.http_success {
-            pick(
-                language,
-                "Degraded (HTTP error)",
-                "Eingeschr\u{e4}nkt (HTTP-Fehler)",
-            )
+            tr!(language, "Degraded (HTTP error)")
         } else {
-            pick(
-                language,
-                "Offline / Unreachable",
-                "Offline / nicht erreichbar",
-            )
+            tr!(language, "Offline / Unreachable")
         };
-        b.push(
-            pick(language, "Server status", "Serverstatus"),
-            detail.to_owned(),
-            "danger",
-        );
+        b.push(tr!(language, "Server status"), detail.to_owned(), "danger");
     }
 
-    b.group("CONNECTIVITY", "VERBINDUNG");
+    b.group(tr!(language, "CONNECTIVITY"));
     if r.cdn_success {
         b.push(
-            pick(language, "Update source", "Update-Quelle"),
+            tr!(language, "Update source"),
             format!(
                 "{}  \u{b7}  {}",
                 source_label(&r.update_source),
-                pick(language, "Available", "Verf\u{fc}gbar")
+                tr!(language, "Available")
             ),
             "green",
         );
     } else {
         b.push(
-            pick(language, "Update source", "Update-Quelle"),
+            tr!(language, "Update source"),
             r.update_source_detail.clone(),
             "danger",
         );
     }
-    let unreachable = pick(language, "Unreachable", "Nicht erreichbar").to_owned();
+    let unreachable = tr!(language, "Unreachable").to_owned();
     if r.stun_success {
         b.push(
             "STUN",
@@ -455,24 +364,21 @@ pub fn rows(result: Option<&DiagnosticsResult>, names: &[String], language: Lang
         b.push("TURN", unreachable, "danger");
     }
     let (nat, tone) = nat_row(r);
-    b.push(pick(language, "NAT type", "NAT-Typ"), nat, tone);
+    b.push(tr!(language, "NAT type"), nat, tone);
     b.rows
 }
 
 /// `Checks complete. ...` for a finished run (English or German).
 pub fn summary(result: &DiagnosticsResult, language: Language) -> String {
     let issues = result.issue_count();
-    match (language, issues) {
-        (Language::English, 0) => "Checks complete. No issues detected.".to_owned(),
-        (Language::English, 1) => "Checks complete. 1 check needs review below.".to_owned(),
-        (Language::English, n) => format!("Checks complete. {n} checks need review below."),
-        (Language::German, 0) => "Pr\u{fc}fung abgeschlossen. Keine Probleme gefunden.".to_owned(),
-        (Language::German, 1) => {
-            "Pr\u{fc}fung abgeschlossen. 1 Pr\u{fc}fung braucht Aufmerksamkeit.".to_owned()
-        }
-        (Language::German, n) => {
-            format!("Pr\u{fc}fung abgeschlossen. {n} Pr\u{fc}fungen brauchen Aufmerksamkeit.")
-        }
+    match issues {
+        0 => tr!(language, "Checks complete. No issues detected.").to_owned(),
+        n => ntr!(
+            language,
+            "Checks complete. {n} check needs review below.",
+            "Checks complete. {n} checks need review below.",
+            n
+        ),
     }
 }
 

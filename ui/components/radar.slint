@@ -13,8 +13,22 @@ component Wedge inherits Path {
     in property <float> alpha;
     viewbox-width: 720;
     viewbox-height: 720;
-    commands: "M 360 360 L " + (360 + 360 * Math.cos(root.head - root.span)) + " " + (360 + 360 * Math.sin(root.head - root.span))
-        + " A 360 360 0 0 1 " + (360 + 360 * Math.cos(root.head)) + " " + (360 + 360 * Math.sin(root.head)) + " Z";
+    // Path elements, not a `commands` string: building that string formats the numbers with the
+    // decimal separator of the selected translation ("517,24" in German or Russian), which is not
+    // valid path syntax.
+    MoveTo { x: 360; y: 360; }
+    LineTo {
+        x: 360 + 360 * Math.cos(root.head - root.span);
+        y: 360 + 360 * Math.sin(root.head - root.span);
+    }
+    ArcTo {
+        x: 360 + 360 * Math.cos(root.head);
+        y: 360 + 360 * Math.sin(root.head);
+        radius-x: 360;
+        radius-y: 360;
+        sweep: true;
+    }
+    Close { }
     // Solid: the software renderer cannot fill paths with gradients.
     fill: #A0E68C.with-alpha(root.alpha);
 }
@@ -109,9 +123,13 @@ export component Radar inherits Rectangle {
             height: root.sweep * 2;
             viewbox-width: 720;
             viewbox-height: 720;
-            commands: "M 360 360 L " + (360 + 360 * Math.cos(root.angle)) + " " + (360 + 360 * Math.sin(root.angle));
             stroke: #A0E68C.with-alpha(0.75);
             stroke-width: 1.5px;
+            MoveTo { x: 360; y: 360; }
+            LineTo {
+                x: 360 + 360 * Math.cos(root.angle);
+                y: 360 + 360 * Math.sin(root.angle);
+            }
         }
     }
     // GPU sweep: the same wedges at a fixed geometry inside one layer that only rotates.

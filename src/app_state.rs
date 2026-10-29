@@ -7,7 +7,9 @@ use crate::{
     anticheat,
     config::UpdaterSettings,
     detect::{self, DirectoryError},
-    display, fsutil, log,
+    display, fsutil,
+    i18n::Language,
+    log,
     paths::AppPaths,
     process::{
         self, LaunchError, LaunchInputs, LaunchOptions, LaunchPlan, ProcessTable, SessionTracker,
@@ -27,13 +29,6 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Language {
-    #[default]
-    English,
-    German,
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Stage {

@@ -10,6 +10,12 @@ import "./fonts/Rubik-Bold.ttf";
 
 export global Theme {
     out property <string> font: "Rubik";
+    // The language joins its letters (Arabic): letter spacing would break the connections, so the
+    // spaced-out headings and buttons use `tracking()` and lose it. Set by the launcher.
+    in-out property <bool> joined-script: false;
+    public pure function tracking(spacing: length) -> length {
+        return root.joined-script ? 0px : spacing;
+    }
 
     // Surfaces
     out property <color> ground: #0B1114;

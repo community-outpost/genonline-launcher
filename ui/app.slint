@@ -6,7 +6,7 @@ import { Render } from "components/radar.slint";
 import { Diagnostics, ContentInfo, Prefs } from "state.slint";
 import { Chrome } from "components/window.slint";
 
-export { Render, Chrome, Candidate, DiagItem, PrefValues, Diagnostics, ContentInfo, Prefs }
+export { Theme, Render, Chrome, Candidate, DiagItem, PrefValues, Diagnostics, ContentInfo, Prefs }
 
 export component App inherits Window {
     title: "Generals Online";
@@ -101,7 +101,6 @@ export component App inherits Window {
     in-out property <int> channel: 0;
     // The channel menu of the version picker (in-out for the screenshot example).
     in-out property <bool> channel-menu-open;
-    private property <bool> de: root.language == 1;
     callback advance();
     callback go-back();
     // Setup "Finish setup": validates, persists the game folder and language, opens the launcher.
@@ -137,7 +136,6 @@ export component App inherits Window {
     }
 
     if root.stage < 3: InstallerScreen {
-        de: root.de;
         stage <=> root.stage;
         language <=> root.language;
         game-path <=> root.game-path;
@@ -157,7 +155,6 @@ export component App inherits Window {
         pick-candidate(index) => { root.pick-candidate(index); }
     }
     if root.stage == 3: LauncherScreen {
-        de: root.de;
         game-path: root.game-path;
         storage-note: root.storage-note;
         exe-text: root.exe-text;

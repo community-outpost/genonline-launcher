@@ -2,115 +2,77 @@
 //! Slint files; this is only text that depends on runtime values or errors.
 
 use crate::{
-    app_state::{Language, Validation},
+    app_state::Validation,
     detect::Origin,
     eac::{EacError, EacStatus},
+    i18n::Language,
     main_page::{
         FailureStage, MainPage, Network, Offer, Primary, RuntimeStage, RuntimeState, Secondary,
         Update, View,
     },
     process::LaunchError,
     selfupdate::Notice,
+    tr,
     updater::UpdateError,
     vcruntime::{RuntimeOutcome, RuntimeReport, RuntimeStatus},
     version::PatchStatus,
 };
 
-fn pick<'a>(language: Language, en: &'a str, de: &'a str) -> &'a str {
-    if language == Language::German { de } else { en }
-}
-
 pub fn validation_text(error: Validation, language: Language) -> &'static str {
     use Validation::*;
-    match (error, language) {
-        (PathRequired, Language::English) => "Enter your game folder.",
-        (PathRequired, Language::German) => "Gib deinen Spielordner ein.",
-        (PathNotAbsolute, Language::English) => {
+    match error {
+        PathRequired => tr!(language, "Enter your game folder."),
+        PathNotAbsolute => tr!(
+            language,
             "Enter a full folder path on a local drive, for example C:\\Games\\Zero Hour."
-        }
-        (PathNotAbsolute, Language::German) => {
-            "Gib einen vollständigen Ordnerpfad auf einem lokalen Laufwerk ein, z. B. C:\\Games\\Zero Hour."
-        }
-        (DriveRoot, Language::English) => "Select the Zero Hour folder, not a drive root.",
-        (DriveRoot, Language::German) => "Wähle den Zero-Hour-Ordner, nicht das Laufwerk selbst.",
-        (LinkedPath, Language::English) => {
+        ),
+        DriveRoot => tr!(language, "Select the Zero Hour folder, not a drive root."),
+        LinkedPath => tr!(
+            language,
             "The game folder path must not pass through file-system links."
-        }
-        (LinkedPath, Language::German) => {
-            "Der Spielordnerpfad darf keine Dateisystem-Verknüpfungen enthalten."
-        }
-        (MissingGameFiles, Language::English) => {
+        ),
+        MissingGameFiles => tr!(
+            language,
             "The folder must contain Generals.exe and W3DZH.big."
-        }
-        (MissingGameFiles, Language::German) => {
-            "Der Ordner muss Generals.exe und W3DZH.big enthalten."
-        }
-        (AcknowledgementRequired, Language::English) => {
-            "Confirm your game folder before continuing."
-        }
-        (AcknowledgementRequired, Language::German) => "Bestätige zuerst deinen Spielordner.",
-        (InvalidStage, Language::English) => "This action is not available on this page.",
-        (InvalidStage, Language::German) => "Diese Aktion ist auf dieser Seite nicht verfügbar.",
+        ),
+        AcknowledgementRequired => tr!(language, "Confirm your game folder before continuing."),
+        InvalidStage => tr!(language, "This action is not available on this page."),
     }
 }
 
 pub fn save_failed_text(error: &std::io::Error, language: Language) -> String {
-    let summary = pick(
-        language,
-        "Could not save your setup",
-        "Einrichtung konnte nicht gespeichert werden",
-    );
+    let summary = tr!(language, "Could not save your setup");
     format!("{summary}: {error}")
 }
 
 pub fn launch_error_text(error: &LaunchError, language: Language) -> String {
     match error {
-        LaunchError::ExecutableMissing(name) => match language {
-            Language::English => format!(
-                "{name} was not found in the game folder. Game updates are not part of this build yet."
-            ),
-            Language::German => format!(
-                "{name} wurde im Spielordner nicht gefunden. Spiel-Updates sind in diesem Build noch nicht enthalten."
-            ),
-        },
-        LaunchError::InvalidClientExe(name) => match language {
-            Language::English => format!(
-                "\"{name}\" in launcher.json is not a valid client executable. Use a plain file name ending in .exe."
-            ),
-            Language::German => format!(
-                "\"{name}\" in launcher.json ist keine gültige Client-Programmdatei. Verwende einen einfachen Dateinamen mit der Endung .exe."
-            ),
-        },
-        LaunchError::RestartRequired(component) => match language {
-            Language::English => format!(
-                "Windows must restart before {component} protected play is available. Restart Windows, then reopen Generals Online."
-            ),
-            Language::German => format!(
-                "Windows muss neu gestartet werden, bevor das Spielen mit {component} möglich ist. Starte Windows neu und öffne Generals Online erneut."
-            ),
-        },
-        LaunchError::Spawn(e) => format!(
-            "{}: {e}",
-            pick(
-                language,
-                "Failed to launch game",
-                "Spiel konnte nicht gestartet werden"
-            )
+        LaunchError::ExecutableMissing(name) => tr!(
+            language,
+            "{name} was not found in the game folder. Game updates are not part of this build yet.",
+            name
         ),
+        LaunchError::InvalidClientExe(name) => tr!(
+            language,
+            "\"{name}\" in launcher.json is not a valid client executable. Use a plain file name ending in .exe.",
+            name
+        ),
+        LaunchError::RestartRequired(component) => tr!(
+            language,
+            "Windows must restart before {component} protected play is available. Restart Windows, then reopen Generals Online.",
+            component
+        ),
+        LaunchError::Spawn(e) => format!("{}: {e}", tr!(language, "Failed to launch game")),
     }
 }
 
 pub fn origin_title(origin: Origin, language: Language) -> &'static str {
     match origin {
         Origin::Steam => "Zero Hour (Steam)",
-        Origin::EaApp => pick(language, "Zero Hour (EA app)", "Zero Hour (EA-App)"),
+        Origin::EaApp => tr!(language, "Zero Hour (EA app)"),
         Origin::EaRegistry => "Zero Hour (EA)",
-        Origin::Saved => pick(language, "Zero Hour (saved)", "Zero Hour (gespeichert)"),
-        Origin::CurrentFolder | Origin::AppFolder => pick(
-            language,
-            "Zero Hour (this folder)",
-            "Zero Hour (dieser Ordner)",
-        ),
+        Origin::Saved => tr!(language, "Zero Hour (saved)"),
+        Origin::CurrentFolder | Origin::AppFolder => tr!(language, "Zero Hour (this folder)"),
     }
 }
 
@@ -118,8 +80,8 @@ pub fn origin_tag(origin: Origin, language: Language) -> &'static str {
     match origin {
         Origin::Steam => "Steam",
         Origin::EaApp | Origin::EaRegistry => "EA",
-        Origin::Saved => pick(language, "Saved", "Gespeichert"),
-        Origin::CurrentFolder | Origin::AppFolder => pick(language, "Folder", "Ordner"),
+        Origin::Saved => tr!(language, "Saved"),
+        Origin::CurrentFolder | Origin::AppFolder => tr!(language, "Folder"),
     }
 }
 
@@ -132,10 +94,7 @@ pub fn release_label(release: Option<&str>) -> String {
 pub fn exe_pill(release: Option<&str>, language: Language) -> (String, &'static str) {
     match release {
         Some(v) => (v.to_owned(), "green"),
-        None => (
-            pick(language, "Not installed", "Nicht installiert").to_owned(),
-            "tan",
-        ),
+        None => (tr!(language, "Not installed").to_owned(), "tan"),
     }
 }
 
@@ -143,15 +102,11 @@ pub fn exe_pill(release: Option<&str>, language: Language) -> (String, &'static 
 pub fn patch_pill(status: &PatchStatus, language: Language) -> (String, &'static str) {
     match status {
         PatchStatus::Recognized(v) => (v.clone(), "green"),
-        PatchStatus::Missing => (pick(language, "Missing", "Fehlt").to_owned(), "tan"),
-        PatchStatus::Unrecognized => (
-            pick(language, "Unrecognized", "Nicht erkannt").to_owned(),
-            "danger",
-        ),
-        PatchStatus::VerificationUnavailable => (
-            pick(language, "Could not verify", "Nicht prüfbar").to_owned(),
-            "tan",
-        ),
+        PatchStatus::Missing => (tr!(language, "Missing").to_owned(), "tan"),
+        PatchStatus::Unrecognized => (tr!(language, "Unrecognized").to_owned(), "danger"),
+        PatchStatus::VerificationUnavailable => {
+            (tr!(language, "Could not verify").to_owned(), "tan")
+        }
     }
 }
 
@@ -168,16 +123,12 @@ pub fn patch_fact(status: &PatchStatus, language: Language) -> String {
 /// The play-bar fact when the Community Patch needs a repair (spec 6.1: "Repair recommended"):
 /// shown in the warning tone. Only Missing and Unrecognized recommend a repair.
 pub fn patch_repair_fact(status: &PatchStatus, language: Language) -> String {
-    let state = match (status, language) {
-        (PatchStatus::Unrecognized, Language::English) => "unrecognized",
-        (PatchStatus::Unrecognized, Language::German) => "unbekannt",
-        (_, Language::English) => "missing",
-        (_, Language::German) => "fehlt",
-    };
-    match language {
-        Language::English => format!("Patch {state} \u{b7} repair recommended"),
-        // "ratsam" keeps the play-bar fact inside the bar next to the anti-cheat fact.
-        Language::German => format!("Patch {state} \u{b7} Reparatur ratsam"),
+    // The German "ratsam" keeps the play-bar fact inside the bar next to the anti-cheat fact.
+    match status {
+        PatchStatus::Unrecognized => {
+            tr!(language, "Patch unrecognized \u{b7} repair recommended").to_owned()
+        }
+        _ => tr!(language, "Patch missing \u{b7} repair recommended").to_owned(),
     }
 }
 
@@ -201,57 +152,47 @@ pub fn anticheat_fact(provider: &str, available: bool, language: Language) -> St
     let name = if provider.eq_ignore_ascii_case(crate::settings::json::ANTICHEAT_EASY) {
         "Easy Anti-Cheat"
     } else {
-        pick(language, "Anti-cheat", "Anti-Cheat")
+        tr!(language, "Anti-cheat")
     };
     if available {
-        pick(language, "Anti-cheat", "Anti-Cheat").to_owned()
+        tr!(language, "Anti-cheat").to_owned()
     } else {
-        format!(
-            "{name} {}",
-            pick(language, "not installed", "nicht installiert")
-        )
+        format!("{name} {}", tr!(language, "not installed"))
     }
 }
 
 pub fn play_label(language: Language) -> &'static str {
-    pick(language, "Play", "Spielen")
+    tr!(language, "Play")
 }
 
 pub fn running_label(language: Language) -> &'static str {
-    pick(language, "Game running", "Spiel läuft")
+    tr!(language, "Game running")
 }
 
 pub fn running_title(language: Language) -> &'static str {
-    pick(language, "Game is running", "Das Spiel läuft")
+    tr!(language, "Game is running")
 }
 
 pub fn storage_note(data_dir: Option<&std::path::Path>, language: Language) -> String {
     match data_dir {
-        Some(path) => format!(
-            "{}: {}",
-            pick(language, "Test data folder", "Testdatenordner"),
-            path.display()
-        ),
+        Some(path) => format!("{}: {}", tr!(language, "Test data folder"), path.display()),
         None => String::new(),
     }
 }
 
 /// The startup notice while a Windows restart is pending (spec 7).
 pub fn restart_notice(component: &str, language: Language) -> String {
-    match language {
-        Language::English => format!(
-            "Restart Windows to finish {component} setup. EAC-protected play is unavailable until then."
-        ),
-        Language::German => format!(
-            "Starte Windows neu, um die Einrichtung von {component} abzuschließen. Das Spielen mit EAC-Schutz ist bis dahin nicht möglich."
-        ),
-    }
+    tr!(
+        language,
+        "Restart Windows to finish {component} setup. EAC-protected play is unavailable until then.",
+        component
+    )
 }
 
-/// `N0` grouping: `1,234` in English, `1.234` in German. Negative counts show as zero.
+/// `N0` grouping with the language's separator (`1,234`, `1.234`, `1 234`). Negative counts show as zero.
 pub fn format_count(value: i32, language: Language) -> String {
     let digits = value.max(0).to_string();
-    let separator = pick(language, ",", ".");
+    let separator = language.group_separator();
     let mut out = String::new();
     for (index, ch) in digits.chars().enumerate() {
         if index > 0 && (digits.len() - index).is_multiple_of(3) {
@@ -265,39 +206,26 @@ pub fn format_count(value: i32, language: Language) -> String {
 /// The launcher self-update notice in the hero (empty hides it). The version is shown short
 /// (`1.0.14` for `1.0.14.0`).
 pub fn launcher_update_notice(notice: &Notice, language: Language) -> String {
-    let de = language == Language::German;
     match notice {
         Notice::None => String::new(),
-        Notice::Available(v) if de => {
-            format!(
-                "Launcher-Update {} verfügbar · Neu starten zum Aktualisieren",
-                v.short()
-            )
-        }
-        Notice::Available(v) => {
-            format!(
-                "Launcher update {} available · Restart to update",
-                v.short()
-            )
-        }
-        Notice::Downloading { version, percent } if de => {
-            format!(
-                "Launcher-Update {} wird geladen · {percent} %",
-                version.short()
-            )
-        }
-        Notice::Downloading { version, percent } => {
-            format!(
-                "Downloading launcher update {} · {percent}%",
-                version.short()
-            )
-        }
-        Notice::Verifying(v) if de => format!("Launcher-Update {} wird geprüft…", v.short()),
-        Notice::Verifying(v) => format!("Checking launcher update {}…", v.short()),
-        Notice::Starting(_) if de => "Launcher wird zum Aktualisieren neu gestartet…".to_owned(),
-        Notice::Starting(_) => "Restarting to update the launcher…".to_owned(),
-        Notice::Failed(_) if de => "Launcher-Update fehlgeschlagen · Erneut versuchen".to_owned(),
-        Notice::Failed(_) => "Launcher update failed · Try again".to_owned(),
+        Notice::Available(v) => tr!(
+            language,
+            "Launcher update {version} available · Restart to update",
+            version = v.short()
+        ),
+        Notice::Downloading { version, percent } => tr!(
+            language,
+            "Downloading launcher update {version} · {percent}%",
+            version = version.short(),
+            percent
+        ),
+        Notice::Verifying(v) => tr!(
+            language,
+            "Checking launcher update {version}…",
+            version = v.short()
+        ),
+        Notice::Starting(_) => tr!(language, "Restarting to update the launcher…").to_owned(),
+        Notice::Failed(_) => tr!(language, "Launcher update failed · Try again").to_owned(),
     }
 }
 
@@ -305,17 +233,13 @@ pub fn launcher_update_notice(notice: &Notice, language: Language) -> String {
 pub fn home_note(view: View, language: Language) -> &'static str {
     match view {
         View::Online | View::GameRunning => "",
-        View::Checking => pick(language, "Checking…", "Wird geprüft…"),
-        View::Unavailable => pick(
-            language,
-            "Online services unavailable",
-            "Online-Dienste nicht verfügbar",
-        ),
+        View::Checking => tr!(language, "Checking…"),
+        View::Unavailable => tr!(language, "Online services unavailable"),
     }
 }
 
 pub fn play_offline_label(language: Language) -> &'static str {
-    pick(language, "Play offline", "Offline spielen")
+    tr!(language, "Play offline")
 }
 
 /// The Play button label for the current page state.
@@ -333,7 +257,7 @@ pub fn play_button_label(page: &MainPage, language: Language) -> &'static str {
 pub fn format_mb(bytes: u64, language: Language) -> String {
     #[allow(clippy::cast_precision_loss)]
     let text = format!("{:.1}", bytes as f64 / 1024.0 / 1024.0);
-    if language == Language::German {
+    if language.decimal_comma() {
         text.replace('.', ",")
     } else {
         text
@@ -388,7 +312,6 @@ fn download_fraction(received: u64, total: u64) -> (f64, u32) {
 pub fn home_text(page: &MainPage, language: Language) -> HomeText {
     let (primary, primary_enabled) = page.primary();
     let (secondary, secondary_enabled) = page.secondary();
-    let busy = |en: &str, de: &str| pick(language, en, de).to_owned();
     let repair = page.update.offer().is_some_and(|o| o.repair);
     let mut text = HomeText {
         status: String::new(),
@@ -399,10 +322,10 @@ pub fn home_text(page: &MainPage, language: Language) -> HomeText {
             Primary::Play => play_label(language).to_owned(),
             Primary::PlayOffline => play_offline_label(language).to_owned(),
             // The helper starts the game after a successful update (`play_after`).
-            Primary::Update => busy("Update and play", "Update und spielen"),
-            Primary::Retry => busy("Retry update", "Erneut versuchen"),
-            Primary::Restore => busy("Restore", "Wiederherstellen"),
-            Primary::InstallRuntime => busy("Install game runtime", "Laufzeit installieren"),
+            Primary::Update => tr!(language, "Update and play").to_owned(),
+            Primary::Retry => tr!(language, "Retry update").to_owned(),
+            Primary::Restore => tr!(language, "Restore").to_owned(),
+            Primary::InstallRuntime => tr!(language, "Install game runtime").to_owned(),
             Primary::Busy => match &page.update {
                 _ if page.game_running => running_label(language).to_owned(),
                 _ if page.runtime.installing() => runtime_busy_label(&page.runtime, language),
@@ -410,26 +333,25 @@ pub fn home_text(page: &MainPage, language: Language) -> HomeText {
                     received, total, ..
                 } => {
                     let (_, percent) = download_fraction(*received, *total);
-                    match (language, repair) {
-                        (Language::English, false) => format!("Downloading · {percent}%"),
-                        (Language::German, false) => format!("Wird geladen · {percent}%"),
-                        (Language::English, true) => format!("Repairing · {percent}%"),
-                        (Language::German, true) => format!("Reparatur · {percent}%"),
+                    if repair {
+                        tr!(language, "Repairing · {percent}%", percent)
+                    } else {
+                        tr!(language, "Downloading · {percent}%", percent)
                     }
                 }
-                Update::Verifying(_) => busy("Verifying…", "Wird geprüft…"),
+                Update::Verifying(_) => tr!(language, "Verifying…").to_owned(),
                 Update::WaitingForPermission(_) => {
-                    busy("Waiting for permission", "Warte auf Freigabe")
+                    tr!(language, "Waiting for permission").to_owned()
                 }
-                _ => busy("Installing…", "Wird installiert…"),
+                _ => tr!(language, "Installing…").to_owned(),
             },
         },
         primary_enabled,
         secondary: match secondary {
             Secondary::None => String::new(),
-            Secondary::PlayWithoutUpdating => busy("Play without updating", "Ohne Update spielen"),
-            Secondary::Cancel => busy("Cancel download", "Download abbrechen"),
-            Secondary::PlayAnyway => busy("Play anyway", "Trotzdem spielen"),
+            Secondary::PlayWithoutUpdating => tr!(language, "Play without updating").to_owned(),
+            Secondary::Cancel => tr!(language, "Cancel download").to_owned(),
+            Secondary::PlayAnyway => tr!(language, "Play anyway").to_owned(),
         },
         secondary_enabled,
         cancel: secondary == Secondary::Cancel,
@@ -439,34 +361,28 @@ pub fn home_text(page: &MainPage, language: Language) -> HomeText {
         return text;
     }
     let ready = || match page.network {
-        Network::Checking => busy("Checking network…", "Netzwerk wird geprüft…"),
-        Network::Online => busy("Ready to play", "Bereit zum Spielen"),
-        Network::Unavailable => busy("Server unavailable", "Server nicht erreichbar"),
+        Network::Checking => tr!(language, "Checking network…").to_owned(),
+        Network::Online => tr!(language, "Ready to play").to_owned(),
+        Network::Unavailable => tr!(language, "Server unavailable").to_owned(),
     };
     match &page.update {
         Update::Idle | Update::UpToDate => text.status = ready(),
         Update::Checking => {
-            text.status = busy("Checking for updates…", "Suche nach Updates…");
+            text.status = tr!(language, "Checking for updates…").to_owned();
         }
         Update::ServiceUnavailable => {
             text.status = if page.network == Network::Unavailable {
                 ready()
             } else {
-                busy(
-                    "Update service unavailable",
-                    "Update-Dienst nicht erreichbar",
-                )
+                tr!(language, "Update service unavailable").to_owned()
             };
         }
         Update::Available(offer) => {
-            text.status = match language {
-                Language::English => {
-                    format!("Update available · {} MB", format_mb(offer.size, language))
-                }
-                Language::German => {
-                    format!("Update verfügbar · {} MB", format_mb(offer.size, language))
-                }
-            };
+            text.status = tr!(
+                language,
+                "Update available · {size} MB",
+                size = format_mb(offer.size, language)
+            );
             if page.runtime_needed() {
                 text.note = update_includes_runtime_note(language);
             }
@@ -476,20 +392,14 @@ pub fn home_text(page: &MainPage, language: Language) -> HomeText {
         } => {
             let (fraction, _) = download_fraction(*received, *total);
             text.status = if *total == 0 {
-                busy("Starting the download…", "Download wird gestartet…")
+                tr!(language, "Starting the download…").to_owned()
             } else {
-                match language {
-                    Language::English => format!(
-                        "{} of {} MB",
-                        format_mb(*received, language),
-                        format_mb(*total, language)
-                    ),
-                    Language::German => format!(
-                        "{} von {} MB",
-                        format_mb(*received, language),
-                        format_mb(*total, language)
-                    ),
-                }
+                tr!(
+                    language,
+                    "{received} of {total} MB",
+                    received = format_mb(*received, language),
+                    total = format_mb(*total, language)
+                )
             };
             #[allow(clippy::cast_possible_truncation)]
             {
@@ -498,30 +408,18 @@ pub fn home_text(page: &MainPage, language: Language) -> HomeText {
         }
         Update::Verifying(offer) => {
             let version = version_suffix(Some(offer));
-            text.status = match language {
-                Language::English => format!("Verifying update{version}"),
-                Language::German => format!("Update{version} wird geprüft"),
-            };
+            text.status = tr!(language, "Verifying update{version}", version);
             text.progress = Some(1.0);
         }
         Update::WaitingForPermission(_) => {
-            text.status = busy(
-                "Confirm the Windows prompt",
-                "Bestätige die Windows-Abfrage",
-            );
-            text.note = busy(
-                "Administrator permission installs the update",
-                "Die Administratorfreigabe installiert das Update",
-            );
+            text.status = tr!(language, "Confirm the Windows prompt").to_owned();
+            text.note = tr!(language, "Administrator permission installs the update").to_owned();
             text.note_tone = "tan";
             text.progress = Some(1.0);
         }
         Update::Applying(_) => {
-            text.status = busy("Installing update", "Update wird installiert");
-            text.note = busy(
-                "The launcher restarts when it is done",
-                "Der Launcher startet danach neu",
-            );
+            text.status = tr!(language, "Installing update").to_owned();
+            text.note = tr!(language, "The launcher restarts when it is done").to_owned();
             text.progress = Some(1.0);
         }
         Update::Failed {
@@ -531,32 +429,24 @@ pub fn home_text(page: &MainPage, language: Language) -> HomeText {
             ..
         } => {
             text.status = match (stage, restored) {
-                (FailureStage::Prepare, _) => busy(
-                    "Update failed · nothing was changed",
-                    "Update fehlgeschlagen · nichts geändert",
-                ),
-                (FailureStage::Install, true) => busy(
-                    "Update failed · installation restored",
-                    "Update fehlgeschlagen · wiederhergestellt",
-                ),
-                (FailureStage::Install, false) => busy("Update failed", "Update fehlgeschlagen"),
+                (FailureStage::Prepare, _) => {
+                    tr!(language, "Update failed · nothing was changed").to_owned()
+                }
+                (FailureStage::Install, true) => {
+                    tr!(language, "Update failed · installation restored").to_owned()
+                }
+                (FailureStage::Install, false) => tr!(language, "Update failed").to_owned(),
             };
             text.note = if message.is_empty() {
-                busy(
-                    "An interrupted update was undone. Try again.",
-                    "Ein unterbrochenes Update wurde rückgängig gemacht. Versuche es erneut.",
-                )
+                tr!(language, "An interrupted update was undone. Try again.").to_owned()
             } else {
                 message.clone()
             };
             text.note_tone = "danger";
         }
         Update::RecoveryNeeded => {
-            text.status = busy("An update was interrupted", "Ein Update wurde unterbrochen");
-            text.note = busy(
-                "Restore your installation before playing online",
-                "Stelle deine Installation wieder her, bevor du online spielst",
-            );
+            text.status = tr!(language, "An update was interrupted").to_owned();
+            text.note = tr!(language, "Restore your installation before playing online").to_owned();
             text.note_tone = "tan";
         }
     }
@@ -574,56 +464,37 @@ pub fn home_text(page: &MainPage, language: Language) -> HomeText {
 /// A short sentence for an update error, shown in the action bar.
 pub fn update_error_text(error: &UpdateError, language: Language) -> String {
     match error {
-        UpdateError::ManifestUnavailable(_) | UpdateError::InvalidManifest(_) => pick(
+        UpdateError::ManifestUnavailable(_) | UpdateError::InvalidManifest(_) => tr!(
             language,
-            "The update service is unavailable. Try again later.",
-            "Der Update-Dienst ist nicht erreichbar. Versuche es später erneut.",
+            "The update service is unavailable. Try again later."
         )
         .to_owned(),
-        UpdateError::Download(_) => pick(
+        UpdateError::Download(_) => tr!(
             language,
-            "The update could not be downloaded. Check your connection and try again.",
-            "Das Update konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut.",
+            "The update could not be downloaded. Check your connection and try again."
         )
         .to_owned(),
-        UpdateError::Verification(_) => pick(
+        UpdateError::Verification(_) => tr!(
             language,
-            "The download was damaged (size or checksum mismatch). Try again.",
-            "Der Download war beschädigt (Größe oder Prüfsumme falsch). Versuche es erneut.",
+            "The download was damaged (size or checksum mismatch). Try again."
         )
         .to_owned(),
-        UpdateError::UnsafeArchive(_) | UpdateError::UnsafePath(_) => pick(
+        UpdateError::UnsafeArchive(_) | UpdateError::UnsafePath(_) => tr!(
             language,
-            "The update was rejected because it would write outside the game folders.",
-            "Das Update wurde abgelehnt, weil es außerhalb der Spielordner schreiben würde.",
+            "The update was rejected because it would write outside the game folders."
         )
         .to_owned(),
-        UpdateError::GameRunning => pick(
+        UpdateError::GameRunning => tr!(language, "Close Zero Hour before updating.").to_owned(),
+        UpdateError::UacCancelled => tr!(
             language,
-            "Close Zero Hour before updating.",
-            "Schließe Zero Hour vor dem Update.",
+            "Administrator permission was declined. The update was not installed."
         )
         .to_owned(),
-        UpdateError::UacCancelled => pick(
-            language,
-            "Administrator permission was declined. The update was not installed.",
-            "Die Administratorfreigabe wurde abgelehnt. Das Update wurde nicht installiert.",
-        )
-        .to_owned(),
-        UpdateError::Busy => pick(
-            language,
-            "Another update is being installed.",
-            "Ein anderes Update wird gerade installiert.",
-        )
-        .to_owned(),
-        UpdateError::Cancelled => pick(language, "Cancelled.", "Abgebrochen.").to_owned(),
+        UpdateError::Busy => tr!(language, "Another update is being installed.").to_owned(),
+        UpdateError::Cancelled => tr!(language, "Cancelled.").to_owned(),
         other => format!(
             "{}: {other}",
-            pick(
-                language,
-                "The update could not be installed",
-                "Das Update konnte nicht installiert werden"
-            )
+            tr!(language, "The update could not be installed")
         ),
     }
 }
@@ -632,20 +503,15 @@ pub fn update_error_text(error: &UpdateError, language: Language) -> String {
 pub fn helper_failure_text(message: &str, language: Language) -> String {
     format!(
         "{}: {message}",
-        pick(
-            language,
-            "The update could not be installed",
-            "Das Update konnte nicht installiert werden"
-        )
+        tr!(language, "The update could not be installed")
     )
 }
 
 /// The Troubleshooting "Repair installation" result line.
 pub fn repair_unavailable_text(language: Language) -> &'static str {
-    pick(
+    tr!(
         language,
-        "Repair is not available while the game runs or an update is being installed.",
-        "Die Reparatur ist nicht möglich, solange das Spiel läuft oder ein Update installiert wird.",
+        "Repair is not available while the game runs or an update is being installed."
     )
 }
 
@@ -654,8 +520,8 @@ pub type DiagText = (String, &'static str, &'static str);
 
 fn checking_row(language: Language) -> DiagText {
     (
-        pick(language, "Checking the service…", "Dienst wird geprüft…").to_owned(),
-        pick(language, "Checking", "Wird geprüft"),
+        tr!(language, "Checking the service…").to_owned(),
+        tr!(language, "Checking"),
         "tan",
     )
 }
@@ -665,17 +531,16 @@ pub fn network_row(page: &MainPage, language: Language) -> DiagText {
     match (&page.network, &page.protocol_label, page.latency_ms) {
         (Network::Online, Some(label), Some(ms)) => (
             format!("{label} · {ms} ms"),
-            pick(language, "Connected", "Verbunden"),
+            tr!(language, "Connected"),
             "green",
         ),
         (Network::Unavailable, ..) => (
-            pick(
+            tr!(
                 language,
-                "The service did not answer; retrying automatically",
-                "Der Dienst antwortet nicht; neuer Versuch automatisch",
+                "The service did not answer; retrying automatically"
             )
             .to_owned(),
-            pick(language, "Unavailable", "Nicht erreichbar"),
+            tr!(language, "service" => "Unavailable"),
             "tan",
         ),
         _ => checking_row(language),
@@ -689,63 +554,49 @@ pub fn eac_row(status: Option<&EacStatus>, language: Language) -> DiagText {
     };
     let (detail, label, tone) = match status {
         EacStatus::Installed => (
-            pick(
-                language,
-                "Installed for Generals Online.",
-                "Für Generals Online installiert.",
-            )
-            .to_owned(),
-            pick(language, "Installed", "Installiert"),
+            tr!(language, "Installed for Generals Online.").to_owned(),
+            tr!(language, "Installed"),
             "green",
         ),
         EacStatus::NotInstalled => (
-            pick(
-                language,
-                "Not installed for Generals Online.",
-                "Für Generals Online nicht installiert.",
-            )
-            .to_owned(),
-            pick(language, "Not installed", "Nicht installiert"),
+            tr!(language, "Not installed for Generals Online.").to_owned(),
+            tr!(language, "Not installed"),
             "tan",
         ),
         EacStatus::NotInstalledNoSetup => (
-            pick(
+            tr!(
                 language,
-                "Not installed. Setup will be downloaded when needed.",
-                "Nicht installiert. Das Setup wird bei Bedarf geladen.",
+                "Not installed. Setup will be downloaded when needed."
             )
             .to_owned(),
-            pick(language, "Not installed", "Nicht installiert"),
+            tr!(language, "Not installed"),
             "tan",
         ),
         EacStatus::RestartRequired { component } => (
-            match language {
-                Language::English => format!("Restart Windows to finish {component} setup."),
-                Language::German => {
-                    format!("Starte Windows neu, um die Einrichtung von {component} abzuschließen.")
-                }
-            },
-            pick(language, "Restart required", "Neustart nötig"),
+            tr!(
+                language,
+                "Restart Windows to finish {component} setup.",
+                component
+            ),
+            tr!(language, "Restart required"),
             "tan",
         ),
         EacStatus::CheckTimedOut => (
-            pick(
+            tr!(
                 language,
-                "The service check timed out. Reopen Options to retry.",
-                "Die Prüfung des Dienstes hat zu lange gedauert. Öffne die Optionen erneut.",
+                "The service check timed out. Reopen Options to retry."
             )
             .to_owned(),
-            pick(language, "Unknown", "Unbekannt"),
+            tr!(language, "Unknown"),
             "tan",
         ),
         EacStatus::CheckFailed => (
-            pick(
+            tr!(
                 language,
-                "Unable to check the service. Reopen Options to retry.",
-                "Der Dienst konnte nicht geprüft werden. Öffne die Optionen erneut.",
+                "Unable to check the service. Reopen Options to retry."
             )
             .to_owned(),
-            pick(language, "Unknown", "Unbekannt"),
+            tr!(language, "Unknown"),
             "tan",
         ),
     };
@@ -760,77 +611,45 @@ pub fn eac_action(
     language: Language,
 ) -> (&'static str, bool) {
     if busy {
-        return (pick(language, "Working…", "Wird ausgeführt…"), false);
+        return (tr!(language, "Working…"), false);
     }
     match status {
         Some(EacStatus::Installed | EacStatus::CheckTimedOut | EacStatus::CheckFailed) => {
-            (pick(language, "Repair", "Reparieren"), true)
+            (tr!(language, "Repair"), true)
         }
         Some(EacStatus::NotInstalled | EacStatus::NotInstalledNoSetup) => {
-            (pick(language, "Install", "Installieren"), true)
+            (tr!(language, "Install"), true)
         }
-        Some(EacStatus::RestartRequired { .. }) => {
-            (pick(language, "Restart required", "Neustart nötig"), false)
-        }
-        None => (pick(language, "Install", "Installieren"), false),
+        Some(EacStatus::RestartRequired { .. }) => (tr!(language, "Restart required"), false),
+        None => (tr!(language, "Install"), false),
     }
 }
 
 pub fn eac_error_text(error: &EacError, language: Language) -> String {
     match error {
-        EacError::GameRunning => pick(
-            language,
-            "Close Zero Hour before changing Easy Anti-Cheat.",
-            "Schließe Zero Hour, bevor du Easy Anti-Cheat änderst.",
-        )
+        EacError::GameRunning => tr!(language, "Close Zero Hour before changing Easy Anti-Cheat.")
         .to_owned(),
-        EacError::UacCancelled => pick(
-            language,
-            "Cancelled. Administrator permission is needed to change Easy Anti-Cheat.",
-            "Abgebrochen. Zum Ändern von Easy Anti-Cheat sind Administratorrechte nötig.",
-        )
+        EacError::UacCancelled => tr!(language, "Cancelled. Administrator permission is needed to change Easy Anti-Cheat.")
         .to_owned(),
-        EacError::SetupMissing => pick(
-            language,
-            "The Easy Anti-Cheat setup is not available.",
-            "Das Easy-Anti-Cheat-Setup ist nicht verfügbar.",
-        )
+        EacError::SetupMissing => tr!(language, "The Easy Anti-Cheat setup is not available.")
         .to_owned(),
-        EacError::SetupDownload(_) => pick(
-            language,
-            "The Easy Anti-Cheat setup could not be downloaded. Check your connection and try again.",
-            "Das Easy-Anti-Cheat-Setup konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut.",
-        )
+        EacError::SetupDownload(_) => tr!(language, "The Easy Anti-Cheat setup could not be downloaded. Check your connection and try again.")
         .to_owned(),
-        EacError::NotVerified => pick(
-            language,
-            "Setup finished, but the service state could not be verified. Reopen Options to check again.",
-            "Das Setup ist beendet, der Dienstzustand konnte aber nicht bestätigt werden. Öffne die Optionen erneut.",
-        )
+        EacError::NotVerified => tr!(language, "Setup finished, but the service state could not be verified. Reopen Options to check again.")
         .to_owned(),
         other => format!(
             "{}: {other}",
-            pick(
-                language,
-                "Easy Anti-Cheat change failed",
-                "Easy-Anti-Cheat-Änderung fehlgeschlagen"
-            )
+            tr!(language, "Easy Anti-Cheat change failed")
         ),
     }
 }
 
 pub fn eac_done_text(status: &EacStatus, language: Language) -> &'static str {
     match status {
-        EacStatus::RestartRequired { .. } => pick(
-            language,
-            "Restart Windows to finish Easy Anti-Cheat setup.",
-            "Starte Windows neu, um die Einrichtung von Easy Anti-Cheat abzuschließen.",
-        ),
-        _ => pick(
-            language,
-            "Easy Anti-Cheat is up to date.",
-            "Easy Anti-Cheat ist auf dem neuesten Stand.",
-        ),
+        EacStatus::RestartRequired { .. } => {
+            tr!(language, "Restart Windows to finish Easy Anti-Cheat setup.")
+        }
+        _ => tr!(language, "Easy Anti-Cheat is up to date."),
     }
 }
 
@@ -850,51 +669,41 @@ fn runtime_fraction(stage: RuntimeStage) -> f32 {
 
 /// The primary button label while the runtime installs.
 fn runtime_busy_label(state: &RuntimeState, language: Language) -> String {
-    let busy = |en: &str, de: &str| pick(language, en, de).to_owned();
     match state {
         RuntimeState::Installing {
             stage: RuntimeStage::Downloading { received, total },
             ..
         } => {
             let (_, percent) = download_fraction(*received, *total);
-            match language {
-                Language::English => format!("Downloading · {percent}%"),
-                Language::German => format!("Wird geladen · {percent}%"),
-            }
+            tr!(language, "Downloading · {percent}%", percent)
         }
         RuntimeState::Installing {
             stage: RuntimeStage::Verifying,
             ..
-        } => busy("Verifying…", "Wird geprüft…"),
+        } => tr!(language, "Verifying…").to_owned(),
         RuntimeState::Installing {
             stage: RuntimeStage::WaitingForPermission,
             ..
-        } => busy("Waiting for permission", "Warte auf Freigabe"),
-        _ => busy("Installing…", "Wird installiert…"),
+        } => tr!(language, "Waiting for permission").to_owned(),
+        _ => tr!(language, "Installing…").to_owned(),
     }
 }
 
 /// The note under the play bar while an update that includes the runtime is offered.
 fn update_includes_runtime_note(language: Language) -> String {
-    pick(
-        language,
-        "Also installs the Microsoft Visual C++ runtime",
-        "Installiert auch die Microsoft-Visual-C++-Laufzeit",
-    )
-    .to_owned()
+    tr!(language, "Also installs the Microsoft Visual C++ runtime").to_owned()
 }
 
 /// The play bar status and note for the runtime states that replace "Ready to play": the
 /// runtime is missing or outdated (offered, with the last failure when there was one), or its
 /// installation is running.
 fn apply_runtime_home(page: &MainPage, language: Language, text: &mut HomeText) {
-    let busy = |en: &str, de: &str| pick(language, en, de).to_owned();
     match &page.runtime {
         RuntimeState::Needed { outdated, failure } => {
             text.status = if *outdated {
-                busy("Game runtime outdated", "Spiel-Laufzeit veraltet")
+                tr!(language, "Game runtime outdated").to_owned()
             } else {
-                busy("Game runtime missing", "Spiel-Laufzeit fehlt")
+                tr!(language, "Game runtime missing").to_owned()
             };
             match failure {
                 Some(message) => {
@@ -902,10 +711,8 @@ fn apply_runtime_home(page: &MainPage, language: Language, text: &mut HomeText) 
                     text.note_tone = "danger";
                 }
                 None => {
-                    text.note = busy(
-                        "Zero Hour needs the Microsoft Visual C++ runtime",
-                        "Zero Hour benötigt die Microsoft-Visual-C++-Laufzeit",
-                    );
+                    text.note = tr!(language, "Zero Hour needs the Microsoft Visual C++ runtime")
+                        .to_owned();
                     text.note_tone = "tan";
                 }
             }
@@ -915,47 +722,29 @@ fn apply_runtime_home(page: &MainPage, language: Language, text: &mut HomeText) 
             match stage {
                 RuntimeStage::Downloading { received, total } => {
                     text.status = if *total == 0 {
-                        busy("Starting the download…", "Download wird gestartet…")
+                        tr!(language, "Starting the download…").to_owned()
                     } else {
-                        match language {
-                            Language::English => format!(
-                                "{} of {} MB",
-                                format_mb(*received, language),
-                                format_mb(*total, language)
-                            ),
-                            Language::German => format!(
-                                "{} von {} MB",
-                                format_mb(*received, language),
-                                format_mb(*total, language)
-                            ),
-                        }
+                        tr!(
+                            language,
+                            "{received} of {total} MB",
+                            received = format_mb(*received, language),
+                            total = format_mb(*total, language)
+                        )
                     };
-                    text.note = busy(
-                        "Downloading the game runtime",
-                        "Spiel-Laufzeit wird geladen",
-                    );
+                    text.note = tr!(language, "Downloading the game runtime").to_owned();
                 }
                 RuntimeStage::Verifying => {
-                    text.status = busy("Verifying game runtime", "Spiel-Laufzeit wird geprüft");
+                    text.status = tr!(language, "Verifying game runtime").to_owned();
                 }
                 RuntimeStage::WaitingForPermission => {
-                    text.status = busy(
-                        "Confirm the Windows prompt",
-                        "Bestätige die Windows-Abfrage",
-                    );
-                    text.note = busy(
-                        "Administrator permission installs the runtime",
-                        "Die Administratorfreigabe installiert die Laufzeit",
-                    );
+                    text.status = tr!(language, "Confirm the Windows prompt").to_owned();
+                    text.note =
+                        tr!(language, "Administrator permission installs the runtime").to_owned();
                     text.note_tone = "tan";
                 }
                 RuntimeStage::Applying => {
-                    text.status =
-                        busy("Installing game runtime", "Spiel-Laufzeit wird installiert");
-                    text.note = busy(
-                        "The launcher restarts when it is done",
-                        "Der Launcher startet danach neu",
-                    );
+                    text.status = tr!(language, "Installing game runtime").to_owned();
+                    text.note = tr!(language, "The launcher restarts when it is done").to_owned();
                 }
             }
         }
@@ -966,38 +755,30 @@ fn apply_runtime_home(page: &MainPage, language: Language, text: &mut HomeText) 
 /// A short sentence for a runtime preparation error (download, verification, the helper start).
 pub fn runtime_error_text(error: &UpdateError, language: Language) -> String {
     match error {
-        UpdateError::Download(_) | UpdateError::ManifestUnavailable(_) => pick(
+        UpdateError::Download(_) | UpdateError::ManifestUnavailable(_) => tr!(
             language,
-            "The game runtime could not be downloaded. Check your connection and try again.",
-            "Die Spiel-Laufzeit konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut.",
+            "The game runtime could not be downloaded. Check your connection and try again."
         )
         .to_owned(),
-        UpdateError::Verification(_) => pick(
+        UpdateError::Verification(_) => tr!(
             language,
-            "The game runtime download was damaged (size or checksum mismatch). Try again.",
-            "Der Download der Spiel-Laufzeit war beschädigt (Größe oder Prüfsumme falsch). Versuche es erneut.",
+            "The game runtime download was damaged (size or checksum mismatch). Try again."
         )
         .to_owned(),
-        UpdateError::UacCancelled => pick(
+        UpdateError::UacCancelled => tr!(
             language,
-            "Administrator permission was declined. The game runtime was not installed.",
-            "Die Administratorfreigabe wurde abgelehnt. Die Spiel-Laufzeit wurde nicht installiert.",
+            "Administrator permission was declined. The game runtime was not installed."
         )
         .to_owned(),
-        UpdateError::GameRunning => pick(
+        UpdateError::GameRunning => tr!(
             language,
-            "Close Zero Hour before installing the game runtime.",
-            "Schließe Zero Hour, bevor du die Spiel-Laufzeit installierst.",
+            "Close Zero Hour before installing the game runtime."
         )
         .to_owned(),
-        UpdateError::Cancelled => pick(language, "Cancelled.", "Abgebrochen.").to_owned(),
+        UpdateError::Cancelled => tr!(language, "Cancelled.").to_owned(),
         other => format!(
             "{}: {other}",
-            pick(
-                language,
-                "The game runtime could not be installed",
-                "Die Spiel-Laufzeit konnte nicht installiert werden"
-            )
+            tr!(language, "The game runtime could not be installed")
         ),
     }
 }
@@ -1007,18 +788,10 @@ pub fn runtime_error_text(error: &UpdateError, language: Language) -> String {
 pub fn runtime_failure_text(report: &RuntimeReport, language: Language) -> String {
     // Short: the home shows it on one line of the play bar.
     match (&report.message, report.outcome) {
-        (Some(detail), _) => format!(
-            "{}: {detail}",
-            pick(
-                language,
-                "Runtime setup failed",
-                "Laufzeit-Setup fehlgeschlagen"
-            )
-        ),
-        (None, RuntimeOutcome::Failed(code)) => match language {
-            Language::English => format!("Runtime setup failed (exit code {code})"),
-            Language::German => format!("Laufzeit-Setup fehlgeschlagen (Code {code})"),
-        },
+        (Some(detail), _) => format!("{}: {detail}", tr!(language, "Runtime setup failed")),
+        (None, RuntimeOutcome::Failed(code)) => {
+            tr!(language, "Runtime setup failed (exit code {code})", code)
+        }
         (None, _) => String::new(),
     }
 }
@@ -1028,28 +801,21 @@ pub fn runtime_failure_text(report: &RuntimeReport, language: Language) -> Strin
 pub fn runtime_result_line(report: &RuntimeReport, language: Language) -> (String, bool) {
     match report.outcome {
         RuntimeOutcome::Installed => (
-            pick(
-                language,
-                "The Visual C++ runtime is up to date.",
-                "Die Visual-C++-Laufzeit ist auf dem neuesten Stand.",
-            )
-            .to_owned(),
+            tr!(language, "The Visual C++ runtime is up to date.").to_owned(),
             false,
         ),
         RuntimeOutcome::RestartRequired => (
-            pick(
+            tr!(
                 language,
-                "Restart Windows to finish the Visual C++ runtime setup.",
-                "Starte Windows neu, um die Einrichtung der Visual-C++-Laufzeit abzuschließen.",
+                "Restart Windows to finish the Visual C++ runtime setup."
             )
             .to_owned(),
             false,
         ),
         RuntimeOutcome::Cancelled => (
-            pick(
+            tr!(
                 language,
-                "Cancelled. The Visual C++ runtime was not installed.",
-                "Abgebrochen. Die Visual-C++-Laufzeit wurde nicht installiert.",
+                "Cancelled. The Visual C++ runtime was not installed."
             )
             .to_owned(),
             false,
@@ -1071,49 +837,33 @@ pub fn runtime_row(
     let row = |detail: String, label: String, tone| (detail, label, tone);
     match status {
         None => row(
-            pick(
-                language,
-                "Checking the registry…",
-                "Registrierung wird geprüft…",
-            )
-            .to_owned(),
-            pick(language, "Checking", "Wird geprüft").to_owned(),
+            tr!(language, "Checking the registry…").to_owned(),
+            tr!(language, "Checking").to_owned(),
             "tan",
         ),
         Some(RuntimeStatus::Present { version }) => row(
-            pick(
-                language,
-                "Microsoft Visual C++ runtime for Zero Hour.",
-                "Microsoft-Visual-C++-Laufzeit für Zero Hour.",
-            )
-            .to_owned(),
+            tr!(language, "Microsoft Visual C++ runtime for Zero Hour.").to_owned(),
             // The pill carries the version: the row has room for one short value.
-            match language {
-                Language::English => format!("Installed {version}"),
-                Language::German => format!("Installiert {version}"),
-            },
+            tr!(language, "Installed {version}", version),
             "green",
         ),
         Some(RuntimeStatus::Outdated { version }) => row(
-            match language {
-                Language::English => {
-                    format!("Version {version} is older than the required {minimum}.")
-                }
-                Language::German => {
-                    format!("Version {version} ist älter als die benötigte {minimum}.")
-                }
-            },
-            pick(language, "Outdated", "Veraltet").to_owned(),
+            tr!(
+                language,
+                "Version {version} is older than the required {minimum}.",
+                version,
+                minimum
+            ),
+            tr!(language, "Outdated").to_owned(),
             "tan",
         ),
         Some(RuntimeStatus::Missing) => row(
-            pick(
+            tr!(
                 language,
-                "Zero Hour needs the Microsoft Visual C++ runtime (x86).",
-                "Zero Hour benötigt die Microsoft-Visual-C++-Laufzeit (x86).",
+                "Zero Hour needs the Microsoft Visual C++ runtime (x86)."
             )
             .to_owned(),
-            pick(language, "Missing", "Fehlt").to_owned(),
+            tr!(language, "Missing").to_owned(),
             "tan",
         ),
     }
@@ -1127,23 +877,22 @@ pub fn runtime_action(
     language: Language,
 ) -> (&'static str, bool) {
     if busy {
-        return (pick(language, "Working…", "Wird ausgeführt…"), false);
+        return (tr!(language, "Working…"), false);
     }
     match status {
-        Some(RuntimeStatus::Present { .. }) => (pick(language, "Repair", "Reparieren"), true),
+        Some(RuntimeStatus::Present { .. }) => (tr!(language, "Repair"), true),
         Some(RuntimeStatus::Missing | RuntimeStatus::Outdated { .. }) => {
-            (pick(language, "Install", "Installieren"), true)
+            (tr!(language, "Install"), true)
         }
-        None => (pick(language, "Install", "Installieren"), false),
+        None => (tr!(language, "Install"), false),
     }
 }
 
 /// The Troubleshooting message when an action cannot start now.
 pub fn runtime_unavailable_text(language: Language) -> &'static str {
-    pick(
+    tr!(
         language,
-        "The runtime cannot be changed while the game runs or an update is being installed.",
-        "Die Laufzeit kann nicht geändert werden, solange das Spiel läuft oder ein Update installiert wird.",
+        "The runtime cannot be changed while the game runs or an update is being installed."
     )
 }
 

@@ -36,7 +36,7 @@ component CaptionButton inherits Rectangle {
     height: 32px;
     background: touch.has-hover ? (root.danger ? Theme.red : Theme.surface) : transparent;
     accessible-role: button;
-    accessible-label: root.glyph == "close" ? "Close" : "Minimise";
+    accessible-label: root.glyph == "close" ? @tr("Close") : @tr("Minimise");
     accessible-action-default => { root.clicked(); }
     Path {
         x: (parent.width - self.width) / 2;

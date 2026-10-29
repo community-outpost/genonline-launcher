@@ -1,5 +1,16 @@
+/// The gettext domain: Slint looks for `i18n/<code>/LC_MESSAGES/<CARGO_PKG_NAME>.po`.
+const DOMAIN: &str = "generals-online-prototype";
+/// The translated languages (English is the source language and has no catalog).
+const LANGUAGES: [&str; 3] = ["de", "ru", "ar"];
+
 fn main() {
-    slint_build::compile("ui/app.slint").expect("compile launcher UI");
+    // `@tr` texts of the UI are bundled from the same catalogs the Rust side compiles below.
+    // Message ids carry no component-name context, so Rust and Slint share them.
+    let config = slint_build::CompilerConfiguration::new()
+        .with_bundled_translations("i18n")
+        .with_default_translation_context(slint_build::DefaultTranslationContext::None);
+    slint_build::compile_with_config("ui/app.slint", config).expect("compile launcher UI");
+    generate_catalog();
     // `Cargo.toml` is the single source of the launcher version: the self-update compares
     // `CARGO_PKG_VERSION` with the release manifest, cargo-packager stamps the same value on the
     // installer, and the PE version resource of `GenOnlineLauncher.exe` is generated from it below.
@@ -82,4 +93,55 @@ fn file_version(package_version: &str) -> Option<String> {
             !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u16>().is_ok()
         });
     valid.then(|| format!("{}.0", parts.join(".")))
+}
+
+/// Compiles `i18n/<code>/LC_MESSAGES/generals-online-prototype.po` of every translated language
+/// into `$OUT_DIR/catalog.rs`: one table per language of `(key, forms)` sorted by key, where the
+/// key is the message id (`context<EOT>msgid` with a context) and the forms are the translations
+/// (one for a plain message, one per plural form otherwise). Untranslated, fuzzy and obsolete
+/// entries are left out, so the Rust side falls back to English like Slint does.
+fn generate_catalog() {
+    use std::{env, fmt::Write as _, fs, path::Path};
+
+    let out = env::var("OUT_DIR").expect("OUT_DIR");
+    let mut source = String::new();
+    for code in LANGUAGES {
+        let path = format!("i18n/{code}/LC_MESSAGES/{DOMAIN}.po");
+        println!("cargo:rerun-if-changed={path}");
+        let catalog = rspolib::pofile(Path::new(&path))
+            .unwrap_or_else(|e| panic!("cannot parse {path}: {e}"));
+        let mut rows: Vec<(String, Vec<String>)> = Vec::new();
+        for entry in &catalog.entries {
+            if entry.obsolete || entry.fuzzy() {
+                continue;
+            }
+            let forms: Vec<String> = if entry.msgid_plural.is_some() {
+                entry.msgstr_plural.clone()
+            } else {
+                entry.msgstr.iter().cloned().collect()
+            };
+            if forms.is_empty() || forms.iter().any(String::is_empty) {
+                continue;
+            }
+            let key = match &entry.msgctxt {
+                Some(context) => format!("{context}\u{4}{}", entry.msgid),
+                None => entry.msgid.clone(),
+            };
+            rows.push((key, forms));
+        }
+        rows.sort_by(|a, b| a.0.cmp(&b.0));
+        rows.dedup_by(|a, b| a.0 == b.0);
+        writeln!(
+            source,
+            "static {}: &[(&str, &[&str])] = &[",
+            code.to_uppercase()
+        )
+        .unwrap();
+        for (key, forms) in &rows {
+            let forms: Vec<String> = forms.iter().map(|f| format!("{f:?}")).collect();
+            writeln!(source, "    ({key:?}, &[{}]),", forms.join(", ")).unwrap();
+        }
+        source.push_str("];\n");
+    }
+    fs::write(Path::new(&out).join("catalog.rs"), source).expect("write catalog.rs");
 }

@@ -100,7 +100,6 @@ component CandidateCard inherits Plate {
 }
 
 export component InstallerScreen inherits Rectangle {
-    in property <bool> de;
     in-out property <int> stage;
     in-out property <int> language;
     in-out property <string> game-path;
@@ -135,7 +134,7 @@ export component InstallerScreen inherits Rectangle {
             Text {
                 x: 28px;
                 height: parent.height;
-                text: root.de ? "Inoffizielles Community-Projekt" : "Unofficial community project";
+                text: @tr("Unofficial community project");
                 color: Theme.legal;
                 font-size: 12.5px;
                 vertical-alignment: center;
@@ -147,7 +146,7 @@ export component InstallerScreen inherits Rectangle {
             Text {
                 x: parent.width - self.width - 92px - 16px;
                 height: parent.height;
-                text: root.de ? "Einrichtung" : "Setup";
+                text: @tr("Setup");
                 color: Theme.legal;
                 font-size: 12.5px;
                 vertical-alignment: center;
@@ -176,7 +175,7 @@ export component InstallerScreen inherits Rectangle {
                 x: parent.width - self.width - 28px;
                 y: (parent.height - self.height) / 2;
                 tone: "muted";
-                text: root.de ? "Schritt " + (root.stage + 1) + " von 4" : "Step " + (root.stage + 1) + " of 4";
+                text: @tr("Step {} of 4", root.stage + 1);
             }
         }
         // Body
@@ -191,16 +190,16 @@ export component InstallerScreen inherits Rectangle {
                     padding-bottom: 20px;
                     spacing: 6px;
                     Text {
-                        text: root.de ? "Einrichtung" : "Setup";
+                        text: @tr("Setup");
                         color: Theme.legal;
                         font-size: 13px;
                         font-weight: 700;
                         height: 28px;
                     }
-                    StepItem { number: 1; text: root.de ? "Sprache" : "Language"; state: root.stage == 0 ? 1 : 2; }
-                    StepItem { number: 2; text: root.de ? "Spielordner" : "Game location"; state: root.stage == 1 ? 1 : (root.stage > 1 ? 2 : 0); }
-                    StepItem { number: 3; text: root.de ? "Prüfen" : "Review"; state: root.stage == 2 ? 1 : 0; }
-                    StepItem { number: 4; text: root.de ? "Installieren" : "Install"; state: 0; }
+                    StepItem { number: 1; text: @tr("Language"); state: root.stage == 0 ? 1 : 2; }
+                    StepItem { number: 2; text: @tr("Game location"); state: root.stage == 1 ? 1 : (root.stage > 1 ? 2 : 0); }
+                    StepItem { number: 3; text: @tr("Review"); state: root.stage == 2 ? 1 : 0; }
+                    StepItem { number: 4; text: @tr("Install"); state: 0; }
                     Rectangle { vertical-stretch: 1; }
                     Plate {
                         pad: 16px;
@@ -210,7 +209,7 @@ export component InstallerScreen inherits Rectangle {
                             spacing: 8px;
                             Icon { name: "shield"; size: 16px; tint: Theme.tan; y: 1px; }
                             Text {
-                                text: root.de ? "Deine Spieldateien bleiben unverändert." : "Your game files stay untouched.";
+                                text: @tr("Your game files stay untouched.");
                                 color: Theme.text;
                                 font-size: 14px;
                                 font-weight: 700;
@@ -218,7 +217,7 @@ export component InstallerScreen inherits Rectangle {
                             }
                         }
                         Text {
-                            text: root.de ? "Die Einrichtung installiert und lädt noch nichts herunter." : "Setup does not install or download anything yet.";
+                            text: @tr("Setup does not install or download anything yet.");
                             color: Theme.muted;
                             font-size: 13px;
                             wrap: word-wrap;
@@ -260,11 +259,11 @@ export component InstallerScreen inherits Rectangle {
                         spacing: 16px;
                         HorizontalLayout {
                             alignment: start;
-                            NoticeTag { text: root.de ? "VORSCHAU-BUILD" : "PREVIEW BUILD"; }
+                            NoticeTag { text: @tr("PREVIEW BUILD"); }
                         }
                         VerticalLayout {
                             Text {
-                                text: root.de ? "WILLKOMMEN BEI" : "WELCOME TO";
+                                text: @tr("WELCOME TO");
                                 color: Theme.text;
                                 font-size: 44px;
                                 font-weight: 700;
@@ -277,7 +276,7 @@ export component InstallerScreen inherits Rectangle {
                             }
                         }
                         Text {
-                            text: root.de ? "Eine gemeinsame Oberfläche für Einrichtung und Spielen. Wähle zuerst deine Sprache." : "One home for setup and play. Start by choosing your language.";
+                            text: @tr("One home for setup and play. Start by choosing your language.");
                             color: Theme.muted;
                             font-size: 17px;
                             wrap: word-wrap;
@@ -287,7 +286,7 @@ export component InstallerScreen inherits Rectangle {
                             spacing: 8px;
                             max-width: 280px;
                             Text {
-                                text: root.de ? "Sprache" : "Language";
+                                text: @tr("Language");
                                 color: Theme.text;
                                 font-size: 14px;
                                 font-weight: 700;
@@ -303,7 +302,7 @@ export component InstallerScreen inherits Rectangle {
                             max-width: 560px;
                             Icon { name: "shield"; size: 16px; tint: Theme.muted; y: 2px; }
                             Text {
-                                text: root.de ? "Die Einrichtung prüft nur, ob Spieldateien vorhanden sind, und merkt sich ihren Ort. Das Spiel wird dabei nicht installiert oder verändert." : "Setup only checks for your game files and remembers where they are. It does not install or modify the game.";
+                                text: @tr("Setup only checks for your game files and remembers where they are. It does not install or modify the game.");
                                 color: Theme.muted;
                                 font-size: 13.5px;
                                 wrap: word-wrap;
@@ -321,13 +320,13 @@ export component InstallerScreen inherits Rectangle {
                     VerticalLayout {
                         spacing: 6px;
                         Text {
-                            text: root.de ? "FINDE DEIN SPIEL." : "LOCATE YOUR GAME.";
+                            text: @tr("LOCATE YOUR GAME.");
                             color: Theme.text;
                             font-size: 30px;
                             font-weight: 700;
                         }
                         Text {
-                            text: root.de ? "Wähle den vorhandenen Zero-Hour-Ordner. Deine Dateien bleiben unverändert." : "Use your existing Zero Hour folder. Your files stay untouched.";
+                            text: @tr("Use your existing Zero Hour folder. Your files stay untouched.");
                             color: Theme.muted;
                             font-size: 15px;
                         }
@@ -336,7 +335,7 @@ export component InstallerScreen inherits Rectangle {
                         pad: 24px;
                         gap: 12px;
                         Text {
-                            text: root.de ? "Vollständiger Spielpfad" : "Full game folder path";
+                            text: @tr("Full game folder path");
                             color: Theme.text;
                             font-size: 15px;
                             font-weight: 700;
@@ -349,10 +348,10 @@ export component InstallerScreen inherits Rectangle {
                                 invalid: root.error-message != "";
                                 accepted => { root.advance(); }
                             }
-                            GoButton { kind: "outline"; text: root.de ? "Durchsuchen" : "Browse"; icon: "folder"; clicked => { root.browse(); } }
+                            GoButton { kind: "outline"; text: @tr("Browse"); icon: "folder"; clicked => { root.browse(); } }
                         }
                         Text {
-                            text: root.de ? "Gesucht: Generals.exe und W3DZH.big. Das Vorhandensein dieser Dateien bestätigt weder Version noch Integrität." : "Looks for Generals.exe and W3DZH.big. Their presence does not verify a version or file integrity.";
+                            text: @tr("Looks for Generals.exe and W3DZH.big. Their presence does not verify a version or file integrity.");
                             color: Theme.muted;
                             font-size: 13px;
                             wrap: word-wrap;
@@ -363,7 +362,7 @@ export component InstallerScreen inherits Rectangle {
                         spacing: 10px;
                         alignment: start;
                         Text {
-                            text: root.de ? "Auf diesem PC erkannt" : "Detected on this PC";
+                            text: @tr("Detected on this PC");
                             color: Theme.text;
                             font-size: 20px;
                             font-weight: 700;
@@ -371,7 +370,7 @@ export component InstallerScreen inherits Rectangle {
                         }
                     }
                     if root.candidates.length == 0: Text {
-                        text: root.de ? "Es wurde keine Zero-Hour-Installation automatisch gefunden. Wähle deinen Ordner mit Durchsuchen." : "No Zero Hour installation was found automatically. Use Browse to pick your folder.";
+                        text: @tr("No Zero Hour installation was found automatically. Use Browse to pick your folder.");
                         color: Theme.muted;
                         font-size: 14.5px;
                         wrap: word-wrap;
@@ -398,13 +397,13 @@ export component InstallerScreen inherits Rectangle {
                     VerticalLayout {
                         spacing: 6px;
                         Text {
-                            text: root.de ? "ALLES IM BLICK." : "REVIEW YOUR SETUP.";
+                            text: @tr("REVIEW YOUR SETUP.");
                             color: Theme.text;
                             font-size: 30px;
                             font-weight: 700;
                         }
                         Text {
-                            text: root.de ? "Prüfe die Angaben, bevor deine Einrichtung gespeichert wird." : "Check the details before your setup is saved.";
+                            text: @tr("Check the details before your setup is saved.");
                             color: Theme.muted;
                             font-size: 15px;
                         }
@@ -417,20 +416,20 @@ export component InstallerScreen inherits Rectangle {
                             pad: 18px;
                             gap: 0px;
                             Text {
-                                text: root.de ? "Spielordner" : "Game folder";
+                                text: @tr("Game folder");
                                 color: Theme.text;
                                 font-size: 20px;
                                 font-weight: 700;
                                 height: 28px;
                             }
-                            KeyValue { label: root.de ? "Ordner" : "Folder"; value: root.game-path; }
+                            KeyValue { label: @tr("Folder"); value: root.game-path; }
                             KeyValue {
-                                label: root.de ? "Programmversion" : "Executable version";
+                                label: @tr("Executable version");
                                 StatusPill { tone: root.exe-tone; icon: root.exe-tone == "green" ? "check" : "shield"; text: root.exe-text; y: (parent.height - self.height) / 2; }
                             }
                             KeyValue {
                                 last: true;
-                                label: root.de ? "Community-Patch" : "Community patch";
+                                label: @tr("Community patch");
                                 StatusPill { tone: root.patch-tone; icon: root.patch-tone == "green" ? "check" : "shield"; text: root.patch-text; y: (parent.height - self.height) / 2; }
                             }
                         }
@@ -441,16 +440,16 @@ export component InstallerScreen inherits Rectangle {
                             gap: 8px;
                             accent: true;
                             Text {
-                                text: root.de ? "Was passiert" : "What happens";
+                                text: @tr("What happens");
                                 color: Theme.text;
                                 font-size: 20px;
                                 font-weight: 700;
                                 height: 26px;
                             }
                             for line in [
-                                root.de ? "Spielordner und Sprache werden für diesen Launcher gespeichert." : "Your game folder and language are saved for this launcher.",
-                                root.de ? "Deine Spieldateien werden nur gelesen, nie verändert." : "Your game files are only read, never changed.",
-                                root.de ? "Es wird noch nichts heruntergeladen oder installiert." : "Nothing is downloaded or installed yet.",
+                                @tr("Your game folder and language are saved for this launcher."),
+                                @tr("Your game files are only read, never changed."),
+                                @tr("Nothing is downloaded or installed yet."),
                             ]: HorizontalLayout {
                                 spacing: 10px;
                                 Icon { name: "check"; size: 16px; tint: Theme.green; y: 2px; }
@@ -462,7 +461,7 @@ export component InstallerScreen inherits Rectangle {
                         pad: 16px;
                         Checkbox {
                             checked <=> root.acknowledged;
-                            text: root.de ? "Das ist mein Zero-Hour-Ordner." : "This is my Zero Hour folder.";
+                            text: @tr("This is my Zero Hour folder.");
                         }
                     }
                     ErrorPlate { message: root.error-message; }
@@ -495,7 +494,7 @@ export component InstallerScreen inherits Rectangle {
                     width: back.preferred-width;
                     back := GoButton {
                         kind: "outline";
-                        text: root.de ? "Zurück" : "Back";
+                        text: @tr("Back");
                         y: (parent.height - self.height) / 2;
                         clicked => { root.go-back(); }
                     }
@@ -504,7 +503,7 @@ export component InstallerScreen inherits Rectangle {
                     width: next.preferred-width;
                     next := GoButton {
                         y: (parent.height - self.height) / 2;
-                        text: root.on-review ? (root.de ? "Einrichtung abschließen" : "Finish setup") : (root.de ? "Weiter" : "Continue");
+                        text: root.on-review ? (@tr("Finish setup")) : (@tr("Continue"));
                         icon: root.on-review ? "check" : "";
                         enabled: !root.on-review || root.acknowledged;
                         clicked => {
