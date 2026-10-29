@@ -1,15 +1,15 @@
 // Design tokens ported from the Generals Online website (final theme layer).
 //
-// Font: Rubik (400, 600, 700) for every language: it is the one family that covers Latin, Cyrillic
-// and Arabic. Bundled under SIL OFL 1.1 (see fonts/OFL.txt); the files are the Google Fonts
-// arabic + cyrillic + latin subsets with a raised descender so Arabic dots are not clipped
-// (fonts/patch_descender.py).
-import "./fonts/Rubik-Regular.ttf";
-import "./fonts/Rubik-SemiBold.ttf";
-import "./fonts/Rubik-Bold.ttf";
+// Font: "Noto Sans Launcher" (400, 600, 700) for every language: Noto Sans (Latin, Cyrillic,
+// symbols) and Noto Sans Arabic merged into one family, because Slint falls back to a system font
+// for a glyph the family lacks instead of trying another bundled family. SIL OFL 1.1 (see
+// fonts/OFL.txt); `fonts/build_fonts.py` builds the files from the Noto sources.
+import "./fonts/NotoSansLauncher-Regular.ttf";
+import "./fonts/NotoSansLauncher-SemiBold.ttf";
+import "./fonts/NotoSansLauncher-Bold.ttf";
 
 export global Theme {
-    out property <string> font: "Rubik";
+    out property <string> font: "Noto Sans Launcher";
     // The language joins its letters (Arabic): letter spacing would break the connections, so the
     // spaced-out headings and buttons use `tracking()` and lose it. Set by the launcher.
     in-out property <bool> joined-script: false;

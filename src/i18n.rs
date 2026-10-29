@@ -11,6 +11,13 @@
 //! side uses `{}` (Slint's own syntax). Both are plain text in the `.po` file.
 
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
+
+/// Left-to-right isolate: starts a run that keeps its own direction (a path, a version, a product
+/// name) inside right-to-left text, whatever surrounds it.
+pub const LRI: char = '\u{2066}';
+/// Pop directional isolate: ends the run that [`LRI`] started.
+pub const PDI: char = '\u{2069}';
 
 include!(concat!(env!("OUT_DIR"), "/catalog.rs"));
 
@@ -77,9 +84,19 @@ impl Language {
         matches!(self, Language::Arabic)
     }
 
-    /// Languages that are written right to left (phase B of the localisation mirrors the layout).
+    /// Languages that are written right to left: the whole UI is mirrored (`Locale.rtl`).
     pub const fn is_rtl(self) -> bool {
         matches!(self, Language::Arabic)
+    }
+
+    /// Keeps a left-to-right value (a path, a version, a file name) intact inside the text of a
+    /// right-to-left language: it is wrapped in [`LRI`] ... [`PDI`]. Other languages, and values
+    /// that are right-to-left text themselves, come back unchanged.
+    pub fn isolate(self, value: &str) -> Cow<'_, str> {
+        if !self.is_rtl() || !isolation_is_needed(value) {
+            return Cow::Borrowed(value);
+        }
+        Cow::Owned(format!("{LRI}{value}{PDI}"))
     }
 
     /// Decimal comma (`17,6`) instead of a decimal point (`17.6`).
@@ -165,6 +182,17 @@ impl Language {
     }
 }
 
+/// Letters of the right-to-left scripts the launcher can show (Arabic and its extensions).
+fn is_rtl_letter(c: char) -> bool {
+    matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}')
+}
+
+/// A value needs an isolate when something in it reads left to right (a letter or a digit) and
+/// none of it is right-to-left text.
+fn isolation_is_needed(value: &str) -> bool {
+    value.chars().any(char::is_alphanumeric) && !value.chars().any(is_rtl_letter)
+}
+
 /// The catalog of a translated language (English has none).
 fn catalog(language: Language) -> &'static [(&'static str, &'static [&'static str])] {
     match language {
@@ -225,7 +253,14 @@ pub fn fill(template: &str, args: &[(&str, String)]) -> String {
 
 /// [`tr`] followed by [`fill`].
 pub fn tr_fill(language: Language, msgid: &'static str, args: &[(&str, String)]) -> String {
-    fill(tr(language, msgid), args)
+    fill(tr(language, msgid), &isolated(language, args))
+}
+
+/// The values of `args`, each isolated when `language` is right to left (see [`Language::isolate`]).
+fn isolated<'a>(language: Language, args: &[(&'a str, String)]) -> Vec<(&'a str, String)> {
+    args.iter()
+        .map(|(name, value)| (*name, language.isolate(value).into_owned()))
+        .collect()
 }
 
 /// The plural of a message: `singular` and `plural` are the English ids (with `{n}`), `n` selects
@@ -246,7 +281,7 @@ pub fn ntr(
         None => plural,
     };
     let mut all = vec![("n", n.to_string())];
-    all.extend(args.iter().map(|(k, v)| (*k, v.clone())));
+    all.extend(isolated(language, args));
     fill(template, &all)
 }
 
@@ -304,6 +339,39 @@ mod tests {
         assert_eq!(Language::from_windows_lang_id(0x0809), Language::English);
         assert_eq!(Language::from_windows_lang_id(0x040c), Language::English);
         assert_eq!(Language::from_windows_lang_id(0), Language::English);
+    }
+
+    #[test]
+    fn left_to_right_values_are_isolated_in_right_to_left_text_only() {
+        let wrapped = format!("{LRI}C:\\Games\\Zero Hour{PDI}");
+        assert_eq!(Language::Arabic.isolate("C:\\Games\\Zero Hour"), wrapped);
+        assert_eq!(
+            Language::Arabic.isolate("240117"),
+            format!("{LRI}240117{PDI}")
+        );
+        // Right-to-left text and text without letters or digits stay as they are.
+        assert_eq!(
+            Language::Arabic.isolate("\u{645}\u{641}\u{642}\u{648}\u{62f}"),
+            "\u{645}\u{641}\u{642}\u{648}\u{62f}"
+        );
+        assert_eq!(Language::Arabic.isolate("\u{2014}"), "\u{2014}");
+        assert_eq!(Language::Arabic.isolate(""), "");
+        for language in [Language::English, Language::German, Language::Russian] {
+            assert_eq!(
+                language.isolate("C:\\Games\\Zero Hour"),
+                "C:\\Games\\Zero Hour"
+            );
+        }
+    }
+
+    #[test]
+    fn placeholder_values_are_isolated_for_arabic() {
+        let id = "Restart Windows to finish {component} setup.";
+        let args = [("component", "Visual C++".to_owned())];
+        let text = tr_fill(Language::Arabic, id, &args);
+        assert!(text.contains(&format!("{LRI}Visual C++{PDI}")), "{text}");
+        let english = tr_fill(Language::English, id, &args);
+        assert_eq!(english, "Restart Windows to finish Visual C++ setup.");
     }
 
     #[test]

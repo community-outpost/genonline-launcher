@@ -1,5 +1,6 @@
 import { Theme } from "../theme.slint";
 import { Icon } from "icon.slint";
+import { Locale } from "../locale.slint";
 
 // Installer step row: number badge + label. state: 0 upcoming, 1 current, 2 done.
 export component StepItem inherits Rectangle {
@@ -12,7 +13,7 @@ export component StepItem inherits Rectangle {
     background: root.state == 1 ? Theme.tan-10 : transparent;
 
     Rectangle {
-        x: 12px;
+        x: Locale.start-x(12px, self.width, parent.width);
         y: (parent.height - self.height) / 2;
         width: 26px;
         height: 26px;
@@ -39,10 +40,11 @@ export component StepItem inherits Rectangle {
         }
     }
     Text {
-        x: 52px;
+        x: Locale.start-x(52px, self.width, parent.width);
         width: parent.width - 60px;
         height: parent.height;
         text: root.text;
+        horizontal-alignment: Locale.start;
         font-size: 16px;
         font-weight: root.state == 1 ? 700 : 600;
         color: root.state == 1 ? Theme.tan : (root.state == 2 ? Theme.nav : Theme.muted);
@@ -63,15 +65,16 @@ export component SideNavItem inherits Rectangle {
     animate background { duration: 120ms; }
 
     if root.current: Rectangle {
-        x: 0px;
+        x: Locale.start-x(0px, self.width, parent.width);
         width: 3px;
         background: Theme.tan;
     }
     Text {
-        x: 20px;
+        x: Locale.start-x(20px, self.width, parent.width);
         width: parent.width - 20px - (root.dirty ? 34px : 20px);
         height: parent.height;
         text: root.text;
+        horizontal-alignment: Locale.start;
         font-size: 14.5px;
         font-weight: 600;
         color: root.current ? Theme.tan : (touch.has-hover ? Theme.text : Theme.muted);
@@ -79,7 +82,7 @@ export component SideNavItem inherits Rectangle {
         overflow: elide;
     }
     if root.dirty: Rectangle {
-        x: parent.width - 18px - self.width;
+        x: Locale.end-x(18px, self.width, parent.width);
         y: (parent.height - self.height) / 2;
         width: 7px;
         height: 7px;
@@ -106,12 +109,14 @@ export component Segmented inherits Rectangle {
     HorizontalLayout {
         padding: 3px;
         spacing: 3px;
-        for option[i] in root.options: Rectangle {
+        // In reading order: the first option is at the start edge.
+        for option[pos] in root.options: Rectangle {
+            property <int> i: Locale.rtl ? root.options.length - 1 - pos : pos;
             border-radius: 4px;
             background: i == root.index ? Theme.tan-14 : (seg-touch.has-hover ? Theme.tan-08 : transparent);
             animate background { duration: 150ms; }
             Text {
-                text: option;
+                text: root.options[i];
                 width: parent.width;
                 height: parent.height;
                 horizontal-alignment: center;

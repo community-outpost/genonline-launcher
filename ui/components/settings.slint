@@ -1,6 +1,7 @@
 import { Theme } from "../theme.slint";
 import { Checkbox } from "field.slint";
 import { TextFocus } from "window.slint";
+import { Locale } from "../locale.slint";
 
 // A setting row: label and one or two lines of description on the left, the control (children)
 // on the right. `lines` is how many description lines the row has room for.
@@ -12,35 +13,39 @@ export component SettingRow inherits Rectangle {
     in property <bool> last: false;
     height: root.hint == "" ? 48px : 34px + root.lines * 17px;
     clip: true;
-    HorizontalLayout {
-        spacing: 20px;
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            spacing: 2px;
-            Text {
-                text: root.label;
-                color: Theme.text;
-                font-size: 15px;
-                font-weight: 700;
-                overflow: elide;
-            }
-            if root.hint != "": Text {
-                text: root.hint;
-                color: Theme.muted;
-                font-size: 12.5px;
-                // One line elides, two wrap.
-                wrap: root.lines > 1 ? TextWrap.word-wrap : TextWrap.no-wrap;
-                overflow: elide;
-                height: root.lines * 16px;
-                vertical-alignment: top;
-            }
+    // The label column at the start edge, the control column at the end edge, 20 px apart.
+    VerticalLayout {
+        x: Locale.start-x(0px, self.width, parent.width);
+        width: parent.width - root.control-width - 20px;
+        height: parent.height;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.label;
+            horizontal-alignment: Locale.start;
+            color: Theme.text;
+            font-size: 15px;
+            font-weight: 700;
+            overflow: elide;
         }
-        VerticalLayout {
-            width: root.control-width;
-            alignment: center;
-            @children
+        if root.hint != "": Text {
+            text: root.hint;
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 12.5px;
+            // One line elides, two wrap.
+            wrap: root.lines > 1 ? TextWrap.word-wrap : TextWrap.no-wrap;
+            overflow: elide;
+            height: root.lines * 16px;
+            vertical-alignment: top;
         }
+    }
+    VerticalLayout {
+        x: Locale.end-x(0px, self.width, parent.width);
+        width: root.control-width;
+        height: parent.height;
+        alignment: center;
+        @children
     }
     if !root.last: Rectangle {
         y: parent.height - 1px;
@@ -60,9 +65,9 @@ export component Section inherits VerticalLayout {
     Rectangle {
         height: 30px;
         Text {
-            x: 0px;
+            x: Locale.start-x(0px, self.width, parent.width);
             y: parent.height - self.height - 7px;
-            horizontal-alignment: left;
+            horizontal-alignment: Locale.start;
             width: parent.width - (root.note == "" ? 0px : parent.width * 0.5);
             height: 16px;
             text: root.title.to-uppercase();
@@ -73,7 +78,7 @@ export component Section inherits VerticalLayout {
             overflow: elide;
         }
         if root.note != "": Text {
-            x: parent.width * 0.5;
+            x: Locale.end-x(0px, self.width, parent.width);
             y: parent.height - self.height - 7px;
             width: parent.width * 0.5;
             height: 16px;
@@ -81,7 +86,7 @@ export component Section inherits VerticalLayout {
             color: root.note-color;
             font-size: 13px;
             font-weight: 600;
-            horizontal-alignment: right;
+            horizontal-alignment: Locale.end;
             overflow: elide;
         }
         Rectangle {
@@ -122,10 +127,11 @@ export component NumberBox inherits Rectangle {
         clicked => { input.focus(); }
     }
     input := TextInput {
-        x: 10px;
+        x: Locale.start-x(10px, self.width, parent.width);
         width: parent.width - 20px - suffix-text.preferred-width - (root.suffix != "" ? 6px : 0px);
         height: parent.height;
         vertical-alignment: center;
+        horizontal-alignment: Locale.start;
         color: Theme.text;
         font-size: 15px;
         single-line: true;
@@ -146,7 +152,7 @@ export component NumberBox inherits Rectangle {
         }
     }
     suffix-text := Text {
-        x: parent.width - self.width - 10px;
+        x: Locale.end-x(10px, self.width, parent.width);
         height: parent.height;
         text: root.suffix;
         color: Theme.muted;
@@ -192,9 +198,10 @@ export component Slider inherits Rectangle {
             root.moved(next);
         }
     }
+    // The minimum is at the start edge: on the right in right-to-left languages.
     function at(x: length) -> float {
         return root.snap(root.minimum + (root.maximum - root.minimum)
-            * Math.clamp((x - root.thumb / 2) / max(1px, root.width - root.thumb), 0, 1));
+            * Locale.from-left(Math.clamp((x - root.thumb / 2) / max(1px, root.width - root.thumb), 0, 1)));
     }
 
     // Track
@@ -204,7 +211,7 @@ export component Slider inherits Rectangle {
         border-radius: 3px;
         background: Theme.panel-3;
         Rectangle {
-            x: 0px;
+            x: Locale.start-x(0px, self.width, parent.width);
             y: 0px;
             width: root.thumb / 2 + (root.width - root.thumb) * root.fraction;
             height: parent.height;
@@ -214,7 +221,7 @@ export component Slider inherits Rectangle {
     }
     // Thumb
     Rectangle {
-        x: (root.width - root.thumb) * root.fraction;
+        x: (root.width - root.thumb) * Locale.from-left(root.fraction);
         y: (parent.height - self.height) / 2;
         width: root.thumb;
         height: root.thumb;
@@ -225,7 +232,7 @@ export component Slider inherits Rectangle {
         animate border-color { duration: 120ms; }
     }
     if focus.has-focus: Rectangle {
-        x: (root.width - root.thumb) * root.fraction - 4px;
+        x: (root.width - root.thumb) * Locale.from-left(root.fraction) - 4px;
         y: (parent.height - root.thumb) / 2 - 4px;
         width: root.thumb + 8px;
         height: root.thumb + 8px;
@@ -236,11 +243,12 @@ export component Slider inherits Rectangle {
     focus := FocusScope {
         enabled: root.enabled;
         key-pressed(event) => {
-            if (event.text == Key.LeftArrow || event.text == Key.DownArrow) {
+            // Left and Right follow the screen: the left arrow means "less" only in left-to-right.
+            if ((event.text == Key.LeftArrow && !Locale.rtl) || (event.text == Key.RightArrow && Locale.rtl) || event.text == Key.DownArrow) {
                 root.report(root.snap(root.value - root.step));
                 return accept;
             }
-            if (event.text == Key.RightArrow || event.text == Key.UpArrow) {
+            if ((event.text == Key.RightArrow && !Locale.rtl) || (event.text == Key.LeftArrow && Locale.rtl) || event.text == Key.UpArrow) {
                 root.report(root.snap(root.value + root.step));
                 return accept;
             }
@@ -281,7 +289,7 @@ export component Slider inherits Rectangle {
 }
 
 // Slider with its value box (and unit) in one control.
-export component SliderBox inherits HorizontalLayout {
+export component SliderBox inherits Rectangle {
     in property <string> text;
     in property <string> suffix;
     in property <string> name;
@@ -290,22 +298,47 @@ export component SliderBox inherits HorizontalLayout {
     in property <float> step: 5;
     callback edited(string);
     callback committed();
-    spacing: 12px;
-    Slider {
-        horizontal-stretch: 1;
-        value: root.text.to-float();
-        minimum: root.minimum;
-        maximum: root.maximum;
-        step: root.step;
-        accessible-name: root.name;
-        moved(next) => { root.edited("\{Math.round(next)}"); }
+    min-width: 60px + 12px + 84px;
+    preferred-height: 36px;
+    // The slider at the start edge, its value box after it (the row is written twice: a
+    // `HorizontalLayout` cannot reverse its children).
+    if !Locale.rtl: HorizontalLayout {
+        spacing: 12px;
+        Slider {
+            horizontal-stretch: 1;
+            value: root.text.to-float();
+            minimum: root.minimum;
+            maximum: root.maximum;
+            step: root.step;
+            accessible-name: root.name;
+            moved(next) => { root.edited("\{Math.round(next)}"); }
+        }
+        NumberBox {
+            text: root.text;
+            suffix: root.suffix;
+            box-width: 84px;
+            edited(next) => { root.edited(next); }
+            committed => { root.committed(); }
+        }
     }
-    NumberBox {
-        text: root.text;
-        suffix: root.suffix;
-        box-width: 84px;
-        edited(next) => { root.edited(next); }
-        committed => { root.committed(); }
+    if Locale.rtl: HorizontalLayout {
+        spacing: 12px;
+        NumberBox {
+            text: root.text;
+            suffix: root.suffix;
+            box-width: 84px;
+            edited(next) => { root.edited(next); }
+            committed => { root.committed(); }
+        }
+        Slider {
+            horizontal-stretch: 1;
+            value: root.text.to-float();
+            minimum: root.minimum;
+            maximum: root.maximum;
+            step: root.step;
+            accessible-name: root.name;
+            moved(next) => { root.edited("\{Math.round(next)}"); }
+        }
     }
 }
 
@@ -314,11 +347,9 @@ export component DualHeader inherits Rectangle {
     in property <string> first;
     in property <string> second;
     height: 30px;
-    HorizontalLayout {
-        alignment: end;
-        Text { width: 84px; text: root.first; color: Theme.tan; font-size: 13px; font-weight: 700; letter-spacing: Theme.tracking(0.6px); horizontal-alignment: center; vertical-alignment: bottom; }
-        Text { width: 84px; text: root.second; color: Theme.tan; font-size: 13px; font-weight: 700; letter-spacing: Theme.tracking(0.6px); horizontal-alignment: center; vertical-alignment: bottom; }
-    }
+    // The columns sit at the end edge, the first one outermost from it last (reading order).
+    Text { x: Locale.end-x(84px, self.width, parent.width); y: 0px; width: 84px; height: parent.height; text: root.first; color: Theme.tan; font-size: 13px; font-weight: 700; letter-spacing: Theme.tracking(0.6px); horizontal-alignment: center; vertical-alignment: bottom; }
+    Text { x: Locale.end-x(0px, self.width, parent.width); y: 0px; width: 84px; height: parent.height; text: root.second; color: Theme.tan; font-size: 13px; font-weight: 700; letter-spacing: Theme.tracking(0.6px); horizontal-alignment: center; vertical-alignment: bottom; }
     Rectangle {
         y: parent.height - 1px;
         height: 1px;
@@ -332,8 +363,10 @@ export component DualRow inherits SettingRow {
     callback first-toggled(bool);
     callback second-toggled(bool);
     control-width: 168px;
-    HorizontalLayout {
+    // Two 84 px columns in the control column, matching `DualHeader`.
+    Rectangle {
         Rectangle {
+            x: Locale.rtl ? 84px : 0px;
             width: 84px;
             Checkbox {
                 x: (parent.width - self.width) / 2;
@@ -346,6 +379,7 @@ export component DualRow inherits SettingRow {
             }
         }
         Rectangle {
+            x: Locale.rtl ? 0px : 84px;
             width: 84px;
             Checkbox {
                 x: (parent.width - self.width) / 2;

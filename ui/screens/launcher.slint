@@ -1,4 +1,6 @@
 import { Theme } from "../theme.slint";
+import { Locale } from "../locale.slint";
+import { IconLabel } from "../components/iconlabel.slint";
 import { Icon } from "../components/icon.slint";
 import { Radar } from "../components/radar.slint";
 import { DragArea, TextFocus, WindowControls } from "../components/window.slint";
@@ -70,6 +72,40 @@ component HeaderButton inherits Rectangle {
     }
 }
 
+// The status dot of the live pill (a glow ring when the counters are shown, pulsing while checking).
+component LiveDot inherits Rectangle {
+    in property <bool> has-stats;
+    in property <bool> checking;
+    in property <float> phase;
+    width: 8px;
+    Rectangle {
+        x: -3px;
+        y: (parent.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: Theme.green.with-alpha(root.has-stats ? 0.2 : 0);
+    }
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: root.has-stats ? Theme.green : Theme.muted;
+        opacity: root.checking ? 0.45 + 0.55 * Math.abs(Math.sin(root.phase * 180deg)) : 1;
+    }
+}
+
+// The hairline between the two counters of the live pill.
+component Divider inherits Rectangle {
+    width: 1px;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 12px;
+        background: Theme.green.with-alpha(0.3);
+    }
+}
+
 // The live counters (or the network state) under the logo, in radar greens.
 component LivePill inherits Rectangle {
     in property <bool> has-stats;
@@ -81,48 +117,33 @@ component LivePill inherits Rectangle {
     in property <string> note;
     in property <bool> checking;
     private property <float> phase: Math.mod(animation-tick() / 1.2s, 1.0);
-    width: row.preferred-width;
+    // The width of the row below, from hidden twins of its texts (the row exists twice).
+    width: 28px + 8px + 10px + (root.has-stats
+        ? m-players.preferred-width + 4px + m-online.preferred-width + 10px + 1px + 10px
+            + m-lobbies.preferred-width + 4px + m-label.preferred-width
+        : m-note.preferred-width);
     height: 30px;
     border-radius: 15px;
     background: #0A170F.with-alpha(0.7);
     border-width: 1px;
     border-color: Theme.green.with-alpha(root.has-stats ? 0.28 : 0.16);
-    row := HorizontalLayout {
+    m-players := Text { visible: false; text: root.players-text; font-size: 13px; font-weight: 700; }
+    m-online := Text { visible: false; text: @tr("online"); font-size: 13px; }
+    m-lobbies := Text { visible: false; text: root.lobbies-text; font-size: 13px; font-weight: 700; }
+    m-label := Text { visible: false; text: @tr("open lobby" | "open lobbies" % root.lobbies); font-size: 13px; }
+    m-note := Text { visible: false; text: root.note; font-size: 13px; }
+    // The dot first, then the players, a divider and the lobbies (or the note), in reading order.
+    if !Locale.rtl: HorizontalLayout {
         padding-left: 14px;
         padding-right: 14px;
         spacing: 10px;
-        Rectangle {
-            width: 8px;
-            Rectangle {
-                x: -3px;
-                y: (parent.height - self.height) / 2;
-                width: 14px;
-                height: 14px;
-                border-radius: 7px;
-                background: Theme.green.with-alpha(root.has-stats ? 0.2 : 0);
-            }
-            Rectangle {
-                y: (parent.height - self.height) / 2;
-                width: 8px;
-                height: 8px;
-                border-radius: 4px;
-                background: root.has-stats ? Theme.green : Theme.muted;
-                opacity: root.checking ? 0.45 + 0.55 * Math.abs(Math.sin(root.phase * 180deg)) : 1;
-            }
-        }
+        LiveDot { has-stats: root.has-stats; checking: root.checking; phase: root.phase; }
         if root.has-stats: HorizontalLayout {
             spacing: 4px;
             Text { text: root.players-text; color: Theme.pill-value; font-size: 13px; font-weight: 700; vertical-alignment: center; }
             Text { text: @tr("online"); color: Theme.pill-text; font-size: 13px; vertical-alignment: center; }
         }
-        if root.has-stats: Rectangle {
-            width: 1px;
-            Rectangle {
-                y: (parent.height - self.height) / 2;
-                height: 12px;
-                background: Theme.green.with-alpha(0.3);
-            }
-        }
+        if root.has-stats: Divider { }
         if root.has-stats: HorizontalLayout {
             spacing: 4px;
             Text { text: root.lobbies-text; color: Theme.pill-value; font-size: 13px; font-weight: 700; vertical-alignment: center; }
@@ -134,6 +155,29 @@ component LivePill inherits Rectangle {
             font-size: 13px;
             vertical-alignment: center;
         }
+    }
+    if Locale.rtl: HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 10px;
+        if !root.has-stats: Text {
+            text: root.note;
+            color: Theme.muted;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+        if root.has-stats: HorizontalLayout {
+            spacing: 4px;
+            Text { text: @tr("open lobby" | "open lobbies" % root.lobbies); color: Theme.pill-text; font-size: 13px; vertical-alignment: center; }
+            Text { text: root.lobbies-text; color: Theme.pill-value; font-size: 13px; font-weight: 700; vertical-alignment: center; }
+        }
+        if root.has-stats: Divider { }
+        if root.has-stats: HorizontalLayout {
+            spacing: 4px;
+            Text { text: @tr("online"); color: Theme.pill-text; font-size: 13px; vertical-alignment: center; }
+            Text { text: root.players-text; color: Theme.pill-value; font-size: 13px; font-weight: 700; vertical-alignment: center; }
+        }
+        LiveDot { has-stats: root.has-stats; checking: root.checking; phase: root.phase; }
     }
 }
 
@@ -152,13 +196,14 @@ component PatchNotesCard inherits Rectangle {
     accessible-action-default => { root.clicked(); }
     animate border-color { duration: 150ms; }
     VerticalLayout {
-        x: 16px;
+        x: Locale.start-x(16px, self.width, parent.width);
         width: parent.width - 16px - 46px;
         alignment: center;
         spacing: 3px;
-        Text { text: @tr("Patch notes"); color: Theme.tan; font-size: 11px; font-weight: 700; }
+        Text { text: @tr("Patch notes"); horizontal-alignment: Locale.start; color: Theme.tan; font-size: 11px; font-weight: 700; }
         Text {
             text: @tr("What's new in {}", root.release);
+            horizontal-alignment: Locale.start;
             color: Theme.text;
             font-size: 14px;
             font-weight: 700;
@@ -166,7 +211,7 @@ component PatchNotesCard inherits Rectangle {
         }
     }
     Icon {
-        x: parent.width - 16px - self.width;
+        x: Locale.end-x(16px, self.width, parent.width);
         y: (parent.height - self.height) / 2;
         name: "arrow-right";
         size: 16px;
@@ -197,26 +242,17 @@ component LauncherUpdateNotice inherits Rectangle {
     accessible-enabled: root.enabled;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
     animate background, border-color { duration: 150ms; }
-    row := HorizontalLayout {
+    row := IconLabel {
         x: 14px;
         width: parent.width - 28px;
-        spacing: 8px;
-        alignment: center;
-        Icon {
-            y: (parent.height - self.height) / 2;
-            name: root.enabled ? "download" : "refresh";
-            size: 14px;
-            weight: 0.1;
-            tint: Theme.tan;
-        }
-        Text {
-            text: root.text;
-            color: Theme.text;
-            font-size: 12px;
-            font-weight: 700;
-            vertical-alignment: center;
-            overflow: elide;
-        }
+        icon: root.enabled ? "download" : "refresh";
+        icon-size: 14px;
+        weight: 0.1;
+        tint: Theme.tan;
+        text: root.text;
+        font-size: 12px;
+        font-weight: 700;
+        overflow: elide;
     }
     touch := TouchArea {
         enabled: root.enabled;
@@ -244,7 +280,7 @@ component VersionPicker inherits Rectangle {
     accessible-label: root.channel-name + ", " + root.version;
     accessible-action-default => { root.clicked(); }
     Rectangle {
-        x: 14px;
+        x: Locale.start-x(14px, self.width, parent.width);
         y: (parent.height - self.height) / 2;
         width: 8px;
         height: 8px;
@@ -252,15 +288,15 @@ component VersionPicker inherits Rectangle {
         background: root.test ? Theme.tan : Theme.green;
     }
     VerticalLayout {
-        x: 34px;
+        x: Locale.start-x(34px, self.width, parent.width);
         width: parent.width - 34px - 38px;
         alignment: center;
         spacing: 2px;
-        Text { text: root.channel-name; color: root.test ? Theme.tan : Theme.text; font-size: 14px; font-weight: 700; overflow: elide; }
-        Text { text: root.version; color: Theme.muted; font-size: 12px; overflow: elide; }
+        Text { text: root.channel-name; horizontal-alignment: Locale.start; color: root.test ? Theme.tan : Theme.text; font-size: 14px; font-weight: 700; overflow: elide; }
+        Text { text: root.version; horizontal-alignment: Locale.start; color: Theme.muted; font-size: 12px; overflow: elide; }
     }
     if root.enabled: Icon {
-        x: parent.width - 14px - self.width;
+        x: Locale.end-x(14px, self.width, parent.width);
         y: (parent.height - self.height) / 2;
         name: "chevron-up";
         size: 12px;
@@ -286,13 +322,21 @@ component MenuItem inherits Rectangle {
     accessible-checked: root.checked;
     accessible-label: root.text;
     accessible-action-default => { root.clicked(); }
-    HorizontalLayout {
+    if !Locale.rtl: HorizontalLayout {
         padding-left: 10px;
         padding-right: 10px;
         spacing: 10px;
         Text { width: 14px; text: root.checked ? "✓" : ""; color: Theme.tan; font-size: 14px; vertical-alignment: center; }
         Text { horizontal-stretch: 1; text: root.text; color: Theme.text; font-size: 14px; vertical-alignment: center; overflow: elide; }
         Text { text: root.detail; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
+    }
+    if Locale.rtl: HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        Text { text: root.detail; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
+        Text { horizontal-stretch: 1; text: root.text; horizontal-alignment: right; color: Theme.text; font-size: 14px; vertical-alignment: center; overflow: elide; }
+        Text { width: 14px; text: root.checked ? "✓" : ""; color: Theme.tan; font-size: 14px; vertical-alignment: center; }
     }
     touch := TouchArea {
         clicked => { root.clicked(); }
@@ -322,26 +366,18 @@ component PlayButton inherits Rectangle {
         border-top-right-radius: 4px;
         background: root.lit ? Theme.sand : Theme.tan;
         animate background { duration: 150ms; }
-        HorizontalLayout {
-            alignment: center;
+        IconLabel {
             spacing: 12px;
-            Icon {
-                y: (parent.height - self.height) / 2;
-                name: "play";
-                size: 16px;
-                filled: true;
-                weight: 0;
-                tint: Theme.ink;
-            }
-            Text {
-                text: root.text.to-uppercase();
-                color: Theme.ink;
-                // Long German labels step down so they stay inside the button.
-                font-size: root.text.character-count > 14 ? 16px : 20px;
-                font-weight: 700;
-                letter-spacing: Theme.tracking(root.text.character-count > 14 ? 0.5px : 0.8px);
-                vertical-alignment: center;
-            }
+            icon: "play";
+            filled: true;
+            weight: 0;
+            tint: Theme.ink;
+            text: root.text.to-uppercase();
+            text-color: Theme.ink;
+            // Long German labels step down so they stay inside the button.
+            font-size: root.text.character-count > 14 ? 16px : 20px;
+            font-weight: 700;
+            letter-spacing: Theme.tracking(root.text.character-count > 14 ? 0.5px : 0.8px);
         }
     }
     if focus.has-focus: Rectangle {
@@ -391,7 +427,7 @@ component ProgressButton inherits Rectangle {
     accessible-enabled: root.can-cancel;
     accessible-action-default => { if (root.can-cancel) { root.cancel(); } }
     Rectangle {
-        x: 0px;
+        x: Locale.start-x(0px, self.width, parent.width);
         width: parent.width * clamp(root.progress, 0, 1);
         background: Theme.tan.with-alpha(0.32);
         animate width { duration: 200ms; }
@@ -409,11 +445,14 @@ component ProgressButton inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    if root.armed: HorizontalLayout {
-        alignment: center;
-        spacing: 8px;
-        Icon { y: (parent.height - self.height) / 2; name: "x"; size: 14px; weight: 0.13; tint: Theme.text; }
-        Text { text: root.cancel-text; color: Theme.text; font-size: 17px; font-weight: 700; vertical-alignment: center; }
+    if root.armed: IconLabel {
+        icon: "x";
+        icon-size: 14px;
+        weight: 0.13;
+        tint: Theme.text;
+        text: root.cancel-text;
+        font-size: 17px;
+        font-weight: 700;
     }
     touch := TouchArea {
         enabled: root.can-cancel;
@@ -562,24 +601,25 @@ export component LauncherScreen inherits FocusScope {
             height: 1px;
             background: Theme.topbar-line;
         }
-        HorizontalLayout {
-            x: root.gutter;
-            width: self.preferred-width;
-            spacing: 28px;
-            HeaderTab {
-                text: @tr("Play");
-                current: root.home;
-                clicked => { root.go-home(); }
-            }
-            // Replays and Versions tabs go here (out of scope for v1).
-            HeaderTab {
-                text: @tr("Patch notes");
-                enabled: root.patch-notes-available;
-                clicked => { root.open-patch-notes(); }
-            }
+        // The tabs start at the start edge; the window controls stay top right, so in a
+        // right-to-left language the tabs start just left of them.
+        play-tab := HeaderTab {
+            x: Locale.rtl ? parent.width - 92px - 16px - self.width : root.gutter;
+            height: parent.height;
+            text: @tr("Play");
+            current: root.home;
+            clicked => { root.go-home(); }
+        }
+        // Replays and Versions tabs go here (out of scope for v1).
+        HeaderTab {
+            x: Locale.rtl ? play-tab.x - 28px - self.width : play-tab.x + play-tab.width + 28px;
+            height: parent.height;
+            text: @tr("Patch notes");
+            enabled: root.patch-notes-available;
+            clicked => { root.open-patch-notes(); }
         }
         options-button := HeaderButton {
-            x: controls.x - 8px - self.width;
+            x: Locale.rtl ? root.gutter : controls.x - 8px - self.width;
             y: (parent.height - self.height) / 2;
             icon: "cog";
             label: @tr("Options");
@@ -588,7 +628,7 @@ export component LauncherScreen inherits FocusScope {
             clicked => { root.launcher-view = 1; }
         }
         HeaderButton {
-            x: options-button.x - self.width;
+            x: Locale.rtl ? options-button.x + options-button.width : options-button.x - self.width;
             y: (parent.height - self.height) / 2;
             icon: "help";
             label: @tr("Help");
@@ -609,19 +649,19 @@ export component LauncherScreen inherits FocusScope {
         Radar {
             // 560 px in the 960 x 600 design, centred at 2/3 of the width; grows with taller windows.
             width: max(560px, parent.height * 1.24);
-            x: parent.width * 2 / 3 - self.width / 2;
+            x: parent.width * (Locale.rtl ? 1 : 2) / 3 - self.width / 2;
             y: (parent.height - self.height) / 2;
             lobbies: root.has-stats ? min(root.lobbies, 5) : 0;
         }
         // Scrims: left-to-right and bottom-up, so the text and the card read over the radar.
         Rectangle {
-            background: @linear-gradient(90deg, #0A1210EB 0%, #0A12108C 38%, #0A121000 62%);
+            background: @linear-gradient(Locale.rtl ? 270deg : 90deg, #0A1210EB 0%, #0A12108C 38%, #0A121000 62%);
         }
         Rectangle {
             background: @linear-gradient(0deg, #0A1210E6 0%, #0A121000 30%);
         }
         Image {
-            x: 40px;
+            x: Locale.start-x(40px, self.width, parent.width);
             y: 40px;
             height: 96px;
             width: 96px * 2164 / 820;
@@ -629,7 +669,7 @@ export component LauncherScreen inherits FocusScope {
             image-fit: contain;
         }
         if root.has-stats || root.home-note != "": LivePill {
-            x: 40px;
+            x: Locale.start-x(40px, self.width, parent.width);
             y: 152px;
             has-stats: root.has-stats;
             players-text: root.players-text;
@@ -639,26 +679,26 @@ export component LauncherScreen inherits FocusScope {
             checking: root.home-state == 1;
         }
         if root.patch-notes-available: PatchNotesCard {
-            x: 40px;
+            x: Locale.start-x(40px, self.width, parent.width);
             y: parent.height - 28px - self.height;
             release: root.patch-notes-release;
             clicked => { root.open-patch-notes(); }
         }
         if root.launcher-update-text != "" && !root.game-running: LauncherUpdateNotice {
-            x: parent.width - root.gutter - self.width;
+            x: Locale.end-x(root.gutter, self.width, parent.width);
             y: 16px;
             text: root.launcher-update-text;
             enabled: root.launcher-update-enabled;
             clicked => { root.launcher-update(); }
         }
         if root.storage-note != "": Text {
-            x: parent.width - root.gutter - self.width;
+            x: Locale.end-x(root.gutter, self.width, parent.width);
             y: parent.height - 12px - self.height;
             width: min(self.preferred-width, parent.width - 420px);
             text: root.storage-note;
             color: Theme.legal;
             font-size: 11px;
-            horizontal-alignment: right;
+            horizontal-alignment: Locale.end;
             overflow: elide;
         }
     }
@@ -677,7 +717,7 @@ export component LauncherScreen inherits FocusScope {
             background: Theme.line;
         }
         VersionPicker {
-            x: root.gutter;
+            x: Locale.start-x(root.gutter, self.width, parent.width);
             y: (parent.height - self.height) / 2;
             channel-name: root.channel == 1 ? root.test-name : root.live-name;
             version: root.channel == 1 ? root.test-version : root.release-text;
@@ -703,7 +743,7 @@ export component LauncherScreen inherits FocusScope {
             cancel => { root.secondary-action(); }
         }
         VerticalLayout {
-            x: parent.width - root.gutter - parent.side;
+            x: Locale.end-x(root.gutter, self.width, parent.width);
             width: parent.side;
             alignment: center;
             spacing: 3px;
@@ -712,21 +752,21 @@ export component LauncherScreen inherits FocusScope {
                 color: Theme.text;
                 font-size: 14px;
                 font-weight: 700;
-                horizontal-alignment: right;
+                horizontal-alignment: Locale.end;
                 overflow: elide;
             }
             if root.note != "": Text {
                 text: root.note;
                 color: root.note-tone == "danger" ? Theme.danger-text : root.note-tone == "tan" ? Theme.tan : Theme.muted;
                 font-size: 12px;
-                horizontal-alignment: right;
+                horizontal-alignment: Locale.end;
                 overflow: elide;
             }
             // Play without updating / Play anyway (Cancel lives on the progress button).
             if root.secondary-text != "" && !root.cancel-available: HorizontalLayout {
-                alignment: end;
+                alignment: Locale.pack-end;
                 Text {
-                    text: root.secondary-text + " →";
+                    text: root.secondary-text + (Locale.rtl ? " ←" : " →");
                     color: !root.secondary-enabled ? Theme.muted : (link-touch.has-hover ? Theme.sand : Theme.tan);
                     font-size: 12px;
                     font-weight: 700;
@@ -737,24 +777,20 @@ export component LauncherScreen inherits FocusScope {
                     }
                 }
             }
-            HorizontalLayout {
+            // Anti-cheat, a dot and the patch fact, in reading order from the start edge.
+            if !Locale.rtl: HorizontalLayout {
                 alignment: end;
                 spacing: 8px;
-                HorizontalLayout {
+                IconLabel {
                     spacing: 5px;
-                    Icon {
-                        y: (parent.height - self.height) / 2;
-                        name: root.anticheat-ready ? "check" : "alert";
-                        size: root.anticheat-ready ? 11px : 12px;
-                        weight: root.anticheat-ready ? 0.125 : 0.1;
-                        tint: root.anticheat-ready ? Theme.green : Theme.tan;
-                    }
-                    Text {
-                        text: root.anticheat-text;
-                        color: root.anticheat-ready ? Theme.muted : Theme.tan;
-                        font-size: 12px;
-                        vertical-alignment: center;
-                    }
+                    pack: stretch;
+                    icon: root.anticheat-ready ? "check" : "alert";
+                    icon-size: root.anticheat-ready ? 11px : 12px;
+                    weight: root.anticheat-ready ? 0.125 : 0.1;
+                    tint: root.anticheat-ready ? Theme.green : Theme.tan;
+                    text: root.anticheat-text;
+                    text-color: root.anticheat-ready ? Theme.muted : Theme.tan;
+                    font-size: 12px;
                 }
                 if root.patch-fact != "": Rectangle {
                     width: 3px;
@@ -770,6 +806,36 @@ export component LauncherScreen inherits FocusScope {
                     color: root.patch-fact-warn ? Theme.tan : Theme.muted;
                     font-size: 12px;
                     vertical-alignment: center;
+                }
+            }
+            if Locale.rtl: HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                if root.patch-fact != "": Text {
+                    text: root.patch-fact;
+                    color: root.patch-fact-warn ? Theme.tan : Theme.muted;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                if root.patch-fact != "": Rectangle {
+                    width: 3px;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        height: 3px;
+                        border-radius: 1.5px;
+                        background: Theme.line;
+                    }
+                }
+                IconLabel {
+                    spacing: 5px;
+                    pack: stretch;
+                    icon: root.anticheat-ready ? "check" : "alert";
+                    icon-size: root.anticheat-ready ? 11px : 12px;
+                    weight: root.anticheat-ready ? 0.125 : 0.1;
+                    tint: root.anticheat-ready ? Theme.green : Theme.tan;
+                    text: root.anticheat-text;
+                    text-color: root.anticheat-ready ? Theme.muted : Theme.tan;
+                    font-size: 12px;
                 }
             }
         }
@@ -807,7 +873,7 @@ export component LauncherScreen inherits FocusScope {
         clicked => { root.channel-menu-open = false; }
     }
     if root.channel-menu-open && root.home: Rectangle {
-        x: root.gutter;
+        x: Locale.start-x(root.gutter, self.width, root.width);
         y: bar.y + (bar.height - 52px) / 2 - 8px - self.height;
         width: 280px;
         height: menu.preferred-height;
@@ -822,9 +888,11 @@ export component LauncherScreen inherits FocusScope {
             padding: 6px;
             spacing: 2px;
             HorizontalLayout {
-                padding-left: 10px;
+                padding-left: Locale.left(10px, 0px);
+                padding-right: Locale.right(10px, 0px);
                 height: 24px;
                 Text {
+                    horizontal-alignment: Locale.start;
                     text: @tr("Channel");
                     color: Theme.muted;
                     font-size: 11px;

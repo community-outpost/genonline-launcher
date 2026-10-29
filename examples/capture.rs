@@ -1557,6 +1557,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             language.select_for_slint();
             app.global::<Theme>()
                 .set_joined_script(language.joins_letters());
+            app.global::<Locale>().set_rtl(language.is_rtl());
             selected = language;
         }
         app.window()

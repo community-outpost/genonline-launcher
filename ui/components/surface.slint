@@ -1,5 +1,7 @@
 import { Theme } from "../theme.slint";
 import { Icon } from "icon.slint";
+import { Locale } from "../locale.slint";
+import { IconLabel } from "iconlabel.slint";
 
 // Panel gradient card with a 1px ring and a 1px top highlight.
 export component Plate inherits Rectangle {
@@ -33,7 +35,7 @@ export component Plate inherits Rectangle {
         background: Theme.plate-top;
     }
     if root.accent: Rectangle {
-        x: 0px;
+        x: Locale.start-x(0px, self.width, parent.width);
         y: 0px;
         width: 3px;
         height: parent.height;
@@ -62,26 +64,18 @@ export component StatusPill inherits Rectangle {
         : root.tone == "muted" ? Theme.panel-3
         : root.tone == "danger" ? Theme.danger.with-alpha(0.18)
         : Theme.green-14;
-    preferred-width: pill-text.preferred-width + 22px + (root.icon != "" ? 20px : 0px);
+    preferred-width: pill.text-width + 22px + (root.icon != "" ? 20px : 0px);
 
-    HorizontalLayout {
-        alignment: center;
+    pill := IconLabel {
         spacing: 6px;
-        padding-left: 11px;
-        padding-right: 11px;
-        if root.icon != "": Icon {
-            name: root.icon;
-            size: 14px;
-            tint: root.fg;
-            y: (parent.height - self.height) / 2;
-        }
-        pill-text := Text {
-            text: root.text;
-            color: root.fg;
-            font-size: 12.5px;
-            font-weight: 700;
-            vertical-alignment: center;
-        }
+        pad: 11px;
+        icon: root.icon;
+        icon-size: 14px;
+        tint: root.fg;
+        text: root.text;
+        text-color: root.fg;
+        font-size: 12.5px;
+        font-weight: 700;
     }
 }
 
@@ -134,28 +128,29 @@ export component KeyValue inherits Rectangle {
     in property <bool> last: false;
     height: 48px;
     Text {
-        x: 0px;
+        x: Locale.start-x(0px, self.width, parent.width);
         width: parent.width * 0.38;
         height: parent.height;
         text: root.label;
+        horizontal-alignment: Locale.start;
         color: Theme.muted;
         font-size: 14px;
         vertical-alignment: center;
         overflow: elide;
     }
     if root.value != "": Text {
-        x: parent.width * 0.4;
+        x: Locale.end-x(0px, self.width, parent.width);
         width: parent.width * 0.6;
         height: parent.height;
         text: root.value;
         color: Theme.text;
         font-size: 14px;
         vertical-alignment: center;
-        horizontal-alignment: right;
+        horizontal-alignment: Locale.end;
         overflow: elide;
     }
     HorizontalLayout {
-        alignment: end;
+        alignment: Locale.pack-end;
         @children
     }
     if !root.last: Rectangle {
@@ -173,7 +168,7 @@ export component ProgressBar inherits Rectangle {
     background: Theme.panel-3;
     clip: true;
     Rectangle {
-        x: 0px;
+        x: Locale.start-x(0px, self.width, parent.width);
         width: parent.width * Math.clamp(root.value, 0, 1);
         height: parent.height;
         border-radius: 999px;

@@ -287,4 +287,60 @@ fn options_controls_report_edits() {
         (app.get_options_prompt(), closes.get(), discards.get()),
         (0, 1, 1)
     );
+
+    // The same controls in Arabic: the layout is mirrored, so the track, the check box columns
+    // and the Back row sit on the other side of the window and the slider's minimum is at its
+    // start edge (the right).
+    app.global::<Locale>().set_rtl(true);
+    app.window().set_size(slint::LogicalSize::new(1280., 800.));
+    app.set_options_prompt(0);
+    app.global::<Prefs>().set_has_changes(false);
+
+    // Audio: the Music slider track spans x 128..292 at y 174 (the controls are at the left).
+    log.borrow_mut().clear();
+    open(&app, 2, &model());
+    click(&app, 173., 174.);
+    assert_eq!(
+        log.borrow().last().map(String::as_str),
+        Some("text MusicVolume=75"),
+        "a quarter of the way from the left is three quarters of the range: {:?}",
+        log.borrow()
+    );
+    log.borrow_mut().clear();
+    click(&app, 173., 174.);
+    log.borrow_mut().clear();
+    press(&app, Key::RightArrow);
+    press(&app, Key::LeftArrow);
+    press(&app, Key::Home);
+    assert_eq!(
+        *log.borrow(),
+        [
+            "text MusicVolume=50",
+            "text MusicVolume=60",
+            "text MusicVolume=0"
+        ],
+        "Right is \"less\" and Left is \"more\" when the minimum is on the right"
+    );
+
+    // Social: the "In game" column is the right one of the pair (x 158), "In menus" the left one.
+    log.borrow_mut().clear();
+    open(&app, 3, &model());
+    click(&app, 158., 308.);
+    click(&app, 74., 308.);
+    assert_eq!(
+        *log.borrow(),
+        [
+            "check FriendOnlineInGame=false",
+            "check FriendOnlineInMenus=false"
+        ],
+        "{:?}",
+        log.borrow()
+    );
+
+    // Back sits at the right end of the sidebar: the left end is the page now.
+    app.set_launcher_view(1);
+    slint::platform::update_timers_and_animations();
+    click(&app, 1180., 76.);
+    assert_eq!(app.get_launcher_view(), 0, "Back is at the right now");
+    app.global::<Locale>().set_rtl(false);
 }

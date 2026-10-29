@@ -1,4 +1,5 @@
 import { Theme } from "../theme.slint";
+import { Locale, StartBox } from "../locale.slint";
 import { Icon } from "../components/icon.slint";
 import { GoButton } from "../components/button.slint";
 import { Field, Select, Checkbox } from "../components/field.slint";
@@ -10,7 +11,7 @@ import { DragArea, WindowControls } from "../components/window.slint";
 component Scrims inherits Rectangle {
     // The website hero scrims, in order: horizontal, bottom, top.
     Rectangle {
-        background: @linear-gradient(90deg, #0B1114 0%, #0B1114.with-alpha(0.82) 34%, #0B1114.with-alpha(0.25) 72%, #0B1114.with-alpha(0.4) 100%);
+        background: @linear-gradient(Locale.rtl ? 270deg : 90deg, #0B1114 0%, #0B1114.with-alpha(0.82) 34%, #0B1114.with-alpha(0.25) 72%, #0B1114.with-alpha(0.4) 100%);
     }
     Rectangle {
         background: @linear-gradient(0deg, #0B1114 0%, transparent 30%);
@@ -18,6 +19,30 @@ component Scrims inherits Rectangle {
     Rectangle {
         background: @linear-gradient(180deg, #0B1114.with-alpha(0.6) 0%, transparent 18%);
     }
+}
+
+// An icon beside a wrapping text, in reading order (the icon is a conditional child on either side
+// of the text). `dy` nudges the icon to the first line.
+component IconLine inherits HorizontalLayout {
+    in property <string> icon;
+    in property <color> tint: Theme.tan;
+    in property <length> dy: 2px;
+    in property <length> gap: 10px;
+    in property <string> text;
+    in property <color> text-color: Theme.muted;
+    in property <length> font-size: 14px;
+    in property <int> font-weight: 400;
+    spacing: root.gap;
+    if !Locale.rtl: Icon { name: root.icon; size: 16px; tint: root.tint; y: root.dy; }
+    Text {
+        text: root.text;
+        horizontal-alignment: Locale.start;
+        color: root.text-color;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        wrap: word-wrap;
+    }
+    if Locale.rtl: Icon { name: root.icon; size: 16px; tint: root.tint; y: root.dy; }
 }
 
 component ErrorPlate inherits Rectangle {
@@ -30,15 +55,16 @@ component ErrorPlate inherits Rectangle {
     background: Theme.danger.with-alpha(0.10);
     clip: true;
     Rectangle {
-        x: 0px;
+        x: Locale.start-x(0px, self.width, parent.width);
         width: 3px;
         height: parent.height;
         background: Theme.danger;
     }
     Text {
-        x: 22px;
+        x: Locale.start-x(22px, self.width, parent.width);
         width: parent.width - 40px;
         height: parent.height;
+        horizontal-alignment: Locale.start;
         text: root.message;
         color: Theme.danger-text;
         font-size: 15px;
@@ -57,7 +83,7 @@ component CandidateCard inherits Plate {
     interactive: true;
     Rectangle {
         Rectangle {
-            x: 18px;
+            x: Locale.start-x(18px, self.width, parent.width);
             y: (parent.height - self.height) / 2;
             width: 40px;
             height: 40px;
@@ -72,9 +98,10 @@ component CandidateCard inherits Plate {
             }
         }
         Text {
-            x: 74px;
+            x: Locale.start-x(74px, self.width, parent.width);
             y: 15px;
             width: parent.width - 74px - 100px;
+            horizontal-alignment: Locale.start;
             text: root.title;
             color: Theme.text;
             font-size: 16px;
@@ -82,9 +109,10 @@ component CandidateCard inherits Plate {
             overflow: elide;
         }
         Text {
-            x: 74px;
+            x: Locale.start-x(74px, self.width, parent.width);
             y: 40px;
             width: parent.width - 74px - 20px;
+            horizontal-alignment: Locale.start;
             text: root.path;
             color: Theme.muted;
             font-size: 13px;
@@ -92,10 +120,64 @@ component CandidateCard inherits Plate {
         }
         Tag {
             width: self.preferred-width;
-            x: parent.width - self.width - 18px;
+            x: Locale.end-x(18px, self.width, parent.width);
             y: 14px;
             text: root.tag;
         }
+    }
+}
+
+// Review: the game folder, its version and the patch.
+component FolderPlate inherits Plate {
+    in property <string> game-path;
+    in property <string> exe-text;
+    in property <string> exe-tone: "tan";
+    in property <string> patch-text;
+    in property <string> patch-tone: "tan";
+    pad: 18px;
+    gap: 0px;
+    Text {
+        text: @tr("Game folder");
+        horizontal-alignment: Locale.start;
+        color: Theme.text;
+        font-size: 20px;
+        font-weight: 700;
+        height: 28px;
+    }
+    KeyValue { label: @tr("Folder"); value: root.game-path; }
+    KeyValue {
+        label: @tr("Executable version");
+        StatusPill { tone: root.exe-tone; icon: root.exe-tone == "green" ? "check" : "shield"; text: root.exe-text; y: (parent.height - self.height) / 2; }
+    }
+    KeyValue {
+        last: true;
+        label: @tr("Community patch");
+        StatusPill { tone: root.patch-tone; icon: root.patch-tone == "green" ? "check" : "shield"; text: root.patch-text; y: (parent.height - self.height) / 2; }
+    }
+}
+
+// Review: what Setup will and will not do.
+component WhatPlate inherits Plate {
+    pad: 18px;
+    gap: 8px;
+    accent: true;
+    Text {
+        text: @tr("What happens");
+        horizontal-alignment: Locale.start;
+        color: Theme.text;
+        font-size: 20px;
+        font-weight: 700;
+        height: 26px;
+    }
+    for line in [
+        @tr("Your game folder and language are saved for this launcher."),
+        @tr("Your game files are only read, never changed."),
+        @tr("Nothing is downloaded or installed yet."),
+    ]: IconLine {
+        icon: "check";
+        tint: Theme.green;
+        text: line;
+        text-color: Theme.nav;
     }
 }
 
@@ -132,9 +214,10 @@ export component InstallerScreen inherits Rectangle {
                 background: Theme.topbar-line;
             }
             Text {
-                x: 28px;
+                x: Locale.rtl ? parent.width - 92px - 16px - self.width : 28px;
                 height: parent.height;
                 text: @tr("Unofficial community project");
+                horizontal-alignment: Locale.start;
                 color: Theme.legal;
                 font-size: 12.5px;
                 vertical-alignment: center;
@@ -144,13 +227,13 @@ export component InstallerScreen inherits Rectangle {
                 y: 0px;
             }
             Text {
-                x: parent.width - self.width - 92px - 16px;
+                x: Locale.rtl ? 28px : parent.width - self.width - 92px - 16px;
                 height: parent.height;
                 text: @tr("Setup");
                 color: Theme.legal;
                 font-size: 12.5px;
                 vertical-alignment: center;
-                horizontal-alignment: right;
+                horizontal-alignment: Locale.end;
             }
         }
         // Header
@@ -163,7 +246,7 @@ export component InstallerScreen inherits Rectangle {
                 background: Theme.line;
             }
             Image {
-                x: 28px;
+                x: Locale.start-x(28px, self.width, parent.width);
                 y: 10px;
                 height: 40px;
                 width: 106px;
@@ -172,25 +255,27 @@ export component InstallerScreen inherits Rectangle {
             }
             StatusPill {
                 width: self.preferred-width;
-                x: parent.width - self.width - 28px;
+                x: Locale.end-x(28px, self.width, parent.width);
                 y: (parent.height - self.height) / 2;
                 tone: "muted";
                 text: @tr("Step {} of 4", root.stage + 1);
             }
         }
-        // Body
-        HorizontalLayout {
+        // Body: the step rail at the start edge and the page beside it
+        Rectangle {
             // Step rail
             Rectangle {
+                x: Locale.start-x(0px, self.width, parent.width);
                 width: 248px;
                 VerticalLayout {
-                    padding-left: 20px;
-                    padding-right: 18px;
+                    padding-left: Locale.left(20px, 18px);
+                    padding-right: Locale.right(20px, 18px);
                     padding-top: 22px;
                     padding-bottom: 20px;
                     spacing: 6px;
                     Text {
                         text: @tr("Setup");
+                        horizontal-alignment: Locale.start;
                         color: Theme.legal;
                         font-size: 13px;
                         font-weight: 700;
@@ -205,19 +290,17 @@ export component InstallerScreen inherits Rectangle {
                         pad: 16px;
                         gap: 8px;
                         accent: true;
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Icon { name: "shield"; size: 16px; tint: Theme.tan; y: 1px; }
-                            Text {
-                                text: @tr("Your game files stay untouched.");
-                                color: Theme.text;
-                                font-size: 14px;
-                                font-weight: 700;
-                                wrap: word-wrap;
-                            }
+                        IconLine {
+                            gap: 8px;
+                            icon: "shield";
+                            dy: 1px;
+                            text: @tr("Your game files stay untouched.");
+                            text-color: Theme.text;
+                            font-weight: 700;
                         }
                         Text {
                             text: @tr("Setup does not install or download anything yet.");
+                            horizontal-alignment: Locale.start;
                             color: Theme.muted;
                             font-size: 13px;
                             wrap: word-wrap;
@@ -225,14 +308,15 @@ export component InstallerScreen inherits Rectangle {
                     }
                 }
                 Rectangle {
-                    x: parent.width - 1px;
+                    x: Locale.end-x(0px, self.width, parent.width);
                     width: 1px;
                     background: Theme.topbar-line;
                 }
             }
             // Content
             Rectangle {
-                horizontal-stretch: 1;
+                x: Locale.rtl ? 0px : 248px;
+                width: parent.width - 248px;
                 // Stage 0: hero
                 if root.stage == 0: Rectangle {
                     x: 24px;
@@ -258,62 +342,69 @@ export component InstallerScreen inherits Rectangle {
                         alignment: center;
                         spacing: 16px;
                         HorizontalLayout {
-                            alignment: start;
+                            alignment: Locale.pack-start;
                             NoticeTag { text: @tr("PREVIEW BUILD"); }
                         }
                         VerticalLayout {
                             Text {
                                 text: @tr("WELCOME TO");
+                                horizontal-alignment: Locale.start;
                                 color: Theme.text;
                                 font-size: 44px;
                                 font-weight: 700;
                             }
                             Text {
                                 text: "GENERALS ONLINE.";
+                                horizontal-alignment: Locale.start;
                                 color: Theme.tan;
                                 font-size: 44px;
                                 font-weight: 700;
                             }
                         }
-                        Text {
-                            text: @tr("One home for setup and play. Start by choosing your language.");
-                            color: Theme.muted;
-                            font-size: 17px;
-                            wrap: word-wrap;
-                            max-width: 520px;
-                        }
-                        VerticalLayout {
-                            spacing: 8px;
-                            max-width: 280px;
+                        StartBox {
+                            max: 520px;
                             Text {
-                                text: @tr("Language");
-                                color: Theme.text;
-                                font-size: 14px;
-                                font-weight: 700;
-                            }
-                            Select {
-                                options: ["English", "Deutsch", "Русский", "العربية"];
-                                index <=> root.language;
-                                selected(index) => { root.language-changed(index); }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: 10px;
-                            max-width: 560px;
-                            Icon { name: "shield"; size: 16px; tint: Theme.muted; y: 2px; }
-                            Text {
-                                text: @tr("Setup only checks for your game files and remembers where they are. It does not install or modify the game.");
+                                text: @tr("One home for setup and play. Start by choosing your language.");
+                                horizontal-alignment: Locale.start;
                                 color: Theme.muted;
-                                font-size: 13.5px;
+                                font-size: 17px;
                                 wrap: word-wrap;
+                            }
+                        }
+                        StartBox {
+                            max: 280px;
+                            VerticalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: @tr("Language");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.text;
+                                    font-size: 14px;
+                                    font-weight: 700;
+                                }
+                                Select {
+                                    options: ["English", "Deutsch", "Русский", "العربية"];
+                                    index <=> root.language;
+                                    selected(index) => { root.language-changed(index); }
+                                }
+                            }
+                        }
+                        StartBox {
+                            max: 560px;
+                            IconLine {
+                                gap: 10px;
+                                icon: "shield";
+                                tint: Theme.muted;
+                                text: @tr("Setup only checks for your game files and remembers where they are. It does not install or modify the game.");
+                                font-size: 13.5px;
                             }
                         }
                     }
                 }
                 // Stage 1: game location
                 if root.stage == 1: VerticalLayout {
-                    padding-left: 32px;
-                    padding-right: 28px;
+                    padding-left: Locale.left(32px, 28px);
+                    padding-right: Locale.right(32px, 28px);
                     padding-top: 18px;
                     padding-bottom: 10px;
                     spacing: 10px;
@@ -321,12 +412,14 @@ export component InstallerScreen inherits Rectangle {
                         spacing: 6px;
                         Text {
                             text: @tr("LOCATE YOUR GAME.");
+                            horizontal-alignment: Locale.start;
                             color: Theme.text;
                             font-size: 30px;
                             font-weight: 700;
                         }
                         Text {
                             text: @tr("Use your existing Zero Hour folder. Your files stay untouched.");
+                            horizontal-alignment: Locale.start;
                             color: Theme.muted;
                             font-size: 15px;
                         }
@@ -336,11 +429,12 @@ export component InstallerScreen inherits Rectangle {
                         gap: 12px;
                         Text {
                             text: @tr("Full game folder path");
+                            horizontal-alignment: Locale.start;
                             color: Theme.text;
                             font-size: 15px;
                             font-weight: 700;
                         }
-                        HorizontalLayout {
+                        if !Locale.rtl: HorizontalLayout {
                             spacing: 10px;
                             Field {
                                 text <=> root.game-path;
@@ -350,38 +444,49 @@ export component InstallerScreen inherits Rectangle {
                             }
                             GoButton { kind: "outline"; text: @tr("Browse"); icon: "folder"; clicked => { root.browse(); } }
                         }
+                        if Locale.rtl: HorizontalLayout {
+                            spacing: 10px;
+                            GoButton { kind: "outline"; text: @tr("Browse"); icon: "folder"; clicked => { root.browse(); } }
+                            Field {
+                                text <=> root.game-path;
+                                placeholder: "C:\\Games\\Zero Hour";
+                                invalid: root.error-message != "";
+                                accepted => { root.advance(); }
+                            }
+                        }
                         Text {
                             text: @tr("Looks for Generals.exe and W3DZH.big. Their presence does not verify a version or file integrity.");
+                            horizontal-alignment: Locale.start;
                             color: Theme.muted;
                             font-size: 13px;
                             wrap: word-wrap;
                         }
                     }
                     ErrorPlate { message: root.error-message; }
-                    HorizontalLayout {
-                        spacing: 10px;
-                        alignment: start;
-                        Text {
-                            text: @tr("Detected on this PC");
-                            color: Theme.text;
-                            font-size: 20px;
-                            font-weight: 700;
-                            vertical-alignment: center;
-                        }
+                    Text {
+                        text: @tr("Detected on this PC");
+                        horizontal-alignment: Locale.start;
+                        color: Theme.text;
+                        font-size: 20px;
+                        font-weight: 700;
+                        vertical-alignment: center;
                     }
                     if root.candidates.length == 0: Text {
                         text: @tr("No Zero Hour installation was found automatically. Use Browse to pick your folder.");
+                        horizontal-alignment: Locale.start;
                         color: Theme.muted;
                         font-size: 14.5px;
                         wrap: word-wrap;
                     }
                     HorizontalLayout {
                         spacing: 12px;
-                        for candidate[i] in root.candidates: CandidateCard {
-                            title: candidate.title;
-                            path: candidate.path;
-                            tag: candidate.tag;
-                            accent: candidate.path == root.game-path;
+                        // In reading order: the first folder is at the start edge.
+                        for pos in root.candidates.length: CandidateCard {
+                            property <int> i: Locale.rtl ? root.candidates.length - 1 - pos : pos;
+                            title: root.candidates[i].title;
+                            path: root.candidates[i].path;
+                            tag: root.candidates[i].tag;
+                            accent: root.candidates[i].path == root.game-path;
                             clicked => { root.pick-candidate(i); }
                         }
                     }
@@ -389,8 +494,8 @@ export component InstallerScreen inherits Rectangle {
                 }
                 // Stage 2: review
                 if root.stage == 2: VerticalLayout {
-                    padding-left: 32px;
-                    padding-right: 28px;
+                    padding-left: Locale.left(32px, 28px);
+                    padding-right: Locale.right(32px, 28px);
                     padding-top: 18px;
                     padding-bottom: 10px;
                     spacing: 10px;
@@ -398,63 +503,49 @@ export component InstallerScreen inherits Rectangle {
                         spacing: 6px;
                         Text {
                             text: @tr("REVIEW YOUR SETUP.");
+                            horizontal-alignment: Locale.start;
                             color: Theme.text;
                             font-size: 30px;
                             font-weight: 700;
                         }
                         Text {
                             text: @tr("Check the details before your setup is saved.");
+                            horizontal-alignment: Locale.start;
                             color: Theme.muted;
                             font-size: 15px;
                         }
                     }
-                    HorizontalLayout {
+                    // The folder plate at the start edge, the "what happens" plate beside it (3 : 2).
+                    if !Locale.rtl: HorizontalLayout {
                         spacing: 12px;
-                        Plate {
+                        FolderPlate {
                             preferred-width: 100px;
                             horizontal-stretch: 3;
-                            pad: 18px;
-                            gap: 0px;
-                            Text {
-                                text: @tr("Game folder");
-                                color: Theme.text;
-                                font-size: 20px;
-                                font-weight: 700;
-                                height: 28px;
-                            }
-                            KeyValue { label: @tr("Folder"); value: root.game-path; }
-                            KeyValue {
-                                label: @tr("Executable version");
-                                StatusPill { tone: root.exe-tone; icon: root.exe-tone == "green" ? "check" : "shield"; text: root.exe-text; y: (parent.height - self.height) / 2; }
-                            }
-                            KeyValue {
-                                last: true;
-                                label: @tr("Community patch");
-                                StatusPill { tone: root.patch-tone; icon: root.patch-tone == "green" ? "check" : "shield"; text: root.patch-text; y: (parent.height - self.height) / 2; }
-                            }
+                            game-path: root.game-path;
+                            exe-text: root.exe-text;
+                            exe-tone: root.exe-tone;
+                            patch-text: root.patch-text;
+                            patch-tone: root.patch-tone;
                         }
-                        Plate {
+                        WhatPlate {
                             preferred-width: 100px;
                             horizontal-stretch: 2;
-                            pad: 18px;
-                            gap: 8px;
-                            accent: true;
-                            Text {
-                                text: @tr("What happens");
-                                color: Theme.text;
-                                font-size: 20px;
-                                font-weight: 700;
-                                height: 26px;
-                            }
-                            for line in [
-                                @tr("Your game folder and language are saved for this launcher."),
-                                @tr("Your game files are only read, never changed."),
-                                @tr("Nothing is downloaded or installed yet."),
-                            ]: HorizontalLayout {
-                                spacing: 10px;
-                                Icon { name: "check"; size: 16px; tint: Theme.green; y: 2px; }
-                                Text { text: line; color: Theme.nav; font-size: 14px; wrap: word-wrap; }
-                            }
+                        }
+                    }
+                    if Locale.rtl: HorizontalLayout {
+                        spacing: 12px;
+                        WhatPlate {
+                            preferred-width: 100px;
+                            horizontal-stretch: 2;
+                        }
+                        FolderPlate {
+                            preferred-width: 100px;
+                            horizontal-stretch: 3;
+                            game-path: root.game-path;
+                            exe-text: root.exe-text;
+                            exe-tone: root.exe-tone;
+                            patch-text: root.patch-text;
+                            patch-tone: root.patch-tone;
                         }
                     }
                     Plate {
@@ -478,41 +569,40 @@ export component InstallerScreen inherits Rectangle {
                 height: 1px;
                 background: Theme.topbar-line;
             }
-            HorizontalLayout {
-                padding-left: 28px;
-                padding-right: 28px;
-                spacing: 12px;
-                Text {
-                    horizontal-stretch: 1;
-                    text: root.storage-note;
-                    color: Theme.legal;
-                    font-size: 12.5px;
-                    wrap: word-wrap;
-                    vertical-alignment: center;
-                }
-                if root.stage > 0: Rectangle {
-                    width: back.preferred-width;
-                    back := GoButton {
-                        kind: "outline";
-                        text: @tr("Back");
-                        y: (parent.height - self.height) / 2;
-                        clicked => { root.go-back(); }
-                    }
-                }
-                Rectangle {
-                    width: next.preferred-width;
-                    next := GoButton {
-                        y: (parent.height - self.height) / 2;
-                        text: root.on-review ? (@tr("Finish setup")) : (@tr("Continue"));
-                        icon: root.on-review ? "check" : "";
-                        enabled: !root.on-review || root.acknowledged;
-                        clicked => {
-                            if (root.on-review) {
-                                root.create-profile();
-                            } else {
-                                root.advance();
-                            }
-                        }
+            // The note at the start edge; Back and Continue at the end edge (Continue last).
+            private property <length> buttons: next.width + (root.stage > 0 ? back.width + 12px : 0px);
+            Text {
+                x: Locale.start-x(28px, self.width, parent.width);
+                width: parent.width - 56px - 12px - parent.buttons;
+                height: parent.height;
+                horizontal-alignment: Locale.start;
+                text: root.storage-note;
+                color: Theme.legal;
+                font-size: 12.5px;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+            back := GoButton {
+                visible: root.stage > 0;
+                x: Locale.end-x(28px + next.width + 12px, self.width, parent.width);
+                y: (parent.height - self.height) / 2;
+                width: self.preferred-width;
+                kind: "outline";
+                text: @tr("Back");
+                clicked => { root.go-back(); }
+            }
+            next := GoButton {
+                x: Locale.end-x(28px, self.width, parent.width);
+                y: (parent.height - self.height) / 2;
+                width: self.preferred-width;
+                text: root.on-review ? (@tr("Finish setup")) : (@tr("Continue"));
+                icon: root.on-review ? "check" : "";
+                enabled: !root.on-review || root.acknowledged;
+                clicked => {
+                    if (root.on-review) {
+                        root.create-profile();
+                    } else {
+                        root.advance();
                     }
                 }
             }

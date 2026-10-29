@@ -1,0 +1,73 @@
+import { Theme } from "../theme.slint";
+import { Locale } from "../locale.slint";
+import { Icon } from "icon.slint";
+
+// An optional icon, a text and an optional trailing icon on one line, in reading order: the icon
+// is at the start edge (left in English, right in Arabic). `HorizontalLayout` cannot reverse its
+// children, so the icons are conditional children on either side of the text: English gets the
+// plain layout it always was. `pack` is logical: `start` packs to the start edge.
+export component IconLabel inherits HorizontalLayout {
+    in property <string> icon;
+    in property <length> icon-size: 16px;
+    in property <color> tint: Theme.text;
+    in property <bool> filled: false;
+    in property <float> weight: 0.085;
+    // A direction arrow after the text ("arrow-right" turns around in right-to-left languages).
+    in property <string> after-icon;
+    in property <length> after-size: 16px;
+    in property <color> after-tint: Theme.tan;
+    in property <string> text;
+    in property <color> text-color: Theme.text;
+    in property <length> font-size: 15px;
+    in property <int> font-weight: 400;
+    in property <length> letter-spacing: 0px;
+    in property <TextOverflow> overflow: TextOverflow.clip;
+    in property <length> pad: 0px;
+    in property <LayoutAlignment> pack: LayoutAlignment.center;
+    // The width of the text alone, for the owner's own width rule.
+    out property <length> text-width: label.preferred-width;
+
+    spacing: 8px;
+    alignment: !Locale.rtl ? root.pack
+        : root.pack == LayoutAlignment.start ? LayoutAlignment.end
+        : root.pack == LayoutAlignment.end ? LayoutAlignment.start : root.pack;
+    padding-left: root.pad;
+    padding-right: root.pad;
+    if !Locale.rtl && root.icon != "": Icon {
+        y: (parent.height - self.height) / 2;
+        name: root.icon;
+        size: root.icon-size;
+        tint: root.tint;
+        filled: root.filled;
+        weight: root.weight;
+    }
+    if Locale.rtl && root.after-icon != "": Icon {
+        y: (parent.height - self.height) / 2;
+        name: root.after-icon;
+        size: root.after-size;
+        tint: root.after-tint;
+    }
+    label := Text {
+        text: root.text;
+        color: root.text-color;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        letter-spacing: root.letter-spacing;
+        overflow: root.overflow;
+        vertical-alignment: center;
+    }
+    if !Locale.rtl && root.after-icon != "": Icon {
+        y: (parent.height - self.height) / 2;
+        name: root.after-icon;
+        size: root.after-size;
+        tint: root.after-tint;
+    }
+    if Locale.rtl && root.icon != "": Icon {
+        y: (parent.height - self.height) / 2;
+        name: root.icon;
+        size: root.icon-size;
+        tint: root.tint;
+        filled: root.filled;
+        weight: root.weight;
+    }
+}

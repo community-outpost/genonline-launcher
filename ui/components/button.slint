@@ -1,5 +1,6 @@
 import { Theme } from "../theme.slint";
 import { Icon } from "icon.slint";
+import { IconLabel } from "iconlabel.slint";
 
 // kind: "primary" (tan with bronze bevel), "outline", "ghost" (tan link with arrow).
 export component GoButton inherits Rectangle {
@@ -16,7 +17,7 @@ export component GoButton inherits Rectangle {
     private property <length> pad: root.ghost ? 6px : (root.large ? 28px : 20px);
 
     height: root.ghost ? 36px : (root.large ? 54px : 44px);
-    preferred-width: label.preferred-width + root.pad * 2 + (root.icon != "" ? 26px : 0px) + (root.ghost ? 24px : 0px);
+    preferred-width: content.text-width + root.pad * 2 + (root.icon != "" ? 26px : 0px) + (root.ghost ? 24px : 0px);
     opacity: root.enabled ? 1 : 0.45;
 
     if root.primary: Rectangle {
@@ -36,31 +37,18 @@ export component GoButton inherits Rectangle {
         animate background { duration: 150ms; }
         animate border-color { duration: 150ms; }
 
-        HorizontalLayout {
-            alignment: center;
-            spacing: 8px;
-            padding-left: root.pad;
-            padding-right: root.pad;
-            if root.icon != "": Icon {
-                name: root.icon;
-                size: root.large ? 20px : 18px;
-                tint: root.primary ? Theme.ink : Theme.tan;
-                filled: root.icon == "play";
-                y: (parent.height - self.height) / 2;
-            }
-            label := Text {
-                text: root.text;
-                color: root.primary ? Theme.ink : root.ghost ? (root.lit ? Theme.sand : Theme.tan) : Theme.text;
-                font-size: root.large ? 17px : 15px;
-                font-weight: 700;
-                vertical-alignment: center;
-            }
-            if root.ghost: Icon {
-                name: "arrow-right";
-                size: 16px;
-                tint: root.lit ? Theme.sand : Theme.tan;
-                y: (parent.height - self.height) / 2;
-            }
+        content := IconLabel {
+            pad: root.pad;
+            icon: root.icon;
+            icon-size: root.large ? 20px : 18px;
+            tint: root.primary ? Theme.ink : Theme.tan;
+            filled: root.icon == "play";
+            after-icon: root.ghost ? "arrow-right" : "";
+            after-tint: root.lit ? Theme.sand : Theme.tan;
+            text: root.text;
+            text-color: root.primary ? Theme.ink : root.ghost ? (root.lit ? Theme.sand : Theme.tan) : Theme.text;
+            font-size: root.large ? 17px : 15px;
+            font-weight: 700;
         }
     }
     if focus.has-focus: Rectangle {

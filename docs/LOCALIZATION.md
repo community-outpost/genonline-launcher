@@ -8,7 +8,7 @@ the message id of every text is its English wording, so English needs no catalog
 | English | `en` | source |
 | German | `de` | reviewed (carried over from the earlier inline German texts) |
 | Russian | `ru` | **machine-drafted, needs native review** |
-| Arabic | `ar` | **machine-drafted, needs native review**; the layout is still left to right (see "Arabic and phase B") |
+| Arabic | `ar` | **machine-drafted, needs native review**; the whole UI is mirrored right to left (see "Right-to-left") |
 
 The first run uses the Windows UI language (`GetUserDefaultUILanguage`) when it is one of these,
 else English. The choice is made on the Welcome page of setup and can be changed later in
@@ -80,25 +80,123 @@ particular: the plural forms of Russian counters, the Arabic plurals (several ar
 they need no number agreement), gender and tone of the imperative buttons, and the choice of
 "Патч/Ремонт" versus "Восстановление" and "الباتش" versus "التحديث".
 
-## Arabic and phase B (right-to-left layout)
+## Right-to-left (Arabic)
 
-Arabic text is shaped and joined correctly (Rubik covers Arabic and Slint shapes it with the
-text stack), but the layout is **not** mirrored yet: sidebars, rows, icons and
-alignment still run left to right, and the sentence-final colons and placeholders are in logical
-order. Mirroring is a separate phase; see the notes in the localization hand-off.
+When the language is Arabic the whole UI reads right to left, like a native RTL app, and it flips
+the moment the language changes (no restart). `Language::is_rtl` feeds the Slint global `Locale.rtl`
+(`ui/locale.slint`), which `refresh` in `src/main.rs` (and `examples/capture.rs`) sets next to
+`Theme.joined-script` every time the language is applied. Every other language keeps the layout it
+always had: the English, German and Russian screenshots are pixel-identical to the ones before the
+mirroring (the one exception is the clock in the `troubleshooting-results` fixture).
+
+What mirrors: the setup wizard (rail, header, footer, plates, step badges), the home (header tabs,
+Help and Options, hero, radar position, logo, live pill, patch notes card, update notice, play bar,
+version picker and its menu, progress fill), Options (sidebar, title row, every row, slider
+direction, number box suffix, scroll thumb, Apply/Reset bar, prompts) and every dialog. What stays:
+the window controls (always top right: the two title-bar labels trade places around them), the
+logo, radar, world map and poster images, the play triangle and the other pictograms (refresh,
+check, chevrons), numbers, paths and product names.
+
+### Writing RTL-safe UI
+
+Slint has no automatic mirroring, so a screen is written in logical terms ("start" is the left
+edge in English and the right edge in Arabic). The helpers, all in `ui/locale.slint` unless noted:
+
+| Need | Write |
+| --- | --- |
+| Text alignment | `horizontal-alignment: Locale.start` / `Locale.end` (centred text stays centred) |
+| Explicit `x` | `x: Locale.start-x(offset, self.width, parent.width)` or `Locale.end-x(...)` |
+| Padding | `padding-left: Locale.left(start, end)`, `padding-right: Locale.right(start, end)` |
+| Layout alignment | `alignment: Locale.pack-start` / `Locale.pack-end` |
+| A position along a track | `Locale.from-left(fraction)` (the slider) |
+| A direction arrow | `Icon { name: "arrow-right"; }` turns into the left arrow; `arrow-left` and `undo` turn too |
+| Icon beside a label | `IconLabel` (`ui/components/iconlabel.slint`) |
+| Paragraph or control at the start edge, at most N wide | `StartBox { max: ...; }` |
+| Gradients that fade towards a side | `@linear-gradient(Locale.rtl ? 270deg : 90deg, ...)` |
+
+`HorizontalLayout` cannot reverse its children, so a row whose order matters has three forms:
+
+* a conditional child on either side of the one that stays (`if !Locale.rtl: Icon {...}` before the
+  text, `if Locale.rtl: Icon {...}` after it: `IconLabel`, `IconLine`);
+* an index map in a `for`, when the children come from a list
+  (`property <int> i: Locale.rtl ? n - 1 - pos : pos;`: `Segmented`, the folder cards);
+* the row written twice (`if !Locale.rtl: HorizontalLayout {...} if Locale.rtl: HorizontalLayout {...}`
+  with the children reversed and `alignment` swapped): the button rows of Options, the live pill,
+  the play-bar facts, the two plates of Review.
+
+The English branch must stay the plain layout it was, so that nothing moves in the other languages.
+
+Slint limits worth knowing (all met on the way):
+
+* `FlexboxLayout` can reverse a row (`flex-direction: row-reverse`) but it was **not** used: it
+  forbids `y` on its children, rounds positions to whole pixels (icons and labels moved by half a
+  pixel in every language), and any wrapping text inside it is a binding loop (a flexbox needs the
+  height for a given width from the same cache that gives the width).
+* A `Text` (or any item) in a plain `Rectangle` without a size is as large as its content and
+  centred, not as large as the parent: give wrapping text `width` and `height`.
+* `preferred-height` of a wrapping `Text` read from outside is not the height of the laid-out text:
+  keep wrapping text in a real layout (a one-child `HorizontalLayout` measures it correctly, a
+  `VerticalLayout` does not) and read the layout's `preferred-height`.
+* `TextHorizontalAlignment.start` follows the direction of the text itself (an English path in an
+  Arabic row would stay on the left), so the UI uses `Locale.start` instead.
+* An element inside an `if` is not visible by id from outside it; hidden twin `Text` elements
+  measure widths that two branches need.
+
+### Bidirectional text
+
+Slint and the shaper apply the Unicode bidi algorithm, so Arabic text with a few Latin words reads
+right when the Latin runs are plain words. Runs that end or start with punctuation, numbers with a
+unit and file names need an isolate. The rule is: **left-to-right runs inside an Arabic message are
+wrapped in LRI ... PDI (U+2066 ... U+2069); the left/right marks (U+200E, U+200F, U+061C), embeddings
+and overrides are not used.**
+
+* Values substituted into placeholders: `tr!` and `ntr!` wrap every value that is left-to-right text
+  (letters or digits and nothing Arabic) with `Language::isolate`, so a path, a version or a file
+  name keeps its order. Text that is built with `format!` or handed to a Slint `@tr("... {}", x)`
+  placeholder must call `language.isolate(value)` itself (see `text::exe_pill`, `patch_pill`,
+  `storage_note` and the patch notes release in `src/main.rs`).
+* Fixed runs in the Arabic catalog, only where the algorithm gets them wrong: `Visual C++`,
+  `Microsoft Visual C++`, the product title `Command & Conquer: Generals - Zero Hour`, `.exe` (the
+  leading dot would jump to the other side), `Generals.exe`, `W3DZH.big`, the example path and the
+  `{percent}%` of the progress texts. Runs that read right as they are (`Zero Hour`, `Generals
+  Online`, `DNS`) are left alone.
+* `tests/i18n_catalog.rs` (`catalogs_have_no_stray_bidi_controls`) fails on any other bidi control,
+  on an unpaired or nested isolate, and on an isolate around Arabic text.
+
+LRI and PDI are default-ignorable: the text stack shapes them to nothing (no box, no width). The
+software renderer was checked on every Arabic screenshot. The GPU renderer (FemtoVG) lays text out
+with the same code, but it was not run for this change (that would open a window), so check one
+Arabic screen on a real run before shipping.
+
+### Checking a change
+
+`cargo run --example capture -- <empty dir> -ar` renders every Arabic screenshot (the name filters
+after the directory also select the other languages), and the English ones must not move: compare
+them with a capture of the commit before. `tests/options_controls.rs` repeats the slider, check
+box and Back clicks with `Locale.rtl` on, at the mirrored positions.
 
 ## Fonts
 
-Rubik (400, 600, 700; SIL OFL 1.1, `ui/fonts/OFL.txt`) is the only UI font: it is the one family
-covering Latin, Cyrillic and Arabic. The files are the Google Fonts `arabic`, `cyrillic` and `latin`
-subsets; Latin Extended is not included (German needs only Latin-1).
+"Noto Sans Launcher" (400, 600, 700; SIL OFL 1.1, `ui/fonts/OFL.txt`) is the only UI family. It is
+built from two Noto families: Noto Sans (Latin, Cyrillic, symbols) and Noto Sans Arabic. They are
+merged into one family because **Slint 1.18 does not fall back from one bundled family to another**:
+a glyph the requested family lacks is taken from a *system* font (checked: the Arabic captures were
+pixel-identical with Noto Sans Arabic bundled or not, and with Noto Sans Arabic as the family the
+Latin text came from the system font too). Noto Sans Arabic has no Latin letters, digits or
+punctuation and Noto Sans has no Arabic, so a per-language family would still leave the Latin runs of
+an Arabic message (`Visual C++`, paths, numbers) to the system.
 
-The descender metrics of the three files are raised (`hhea`/typo descender -250 to -440,
-`usWinDescent` 466 to 440; glyphs untouched) with `ui/fonts/patch_descender.py`. Slint clips a text
-to its line box and the dots of the Arabic final yeh reach -432 units, so with the stock metrics
-"في" lost its dots and read like the Egyptian "فى". Rubik has no Reserved Font Name, so the modified
-files keep the name; `OFL.txt` applies. Arabic text also gets no letter spacing (`Theme.tracking`),
-because spacing breaks the joined letters.
+`ui/fonts/build_fonts.py` builds the three files from the hinted static TTFs of the notofonts
+project (the script's docstring gives the URLs): Noto Sans is subset to Latin, Latin Extended A/B,
+Cyrillic, general punctuation (with the bidi isolates), currency, letterlike symbols, arrows and
+maths, and `fontTools.merge` joins it with the complete Noto Sans Arabic, layout tables included so
+Arabic still shapes (joining, marks, the isolates). Both sources have 1000 units per em.
+
+The line metrics of the merged files are set to ascent 1000 and descent 440 (a line is 1.44 em; the stock Noto Sans is 1.36). Slint clips a text to
+its line box, and the final yeh of "في" reaches -421 units (the stock Noto Sans descent is 293), so
+with the stock metrics the dots were cut off and the word read like the Egyptian "فى". The glyphs are
+untouched; the family name differs from the sources because the files are modified. Arabic text
+also gets no letter spacing (`Theme.tracking`), because spacing breaks the joined letters.
 
 ## Screenshots
 

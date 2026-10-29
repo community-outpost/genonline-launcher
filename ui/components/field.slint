@@ -1,5 +1,6 @@
 import { Theme } from "../theme.slint";
 import { Icon } from "icon.slint";
+import { Locale } from "../locale.slint";
 
 export component Field inherits Rectangle {
     in-out property <string> text;
@@ -19,6 +20,7 @@ export component Field inherits Rectangle {
         width: parent.width - 28px;
         height: parent.height;
         vertical-alignment: center;
+        horizontal-alignment: Locale.start;
         text <=> root.text;
         color: Theme.text;
         font-size: 15px;
@@ -35,6 +37,7 @@ export component Field inherits Rectangle {
         color: Theme.muted.with-alpha(0.7);
         font-size: 15px;
         vertical-alignment: center;
+        horizontal-alignment: Locale.start;
         overflow: elide;
     }
 }
@@ -57,9 +60,10 @@ export component Select inherits Rectangle {
     animate border-color { duration: 150ms; }
 
     Text {
-        x: 14px;
+        x: Locale.start-x(14px, self.width, parent.width);
         width: parent.width - 52px;
         height: parent.height;
+        horizontal-alignment: Locale.start;
         text: root.index >= 0 && root.index < root.options.length ? root.options[root.index] : "";
         color: Theme.text;
         font-size: 15px;
@@ -67,7 +71,7 @@ export component Select inherits Rectangle {
         overflow: elide;
     }
     Icon {
-        x: parent.width - 30px;
+        x: Locale.end-x(14px, self.width, parent.width);
         y: (parent.height - self.height) / 2;
         name: "chevron";
         size: 16px;
@@ -120,6 +124,7 @@ export component Select inherits Rectangle {
                             x: 12px;
                             width: parent.width - 24px;
                             height: parent.height;
+                            horizontal-alignment: Locale.start;
                             text: option;
                             color: i == root.index ? Theme.tan : Theme.text;
                             font-size: 15px;
@@ -150,38 +155,42 @@ export component Checkbox inherits Rectangle {
     callback toggled(bool);
 
     min-height: 24px;
-    preferred-height: box-label.preferred-height + 2px;
+    preferred-height: label-row.preferred-height + 2px;
 
-    HorizontalLayout {
-        spacing: 12px;
-        Rectangle {
-            width: 20px;
-            height: 20px;
-            y: 1px;
-            border-radius: 4px;
-            border-width: 1.5px;
-            border-color: root.checked ? Theme.tan : (touch.has-hover ? Theme.tan-ring : Theme.line);
-            background: root.checked ? Theme.tan : Theme.ground;
-            animate background { duration: 150ms; }
-            animate border-color { duration: 150ms; }
-            if root.checked: Icon {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                name: "check";
-                size: 14px;
-                tint: Theme.ink;
-            }
-            if focus.has-focus: Rectangle {
-                x: -3px;
-                y: -3px;
-                width: parent.width + 6px;
-                height: parent.height + 6px;
-                border-radius: 6px;
-                border-width: 2px;
-                border-color: Theme.sand;
-            }
+    Rectangle {
+        x: Locale.start-x(0px, self.width, parent.width);
+        y: 1px;
+        width: 20px;
+        height: 20px;
+        border-radius: 4px;
+        border-width: 1.5px;
+        border-color: root.checked ? Theme.tan : (touch.has-hover ? Theme.tan-ring : Theme.line);
+        background: root.checked ? Theme.tan : Theme.ground;
+        animate background { duration: 150ms; }
+        animate border-color { duration: 150ms; }
+        if root.checked: Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            name: "check";
+            size: 14px;
+            tint: Theme.ink;
         }
-        box-label := Text {
+        if focus.has-focus: Rectangle {
+            x: -3px;
+            y: -3px;
+            width: parent.width + 6px;
+            height: parent.height + 6px;
+            border-radius: 6px;
+            border-width: 2px;
+            border-color: Theme.sand;
+        }
+    }
+    // The label sits in a real layout (its height depends on its width); the box is placed by hand.
+    label-row := HorizontalLayout {
+        padding-left: Locale.left(32px, 0px);
+        padding-right: Locale.right(32px, 0px);
+        Text {
+            horizontal-alignment: Locale.start;
             text: root.text;
             color: Theme.text;
             font-size: 15px;
