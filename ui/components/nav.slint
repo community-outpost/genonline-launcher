@@ -60,7 +60,7 @@ export component SideNavItem inherits Rectangle {
     in property <bool> dirty: false;
     callback clicked();
 
-    height: 40px;
+    height: 34px;
     background: root.current ? Theme.tan-10 : (touch.has-hover ? Theme.tan-04 : transparent);
     animate background { duration: 120ms; }
 
@@ -100,7 +100,7 @@ export component Segmented inherits Rectangle {
     in property <bool> controlled: false;
     callback selected(int);
 
-    height: 40px;
+    height: 32px;
     border-radius: 6px;
     border-width: 1px;
     border-color: Theme.line;

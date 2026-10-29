@@ -114,9 +114,9 @@ fn options_controls_report_edits() {
     app.show().unwrap();
     let log = record(&app);
 
-    // Audio: the Music slider track spans x 988..1152 at y 174 (1280 x 800 layout).
+    // Audio: the Music slider track spans x 988..1152 at y 153 (1280 x 800 layout).
     open(&app, 2, &model());
-    click(&app, 1070., 174.);
+    click(&app, 1070., 153.);
     assert_eq!(
         log.borrow().last().map(String::as_str),
         Some("text MusicVolume=50"),
@@ -127,7 +127,7 @@ fn options_controls_report_edits() {
     // The value is owned by the model, which has not changed: a drag reports positions.
     log.borrow_mut().clear();
     let window = app.window();
-    let start = LogicalPosition::new(1000., 174.);
+    let start = LogicalPosition::new(1000., 153.);
     window.dispatch_event(WindowEvent::PointerMoved { position: start });
     window.dispatch_event(WindowEvent::PointerPressed {
         position: start,
@@ -135,11 +135,11 @@ fn options_controls_report_edits() {
     });
     for x in [1040., 1090., 1300., 100.] {
         window.dispatch_event(WindowEvent::PointerMoved {
-            position: LogicalPosition::new(x, 174.),
+            position: LogicalPosition::new(x, 153.),
         });
     }
     window.dispatch_event(WindowEvent::PointerReleased {
-        position: LogicalPosition::new(100., 174.),
+        position: LogicalPosition::new(100., 153.),
         button: PointerEventButton::Left,
     });
     let drag = log.borrow().clone();
@@ -156,7 +156,7 @@ fn options_controls_report_edits() {
 
     // Keyboard: the press focused the slider; arrows step by 5, End jumps to the maximum.
     log.borrow_mut().clear();
-    click(&app, 1070., 174.);
+    click(&app, 1070., 153.);
     log.borrow_mut().clear();
     press(&app, Key::RightArrow);
     press(&app, Key::PageUp);
@@ -178,14 +178,14 @@ fn options_controls_report_edits() {
     log.borrow_mut().clear();
     open(&app, 3, &model());
     // "In game" column of "Friend comes online" (checked by default).
-    click(&app, 1122., 308.);
+    click(&app, 1122., 257.);
     assert_eq!(
         *log.borrow(),
         ["check FriendOnlineInGame=false"],
         "{:?}",
         log.borrow()
     );
-    click(&app, 1122., 308.);
+    click(&app, 1122., 257.);
     assert_eq!(
         log.borrow().last().map(String::as_str),
         Some("check FriendOnlineInGame=false"),
@@ -194,7 +194,7 @@ fn options_controls_report_edits() {
 
     // The number box: typing is reported with the full text; the owner's text comes back.
     log.borrow_mut().clear();
-    click(&app, 1190., 178.);
+    click(&app, 1190., 153.);
     type_text(&app, "7");
     let typed = log.borrow().clone();
     assert!(
@@ -296,10 +296,10 @@ fn options_controls_report_edits() {
     app.set_options_prompt(0);
     app.global::<Prefs>().set_has_changes(false);
 
-    // Audio: the Music slider track spans x 128..292 at y 174 (the controls are at the left).
+    // Audio: the Music slider track spans x 128..292 at y 153 (the controls are at the left).
     log.borrow_mut().clear();
     open(&app, 2, &model());
-    click(&app, 173., 174.);
+    click(&app, 173., 153.);
     assert_eq!(
         log.borrow().last().map(String::as_str),
         Some("text MusicVolume=75"),
@@ -307,7 +307,7 @@ fn options_controls_report_edits() {
         log.borrow()
     );
     log.borrow_mut().clear();
-    click(&app, 173., 174.);
+    click(&app, 173., 153.);
     log.borrow_mut().clear();
     press(&app, Key::RightArrow);
     press(&app, Key::LeftArrow);
@@ -325,8 +325,8 @@ fn options_controls_report_edits() {
     // Social: the "In game" column is the right one of the pair (x 158), "In menus" the left one.
     log.borrow_mut().clear();
     open(&app, 3, &model());
-    click(&app, 158., 308.);
-    click(&app, 74., 308.);
+    click(&app, 158., 257.);
+    click(&app, 74., 257.);
     assert_eq!(
         *log.borrow(),
         [
@@ -340,7 +340,7 @@ fn options_controls_report_edits() {
     // Back sits at the right end of the sidebar: the left end is the page now.
     app.set_launcher_view(1);
     slint::platform::update_timers_and_animations();
-    click(&app, 1180., 76.);
+    click(&app, 1180., 72.);
     assert_eq!(app.get_launcher_view(), 0, "Back is at the right now");
     app.global::<Locale>().set_rtl(false);
 }

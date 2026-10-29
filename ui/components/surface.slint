@@ -126,7 +126,9 @@ export component KeyValue inherits Rectangle {
     in property <string> label;
     in property <string> value;
     in property <bool> last: false;
-    height: 48px;
+    // The 40 px row of the settings pages.
+    in property <bool> compact: false;
+    height: root.compact ? 40px : 48px;
     Text {
         x: Locale.start-x(0px, self.width, parent.width);
         width: parent.width * 0.38;

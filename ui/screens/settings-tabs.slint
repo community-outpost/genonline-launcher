@@ -8,7 +8,7 @@ import { Locale } from "../locale.slint";
 
 // One scrolling column of flat sections.
 component Page inherits VerticalLayout {
-    spacing: 22px;
+    spacing: 14px;
     alignment: start;
 }
 
@@ -27,6 +27,7 @@ export component GameplayTab inherits Page {
                 alignment: end;
                 spacing: 14px;
                 GoButton {
+                    compact: true;
                     kind: "outline";
                     icon: "folder";
                     text: @tr("Open folder");
@@ -57,6 +58,7 @@ export component GameplayTab inherits Page {
                     }
                 }
                 GoButton {
+                    compact: true;
                     kind: "outline";
                     icon: "folder";
                     text: @tr("Open folder");
@@ -238,6 +240,7 @@ export component DisplayTab inherits Page {
             hint: @tr("Applies on the next launch");
             control-width: 190px;
             Select {
+                compact: true;
                 options: Prefs.resolutions;
                 index: Prefs.v.resolution;
                 controlled: true;
@@ -259,6 +262,7 @@ export component DisplayTab inherits Page {
             hint: @tr("Choose a preset, or Custom to change individual options");
             control-width: 190px;
             Select {
+                compact: true;
                 options: [@tr("Low"), @tr("Medium"), @tr("High"), @tr("Very high"), @tr("Custom")];
                 index: Prefs.v.detail-profile;
                 controlled: true;
@@ -270,6 +274,7 @@ export component DisplayTab inherits Page {
             hint: @tr("Smooths jagged edges; higher MSAA levels cost more performance");
             control-width: 190px;
             Select {
+                compact: true;
                 options: [@tr("Off"), @tr("2x MSAA"), @tr("4x MSAA"), @tr("8x MSAA")];
                 index: Prefs.v.anti-aliasing;
                 controlled: true;

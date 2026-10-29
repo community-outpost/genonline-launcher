@@ -11,7 +11,7 @@ export component SettingRow inherits Rectangle {
     in property <int> lines: 1;
     in property <length> control-width: 210px;
     in property <bool> last: false;
-    height: root.hint == "" ? 48px : 34px + root.lines * 17px;
+    height: root.hint == "" ? 38px : 24px + root.lines * 18px;
     clip: true;
     // The label column at the start edge, the control column at the end edge, 20 px apart.
     VerticalLayout {
@@ -19,7 +19,7 @@ export component SettingRow inherits Rectangle {
         width: parent.width - root.control-width - 20px;
         height: parent.height;
         alignment: center;
-        spacing: 2px;
+        spacing: 0px;
         Text {
             text: root.label;
             horizontal-alignment: Locale.start;
@@ -36,7 +36,7 @@ export component SettingRow inherits Rectangle {
             // One line elides, two wrap.
             wrap: root.lines > 1 ? TextWrap.word-wrap : TextWrap.no-wrap;
             overflow: elide;
-            height: root.lines * 16px;
+            height: root.lines * 18px;
             vertical-alignment: top;
         }
     }
@@ -63,10 +63,10 @@ export component Section inherits VerticalLayout {
     in property <color> note-color: Theme.muted;
     spacing: 0px;
     Rectangle {
-        height: 30px;
+        height: 26px;
         Text {
             x: Locale.start-x(0px, self.width, parent.width);
-            y: parent.height - self.height - 7px;
+            y: parent.height - self.height - 5px;
             horizontal-alignment: Locale.start;
             width: parent.width - (root.note == "" ? 0px : parent.width * 0.5);
             height: 16px;
@@ -79,7 +79,7 @@ export component Section inherits VerticalLayout {
         }
         if root.note != "": Text {
             x: Locale.end-x(0px, self.width, parent.width);
-            y: parent.height - self.height - 7px;
+            y: parent.height - self.height - 5px;
             width: parent.width * 0.5;
             height: 16px;
             text: root.note;
@@ -108,7 +108,7 @@ export component NumberBox inherits Rectangle {
     callback committed();
 
     width: root.box-width;
-    height: 36px;
+    height: 30px;
     background: Theme.ground;
     border-radius: 4px;
     border-width: input.has-focus ? 2px : 1px;
@@ -299,7 +299,7 @@ export component SliderBox inherits Rectangle {
     callback edited(string);
     callback committed();
     min-width: 60px + 12px + 84px;
-    preferred-height: 36px;
+    preferred-height: 30px;
     // The slider at the start edge, its value box after it (the row is written twice: a
     // `HorizontalLayout` cannot reverse its children).
     if !Locale.rtl: HorizontalLayout {
@@ -346,7 +346,7 @@ export component SliderBox inherits Rectangle {
 export component DualHeader inherits Rectangle {
     in property <string> first;
     in property <string> second;
-    height: 30px;
+    height: 24px;
     // The columns sit at the end edge, the first one outermost from it last (reading order).
     Text { x: Locale.end-x(84px, self.width, parent.width); y: 0px; width: 84px; height: parent.height; text: root.first; color: Theme.tan; font-size: 13px; font-weight: 700; letter-spacing: Theme.tracking(0.6px); horizontal-alignment: center; vertical-alignment: bottom; }
     Text { x: Locale.end-x(0px, self.width, parent.width); y: 0px; width: 84px; height: parent.height; text: root.second; color: Theme.tan; font-size: 13px; font-weight: 700; letter-spacing: Theme.tracking(0.6px); horizontal-alignment: center; vertical-alignment: bottom; }

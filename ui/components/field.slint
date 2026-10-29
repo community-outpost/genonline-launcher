@@ -47,12 +47,14 @@ export component Select inherits Rectangle {
     in-out property <int> index;
     // The owner keeps `index` (it is bound from state): the select only reports the pick.
     in property <bool> controlled: false;
+    // The 32 px box of the settings pages.
+    in property <bool> compact: false;
     callback selected(int);
 
     // Long lists (resolutions) scroll inside the popup instead of leaving the window.
     private property <length> popup-height: min(root.options.length * 38px + 10px, 296px);
 
-    height: 40px;
+    height: root.compact ? 32px : 40px;
     background: Theme.ground;
     border-radius: 4px;
     border-width: focus.has-focus || touch.has-hover ? 1.5px : 1px;
