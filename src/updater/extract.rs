@@ -14,7 +14,7 @@ pub const MAXIMUM_EAC_SETUP_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Why an entry name is refused. Beyond the C# containment check this also refuses names with a
 /// drive or stream separator (`:`), control characters and symbolic-link entries.
-fn checked_name(name: &str) -> Result<String, UpdateError> {
+pub fn checked_name(name: &str) -> Result<String, UpdateError> {
     let unsafe_name = || UpdateError::UnsafeArchive(name.to_owned());
     if name.contains(':') || name.chars().any(char::is_control) {
         return Err(unsafe_name());
