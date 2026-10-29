@@ -1342,6 +1342,10 @@ msgid "Camera movement"
 msgstr "حركة الكاميرا"
 
 #: ui/screens/settings-tabs.slint
+msgid "Caps the frame rate at the value below"
+msgstr "يحدّ معدل الإطارات بالقيمة أدناه"
+
+#: ui/screens/settings-tabs.slint
 msgid "Chat"
 msgstr "الدردشة"
 
@@ -1350,8 +1354,8 @@ msgid "Chat message duration"
 msgstr "مدة رسائل الدردشة"
 
 #: ui/screens/settings-tabs.slint
-msgid "Choose a preset, or Custom to change individual options"
-msgstr "اختر إعدادًا جاهزًا أو «مخصص» لتغيير الخيارات فرديًا"
+msgid "Choose a preset, or Custom to edit options below"
+msgstr "اختر إعدادًا جاهزًا أو «مخصص» لتعديل الخيارات أدناه"
 
 #: ui/screens/settings-tabs.slint
 msgid "Cloud shadows"
@@ -1380,10 +1384,6 @@ msgstr "مستوى التفاصيل"
 #: ui/screens/settings-tabs.slint
 msgid "Double click guard"
 msgstr "الحراسة بنقرة مزدوجة"
-
-#: ui/screens/settings-tabs.slint
-msgid "Double-clicking the ground orders units to guard that spot"
-msgstr "النقر المزدوج على الأرض يأمر الوحدات بحراسة المكان"
 
 #: ui/screens/settings-tabs.slint
 msgid "Draws trees, shrubs and map props"
@@ -1454,24 +1454,16 @@ msgid "High"
 msgstr "عالٍ"
 
 #: ui/screens/settings-tabs.slint
-msgid "Higher quality gives clearer screenshots and larger files"
-msgstr "الجودة الأعلى تعطي لقطات أوضح وملفات أكبر"
-
-#: ui/screens/settings-tabs.slint
-msgid "Higher settings sharpen surfaces but use more graphics memory"
-msgstr "الإعدادات الأعلى تزيد وضوح الأسطح لكنها تستهلك ذاكرة رسومات أكبر"
-
-#: ui/screens/settings-tabs.slint
-msgid "Hold the right button to scroll the camera while the alternate mouse setup is on"
-msgstr "اضغط مع الاستمرار على الزر الأيمن لتحريك الكاميرا عند تفعيل إعداد الفأرة البديل"
+msgid "Higher quality means clearer, larger files"
+msgstr "جودة أعلى تعني ملفات أوضح وأكبر"
 
 #: ui/screens/settings-tabs.slint
 msgid "How fast the camera scrolls"
 msgstr "سرعة تحريك الكاميرا"
 
 #: ui/screens/settings-tabs.slint
-msgid "How long messages stay visible before they fade out"
-msgstr "المدة التي تبقى فيها الرسائل ظاهرة قبل أن تختفي"
+msgid "How long messages stay on screen"
+msgstr "المدة التي تبقى فيها الرسائل ظاهرة"
 
 #: ui/screens/settings-tabs.slint
 msgid "In game"
@@ -1490,6 +1482,10 @@ msgid "Incoming friend request"
 msgstr "طلب صداقة وارد"
 
 #: ui/screens/settings-tabs.slint
+msgid "Information overlay while watching a match"
+msgstr "واجهة المعلومات أثناء مشاهدة المباراة"
+
+#: ui/screens/settings-tabs.slint
 msgid "Interface font adjustment"
 msgstr "ضبط خط الواجهة"
 
@@ -1502,12 +1498,16 @@ msgid "Keep cursor inside the game"
 msgstr "إبقاء المؤشر داخل اللعبة"
 
 #: ui/screens/settings-tabs.slint
+msgid "Keeps the pointer inside the game window"
+msgstr "يبقي المؤشر داخل نافذة اللعبة"
+
+#: ui/screens/settings-tabs.slint
 msgid "Limit frame rate"
 msgstr "تحديد معدل الإطارات"
 
 #: ui/screens/settings-tabs.slint
-msgid "Limits simultaneous smoke, fire, dust and explosion particles"
-msgstr "يحد من جسيمات الدخان والنار والغبار والانفجارات في آن واحد"
+msgid "Limits smoke, fire, dust and explosion particles"
+msgstr "يحد من جسيمات الدخان والنار والغبار والانفجارات"
 
 #: ui/screens/settings-tabs.slint
 msgid "Low"
@@ -1542,16 +1542,12 @@ msgid "Minimum camera height"
 msgstr "أدنى ارتفاع للكاميرا"
 
 #: ui/screens/settings-tabs.slint
-msgid "Money deposit and withdrawal sounds, including income and purchases"
-msgstr "أصوات إيداع المال وسحبه، بما في ذلك الدخل والمشتريات"
-
-#: ui/screens/settings-tabs.slint
 msgid "More terrain light maps"
 msgstr "خرائط إضاءة أكثر للتضاريس"
 
 #: ui/screens/settings-tabs.slint
-msgid "Moves the camera at a screen edge. Needs cursor lock in the same mode"
-msgstr "يحرك الكاميرا عند حافة الشاشة. يتطلب قفل المؤشر في الوضع نفسه"
+msgid "Moves the camera at screen edges; needs cursor lock"
+msgstr "يحرك الكاميرا عند حافة الشاشة؛ يتطلب قفل المؤشر"
 
 #: ui/screens/settings-tabs.slint
 msgid "Multiplier for in-game window animations"
@@ -1606,6 +1602,10 @@ msgid "Player-list font size"
 msgstr "حجم خط قائمة اللاعبين"
 
 #: ui/screens/settings-tabs.slint
+msgid "Plays in a window instead of fullscreen"
+msgstr "اللعب في نافذة بدل ملء الشاشة"
+
+#: ui/screens/settings-tabs.slint
 msgid "Pointer"
 msgstr "المؤشر"
 
@@ -1634,16 +1634,20 @@ msgid "Right-button scrolling with alternate mouse"
 msgstr "التحريك بالزر الأيمن مع الفأرة البديلة"
 
 #: ui/screens/settings-tabs.slint
-msgid "Runs the game in a desktop window instead of fullscreen"
-msgstr "يشغّل اللعبة في نافذة بدل ملء الشاشة"
-
-#: ui/screens/settings-tabs.slint
 msgid "Scroll at screen edges"
 msgstr "التحريك عند حواف الشاشة"
 
 #: ui/screens/settings-tabs.slint
 msgid "Scroll speed"
 msgstr "سرعة التحريك"
+
+#: ui/screens/settings-tabs.slint
+msgid "Scrolls the camera while the right button is held"
+msgstr "يحرك الكاميرا أثناء الضغط على الزر الأيمن"
+
+#: ui/screens/settings-tabs.slint
+msgid "Sharper surfaces use more graphics memory"
+msgstr "الأسطح الأوضح تستهلك ذاكرة رسومات أكبر"
 
 #: ui/screens/settings-tabs.slint
 msgid "Shimmering heat distortion around hot objects"
@@ -1666,10 +1670,6 @@ msgid "Shows notices for important player progress"
 msgstr "يعرض إشعارات عن تقدم اللاعبين المهم"
 
 #: ui/screens/settings-tabs.slint
-msgid "Shows the information overlay while watching a match"
-msgstr "يعرض واجهة المعلومات أثناء مشاهدة المباراة"
-
-#: ui/screens/settings-tabs.slint
 msgid "Simpler ground shadows beneath units"
 msgstr "ظلال أرضية أبسط تحت الوحدات"
 
@@ -1680,10 +1680,6 @@ msgstr "حجم إشعارات أحداث المراقب"
 #: ui/screens/settings-tabs.slint
 msgid "Size of player information in the in-game list"
 msgstr "حجم معلومات اللاعبين في القائمة داخل اللعبة"
-
-#: ui/screens/settings-tabs.slint
-msgid "Size of player statistics text while observing"
-msgstr "حجم نص إحصاءات اللاعبين أثناء المشاهدة"
 
 #: ui/screens/settings-tabs.slint
 msgid "Size of the elapsed match-time readout"
@@ -1706,12 +1702,16 @@ msgid "Smooth water borders"
 msgstr "حدود ماء ناعمة"
 
 #: ui/screens/settings-tabs.slint
-msgid "Smooths jagged edges; higher MSAA levels cost more performance"
-msgstr "ينعّم الحواف المسننة؛ مستويات MSAA الأعلى تكلف أداءً أكبر"
+msgid "Smooths edges; higher levels cost performance"
+msgstr "ينعّم الحواف؛ المستويات الأعلى تكلف أداءً"
 
 #: ui/screens/settings-tabs.slint
 msgid "Sound effects"
 msgstr "المؤثرات الصوتية"
+
+#: ui/screens/settings-tabs.slint
+msgid "Sounds for money income and purchases"
+msgstr "أصوات دخول الأموال وعمليات الشراء"
 
 #: ui/screens/settings-tabs.slint
 msgid "Soundtrack and menu music"
@@ -1722,12 +1722,12 @@ msgid "Statistics font size"
 msgstr "حجم خط الإحصاءات"
 
 #: ui/screens/settings-tabs.slint
-msgid "Stops the pointer from moving onto another window or monitor"
-msgstr "يمنع المؤشر من الانتقال إلى نافذة أو شاشة أخرى"
-
-#: ui/screens/settings-tabs.slint
 msgid "System-time font size"
 msgstr "حجم خط وقت النظام"
+
+#: ui/screens/settings-tabs.slint
+msgid "Text size of player statistics"
+msgstr "حجم نص إحصاءات اللاعبين"
 
 #: ui/screens/settings-tabs.slint
 msgid "Texture resolution"
@@ -1750,16 +1750,16 @@ msgid "Units behind buildings"
 msgstr "الوحدات خلف المباني"
 
 #: ui/screens/settings-tabs.slint
+msgid "Units guard the spot you double-click"
+msgstr "تحرس الوحدات المكان الذي تنقر عليه مرتين"
+
+#: ui/screens/settings-tabs.slint
 msgid "Units respond automatically when attacked"
 msgstr "ترد الوحدات تلقائيًا عند التعرض للهجوم"
 
 #: ui/screens/settings-tabs.slint
 msgid "Uses the right mouse button for movement and commands"
 msgstr "يستخدم زر الفأرة الأيمن للحركة والأوامر"
-
-#: ui/screens/settings-tabs.slint
-msgid "Uses the value below as the maximum rendering rate"
-msgstr "يستخدم القيمة أدناه كأقصى معدل للعرض"
 
 #: ui/screens/settings-tabs.slint
 msgid "Very high"

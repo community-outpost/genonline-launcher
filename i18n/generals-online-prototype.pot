@@ -1321,6 +1321,10 @@ msgid "Camera movement"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
+msgid "Caps the frame rate at the value below"
+msgstr ""
+
+#: ui/screens/settings-tabs.slint
 msgid "Chat"
 msgstr ""
 
@@ -1329,7 +1333,7 @@ msgid "Chat message duration"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
-msgid "Choose a preset, or Custom to change individual options"
+msgid "Choose a preset, or Custom to edit options below"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
@@ -1358,10 +1362,6 @@ msgstr ""
 
 #: ui/screens/settings-tabs.slint
 msgid "Double click guard"
-msgstr ""
-
-#: ui/screens/settings-tabs.slint
-msgid "Double-clicking the ground orders units to guard that spot"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
@@ -1433,15 +1433,7 @@ msgid "High"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
-msgid "Higher quality gives clearer screenshots and larger files"
-msgstr ""
-
-#: ui/screens/settings-tabs.slint
-msgid "Higher settings sharpen surfaces but use more graphics memory"
-msgstr ""
-
-#: ui/screens/settings-tabs.slint
-msgid "Hold the right button to scroll the camera while the alternate mouse setup is on"
+msgid "Higher quality means clearer, larger files"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
@@ -1449,7 +1441,7 @@ msgid "How fast the camera scrolls"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
-msgid "How long messages stay visible before they fade out"
+msgid "How long messages stay on screen"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
@@ -1469,6 +1461,10 @@ msgid "Incoming friend request"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
+msgid "Information overlay while watching a match"
+msgstr ""
+
+#: ui/screens/settings-tabs.slint
 msgid "Interface font adjustment"
 msgstr ""
 
@@ -1481,11 +1477,15 @@ msgid "Keep cursor inside the game"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
+msgid "Keeps the pointer inside the game window"
+msgstr ""
+
+#: ui/screens/settings-tabs.slint
 msgid "Limit frame rate"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
-msgid "Limits simultaneous smoke, fire, dust and explosion particles"
+msgid "Limits smoke, fire, dust and explosion particles"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
@@ -1521,15 +1521,11 @@ msgid "Minimum camera height"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
-msgid "Money deposit and withdrawal sounds, including income and purchases"
-msgstr ""
-
-#: ui/screens/settings-tabs.slint
 msgid "More terrain light maps"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
-msgid "Moves the camera at a screen edge. Needs cursor lock in the same mode"
+msgid "Moves the camera at screen edges; needs cursor lock"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
@@ -1585,6 +1581,10 @@ msgid "Player-list font size"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
+msgid "Plays in a window instead of fullscreen"
+msgstr ""
+
+#: ui/screens/settings-tabs.slint
 msgid "Pointer"
 msgstr ""
 
@@ -1613,15 +1613,19 @@ msgid "Right-button scrolling with alternate mouse"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
-msgid "Runs the game in a desktop window instead of fullscreen"
-msgstr ""
-
-#: ui/screens/settings-tabs.slint
 msgid "Scroll at screen edges"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
 msgid "Scroll speed"
+msgstr ""
+
+#: ui/screens/settings-tabs.slint
+msgid "Scrolls the camera while the right button is held"
+msgstr ""
+
+#: ui/screens/settings-tabs.slint
+msgid "Sharper surfaces use more graphics memory"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
@@ -1645,10 +1649,6 @@ msgid "Shows notices for important player progress"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
-msgid "Shows the information overlay while watching a match"
-msgstr ""
-
-#: ui/screens/settings-tabs.slint
 msgid "Simpler ground shadows beneath units"
 msgstr ""
 
@@ -1658,10 +1658,6 @@ msgstr ""
 
 #: ui/screens/settings-tabs.slint
 msgid "Size of player information in the in-game list"
-msgstr ""
-
-#: ui/screens/settings-tabs.slint
-msgid "Size of player statistics text while observing"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
@@ -1685,11 +1681,15 @@ msgid "Smooth water borders"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
-msgid "Smooths jagged edges; higher MSAA levels cost more performance"
+msgid "Smooths edges; higher levels cost performance"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
 msgid "Sound effects"
+msgstr ""
+
+#: ui/screens/settings-tabs.slint
+msgid "Sounds for money income and purchases"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
@@ -1701,11 +1701,11 @@ msgid "Statistics font size"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
-msgid "Stops the pointer from moving onto another window or monitor"
+msgid "System-time font size"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
-msgid "System-time font size"
+msgid "Text size of player statistics"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
@@ -1729,15 +1729,15 @@ msgid "Units behind buildings"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
+msgid "Units guard the spot you double-click"
+msgstr ""
+
+#: ui/screens/settings-tabs.slint
 msgid "Units respond automatically when attacked"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
 msgid "Uses the right mouse button for movement and commands"
-msgstr ""
-
-#: ui/screens/settings-tabs.slint
-msgid "Uses the value below as the maximum rendering rate"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint

@@ -88,7 +88,7 @@ export component GameplayTab inherits Page {
         }
         ToggleRow {
             label: @tr("Double click guard");
-            hint: @tr("Double-clicking the ground orders units to guard that spot");
+            hint: @tr("Units guard the spot you double-click");
             checked: Prefs.v.double-click-guard;
             toggled(v) => { Prefs.set-check("DoubleClickAttackMove", v); }
         }
@@ -102,7 +102,7 @@ export component GameplayTab inherits Page {
             last: true;
             enabled: Prefs.v.alternate-mouse;
             label: @tr("Right-button scrolling with alternate mouse");
-            hint: @tr("Hold the right button to scroll the camera while the alternate mouse setup is on");
+            hint: @tr("Scrolls the camera while the right button is held");
             checked: Prefs.v.right-mouse-scroll;
             toggled(v) => { Prefs.set-check("RightMouseScroll", v); }
         }
@@ -112,7 +112,7 @@ export component GameplayTab inherits Page {
         DualHeader { first: @tr("Windowed"); second: @tr("Fullscreen"); marked: true; first-active: Prefs.v.windowed; }
         DualRow {
             label: @tr("Keep cursor inside the game");
-            hint: @tr("Stops the pointer from moving onto another window or monitor");
+            hint: @tr("Keeps the pointer inside the game window");
             first: Prefs.v.cursor-lock-windowed;
             second: Prefs.v.cursor-lock-fullscreen;
             first-name: @tr("Windowed");
@@ -125,7 +125,7 @@ export component GameplayTab inherits Page {
         DualRow {
             last: true;
             label: @tr("Scroll at screen edges");
-            hint: @tr("Moves the camera at a screen edge. Needs cursor lock in the same mode");
+            hint: @tr("Moves the camera at screen edges; needs cursor lock");
             first: Prefs.v.edge-scroll-windowed;
             second: Prefs.v.edge-scroll-fullscreen;
             first-name: @tr("Windowed");
@@ -177,7 +177,7 @@ export component GameplayTab inherits Page {
         title: @tr("Observer");
         ToggleRow {
             label: @tr("Enable player observer overlay");
-            hint: @tr("Shows the information overlay while watching a match");
+            hint: @tr("Information overlay while watching a match");
             checked: Prefs.v.observer-overlay;
             toggled(v) => { Prefs.set-check("PlayerObserver", v); }
         }
@@ -191,7 +191,7 @@ export component GameplayTab inherits Page {
         NumberRow {
             enabled: Prefs.v.observer-overlay;
             label: @tr("Statistics font size");
-            hint: @tr("Size of player statistics text while observing");
+            hint: @tr("Text size of player statistics");
             control-width: 84px;
             text: Prefs.v.observer-stats-font;
             edited(t) => { Prefs.set-text("ObserverStatsFontSize", t); }
@@ -247,7 +247,7 @@ export component DisplayTab inherits Page {
         ToggleRow {
             last: true;
             label: @tr("Windowed mode");
-            hint: @tr("Runs the game in a desktop window instead of fullscreen");
+            hint: @tr("Plays in a window instead of fullscreen");
             checked: Prefs.v.windowed;
             toggled(v) => { Prefs.set-check("Windowed", v); }
         }
@@ -258,7 +258,7 @@ export component DisplayTab inherits Page {
         title: @tr("Graphics quality");
         SelectRow {
             label: @tr("Detail profile");
-            hint: @tr("Choose a preset, or Custom to change individual options");
+            hint: @tr("Choose a preset, or Custom to edit options below");
             control-width: 190px;
             options: [@tr("Low"), @tr("Medium"), @tr("High"), @tr("Very high"), @tr("Custom")];
             index: Prefs.v.detail-profile;
@@ -266,7 +266,7 @@ export component DisplayTab inherits Page {
         }
         SelectRow {
             label: @tr("Anti-aliasing");
-            hint: @tr("Smooths jagged edges; higher MSAA levels cost more performance");
+            hint: @tr("Smooths edges; higher levels cost performance");
             control-width: 190px;
             options: [@tr("Off"), @tr("2x MSAA"), @tr("4x MSAA"), @tr("8x MSAA")];
             index: Prefs.v.anti-aliasing;
@@ -275,7 +275,7 @@ export component DisplayTab inherits Page {
         SegmentedRow {
             enabled: Prefs.v.detail-profile == 4;
             label: @tr("Texture resolution");
-            hint: @tr("Higher settings sharpen surfaces but use more graphics memory");
+            hint: @tr("Sharper surfaces use more graphics memory");
             control-width: 230px;
             options: [@tr("High"), @tr("Medium"), @tr("Low")];
             index: Prefs.v.texture-resolution;
@@ -285,7 +285,7 @@ export component DisplayTab inherits Page {
             last: true;
             enabled: Prefs.v.detail-profile == 4;
             label: @tr("Particle cap");
-            hint: @tr("Limits simultaneous smoke, fire, dust and explosion particles");
+            hint: @tr("Limits smoke, fire, dust and explosion particles");
             control-width: 260px;
             name: @tr("Particle cap");
             text: Prefs.v.particle-cap;
@@ -374,7 +374,7 @@ export component DisplayTab inherits Page {
         title: @tr("Frame rate");
         ToggleRow {
             label: @tr("Limit frame rate");
-            hint: @tr("Uses the value below as the maximum rendering rate");
+            hint: @tr("Caps the frame rate at the value below");
             checked: Prefs.v.limit-framerate;
             toggled(v) => { Prefs.set-check("LimitFramerate", v); }
         }
@@ -412,7 +412,7 @@ export component DisplayTab inherits Page {
         }
         SliderRow {
             label: @tr("JPEG screenshot quality");
-            hint: @tr("Higher quality gives clearer screenshots and larger files");
+            hint: @tr("Higher quality means clearer, larger files");
             control-width: 260px;
             name: @tr("JPEG screenshot quality");
             text: Prefs.v.jpeg-quality;
@@ -504,7 +504,7 @@ export component AudioTab inherits Page {
         SliderRow {
             last: true;
             label: @tr("Transaction feedback");
-            hint: @tr("Money deposit and withdrawal sounds, including income and purchases");
+            hint: @tr("Sounds for money income and purchases");
             control-width: 260px;
             name: @tr("Transaction feedback");
             text: Prefs.v.transaction;
@@ -523,7 +523,7 @@ export component SocialTab inherits Page {
         NumberRow {
             last: true;
             label: @tr("Chat message duration");
-            hint: @tr("How long messages stay visible before they fade out");
+            hint: @tr("How long messages stay on screen");
             control-width: 100px;
             text: Prefs.v.chat-duration;
             suffix: @tr("sec");

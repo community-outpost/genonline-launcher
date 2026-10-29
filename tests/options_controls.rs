@@ -681,3 +681,18 @@ fn settings_rows_grow_with_wrapped_text() {
         assert!(!clipped, "{name}: {height} px, the text is cut off");
     }
 }
+
+#[test]
+fn setting_descriptions_fit_one_line_at_the_design_width() {
+    platform();
+    let app = App::new().unwrap();
+    app.show().unwrap();
+    // At 960 px every description is one line in every language: rows are 40 px (no description)
+    // or about 48 px, and nothing is elided or cut.
+    for (name, height, clipped) in setting_rows(&app, 960., &LANGUAGES) {
+        assert!(
+            (39.5..=49.5).contains(&height) && !clipped,
+            "{name}: {height} px, clipped: {clipped}"
+        );
+    }
+}
