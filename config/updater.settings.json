@@ -81,8 +81,7 @@
   },
   "launcher_updates": {
     "enabled": false,
-    "source_url": "https://cdn.generals.online/launcher/installer-release.json",
-    "publisher_certificate_thumbprints": []
+    "source_url": "https://cdn.generals.online/launcher/installer-release.json"
   },
   "uninstall_cleanup": {
     "install_files": [

@@ -88,6 +88,15 @@ fn parse_cli(args: Vec<OsString>) -> Result<Cli, String> {
     })
 }
 
+/// The `--data-dir` of a sandbox session that was relaunched by Setup after a self-update (Setup
+/// cannot pass arguments, so the updater leaves the directory in the environment). A relative or
+/// empty value is ignored.
+fn relaunch_data_dir() -> Option<PathBuf> {
+    std::env::var_os(generals_online_prototype::selfupdate::RELAUNCH_DATA_DIR_ENV)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+}
+
 struct Shared {
     paths: AppPaths,
     updater: UpdaterSettings,
@@ -1081,7 +1090,10 @@ fn run_helper(args: &[OsString]) -> i32 {
 }
 
 fn run() -> Result<(), String> {
-    let cli = parse_cli(std::env::args_os().skip(1).collect())?;
+    let mut cli = parse_cli(std::env::args_os().skip(1).collect())?;
+    if cli.data_dir.is_none() {
+        cli.data_dir = relaunch_data_dir();
+    }
     let paths = match &cli.data_dir {
         Some(dir) => AppPaths::with_data_dir(dir),
         None => AppPaths::system(),
@@ -1165,7 +1177,6 @@ fn run() -> Result<(), String> {
         );
     }
     runtime.spawn_blocking(move || prepare::cleanup_stale(&updates_root));
-    selfupdate_ui::cleanup(&paths, runtime.handle());
     let self_update = selfupdate_ui::SelfUpdateState::new(&paths, &updater);
     let table: Arc<dyn ProcessTable> = Arc::new(SystemProcessTable);
     // Spec 9.1: the map cache is checked at startup, before the window is shown.
@@ -1358,7 +1369,10 @@ fn install_fps_counter(ui: &App) {
         }
     });
     if notifier.is_err() {
-        log::info("Renderer", "No rendering notifier: counting the animation clock");
+        log::info(
+            "Renderer",
+            "No rendering notifier: counting the animation clock",
+        );
     }
     // Fall back to the animation clock only when no frame was reported shortly after start.
     let weak = ui.as_weak();

@@ -78,8 +78,8 @@ fn embed_windows_resources() {
 fn file_version(package_version: &str) -> Option<String> {
     let parts: Vec<&str> = package_version.split('.').collect();
     let valid = parts.len() == 3
-        && parts
-            .iter()
-            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u16>().is_ok());
+        && parts.iter().all(|p| {
+            !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u16>().is_ok()
+        });
     valid.then(|| format!("{}.0", parts.join(".")))
 }

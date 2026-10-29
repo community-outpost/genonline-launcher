@@ -130,8 +130,6 @@ pub struct EasyAntiCheat {
 pub struct LauncherUpdates {
     pub enabled: bool,
     pub source_url: String,
-    #[serde(default)]
-    pub publisher_certificate_thumbprints: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -394,19 +392,6 @@ impl LauncherUpdates {
                 "Installer release URLs must use the configured HTTPS origin without redirects or credentials.",
             );
         }
-        if self
-            .publisher_certificate_thumbprints
-            .iter()
-            .any(|pin| !is_hex(pin, 64))
-        {
-            return invalid("Publisher certificate pins must be SHA-256 hashes.");
-        }
-        // `UpdaterSettings.cs:324-330`: the manifest hash alone cannot authenticate Setup (it
-        // comes from the same origin), so enabled updates must pin the signer. Hash-only is left
-        // to the `--data-dir` sandbox override (`selfupdate::SelfUpdateConfig::new`).
-        if self.enabled && self.publisher_certificate_thumbprints.is_empty() {
-            return invalid("Enabled installer updates require publisher certificate pins.");
-        }
         Ok(())
     }
 }
@@ -537,7 +522,15 @@ mod tests {
             .join("../../Launcher/Configuration/updater.settings.json");
         // The prototype may be built outside the monorepo; only compare when it is present.
         if let Ok(text) = std::fs::read_to_string(original) {
-            assert_eq!(text.replace("\r\n", "\n"), EMBEDDED.replace("\r\n", "\n"));
+            // Deliberate deviation: the C# file pins an Authenticode publisher for the Burn bundle;
+            // the Rust launcher verifies a minisign signature instead (`selfupdate`).
+            let mut original: serde_json::Value = serde_json::from_str(&text).unwrap();
+            original["launcher_updates"]
+                .as_object_mut()
+                .unwrap()
+                .remove("publisher_certificate_thumbprints");
+            let embedded: serde_json::Value = serde_json::from_str(EMBEDDED).unwrap();
+            assert_eq!(original, embedded);
         }
     }
 
@@ -687,26 +680,25 @@ mod tests {
     }
 
     #[test]
-    fn launcher_update_pins_are_sha256_and_required_when_enabled() {
-        // Enabled without pins fails closed: hash-only is for the sandbox override only.
+    fn launcher_update_source_must_be_a_plain_https_url() {
+        // Enabling needs nothing else: the Setup signature is always verified.
         let s = mutated(|v| v["launcher_updates"]["enabled"] = serde_json::json!(true));
-        assert!(s.validate().unwrap_err().0.contains("pins"));
-        let pin = "a".repeat(64);
+        assert!(s.validate().is_ok());
+        for bad in [
+            "https://user@cdn.example.com/x.json",
+            "http://cdn.example.com/x.json",
+            "https://cdn.example.com/x.json?a=1",
+            "https://cdn.example.com/x.json#a",
+            "not a url",
+        ] {
+            let s = mutated(|v| v["launcher_updates"]["source_url"] = serde_json::json!(bad));
+            assert!(s.validate().is_err(), "{bad}");
+        }
+        // Unknown members of the unreleased pin list are no longer part of the schema.
         let s = mutated(|v| {
-            v["launcher_updates"]["enabled"] = serde_json::json!(true);
-            v["launcher_updates"]["publisher_certificate_thumbprints"] = serde_json::json!([pin]);
+            v["launcher_updates"]["publisher_certificate_thumbprints"] = serde_json::json!([]);
         });
         assert!(s.validate().is_ok());
-        let s = mutated(|v| {
-            v["launcher_updates"]["publisher_certificate_thumbprints"] =
-                serde_json::json!(["short"]);
-        });
-        assert!(s.validate().is_err());
-        let s = mutated(|v| {
-            v["launcher_updates"]["source_url"] =
-                serde_json::json!("https://user@cdn.example.com/x.json");
-        });
-        assert!(s.validate().is_err());
     }
 
     #[test]

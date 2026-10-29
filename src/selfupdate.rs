@@ -1,64 +1,51 @@
-//! Launcher self-update (porting spec section 5, redesigned for the Inno Setup installer in
-//! `installer/`).
+//! Launcher self-update (porting spec section 5), built on `cargo-packager-updater`.
 //!
-//! The C# launcher handed self-updates to the cached Burn bundle. The Rust launcher is installed
-//! per user by an Inno Setup `Setup.exe` and updates itself with that same Setup:
+//! The launcher is installed per user by the NSIS Setup that cargo-packager builds
+//! (`installer/`). It updates itself with that same Setup:
 //!
-//! 1. `SelfUpdateClient::fetch` reads the release manifest at `launcher_updates.source_url`
-//!    (https, no redirects, at most 64 KiB, the C# `BundleUpdateManifest` rules).
+//! 1. `SelfUpdateClient::check` asks `cargo-packager-updater` to read the release manifest at
+//!    `launcher_updates.source_url` (`installer/package.ps1` writes it, see `installer/README.md`):
+//!    `version`, `notes`, `pub_date` and `platforms.windows-x86_64.{url, signature, format: "nsis"}`.
 //! 2. `decide` offers the release only when updates are enabled and its version is strictly
-//!    greater than the running executable's PE FileVersion (`running_version`).
-//! 3. On the user's click `SelfUpdateClient::download` saves Setup into a fresh private folder
-//!    below `%LOCALAPPDATA%\GeneralsOnline\LauncherUpdate\`, checks size, SHA-256 (and SHA-512
-//!    when given), then `verify_publisher` checks the Authenticode signature and the pinned
-//!    signer certificate (hash-only with a logged warning only for the `--data-dir` sandbox override; `launcher.json` rejects enabled updates without pins).
-//! 4. `start_setup` runs Setup silently over the current install folder with `/RELAUNCH=1`
-//!    (and `/DATADIR=` for a `--data-dir` sandbox); Setup restarts the launcher when it is done
-//!    and the launcher exits. Setup is never started while the game runs.
+//!    greater than the running one (`running_version`, the Cargo package version).
+//! 3. On the user's click `SelfUpdateClient::download` fetches Setup into memory and the crate
+//!    verifies its minisign signature against `PUBLIC_KEY` (`installer/updater.key.pub`, compiled
+//!    in). There is no unsigned path: a missing or wrong signature always fails.
+//! 4. `SelfUpdateClient::install` hands the verified bytes to the crate, which writes them to a
+//!    temporary file, starts the NSIS Setup passively with `/P /R` (progress window only, no
+//!    questions) and exits this process. Setup replaces the files and starts `Launcher.exe` again.
+//!    Setup is never started while the game runs (`install_gate`).
 //!
-//! Manifest (`schemaVersion` 1; unknown members are rejected, member names are case-sensitive):
-//!
-//! ```json
-//! {
-//!   "schemaVersion": 1,
-//!   "version": "1.0.14.0",
-//!   "fileName": "GeneralsOnlineSetup-1.0.14.0.exe",
-//!   "url": "https://cdn.example/launcher/GeneralsOnlineSetup-1.0.14.0.exe",
-//!   "size": 9876543,
-//!   "sha256": "<64 hex>",
-//!   "sha512": "<128 hex, optional>",
-//!   "releaseNotesUrl": "https://www.playgenerals.online/... (optional)"
-//! }
-//! ```
-//!
-//! `bundleVersion` is accepted as an alias of `version`, so the C# bundle manifest shape (which
-//! has `sha512` and an optional `sha256`) maps onto this one once it carries a `sha256`.
+//! The crate follows redirects and uses the system proxy for its requests; the Setup URL must
+//! still use the manifest's origin (`url_allowed`), and the signature authenticates the bytes.
 
-use crate::{config::LauncherUpdates, fsutil, log, updater::Cancel};
-use reqwest::{Client, header, redirect};
-use serde::Deserialize;
-use sha2::{Digest, Sha256, Sha512};
+use crate::config::LauncherUpdates;
+use cargo_packager_updater::{
+    Config as UpdaterConfig, Update, UpdaterBuilder, WindowsConfig, WindowsUpdateInstallMode,
+    semver,
+};
 use std::{
-    fmt, fs,
-    io::{self, Read, Write},
-    path::{Path, PathBuf},
+    fmt, io,
+    path::Path,
+    sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
 use url::Url;
 
 /// Log area of every self-update message.
 pub const AREA: &str = "Launcher update";
-/// `BundleUpdateManifest.ReadAsync`: the manifest body is capped at 64 KiB.
-pub const MAX_MANIFEST_BYTES: usize = 65_536;
-/// `BundleUpdateManifest.MaximumBundleBytes`.
-pub const MAX_SETUP_BYTES: u64 = 512 * 1024 * 1024;
-const MANIFEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// The updater public key (minisign, base64 as written by `cargo packager signer generate`).
+/// The matching private key lives outside the repository (`installer/README.md`).
+pub const PUBLIC_KEY: &str = include_str!("../installer/updater.key.pub");
+/// Sandbox only: the data directory the relaunched launcher must use (`--data-dir` cannot be
+/// passed through Setup, so it travels in the environment). Honoured like `--data-dir`.
+pub const RELAUNCH_DATA_DIR_ENV: &str = "GO_LAUNCHER_RELAUNCH_DATA_DIR";
+const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const USER_AGENT: &str = crate::updater::client::USER_AGENT;
 
 /// A four-part `major.minor.build.revision` version (each part 0..=65535, as a Windows PE
-/// FileVersion and `System.Version` in the C# manifest).
+/// FileVersion). Releases carry three parts; the revision is 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Version(pub [u16; 4]);
 
@@ -78,6 +65,26 @@ impl Version {
             *slot = part.parse().ok()?;
         }
         Some(Self(out))
+    }
+
+    /// `major.minor.patch` of a semantic version; pre-release versions are not offered. Build
+    /// metadata is ignored.
+    pub fn from_semver(version: &semver::Version) -> Option<Self> {
+        if !version.pre.is_empty() {
+            return None;
+        }
+        let part = |n: u64| u16::try_from(n).ok();
+        Some(Self([
+            part(version.major)?,
+            part(version.minor)?,
+            part(version.patch)?,
+            0,
+        ]))
+    }
+
+    fn to_semver(self) -> semver::Version {
+        let [a, b, c, _] = self.0;
+        semver::Version::new(a.into(), b.into(), c.into())
     }
 
     /// `1.0.14` for `1.0.14.0`; the revision is shown only when it is not zero.
@@ -107,39 +114,28 @@ pub fn running_version() -> Version {
 /// Everything that can stop a self-update.
 #[derive(Debug)]
 pub enum SelfUpdateError {
-    /// The manifest could not be loaded (network, HTTP status, redirect, size).
-    Manifest(String),
-    InvalidManifest(String),
+    /// The release manifest could not be loaded or is invalid.
+    Check(String),
+    /// The download failed, or the signature of Setup is missing or wrong.
     Download(String),
-    /// Size, SHA-256 or SHA-512 of the downloaded Setup does not match the manifest.
-    Verification(String),
-    /// The Authenticode signature is invalid or the signer is not pinned.
-    Signature(String),
     /// "Close Zero Hour before updating the launcher."
     GameRunning,
-    Cancelled,
     /// Setup could not be started.
-    Start(io::Error),
+    Install(String),
     Io(io::Error),
 }
 
 impl fmt::Display for SelfUpdateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Manifest(detail) => {
-                write!(
-                    f,
-                    "The launcher release manifest could not be loaded ({detail})"
-                )
-            }
-            Self::InvalidManifest(detail) => {
-                write!(f, "The launcher release manifest is invalid ({detail})")
+            Self::Check(detail) => {
+                write!(f, "The launcher release could not be checked ({detail})")
             }
             Self::Download(detail) => write!(f, "The launcher setup download failed ({detail})"),
-            Self::Verification(detail) | Self::Signature(detail) => write!(f, "{detail}"),
             Self::GameRunning => write!(f, "Close Zero Hour before updating the launcher."),
-            Self::Cancelled => write!(f, "The launcher update was cancelled"),
-            Self::Start(error) => write!(f, "The launcher setup could not be started: {error}"),
+            Self::Install(detail) => {
+                write!(f, "The launcher setup could not be started ({detail})")
+            }
             Self::Io(error) => write!(f, "{error}"),
         }
     }
@@ -159,8 +155,8 @@ pub struct SelfUpdateConfig {
     pub enabled: bool,
     /// The manifest URL; the Setup URL must share its origin.
     pub source: Url,
-    /// SHA-256 of the signer (leaf) certificate, 64 hex digits each; empty = hash-only (sandbox override only).
-    pub pins: Vec<String>,
+    /// Minisign public key (base64) the Setup signature must verify against.
+    pub public_key: String,
     /// Sandbox override only: plain http is accepted.
     pub allow_http: bool,
 }
@@ -170,56 +166,32 @@ impl SelfUpdateConfig {
     /// caller only together with `--data-dir`), which enables updates and allows plain http.
     /// `None` when the configured source URL does not parse.
     pub fn new(settings: &LauncherUpdates, sandbox_source: Option<&str>) -> Option<Self> {
-        let pins = settings.publisher_certificate_thumbprints.clone();
+        let public_key = PUBLIC_KEY.trim().to_owned();
         if let Some(source) = sandbox_source {
             return Url::parse(source).ok().map(|source| Self {
                 enabled: true,
                 source,
-                pins,
+                public_key,
                 allow_http: true,
             });
         }
         Url::parse(&settings.source_url).ok().map(|source| Self {
             enabled: settings.enabled,
             source,
-            pins,
+            public_key,
             allow_http: false,
         })
     }
 }
 
-/// The release manifest as published next to Setup.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct LauncherManifest {
-    pub schema_version: u32,
-    #[serde(alias = "bundleVersion")]
-    pub version: String,
-    pub file_name: String,
-    pub url: String,
-    pub size: u64,
-    pub sha256: String,
-    #[serde(default)]
-    pub sha512: Option<String>,
-    #[serde(default)]
-    pub release_notes_url: Option<String>,
-}
-
-/// A validated manifest.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// An offered release: the validated version and the crate's `Update` (URL, signature, notes).
+#[derive(Clone, Debug)]
 pub struct Release {
     pub version: Version,
-    pub manifest: LauncherManifest,
-    pub setup_url: Url,
-    pub release_notes: Option<Url>,
+    pub update: Update,
 }
 
-fn is_hex(value: &str, length: usize) -> bool {
-    value.len() == length && value.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
-/// `BundleUpdateManifest.ValidateUri`: https (http only for the sandbox), no user info, query
-/// or fragment, and the origin of `origin`.
+/// `https` (http only for the sandbox), no user info, query or fragment, and the origin of `origin`.
 fn url_allowed(value: &Url, origin: &Url, allow_http: bool) -> bool {
     let scheme_ok = value.scheme() == "https" || (allow_http && value.scheme() == "http");
     scheme_ok
@@ -228,82 +200,6 @@ fn url_allowed(value: &Url, origin: &Url, allow_http: bool) -> bool {
         && value.query().is_none()
         && value.fragment().is_none()
         && value.origin() == origin.origin()
-}
-
-/// Parses and validates a manifest body (size cap, schema, version, Setup URL on the source's
-/// origin whose last segment is `fileName`, `0 < size <= 512 MiB`, hashes).
-pub fn parse_manifest(
-    body: &[u8],
-    source: &Url,
-    allow_http: bool,
-) -> Result<Release, SelfUpdateError> {
-    let invalid = |detail: &str| SelfUpdateError::InvalidManifest(detail.to_owned());
-    if body.len() > MAX_MANIFEST_BYTES {
-        return Err(invalid("larger than 64 KiB"));
-    }
-    let manifest: LauncherManifest = serde_json::from_slice(body)
-        .map_err(|e| SelfUpdateError::InvalidManifest(e.to_string()))?;
-    if manifest.schema_version != 1 {
-        return Err(invalid("unsupported schemaVersion"));
-    }
-    let version = Version::parse(manifest.version.trim()).ok_or_else(|| invalid("version"))?;
-    if !url_allowed(source, source, allow_http) {
-        return Err(invalid(
-            "the source must be an https URL without credentials",
-        ));
-    }
-    let setup_url = Url::parse(&manifest.url).map_err(|_| invalid("url"))?;
-    if !url_allowed(&setup_url, source, allow_http) {
-        return Err(invalid(
-            "the setup URL must use the source's https origin without credentials, query or fragment",
-        ));
-    }
-    let name = &manifest.file_name;
-    let last_segment = setup_url
-        .path_segments()
-        .and_then(|mut s| s.next_back())
-        .map(|s| {
-            percent_encoding::percent_decode_str(s)
-                .decode_utf8_lossy()
-                .into_owned()
-        })
-        .unwrap_or_default();
-    if name.trim().is_empty()
-        || name.contains(['/', '\\', ':'])
-        || name.chars().any(char::is_control)
-        || !name.to_ascii_lowercase().ends_with(".exe")
-        || last_segment != *name
-    {
-        return Err(invalid(
-            "fileName must be an .exe name equal to the last URL segment",
-        ));
-    }
-    if manifest.size == 0 || manifest.size > MAX_SETUP_BYTES {
-        return Err(invalid("size"));
-    }
-    if !is_hex(&manifest.sha256, 64) {
-        return Err(invalid("sha256"));
-    }
-    if manifest.sha512.as_deref().is_some_and(|h| !is_hex(h, 128)) {
-        return Err(invalid("sha512"));
-    }
-    let release_notes = match manifest.release_notes_url.as_deref() {
-        None | Some("") => None,
-        Some(value) => {
-            let url = Url::parse(value).map_err(|_| invalid("releaseNotesUrl"))?;
-            let scheme_ok = url.scheme() == "https" || (allow_http && url.scheme() == "http");
-            if !scheme_ok || !url.username().is_empty() || url.password().is_some() {
-                return Err(invalid("releaseNotesUrl"));
-            }
-            Some(url)
-        }
-    };
-    Ok(Release {
-        version,
-        manifest,
-        setup_url,
-        release_notes,
-    })
 }
 
 /// What the launcher does with a fetched release.
@@ -336,412 +232,104 @@ pub fn install_gate(game_running: bool) -> Result<(), SelfUpdateError> {
     }
 }
 
-/// `%LOCALAPPDATA%\GeneralsOnline\LauncherUpdate`: one private folder per download.
-pub fn downloads_root(local_root: &Path) -> PathBuf {
-    local_root.join("LauncherUpdate")
-}
-
-/// Deletes the download folders of earlier updates (Setup has finished by the next start; a
-/// folder still in use is skipped). Links are never followed.
-pub fn cleanup_stale(root: &Path) {
-    let Ok(entries) = fs::read_dir(root) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let plain_dir = fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir())
-            && !fsutil::is_reparse_point(&path).unwrap_or(true);
-        if plain_dir && fsutil::is_strictly_within(root, &path) {
-            let _ = fs::remove_dir_all(&path);
-        }
-    }
-}
-
-/// Length, SHA-256 and (when the manifest has one) SHA-512 of the downloaded Setup.
-pub fn verify_file(manifest: &LauncherManifest, path: &Path) -> Result<(), SelfUpdateError> {
-    if fs::metadata(path)?.len() != manifest.size {
-        return Err(SelfUpdateError::Verification(
-            "The launcher setup size does not match its release manifest".into(),
-        ));
-    }
-    let mut file = fs::File::open(path)?;
-    let (mut sha256, mut sha512) = (Sha256::new(), Sha512::new());
-    let mut buffer = vec![0u8; 128 * 1024];
-    loop {
-        let read = file.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        sha256.update(&buffer[..read]);
-        sha512.update(&buffer[..read]);
-    }
-    if !fsutil::hex_upper(&sha256.finalize()).eq_ignore_ascii_case(&manifest.sha256) {
-        return Err(SelfUpdateError::Verification(
-            "The launcher setup failed SHA-256 verification".into(),
-        ));
-    }
-    if let Some(expected) = &manifest.sha512
-        && !fsutil::hex_upper(&sha512.finalize()).eq_ignore_ascii_case(expected)
-    {
-        return Err(SelfUpdateError::Verification(
-            "The launcher setup failed SHA-512 verification".into(),
-        ));
-    }
-    Ok(())
-}
-
-/// `true` when `thumbprint` (SHA-256 of the signer certificate) equals one of the pins, ignoring
-/// case. Malformed pins never match.
-pub fn pin_matches(thumbprint: &str, pins: &[String]) -> bool {
-    is_hex(thumbprint, 64)
-        && pins
-            .iter()
-            .any(|pin| is_hex(pin, 64) && pin.eq_ignore_ascii_case(thumbprint))
-}
-
-/// How the downloaded Setup was trusted.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Trust {
-    /// No pins configured: size and hashes only.
-    HashOnly,
-    /// Authenticode valid and the signer certificate (this SHA-256) is pinned.
-    Pinned(String),
-}
-
-/// With pins: Windows trust policy (`WinVerifyTrust`, whole-chain revocation) and the leaf
-/// signer certificate's SHA-256 must be pinned (`BundlePublisherTrust.Verify`). Without pins the
-/// update is hash-only and a warning is logged.
-pub fn verify_publisher(path: &Path, pins: &[String]) -> Result<Trust, SelfUpdateError> {
-    if pins.is_empty() {
-        log::warning(
-            AREA,
-            "No publisher certificate pins are configured: the launcher update is verified by size and hash only. Release builds should pin the signing certificate.",
-        );
-        return Ok(Trust::HashOnly);
-    }
-    if fsutil::is_reparse_point(path).unwrap_or(true) {
-        return Err(SelfUpdateError::Signature(
-            "The launcher setup is missing or is a file-system link".into(),
-        ));
-    }
-    let thumbprint = authenticode::signer_thumbprint(path)?;
-    if pin_matches(&thumbprint, pins) {
-        Ok(Trust::Pinned(thumbprint))
-    } else {
-        Err(SelfUpdateError::Signature(
-            "The launcher setup is not signed by a pinned publisher certificate".into(),
-        ))
-    }
-}
-
-#[cfg(windows)]
-mod authenticode {
-    use super::SelfUpdateError;
-    use crate::fsutil;
-    use std::{os::windows::ffi::OsStrExt, path::Path};
-    use windows_sys::Win32::Security::WinTrust::{
-        WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_FILE_INFO, WTD_CHOICE_FILE,
-        WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT, WTD_REVOKE_WHOLECHAIN, WTD_STATEACTION_CLOSE,
-        WTD_STATEACTION_VERIFY, WTD_UI_NONE, WTHelperGetProvSignerFromChain,
-        WTHelperProvDataFromStateData, WinVerifyTrust,
-    };
-
-    /// Verifies the signature with the Windows trust policy and returns the upper-case hex
-    /// SHA-256 of the leaf signer certificate (`X509Certificate2.GetCertHashString(SHA256)`).
-    pub fn signer_thumbprint(path: &Path) -> Result<String, SelfUpdateError> {
-        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-        let mut file = WINTRUST_FILE_INFO {
-            cbStruct: size_of::<WINTRUST_FILE_INFO>() as u32,
-            pcwszFilePath: wide.as_ptr(),
-            ..Default::default()
-        };
-        let mut data = WINTRUST_DATA {
-            cbStruct: size_of::<WINTRUST_DATA>() as u32,
-            dwUIChoice: WTD_UI_NONE,
-            fdwRevocationChecks: WTD_REVOKE_WHOLECHAIN,
-            dwUnionChoice: WTD_CHOICE_FILE,
-            dwStateAction: WTD_STATEACTION_VERIFY,
-            dwProvFlags: WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT,
-            ..Default::default()
-        };
-        data.Anonymous.pFile = &mut file;
-        let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
-        // SAFETY: `data` and `file` outlive both calls; the state is closed below.
-        let status = unsafe {
-            WinVerifyTrust(
-                -1isize as _,
-                &mut action,
-                (&raw mut data).cast::<core::ffi::c_void>(),
-            )
-        };
-        let thumbprint = if status == 0 {
-            // SAFETY: after a successful verify the state data holds the provider data; the
-            // signer and certificate pointers stay valid until the state is closed.
-            unsafe {
-                let provider = WTHelperProvDataFromStateData(data.hWVTStateData);
-                let signer = if provider.is_null() {
-                    std::ptr::null_mut()
-                } else {
-                    WTHelperGetProvSignerFromChain(provider, 0, 0, 0)
-                };
-                if signer.is_null() || (*signer).csCertChain == 0 {
-                    None
-                } else {
-                    let cert = (*(*signer).pasCertChain).pCert;
-                    if cert.is_null() {
-                        None
-                    } else {
-                        let bytes = std::slice::from_raw_parts(
-                            (*cert).pbCertEncoded,
-                            (*cert).cbCertEncoded as usize,
-                        );
-                        Some(fsutil::sha256_hex_upper(bytes))
-                    }
-                }
-            }
-        } else {
-            None
-        };
-        data.dwStateAction = WTD_STATEACTION_CLOSE;
-        // SAFETY: closes the state opened above.
-        unsafe {
-            WinVerifyTrust(
-                -1isize as _,
-                &mut action,
-                (&raw mut data).cast::<core::ffi::c_void>(),
-            );
-        }
-        if status != 0 {
-            return Err(SelfUpdateError::Signature(format!(
-                "The launcher setup failed Authenticode verification (0x{:08X})",
-                status as u32
-            )));
-        }
-        thumbprint.ok_or_else(|| {
-            SelfUpdateError::Signature("The launcher setup signer could not be read".into())
-        })
-    }
-}
-
-#[cfg(not(windows))]
-mod authenticode {
-    use super::SelfUpdateError;
-    use std::path::Path;
-
-    pub fn signer_thumbprint(_path: &Path) -> Result<String, SelfUpdateError> {
-        Err(SelfUpdateError::Signature(
-            "Authenticode verification is only available on Windows".into(),
-        ))
-    }
-}
-
-/// Quotes a value for Inno Setup's command-line parser (`/NAME="value"`): quotes only toggle,
-/// there are no escapes, so a value containing `"` (impossible in Windows paths) is refused.
-fn inno_value(value: &Path) -> Result<String, SelfUpdateError> {
-    let text = value
-        .to_str()
-        .ok_or_else(|| SelfUpdateError::Start(io::Error::other("the path is not valid Unicode")))?;
-    if text.is_empty() || text.contains('"') || text.chars().any(char::is_control) {
-        return Err(SelfUpdateError::Start(io::Error::other(format!(
-            "the path cannot be passed to setup: {text}"
-        ))));
-    }
-    Ok(format!("\"{text}\""))
-}
-
-/// The raw Setup command line: silent upgrade into `install_dir`, relaunch afterwards (with the
-/// same `--data-dir` when one is active), Setup log in the download folder.
-pub fn setup_arguments(
-    install_dir: &Path,
-    data_dir: Option<&Path>,
-    log_file: Option<&Path>,
-) -> Result<String, SelfUpdateError> {
-    let mut args = format!(
-        "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /RELAUNCH=1 /DIR={}",
-        inno_value(install_dir)?
-    );
-    if let Some(dir) = data_dir {
-        args.push_str(&format!(" /DATADIR={}", inno_value(dir)?));
-    }
-    if let Some(file) = log_file {
-        args.push_str(&format!(" /LOG={}", inno_value(file)?));
-    }
-    Ok(args)
-}
-
-/// Starts Setup (not elevated; it is a per-user installer) and returns at once.
-pub fn start_setup(setup: &Path, arguments: &str) -> Result<(), SelfUpdateError> {
-    let mut command = std::process::Command::new(setup);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.raw_arg(arguments);
-    }
-    #[cfg(not(windows))]
-    command.args(arguments.split(' '));
-    if let Some(dir) = setup.parent() {
-        command.current_dir(dir);
-    }
-    command.spawn().map(drop).map_err(SelfUpdateError::Start)
-}
-
-/// HTTP side: manifest and Setup download. Redirects are refused (`AllowAutoRedirect = false`).
+/// The updater side: blocking calls, run them off the UI thread (`spawn_blocking`).
 pub struct SelfUpdateClient {
-    http: Client,
     config: SelfUpdateConfig,
 }
 
 impl SelfUpdateClient {
-    pub fn new(config: SelfUpdateConfig) -> Result<Self, reqwest::Error> {
-        let mut headers = header::HeaderMap::new();
-        headers.insert(
-            header::ACCEPT,
-            header::HeaderValue::from_static("application/json, application/octet-stream;q=0.9"),
-        );
-        let http = Client::builder()
-            .no_proxy()
-            .redirect(redirect::Policy::none())
-            .connect_timeout(CONNECT_TIMEOUT)
-            .tcp_nodelay(true)
-            .user_agent(USER_AGENT)
-            .default_headers(headers)
-            .build()?;
-        Ok(Self { http, config })
+    pub fn new(config: SelfUpdateConfig) -> Self {
+        Self { config }
     }
 
     pub fn config(&self) -> &SelfUpdateConfig {
         &self.config
     }
 
-    /// Reads and validates the manifest (30 s overall, body capped at 64 KiB).
-    pub async fn fetch(&self) -> Result<Release, SelfUpdateError> {
-        let source = self.config.source.clone();
-        let body = tokio::time::timeout(MANIFEST_TIMEOUT, async {
-            let mut response = self
-                .http
-                .get(source.clone())
-                .send()
-                .await
-                .map_err(|e| SelfUpdateError::Manifest(e.to_string()))?;
-            if !response.status().is_success() {
-                return Err(SelfUpdateError::Manifest(format!(
-                    "HTTP {}",
-                    response.status()
-                )));
-            }
-            if response
-                .content_length()
-                .is_some_and(|n| n > MAX_MANIFEST_BYTES as u64)
-            {
-                return Err(SelfUpdateError::Manifest("larger than 64 KiB".into()));
-            }
-            let mut body = Vec::new();
-            while let Some(chunk) = response
-                .chunk()
-                .await
-                .map_err(|e| SelfUpdateError::Manifest(e.to_string()))?
-            {
-                if body.len() + chunk.len() > MAX_MANIFEST_BYTES {
-                    return Err(SelfUpdateError::Manifest("larger than 64 KiB".into()));
-                }
-                body.extend_from_slice(&chunk);
-            }
-            Ok(body)
-        })
-        .await
-        .map_err(|_| SelfUpdateError::Manifest("timed out".into()))??;
-        parse_manifest(&body, &source, self.config.allow_http)
-    }
-
-    /// Downloads Setup into a new private folder `<root>\<token>\` (never an existing file),
-    /// verifies size and hashes and returns its path. The folder is deleted on any failure.
-    pub async fn download(
-        &self,
-        release: &Release,
-        root: &Path,
-        progress: &(dyn Fn(u64, u64) + Send + Sync),
-        cancel: &Cancel,
-    ) -> Result<PathBuf, SelfUpdateError> {
-        fs::create_dir_all(root)?;
-        let folder = root.join(fsutil::unique_token());
-        fs::create_dir(&folder)?;
-        let target = folder.join(&release.manifest.file_name);
-        let outcome = tokio::time::timeout(
-            DOWNLOAD_TIMEOUT,
-            self.download_into(release, &target, progress, cancel),
-        )
-        .await
-        .unwrap_or_else(|_| Err(SelfUpdateError::Download("timed out".into())));
-        let outcome = match outcome {
-            Ok(()) => {
-                let (manifest, file) = (release.manifest.clone(), target.clone());
-                tokio::task::spawn_blocking(move || verify_file(&manifest, &file))
-                    .await
-                    .map_err(|e| SelfUpdateError::Io(io::Error::other(e)))
-                    .and_then(|verified| verified)
-            }
-            Err(error) => Err(error),
+    /// Reads the release manifest and returns the release when it is newer than `running`.
+    /// The Setup URL must use the manifest's origin.
+    pub fn check(&self, running: Version) -> Result<Option<Release>, SelfUpdateError> {
+        let source = &self.config.source;
+        if !url_allowed(source, source, self.config.allow_http) {
+            return Err(SelfUpdateError::Check(
+                "the source must be an https URL without credentials".into(),
+            ));
+        }
+        let config = UpdaterConfig {
+            endpoints: vec![source.clone()],
+            pubkey: self.config.public_key.clone(),
+            windows: Some(WindowsConfig {
+                installer_args: None,
+                install_mode: Some(WindowsUpdateInstallMode::Passive),
+            }),
         };
-        match outcome {
-            Ok(()) => Ok(target),
-            Err(error) => {
-                let _ = fs::remove_dir_all(&folder);
-                Err(error)
-            }
-        }
-    }
-
-    async fn download_into(
-        &self,
-        release: &Release,
-        target: &Path,
-        progress: &(dyn Fn(u64, u64) + Send + Sync),
-        cancel: &Cancel,
-    ) -> Result<(), SelfUpdateError> {
-        if cancel.is_cancelled() {
-            return Err(SelfUpdateError::Cancelled);
-        }
-        let size = release.manifest.size;
-        progress(0, size);
-        let request = self.http.get(release.setup_url.clone()).send();
-        let mut response = tokio::select! {
-            () = cancel.cancelled() => return Err(SelfUpdateError::Cancelled),
-            response = request => response.map_err(|e| SelfUpdateError::Download(e.to_string()))?,
+        let updater = UpdaterBuilder::new(running.to_semver(), config)
+            .timeout(CHECK_TIMEOUT)
+            .header("User-Agent", USER_AGENT)
+            .map_err(|e| SelfUpdateError::Check(e.to_string()))?
+            .build()
+            .map_err(|e| SelfUpdateError::Check(e.to_string()))?;
+        let Some(mut update) = updater
+            .check()
+            .map_err(|e| SelfUpdateError::Check(e.to_string()))?
+        else {
+            return Ok(None);
         };
-        if !response.status().is_success() {
-            return Err(SelfUpdateError::Download(format!(
-                "HTTP {}",
-                response.status()
-            )));
-        }
-        if response.content_length().is_some_and(|n| n != size) {
-            return Err(SelfUpdateError::Verification(
-                "The launcher setup size reported by the server does not match its release manifest"
+        let version = semver::Version::parse(&update.version)
+            .ok()
+            .and_then(|v| Version::from_semver(&v))
+            .ok_or_else(|| SelfUpdateError::Check("unsupported release version".into()))?;
+        if !url_allowed(&update.download_url, source, self.config.allow_http) {
+            return Err(SelfUpdateError::Check(
+                "the setup URL must use the source's origin without credentials, query or fragment"
                     .into(),
             ));
         }
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(target)?;
-        let mut received = 0u64;
-        loop {
-            let chunk = tokio::select! {
-                () = cancel.cancelled() => return Err(SelfUpdateError::Cancelled),
-                chunk = response.chunk() => chunk.map_err(|e| SelfUpdateError::Download(e.to_string()))?,
-            };
-            let Some(chunk) = chunk else { break };
-            received += chunk.len() as u64;
-            if received > size {
-                return Err(SelfUpdateError::Verification(
-                    "The launcher setup download exceeded its expected size".into(),
-                ));
-            }
-            file.write_all(&chunk)?;
-            progress(received, size);
+        // The check used the short timeout; a download needs longer.
+        update.timeout = Some(DOWNLOAD_TIMEOUT);
+        Ok(Some(Release { version, update }))
+    }
+
+    /// Downloads Setup and verifies its signature. `progress(received, total)` runs per chunk
+    /// (total 0 when the server sends no length); `downloaded` runs once before the signature
+    /// check. The returned bytes are authentic.
+    pub fn download(
+        &self,
+        release: &Release,
+        progress: &dyn Fn(u64, u64),
+        downloaded: impl FnOnce(),
+    ) -> Result<Vec<u8>, SelfUpdateError> {
+        let received = AtomicU64::new(0);
+        release
+            .update
+            .download_extended(
+                |chunk, total| {
+                    let now = received.fetch_add(chunk as u64, Ordering::Relaxed) + chunk as u64;
+                    progress(now, total.unwrap_or(0));
+                },
+                downloaded,
+            )
+            .map_err(|e| SelfUpdateError::Download(e.to_string()))
+    }
+
+    /// Starts the NSIS Setup passively with a relaunch and exits this process; it returns only
+    /// when Setup could not be started. `relaunch_data_dir` (a `--data-dir` sandbox) is handed
+    /// to the relaunched launcher through `RELAUNCH_DATA_DIR_ENV`.
+    pub fn install(
+        &self,
+        release: &Release,
+        bytes: Vec<u8>,
+        relaunch_data_dir: Option<&Path>,
+    ) -> Result<(), SelfUpdateError> {
+        if let Some(dir) = relaunch_data_dir {
+            // SAFETY: called on a worker thread just before the process exits; on Windows the
+            // environment block is accessed through thread-safe system calls.
+            unsafe { std::env::set_var(RELAUNCH_DATA_DIR_ENV, dir) };
         }
-        file.sync_all()?;
-        Ok(())
+        release
+            .update
+            .install(bytes)
+            .map_err(|e| SelfUpdateError::Install(e.to_string()))
     }
 }
 
@@ -755,7 +343,7 @@ pub enum Notice {
         percent: u32,
     },
     Verifying(Version),
-    /// Setup was started; the launcher is closing.
+    /// Setup is about to start; the launcher is closing.
     Starting(Version),
     /// The last attempt failed; a click retries.
     Failed(Version),
@@ -784,26 +372,73 @@ impl Notice {
 mod tests {
     use super::*;
     use crate::testutil::{Reply, Server};
+    use base64::Engine;
 
-    const SHA: &str = "0000000000000000000000000000000000000000000000000000000000000000";
-
-    fn source() -> Url {
-        Url::parse("https://cdn.example.com/launcher/installer-release.json").unwrap()
+    /// A throwaway minisign key pair; the signature is made like `cargo packager signer sign`
+    /// (both are base64 of the minisign text).
+    struct TestKey {
+        public: String,
+        secret: minisign::SecretKey,
+        pk: minisign::PublicKey,
     }
 
-    fn manifest_json(version: &str, url: &str, size: u64, sha256: &str) -> String {
-        format!(
-            r#"{{"schemaVersion":1,"version":"{version}","fileName":"GeneralsOnlineSetup-{version}.exe","url":"{url}","size":{size},"sha256":"{sha256}"}}"#
-        )
+    fn b64(text: &str) -> String {
+        base64::engine::general_purpose::STANDARD.encode(text)
     }
 
-    fn good(version: &str) -> String {
-        manifest_json(
-            version,
-            &format!("https://cdn.example.com/launcher/GeneralsOnlineSetup-{version}.exe"),
-            10,
-            SHA,
-        )
+    impl TestKey {
+        fn generate() -> Self {
+            let pair = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+            Self {
+                public: b64(&pair.pk.to_box().unwrap().to_string()),
+                secret: pair.sk,
+                pk: pair.pk,
+            }
+        }
+
+        fn sign(&self, data: &[u8]) -> String {
+            let signature = minisign::sign(
+                Some(&self.pk),
+                &self.secret,
+                io::Cursor::new(data),
+                Some("test"),
+                Some("signature from a throwaway test key"),
+            )
+            .unwrap();
+            b64(&signature.to_string())
+        }
+    }
+
+    fn target() -> String {
+        cargo_packager_updater::target().expect("a supported test platform")
+    }
+
+    fn manifest(version: &str, url: &str, signature: &str) -> String {
+        serde_json::json!({
+            "version": version,
+            "notes": "test",
+            "pub_date": "2026-10-29T12:00:00Z",
+            "platforms": { target(): { "url": url, "signature": signature, "format": "nsis" } }
+        })
+        .to_string()
+    }
+
+    fn client(server: &Server, key: &TestKey) -> SelfUpdateClient {
+        SelfUpdateClient::new(SelfUpdateConfig {
+            enabled: true,
+            source: Url::parse(&server.url("/launcher/installer-release.json")).unwrap(),
+            public_key: key.public.clone(),
+            allow_http: true,
+        })
+    }
+
+    fn serve(server: &Server, version: &str, payload: &[u8], signature: &str) {
+        let setup_url = server.url("/launcher/GeneralsOnlineSetup.exe");
+        server.route(
+            "GET /launcher/installer-release.json",
+            Reply::ok(manifest(version, &setup_url, signature)),
+        );
+        server.route("GET /launcher/GeneralsOnlineSetup.exe", Reply::ok(payload));
     }
 
     #[test]
@@ -834,6 +469,16 @@ mod tests {
     }
 
     #[test]
+    fn semver_conversion_rejects_prereleases_and_large_parts() {
+        let v = |s: &str| Version::from_semver(&semver::Version::parse(s).unwrap());
+        assert_eq!(v("1.0.14"), Some(Version([1, 0, 14, 0])));
+        assert_eq!(v("1.0.14+7"), Some(Version([1, 0, 14, 0])));
+        assert_eq!(v("1.0.14-beta.1"), None);
+        assert_eq!(v("1.0.70000"), None);
+        assert_eq!(Version([1, 0, 14, 0]).to_semver().to_string(), "1.0.14");
+    }
+
+    #[test]
     fn running_version_is_the_package_version() {
         let v = running_version();
         assert_eq!(v.short(), env!("CARGO_PKG_VERSION"));
@@ -844,100 +489,14 @@ mod tests {
     }
 
     #[test]
-    fn a_valid_manifest_parses() {
-        let release = parse_manifest(good("1.0.14.0").as_bytes(), &source(), false).unwrap();
-        assert_eq!(release.version, Version([1, 0, 14, 0]));
-        assert_eq!(release.manifest.size, 10);
-        assert_eq!(
-            release.setup_url.as_str(),
-            "https://cdn.example.com/launcher/GeneralsOnlineSetup-1.0.14.0.exe"
-        );
-        assert_eq!(release.release_notes, None);
-        // The C# key and the optional fields.
-        let json = format!(
-            r#"{{"schemaVersion":1,"bundleVersion":"1.0.14.0","fileName":"A.exe","url":"https://cdn.example.com/x/A.exe","size":5,"sha256":"{SHA}","sha512":"{}","releaseNotesUrl":"https://www.playgenerals.online/notes"}}"#,
-            "a".repeat(128)
-        );
-        let release = parse_manifest(json.as_bytes(), &source(), false).unwrap();
-        assert!(release.release_notes.is_some());
-    }
-
-    #[test]
-    fn invalid_manifests_are_refused() {
-        let other_origin = manifest_json(
-            "1.0.14.0",
-            "https://evil.example.com/launcher/GeneralsOnlineSetup-1.0.14.0.exe",
-            10,
-            SHA,
-        );
-        let http = manifest_json(
-            "1.0.14.0",
-            "http://cdn.example.com/launcher/GeneralsOnlineSetup-1.0.14.0.exe",
-            10,
-            SHA,
-        );
-        let query = manifest_json(
-            "1.0.14.0",
-            "https://cdn.example.com/launcher/GeneralsOnlineSetup-1.0.14.0.exe?x=1",
-            10,
-            SHA,
-        );
-        let wrong_name = manifest_json(
-            "1.0.14.0",
-            "https://cdn.example.com/launcher/Other.exe",
-            10,
-            SHA,
-        );
-        let zero = manifest_json(
-            "1.0.14.0",
-            "https://cdn.example.com/launcher/GeneralsOnlineSetup-1.0.14.0.exe",
-            0,
-            SHA,
-        );
-        let huge = manifest_json(
-            "1.0.14.0",
-            "https://cdn.example.com/launcher/GeneralsOnlineSetup-1.0.14.0.exe",
-            MAX_SETUP_BYTES + 1,
-            SHA,
-        );
-        let short_hash = manifest_json(
-            "1.0.14.0",
-            "https://cdn.example.com/launcher/GeneralsOnlineSetup-1.0.14.0.exe",
-            10,
-            "abc",
-        );
-        let bad_version = good("1.0.x");
-        let schema = good("1.0.14.0").replace("\"schemaVersion\":1", "\"schemaVersion\":2");
-        let unknown = good("1.0.14.0").replace('}', ",\"extra\":true}");
-        let not_exe = good("1.0.14.0").replace(".exe", ".msi");
-        let too_large = format!("{}{}", good("1.0.14.0"), " ".repeat(MAX_MANIFEST_BYTES));
-        for (name, body) in [
-            ("other origin", other_origin),
-            ("http", http.clone()),
-            ("query", query),
-            ("wrong name", wrong_name),
-            ("zero size", zero),
-            ("huge", huge),
-            ("short hash", short_hash),
-            ("version", bad_version),
-            ("schema", schema),
-            ("unknown member", unknown),
-            ("not exe", not_exe),
-            ("too large", too_large),
-            ("not json", "nope".to_owned()),
-        ] {
-            assert!(
-                matches!(
-                    parse_manifest(body.as_bytes(), &source(), false),
-                    Err(SelfUpdateError::InvalidManifest(_))
-                ),
-                "{name}"
-            );
-        }
-        // An http source is refused unless the sandbox allows it.
-        let http_source = Url::parse("http://cdn.example.com/launcher/r.json").unwrap();
-        assert!(parse_manifest(http.as_bytes(), &http_source, false).is_err());
-        assert!(parse_manifest(http.as_bytes(), &http_source, true).is_ok());
+    fn the_compiled_in_public_key_is_a_minisign_key() {
+        let text = String::from_utf8(
+            base64::engine::general_purpose::STANDARD
+                .decode(PUBLIC_KEY.trim())
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(minisign_verify::PublicKey::decode(&text).is_ok());
     }
 
     #[test]
@@ -961,11 +520,10 @@ mod tests {
         let settings = LauncherUpdates {
             enabled: false,
             source_url: "https://cdn.example.com/launcher/r.json".into(),
-            publisher_certificate_thumbprints: vec![SHA.into()],
         };
         let config = SelfUpdateConfig::new(&settings, None).unwrap();
         assert!(!config.enabled && !config.allow_http);
-        assert_eq!(config.pins, vec![SHA.to_owned()]);
+        assert_eq!(config.public_key, PUBLIC_KEY.trim());
         let sandbox = SelfUpdateConfig::new(&settings, Some("http://127.0.0.1:1/r.json")).unwrap();
         assert!(sandbox.enabled && sandbox.allow_http);
         assert_eq!(sandbox.source.as_str(), "http://127.0.0.1:1/r.json");
@@ -973,69 +531,22 @@ mod tests {
     }
 
     #[test]
-    fn pins_match_case_insensitively_and_only_when_well_formed() {
-        let pin = "AB".repeat(32);
-        assert!(pin_matches(&pin, &[pin.to_lowercase()]));
-        assert!(pin_matches(&pin.to_lowercase(), std::slice::from_ref(&pin)));
-        assert!(!pin_matches(&pin, &["CD".repeat(32)]));
-        assert!(!pin_matches(&pin, &[]));
-        assert!(!pin_matches("AB", &["AB".into()]));
-        assert!(!pin_matches(&pin, &[format!("{pin} ")]));
-    }
-
-    #[test]
-    fn no_pins_is_hash_only_and_unsigned_files_fail_with_pins() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("Setup.exe");
-        fs::write(&file, b"not signed").unwrap();
-        assert_eq!(verify_publisher(&file, &[]).unwrap(), Trust::HashOnly);
-        assert!(matches!(
-            verify_publisher(&file, &[SHA.into()]),
-            Err(SelfUpdateError::Signature(_))
+    fn urls_must_share_the_https_origin_without_extras() {
+        let origin = Url::parse("https://cdn.example.com/launcher/r.json").unwrap();
+        let ok = |u: &str, http: bool| url_allowed(&Url::parse(u).unwrap(), &origin, http);
+        assert!(ok("https://cdn.example.com/launcher/Setup.exe", false));
+        assert!(!ok("https://evil.example.com/launcher/Setup.exe", false));
+        assert!(!ok("http://cdn.example.com/launcher/Setup.exe", false));
+        assert!(!ok("https://cdn.example.com/Setup.exe?x=1", false));
+        assert!(!ok("https://cdn.example.com/Setup.exe#x", false));
+        assert!(!ok("https://user@cdn.example.com/Setup.exe", false));
+        let plain = Url::parse("http://127.0.0.1:8080/r.json").unwrap();
+        assert!(url_allowed(
+            &Url::parse("http://127.0.0.1:8080/Setup.exe").unwrap(),
+            &plain,
+            true
         ));
-    }
-
-    /// Read-only check of the Windows trust path on a real signed executable, for example the
-    /// pinned VC++ runtime the installer build downloads:
-    /// `GO_SIGNED_FILE=<path> cargo test -- --ignored live_authenticode --nocapture`.
-    #[test]
-    #[ignore]
-    fn live_authenticode() {
-        let path = std::env::var("GO_SIGNED_FILE").expect("GO_SIGNED_FILE");
-        let thumbprint = authenticode::signer_thumbprint(Path::new(&path)).unwrap();
-        println!("signer SHA-256 {thumbprint}");
-        assert!(is_hex(&thumbprint, 64));
-        assert_eq!(
-            verify_publisher(Path::new(&path), &[thumbprint.to_lowercase()]).unwrap(),
-            Trust::Pinned(thumbprint)
-        );
-        assert!(verify_publisher(Path::new(&path), &["0".repeat(64)]).is_err());
-    }
-
-    #[test]
-    fn setup_arguments_are_quoted_for_inno_setup() {
-        let args = setup_arguments(
-            Path::new(r"C:\Users\A B\AppData\Local\Programs\GeneralsOnline"),
-            None,
-            None,
-        )
-        .unwrap();
-        assert_eq!(
-            args,
-            r#"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /RELAUNCH=1 /DIR="C:\Users\A B\AppData\Local\Programs\GeneralsOnline""#
-        );
-        let args = setup_arguments(
-            Path::new(r"D:\Apps\GO"),
-            Some(Path::new(r"D:\Scratch\Data Dir")),
-            Some(Path::new(r"D:\Scratch\setup.log")),
-        )
-        .unwrap();
-        assert_eq!(
-            args,
-            r#"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /RELAUNCH=1 /DIR="D:\Apps\GO" /DATADIR="D:\Scratch\Data Dir" /LOG="D:\Scratch\setup.log""#
-        );
-        assert!(setup_arguments(Path::new("C:\\a\"b"), None, None).is_err());
-        assert!(setup_arguments(Path::new(""), None, None).is_err());
+        assert!(!url_allowed(&plain, &plain, false));
     }
 
     #[test]
@@ -1057,124 +568,127 @@ mod tests {
         assert_eq!(Notice::Failed(v).version(), Some(v));
     }
 
-    #[test]
-    fn stale_download_folders_are_removed() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = downloads_root(dir.path());
-        fs::create_dir_all(root.join("old")).unwrap();
-        fs::write(root.join("old").join("Setup.exe"), b"x").unwrap();
-        cleanup_stale(&root);
-        assert!(root.is_dir());
-        assert!(!root.join("old").exists());
-        cleanup_stale(&dir.path().join("missing"));
-    }
-
-    fn sandbox_client(server: &Server) -> SelfUpdateClient {
-        SelfUpdateClient::new(SelfUpdateConfig {
-            enabled: true,
-            source: Url::parse(&server.url("/launcher/release.json")).unwrap(),
-            pins: Vec::new(),
-            allow_http: true,
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_signed_release_is_offered_downloaded_and_verified() {
+        let key = TestKey::generate();
+        let payload = vec![7u8; 100_000];
+        let server = Server::start().await;
+        serve(&server, "1.0.14", &payload, &key.sign(&payload));
+        let client = client(&server, &key);
+        let (bytes, progress) = tokio::task::spawn_blocking(move || {
+            let release = client
+                .check(Version([1, 0, 13, 0]))
+                .unwrap()
+                .expect("a newer release");
+            assert_eq!(release.version, Version([1, 0, 14, 0]));
+            assert_eq!(release.update.body.as_deref(), Some("test"));
+            let last = std::sync::Mutex::new((0, 0));
+            let finished = std::sync::atomic::AtomicBool::new(false);
+            let bytes = client
+                .download(
+                    &release,
+                    &|received, total| *last.lock().unwrap() = (received, total),
+                    || finished.store(true, Ordering::Relaxed),
+                )
+                .unwrap();
+            assert!(finished.load(Ordering::Relaxed));
+            (bytes, *last.lock().unwrap())
         })
+        .await
+        .unwrap();
+        assert_eq!(bytes, payload);
+        assert_eq!(progress, (100_000, 100_000));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_equal_or_older_release_is_not_offered() {
+        let key = TestKey::generate();
+        let payload = b"setup".to_vec();
+        let server = Server::start().await;
+        serve(&server, "1.0.13", &payload, &key.sign(&payload));
+        let client = client(&server, &key);
+        let offered = tokio::task::spawn_blocking(move || client.check(Version([1, 0, 13, 0])))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(offered.is_none());
+    }
+
+    /// Downloads the release served by `serve` and returns the error text.
+    async fn rejected_download(
+        key_for_client: &TestKey,
+        signature: &str,
+        payload: &[u8],
+    ) -> String {
+        let server = Server::start().await;
+        serve(&server, "1.0.14", payload, signature);
+        let client = client(&server, key_for_client);
+        tokio::task::spawn_blocking(move || {
+            let release = client.check(Version([1, 0, 13, 0])).unwrap().unwrap();
+            client.download(&release, &|_, _| {}, || {}).unwrap_err()
+        })
+        .await
         .unwrap()
+        .to_string()
     }
 
-    fn served_manifest(server: &Server, payload: &[u8], sha256: &str) {
-        let name = "GeneralsOnlineSetup-9.0.0.0.exe";
-        let body = format!(
-            r#"{{"schemaVersion":1,"version":"9.0.0.0","fileName":"{name}","url":"{}","size":{},"sha256":"{sha256}"}}"#,
-            server.url(&format!("/launcher/{name}")),
-            payload.len()
-        );
-        server.route("GET /launcher/release.json", Reply::ok(body));
-        server.route(
-            &format!("GET /launcher/{name}"),
-            Reply::ok(payload.to_vec()),
-        );
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_bad_signature_is_rejected() {
+        let key = TestKey::generate();
+        let payload = b"the real setup".to_vec();
+        // Signed with the right key, but the served bytes were tampered with.
+        let signature = key.sign(&payload);
+        let error = rejected_download(&key, &signature, b"a tampered setup").await;
+        assert!(error.contains("download failed"), "{error}");
+        // Signed by a different key than the one the client trusts.
+        let other = TestKey::generate();
+        let error = rejected_download(&key, &other.sign(&payload), &payload).await;
+        assert!(error.contains("download failed"), "{error}");
+        // Not a signature at all.
+        let error = rejected_download(&key, "AAAA", &payload).await;
+        assert!(error.contains("download failed"), "{error}");
     }
 
-    #[tokio::test]
-    async fn fetch_download_and_verify_against_a_mock_server() {
-        let server = Server::start().await;
-        let payload = b"MZ fake setup payload";
-        served_manifest(&server, payload, &fsutil::sha256_hex_upper(payload));
-        let client = sandbox_client(&server);
-        let release = client.fetch().await.unwrap();
-        assert_eq!(release.version, Version([9, 0, 0, 0]));
-        assert_eq!(
-            decide(true, running_version(), release.version),
-            Decision::Offer(release.version)
-        );
-        let dir = tempfile::tempdir().unwrap();
-        let root = downloads_root(dir.path());
-        let seen = std::sync::Mutex::new(Vec::new());
-        let setup = client
-            .download(
-                &release,
-                &root,
-                &|received, total| seen.lock().unwrap().push((received, total)),
-                &Cancel::new(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(fs::read(&setup).unwrap(), payload);
-        assert!(fsutil::is_strictly_within(&root, &setup));
-        assert_eq!(
-            seen.lock().unwrap().last(),
-            Some(&(payload.len() as u64, payload.len() as u64))
-        );
-        // A second download never reuses the first file or folder.
-        let again = client
-            .download(&release, &root, &|_, _| {}, &Cancel::new())
-            .await
-            .unwrap();
-        assert_ne!(again.parent(), setup.parent());
-    }
-
-    #[tokio::test]
-    async fn a_hash_mismatch_is_refused_and_leaves_nothing() {
-        let server = Server::start().await;
-        let payload = b"MZ tampered payload";
-        served_manifest(&server, payload, &"A".repeat(64));
-        let client = sandbox_client(&server);
-        let release = client.fetch().await.unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let root = downloads_root(dir.path());
-        let error = client
-            .download(&release, &root, &|_, _| {}, &Cancel::new())
-            .await
-            .unwrap_err();
-        assert!(matches!(error, SelfUpdateError::Verification(_)), "{error}");
-        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
-    }
-
-    #[tokio::test]
-    async fn redirects_and_errors_are_not_followed() {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_setup_url_on_another_origin_is_refused() {
+        let key = TestKey::generate();
         let server = Server::start().await;
         server.route(
-            "GET /launcher/release.json",
-            Reply::status(302).header("Location", &server.url("/elsewhere.json")),
+            "GET /launcher/installer-release.json",
+            Reply::ok(manifest(
+                "1.0.14",
+                "http://127.0.0.2:9/GeneralsOnlineSetup.exe",
+                &key.sign(b"x"),
+            )),
         );
-        server.route("GET /elsewhere.json", Reply::ok(good("9.0.0.0")));
-        let error = sandbox_client(&server).fetch().await.unwrap_err();
-        assert!(matches!(error, SelfUpdateError::Manifest(_)), "{error}");
-        assert!(!server.requests().iter().any(|r| r.contains("elsewhere")));
+        let client = client(&server, &key);
+        let error = tokio::task::spawn_blocking(move || client.check(Version([1, 0, 13, 0])))
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert!(error.to_string().contains("origin"), "{error}");
     }
 
-    #[tokio::test]
-    async fn cancelling_stops_the_download() {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn http_errors_and_garbage_manifests_fail_the_check() {
+        let key = TestKey::generate();
         let server = Server::start().await;
-        let payload = b"MZ payload";
-        served_manifest(&server, payload, &fsutil::sha256_hex_upper(payload));
-        let client = sandbox_client(&server);
-        let release = client.fetch().await.unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let cancel = Cancel::new();
-        cancel.cancel();
-        let error = client
-            .download(&release, &downloads_root(dir.path()), &|_, _| {}, &cancel)
+        let client = client(&server, &key);
+        let c = client.config().clone();
+        let first = tokio::task::spawn_blocking({
+            let c = SelfUpdateClient::new(c.clone());
+            move || c.check(Version([1, 0, 13, 0]))
+        })
+        .await
+        .unwrap();
+        assert!(first.is_err(), "404 must fail");
+        server.route(
+            "GET /launcher/installer-release.json",
+            Reply::ok("not json"),
+        );
+        let second = tokio::task::spawn_blocking(move || client.check(Version([1, 0, 13, 0])))
             .await
-            .unwrap_err();
-        assert!(matches!(error, SelfUpdateError::Cancelled));
+            .unwrap();
+        assert!(second.is_err());
     }
 }
