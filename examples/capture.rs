@@ -4,7 +4,7 @@ use generals_online_prototype::{
     diagnostics::{CheckResult, DiagnosticsResult, GraphicsAdapter, NatType, view},
     eac::EacStatus,
     integrity::IntegrityResult,
-    main_page::{Event, MainPage, Offer, PatchNotes, RecoveryCheck},
+    main_page::{Event, MainPage, Offer, PATCH_NOTES_ENABLED, PatchNotes, RecoveryCheck},
     mapcache,
     options_text::{self, Latest},
     pref_values,
@@ -243,6 +243,9 @@ enum PrefFix {
     Reset,
     /// Edits while the game runs: Apply is off and the bar says why.
     Running,
+    /// The parents of the conditional settings are off (observer overlay, alternate mouse, frame
+    /// rate limit), the game is windowed and a preset is chosen: their rows are dimmed.
+    DependentsOff,
     /// settings.json could not be read: defaults staged.
     Unreadable,
     /// The last Apply failed.
@@ -296,6 +299,10 @@ const LOCALIZED: &[&str] = &[
     "update-download-failed",
     "home-launcher-update",
     "home-patch-repair",
+    "home-bar-warnings",
+    "caption-close-hover",
+    "caption-minimize-hover",
+    "caption-close-hover-wizard",
     "home-runtime-missing",
     "home-runtime-update-available",
     "home-runtime-failed",
@@ -317,6 +324,8 @@ const LOCALIZED: &[&str] = &[
     "options-prompt-reset",
     "options-game-running",
     "options-saved",
+    "options-dependents-gameplay",
+    "options-dependents-display",
 ];
 
 /// One screenshot fixture: page properties set directly on the compiled `App`.
@@ -355,6 +364,12 @@ struct Shot {
     patch: PatchFix,
     /// The launcher self-update notice of the hero.
     launcher_update: Notice,
+    /// A test client is installed (the version picker has a menu and a chevron).
+    test_client: bool,
+    /// The online client is installed (its release shows in the version picker).
+    client_installed: bool,
+    /// The pointer rests here (logical pixels) while the shot is taken, to show a hover state.
+    pointer: Option<(f32, f32)>,
     size: (f32, f32),
 }
 
@@ -379,6 +394,9 @@ const BASE: Shot = Shot {
     diag: Diag::Idle,
     patch: PatchFix::Recognized,
     launcher_update: Notice::None,
+    test_client: true,
+    client_installed: true,
+    pointer: None,
     size: (960., 600.),
 };
 
@@ -589,6 +607,13 @@ fn apply_prefs_fixture(app: &App, shot: &Shot, language: Language) {
         PrefFix::Reset => {
             model.stage_defaults(Scope::Page(Page::Gameplay));
             model.set_check(Id::Retaliation, false);
+        }
+        PrefFix::DependentsOff => {
+            model.set_check(Id::PlayerObserver, false);
+            model.set_check(Id::AlternateMouse, false);
+            model.set_check(Id::LimitFramerate, false);
+            model.set_check(Id::Windowed, true);
+            model.set_choice(Id::DetailProfile, 2);
         }
         PrefFix::Clean | PrefFix::Unreadable | PrefFix::Saved => {}
     }
@@ -956,6 +981,48 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             stage: 3,
             patch: PatchFix::Missing,
             update: Upd::Available,
+            ..BASE
+        },
+        // The sandbox state: update available, anti-cheat not installed, Community Patch missing,
+        // no test client. The facts of the bar's right column used to run off the window.
+        Shot {
+            name: "home-bar-warnings",
+            stage: 3,
+            update: Upd::Available,
+            patch: PatchFix::Missing,
+            eac: Eac::NotInstalled,
+            test_client: false,
+            client_installed: false,
+            ..BASE
+        },
+        Shot {
+            name: "home-bar-warnings-de",
+            stage: 3,
+            language: 1,
+            update: Upd::Available,
+            patch: PatchFix::Unrecognized,
+            eac: Eac::NotInstalled,
+            test_client: false,
+            client_installed: false,
+            ..BASE
+        },
+        // The window controls with the pointer over them (top-right corner).
+        Shot {
+            name: "caption-close-hover",
+            stage: 3,
+            pointer: Some((940., 26.)),
+            ..BASE
+        },
+        Shot {
+            name: "caption-minimize-hover",
+            stage: 3,
+            pointer: Some((894., 26.)),
+            ..BASE
+        },
+        Shot {
+            name: "caption-close-hover-wizard",
+            stage: 0,
+            pointer: Some((940., 16.)),
             ..BASE
         },
         Shot {
@@ -1487,6 +1554,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
+            name: "options-dependents-gameplay",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 0,
+            size: (960., 1500.),
+            prefs: PrefFix::DependentsOff,
+            ..BASE
+        },
+        Shot {
+            name: "options-dependents-display",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 1,
+            size: (960., 1700.),
+            prefs: PrefFix::DependentsOff,
+            ..BASE
+        },
+        Shot {
             name: "options-game-running",
             stage: 3,
             launcher_view: 1,
@@ -1602,7 +1687,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let (patch_text, patch_tone) = text::patch_pill(&patch, language);
         app.set_patch_text(patch_text.into());
         app.set_patch_tone(patch_tone.into());
-        app.set_release_text(text::release_label(Some("240117")).into());
+        app.set_release_text(text::release_label(shot.client_installed.then_some("240117"), language).into());
         let (fact, fact_warn) = text::patch_fact_view(
             &patch,
             version::community_patch_repair_recommended(&patch, true),
@@ -1610,9 +1695,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         app.set_patch_fact(fact.into());
         app.set_patch_fact_warn(fact_warn);
-        app.set_anticheat_text(text::anticheat_fact("easyanticheat", true, language).into());
-        app.set_anticheat_ready(true);
-        app.set_has_test_client(true);
+        // The anti-cheat fact of the play bar follows the Troubleshooting fixture state.
+        let anticheat_ready = !matches!(shot.eac, Eac::NotInstalled | Eac::Failed);
+        app.set_anticheat_text(
+            text::anticheat_fact("easyanticheat", anticheat_ready, language).into(),
+        );
+        app.set_anticheat_ready(anticheat_ready);
+        app.set_has_test_client(shot.test_client);
         let mut page = shot.net.page();
         shot.update.apply(&mut page);
         shot.rt.apply(&mut page, language);
@@ -1634,6 +1723,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.set_secondary_enabled(home.secondary_enabled);
         app.set_cancel_available(home.cancel);
         app.set_options_enabled(page.options_enabled());
+        app.set_patch_notes_enabled(PATCH_NOTES_ENABLED);
         app.set_patch_notes_available(page.patch_notes.is_some());
         app.set_patch_notes_release(
             page.patch_notes
@@ -1700,6 +1790,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         apply_prefs_fixture(&app, &shot, language);
         // Mock time also drives the radar sweep and pings; 1.13s steps keep the sweep off its start angle.
         i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(1130));
+        slint::platform::update_timers_and_animations();
+        let pointer = shot.pointer.unwrap_or((-10., -10.));
+        app.window()
+            .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+                position: slint::LogicalPosition::new(pointer.0, pointer.1),
+            });
         slint::platform::update_timers_and_animations();
         let pixels = app.window().take_snapshot()?;
         let path = output.join(format!("{}.png", shot.name));

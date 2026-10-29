@@ -155,6 +155,10 @@ and overrides are not used.**
   name keeps its order. Text that is built with `format!` or handed to a Slint `@tr("... {}", x)`
   placeholder must call `language.isolate(value)` itself (see `text::exe_pill`, `patch_pill`,
   `storage_note` and the patch notes release in `src/main.rs`).
+* A message that *starts* with a Latin run and goes on in Arabic (`Community Patch: {}`, `Zero Hour (...)`,
+  `Easy Anti-Cheat ...`) would get a left-to-right base direction and read in the wrong order, so
+  that leading run is isolated too (the first strong character outside an isolate sets the
+  direction). `text::anticheat_fact` isolates the provider name for the same reason.
 * Fixed runs in the Arabic catalog, only where the algorithm gets them wrong: `Visual C++`,
   `Microsoft Visual C++`, the product title `Command & Conquer: Generals - Zero Hour`, `.exe` (the
   leading dot would jump to the other side), `Generals.exe`, `W3DZH.big`, the example path and the
@@ -192,11 +196,43 @@ Cyrillic, general punctuation (with the bidi isolates), currency, letterlike sym
 maths, and `fontTools.merge` joins it with the complete Noto Sans Arabic, layout tables included so
 Arabic still shapes (joining, marks, the isolates). Both sources have 1000 units per em.
 
-The line metrics of the merged files are set to ascent 1000 and descent 440 (a line is 1.44 em; the stock Noto Sans is 1.36). Slint clips a text to
-its line box, and the final yeh of "في" reaches -421 units (the stock Noto Sans descent is 293), so
-with the stock metrics the dots were cut off and the word read like the Egyptian "فى". The glyphs are
-untouched; the family name differs from the sources because the files are modified. Arabic text
-also gets no letter spacing (`Theme.tracking`), because spacing breaks the joined letters.
+The line metrics of the merged files are set to **ascent 1100 and descent 440** (hhea, typo and win
+alike, no line gap; a line is 1.54 em; the stock Noto Sans is 1069/293 = 1.36, and the first merged
+build used 1000/440 = 1.44).
+
+* The *descent* has to cover the Arabic final yeh forms ("في", "بي" ...), which reach -421 units
+  (Bold -463; the stock Noto Sans descent is 293). Latin and Cyrillic stop at -242 and -250 (the
+  descender of "g", "p", "ф").
+* The *ascent* is chosen for centring, not for clipping. A text that is vertically centred in a box
+  puts the middle of its line box (`(ascent - descent) / 2` above the baseline) on the middle of the
+  box. The optical middle of mixed text is halfway between the x-height (536) and the cap height
+  (714), about 325 units, so the line box should be centred at about 330: ascent - descent = 660.
+  With 1000/440 the middle was at 280 and caps, digits and buttons read 1 px high at 13-20 px;
+  1100/440 puts it at 330. The measured glyph extremes that the ascent has to cover: Latin accented
+  capitals 908 (Latin Extended up to 1059), Cyrillic 944 (Ѽ 1033), the shaped Arabic forms the
+  catalog needs 1010 (hamza above alef; 1046 Bold), harakat up to 838.
+* Candidates compared in captures (home, Options, wizard; en and ar): 1000/440 (before), 1060/440
+  (line 1.50), 1100/440 (1.54), 1140/470 (1.61). 1060 and 1100 both centre the caps of the primary
+  button within half a pixel; 1140/470 looked the same as 1100 but costs another 0.07 em of line
+  height for the Bold yeh (-463), which was never clipped in the UI. 1100/440 was chosen: it keeps
+  the descent that already worked and centres best.
+* Line-height consequence: every `Text` without a fixed height is 1.54 em tall instead of 1.44
+  (+0.10 em, 1.3 px at 13 px, 2.4 px at 24 px). Boxes with a hard-coded height do not change; the
+  Options rows size to their text, so their vertical padding went from 6 to 3 px to keep them at
+  the 48-49 px they had.
+
+Does Slint really clip a text to its line box? **No.** `sharedparley::draw_text` (Slint 1.18.1)
+only clips to the item *geometry* (the `width` and `height` of the `Text`), and only when
+`overflow: clip` is set or when `overflow: elide` is set and the first line is taller than the item.
+A `Text` with the default `overflow: visible` is never clipped; ancestors with `clip: true`
+(scroll views, cards) clip to their own rectangle. So the descent only matters where an eliding or
+clipping `Text` has no more height than one line: give such a text the line height or more
+(`height >= font-size * 1.6` is safe for Arabic) instead of growing the font's metrics again.
+The glyphs are untouched; the family name differs from the sources because the files are modified.
+Arabic text also gets no letter spacing (`Theme.tracking`), because spacing breaks the joined letters.
+
+To change the metrics without the source fonts: `python ui/fonts/build_fonts.py --metrics <ascent>
+<descent>` rewrites only the line metrics of the three files in place.
 
 ## Screenshots
 

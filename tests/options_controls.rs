@@ -4,7 +4,11 @@
 //! reports typing and gets the owner's text back, check boxes and selects report instead of
 //! flipping themselves.
 
-use generals_online_prototype::{pref_values, settings::options::OptionsModel};
+use generals_online_prototype::{
+    pref_values,
+    settings::options::{Id, OptionsModel},
+};
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use slint::{
     ComponentHandle, LogicalPosition, ModelRc, SharedString, VecModel,
     platform::{Key, PointerEventButton, WindowEvent},
@@ -114,9 +118,9 @@ fn options_controls_report_edits() {
     app.show().unwrap();
     let log = record(&app);
 
-    // Audio: the Music slider track spans x 988..1152 at y 174 (1280 x 800 layout).
+    // Audio: the Music slider track spans x 988..1152 at y 153 (1280 x 800 layout).
     open(&app, 2, &model());
-    click(&app, 1070., 174.);
+    click(&app, 1070., 153.);
     assert_eq!(
         log.borrow().last().map(String::as_str),
         Some("text MusicVolume=50"),
@@ -127,7 +131,7 @@ fn options_controls_report_edits() {
     // The value is owned by the model, which has not changed: a drag reports positions.
     log.borrow_mut().clear();
     let window = app.window();
-    let start = LogicalPosition::new(1000., 174.);
+    let start = LogicalPosition::new(1000., 153.);
     window.dispatch_event(WindowEvent::PointerMoved { position: start });
     window.dispatch_event(WindowEvent::PointerPressed {
         position: start,
@@ -135,11 +139,11 @@ fn options_controls_report_edits() {
     });
     for x in [1040., 1090., 1300., 100.] {
         window.dispatch_event(WindowEvent::PointerMoved {
-            position: LogicalPosition::new(x, 174.),
+            position: LogicalPosition::new(x, 153.),
         });
     }
     window.dispatch_event(WindowEvent::PointerReleased {
-        position: LogicalPosition::new(100., 174.),
+        position: LogicalPosition::new(100., 153.),
         button: PointerEventButton::Left,
     });
     let drag = log.borrow().clone();
@@ -156,7 +160,7 @@ fn options_controls_report_edits() {
 
     // Keyboard: the press focused the slider; arrows step by 5, End jumps to the maximum.
     log.borrow_mut().clear();
-    click(&app, 1070., 174.);
+    click(&app, 1070., 153.);
     log.borrow_mut().clear();
     press(&app, Key::RightArrow);
     press(&app, Key::PageUp);
@@ -178,14 +182,14 @@ fn options_controls_report_edits() {
     log.borrow_mut().clear();
     open(&app, 3, &model());
     // "In game" column of "Friend comes online" (checked by default).
-    click(&app, 1122., 308.);
+    click(&app, 1122., 257.);
     assert_eq!(
         *log.borrow(),
         ["check FriendOnlineInGame=false"],
         "{:?}",
         log.borrow()
     );
-    click(&app, 1122., 308.);
+    click(&app, 1122., 257.);
     assert_eq!(
         log.borrow().last().map(String::as_str),
         Some("check FriendOnlineInGame=false"),
@@ -194,7 +198,7 @@ fn options_controls_report_edits() {
 
     // The number box: typing is reported with the full text; the owner's text comes back.
     log.borrow_mut().clear();
-    click(&app, 1190., 178.);
+    click(&app, 1190., 153.);
     type_text(&app, "7");
     let typed = log.borrow().clone();
     assert!(
@@ -296,10 +300,10 @@ fn options_controls_report_edits() {
     app.set_options_prompt(0);
     app.global::<Prefs>().set_has_changes(false);
 
-    // Audio: the Music slider track spans x 128..292 at y 174 (the controls are at the left).
+    // Audio: the Music slider track spans x 128..292 at y 153 (the controls are at the left).
     log.borrow_mut().clear();
     open(&app, 2, &model());
-    click(&app, 173., 174.);
+    click(&app, 173., 153.);
     assert_eq!(
         log.borrow().last().map(String::as_str),
         Some("text MusicVolume=75"),
@@ -307,7 +311,7 @@ fn options_controls_report_edits() {
         log.borrow()
     );
     log.borrow_mut().clear();
-    click(&app, 173., 174.);
+    click(&app, 173., 153.);
     log.borrow_mut().clear();
     press(&app, Key::RightArrow);
     press(&app, Key::LeftArrow);
@@ -325,8 +329,8 @@ fn options_controls_report_edits() {
     // Social: the "In game" column is the right one of the pair (x 158), "In menus" the left one.
     log.borrow_mut().clear();
     open(&app, 3, &model());
-    click(&app, 158., 308.);
-    click(&app, 74., 308.);
+    click(&app, 158., 257.);
+    click(&app, 74., 257.);
     assert_eq!(
         *log.borrow(),
         [
@@ -340,7 +344,398 @@ fn options_controls_report_edits() {
     // Back sits at the right end of the sidebar: the left end is the page now.
     app.set_launcher_view(1);
     slint::platform::update_timers_and_animations();
-    click(&app, 1180., 76.);
+    click(&app, 1180., 72.);
     assert_eq!(app.get_launcher_view(), 0, "Back is at the right now");
+    app.global::<Locale>().set_rtl(false);
+}
+
+/// The testing platform of this thread (every test runs on its own thread).
+fn platform() {
+    slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
+        i_slint_backend_testing::TestingBackendOptions {
+            mock_time: true,
+            threading: false,
+            renderer_name: Some("software".into()),
+        },
+    )))
+    .unwrap();
+}
+
+/// The `nth` control of `role` with the accessible label `label` (a row's own text has the same
+/// label, so the role picks the control).
+fn element(app: &App, role: AccessibleRole, label: &str, nth: usize) -> ElementHandle {
+    let wanted = label.to_owned();
+    ElementQuery::from_root(app)
+        .match_accessible_role(role)
+        .match_predicate(move |e| e.accessible_label().is_some_and(|l| l == wanted))
+        .find_all()
+        .into_iter()
+        .nth(nth)
+        .unwrap_or_else(|| panic!("no {role:?} labelled {label:?} (#{nth})"))
+}
+
+/// Clicks the centre of a control and returns what it reported.
+fn click_control(
+    app: &App,
+    log: &Log,
+    role: AccessibleRole,
+    label: &str,
+    nth: usize,
+) -> Vec<String> {
+    log.borrow_mut().clear();
+    let target = element(app, role, label, nth);
+    let (position, size) = (target.absolute_position(), target.size());
+    click(
+        app,
+        position.x + size.width / 2.,
+        position.y + size.height / 2.,
+    );
+    log.borrow().clone()
+}
+
+/// Clicks a check box and returns the toggles it reported (a click can also blur a text box,
+/// which commits it).
+fn click_label(app: &App, log: &Log, label: &str, nth: usize) -> Vec<String> {
+    click_control(app, log, AccessibleRole::Checkbox, label, nth)
+        .into_iter()
+        .filter(|entry| entry.starts_with("check "))
+        .collect()
+}
+
+/// Clicks a text box.
+fn click_input(app: &App, log: &Log, label: &str) {
+    click_control(app, log, AccessibleRole::TextInput, label, 0);
+}
+
+/// Presses Tab and Space `stops` times: every check box the keyboard can reach reports itself.
+fn tab_through(app: &App, log: &Log, stops: usize) -> Vec<String> {
+    log.borrow_mut().clear();
+    for _ in 0..stops {
+        press(app, Key::Tab);
+        press(app, Key::Space);
+    }
+    log.borrow().clone()
+}
+
+/// Shows the model the way the app does after an edit.
+fn show(app: &App, model: &OptionsModel) {
+    app.global::<Prefs>().set_v(pref_values!(PrefValues, model));
+    slint::platform::update_timers_and_animations();
+}
+
+#[test]
+fn dependent_settings_follow_their_parent_without_losing_values() {
+    platform();
+    let app = App::new().unwrap();
+    app.show().unwrap();
+    let log = record(&app);
+    let mut model = model();
+
+    // Gameplay: "Right-button scrolling" needs "Alternate mouse setup"; the observer settings
+    // need "Enable player observer overlay". Both parents start off here.
+    model.set_check(Id::AlternateMouse, false);
+    model.set_check(Id::PlayerObserver, false);
+    open(&app, 0, &model);
+    app.window().set_size(slint::LogicalSize::new(1280., 2400.));
+    slint::platform::update_timers_and_animations();
+
+    let right = "Right-button scrolling with alternate mouse";
+    assert_eq!(click_label(&app, &log, right, 0), Vec::<String>::new());
+    assert_eq!(
+        click_label(&app, &log, "Show observer income rate", 0),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        click_label(&app, &log, "Notify about player milestones", 0),
+        Vec::<String>::new()
+    );
+    // The value box of a dependent row does not take typing either.
+    click_input(&app, &log, "Statistics font size");
+    type_text(&app, "9");
+    assert_eq!(
+        *log.borrow(),
+        Vec::<String>::new(),
+        "typing into a dimmed box"
+    );
+    // The keyboard cannot reach them: Tab and Space only hit the live rows.
+    let reached = tab_through(&app, &log, 40);
+    assert!(!reached.is_empty(), "the live check boxes still react");
+    for dependent in [
+        "RightMouseScroll",
+        "ShowMoneyPerMinute",
+        "ObserverPowerUsage",
+        "ObserverPowerPurchase",
+        "ObserverMilestones",
+    ] {
+        assert!(
+            !reached.iter().any(|entry| entry.contains(dependent)),
+            "{dependent} was reached with its parent off: {reached:?}"
+        );
+    }
+    assert!(
+        reached.iter().any(|entry| entry.contains("Retaliation")),
+        "{reached:?}"
+    );
+
+    // Their values are still there, not cleared.
+    let shown = app.global::<Prefs>().get_v();
+    assert!(shown.right_mouse_scroll && shown.observer_milestones);
+
+    // Turn the parents on (the live, unapplied value): the rows react.
+    model.set_check(Id::AlternateMouse, true);
+    model.set_check(Id::PlayerObserver, true);
+    show(&app, &model);
+    assert_eq!(
+        click_label(&app, &log, right, 0),
+        ["check RightMouseScroll=false"]
+    );
+    assert_eq!(
+        click_label(&app, &log, "Show observer income rate", 0),
+        ["check ShowMoneyPerMinute=true"]
+    );
+    click_input(&app, &log, "Statistics font size");
+    type_text(&app, "9");
+    assert!(
+        log.borrow()
+            .iter()
+            .any(|entry| entry.starts_with("text ObserverStatsFontSize=")),
+        "{:?}",
+        log.borrow()
+    );
+    let reached = tab_through(&app, &log, 40);
+    assert!(
+        reached
+            .iter()
+            .any(|entry| entry.contains("RightMouseScroll")),
+        "{reached:?}"
+    );
+
+    // The Pointer matrix: only the column of the window mode in use is live, and edge scrolling
+    // also needs the cursor lock of its column.
+    model.set_check(Id::Windowed, true);
+    model.set_check(Id::CursorLockWindowed, false);
+    model.set_check(Id::CursorLockFullscreen, true);
+    show(&app, &model);
+    let cursor = "Keep cursor inside the game: ";
+    let edge = "Scroll at screen edges: ";
+    assert_eq!(
+        click_label(&app, &log, &format!("{cursor}Fullscreen"), 0),
+        Vec::<String>::new(),
+        "fullscreen column while windowed"
+    );
+    assert_eq!(
+        click_label(&app, &log, &format!("{edge}Windowed"), 0),
+        Vec::<String>::new(),
+        "edge scrolling without the windowed cursor lock"
+    );
+    assert_eq!(
+        click_label(&app, &log, &format!("{cursor}Windowed"), 0),
+        ["check CursorLockWindowed=true"]
+    );
+    model.set_check(Id::CursorLockWindowed, true);
+    show(&app, &model);
+    assert_eq!(
+        click_label(&app, &log, &format!("{edge}Windowed"), 0),
+        ["check EdgeScrollWindowed=true"]
+    );
+    model.set_check(Id::Windowed, false);
+    show(&app, &model);
+    assert_eq!(
+        click_label(&app, &log, &format!("{edge}Fullscreen"), 0),
+        ["check EdgeScrollFullscreen=false"]
+    );
+
+    // Display: "Maximum frame rate" needs "Limit frame rate"; the individual graphics options need
+    // the Custom profile (index 4).
+    model.set_check(Id::LimitFramerate, false);
+    model.set_choice(Id::DetailProfile, 2);
+    open(&app, 1, &model);
+    app.window().set_size(slint::LogicalSize::new(1280., 2400.));
+    slint::platform::update_timers_and_animations();
+    click_input(&app, &log, "Maximum frame rate");
+    type_text(&app, "5");
+    assert_eq!(
+        *log.borrow(),
+        Vec::<String>::new(),
+        "frame rate while unlimited"
+    );
+    assert_eq!(
+        click_label(&app, &log, "3D shadows", 0),
+        Vec::<String>::new(),
+        "a preset owns the effects"
+    );
+    assert_eq!(
+        click_label(&app, &log, "Heat effects", 0),
+        Vec::<String>::new()
+    );
+    model.set_check(Id::LimitFramerate, true);
+    model.set_choice(Id::DetailProfile, 4);
+    show(&app, &model);
+    click_input(&app, &log, "Maximum frame rate");
+    type_text(&app, "5");
+    assert!(
+        log.borrow()
+            .iter()
+            .any(|entry| entry.starts_with("text FpsLimit=")),
+        "{:?}",
+        log.borrow()
+    );
+    assert_eq!(
+        click_label(&app, &log, "3D shadows", 0),
+        ["check ShadowVolumes=false"]
+    );
+}
+
+#[test]
+fn a_locked_page_ignores_every_control() {
+    platform();
+    let app = App::new().unwrap();
+    app.show().unwrap();
+    let log = record(&app);
+    let model = model();
+    open(&app, 0, &model);
+    assert_eq!(
+        click_label(&app, &log, "Retaliation", 0),
+        ["check Retaliation=false"],
+        "an unlocked page reports the click"
+    );
+    app.global::<Prefs>().set_read_only(true);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(
+        click_label(&app, &log, "Retaliation", 0),
+        Vec::<String>::new()
+    );
+    click_input(&app, &log, "Maximum camera height");
+    type_text(&app, "1");
+    assert_eq!(*log.borrow(), Vec::<String>::new());
+    app.global::<Prefs>().set_read_only(false);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(
+        click_label(&app, &log, "Retaliation", 0),
+        ["check Retaliation=false"]
+    );
+}
+
+/// The languages of the row checks: English, German, Russian, Arabic (mirrored).
+const LANGUAGES: [(&str, bool); 4] = [("", false), ("de", false), ("ru", false), ("ar", true)];
+
+/// The texts of every settings row at `width`, per language: the row, its height, its texts.
+fn setting_rows(app: &App, width: f32, languages: &[(&str, bool)]) -> Vec<(String, f32, bool)> {
+    let model = model();
+    let mut found = Vec::new();
+    for &(code, rtl) in languages {
+        slint::select_bundled_translation(code).unwrap();
+        app.global::<Locale>().set_rtl(rtl);
+        for tab in 0..4 {
+            app.window().set_size(slint::LogicalSize::new(width, 2600.));
+            open(app, tab, &model);
+            app.window().set_size(slint::LogicalSize::new(width, 2600.));
+            slint::platform::update_timers_and_animations();
+            let texts = ElementQuery::from_root(app)
+                .match_accessible_role(AccessibleRole::Text)
+                .find_all();
+            for row in ElementQuery::from_root(app)
+                .match_inherits("SettingRow")
+                .find_all()
+            {
+                let (at, size) = (row.absolute_position(), row.size());
+                let inside: Vec<_> = texts
+                    .iter()
+                    .filter(|t| {
+                        let p = t.absolute_position();
+                        p.y >= at.y
+                            && p.y < at.y + size.height
+                            && p.x >= at.x
+                            && p.x < at.x + size.width
+                    })
+                    .collect();
+                let name = inside
+                    .first()
+                    .and_then(|t| t.accessible_label())
+                    .map_or_else(String::new, |l| format!("{code}/{tab}: {l}"));
+                let clipped = inside
+                    .iter()
+                    .any(|t| t.absolute_position().y + t.size().height > at.y + size.height + 0.5);
+                found.push((name, size.height, clipped));
+            }
+        }
+    }
+    slint::select_bundled_translation("").unwrap();
+    app.global::<Locale>().set_rtl(false);
+    found
+}
+
+#[test]
+fn settings_rows_grow_with_wrapped_text() {
+    platform();
+    let app = App::new().unwrap();
+    app.show().unwrap();
+    // In a narrow window the descriptions wrap and the rows grow with them instead of cutting
+    // the second line off.
+    let narrow = setting_rows(&app, 700., &LANGUAGES);
+    assert!(
+        narrow.iter().any(|(_, height, _)| *height > 56.),
+        "a wrapped description makes its row taller"
+    );
+    for (name, height, clipped) in narrow {
+        assert!(!clipped, "{name}: {height} px, the text is cut off");
+    }
+}
+
+#[test]
+fn setting_descriptions_fit_one_line_at_the_design_width() {
+    platform();
+    let app = App::new().unwrap();
+    app.show().unwrap();
+    // At 960 px every description is one line in every language: rows are 40 px (no description)
+    // or about 48 px, and nothing is elided or cut.
+    for (name, height, clipped) in setting_rows(&app, 960., &LANGUAGES) {
+        assert!(
+            (39.5..=49.5).contains(&height) && !clipped,
+            "{name}: {height} px, clipped: {clipped}"
+        );
+    }
+}
+
+/// The scroll bars of the open page (there is at most one).
+fn scroll_bars(app: &App) -> Vec<ElementHandle> {
+    ElementQuery::from_root(app)
+        .match_id("ScrollColumn::bar")
+        .find_all()
+}
+
+#[test]
+fn the_scroll_bar_hugs_the_window_edge_and_only_shows_on_overflow() {
+    platform();
+    let app = App::new().unwrap();
+    app.show().unwrap();
+    let model = model();
+
+    // Audio has four rows: nothing to scroll, no bar.
+    open(&app, 2, &model);
+    app.window().set_size(slint::LogicalSize::new(960., 600.));
+    slint::platform::update_timers_and_animations();
+    assert!(
+        scroll_bars(&app).is_empty(),
+        "a short page has no scroll bar"
+    );
+
+    // Gameplay overflows 960 x 600: the bar is 4 px from the window edge, in the margin of the
+    // content pane, and spans the scrolling column only (below the title, above the window end).
+    open(&app, 0, &model);
+    app.window().set_size(slint::LogicalSize::new(960., 600.));
+    slint::platform::update_timers_and_animations();
+    let bars = scroll_bars(&app);
+    assert_eq!(bars.len(), 1);
+    let (at, size) = (bars[0].absolute_position(), bars[0].size());
+    assert_eq!(at.x + size.width, 960. - 4., "4 px from the right edge");
+    assert!(size.width <= 6. && at.y >= 96. && at.y + size.height <= 600.);
+
+    // Mirrored: the bar is at the left edge in Arabic.
+    app.global::<Locale>().set_rtl(true);
+    slint::platform::update_timers_and_animations();
+    let bars = scroll_bars(&app);
+    assert_eq!(bars.len(), 1);
+    assert_eq!(bars[0].absolute_position().x, 4., "4 px from the left edge");
     app.global::<Locale>().set_rtl(false);
 }

@@ -522,6 +522,8 @@ export component LauncherScreen inherits FocusScope {
     // The secondary action is "Cancel download" (offered on hover of the progress button).
     in property <bool> cancel-available;
     in property <bool> options-enabled: true;
+    // Off hides the "Patch notes" tab and the home card whatever the state.
+    in property <bool> patch-notes-enabled: false;
     in property <bool> patch-notes-available;
     // The release the patch notes describe ("What's new in <release>").
     in property <string> patch-notes-release;
@@ -611,7 +613,7 @@ export component LauncherScreen inherits FocusScope {
             clicked => { root.go-home(); }
         }
         // Replays and Versions tabs go here (out of scope for v1).
-        HeaderTab {
+        if root.patch-notes-enabled: HeaderTab {
             x: Locale.rtl ? play-tab.x - 28px - self.width : play-tab.x + play-tab.width + 28px;
             height: parent.height;
             text: @tr("Patch notes");
@@ -637,6 +639,7 @@ export component LauncherScreen inherits FocusScope {
         controls := WindowControls {
             x: parent.width - self.width;
             y: 0px;
+            height: parent.height;
         }
     }
 
@@ -678,7 +681,7 @@ export component LauncherScreen inherits FocusScope {
             note: root.home-note;
             checking: root.home-state == 1;
         }
-        if root.patch-notes-available: PatchNotesCard {
+        if root.patch-notes-enabled && root.patch-notes-available: PatchNotesCard {
             x: Locale.start-x(40px, self.width, parent.width);
             y: parent.height - 28px - self.height;
             release: root.patch-notes-release;
@@ -711,6 +714,12 @@ export component LauncherScreen inherits FocusScope {
         background: Theme.panel;
         // Three columns: minmax(0, 1fr) 260px minmax(0, 1fr) with 24 px gaps.
         property <length> side: (self.width - 2 * root.gutter - 2 * 24px - 260px) / 2;
+        // The anti-cheat and patch facts share one line when they fit in the column (icon, 5 px,
+        // text, 8 px, dot, 8 px, text) and take one line each when they do not (a missing
+        // anti-cheat plus "Patch missing · repair recommended", German, Russian, Arabic).
+        property <bool> facts-fit: root.patch-fact == "" || ac-probe.preferred-width + 17px + 19px + pf-probe.preferred-width <= self.side;
+        ac-probe := Text { visible: false; text: root.anticheat-text; font-size: 12px; }
+        pf-probe := Text { visible: false; text: root.patch-fact; font-size: 12px; }
         Rectangle {
             y: 0px;
             height: 1px;
@@ -778,7 +787,7 @@ export component LauncherScreen inherits FocusScope {
                 }
             }
             // Anti-cheat, a dot and the patch fact, in reading order from the start edge.
-            if !Locale.rtl: HorizontalLayout {
+            if !Locale.rtl && bar.facts-fit: HorizontalLayout {
                 alignment: end;
                 spacing: 8px;
                 IconLabel {
@@ -808,7 +817,7 @@ export component LauncherScreen inherits FocusScope {
                     vertical-alignment: center;
                 }
             }
-            if Locale.rtl: HorizontalLayout {
+            if Locale.rtl && bar.facts-fit: HorizontalLayout {
                 alignment: start;
                 spacing: 8px;
                 if root.patch-fact != "": Text {
@@ -837,6 +846,28 @@ export component LauncherScreen inherits FocusScope {
                     text-color: root.anticheat-ready ? Theme.muted : Theme.tan;
                     font-size: 12px;
                 }
+            }
+            // Too wide for one line: the anti-cheat fact above, the patch fact below.
+            if !bar.facts-fit: HorizontalLayout {
+                alignment: Locale.pack-end;
+                IconLabel {
+                    spacing: 5px;
+                    pack: stretch;
+                    icon: root.anticheat-ready ? "check" : "alert";
+                    icon-size: root.anticheat-ready ? 11px : 12px;
+                    weight: root.anticheat-ready ? 0.125 : 0.1;
+                    tint: root.anticheat-ready ? Theme.green : Theme.tan;
+                    text: root.anticheat-text;
+                    text-color: root.anticheat-ready ? Theme.muted : Theme.tan;
+                    font-size: 12px;
+                }
+            }
+            if !bar.facts-fit: Text {
+                text: root.patch-fact;
+                color: root.patch-fact-warn ? Theme.tan : Theme.muted;
+                font-size: 12px;
+                horizontal-alignment: Locale.end;
+                overflow: elide;
             }
         }
     }

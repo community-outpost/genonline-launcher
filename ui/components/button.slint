@@ -8,6 +8,8 @@ export component GoButton inherits Rectangle {
     in property <string> kind: "primary";
     in property <string> icon;
     in property <bool> large: false;
+    // The 32 px height of the settings pages (30 px for a ghost button).
+    in property <bool> compact: false;
     in property <bool> enabled: true;
     callback clicked();
 
@@ -16,7 +18,7 @@ export component GoButton inherits Rectangle {
     private property <bool> lit: touch.has-hover && root.enabled;
     private property <length> pad: root.ghost ? 6px : (root.large ? 28px : 20px);
 
-    height: root.ghost ? 36px : (root.large ? 54px : 44px);
+    height: root.compact ? (root.ghost ? 30px : 32px) : root.ghost ? 36px : (root.large ? 54px : 44px);
     preferred-width: content.text-width + root.pad * 2 + (root.icon != "" ? 26px : 0px) + (root.ghost ? 24px : 0px);
     opacity: root.enabled ? 1 : 0.45;
 

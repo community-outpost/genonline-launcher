@@ -161,12 +161,21 @@ export component Radar inherits Rectangle {
             }
         }
     }
-    // Blips on the 560 grid, one per open lobby.
-    if root.lobbies > 0: Blip { cx: 372 * root.u; cy: 196 * root.u; radius: 4.5 * root.u; offset: 0.1; }
-    if root.lobbies > 1: Blip { cx: 184 * root.u; cy: 372 * root.u; radius: 3.5 * root.u; offset: 0.35; }
-    if root.lobbies > 2: Blip { cx: 404 * root.u; cy: 384 * root.u; radius: 3.5 * root.u; offset: 0.6; }
-    if root.lobbies > 3: Blip { cx: 150 * root.u; cy: 200 * root.u; radius: 3 * root.u; offset: 0.85; }
-    if root.lobbies > 4: Blip { cx: 318 * root.u; cy: 118 * root.u; radius: 3 * root.u; offset: 0.5; }
+    // Blips on the 560 grid, one per open lobby, at player hubs on land. Each position is a dot of
+    // `world-dots.svg` (viewBox 360 x 134, drawn at 560/360 scale and centred vertically, so a dot
+    // (x, y) is at (1.5556 x, 175.8 + 1.5556 y)) with all of its neighbours present, picked near
+    // the hub. They stay inside 170 units of the centre: the fade below starts at 174, and clear
+    // of the van mark. The radar is not mirrored in right-to-left languages, so neither are they.
+    // North America (91.25, 26.25)
+    if root.lobbies > 0: Blip { cx: 141.9 * root.u; cy: 216.6 * root.u; radius: 4.5 * root.u; offset: 0.1; }
+    // Eastern Europe (231.25, 16.25)
+    if root.lobbies > 1: Blip { cx: 359.7 * root.u; cy: 201.1 * root.u; radius: 3.5 * root.u; offset: 0.35; }
+    // Brazil (121.25, 76.25)
+    if root.lobbies > 2: Blip { cx: 188.6 * root.u; cy: 294.4 * root.u; radius: 3.5 * root.u; offset: 0.6; }
+    // East Asia (281.25, 31.25)
+    if root.lobbies > 3: Blip { cx: 437.5 * root.u; cy: 224.4 * root.u; radius: 3 * root.u; offset: 0.85; }
+    // India (248.75, 46.25)
+    if root.lobbies > 4: Blip { cx: 386.9 * root.u; cy: 247.7 * root.u; radius: 3 * root.u; offset: 0.5; }
     // Fade into the hero ground from 62% of the radius (closest-side stops scaled by 1/sqrt(2)).
     Rectangle {
         background: @radial-gradient(circle, #0A121000 0%, #0A121000 43.8%, Theme.hero 70.7%);

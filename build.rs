@@ -8,7 +8,10 @@ fn main() {
     // Message ids carry no component-name context, so Rust and Slint share them.
     let config = slint_build::CompilerConfiguration::new()
         .with_bundled_translations("i18n")
-        .with_default_translation_context(slint_build::DefaultTranslationContext::None);
+        .with_default_translation_context(slint_build::DefaultTranslationContext::None)
+        // The element ids and accessible labels that `tests/options_controls.rs` finds controls by
+        // (`ElementHandle`) need the debug info; the release build stays without it.
+        .with_debug_info(std::env::var("PROFILE").is_ok_and(|profile| profile != "release"));
     slint_build::compile_with_config("ui/app.slint", config).expect("compile launcher UI");
     generate_catalog();
     // `Cargo.toml` is the single source of the launcher version: the self-update compares

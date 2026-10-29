@@ -18,7 +18,7 @@ component DiagLine inherits Rectangle {
     in property <string> status;
     in property <string> tone: "muted";
     in property <bool> last: false;
-    height: 46px;
+    height: 48px;
     private property <length> pill-room: root.status == "" ? 0px : 104px;
     Rectangle {
         x: Locale.start-x(0px, self.width, parent.width);
@@ -33,9 +33,9 @@ component DiagLine inherits Rectangle {
     }
     Text {
         x: Locale.start-x(24px, self.width, parent.width);
-        y: 5px;
+        y: 3px;
         width: parent.width - 24px - root.pill-room;
-        height: 20px;
+        height: 21px;
         horizontal-alignment: Locale.start;
         text: root.title;
         color: Theme.text;
@@ -45,9 +45,9 @@ component DiagLine inherits Rectangle {
     }
     Text {
         x: Locale.start-x(24px, self.width, parent.width);
-        y: 25px;
+        y: 26px;
         width: parent.width - 24px - root.pill-room;
-        height: 18px;
+        height: 19px;
         horizontal-alignment: Locale.start;
         text: root.detail;
         color: Theme.muted;
@@ -71,9 +71,9 @@ component DiagLine inherits Rectangle {
 // Small uppercase group label of the diagnostics list.
 component GroupLabel inherits Rectangle {
     in property <string> text;
-    height: 32px;
+    height: 26px;
     Text {
-        y: parent.height - self.height - 4px;
+        y: parent.height - self.height - 3px;
         width: parent.width;
         height: 18px;
         horizontal-alignment: Locale.start;
@@ -85,10 +85,17 @@ component GroupLabel inherits Rectangle {
     }
 }
 
-// A column that scrolls with the mouse wheel and shows a thin thumb. Children stack vertically.
+// A column that scrolls with the mouse wheel and shows a thin scroll bar while its content
+// overflows. The bar sits in the margin of the content pane (see `OptionsView`): 4 px from the
+// window edge, as tall as the column and never over a control, and it is mirrored with the layout.
 component ScrollColumn inherits Rectangle {
     in property <length> gap: 0px;
-    clip: true;
+    // The end padding of the content pane (`OptionsView`), where the bar goes.
+    private property <length> margin: 18px;
+    private property <length> bar-width: 6px;
+    private property <length> bar-inset: 4px;
+    private property <bool> overflows: flick.content-height > flick.height + 1px;
+    // The Flickable clips its own content; the bar is drawn past the end of the column.
     flick := Flickable {
         x: 0px;
         y: 0px;
@@ -97,7 +104,7 @@ component ScrollColumn inherits Rectangle {
         content-width: self.width;
         content-height: max(column.preferred-height, self.height);
         column := VerticalLayout {
-            // The 14 px strip for the scroll thumb is at the end edge.
+            // The 14 px strip of the column stays empty, so the content ends 32 px from the edge.
             x: Locale.rtl ? 14px : 0px;
             y: 0px;
             width: flick.content-width - 14px;
@@ -108,15 +115,17 @@ component ScrollColumn inherits Rectangle {
             @children
         }
     }
-    if flick.content-height > flick.height + 1px: Rectangle {
-        x: Locale.end-x(1px, self.width, parent.width);
+    if root.overflows: bar := Rectangle {
+        x: Locale.end-x(-(root.margin - root.bar-inset), root.bar-width, parent.width);
         y: 0px;
-        width: 4px;
+        width: root.bar-width;
         height: parent.height;
+        border-radius: root.bar-width / 2;
+        background: Theme.line.with-alpha(0.3);
         Rectangle {
             width: parent.width;
-            border-radius: 2px;
-            background: Theme.line;
+            border-radius: parent.border-radius;
+            background: Theme.empty.with-alpha(0.65);
             height: max(32px, parent.height * flick.height / flick.content-height);
             y: (parent.height - self.height) * (-flick.content-y) / max(1px, flick.content-height - flick.height);
         }
@@ -129,10 +138,10 @@ component PathRow inherits Rectangle {
     in property <string> path;
     in property <bool> last: false;
     callback open();
-    height: 62px;
+    height: 52px;
     Text {
         x: Locale.start-x(0px, self.width, parent.width);
-        y: 9px;
+        y: 5px;
         width: parent.width - 124px;
         height: 18px;
         horizontal-alignment: Locale.start;
@@ -142,7 +151,7 @@ component PathRow inherits Rectangle {
     }
     Text {
         x: Locale.start-x(0px, self.width, parent.width);
-        y: 31px;
+        y: 26px;
         width: parent.width - 124px;
         height: 20px;
         horizontal-alignment: Locale.start;
@@ -155,7 +164,7 @@ component PathRow inherits Rectangle {
         x: Locale.end-x(0px, self.width, parent.width);
         y: (parent.height - self.height) / 2;
         width: 108px;
-        height: 34px;
+        height: 30px;
         border-radius: 4px;
         border-width: 1.5px;
         border-color: open-touch.has-hover ? Theme.tan : Theme.tan-ring;
@@ -181,8 +190,8 @@ component Note inherits VerticalLayout {
     in property <string> text;
     in property <color> color: Theme.muted;
     in property <bool> strong: false;
-    padding-top: 10px;
-    padding-bottom: 4px;
+    padding-top: 6px;
+    padding-bottom: 2px;
     Text {
         text: root.text;
         horizontal-alignment: Locale.start;
@@ -222,7 +231,7 @@ component ResetAction inherits Rectangle {
         x: Locale.end-x(0px, self.width, parent.width);
         y: parent.height + 6px;
         width: 292px;
-        height: 3 * 38px + 10px;
+        height: 3 * 34px + 10px;
         Rectangle {
             background: Theme.surface;
             border-radius: 8px;
@@ -231,7 +240,7 @@ component ResetAction inherits Rectangle {
             VerticalLayout {
                 padding: 5px;
                 Rectangle {
-                    height: 38px;
+                    height: 34px;
                     border-radius: 4px;
                     background: page-touch.has-hover ? Theme.tan-08 : transparent;
                     Text {
@@ -253,7 +262,7 @@ component ResetAction inherits Rectangle {
                     }
                 }
                 Rectangle {
-                    height: 38px;
+                    height: 34px;
                     border-radius: 4px;
                     background: all-touch.has-hover ? Theme.tan-08 : transparent;
                     Text {
@@ -274,7 +283,7 @@ component ResetAction inherits Rectangle {
                     }
                 }
                 Rectangle {
-                    height: 38px;
+                    height: 34px;
                     border-radius: 4px;
                     opacity: Prefs.can-undo ? 1 : 0.45;
                     background: undo-touch.has-hover && Prefs.can-undo ? Theme.tan-08 : transparent;
@@ -334,7 +343,8 @@ component ActionBar inherits Rectangle {
         : Prefs.notice-tone == "tan" ? Theme.tan
         : Prefs.notice-tone == "green" ? Theme.green : Theme.muted;
 
-    height: 64px;
+    // Room for a question of three lines (Russian); the one-line message needs less.
+    height: root.prompt != 0 ? 72px : 54px;
     border-radius: 8px;
     border-width: 1px;
     border-color: Theme.plate-ring;
@@ -348,9 +358,9 @@ component ActionBar inherits Rectangle {
         : root.offering ? 12px + discard-button.width + 12px + apply-button.width : 0px;
     Rectangle {
         x: Locale.start-x(20px, self.width, parent.width);
-        y: 10px;
+        y: 8px;
         width: parent.width - 32px - root.buttons-width;
-        height: parent.height - 20px;
+        height: parent.height - 16px;
         if root.asking: Text {
             width: parent.width;
             height: parent.height;
@@ -386,6 +396,7 @@ component ActionBar inherits Rectangle {
         }
     }
     yes-button := GoButton {
+        compact: true;
         visible: root.asking;
         x: Locale.end-x(12px + 12px + no-button.width, self.width, parent.width);
         y: (parent.height - self.height) / 2;
@@ -414,6 +425,7 @@ component ActionBar inherits Rectangle {
         }
     }
     no-button := GoButton {
+        compact: true;
         visible: root.asking;
         x: Locale.end-x(12px, self.width, parent.width);
         y: (parent.height - self.height) / 2;
@@ -423,6 +435,7 @@ component ActionBar inherits Rectangle {
         clicked => { root.prompt = 0; }
     }
     discard-button := GoButton {
+        compact: true;
         visible: root.offering;
         x: Locale.end-x(12px + 12px + apply-button.width, self.width, parent.width);
         y: (parent.height - self.height) / 2;
@@ -433,6 +446,7 @@ component ActionBar inherits Rectangle {
         clicked => { root.prompt = 2; }
     }
     apply-button := GoButton {
+        compact: true;
         visible: root.offering;
         x: Locale.end-x(12px, self.width, parent.width);
         y: (parent.height - self.height) / 2;
@@ -502,7 +516,7 @@ export component OptionsView inherits Rectangle {
                 alignment: start;
                 // "← Back" to the home (asks first while something is unapplied).
                 Rectangle {
-                    height: 48px;
+                    height: 40px;
                     background: back-touch.has-hover ? Theme.tan-04 : transparent;
                     IconLabel {
                         pad: 20px;
@@ -530,7 +544,7 @@ export component OptionsView inherits Rectangle {
                         background: Theme.line.with-alpha(0.6);
                     }
                 }
-                Rectangle { height: 10px; }
+                Rectangle { height: 6px; }
                 SideNavItem { text: @tr("Gameplay"); current: root.tab == 0; dirty: Prefs.page-dirty[0]; clicked => { root.tab = 0; } }
                 SideNavItem { text: @tr("Display"); current: root.tab == 1; dirty: Prefs.page-dirty[1]; clicked => { root.tab = 1; } }
                 SideNavItem { text: @tr("Audio"); current: root.tab == 2; dirty: Prefs.page-dirty[2]; clicked => { root.tab = 2; } }
@@ -558,12 +572,12 @@ export component OptionsView inherits Rectangle {
             padding-left: Locale.left(32px, 18px);
             // The scroll column keeps its own 14px strip for the thumb at the end edge.
             padding-right: Locale.right(32px, 18px);
-            padding-top: 22px;
-            padding-bottom: root.show-bar ? 16px : 0px;
-            spacing: 12px;
+            padding-top: 14px;
+            padding-bottom: root.show-bar ? 12px : 0px;
+            spacing: 8px;
             // Page title; the reset action sits at the right end on the settings pages.
             if !Locale.rtl: HorizontalLayout {
-                height: 36px;
+                height: 32px;
                 padding-left: Locale.left(0px, 4px);
                 padding-right: Locale.right(0px, 4px);
                 spacing: 16px;
@@ -586,7 +600,7 @@ export component OptionsView inherits Rectangle {
                 }
             }
             if Locale.rtl: HorizontalLayout {
-                height: 36px;
+                height: 32px;
                 padding-left: Locale.left(0px, 4px);
                 padding-right: Locale.right(0px, 4px);
                 spacing: 16px;
@@ -638,7 +652,7 @@ export component OptionsView inherits Rectangle {
                 min-height: 80px;
                 preferred-height: 80px;
                 VerticalLayout {
-                    spacing: 22px;
+                    spacing: 18px;
                     alignment: start;
                     // The language is a launcher setting, not a game option: it applies at once and
                     // is saved on its own, so it does not belong on the pages with Apply and Reset.
@@ -650,6 +664,7 @@ export component OptionsView inherits Rectangle {
                             control-width: 210px;
                             last: true;
                             Select {
+                                compact: true;
                                 options: ["English", "Deutsch", "Русский", "العربية"];
                                 index <=> root.language;
                                 selected(index) => { root.language-changed(index); }
@@ -662,10 +677,12 @@ export component OptionsView inherits Rectangle {
                             text: @tr("Community-maintained bug fixes and multiplayer balance updates.");
                         }
                         KeyValue {
+                            compact: true;
                             label: @tr("Installed version");
                             StatusPill { tone: ContentInfo.patch-installed-tone; text: ContentInfo.patch-installed; y: (parent.height - self.height) / 2; }
                         }
                         KeyValue {
+                            compact: true;
                             label: @tr("Latest release");
                             value: ContentInfo.patch-latest;
                             last: true;
@@ -678,7 +695,7 @@ export component OptionsView inherits Rectangle {
                         if !Locale.rtl: HorizontalLayout {
                             alignment: start;
                             spacing: 10px;
-                            padding-top: 8px;
+                            padding-top: 6px;
                             if ContentInfo.patch-repair-notice != "": GoButton {
                                 kind: "outline";
                                 icon: "refresh";
@@ -687,6 +704,7 @@ export component OptionsView inherits Rectangle {
                                 clicked => { Diagnostics.repair-installation(); }
                             }
                             GoButton {
+                                compact: true;
                                 kind: "ghost";
                                 text: @tr("Release notes");
                                 enabled: ContentInfo.patch-link;
@@ -696,8 +714,9 @@ export component OptionsView inherits Rectangle {
                         if Locale.rtl: HorizontalLayout {
                             alignment: end;
                             spacing: 10px;
-                            padding-top: 8px;
+                            padding-top: 6px;
                             GoButton {
+                                compact: true;
                                 kind: "ghost";
                                 text: @tr("Release notes");
                                 enabled: ContentInfo.patch-link;
@@ -720,18 +739,18 @@ export component OptionsView inherits Rectangle {
                             open => { ContentInfo.open-folder("game"); }
                         }
                         Rectangle {
-                            height: 46px;
+                            height: 40px;
                             if !Locale.rtl: HorizontalLayout {
                                 spacing: 8px;
                                 alignment: start;
-                                padding-bottom: 8px;
+                                padding-bottom: 6px;
                                 StatusPill { tone: root.exe-tone; text: @tr("Executable: {}", root.exe-text); y: (parent.height - self.height) / 2; }
                                 StatusPill { tone: root.patch-tone; text: @tr("Community patch: {}", root.patch-text); y: (parent.height - self.height) / 2; }
                             }
                             if Locale.rtl: HorizontalLayout {
                                 spacing: 8px;
                                 alignment: end;
-                                padding-bottom: 8px;
+                                padding-bottom: 6px;
                                 StatusPill { tone: root.patch-tone; text: @tr("Community patch: {}", root.patch-text); y: (parent.height - self.height) / 2; }
                                 StatusPill { tone: root.exe-tone; text: @tr("Executable: {}", root.exe-text); y: (parent.height - self.height) / 2; }
                             }
@@ -756,10 +775,12 @@ export component OptionsView inherits Rectangle {
                     Section {
                         title: @tr("Installation integrity");
                         KeyValue {
+                            compact: true;
                             label: @tr("Managed maps");
                             StatusPill { tone: ContentInfo.maps-tone; text: ContentInfo.maps-status; y: (parent.height - self.height) / 2; }
                         }
                         KeyValue {
+                            compact: true;
                             label: "MapCache.ini";
                             last: true;
                             StatusPill { tone: ContentInfo.mapcache-tone; text: ContentInfo.mapcache-status; y: (parent.height - self.height) / 2; }
@@ -774,7 +795,7 @@ export component OptionsView inherits Rectangle {
                 min-height: 80px;
                 preferred-height: 80px;
                 VerticalLayout {
-                    spacing: 22px;
+                    spacing: 18px;
                     alignment: start;
                     Section {
                         title: @tr("Fix a problem");
@@ -785,8 +806,9 @@ export component OptionsView inherits Rectangle {
                         if !Locale.rtl: HorizontalLayout {
                             alignment: start;
                             spacing: 10px;
-                            padding-top: 10px;
+                            padding-top: 6px;
                             GoButton {
+                                compact: true;
                                 kind: "outline";
                                 icon: "refresh";
                                 text: Diagnostics.state == 1 ? (@tr("Running…"))
@@ -801,6 +823,7 @@ export component OptionsView inherits Rectangle {
                                 clicked => { Diagnostics.cancel(); }
                             }
                             GoButton {
+                                compact: true;
                                 kind: "outline";
                                 icon: "clipboard";
                                 text: Diagnostics.copied ? (@tr("Copied"))
@@ -810,6 +833,7 @@ export component OptionsView inherits Rectangle {
                                 clicked => { Diagnostics.copy-report(); }
                             }
                             GoButton {
+                                compact: true;
                                 kind: "ghost";
                                 text: @tr("Open logs folder");
                                 clicked => { Diagnostics.open-logs(); }
@@ -818,13 +842,15 @@ export component OptionsView inherits Rectangle {
                         if Locale.rtl: HorizontalLayout {
                             alignment: end;
                             spacing: 10px;
-                            padding-top: 10px;
+                            padding-top: 6px;
                             GoButton {
+                                compact: true;
                                 kind: "ghost";
                                 text: @tr("Open logs folder");
                                 clicked => { Diagnostics.open-logs(); }
                             }
                             GoButton {
+                                compact: true;
                                 kind: "outline";
                                 icon: "clipboard";
                                 text: Diagnostics.copied ? (@tr("Copied"))
@@ -839,6 +865,7 @@ export component OptionsView inherits Rectangle {
                                 clicked => { Diagnostics.cancel(); }
                             }
                             GoButton {
+                                compact: true;
                                 kind: "outline";
                                 icon: "refresh";
                                 text: Diagnostics.state == 1 ? (@tr("Running…"))
@@ -851,8 +878,9 @@ export component OptionsView inherits Rectangle {
                         if !Locale.rtl: HorizontalLayout {
                             alignment: start;
                             spacing: 10px;
-                            padding-top: 10px;
+                            padding-top: 6px;
                             GoButton {
+                                compact: true;
                                 kind: "outline";
                                 icon: "shield";
                                 text: @tr("Anti-cheat: {}", root.eac-action-text);
@@ -860,6 +888,7 @@ export component OptionsView inherits Rectangle {
                                 clicked => { root.eac-action(); }
                             }
                             GoButton {
+                                compact: true;
                                 kind: "outline";
                                 icon: "wrench";
                                 text: Diagnostics.repair-busy ? (@tr("Repairing…")) : (@tr("Repair map cache"));
@@ -867,6 +896,7 @@ export component OptionsView inherits Rectangle {
                                 clicked => { Diagnostics.repair-map-cache(); }
                             }
                             GoButton {
+                                compact: true;
                                 kind: "outline";
                                 icon: "refresh";
                                 text: @tr("Repair installation");
@@ -877,8 +907,9 @@ export component OptionsView inherits Rectangle {
                         if Locale.rtl: HorizontalLayout {
                             alignment: end;
                             spacing: 10px;
-                            padding-top: 10px;
+                            padding-top: 6px;
                             GoButton {
+                                compact: true;
                                 kind: "outline";
                                 icon: "refresh";
                                 text: @tr("Repair installation");
@@ -886,6 +917,7 @@ export component OptionsView inherits Rectangle {
                                 clicked => { Diagnostics.repair-installation(); }
                             }
                             GoButton {
+                                compact: true;
                                 kind: "outline";
                                 icon: "wrench";
                                 text: Diagnostics.repair-busy ? (@tr("Repairing…")) : (@tr("Repair map cache"));
@@ -893,6 +925,7 @@ export component OptionsView inherits Rectangle {
                                 clicked => { Diagnostics.repair-map-cache(); }
                             }
                             GoButton {
+                                compact: true;
                                 kind: "outline";
                                 icon: "shield";
                                 text: @tr("Anti-cheat: {}", root.eac-action-text);
@@ -903,8 +936,9 @@ export component OptionsView inherits Rectangle {
                         if !Locale.rtl: HorizontalLayout {
                             alignment: start;
                             spacing: 10px;
-                            padding-top: 10px;
+                            padding-top: 6px;
                             GoButton {
+                                compact: true;
                                 kind: "outline";
                                 icon: "wrench";
                                 text: @tr("Visual C++: {}", Diagnostics.runtime-action-text);
@@ -915,8 +949,9 @@ export component OptionsView inherits Rectangle {
                         if Locale.rtl: HorizontalLayout {
                             alignment: end;
                             spacing: 10px;
-                            padding-top: 10px;
+                            padding-top: 6px;
                             GoButton {
+                                compact: true;
                                 kind: "outline";
                                 icon: "wrench";
                                 text: @tr("Visual C++: {}", Diagnostics.runtime-action-text);

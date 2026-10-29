@@ -1327,6 +1327,10 @@ msgid "Camera movement"
 msgstr "Движение камеры"
 
 #: ui/screens/settings-tabs.slint
+msgid "Caps the frame rate at the value below"
+msgstr "Ограничивает частоту кадров значением ниже"
+
+#: ui/screens/settings-tabs.slint
 msgid "Chat"
 msgstr "Чат"
 
@@ -1335,8 +1339,8 @@ msgid "Chat message duration"
 msgstr "Время показа сообщений чата"
 
 #: ui/screens/settings-tabs.slint
-msgid "Choose a preset, or Custom to change individual options"
-msgstr "Выберите набор или «Своё», чтобы менять параметры по отдельности"
+msgid "Choose a preset, or Custom to edit options below"
+msgstr "Выберите набор или «Своё», чтобы менять параметры ниже"
 
 #: ui/screens/settings-tabs.slint
 msgid "Cloud shadows"
@@ -1365,10 +1369,6 @@ msgstr "Профиль детализации"
 #: ui/screens/settings-tabs.slint
 msgid "Double click guard"
 msgstr "Охрана двойным щелчком"
-
-#: ui/screens/settings-tabs.slint
-msgid "Double-clicking the ground orders units to guard that spot"
-msgstr "Двойной щелчок по земле приказывает юнитам охранять это место"
 
 #: ui/screens/settings-tabs.slint
 msgid "Draws trees, shrubs and map props"
@@ -1439,24 +1439,16 @@ msgid "High"
 msgstr "Высокое"
 
 #: ui/screens/settings-tabs.slint
-msgid "Higher quality gives clearer screenshots and larger files"
-msgstr "Чем выше качество, тем чётче снимки и больше файлы"
-
-#: ui/screens/settings-tabs.slint
-msgid "Higher settings sharpen surfaces but use more graphics memory"
-msgstr "Выше — чётче текстуры, но больше видеопамяти"
-
-#: ui/screens/settings-tabs.slint
-msgid "Hold the right button to scroll the camera while the alternate mouse setup is on"
-msgstr "Удерживайте правую кнопку для прокрутки камеры при альтернативном управлении"
+msgid "Higher quality means clearer, larger files"
+msgstr "Выше качество — чётче и больше файлы"
 
 #: ui/screens/settings-tabs.slint
 msgid "How fast the camera scrolls"
 msgstr "Скорость прокрутки камеры"
 
 #: ui/screens/settings-tabs.slint
-msgid "How long messages stay visible before they fade out"
-msgstr "Как долго сообщения остаются на экране до исчезновения"
+msgid "How long messages stay on screen"
+msgstr "Как долго сообщения остаются на экране"
 
 #: ui/screens/settings-tabs.slint
 msgid "In game"
@@ -1475,6 +1467,10 @@ msgid "Incoming friend request"
 msgstr "Входящий запрос в друзья"
 
 #: ui/screens/settings-tabs.slint
+msgid "Information overlay while watching a match"
+msgstr "Информационный оверлей при просмотре матча"
+
+#: ui/screens/settings-tabs.slint
 msgid "Interface font adjustment"
 msgstr "Коррекция шрифта интерфейса"
 
@@ -1487,11 +1483,15 @@ msgid "Keep cursor inside the game"
 msgstr "Удерживать курсор в игре"
 
 #: ui/screens/settings-tabs.slint
+msgid "Keeps the pointer inside the game window"
+msgstr "Курсор остаётся в окне игры"
+
+#: ui/screens/settings-tabs.slint
 msgid "Limit frame rate"
 msgstr "Ограничить частоту кадров"
 
 #: ui/screens/settings-tabs.slint
-msgid "Limits simultaneous smoke, fire, dust and explosion particles"
+msgid "Limits smoke, fire, dust and explosion particles"
 msgstr "Ограничивает число частиц дыма, огня, пыли и взрывов"
 
 #: ui/screens/settings-tabs.slint
@@ -1527,16 +1527,12 @@ msgid "Minimum camera height"
 msgstr "Минимальная высота камеры"
 
 #: ui/screens/settings-tabs.slint
-msgid "Money deposit and withdrawal sounds, including income and purchases"
-msgstr "Звуки внесения и снятия денег, включая доход и покупки"
-
-#: ui/screens/settings-tabs.slint
 msgid "More terrain light maps"
 msgstr "Больше карт освещения местности"
 
 #: ui/screens/settings-tabs.slint
-msgid "Moves the camera at a screen edge. Needs cursor lock in the same mode"
-msgstr "Двигает камеру у края экрана. Нужна блокировка курсора в том же режиме"
+msgid "Moves the camera at screen edges; needs cursor lock"
+msgstr "Двигает камеру у края экрана; нужна блокировка курсора"
 
 #: ui/screens/settings-tabs.slint
 msgid "Multiplier for in-game window animations"
@@ -1591,6 +1587,10 @@ msgid "Player-list font size"
 msgstr "Размер шрифта списка игроков"
 
 #: ui/screens/settings-tabs.slint
+msgid "Plays in a window instead of fullscreen"
+msgstr "Игра в окне вместо полного экрана"
+
+#: ui/screens/settings-tabs.slint
 msgid "Pointer"
 msgstr "Курсор"
 
@@ -1619,16 +1619,20 @@ msgid "Right-button scrolling with alternate mouse"
 msgstr "Прокрутка правой кнопкой при альтернативной мыши"
 
 #: ui/screens/settings-tabs.slint
-msgid "Runs the game in a desktop window instead of fullscreen"
-msgstr "Запускает игру в окне вместо полноэкранного режима"
-
-#: ui/screens/settings-tabs.slint
 msgid "Scroll at screen edges"
 msgstr "Прокрутка у краёв экрана"
 
 #: ui/screens/settings-tabs.slint
 msgid "Scroll speed"
 msgstr "Скорость прокрутки"
+
+#: ui/screens/settings-tabs.slint
+msgid "Scrolls the camera while the right button is held"
+msgstr "Прокручивает камеру при зажатой правой кнопке"
+
+#: ui/screens/settings-tabs.slint
+msgid "Sharper surfaces use more graphics memory"
+msgstr "Чётче текстуры — больше видеопамяти"
 
 #: ui/screens/settings-tabs.slint
 msgid "Shimmering heat distortion around hot objects"
@@ -1651,10 +1655,6 @@ msgid "Shows notices for important player progress"
 msgstr "Показывает уведомления о важном прогрессе игроков"
 
 #: ui/screens/settings-tabs.slint
-msgid "Shows the information overlay while watching a match"
-msgstr "Показывает информационный оверлей при просмотре матча"
-
-#: ui/screens/settings-tabs.slint
 msgid "Simpler ground shadows beneath units"
 msgstr "Упрощённые тени на земле под юнитами"
 
@@ -1665,10 +1665,6 @@ msgstr "Размер уведомлений о событиях наблюдат
 #: ui/screens/settings-tabs.slint
 msgid "Size of player information in the in-game list"
 msgstr "Размер данных об игроках во внутриигровом списке"
-
-#: ui/screens/settings-tabs.slint
-msgid "Size of player statistics text while observing"
-msgstr "Размер текста статистики игроков при наблюдении"
 
 #: ui/screens/settings-tabs.slint
 msgid "Size of the elapsed match-time readout"
@@ -1691,12 +1687,16 @@ msgid "Smooth water borders"
 msgstr "Плавные границы воды"
 
 #: ui/screens/settings-tabs.slint
-msgid "Smooths jagged edges; higher MSAA levels cost more performance"
-msgstr "Убирает «лесенки»; высокие уровни MSAA снижают производительность"
+msgid "Smooths edges; higher levels cost performance"
+msgstr "Сглаживает края; высокие уровни замедляют игру"
 
 #: ui/screens/settings-tabs.slint
 msgid "Sound effects"
 msgstr "Звуковые эффекты"
+
+#: ui/screens/settings-tabs.slint
+msgid "Sounds for money income and purchases"
+msgstr "Звуки получения и траты денег"
 
 #: ui/screens/settings-tabs.slint
 msgid "Soundtrack and menu music"
@@ -1707,12 +1707,12 @@ msgid "Statistics font size"
 msgstr "Размер шрифта статистики"
 
 #: ui/screens/settings-tabs.slint
-msgid "Stops the pointer from moving onto another window or monitor"
-msgstr "Не даёт курсору уйти в другое окно или на другой монитор"
-
-#: ui/screens/settings-tabs.slint
 msgid "System-time font size"
 msgstr "Размер шрифта системного времени"
+
+#: ui/screens/settings-tabs.slint
+msgid "Text size of player statistics"
+msgstr "Размер текста статистики игроков"
 
 #: ui/screens/settings-tabs.slint
 msgid "Texture resolution"
@@ -1735,16 +1735,16 @@ msgid "Units behind buildings"
 msgstr "Юниты за зданиями"
 
 #: ui/screens/settings-tabs.slint
+msgid "Units guard the spot you double-click"
+msgstr "Юниты охраняют место двойного щелчка"
+
+#: ui/screens/settings-tabs.slint
 msgid "Units respond automatically when attacked"
 msgstr "Юниты автоматически отвечают на атаку"
 
 #: ui/screens/settings-tabs.slint
 msgid "Uses the right mouse button for movement and commands"
 msgstr "Правая кнопка мыши используется для движения и команд"
-
-#: ui/screens/settings-tabs.slint
-msgid "Uses the value below as the maximum rendering rate"
-msgstr "Использует значение ниже как максимальную частоту отрисовки"
 
 #: ui/screens/settings-tabs.slint
 msgid "Very high"

@@ -60,7 +60,7 @@ export component SideNavItem inherits Rectangle {
     in property <bool> dirty: false;
     callback clicked();
 
-    height: 40px;
+    height: 34px;
     background: root.current ? Theme.tan-10 : (touch.has-hover ? Theme.tan-04 : transparent);
     animate background { duration: 120ms; }
 
@@ -98,9 +98,11 @@ export component Segmented inherits Rectangle {
     in-out property <int> index;
     // The owner keeps `index` (it is bound from state): the control only reports the pick.
     in property <bool> controlled: false;
+    // Off: the options ignore the pointer.
+    in property <bool> enabled: true;
     callback selected(int);
 
-    height: 40px;
+    height: 32px;
     border-radius: 6px;
     border-width: 1px;
     border-color: Theme.line;
@@ -126,6 +128,7 @@ export component Segmented inherits Rectangle {
                 color: i == root.index ? Theme.tan : Theme.muted;
             }
             seg-touch := TouchArea {
+                enabled: root.enabled;
                 clicked => {
                     if (!root.controlled) {
                         root.index = i;
