@@ -98,10 +98,10 @@ impl fmt::Display for Version {
     }
 }
 
-/// The running launcher's version: the PE FileVersion of `resources/app.rc`, exported by
-/// `build.rs` (the installer build reads the same value from the built executable).
+/// The running launcher's version: the Cargo package version (also stamped into the PE
+/// FileVersion by `build.rs` and into Setup by cargo-packager).
 pub fn running_version() -> Version {
-    Version::parse(env!("GO_LAUNCHER_VERSION")).expect("build.rs exports a valid version")
+    Version::parse(env!("CARGO_PKG_VERSION")).expect("the package version is major.minor.patch")
 }
 
 /// Everything that can stop a self-update.
@@ -834,13 +834,9 @@ mod tests {
     }
 
     #[test]
-    fn running_version_matches_the_resource_script() {
-        let rc = include_str!("../resources/app.rc");
+    fn running_version_is_the_package_version() {
         let v = running_version();
-        let [a, b, c, d] = v.0;
-        assert!(rc.contains(&format!("FILEVERSION {a},{b},{c},{d}")));
-        assert!(rc.contains(&format!("\"FileVersion\", \"{v}\"")));
-        assert!(rc.contains(&format!("\"ProductVersion\", \"{v}\"")));
+        assert_eq!(v.short(), env!("CARGO_PKG_VERSION"));
         assert!(
             v >= Version([1, 0, 13, 0]),
             "the Burn worker contract needs >= 1.0.13"

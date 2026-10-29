@@ -1,6 +1,9 @@
 [package]
 name = "generals-online-prototype"
-version = "0.1.0"
+# The single source of the launcher version: build.rs stamps it into the PE version resource,
+# the self-update compares it with the release manifest and cargo-packager uses it for Setup.
+# The Burn contract requires a launcher worker version of at least 1.0.13.
+version = "1.0.13"
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false
@@ -65,3 +68,47 @@ tempfile = "3"
 i-slint-backend-testing = { version = "=1.18.1", features = ["renderer-software"] }
 tokio = { version = "1", features = ["net", "io-util", "macros", "rt-multi-thread", "time"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
+
+# ---- Installer: cargo-packager (NSIS) -------------------------------------------------------
+# Build it with installer/package.ps1 (it verifies the pinned VC++ runtime, sets the environment
+# variables the NSIS include reads, runs `cargo packager --release`, signs Setup for the updater
+# and writes the release manifest). See installer/README.md.
+[package.metadata.packager]
+product-name = "Generals Online"
+# The version comes from [package] above.
+identifier = "online.generals.launcher"
+publisher = "Generals Online"
+description = "Generals Online launcher for Command & Conquer Generals Zero Hour"
+homepage = "https://www.playgenerals.online"
+copyright = "Generals Online community"
+formats = ["nsis"]
+out-dir = "artifacts/installer"
+binaries-dir = "target/release"
+icons = ["installer/generals-online.ico"]
+# The executable must stay `Launcher.exe`: the elevated update helper is a copy of it.
+binaries = [{ path = "Launcher", main = true }]
+
+[package.metadata.packager.windows]
+# Refuse to install over a newer version (a silent Setup aborts; the graphical one disables the
+# "do not uninstall" choice). cargo-packager's default is to allow downgrades.
+allow-downgrades = false
+# Code signing is optional until a certificate exists (installer/README.md, "Code signing"):
+# set `certificate-thumbprint` (SHA-1 of a certificate in the current user's store) together with
+# `digest-algorithm = "sha256"`, `tsp = true` and `timestamp-url = "http://timestamp.digicert.com"`,
+# or give `sign-command` a command with `%1` for the file to sign. It then signs Launcher.exe,
+# the uninstaller and Setup.
+
+[package.metadata.packager.nsis]
+# Per user (HKCU, no administrator rights): %LOCALAPPDATA%\Generals Online.
+installer-mode = "currentUser"
+languages = ["English", "German"]
+custom-language-file = { English = "installer/nsis/English.nsh", German = "installer/nsis/German.nsh" }
+installer-icon = "installer/generals-online.ico"
+# The uninstaller shows a checkbox, unchecked by default and never ticked by a silent uninstall,
+# that removes the launcher's own logs and caches. This is the ONLY path it can remove; the game
+# folder, Documents\Command and Conquer Generals Zero Hour Data and HKCU\Software\GeneralsOnline
+# are never touched. Do not add other paths here.
+appdata-paths = ['$LOCALAPPDATA\GeneralsOnline']
+# The downgrade guard and the pinned VC++ x86 runtime step (installer/nsis/preinstall.nsh);
+# GO_NSIS_DIR is set by package.ps1.
+preinstall-section = '!include "$%GO_NSIS_DIR%\preinstall.nsh"'
