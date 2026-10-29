@@ -4,6 +4,7 @@ import { Select, Checkbox } from "../components/field.slint";
 import { Segmented } from "../components/nav.slint";
 import { SettingRow, Section, NumberBox, SliderBox, DualHeader, DualRow, ToggleRow } from "../components/settings.slint";
 import { Prefs } from "../state.slint";
+import { Locale } from "../locale.slint";
 
 // One scrolling column of flat sections.
 component Page inherits VerticalLayout {
@@ -21,7 +22,8 @@ export component GameplayTab inherits Page {
             control-width: 196px;
             label: @tr("Archive replays");
             hint: Prefs.replay-dir;
-            HorizontalLayout {
+            // The button and the check box at the end edge; the check box is the outermost one.
+            if !Locale.rtl: HorizontalLayout {
                 alignment: end;
                 spacing: 14px;
                 GoButton {
@@ -39,6 +41,26 @@ export component GameplayTab inherits Page {
                         controlled: true;
                         toggled(v) => { Prefs.set-check("ArchiveReplays", v); }
                     }
+                }
+            }
+            if Locale.rtl: HorizontalLayout {
+                alignment: start;
+                spacing: 14px;
+                Rectangle {
+                    width: 24px;
+                    Checkbox {
+                        y: (parent.height - self.height) / 2;
+                        height: 24px;
+                        checked: Prefs.v.archive-replays;
+                        controlled: true;
+                        toggled(v) => { Prefs.set-check("ArchiveReplays", v); }
+                    }
+                }
+                GoButton {
+                    kind: "outline";
+                    icon: "folder";
+                    text: @tr("Open folder");
+                    clicked => { Prefs.open-replays(); }
                 }
             }
         }

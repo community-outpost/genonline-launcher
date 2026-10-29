@@ -1,4 +1,6 @@
 import { Theme } from "../theme.slint";
+import { Locale } from "../locale.slint";
+import { IconLabel } from "../components/iconlabel.slint";
 import { Icon } from "../components/icon.slint";
 import { GoButton } from "../components/button.slint";
 import { StatusPill, KeyValue } from "../components/surface.slint";
@@ -19,7 +21,7 @@ component DiagLine inherits Rectangle {
     height: 46px;
     private property <length> pill-room: root.status == "" ? 0px : 104px;
     Rectangle {
-        x: 0px;
+        x: Locale.start-x(0px, self.width, parent.width);
         y: (parent.height - self.height) / 2;
         width: 10px;
         height: 10px;
@@ -30,10 +32,11 @@ component DiagLine inherits Rectangle {
             : Theme.empty;
     }
     Text {
-        x: 24px;
+        x: Locale.start-x(24px, self.width, parent.width);
         y: 5px;
         width: parent.width - 24px - root.pill-room;
         height: 20px;
+        horizontal-alignment: Locale.start;
         text: root.title;
         color: Theme.text;
         font-size: 14.5px;
@@ -41,17 +44,18 @@ component DiagLine inherits Rectangle {
         overflow: elide;
     }
     Text {
-        x: 24px;
+        x: Locale.start-x(24px, self.width, parent.width);
         y: 25px;
         width: parent.width - 24px - root.pill-room;
         height: 18px;
+        horizontal-alignment: Locale.start;
         text: root.detail;
         color: Theme.muted;
         font-size: 13px;
         overflow: elide;
     }
     if root.status != "": Rectangle {
-        x: parent.width - self.width;
+        x: Locale.end-x(0px, self.width, parent.width);
         y: (parent.height - self.height) / 2;
         width: pill.preferred-width;
         height: 26px;
@@ -72,6 +76,7 @@ component GroupLabel inherits Rectangle {
         y: parent.height - self.height - 4px;
         width: parent.width;
         height: 18px;
+        horizontal-alignment: Locale.start;
         text: root.text;
         color: Theme.tan;
         font-size: 12px;
@@ -92,7 +97,8 @@ component ScrollColumn inherits Rectangle {
         content-width: self.width;
         content-height: max(column.preferred-height, self.height);
         column := VerticalLayout {
-            x: 0px;
+            // The 14 px strip for the scroll thumb is at the end edge.
+            x: Locale.rtl ? 14px : 0px;
             y: 0px;
             width: flick.content-width - 14px;
             padding-bottom: 24px;
@@ -103,7 +109,7 @@ component ScrollColumn inherits Rectangle {
         }
     }
     if flick.content-height > flick.height + 1px: Rectangle {
-        x: parent.width - 5px;
+        x: Locale.end-x(1px, self.width, parent.width);
         y: 0px;
         width: 4px;
         height: parent.height;
@@ -125,26 +131,28 @@ component PathRow inherits Rectangle {
     callback open();
     height: 62px;
     Text {
-        x: 0px;
+        x: Locale.start-x(0px, self.width, parent.width);
         y: 9px;
         width: parent.width - 124px;
         height: 18px;
+        horizontal-alignment: Locale.start;
         text: root.label;
         color: Theme.muted;
         font-size: 13px;
     }
     Text {
-        x: 0px;
+        x: Locale.start-x(0px, self.width, parent.width);
         y: 31px;
         width: parent.width - 124px;
         height: 20px;
+        horizontal-alignment: Locale.start;
         text: root.path;
         color: Theme.text;
         font-size: 14px;
         overflow: elide;
     }
     Rectangle {
-        x: parent.width - self.width;
+        x: Locale.end-x(0px, self.width, parent.width);
         y: (parent.height - self.height) / 2;
         width: 108px;
         height: 34px;
@@ -152,11 +160,12 @@ component PathRow inherits Rectangle {
         border-width: 1.5px;
         border-color: open-touch.has-hover ? Theme.tan : Theme.tan-ring;
         background: open-touch.has-hover ? Theme.tan-10 : transparent;
-        HorizontalLayout {
-            alignment: center;
-            spacing: 8px;
-            Icon { name: "folder"; size: 16px; tint: Theme.tan; y: (parent.height - self.height) / 2; }
-            Text { text: @tr("Open"); color: Theme.text; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+        IconLabel {
+            icon: "folder";
+            tint: Theme.tan;
+            text: @tr("Open");
+            font-size: 14px;
+            font-weight: 700;
         }
         open-touch := TouchArea { clicked => { root.open(); } }
     }
@@ -176,6 +185,7 @@ component Note inherits VerticalLayout {
     padding-bottom: 4px;
     Text {
         text: root.text;
+        horizontal-alignment: Locale.start;
         color: root.color;
         font-size: root.strong ? 13.5px : 14px;
         font-weight: root.strong ? 600 : 400;
@@ -196,22 +206,20 @@ component ResetAction inherits Rectangle {
     border-radius: 4px;
     background: touch.has-hover ? Theme.tan-08 : transparent;
 
-    row := HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 8px;
-        Icon { name: "refresh"; size: 15px; tint: touch.has-hover ? Theme.tan : Theme.muted; y: (parent.height - self.height) / 2; }
-        Text {
-            text: @tr("Reset to defaults");
-            color: touch.has-hover ? Theme.tan : Theme.muted;
-            font-size: 13.5px;
-            font-weight: 600;
-            vertical-alignment: center;
-        }
+    row := IconLabel {
+        pad: 10px;
+        icon: "refresh";
+        icon-size: 15px;
+        tint: touch.has-hover ? Theme.tan : Theme.muted;
+        text: @tr("Reset to defaults");
+        text-color: touch.has-hover ? Theme.tan : Theme.muted;
+        font-size: 13.5px;
+        font-weight: 600;
+        pack: stretch;
     }
     touch := TouchArea { clicked => { menu.show(); } }
     menu := PopupWindow {
-        x: parent.width - self.width;
+        x: Locale.end-x(0px, self.width, parent.width);
         y: parent.height + 6px;
         width: 292px;
         height: 3 * 38px + 10px;
@@ -230,6 +238,7 @@ component ResetAction inherits Rectangle {
                         x: 12px;
                         width: parent.width - 24px;
                         height: parent.height;
+                        horizontal-alignment: Locale.start;
                         text: @tr("Reset {} to defaults", root.tab-name);
                         color: Theme.text;
                         font-size: 15px;
@@ -251,6 +260,7 @@ component ResetAction inherits Rectangle {
                         x: 12px;
                         width: parent.width - 24px;
                         height: parent.height;
+                        horizontal-alignment: Locale.start;
                         text: @tr("Reset all pages");
                         color: Theme.text;
                         font-size: 15px;
@@ -272,6 +282,7 @@ component ResetAction inherits Rectangle {
                         x: 12px;
                         width: parent.width - 24px;
                         height: parent.height;
+                        horizontal-alignment: Locale.start;
                         text: @tr("Undo last reset");
                         color: Theme.text;
                         font-size: 15px;
@@ -329,93 +340,107 @@ component ActionBar inherits Rectangle {
     border-color: Theme.plate-ring;
     background: Theme.surface;
 
-    HorizontalLayout {
-        padding-left: 20px;
-        padding-right: 12px;
-        padding-top: 10px;
-        padding-bottom: 10px;
-        spacing: 12px;
-        if root.prompt != 0: Text {
-            horizontal-stretch: 1;
-            // Small preferred width: the buttons keep their size and the question wraps.
-            preferred-width: 120px;
+    // The message or question at the start edge, the buttons at the end edge (the last one of the
+    // reading order is the outermost). Placed by hand: the question wraps.
+    private property <bool> asking: root.prompt != 0;
+    private property <bool> offering: root.prompt == 0 && Prefs.has-changes;
+    private property <length> buttons-width: root.asking ? 12px + yes-button.width + 12px + no-button.width
+        : root.offering ? 12px + discard-button.width + 12px + apply-button.width : 0px;
+    Rectangle {
+        x: Locale.start-x(20px, self.width, parent.width);
+        y: 10px;
+        width: parent.width - 32px - root.buttons-width;
+        height: parent.height - 20px;
+        if root.asking: Text {
+            width: parent.width;
+            height: parent.height;
             text: root.question;
+            horizontal-alignment: Locale.start;
             color: Theme.text;
             font-size: 14px;
             font-weight: 600;
             wrap: word-wrap;
             vertical-alignment: center;
         }
-        if root.prompt == 0: HorizontalLayout {
-            horizontal-stretch: 1;
-            spacing: 10px;
-            Rectangle {
-                width: 10px;
-                Rectangle {
-                    y: (parent.height - self.height) / 2;
-                    width: 10px;
-                    height: 10px;
-                    border-radius: 5px;
-                    background: Prefs.has-changes ? Theme.tan : Theme.empty;
-                }
+        if !root.asking: Rectangle {
+            x: Locale.start-x(0px, self.width, parent.width);
+            y: (parent.height - self.height) / 2;
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: Prefs.has-changes ? Theme.tan : Theme.empty;
+        }
+        if !root.asking: Text {
+            x: Locale.start-x(20px, self.width, parent.width);
+            y: 0px;
+            width: parent.width - 20px;
+            height: parent.height;
+            text: Prefs.notice != "" ? Prefs.notice
+                : @tr("Unapplied changes: {}", Prefs.changed-pages);
+            horizontal-alignment: Locale.start;
+            color: Prefs.notice != "" ? root.notice-color : Theme.tan;
+            font-size: 14px;
+            font-weight: 600;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+    }
+    yes-button := GoButton {
+        visible: root.asking;
+        x: Locale.end-x(12px + 12px + no-button.width, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: self.preferred-width;
+        text: root.yes-text;
+        clicked => {
+            if (root.prompt == 1) {
+                Prefs.discard();
+                root.prompt = 0;
+                root.leave();
+            } else if (root.prompt == 5) {
+                // Nothing is unapplied any more, so the close request goes through.
+                Prefs.discard();
+                root.prompt = 0;
+                Chrome.close();
+            } else if (root.prompt == 2) {
+                Prefs.discard();
+                root.prompt = 0;
+            } else if (root.prompt == 3) {
+                Prefs.reset-page(root.tab);
+                root.prompt = 0;
+            } else {
+                Prefs.reset-all();
+                root.prompt = 0;
             }
-            Text {
-                horizontal-stretch: 1;
-                preferred-width: 120px;
-                text: Prefs.notice != "" ? Prefs.notice
-                    : @tr("Unapplied changes: {}", Prefs.changed-pages);
-                color: Prefs.notice != "" ? root.notice-color : Theme.tan;
-                font-size: 14px;
-                font-weight: 600;
-                wrap: word-wrap;
-                vertical-alignment: center;
-            }
         }
-        if root.prompt != 0: GoButton {
-            horizontal-stretch: 0;
-            text: root.yes-text;
-            clicked => {
-                if (root.prompt == 1) {
-                    Prefs.discard();
-                    root.prompt = 0;
-                    root.leave();
-                } else if (root.prompt == 5) {
-                    // Nothing is unapplied any more, so the close request goes through.
-                    Prefs.discard();
-                    root.prompt = 0;
-                    Chrome.close();
-                } else if (root.prompt == 2) {
-                    Prefs.discard();
-                    root.prompt = 0;
-                } else if (root.prompt == 3) {
-                    Prefs.reset-page(root.tab);
-                    root.prompt = 0;
-                } else {
-                    Prefs.reset-all();
-                    root.prompt = 0;
-                }
-            }
-        }
-        if root.prompt != 0: GoButton {
-            horizontal-stretch: 0;
-            kind: "outline";
-            text: root.no-text;
-            clicked => { root.prompt = 0; }
-        }
-        if root.prompt == 0 && Prefs.has-changes: GoButton {
-            horizontal-stretch: 0;
-            kind: "outline";
-            icon: "undo";
-            text: @tr("Discard");
-            clicked => { root.prompt = 2; }
-        }
-        if root.prompt == 0 && Prefs.has-changes: GoButton {
-            horizontal-stretch: 0;
-            icon: "check";
-            text: @tr("Apply");
-            enabled: !Prefs.read-only;
-            clicked => { Prefs.apply(); }
-        }
+    }
+    no-button := GoButton {
+        visible: root.asking;
+        x: Locale.end-x(12px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: self.preferred-width;
+        kind: "outline";
+        text: root.no-text;
+        clicked => { root.prompt = 0; }
+    }
+    discard-button := GoButton {
+        visible: root.offering;
+        x: Locale.end-x(12px + 12px + apply-button.width, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: self.preferred-width;
+        kind: "outline";
+        icon: "undo";
+        text: @tr("Discard");
+        clicked => { root.prompt = 2; }
+    }
+    apply-button := GoButton {
+        visible: root.offering;
+        x: Locale.end-x(12px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: self.preferred-width;
+        icon: "check";
+        text: @tr("Apply");
+        enabled: !Prefs.read-only;
+        clicked => { Prefs.apply(); }
     }
 }
 
@@ -460,30 +485,34 @@ export component OptionsView inherits Rectangle {
     private property <bool> show-bar: root.prompt != 0 || Prefs.has-changes
         || (root.settings-page && Prefs.notice != "");
 
-    HorizontalLayout {
+    Rectangle {
         // ---------------------------------------------------------------- Sidebar
         Rectangle {
+            x: Locale.start-x(0px, self.width, parent.width);
             width: 208px;
             background: Theme.panel;
             Rectangle {
-                x: parent.width - 1px;
+                x: Locale.end-x(0px, self.width, parent.width);
                 width: 1px;
                 background: Theme.line;
             }
             VerticalLayout {
-                padding-right: 1px;
+                padding-left: Locale.left(0px, 1px);
+                padding-right: Locale.right(0px, 1px);
                 alignment: start;
                 // "← Back" to the home (asks first while something is unapplied).
                 Rectangle {
                     height: 48px;
                     background: back-touch.has-hover ? Theme.tan-04 : transparent;
-                    HorizontalLayout {
-                        padding-left: 20px;
-                        padding-right: 20px;
-                        spacing: 8px;
-                        alignment: start;
-                        Icon { name: "arrow-left"; size: 16px; tint: back-touch.has-hover ? Theme.text : Theme.muted; y: (parent.height - self.height) / 2; }
-                        Text { text: @tr("Back"); color: back-touch.has-hover ? Theme.text : Theme.muted; font-size: 14.5px; font-weight: 600; vertical-alignment: center; }
+                    IconLabel {
+                        pad: 20px;
+                        pack: start;
+                        icon: "arrow-left";
+                        tint: back-touch.has-hover ? Theme.text : Theme.muted;
+                        text: @tr("Back");
+                        text-color: back-touch.has-hover ? Theme.text : Theme.muted;
+                        font-size: 14.5px;
+                        font-weight: 600;
                     }
                     back-touch := TouchArea {
                         clicked => {
@@ -510,9 +539,10 @@ export component OptionsView inherits Rectangle {
                 SideNavItem { text: @tr("Troubleshooting"); current: root.tab == 5; clicked => { root.tab = 5; } }
             }
             if root.storage-note != "": Text {
-                x: 20px;
+                x: Locale.start-x(20px, self.width, parent.width);
                 y: parent.height - self.height - 16px;
                 width: parent.width - 20px - 16px;
+                horizontal-alignment: Locale.start;
                 text: root.storage-note;
                 color: Theme.legal;
                 font-size: 11.5px;
@@ -522,20 +552,24 @@ export component OptionsView inherits Rectangle {
 
         // ---------------------------------------------------------------- Content
         VerticalLayout {
-            horizontal-stretch: 1;
-            padding-left: 32px;
-            // The scroll column keeps its own 14px strip for the thumb on the right.
-            padding-right: 18px;
+            x: Locale.rtl ? 0px : 208px;
+            width: parent.width - 208px;
+            height: parent.height;
+            padding-left: Locale.left(32px, 18px);
+            // The scroll column keeps its own 14px strip for the thumb at the end edge.
+            padding-right: Locale.right(32px, 18px);
             padding-top: 22px;
             padding-bottom: root.show-bar ? 16px : 0px;
             spacing: 12px;
             // Page title; the reset action sits at the right end on the settings pages.
-            HorizontalLayout {
+            if !Locale.rtl: HorizontalLayout {
                 height: 36px;
-                padding-right: 4px;
+                padding-left: Locale.left(0px, 4px);
+                padding-right: Locale.right(0px, 4px);
                 spacing: 16px;
                 Text {
                     horizontal-stretch: 1;
+                    horizontal-alignment: Locale.start;
                     text: root.page-title;
                     color: Theme.text;
                     font-size: 22px;
@@ -549,6 +583,29 @@ export component OptionsView inherits Rectangle {
                     reset-page => { root.prompt = 3; }
                     reset-all => { root.prompt = 4; }
                     undo => { Prefs.undo-reset(); }
+                }
+            }
+            if Locale.rtl: HorizontalLayout {
+                height: 36px;
+                padding-left: Locale.left(0px, 4px);
+                padding-right: Locale.right(0px, 4px);
+                spacing: 16px;
+                if root.settings-page: ResetAction {
+                    y: (parent.height - self.height) / 2;
+                    tab-name: root.page-title;
+                    reset-page => { root.prompt = 3; }
+                    reset-all => { root.prompt = 4; }
+                    undo => { Prefs.undo-reset(); }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    horizontal-alignment: Locale.start;
+                    text: root.page-title;
+                    color: Theme.text;
+                    font-size: 22px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    overflow: elide;
                 }
             }
             if root.tab == 0: ScrollColumn {
@@ -618,7 +675,7 @@ export component OptionsView inherits Rectangle {
                             color: Theme.tan;
                             strong: true;
                         }
-                        HorizontalLayout {
+                        if !Locale.rtl: HorizontalLayout {
                             alignment: start;
                             spacing: 10px;
                             padding-top: 8px;
@@ -636,6 +693,24 @@ export component OptionsView inherits Rectangle {
                                 clicked => { ContentInfo.open-patch-page(); }
                             }
                         }
+                        if Locale.rtl: HorizontalLayout {
+                            alignment: end;
+                            spacing: 10px;
+                            padding-top: 8px;
+                            GoButton {
+                                kind: "ghost";
+                                text: @tr("Release notes");
+                                enabled: ContentInfo.patch-link;
+                                clicked => { ContentInfo.open-patch-page(); }
+                            }
+                            if ContentInfo.patch-repair-notice != "": GoButton {
+                                kind: "outline";
+                                icon: "refresh";
+                                text: @tr("Repair installation");
+                                enabled: Diagnostics.install-repair-enabled;
+                                clicked => { Diagnostics.repair-installation(); }
+                            }
+                        }
                     }
                     Section {
                         title: @tr("Folders");
@@ -646,12 +721,19 @@ export component OptionsView inherits Rectangle {
                         }
                         Rectangle {
                             height: 46px;
-                            HorizontalLayout {
+                            if !Locale.rtl: HorizontalLayout {
                                 spacing: 8px;
                                 alignment: start;
                                 padding-bottom: 8px;
                                 StatusPill { tone: root.exe-tone; text: @tr("Executable: {}", root.exe-text); y: (parent.height - self.height) / 2; }
                                 StatusPill { tone: root.patch-tone; text: @tr("Community patch: {}", root.patch-text); y: (parent.height - self.height) / 2; }
+                            }
+                            if Locale.rtl: HorizontalLayout {
+                                spacing: 8px;
+                                alignment: end;
+                                padding-bottom: 8px;
+                                StatusPill { tone: root.patch-tone; text: @tr("Community patch: {}", root.patch-text); y: (parent.height - self.height) / 2; }
+                                StatusPill { tone: root.exe-tone; text: @tr("Executable: {}", root.exe-text); y: (parent.height - self.height) / 2; }
                             }
                             Rectangle {
                                 y: parent.height - 1px;
@@ -700,7 +782,7 @@ export component OptionsView inherits Rectangle {
                             text: @tr("Run diagnostics if the game will not start or cannot connect. The report hides user names and includes the recent launcher log.");
                         }
                         // The actions sit in two rows: report tools first, then repairs.
-                        HorizontalLayout {
+                        if !Locale.rtl: HorizontalLayout {
                             alignment: start;
                             spacing: 10px;
                             padding-top: 10px;
@@ -733,7 +815,40 @@ export component OptionsView inherits Rectangle {
                                 clicked => { Diagnostics.open-logs(); }
                             }
                         }
-                        HorizontalLayout {
+                        if Locale.rtl: HorizontalLayout {
+                            alignment: end;
+                            spacing: 10px;
+                            padding-top: 10px;
+                            GoButton {
+                                kind: "ghost";
+                                text: @tr("Open logs folder");
+                                clicked => { Diagnostics.open-logs(); }
+                            }
+                            GoButton {
+                                kind: "outline";
+                                icon: "clipboard";
+                                text: Diagnostics.copied ? (@tr("Copied"))
+                                    : Diagnostics.copy-failed ? (@tr("Retry copy"))
+                                    : (@tr("Copy report"));
+                                enabled: Diagnostics.can-copy;
+                                clicked => { Diagnostics.copy-report(); }
+                            }
+                            if Diagnostics.state == 1: GoButton {
+                                kind: "outline";
+                                text: @tr("Cancel");
+                                clicked => { Diagnostics.cancel(); }
+                            }
+                            GoButton {
+                                kind: "outline";
+                                icon: "refresh";
+                                text: Diagnostics.state == 1 ? (@tr("Running…"))
+                                    : Diagnostics.state == 2 ? (@tr("Run again"))
+                                    : (@tr("Run diagnostics"));
+                                enabled: Diagnostics.state != 1;
+                                clicked => { Diagnostics.run(); }
+                            }
+                        }
+                        if !Locale.rtl: HorizontalLayout {
                             alignment: start;
                             spacing: 10px;
                             padding-top: 10px;
@@ -759,8 +874,46 @@ export component OptionsView inherits Rectangle {
                                 clicked => { Diagnostics.repair-installation(); }
                             }
                         }
-                        HorizontalLayout {
+                        if Locale.rtl: HorizontalLayout {
+                            alignment: end;
+                            spacing: 10px;
+                            padding-top: 10px;
+                            GoButton {
+                                kind: "outline";
+                                icon: "refresh";
+                                text: @tr("Repair installation");
+                                enabled: Diagnostics.install-repair-enabled;
+                                clicked => { Diagnostics.repair-installation(); }
+                            }
+                            GoButton {
+                                kind: "outline";
+                                icon: "wrench";
+                                text: Diagnostics.repair-busy ? (@tr("Repairing…")) : (@tr("Repair map cache"));
+                                enabled: Diagnostics.repair-enabled && !Diagnostics.repair-busy;
+                                clicked => { Diagnostics.repair-map-cache(); }
+                            }
+                            GoButton {
+                                kind: "outline";
+                                icon: "shield";
+                                text: @tr("Anti-cheat: {}", root.eac-action-text);
+                                enabled: root.eac-action-enabled;
+                                clicked => { root.eac-action(); }
+                            }
+                        }
+                        if !Locale.rtl: HorizontalLayout {
                             alignment: start;
+                            spacing: 10px;
+                            padding-top: 10px;
+                            GoButton {
+                                kind: "outline";
+                                icon: "wrench";
+                                text: @tr("Visual C++: {}", Diagnostics.runtime-action-text);
+                                enabled: Diagnostics.runtime-action-enabled;
+                                clicked => { Diagnostics.install-runtime(); }
+                            }
+                        }
+                        if Locale.rtl: HorizontalLayout {
+                            alignment: end;
                             spacing: 10px;
                             padding-top: 10px;
                             GoButton {
