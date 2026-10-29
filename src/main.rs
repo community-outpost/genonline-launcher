@@ -18,7 +18,7 @@ use generals_online_prototype::{
     patch_watch::PatchWatcher,
     paths::AppPaths,
     process::{self, ProcessTable, SystemProcessTable, SystemSpawner},
-    restart, shell, text,
+    restart, shell, text, tr,
     updater::{
         self, Cancel, ManifestCheck, Progress, Sources, UpdateClient, UpdateError,
         helper::{self, RunasElevator},
@@ -162,7 +162,9 @@ fn refresh(ui: &App, shared: &Shared) {
         Stage::Review => 2,
         Stage::Launcher => 3,
     });
-    ui.set_language(i32::from(session.language == Language::German));
+    ui.set_language(session.language.index());
+    ui.global::<Theme>()
+        .set_joined_script(session.language.joins_letters());
     ui.set_game_path(set_text(session.game_directory.clone()));
     ui.set_acknowledged(session.acknowledged);
     ui.set_storage_note(set_text(text::storage_note(
@@ -1379,6 +1381,7 @@ fn run() -> Result<(), String> {
 
     let renderer = select_renderer();
     let ui = App::new().map_err(|e| e.to_string())?;
+    session.language.select_for_slint();
     ui.global::<Render>().set_gpu(renderer != "software");
     install_fps_counter(&ui);
     ui.set_play_text(set_text(text::play_label(session.language)));
@@ -1659,6 +1662,40 @@ fn install_fps_counter(ui: &App) {
     });
 }
 
+/// Switches the UI language everywhere at once: the Slint `@tr` texts, the texts the Rust side
+/// pushed into properties and, in the launcher, the home, Options and Troubleshooting. The choice
+/// is saved right away once the launcher is running (setup saves it with "Finish setup").
+fn change_language(ui: &App, state: &State, language: Language) {
+    language.select_for_slint();
+    let launcher = {
+        let mut s = state.borrow_mut();
+        if s.session.stage != Stage::Launcher {
+            s.session.set_game_directory(&ui.get_game_path());
+            s.session.acknowledged = ui.get_acknowledged();
+        }
+        s.session.language = language;
+        ui.set_play_text(set_text(text::play_label(language)));
+        ui.set_error_message(SharedString::default());
+        refresh(ui, &s);
+        let launcher = s.session.stage == Stage::Launcher && s.launcher.is_some();
+        if launcher {
+            apply_page(ui, &s);
+            apply_eac(ui, &s);
+            options_ui::apply_content(ui, &s);
+            options_ui::apply_diagnostics(ui, &s);
+            prefs_ui::language_changed(ui, &s);
+            if let Err(error) = app_state::save_ui_state(&s.paths.ui_state(), language) {
+                log::error("Language", "Could not save the language", &error);
+            }
+        }
+        launcher
+    };
+    if launcher {
+        // The pills, facts and the anti-cheat text come from the home data; read it again.
+        spawn_home_refresh(ui, state);
+    }
+}
+
 fn wire_setup(ui: &App, state: &State) {
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.on_advance(move || {
@@ -1693,28 +1730,17 @@ fn wire_setup(ui: &App, state: &State) {
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.on_language_changed(move |index| {
         let Some(ui) = weak.upgrade() else { return };
-        let mut s = shared.borrow_mut();
-        s.session.set_game_directory(&ui.get_game_path());
-        s.session.acknowledged = ui.get_acknowledged();
-        s.session.language = if index == 1 {
-            Language::German
-        } else {
-            Language::English
-        };
-        ui.set_play_text(set_text(text::play_label(s.session.language)));
-        ui.set_error_message(SharedString::default());
-        refresh(&ui, &s);
+        change_language(&ui, &shared, Language::from_index(index));
     });
 
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.on_browse(move || {
         let Some(ui) = weak.upgrade() else { return };
         let language = shared.borrow().session.language;
-        let mut dialog = rfd::FileDialog::new().set_title(if language == Language::German {
-            "Command & Conquer: Generals – Zero Hour suchen"
-        } else {
+        let mut dialog = rfd::FileDialog::new().set_title(tr!(
+            language,
             "Locate Command & Conquer: Generals – Zero Hour"
-        });
+        ));
         let current = PathBuf::from(ui.get_game_path().as_str());
         if current.is_dir() {
             dialog = dialog.set_directory(current);
@@ -1920,11 +1946,7 @@ fn wire_launcher(ui: &App, state: &State) {
                 log::error("Settings", "Could not save the client channel", &error);
                 // Show what is actually saved.
                 ui.set_channel(i32::from(launcher.use_test_client()));
-                let summary = if language == Language::German {
-                    "Der Client-Kanal konnte nicht gespeichert werden"
-                } else {
-                    "Could not save the client channel"
-                };
+                let summary = tr!(language, "Could not save the client channel");
                 ui.set_launch_error(set_text(format!("{summary}: {error}")));
             }
         }

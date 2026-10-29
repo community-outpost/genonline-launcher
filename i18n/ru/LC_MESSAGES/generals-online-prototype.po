@@ -1,0 +1,1779 @@
+# Russian translation of the Generals Online launcher.
+# MACHINE-DRAFTED, NEEDS NATIVE REVIEW.
+#
+# Rust-side messages use named placeholders such as {name}; messages of the .slint files use
+# {} in order. Keep placeholders exactly as written. Refresh with
+# `cargo run --example i18n_extract` (see docs/LOCALIZATION.md).
+msgid ""
+msgstr ""
+"Project-Id-Version: generals-online-prototype\n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+#: src/diagnostics/view.rs
+msgid "Anti-cheat provider"
+msgstr "Античит"
+
+#: src/diagnostics/view.rs
+msgid "Approximate location"
+msgstr "Примерное местоположение"
+
+#: src/diagnostics/view.rs
+msgid "Available"
+msgstr "Доступно"
+
+#: src/diagnostics/view.rs
+msgid "CONNECTIVITY"
+msgstr "СОЕДИНЕНИЕ"
+
+#: src/diagnostics/view.rs
+msgid "Checks complete. No issues detected."
+msgstr "Проверка завершена. Проблем нет."
+
+#: src/diagnostics/view.rs
+msgid "Checks complete. {n} check needs review below."
+msgid_plural "Checks complete. {n} checks need review below."
+msgstr[0] "Проверка завершена. Замечаний: {n}"
+msgstr[1] "Проверка завершена. Замечаний: {n}"
+msgstr[2] "Проверка завершена. Замечаний: {n}"
+
+#: src/diagnostics/view.rs
+msgid "Community Data Patch"
+msgstr "Community Data Patch"
+
+#: src/diagnostics/view.rs
+msgid "Completed"
+msgstr "Завершено"
+
+#: src/diagnostics/view.rs
+msgid "DNS resolution"
+msgstr "Разрешение DNS"
+
+#: src/diagnostics/view.rs
+msgid "Data path compatibility"
+msgstr "Совместимость пути к данным"
+
+#: src/diagnostics/view.rs
+msgid "Degraded (HTTP error)"
+msgstr "Ограничено (ошибка HTTP)"
+
+#: src/diagnostics/view.rs ui/screens/options.slint
+msgid "Documents folder"
+msgstr "Папка «Документы»"
+
+#: src/diagnostics/view.rs
+msgid "Documents folder path"
+msgstr "Путь к папке «Документы»"
+
+#: src/diagnostics/view.rs
+msgid "Download speed"
+msgstr "Скорость загрузки"
+
+#: src/diagnostics/view.rs
+msgid "Driver"
+msgstr "Драйвер"
+
+#: src/diagnostics/view.rs
+msgid "External IP"
+msgstr "Внешний IP"
+
+#: src/diagnostics/view.rs
+msgid "Failed"
+msgstr "Ошибка"
+
+#: src/diagnostics/view.rs
+msgid "GAME SERVER"
+msgstr "ИГРОВОЙ СЕРВЕР"
+
+#: src/diagnostics/view.rs ui/screens/installer.slint ui/screens/options.slint
+msgid "Game folder"
+msgstr "Папка игры"
+
+#: src/diagnostics/view.rs
+msgid "Generals Online client"
+msgstr "Клиент Generals Online"
+
+#: src/diagnostics/view.rs
+msgid "Generals Online installation"
+msgstr "Установка Generals Online"
+
+#: src/diagnostics/view.rs
+msgid "Graphics"
+msgstr "Видеокарта"
+
+#: src/diagnostics/view.rs
+msgid "HTTP latency"
+msgstr "Задержка HTTP"
+
+#: src/diagnostics/view.rs
+msgid "INSTALLATION"
+msgstr "УСТАНОВКА"
+
+#: src/diagnostics/view.rs
+msgid "INTERNET"
+msgstr "ИНТЕРНЕТ"
+
+#: src/diagnostics/view.rs
+msgid "Internet provider"
+msgstr "Интернет-провайдер"
+
+#: src/diagnostics/view.rs ui/screens/options.slint
+msgid "Launcher folder"
+msgstr "Папка лаунчера"
+
+#: src/diagnostics/view.rs ui/screens/options.slint
+msgid "Managed maps"
+msgstr "Управляемые карты"
+
+#: src/diagnostics/view.rs
+msgid "Memory"
+msgstr "Память"
+
+#: src/diagnostics/view.rs
+msgid "NAT type"
+msgstr "Тип NAT"
+
+#: src/diagnostics/view.rs
+msgid "Offline / Unreachable"
+msgstr "Офлайн / недоступен"
+
+#: src/diagnostics/view.rs
+msgid "Online - {players} players  •  {lobbies} lobbies"
+msgstr "Онлайн - игроков: {players}  •  лобби: {lobbies}"
+
+#: src/diagnostics/view.rs
+msgid "Processor"
+msgstr "Процессор"
+
+#: src/diagnostics/view.rs
+msgid "Protocol"
+msgstr "Протокол"
+
+#: src/diagnostics/view.rs
+msgid "RUN"
+msgstr "ЗАПУСК"
+
+#: src/diagnostics/view.rs
+msgid "Request failed"
+msgstr "Запрос не выполнен"
+
+#: src/diagnostics/view.rs
+msgid "Resolution failed"
+msgstr "Не удалось разрешить"
+
+#: src/diagnostics/view.rs ui/screens/installer.slint
+msgid "Review"
+msgstr "Проверить"
+
+#: src/diagnostics/view.rs
+msgid "SYSTEM"
+msgstr "СИСТЕМА"
+
+#: src/diagnostics/view.rs
+msgid "SYSTEM INFORMATION"
+msgstr "СВЕДЕНИЯ О СИСТЕМЕ"
+
+#: src/diagnostics/view.rs
+msgid "Server ping"
+msgstr "Пинг сервера"
+
+#: src/diagnostics/view.rs
+msgid "Server status"
+msgstr "Состояние сервера"
+
+#: src/diagnostics/view.rs
+msgid "Settings files"
+msgstr "Файлы настроек"
+
+#: src/diagnostics/view.rs src/options_text.rs
+msgid "Unavailable"
+msgstr "Недоступно"
+
+#: src/diagnostics/view.rs src/text.rs
+msgid "Unknown"
+msgstr "Неизвестно"
+
+#: src/diagnostics/view.rs
+msgid "Unreachable"
+msgstr "Недоступен"
+
+#: src/diagnostics/view.rs
+msgid "Unreachable (ICMP may be blocked)"
+msgstr "Недоступен (ICMP может быть заблокирован)"
+
+#: src/diagnostics/view.rs
+msgid "Update source"
+msgstr "Источник обновлений"
+
+#: src/diagnostics/view.rs
+msgid "Updater settings"
+msgstr "Настройки обновления"
+
+#: src/diagnostics/view.rs
+msgid "Upload speed"
+msgstr "Скорость отдачи"
+
+#: src/diagnostics/view.rs
+msgid "Visual C++ runtime"
+msgstr "Среда выполнения Visual C++"
+
+#: src/diagnostics/view.rs
+msgid "checking…"
+msgstr "проверка…"
+
+#: src/diagnostics/view.rs
+msgctxt "diagnostics"
+msgid "Checking"
+msgstr "Проверка"
+
+#: src/main.rs
+msgid "Could not save the client channel"
+msgstr "Не удалось сохранить канал клиента"
+
+#: src/main.rs
+msgid "Locate Command & Conquer: Generals – Zero Hour"
+msgstr "Найдите Command & Conquer: Generals – Zero Hour"
+
+#: src/options_text.rs
+msgid "All present"
+msgstr "Всё на месте"
+
+#: src/options_text.rs ui/screens/options.slint
+msgid "Audio"
+msgstr "Звук"
+
+#: src/options_text.rs src/options_ui.rs src/text.rs
+msgid "Checking"
+msgstr "Проверка"
+
+#: src/options_text.rs src/text.rs
+msgid "Checking…"
+msgstr "Проверка…"
+
+#: src/options_text.rs
+msgid "Close the game before repairing the map cache."
+msgstr "Закройте игру перед восстановлением кэша карт."
+
+#: src/options_text.rs
+msgid "Community Data Patch does not match any published release"
+msgstr "Community Data Patch не совпадает ни с одним выпущенным релизом"
+
+#: src/options_text.rs
+msgid "Community Data Patch is missing"
+msgstr "Community Data Patch отсутствует"
+
+#: src/options_text.rs
+msgid "Diagnostics cancelled."
+msgstr "Диагностика отменена."
+
+#: src/options_text.rs
+msgid "Diagnostics could not finish. Try again or ask for support."
+msgstr "Не удалось завершить диагностику. Повторите попытку или обратитесь в поддержку."
+
+#: src/options_text.rs ui/screens/options.slint
+msgid "Display"
+msgstr "Экран"
+
+#: src/options_text.rs ui/screens/options.slint
+msgid "Gameplay"
+msgstr "Геймплей"
+
+#: src/options_text.rs
+msgid "Healthy"
+msgstr "В порядке"
+
+#: src/options_text.rs
+msgid "Incomplete"
+msgstr "Неполный"
+
+#: src/options_text.rs
+msgid "Malformed"
+msgstr "Повреждён"
+
+#: src/options_text.rs src/text.rs
+msgid "Missing"
+msgstr "Отсутствует"
+
+#: src/options_text.rs
+msgid "Missing - repair required"
+msgstr "Отсутствует - нужно восстановление"
+
+#: src/options_text.rs
+msgid "No managed maps are tracked yet."
+msgstr "Управляемые карты пока не отслеживаются."
+
+#: src/options_text.rs
+msgid "None tracked"
+msgstr "Не отслеживаются"
+
+#: src/options_text.rs
+msgid "Present - not verified"
+msgstr "Есть - не проверено"
+
+#: src/options_text.rs
+msgid "Ready to check"
+msgstr "Готово к проверке"
+
+#: src/options_text.rs
+msgid "Repair recommended: {issue}."
+msgstr "Рекомендуется восстановление: {issue}."
+
+#: src/options_text.rs
+msgid "Repair recommended: {list}."
+msgstr "Рекомендуется восстановление: {list}."
+
+#: src/options_text.rs
+msgid "Repaired {n} incomplete map entry."
+msgid_plural "Repaired {n} incomplete map entries."
+msgstr[0] "Исправлена неполная запись карты: {n}."
+msgstr[1] "Исправлены неполные записи карт: {n}."
+msgstr[2] "Исправлены неполные записи карт: {n}."
+
+#: src/options_text.rs
+msgid "Running checks…"
+msgstr "Выполняются проверки…"
+
+#: src/options_text.rs
+msgid "Settings saved"
+msgstr "Настройки сохранены"
+
+#: src/options_text.rs ui/screens/options.slint
+msgid "Social"
+msgstr "Друзья"
+
+#: src/options_text.rs
+msgid "The Zero Hour Documents folder does not exist yet."
+msgstr "Папка Zero Hour в «Документах» ещё не создана."
+
+#: src/options_text.rs
+msgid "The game is running. Close it to apply changes: it rewrites these files when it exits."
+msgstr "Игра запущена. Закройте её, чтобы применить изменения: при выходе она перезаписывает эти файлы."
+
+#: src/options_text.rs
+msgid "The map cache could not be repaired: {detail}"
+msgstr "Не удалось восстановить кэш карт: {detail}"
+
+#: src/options_text.rs
+msgid "The map cache is healthy. Nothing to repair."
+msgstr "Кэш карт в порядке. Восстановление не требуется."
+
+#: src/options_text.rs
+msgid "The map cache was reset. The game rebuilds it on the next start."
+msgstr "Кэш карт сброшен. Игра пересоздаст его при следующем запуске."
+
+#: src/options_text.rs
+msgid "The settings could not be saved. {error}"
+msgstr "Не удалось сохранить настройки. {error}"
+
+#: src/options_text.rs
+msgid "Unrecognized - repair required"
+msgstr "Не распознан - нужно восстановление"
+
+#: src/options_text.rs
+msgid "settings.json could not be read. Defaults are staged: Apply replaces the file, Discard leaves it as it is."
+msgstr "Не удалось прочитать settings.json. Подготовлены значения по умолчанию: «Применить» заменит файл, «Отменить» оставит как есть."
+
+#: src/options_text.rs
+msgid "{missing} missing"
+msgstr "отсутствует: {missing}"
+
+#: src/options_text.rs
+msgid "{n} managed map file is missing"
+msgid_plural "{n} managed map files are missing"
+msgstr[0] "Отсутствует управляемый файл карты: {n}"
+msgstr[1] "Отсутствуют управляемые файлы карт: {n}"
+msgstr[2] "Отсутствуют управляемые файлы карт: {n}"
+
+#: src/options_text.rs
+msgid "{n} managed map file is tracked and present."
+msgid_plural "{n} managed map files are tracked and present."
+msgstr[0] "Отслеживается управляемый файл карты: {n}"
+msgstr[1] "Отслеживаются управляемые файлы карт: {n}"
+msgstr[2] "Отслеживаются управляемые файлы карт: {n}"
+
+#: src/text.rs
+msgid "\"{name}\" in launcher.json is not a valid client executable. Use a plain file name ending in .exe."
+msgstr "«{name}» в launcher.json не является допустимым файлом клиента. Укажите обычное имя файла с расширением .exe."
+
+#: src/text.rs
+msgid "Administrator permission installs the runtime"
+msgstr "Нужны права администратора для установки"
+
+#: src/text.rs
+msgid "Administrator permission installs the update"
+msgstr "Нужны права администратора для установки"
+
+#: src/text.rs
+msgid "Administrator permission was declined. The game runtime was not installed."
+msgstr "Права администратора не предоставлены. Игровая среда не установлена."
+
+#: src/text.rs
+msgid "Administrator permission was declined. The update was not installed."
+msgstr "Права администратора не предоставлены. Обновление не установлено."
+
+#: src/text.rs
+msgid "Also installs the Microsoft Visual C++ runtime"
+msgstr "Также установит среду Microsoft Visual C++"
+
+#: src/text.rs
+msgid "An interrupted update was undone. Try again."
+msgstr "Прерванное обновление отменено. Повторите."
+
+#: src/text.rs
+msgid "An update was interrupted"
+msgstr "Обновление было прервано"
+
+#: src/text.rs
+msgid "Another update is being installed."
+msgstr "Уже устанавливается другое обновление."
+
+#: src/text.rs
+msgid "Anti-cheat"
+msgstr "Античит"
+
+#: src/text.rs
+msgid "Cancel download"
+msgstr "Отменить загрузку"
+
+#: src/text.rs
+msgid "Cancelled."
+msgstr "Отменено."
+
+#: src/text.rs
+msgid "Cancelled. Administrator permission is needed to change Easy Anti-Cheat."
+msgstr "Отменено. Для изменения Easy Anti-Cheat нужны права администратора."
+
+#: src/text.rs
+msgid "Cancelled. The Visual C++ runtime was not installed."
+msgstr "Отменено. Среда Visual C++ не установлена."
+
+#: src/text.rs
+msgid "Checking for updates…"
+msgstr "Поиск обновлений…"
+
+#: src/text.rs
+msgid "Checking launcher update {version}…"
+msgstr "Проверка обновления лаунчера {version}…"
+
+#: src/text.rs
+msgid "Checking network…"
+msgstr "Проверка сети…"
+
+#: src/text.rs
+msgid "Checking the registry…"
+msgstr "Проверка реестра…"
+
+#: src/text.rs
+msgid "Checking the service…"
+msgstr "Проверка службы…"
+
+#: src/text.rs
+msgid "Close Zero Hour before changing Easy Anti-Cheat."
+msgstr "Закройте Zero Hour перед изменением Easy Anti-Cheat."
+
+#: src/text.rs
+msgid "Close Zero Hour before installing the game runtime."
+msgstr "Закройте Zero Hour перед установкой игровой среды."
+
+#: src/text.rs
+msgid "Close Zero Hour before updating."
+msgstr "Закройте Zero Hour перед обновлением."
+
+#: src/text.rs
+msgid "Confirm the Windows prompt"
+msgstr "Подтвердите запрос Windows"
+
+#: src/text.rs
+msgid "Confirm your game folder before continuing."
+msgstr "Подтвердите папку игры, чтобы продолжить."
+
+#: src/text.rs
+msgid "Connected"
+msgstr "Подключено"
+
+#: src/text.rs
+msgid "Could not save your setup"
+msgstr "Не удалось сохранить настройку"
+
+#: src/text.rs
+msgid "Could not verify"
+msgstr "Не проверено"
+
+#: src/text.rs
+msgid "Downloading launcher update {version} · {percent}%"
+msgstr "Загрузка обновления лаунчера {version} · {percent}%"
+
+#: src/text.rs
+msgid "Downloading the game runtime"
+msgstr "Загрузка игровой среды"
+
+#: src/text.rs
+msgid "Downloading · {percent}%"
+msgstr "Загрузка · {percent}%"
+
+#: src/text.rs
+msgid "Easy Anti-Cheat change failed"
+msgstr "Не удалось изменить Easy Anti-Cheat"
+
+#: src/text.rs
+msgid "Easy Anti-Cheat is up to date."
+msgstr "Easy Anti-Cheat актуален."
+
+#: src/text.rs
+msgid "Enter a full folder path on a local drive, for example C:\\Games\\Zero Hour."
+msgstr "Введите полный путь к папке на локальном диске, например C:\\Games\\Zero Hour."
+
+#: src/text.rs
+msgid "Enter your game folder."
+msgstr "Укажите папку с игрой."
+
+#: src/text.rs
+msgid "Failed to launch game"
+msgstr "Не удалось запустить игру"
+
+#: src/text.rs ui/screens/installer.slint
+msgid "Folder"
+msgstr "Папка"
+
+#: src/text.rs
+msgid "Game is running"
+msgstr "Игра запущена"
+
+#: src/text.rs
+msgid "Game running"
+msgstr "Игра запущена"
+
+#: src/text.rs
+msgid "Game runtime missing"
+msgstr "Игровая среда отсутствует"
+
+#: src/text.rs
+msgid "Game runtime outdated"
+msgstr "Игровая среда устарела"
+
+#: src/text.rs ui/screens/installer.slint
+msgid "Install"
+msgstr "Установить"
+
+#: src/text.rs
+msgid "Install game runtime"
+msgstr "Установить среду"
+
+#: src/text.rs
+msgid "Installed"
+msgstr "Установлено"
+
+#: src/text.rs
+msgid "Installed for Generals Online."
+msgstr "Установлено для Generals Online."
+
+#: src/text.rs
+msgid "Installed {version}"
+msgstr "Установлено: {version}"
+
+#: src/text.rs
+msgid "Installing game runtime"
+msgstr "Установка игровой среды"
+
+#: src/text.rs
+msgid "Installing update"
+msgstr "Установка обновления"
+
+#: src/text.rs
+msgid "Installing…"
+msgstr "Установка…"
+
+#: src/text.rs
+msgid "Launcher update failed · Try again"
+msgstr "Ошибка обновления лаунчера · Повторить"
+
+#: src/text.rs
+msgid "Launcher update {version} available · Restart to update"
+msgstr "Доступно обновление лаунчера {version} · Перезапустите"
+
+#: src/text.rs
+msgid "Microsoft Visual C++ runtime for Zero Hour."
+msgstr "Среда выполнения Microsoft Visual C++ для Zero Hour."
+
+#: src/text.rs
+msgid "Not installed"
+msgstr "Не установлено"
+
+#: src/text.rs
+msgid "Not installed for Generals Online."
+msgstr "Не установлено для Generals Online."
+
+#: src/text.rs
+msgid "Not installed. Setup will be downloaded when needed."
+msgstr "Не установлено. Установщик будет загружен при необходимости."
+
+#: src/text.rs
+msgid "Online services unavailable"
+msgstr "Онлайн-службы недоступны"
+
+#: src/text.rs
+msgid "Outdated"
+msgstr "Устарело"
+
+#: src/text.rs
+msgid "Patch missing · repair recommended"
+msgstr "Патч отсутствует · нужен ремонт"
+
+#: src/text.rs
+msgid "Patch unrecognized · repair recommended"
+msgstr "Патч не распознан · нужен ремонт"
+
+#: src/text.rs ui/screens/launcher.slint
+msgid "Play"
+msgstr "Играть"
+
+#: src/text.rs
+msgid "Play anyway"
+msgstr "Всё равно играть"
+
+#: src/text.rs
+msgid "Play offline"
+msgstr "Играть офлайн"
+
+#: src/text.rs
+msgid "Play without updating"
+msgstr "Играть без обновления"
+
+#: src/text.rs
+msgid "Ready to play"
+msgstr "Готово к игре"
+
+#: src/text.rs
+msgid "Repair"
+msgstr "Восстановить"
+
+#: src/text.rs
+msgid "Repair is not available while the game runs or an update is being installed."
+msgstr "Восстановление недоступно, пока игра запущена или устанавливается обновление."
+
+#: src/text.rs
+msgid "Repairing · {percent}%"
+msgstr "Восстановление · {percent}%"
+
+#: src/text.rs
+msgid "Restart Windows to finish Easy Anti-Cheat setup."
+msgstr "Перезагрузите Windows, чтобы завершить настройку Easy Anti-Cheat."
+
+#: src/text.rs
+msgid "Restart Windows to finish the Visual C++ runtime setup."
+msgstr "Перезагрузите Windows, чтобы завершить установку среды Visual C++."
+
+#: src/text.rs
+msgid "Restart Windows to finish {component} setup."
+msgstr "Перезагрузите Windows, чтобы завершить настройку {component}."
+
+#: src/text.rs
+msgid "Restart Windows to finish {component} setup. EAC-protected play is unavailable until then."
+msgstr "Перезагрузите Windows, чтобы завершить настройку {component}. До этого игра с защитой EAC недоступна."
+
+#: src/text.rs
+msgid "Restart required"
+msgstr "Нужна перезагрузка"
+
+#: src/text.rs
+msgid "Restarting to update the launcher…"
+msgstr "Перезапуск для обновления лаунчера…"
+
+#: src/text.rs
+msgid "Restore"
+msgstr "Восстановить"
+
+#: src/text.rs
+msgid "Restore your installation before playing online"
+msgstr "Восстановите установку перед игрой онлайн"
+
+#: src/text.rs
+msgid "Retry update"
+msgstr "Повторить обновление"
+
+#: src/text.rs
+msgid "Runtime setup failed"
+msgstr "Не удалось установить среду"
+
+#: src/text.rs
+msgid "Runtime setup failed (exit code {code})"
+msgstr "Не удалось установить среду (код {code})"
+
+#: src/text.rs
+msgid "Saved"
+msgstr "Сохранено"
+
+#: src/text.rs
+msgid "Select the Zero Hour folder, not a drive root."
+msgstr "Выберите папку Zero Hour, а не корень диска."
+
+#: src/text.rs
+msgid "Server unavailable"
+msgstr "Сервер недоступен"
+
+#: src/text.rs
+msgid "Setup finished, but the service state could not be verified. Reopen Options to check again."
+msgstr "Установка завершена, но состояние службы проверить не удалось. Откройте настройки снова."
+
+#: src/text.rs
+msgid "Starting the download…"
+msgstr "Начало загрузки…"
+
+#: src/text.rs
+msgid "Test data folder"
+msgstr "Папка тестовых данных"
+
+#: src/text.rs
+msgid "The Easy Anti-Cheat setup could not be downloaded. Check your connection and try again."
+msgstr "Не удалось загрузить установщик Easy Anti-Cheat. Проверьте подключение и повторите попытку."
+
+#: src/text.rs
+msgid "The Easy Anti-Cheat setup is not available."
+msgstr "Установщик Easy Anti-Cheat недоступен."
+
+#: src/text.rs
+msgid "The Visual C++ runtime is up to date."
+msgstr "Среда Visual C++ актуальна."
+
+#: src/text.rs
+msgid "The download was damaged (size or checksum mismatch). Try again."
+msgstr "Загрузка повреждена (не совпал размер или контрольная сумма). Повторите попытку."
+
+#: src/text.rs
+msgid "The folder must contain Generals.exe and W3DZH.big."
+msgstr "В папке должны быть Generals.exe и W3DZH.big."
+
+#: src/text.rs
+msgid "The game folder path must not pass through file-system links."
+msgstr "Путь к папке игры не должен содержать ссылок файловой системы."
+
+#: src/text.rs
+msgid "The game runtime could not be downloaded. Check your connection and try again."
+msgstr "Не удалось загрузить игровую среду. Проверьте подключение и повторите попытку."
+
+#: src/text.rs
+msgid "The game runtime could not be installed"
+msgstr "Не удалось установить игровую среду"
+
+#: src/text.rs
+msgid "The game runtime download was damaged (size or checksum mismatch). Try again."
+msgstr "Загрузка игровой среды повреждена (не совпал размер или контрольная сумма). Повторите попытку."
+
+#: src/text.rs
+msgid "The launcher restarts when it is done"
+msgstr "Лаунчер перезапустится по завершении"
+
+#: src/text.rs
+msgid "The runtime cannot be changed while the game runs or an update is being installed."
+msgstr "Среду нельзя изменить, пока игра запущена или устанавливается обновление."
+
+#: src/text.rs
+msgid "The service check timed out. Reopen Options to retry."
+msgstr "Время проверки службы истекло. Откройте настройки снова."
+
+#: src/text.rs
+msgid "The service did not answer; retrying automatically"
+msgstr "Служба не отвечает; повтор выполняется автоматически"
+
+#: src/text.rs
+msgid "The update could not be downloaded. Check your connection and try again."
+msgstr "Не удалось загрузить обновление. Проверьте подключение и повторите попытку."
+
+#: src/text.rs
+msgid "The update could not be installed"
+msgstr "Не удалось установить обновление"
+
+#: src/text.rs
+msgid "The update service is unavailable. Try again later."
+msgstr "Служба обновлений недоступна. Повторите попытку позже."
+
+#: src/text.rs
+msgid "The update was rejected because it would write outside the game folders."
+msgstr "Обновление отклонено: оно записывало бы файлы за пределы папок игры."
+
+#: src/text.rs
+msgid "This action is not available on this page."
+msgstr "Это действие недоступно на этой странице."
+
+#: src/text.rs
+msgid "Unable to check the service. Reopen Options to retry."
+msgstr "Не удалось проверить службу. Откройте настройки снова."
+
+#: src/text.rs
+msgid "Unrecognized"
+msgstr "Не распознан"
+
+#: src/text.rs
+msgid "Update and play"
+msgstr "Обновить и играть"
+
+#: src/text.rs
+msgid "Update available · {size} MB"
+msgstr "Доступно обновление · {size} МБ"
+
+#: src/text.rs
+msgid "Update failed"
+msgstr "Ошибка обновления"
+
+#: src/text.rs
+msgid "Update failed · installation restored"
+msgstr "Ошибка обновления · откат выполнен"
+
+#: src/text.rs
+msgid "Update failed · nothing was changed"
+msgstr "Ошибка обновления · без изменений"
+
+#: src/text.rs
+msgid "Update service unavailable"
+msgstr "Служба обновлений недоступна"
+
+#: src/text.rs
+msgid "Verifying game runtime"
+msgstr "Проверка игровой среды"
+
+#: src/text.rs
+msgid "Verifying update{version}"
+msgstr "Проверка обновления{version}"
+
+#: src/text.rs
+msgid "Verifying…"
+msgstr "Проверка…"
+
+#: src/text.rs
+msgid "Version {version} is older than the required {minimum}."
+msgstr "Версия {version} старше требуемой {minimum}."
+
+#: src/text.rs
+msgid "Waiting for permission"
+msgstr "Ожидание разрешения"
+
+#: src/text.rs
+msgid "Windows must restart before {component} protected play is available. Restart Windows, then reopen Generals Online."
+msgstr "Для игры с защитой {component} нужно перезагрузить Windows. Перезагрузите систему и снова откройте Generals Online."
+
+#: src/text.rs
+msgid "Working…"
+msgstr "Подождите…"
+
+#: src/text.rs
+msgid "Zero Hour (EA app)"
+msgstr "Zero Hour (EA app)"
+
+#: src/text.rs
+msgid "Zero Hour (saved)"
+msgstr "Zero Hour (сохранено)"
+
+#: src/text.rs
+msgid "Zero Hour (this folder)"
+msgstr "Zero Hour (эта папка)"
+
+#: src/text.rs
+msgid "Zero Hour needs the Microsoft Visual C++ runtime"
+msgstr "Zero Hour требуется среда Microsoft Visual C++"
+
+#: src/text.rs
+msgid "Zero Hour needs the Microsoft Visual C++ runtime (x86)."
+msgstr "Zero Hour требуется среда Microsoft Visual C++ (x86)."
+
+#: src/text.rs
+msgid "not installed"
+msgstr "не установлено"
+
+#: src/text.rs
+msgid "{name} was not found in the game folder. Game updates are not part of this build yet."
+msgstr "{name} не найден в папке игры. Обновления игры в эту сборку пока не входят."
+
+#: src/text.rs
+msgid "{received} of {total} MB"
+msgstr "{received} из {total} МБ"
+
+#: src/text.rs
+msgctxt "service"
+msgid "Unavailable"
+msgstr "Недоступно"
+
+#: ui/components/window.slint
+msgid "Close"
+msgstr "Закрыть"
+
+#: ui/components/window.slint
+msgid "Minimise"
+msgstr "Свернуть"
+
+#: ui/screens/installer.slint ui/screens/options.slint
+msgid "Back"
+msgstr "Назад"
+
+#: ui/screens/installer.slint
+msgid "Browse"
+msgstr "Обзор"
+
+#: ui/screens/installer.slint
+msgid "Check the details before your setup is saved."
+msgstr "Проверьте данные, прежде чем настройка будет сохранена."
+
+#: ui/screens/installer.slint ui/screens/options.slint
+msgid "Community patch"
+msgstr "Community patch"
+
+#: ui/screens/installer.slint
+msgid "Continue"
+msgstr "Продолжить"
+
+#: ui/screens/installer.slint
+msgid "Detected on this PC"
+msgstr "Найдено на этом ПК"
+
+#: ui/screens/installer.slint
+msgid "Executable version"
+msgstr "Версия exe"
+
+#: ui/screens/installer.slint
+msgid "Finish setup"
+msgstr "Завершить настройку"
+
+#: ui/screens/installer.slint
+msgid "Full game folder path"
+msgstr "Полный путь к папке игры"
+
+#: ui/screens/installer.slint
+msgid "Game location"
+msgstr "Путь к игре"
+
+#: ui/screens/installer.slint
+msgid "LOCATE YOUR GAME."
+msgstr "УКАЖИТЕ ИГРУ."
+
+#: ui/screens/installer.slint ui/screens/options.slint
+msgid "Language"
+msgstr "Язык"
+
+#: ui/screens/installer.slint
+msgid "Looks for Generals.exe and W3DZH.big. Their presence does not verify a version or file integrity."
+msgstr "Ищет Generals.exe и W3DZH.big. Их наличие не подтверждает версию или целостность файлов."
+
+#: ui/screens/installer.slint
+msgid "No Zero Hour installation was found automatically. Use Browse to pick your folder."
+msgstr "Zero Hour автоматически не найден. Нажмите «Обзор» и выберите папку."
+
+#: ui/screens/installer.slint
+msgid "Nothing is downloaded or installed yet."
+msgstr "Пока ничего не загружается и не устанавливается."
+
+#: ui/screens/installer.slint
+msgid "One home for setup and play. Start by choosing your language."
+msgstr "Всё для настройки и игры в одном месте. Начните с выбора языка."
+
+#: ui/screens/installer.slint
+msgid "PREVIEW BUILD"
+msgstr "ТЕСТОВАЯ СБОРКА"
+
+#: ui/screens/installer.slint
+msgid "REVIEW YOUR SETUP."
+msgstr "ПРОВЕРЬТЕ НАСТРОЙКУ."
+
+#: ui/screens/installer.slint
+msgid "Setup"
+msgstr "Настройка"
+
+#: ui/screens/installer.slint
+msgid "Setup does not install or download anything yet."
+msgstr "Настройка пока ничего не загружает и не устанавливает."
+
+#: ui/screens/installer.slint
+msgid "Setup only checks for your game files and remembers where they are. It does not install or modify the game."
+msgstr "Настройка лишь ищет файлы игры и запоминает их расположение. Игра не устанавливается и не изменяется."
+
+#: ui/screens/installer.slint
+msgid "Step {} of 4"
+msgstr "Шаг {} из 4"
+
+#: ui/screens/installer.slint
+msgid "This is my Zero Hour folder."
+msgstr "Это моя папка Zero Hour."
+
+#: ui/screens/installer.slint
+msgid "Unofficial community project"
+msgstr "Неофициальный проект сообщества"
+
+#: ui/screens/installer.slint
+msgid "Use your existing Zero Hour folder. Your files stay untouched."
+msgstr "Используйте существующую папку Zero Hour. Ваши файлы не затрагиваются."
+
+#: ui/screens/installer.slint
+msgid "WELCOME TO"
+msgstr "ДОБРО ПОЖАЛОВАТЬ В"
+
+#: ui/screens/installer.slint
+msgid "What happens"
+msgstr "Что произойдёт"
+
+#: ui/screens/installer.slint
+msgid "Your game files are only read, never changed."
+msgstr "Файлы игры только читаются, но не изменяются."
+
+#: ui/screens/installer.slint
+msgid "Your game files stay untouched."
+msgstr "Файлы игры не затрагиваются."
+
+#: ui/screens/installer.slint
+msgid "Your game folder and language are saved for this launcher."
+msgstr "Папка игры и язык сохраняются для этого лаунчера."
+
+#: ui/screens/launcher.slint
+msgid "Channel"
+msgstr "Канал"
+
+#: ui/screens/launcher.slint
+msgid "Help"
+msgstr "Справка"
+
+#: ui/screens/launcher.slint
+msgid "Live client"
+msgstr "Основной клиент"
+
+#: ui/screens/launcher.slint
+msgid "Options"
+msgstr "Настройки"
+
+#: ui/screens/launcher.slint
+msgid "Patch notes"
+msgstr "Список изменений"
+
+#: ui/screens/launcher.slint
+msgid "Test build"
+msgstr "Тестовая сборка"
+
+#: ui/screens/launcher.slint
+msgid "Test environment"
+msgstr "Тестовая среда"
+
+#: ui/screens/launcher.slint
+msgid "What's new in {}"
+msgstr "Что нового в {}"
+
+#: ui/screens/launcher.slint
+msgid "online"
+msgstr "онлайн"
+
+#: ui/screens/launcher.slint
+msgid "open lobby"
+msgid_plural "open lobbies"
+msgstr[0] "открытое лобби"
+msgstr[1] "открытых лобби"
+msgstr[2] "открытых лобби"
+
+#: ui/screens/options.slint
+msgid "Anti-cheat service"
+msgstr "Служба античита"
+
+#: ui/screens/options.slint
+msgid "Anti-cheat: {}"
+msgstr "Античит: {}"
+
+#: ui/screens/options.slint
+msgid "Applies immediately and is saved for this launcher"
+msgstr "Применяется сразу и сохраняется для этого лаунчера"
+
+#: ui/screens/options.slint
+msgid "Apply"
+msgstr "Применить"
+
+#: ui/screens/options.slint
+msgid "Cancel"
+msgstr "Отмена"
+
+#: ui/screens/options.slint
+msgid "Community patch: {}"
+msgstr "Community Patch: {}"
+
+#: ui/screens/options.slint
+msgid "Community-maintained bug fixes and multiplayer balance updates."
+msgstr "Исправления ошибок и обновления баланса мультиплеера от сообщества."
+
+#: ui/screens/options.slint
+msgid "Content & plugins"
+msgstr "Контент и плагины"
+
+#: ui/screens/options.slint
+msgid "Copied"
+msgstr "Скопировано"
+
+#: ui/screens/options.slint
+msgid "Copy report"
+msgstr "Копировать отчёт"
+
+#: ui/screens/options.slint
+msgid "Discard"
+msgstr "Отменить"
+
+#: ui/screens/options.slint
+msgid "Discard and close"
+msgstr "Отменить и закрыть"
+
+#: ui/screens/options.slint
+msgid "Discard and leave"
+msgstr "Отменить и выйти"
+
+#: ui/screens/options.slint
+msgid "Discard unapplied changes on all pages ({})? Saved settings stay as they are."
+msgstr "Отменить непримененные изменения на всех страницах ({})? Сохранённые настройки останутся без изменений."
+
+#: ui/screens/options.slint
+msgid "Executable: {}"
+msgstr "Исполняемый файл: {}"
+
+#: ui/screens/options.slint
+msgid "Fix a problem"
+msgstr "Устранение проблем"
+
+#: ui/screens/options.slint
+msgid "Folders"
+msgstr "Папки"
+
+#: ui/screens/options.slint
+msgid "Installation integrity"
+msgstr "Целостность установки"
+
+#: ui/screens/options.slint
+msgid "Installed version"
+msgstr "Установленная версия"
+
+#: ui/screens/options.slint
+msgid "Interface language"
+msgstr "Язык интерфейса"
+
+#: ui/screens/options.slint
+msgid "Keep editing"
+msgstr "Продолжить"
+
+#: ui/screens/options.slint
+msgid "Latest release"
+msgstr "Последний релиз"
+
+#: ui/screens/options.slint
+msgid "Live status"
+msgstr "Состояние сервера"
+
+#: ui/screens/options.slint
+msgid "Network connection"
+msgstr "Сетевое подключение"
+
+#: ui/screens/options.slint
+msgid "Open"
+msgstr "Открыть"
+
+#: ui/screens/options.slint
+msgid "Open logs folder"
+msgstr "Открыть папку журналов"
+
+#: ui/screens/options.slint
+msgid "Release notes"
+msgstr "Примечания к релизу"
+
+#: ui/screens/options.slint
+msgid "Repair installation"
+msgstr "Исправить установку"
+
+#: ui/screens/options.slint
+msgid "Repair map cache"
+msgstr "Исправить кэш карт"
+
+#: ui/screens/options.slint
+msgid "Repairing…"
+msgstr "Восстановление…"
+
+#: ui/screens/options.slint
+msgid "Reset"
+msgstr "Сбросить"
+
+#: ui/screens/options.slint
+msgid "Reset all pages"
+msgstr "Сбросить все страницы"
+
+#: ui/screens/options.slint
+msgid "Reset all pages to defaults? Nothing is saved until you apply. You can undo the latest reset."
+msgstr "Сбросить все страницы к значениям по умолчанию? Ничего не сохранится, пока вы не нажмёте «Применить». Последний сброс можно отменить."
+
+#: ui/screens/options.slint
+msgid "Reset to defaults"
+msgstr "Сбросить по умолчанию"
+
+#: ui/screens/options.slint
+msgid "Reset {} to defaults"
+msgstr "Сбросить «{}» по умолчанию"
+
+#: ui/screens/options.slint
+msgid "Reset {} to defaults? Nothing is saved until you apply. You can undo the latest reset."
+msgstr "Сбросить «{}» к значениям по умолчанию? Ничего не сохранится, пока вы не нажмёте «Применить». Последний сброс можно отменить."
+
+#: ui/screens/options.slint
+msgid "Retry copy"
+msgstr "Повторить копирование"
+
+#: ui/screens/options.slint
+msgid "Run again"
+msgstr "Запустить снова"
+
+#: ui/screens/options.slint
+msgid "Run diagnostics"
+msgstr "Запустить диагностику"
+
+#: ui/screens/options.slint
+msgid "Run diagnostics if the game will not start or cannot connect. The report hides user names and includes the recent launcher log."
+msgstr "Запустите диагностику, если игра не запускается или не подключается. В отчёте скрыты имена пользователей, он включает свежий журнал лаунчера."
+
+#: ui/screens/options.slint
+msgid "Running…"
+msgstr "Выполняется…"
+
+#: ui/screens/options.slint
+msgid "Stay"
+msgstr "Остаться"
+
+#: ui/screens/options.slint
+msgid "Troubleshooting"
+msgstr "Диагностика"
+
+#: ui/screens/options.slint
+msgid "Unapplied changes: {}"
+msgstr "Непримененные изменения: {}"
+
+#: ui/screens/options.slint
+msgid "Undo last reset"
+msgstr "Отменить последний сброс"
+
+#: ui/screens/options.slint
+msgid "Visual C++ runtime (x86)"
+msgstr "Среда Visual C++ (x86)"
+
+#: ui/screens/options.slint
+msgid "Visual C++: {}"
+msgstr "Visual C++: {}"
+
+#: ui/screens/options.slint
+msgid "You have unapplied changes in: {}. Discard them and close the launcher?"
+msgstr "Есть непримененные изменения: {}. Отменить их и закрыть лаунчер?"
+
+#: ui/screens/options.slint
+msgid "You have unapplied changes in: {}. Discard them and return to the launcher?"
+msgstr "Есть непримененные изменения: {}. Отменить их и вернуться в лаунчер?"
+
+#: ui/screens/settings-tabs.slint
+msgid "-100 keeps automatic resolution scaling"
+msgstr "-100 оставляет автоматическое масштабирование разрешения"
+
+#: ui/screens/settings-tabs.slint
+msgid "2D shadows"
+msgstr "2D-тени"
+
+#: ui/screens/settings-tabs.slint
+msgid "2x MSAA"
+msgstr "MSAA 2x"
+
+#: ui/screens/settings-tabs.slint
+msgid "3D shadows"
+msgstr "3D-тени"
+
+#: ui/screens/settings-tabs.slint
+msgid "4x MSAA"
+msgstr "MSAA 4x"
+
+#: ui/screens/settings-tabs.slint
+msgid "8x MSAA"
+msgstr "MSAA 8x"
+
+#: ui/screens/settings-tabs.slint
+msgid "Adds +income/min beside cash while observing"
+msgstr "Показывает доход в минуту рядом с деньгами при наблюдении"
+
+#: ui/screens/settings-tabs.slint
+msgid "Alternate mouse setup"
+msgstr "Альтернативное управление мышью"
+
+#: ui/screens/settings-tabs.slint
+msgid "Anti-aliasing"
+msgstr "Сглаживание"
+
+#: ui/screens/settings-tabs.slint
+msgid "Applies on the next launch"
+msgstr "Применится при следующем запуске"
+
+#: ui/screens/settings-tabs.slint
+msgid "Applies only while you are the lobby host"
+msgstr "Действует, только пока вы хозяин лобби"
+
+#: ui/screens/settings-tabs.slint
+msgid "Archive replays"
+msgstr "Архивировать повторы"
+
+#: ui/screens/settings-tabs.slint
+msgid "Blends water into shorelines"
+msgstr "Сглаживает границу воды и берега"
+
+#: ui/screens/settings-tabs.slint
+msgid "Brightness"
+msgstr "Яркость"
+
+#: ui/screens/settings-tabs.slint
+msgid "Camera height"
+msgstr "Высота камеры"
+
+#: ui/screens/settings-tabs.slint
+msgid "Camera movement"
+msgstr "Движение камеры"
+
+#: ui/screens/settings-tabs.slint
+msgid "Chat"
+msgstr "Чат"
+
+#: ui/screens/settings-tabs.slint
+msgid "Chat message duration"
+msgstr "Время показа сообщений чата"
+
+#: ui/screens/settings-tabs.slint
+msgid "Choose a preset, or Custom to change individual options"
+msgstr "Выберите набор или «Своё», чтобы менять параметры по отдельности"
+
+#: ui/screens/settings-tabs.slint
+msgid "Cloud shadows"
+msgstr "Тени от облаков"
+
+#: ui/screens/settings-tabs.slint
+msgid "Cloud shadows moving across the terrain"
+msgstr "Тени от облаков, скользящие по местности"
+
+#: ui/screens/settings-tabs.slint
+msgid "Combat, unit, interface and environment sounds"
+msgstr "Звуки боя, юнитов, интерфейса и окружения"
+
+#: ui/screens/settings-tabs.slint
+msgid "Controls"
+msgstr "Управление"
+
+#: ui/screens/settings-tabs.slint
+msgid "Custom"
+msgstr "Своё"
+
+#: ui/screens/settings-tabs.slint
+msgid "Detail profile"
+msgstr "Профиль детализации"
+
+#: ui/screens/settings-tabs.slint
+msgid "Double click guard"
+msgstr "Охрана двойным щелчком"
+
+#: ui/screens/settings-tabs.slint
+msgid "Double-clicking the ground orders units to guard that spot"
+msgstr "Двойной щелчок по земле приказывает юнитам охранять это место"
+
+#: ui/screens/settings-tabs.slint
+msgid "Draws trees, shrubs and map props"
+msgstr "Отображает деревья, кусты и объекты на карте"
+
+#: ui/screens/settings-tabs.slint
+msgid "Dynamic level of detail"
+msgstr "Динамическая детализация"
+
+#: ui/screens/settings-tabs.slint
+msgid "Effects"
+msgstr "Эффекты"
+
+#: ui/screens/settings-tabs.slint
+msgid "Enable player observer overlay"
+msgstr "Включить оверлей наблюдателя"
+
+#: ui/screens/settings-tabs.slint
+msgid "Extra animations"
+msgstr "Дополнительная анимация"
+
+#: ui/screens/settings-tabs.slint
+msgid "Extra ground lighting"
+msgstr "Дополнительное освещение земли"
+
+#: ui/screens/settings-tabs.slint
+msgid "Frame rate"
+msgstr "Частота кадров"
+
+#: ui/screens/settings-tabs.slint
+msgid "Frame-rate font size"
+msgstr "Размер шрифта частоты кадров"
+
+#: ui/screens/settings-tabs.slint
+msgid "Friend comes online"
+msgstr "Друг вышел в сеть"
+
+#: ui/screens/settings-tabs.slint
+msgid "Friend goes offline"
+msgstr "Друг вышел из сети"
+
+#: ui/screens/settings-tabs.slint
+msgid "Friend notifications"
+msgstr "Уведомления о друзьях"
+
+#: ui/screens/settings-tabs.slint
+msgid "Friend request accepted"
+msgstr "Запрос в друзья принят"
+
+#: ui/screens/settings-tabs.slint
+msgid "Fullscreen"
+msgstr "Экран"
+
+#: ui/screens/settings-tabs.slint
+msgid "Game-time font size"
+msgstr "Размер шрифта игрового времени"
+
+#: ui/screens/settings-tabs.slint
+msgid "Graphics quality"
+msgstr "Качество графики"
+
+#: ui/screens/settings-tabs.slint
+msgid "Heat effects"
+msgstr "Эффекты жара"
+
+#: ui/screens/settings-tabs.slint
+msgid "High"
+msgstr "Высокое"
+
+#: ui/screens/settings-tabs.slint
+msgid "Higher quality gives clearer screenshots and larger files"
+msgstr "Чем выше качество, тем чётче снимки и больше файлы"
+
+#: ui/screens/settings-tabs.slint
+msgid "Higher settings sharpen surfaces but use more graphics memory"
+msgstr "Выше — чётче текстуры, но больше видеопамяти"
+
+#: ui/screens/settings-tabs.slint
+msgid "Hold the right button to scroll the camera while the alternate mouse setup is on"
+msgstr "Удерживайте правую кнопку для прокрутки камеры при альтернативном управлении"
+
+#: ui/screens/settings-tabs.slint
+msgid "How fast the camera scrolls"
+msgstr "Скорость прокрутки камеры"
+
+#: ui/screens/settings-tabs.slint
+msgid "How long messages stay visible before they fade out"
+msgstr "Как долго сообщения остаются на экране до исчезновения"
+
+#: ui/screens/settings-tabs.slint
+msgid "In game"
+msgstr "В игре"
+
+#: ui/screens/settings-tabs.slint
+msgid "In menus"
+msgstr "В меню"
+
+#: ui/screens/settings-tabs.slint
+msgid "In-game gamma, without changing the desktop"
+msgstr "Гамма в игре без изменения рабочего стола"
+
+#: ui/screens/settings-tabs.slint
+msgid "Incoming friend request"
+msgstr "Входящий запрос в друзья"
+
+#: ui/screens/settings-tabs.slint
+msgid "Interface font adjustment"
+msgstr "Коррекция шрифта интерфейса"
+
+#: ui/screens/settings-tabs.slint
+msgid "JPEG screenshot quality"
+msgstr "Качество снимков JPEG"
+
+#: ui/screens/settings-tabs.slint
+msgid "Keep cursor inside the game"
+msgstr "Удерживать курсор в игре"
+
+#: ui/screens/settings-tabs.slint
+msgid "Limit frame rate"
+msgstr "Ограничить частоту кадров"
+
+#: ui/screens/settings-tabs.slint
+msgid "Limits simultaneous smoke, fire, dust and explosion particles"
+msgstr "Ограничивает число частиц дыма, огня, пыли и взрывов"
+
+#: ui/screens/settings-tabs.slint
+msgid "Low"
+msgstr "Низкое"
+
+#: ui/screens/settings-tabs.slint
+msgid "Lowers detail to keep performance steady"
+msgstr "Снижает детализацию ради стабильной производительности"
+
+#: ui/screens/settings-tabs.slint
+msgid "Markers for units hidden behind buildings"
+msgstr "Метки для юнитов за зданиями"
+
+#: ui/screens/settings-tabs.slint
+msgid "Maximum camera height"
+msgstr "Максимальная высота камеры"
+
+#: ui/screens/settings-tabs.slint
+msgid "Maximum frame rate"
+msgstr "Максимальная частота кадров"
+
+#: ui/screens/settings-tabs.slint
+msgid "Medium"
+msgstr "Среднее"
+
+#: ui/screens/settings-tabs.slint
+msgid "Menu transition speed"
+msgstr "Скорость переходов в меню"
+
+#: ui/screens/settings-tabs.slint
+msgid "Minimum camera height"
+msgstr "Минимальная высота камеры"
+
+#: ui/screens/settings-tabs.slint
+msgid "Money deposit and withdrawal sounds, including income and purchases"
+msgstr "Звуки внесения и снятия денег, включая доход и покупки"
+
+#: ui/screens/settings-tabs.slint
+msgid "More terrain light maps"
+msgstr "Больше карт освещения местности"
+
+#: ui/screens/settings-tabs.slint
+msgid "Moves the camera at a screen edge. Needs cursor lock in the same mode"
+msgstr "Двигает камеру у края экрана. Нужна блокировка курсора в том же режиме"
+
+#: ui/screens/settings-tabs.slint
+msgid "Multiplier for in-game window animations"
+msgstr "Множитель анимации внутриигровых окон"
+
+#: ui/screens/settings-tabs.slint
+msgid "Music"
+msgstr "Музыка"
+
+#: ui/screens/settings-tabs.slint
+msgid "Network latency font size"
+msgstr "Размер шрифта сетевой задержки"
+
+#: ui/screens/settings-tabs.slint
+msgid "Notification font size"
+msgstr "Размер шрифта уведомлений"
+
+#: ui/screens/settings-tabs.slint
+msgid "Notify about player milestones"
+msgstr "Уведомлять о достижениях игроков"
+
+#: ui/screens/settings-tabs.slint
+msgid "Notify when special powers are purchased"
+msgstr "Уведомлять о покупке спецспособностей"
+
+#: ui/screens/settings-tabs.slint
+msgid "Notify when special powers are used"
+msgstr "Уведомлять об использовании спецспособностей"
+
+#: ui/screens/settings-tabs.slint
+msgid "Observer"
+msgstr "Наблюдатель"
+
+#: ui/screens/settings-tabs.slint
+msgid "Off"
+msgstr "Выкл."
+
+#: ui/screens/settings-tabs.slint
+msgid "Open folder"
+msgstr "Открыть"
+
+#: ui/screens/settings-tabs.slint
+msgid "Optional animations such as tree movement"
+msgstr "Дополнительная анимация, например движение деревьев"
+
+#: ui/screens/settings-tabs.slint
+msgid "Particle cap"
+msgstr "Лимит частиц"
+
+#: ui/screens/settings-tabs.slint
+msgid "Player-list font size"
+msgstr "Размер шрифта списка игроков"
+
+#: ui/screens/settings-tabs.slint
+msgid "Pointer"
+msgstr "Курсор"
+
+#: ui/screens/settings-tabs.slint
+msgid "Props and trees"
+msgstr "Объекты и деревья"
+
+#: ui/screens/settings-tabs.slint
+msgid "Rendering and interface"
+msgstr "Отрисовка и интерфейс"
+
+#: ui/screens/settings-tabs.slint
+msgid "Replays"
+msgstr "Повторы"
+
+#: ui/screens/settings-tabs.slint
+msgid "Resolution"
+msgstr "Разрешение"
+
+#: ui/screens/settings-tabs.slint
+msgid "Retaliation"
+msgstr "Возмездие"
+
+#: ui/screens/settings-tabs.slint
+msgid "Right-button scrolling with alternate mouse"
+msgstr "Прокрутка правой кнопкой при альтернативной мыши"
+
+#: ui/screens/settings-tabs.slint
+msgid "Runs the game in a desktop window instead of fullscreen"
+msgstr "Запускает игру в окне вместо полноэкранного режима"
+
+#: ui/screens/settings-tabs.slint
+msgid "Scroll at screen edges"
+msgstr "Прокрутка у краёв экрана"
+
+#: ui/screens/settings-tabs.slint
+msgid "Scroll speed"
+msgstr "Скорость прокрутки"
+
+#: ui/screens/settings-tabs.slint
+msgid "Shimmering heat distortion around hot objects"
+msgstr "Дрожание воздуха вокруг горячих объектов"
+
+#: ui/screens/settings-tabs.slint
+msgid "Show observer income rate"
+msgstr "Показывать доход при наблюдении"
+
+#: ui/screens/settings-tabs.slint
+msgid "Shows a notice when a player activates a power"
+msgstr "Показывает уведомление, когда игрок активирует способность"
+
+#: ui/screens/settings-tabs.slint
+msgid "Shows a notice when a player unlocks a power"
+msgstr "Показывает уведомление, когда игрок открывает способность"
+
+#: ui/screens/settings-tabs.slint
+msgid "Shows notices for important player progress"
+msgstr "Показывает уведомления о важном прогрессе игроков"
+
+#: ui/screens/settings-tabs.slint
+msgid "Shows the information overlay while watching a match"
+msgstr "Показывает информационный оверлей при просмотре матча"
+
+#: ui/screens/settings-tabs.slint
+msgid "Simpler ground shadows beneath units"
+msgstr "Упрощённые тени на земле под юнитами"
+
+#: ui/screens/settings-tabs.slint
+msgid "Size of observer event notifications"
+msgstr "Размер уведомлений о событиях наблюдателя"
+
+#: ui/screens/settings-tabs.slint
+msgid "Size of player information in the in-game list"
+msgstr "Размер данных об игроках во внутриигровом списке"
+
+#: ui/screens/settings-tabs.slint
+msgid "Size of player statistics text while observing"
+msgstr "Размер текста статистики игроков при наблюдении"
+
+#: ui/screens/settings-tabs.slint
+msgid "Size of the elapsed match-time readout"
+msgstr "Размер индикатора времени матча"
+
+#: ui/screens/settings-tabs.slint
+msgid "Size of the in-game frame-rate readout"
+msgstr "Размер индикатора частоты кадров"
+
+#: ui/screens/settings-tabs.slint
+msgid "Size of the in-game latency readout"
+msgstr "Размер индикатора задержки"
+
+#: ui/screens/settings-tabs.slint
+msgid "Size of the local clock shown in game"
+msgstr "Размер локальных часов в игре"
+
+#: ui/screens/settings-tabs.slint
+msgid "Smooth water borders"
+msgstr "Плавные границы воды"
+
+#: ui/screens/settings-tabs.slint
+msgid "Smooths jagged edges; higher MSAA levels cost more performance"
+msgstr "Убирает «лесенки»; высокие уровни MSAA снижают производительность"
+
+#: ui/screens/settings-tabs.slint
+msgid "Sound effects"
+msgstr "Звуковые эффекты"
+
+#: ui/screens/settings-tabs.slint
+msgid "Soundtrack and menu music"
+msgstr "Саундтрек и музыка меню"
+
+#: ui/screens/settings-tabs.slint
+msgid "Statistics font size"
+msgstr "Размер шрифта статистики"
+
+#: ui/screens/settings-tabs.slint
+msgid "Stops the pointer from moving onto another window or monitor"
+msgstr "Не даёт курсору уйти в другое окно или на другой монитор"
+
+#: ui/screens/settings-tabs.slint
+msgid "System-time font size"
+msgstr "Размер шрифта системного времени"
+
+#: ui/screens/settings-tabs.slint
+msgid "Texture resolution"
+msgstr "Разрешение текстур"
+
+#: ui/screens/settings-tabs.slint
+msgid "The closest zoom toward the battlefield"
+msgstr "Максимальное приближение к полю боя"
+
+#: ui/screens/settings-tabs.slint
+msgid "Transaction feedback"
+msgstr "Звуки транзакций"
+
+#: ui/screens/settings-tabs.slint
+msgid "Unit acknowledgements, speech and announcer"
+msgstr "Отклики юнитов, речь и диктор"
+
+#: ui/screens/settings-tabs.slint
+msgid "Units behind buildings"
+msgstr "Юниты за зданиями"
+
+#: ui/screens/settings-tabs.slint
+msgid "Units respond automatically when attacked"
+msgstr "Юниты автоматически отвечают на атаку"
+
+#: ui/screens/settings-tabs.slint
+msgid "Uses the right mouse button for movement and commands"
+msgstr "Правая кнопка мыши используется для движения и команд"
+
+#: ui/screens/settings-tabs.slint
+msgid "Uses the value below as the maximum rendering rate"
+msgstr "Использует значение ниже как максимальную частоту отрисовки"
+
+#: ui/screens/settings-tabs.slint
+msgid "Very high"
+msgstr "Очень высокое"
+
+#: ui/screens/settings-tabs.slint
+msgid "Voices"
+msgstr "Голоса"
+
+#: ui/screens/settings-tabs.slint
+msgid "Volume"
+msgstr "Громкость"
+
+#: ui/screens/settings-tabs.slint
+msgid "Volumetric shadows; the largest shadow cost"
+msgstr "Объёмные тени; самая затратная настройка теней"
+
+#: ui/screens/settings-tabs.slint
+msgid "Window"
+msgstr "Окно"
+
+#: ui/screens/settings-tabs.slint
+msgid "Windowed"
+msgstr "Окно"
+
+#: ui/screens/settings-tabs.slint
+msgid "Windowed mode"
+msgstr "Оконный режим"
+
+#: ui/screens/settings-tabs.slint
+msgid "sec"
+msgstr "сек"

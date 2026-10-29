@@ -107,6 +107,11 @@ pub fn sync_game_state(ui: &App, shared: &mut Shared) {
     push(ui, shared);
 }
 
+/// The language changed: redraws the texts the Rust side derives from the model.
+pub fn language_changed(ui: &App, shared: &Shared) {
+    push(ui, shared);
+}
+
 /// Writes the model and the derived flags into the `Prefs` global.
 fn push(ui: &App, shared: &Shared) {
     let Some(model) = shared.prefs.model.as_ref() else {

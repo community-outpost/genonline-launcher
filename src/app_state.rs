@@ -7,7 +7,9 @@ use crate::{
     anticheat,
     config::UpdaterSettings,
     detect::{self, DirectoryError},
-    display, fsutil, log,
+    display, fsutil,
+    i18n::Language,
+    log,
     paths::AppPaths,
     process::{
         self, LaunchError, LaunchInputs, LaunchOptions, LaunchPlan, ProcessTable, SessionTracker,
@@ -27,13 +29,6 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Language {
-    #[default]
-    English,
-    German,
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Stage {
@@ -188,11 +183,21 @@ pub fn save_ui_state(path: &Path, language: Language) -> io::Result<()> {
 }
 
 /// The first session: the launcher when a valid game folder is already saved, otherwise setup.
-/// A malformed UI state is logged and ignored (English); it is never overwritten until setup
-/// finishes.
+/// The language is the saved one; on the very first run it is the Windows UI language when the
+/// launcher has that translation, else English. A malformed UI state is logged and ignored
+/// (English); it is never overwritten until setup finishes.
 pub fn initial_session(paths: &AppPaths, updater: &UpdaterSettings) -> Session {
+    initial_session_for(paths, updater, Language::system())
+}
+
+/// [`initial_session`] with the first-run language given (the Windows UI language).
+pub fn initial_session_for(
+    paths: &AppPaths,
+    updater: &UpdaterSettings,
+    first_run_language: Language,
+) -> Session {
     let language = match load_ui_state(&paths.ui_state()) {
-        Ok(state) => state.map(|s| s.language).unwrap_or_default(),
+        Ok(state) => state.map_or(first_run_language, |s| s.language),
         Err(error) => {
             log::warning("Startup", &format!("Ignoring launcher UI state: {error}"));
             Language::default()
@@ -529,7 +534,10 @@ mod tests {
         let paths = AppPaths::with_data_dir(scratch.path());
         let updater = updater();
         // Nothing saved yet: setup.
-        assert_eq!(initial_session(&paths, &updater).stage, Stage::Welcome);
+        assert_eq!(
+            initial_session_for(&paths, &updater, Language::English).stage,
+            Stage::Welcome
+        );
 
         let s = Session {
             stage: Stage::Review,
@@ -542,7 +550,7 @@ mod tests {
         // Finishing twice is fine (the real state is overwritten, not create-only).
         finish_setup(&paths, &updater, &choice).unwrap();
 
-        let reopened = initial_session(&paths, &updater);
+        let reopened = initial_session_for(&paths, &updater, Language::English);
         assert_eq!(reopened.stage, Stage::Launcher);
         assert_eq!(reopened.language, Language::German);
         assert_eq!(reopened.game_directory, game.path().to_string_lossy());
@@ -566,7 +574,7 @@ mod tests {
         };
         finish_setup(&paths, &updater, &choice).unwrap();
         fs::remove_file(game.path().join("W3DZH.big")).unwrap();
-        let session = initial_session(&paths, &updater);
+        let session = initial_session_for(&paths, &updater, Language::English);
         assert_eq!(session.stage, Stage::Welcome);
         assert_eq!(session.language, Language::German);
     }
@@ -597,7 +605,7 @@ mod tests {
         // The app ignores it and shows setup in English instead of crashing.
         let paths = AppPaths::with_data_dir(dir.path());
         assert_eq!(
-            initial_session(&paths, &updater()).language,
+            initial_session_for(&paths, &updater(), Language::English).language,
             Language::English
         );
     }
@@ -788,5 +796,49 @@ mod tests {
         assert_eq!(home.patch, PatchStatus::Missing);
         assert_eq!(home.anticheat_provider, "goanticheat");
         assert!(!home.anticheat_available);
+    }
+
+    #[test]
+    fn the_first_run_uses_the_given_system_language_and_a_saved_choice_wins() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(dir.path());
+        for language in Language::ALL {
+            assert_eq!(
+                initial_session_for(&paths, &updater(), language).language,
+                language
+            );
+        }
+        save_ui_state(&paths.ui_state(), Language::Russian).unwrap();
+        assert_eq!(
+            initial_session_for(&paths, &updater(), Language::Arabic).language,
+            Language::Russian
+        );
+    }
+
+    #[test]
+    fn stored_language_names_of_every_version_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("launcher-ui.json");
+        for (name, language) in [
+            ("English", Language::English),
+            ("German", Language::German),
+            ("Russian", Language::Russian),
+            ("Arabic", Language::Arabic),
+        ] {
+            fs::write(&path, format!(r#"{{"schema":1,"language":"{name}"}}"#)).unwrap();
+            assert_eq!(load_ui_state(&path).unwrap().unwrap().language, language);
+        }
+        fs::write(&path, r#"{"schema":1,"language":"Klingon"}"#).unwrap();
+        assert!(load_ui_state(&path).is_err());
+    }
+
+    #[test]
+    fn every_language_survives_a_save_and_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("launcher-ui.json");
+        for language in Language::ALL {
+            save_ui_state(&path, language).unwrap();
+            assert_eq!(load_ui_state(&path).unwrap().unwrap().language, language);
+        }
     }
 }

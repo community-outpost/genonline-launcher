@@ -5,7 +5,8 @@ import { StatusPill, KeyValue } from "../components/surface.slint";
 import { SideNavItem } from "../components/nav.slint";
 import { Diagnostics, ContentInfo, Prefs } from "../state.slint";
 import { Chrome } from "../components/window.slint";
-import { Section } from "../components/settings.slint";
+import { Section, SettingRow } from "../components/settings.slint";
+import { Select } from "../components/field.slint";
 import { GameplayTab, DisplayTab, AudioTab, SocialTab } from "settings-tabs.slint";
 
 // One diagnostics line: tone dot, title, detail and an optional status pill.
@@ -75,7 +76,7 @@ component GroupLabel inherits Rectangle {
         color: Theme.tan;
         font-size: 12px;
         font-weight: 700;
-        letter-spacing: 1.4px;
+        letter-spacing: Theme.tracking(1.4px);
     }
 }
 
@@ -120,7 +121,6 @@ component ScrollColumn inherits Rectangle {
 component PathRow inherits Rectangle {
     in property <string> label;
     in property <string> path;
-    in property <bool> de;
     in property <bool> last: false;
     callback open();
     height: 62px;
@@ -156,7 +156,7 @@ component PathRow inherits Rectangle {
             alignment: center;
             spacing: 8px;
             Icon { name: "folder"; size: 16px; tint: Theme.tan; y: (parent.height - self.height) / 2; }
-            Text { text: root.de ? "Öffnen" : "Open"; color: Theme.text; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+            Text { text: @tr("Open"); color: Theme.text; font-size: 14px; font-weight: 700; vertical-alignment: center; }
         }
         open-touch := TouchArea { clicked => { root.open(); } }
     }
@@ -186,7 +186,6 @@ component Note inherits VerticalLayout {
 // The "Reset to defaults" action of a settings page title row. It opens the menu with the three
 // reset choices; picking one raises `reset-page`, `reset-all` or `undo`.
 component ResetAction inherits Rectangle {
-    in property <bool> de;
     in property <string> tab-name;
     callback reset-page();
     callback reset-all();
@@ -203,7 +202,7 @@ component ResetAction inherits Rectangle {
         spacing: 8px;
         Icon { name: "refresh"; size: 15px; tint: touch.has-hover ? Theme.tan : Theme.muted; y: (parent.height - self.height) / 2; }
         Text {
-            text: root.de ? "Auf Standard zurücksetzen" : "Reset to defaults";
+            text: @tr("Reset to defaults");
             color: touch.has-hover ? Theme.tan : Theme.muted;
             font-size: 13.5px;
             font-weight: 600;
@@ -231,7 +230,7 @@ component ResetAction inherits Rectangle {
                         x: 12px;
                         width: parent.width - 24px;
                         height: parent.height;
-                        text: root.de ? root.tab-name + " auf Standard" : "Reset " + root.tab-name + " to defaults";
+                        text: @tr("Reset {} to defaults", root.tab-name);
                         color: Theme.text;
                         font-size: 15px;
                         vertical-alignment: center;
@@ -252,7 +251,7 @@ component ResetAction inherits Rectangle {
                         x: 12px;
                         width: parent.width - 24px;
                         height: parent.height;
-                        text: root.de ? "Alle Seiten auf Standard" : "Reset all pages";
+                        text: @tr("Reset all pages");
                         color: Theme.text;
                         font-size: 15px;
                         vertical-alignment: center;
@@ -273,7 +272,7 @@ component ResetAction inherits Rectangle {
                         x: 12px;
                         width: parent.width - 24px;
                         height: parent.height;
-                        text: root.de ? "Letzten Reset rückgängig" : "Undo last reset";
+                        text: @tr("Undo last reset");
                         color: Theme.text;
                         font-size: 15px;
                         vertical-alignment: center;
@@ -295,32 +294,31 @@ component ResetAction inherits Rectangle {
 // ask: a question (leave, discard or reset), unapplied changes with Discard and Apply, or a
 // message about saving or the settings files.
 component ActionBar inherits Rectangle {
-    in property <bool> de;
     in property <int> tab;
     // 0 none, 1 leave Options, 2 discard all, 3 reset this page, 4 reset all pages, 5 close the
     // launcher window.
     in-out property <int> prompt;
     callback leave();
 
-    private property <string> tab-name: root.tab == 0 ? "Gameplay"
-        : root.tab == 1 ? (root.de ? "Anzeige" : "Display")
-        : root.tab == 2 ? "Audio" : "Social";
+    private property <string> tab-name: root.tab == 0 ? (@tr("Gameplay"))
+        : root.tab == 1 ? (@tr("Display"))
+        : root.tab == 2 ? (@tr("Audio")) : (@tr("Social"));
     private property <string> question: root.prompt == 1
-        ? (root.de ? "Nicht übernommene Änderungen in: " + Prefs.changed-pages + ". Verwerfen und zum Launcher zurückkehren?" : "You have unapplied changes in: " + Prefs.changed-pages + ". Discard them and return to the launcher?")
+        ? (@tr("You have unapplied changes in: {}. Discard them and return to the launcher?", Prefs.changed-pages))
         : root.prompt == 5
-        ? (root.de ? "Nicht übernommene Änderungen in: " + Prefs.changed-pages + ". Verwerfen und den Launcher schließen?" : "You have unapplied changes in: " + Prefs.changed-pages + ". Discard them and close the launcher?")
+        ? (@tr("You have unapplied changes in: {}. Discard them and close the launcher?", Prefs.changed-pages))
         : root.prompt == 2
-        ? (root.de ? "Nicht übernommene Änderungen auf allen Seiten verwerfen (" + Prefs.changed-pages + ")? Gespeicherte Einstellungen bleiben unverändert." : "Discard unapplied changes on all pages (" + Prefs.changed-pages + ")? Saved settings stay as they are.")
+        ? (@tr("Discard unapplied changes on all pages ({})? Saved settings stay as they are.", Prefs.changed-pages))
         : root.prompt == 3
-        ? (root.de ? root.tab-name + " auf Standardwerte zurücksetzen? Gespeichert wird erst mit „Übernehmen“. Der letzte Reset lässt sich rückgängig machen." : "Reset " + root.tab-name + " to defaults? Nothing is saved until you apply. You can undo the latest reset.")
-        : (root.de ? "Alle Seiten auf Standardwerte zurücksetzen? Gespeichert wird erst mit „Übernehmen“. Der letzte Reset lässt sich rückgängig machen." : "Reset all pages to defaults? Nothing is saved until you apply. You can undo the latest reset.");
-    private property <string> yes-text: root.prompt == 1 ? (root.de ? "Verwerfen und zurück" : "Discard and leave")
-        : root.prompt == 5 ? (root.de ? "Verwerfen und schließen" : "Discard and close")
-        : root.prompt == 2 ? (root.de ? "Verwerfen" : "Discard")
-        : (root.de ? "Zurücksetzen" : "Reset");
-    private property <string> no-text: root.prompt == 1 || root.prompt == 5 ? (root.de ? "Hier bleiben" : "Stay")
-        : root.prompt == 2 ? (root.de ? "Weiter bearbeiten" : "Keep editing")
-        : (root.de ? "Abbrechen" : "Cancel");
+        ? (@tr("Reset {} to defaults? Nothing is saved until you apply. You can undo the latest reset.", root.tab-name))
+        : (@tr("Reset all pages to defaults? Nothing is saved until you apply. You can undo the latest reset."));
+    private property <string> yes-text: root.prompt == 1 ? (@tr("Discard and leave"))
+        : root.prompt == 5 ? (@tr("Discard and close"))
+        : root.prompt == 2 ? (@tr("Discard"))
+        : (@tr("Reset"));
+    private property <string> no-text: root.prompt == 1 || root.prompt == 5 ? (@tr("Stay"))
+        : root.prompt == 2 ? (@tr("Keep editing"))
+        : (@tr("Cancel"));
     private property <color> notice-color: Prefs.notice-tone == "danger" ? Theme.danger-text
         : Prefs.notice-tone == "tan" ? Theme.tan
         : Prefs.notice-tone == "green" ? Theme.green : Theme.muted;
@@ -365,7 +363,7 @@ component ActionBar inherits Rectangle {
                 horizontal-stretch: 1;
                 preferred-width: 120px;
                 text: Prefs.notice != "" ? Prefs.notice
-                    : (root.de ? "Nicht übernommene Änderungen: " : "Unapplied changes: ") + Prefs.changed-pages;
+                    : @tr("Unapplied changes: {}", Prefs.changed-pages);
                 color: Prefs.notice != "" ? root.notice-color : Theme.tan;
                 font-size: 14px;
                 font-weight: 600;
@@ -408,13 +406,13 @@ component ActionBar inherits Rectangle {
             horizontal-stretch: 0;
             kind: "outline";
             icon: "undo";
-            text: root.de ? "Verwerfen" : "Discard";
+            text: @tr("Discard");
             clicked => { root.prompt = 2; }
         }
         if root.prompt == 0 && Prefs.has-changes: GoButton {
             horizontal-stretch: 0;
             icon: "check";
-            text: root.de ? "Übernehmen" : "Apply";
+            text: @tr("Apply");
             enabled: !Prefs.read-only;
             clicked => { Prefs.apply(); }
         }
@@ -422,10 +420,11 @@ component ActionBar inherits Rectangle {
 }
 
 export component OptionsView inherits Rectangle {
-    in property <bool> de;
     in-out property <int> tab;
     in property <string> storage-note;
     in property <string> game-path;
+    in-out property <int> language;
+    callback language-changed(int);
     in property <string> exe-text;
     in property <string> exe-tone: "tan";
     in property <string> patch-text;
@@ -451,12 +450,12 @@ export component OptionsView inherits Rectangle {
     }
 
     private property <bool> settings-page: root.tab <= 3;
-    private property <string> page-title: root.tab == 0 ? "Gameplay"
-        : root.tab == 1 ? (root.de ? "Anzeige" : "Display")
-        : root.tab == 2 ? "Audio"
-        : root.tab == 3 ? "Social"
-        : root.tab == 4 ? (root.de ? "Inhalte & Plugins" : "Content & plugins")
-        : (root.de ? "Fehlerbehebung" : "Troubleshooting");
+    private property <string> page-title: root.tab == 0 ? (@tr("Gameplay"))
+        : root.tab == 1 ? (@tr("Display"))
+        : root.tab == 2 ? (@tr("Audio"))
+        : root.tab == 3 ? (@tr("Social"))
+        : root.tab == 4 ? (@tr("Content & plugins"))
+        : (@tr("Troubleshooting"));
     // The bar appears only with a question, unapplied changes, or (on the settings pages) a message.
     private property <bool> show-bar: root.prompt != 0 || Prefs.has-changes
         || (root.settings-page && Prefs.notice != "");
@@ -484,7 +483,7 @@ export component OptionsView inherits Rectangle {
                         spacing: 8px;
                         alignment: start;
                         Icon { name: "arrow-left"; size: 16px; tint: back-touch.has-hover ? Theme.text : Theme.muted; y: (parent.height - self.height) / 2; }
-                        Text { text: root.de ? "Zurück" : "Back"; color: back-touch.has-hover ? Theme.text : Theme.muted; font-size: 14.5px; font-weight: 600; vertical-alignment: center; }
+                        Text { text: @tr("Back"); color: back-touch.has-hover ? Theme.text : Theme.muted; font-size: 14.5px; font-weight: 600; vertical-alignment: center; }
                     }
                     back-touch := TouchArea {
                         clicked => {
@@ -503,12 +502,12 @@ export component OptionsView inherits Rectangle {
                     }
                 }
                 Rectangle { height: 10px; }
-                SideNavItem { text: "Gameplay"; current: root.tab == 0; dirty: Prefs.page-dirty[0]; clicked => { root.tab = 0; } }
-                SideNavItem { text: root.de ? "Anzeige" : "Display"; current: root.tab == 1; dirty: Prefs.page-dirty[1]; clicked => { root.tab = 1; } }
-                SideNavItem { text: "Audio"; current: root.tab == 2; dirty: Prefs.page-dirty[2]; clicked => { root.tab = 2; } }
-                SideNavItem { text: "Social"; current: root.tab == 3; dirty: Prefs.page-dirty[3]; clicked => { root.tab = 3; } }
-                SideNavItem { text: root.de ? "Inhalte & Plugins" : "Content & plugins"; current: root.tab == 4; clicked => { root.tab = 4; } }
-                SideNavItem { text: root.de ? "Fehlerbehebung" : "Troubleshooting"; current: root.tab == 5; clicked => { root.tab = 5; } }
+                SideNavItem { text: @tr("Gameplay"); current: root.tab == 0; dirty: Prefs.page-dirty[0]; clicked => { root.tab = 0; } }
+                SideNavItem { text: @tr("Display"); current: root.tab == 1; dirty: Prefs.page-dirty[1]; clicked => { root.tab = 1; } }
+                SideNavItem { text: @tr("Audio"); current: root.tab == 2; dirty: Prefs.page-dirty[2]; clicked => { root.tab = 2; } }
+                SideNavItem { text: @tr("Social"); current: root.tab == 3; dirty: Prefs.page-dirty[3]; clicked => { root.tab = 3; } }
+                SideNavItem { text: @tr("Content & plugins"); current: root.tab == 4; clicked => { root.tab = 4; } }
+                SideNavItem { text: @tr("Troubleshooting"); current: root.tab == 5; clicked => { root.tab = 5; } }
             }
             if root.storage-note != "": Text {
                 x: 20px;
@@ -546,7 +545,6 @@ export component OptionsView inherits Rectangle {
                 }
                 if root.settings-page: ResetAction {
                     y: (parent.height - self.height) / 2;
-                    de: root.de;
                     tab-name: root.page-title;
                     reset-page => { root.prompt = 3; }
                     reset-all => { root.prompt = 4; }
@@ -557,25 +555,25 @@ export component OptionsView inherits Rectangle {
                 vertical-stretch: 1;
                 min-height: 80px;
                 preferred-height: 80px;
-                GameplayTab { de: root.de; }
+                GameplayTab { }
             }
             if root.tab == 1: ScrollColumn {
                 vertical-stretch: 1;
                 min-height: 80px;
                 preferred-height: 80px;
-                DisplayTab { de: root.de; }
+                DisplayTab { }
             }
             if root.tab == 2: ScrollColumn {
                 vertical-stretch: 1;
                 min-height: 80px;
                 preferred-height: 80px;
-                AudioTab { de: root.de; }
+                AudioTab { }
             }
             if root.tab == 3: ScrollColumn {
                 vertical-stretch: 1;
                 min-height: 80px;
                 preferred-height: 80px;
-                SocialTab { de: root.de; }
+                SocialTab { }
             }
             // Content & plugins
             if root.tab == 4: ScrollColumn {
@@ -585,17 +583,33 @@ export component OptionsView inherits Rectangle {
                 VerticalLayout {
                     spacing: 22px;
                     alignment: start;
+                    // The language is a launcher setting, not a game option: it applies at once and
+                    // is saved on its own, so it does not belong on the pages with Apply and Reset.
                     Section {
-                        title: root.de ? "Community-Patch" : "Community patch";
+                        title: @tr("Language");
+                        SettingRow {
+                            label: @tr("Interface language");
+                            hint: @tr("Applies immediately and is saved for this launcher");
+                            control-width: 210px;
+                            last: true;
+                            Select {
+                                options: ["English", "Deutsch", "Русский", "العربية"];
+                                index <=> root.language;
+                                selected(index) => { root.language-changed(index); }
+                            }
+                        }
+                    }
+                    Section {
+                        title: @tr("Community patch");
                         Note {
-                            text: root.de ? "Von der Community gepflegte Fehlerbehebungen und Balance-Anpassungen für den Mehrspielermodus." : "Community-maintained bug fixes and multiplayer balance updates.";
+                            text: @tr("Community-maintained bug fixes and multiplayer balance updates.");
                         }
                         KeyValue {
-                            label: root.de ? "Installierte Version" : "Installed version";
+                            label: @tr("Installed version");
                             StatusPill { tone: ContentInfo.patch-installed-tone; text: ContentInfo.patch-installed; y: (parent.height - self.height) / 2; }
                         }
                         KeyValue {
-                            label: root.de ? "Neueste Veröffentlichung" : "Latest release";
+                            label: @tr("Latest release");
                             value: ContentInfo.patch-latest;
                             last: true;
                         }
@@ -611,23 +625,22 @@ export component OptionsView inherits Rectangle {
                             if ContentInfo.patch-repair-notice != "": GoButton {
                                 kind: "outline";
                                 icon: "refresh";
-                                text: root.de ? "Installation reparieren" : "Repair installation";
+                                text: @tr("Repair installation");
                                 enabled: Diagnostics.install-repair-enabled;
                                 clicked => { Diagnostics.repair-installation(); }
                             }
                             GoButton {
                                 kind: "ghost";
-                                text: root.de ? "Versionshinweise" : "Release notes";
+                                text: @tr("Release notes");
                                 enabled: ContentInfo.patch-link;
                                 clicked => { ContentInfo.open-patch-page(); }
                             }
                         }
                     }
                     Section {
-                        title: root.de ? "Ordner" : "Folders";
+                        title: @tr("Folders");
                         PathRow {
-                            de: root.de;
-                            label: root.de ? "Spielordner" : "Game folder";
+                            label: @tr("Game folder");
                             path: root.game-path;
                             open => { ContentInfo.open-folder("game"); }
                         }
@@ -637,8 +650,8 @@ export component OptionsView inherits Rectangle {
                                 spacing: 8px;
                                 alignment: start;
                                 padding-bottom: 8px;
-                                StatusPill { tone: root.exe-tone; text: (root.de ? "Programmversion: " : "Executable: ") + root.exe-text; y: (parent.height - self.height) / 2; }
-                                StatusPill { tone: root.patch-tone; text: (root.de ? "Community-Patch: " : "Community patch: ") + root.patch-text; y: (parent.height - self.height) / 2; }
+                                StatusPill { tone: root.exe-tone; text: @tr("Executable: {}", root.exe-text); y: (parent.height - self.height) / 2; }
+                                StatusPill { tone: root.patch-tone; text: @tr("Community patch: {}", root.patch-text); y: (parent.height - self.height) / 2; }
                             }
                             Rectangle {
                                 y: parent.height - 1px;
@@ -647,23 +660,21 @@ export component OptionsView inherits Rectangle {
                             }
                         }
                         PathRow {
-                            de: root.de;
-                            label: root.de ? "Launcher-Ordner" : "Launcher folder";
+                            label: @tr("Launcher folder");
                             path: ContentInfo.launcher-dir;
                             open => { ContentInfo.open-folder("launcher"); }
                         }
                         PathRow {
-                            de: root.de;
-                            label: root.de ? "Dokumentenordner" : "Documents folder";
+                            label: @tr("Documents folder");
                             path: ContentInfo.documents-dir;
                             last: true;
                             open => { ContentInfo.open-folder("documents"); }
                         }
                     }
                     Section {
-                        title: root.de ? "Installationsintegrität" : "Installation integrity";
+                        title: @tr("Installation integrity");
                         KeyValue {
-                            label: root.de ? "Verwaltete Karten" : "Managed maps";
+                            label: @tr("Managed maps");
                             StatusPill { tone: ContentInfo.maps-tone; text: ContentInfo.maps-status; y: (parent.height - self.height) / 2; }
                         }
                         KeyValue {
@@ -684,9 +695,9 @@ export component OptionsView inherits Rectangle {
                     spacing: 22px;
                     alignment: start;
                     Section {
-                        title: root.de ? "Problem beheben" : "Fix a problem";
+                        title: @tr("Fix a problem");
                         Note {
-                            text: root.de ? "Starte die Diagnose, wenn das Spiel nicht startet oder keine Verbindung herstellt. Der Bericht verbirgt Benutzernamen und enthält die letzten Launcher-Einträge." : "Run diagnostics if the game will not start or cannot connect. The report hides user names and includes the recent launcher log.";
+                            text: @tr("Run diagnostics if the game will not start or cannot connect. The report hides user names and includes the recent launcher log.");
                         }
                         // The actions sit in two rows: report tools first, then repairs.
                         HorizontalLayout {
@@ -696,29 +707,29 @@ export component OptionsView inherits Rectangle {
                             GoButton {
                                 kind: "outline";
                                 icon: "refresh";
-                                text: Diagnostics.state == 1 ? (root.de ? "Läuft…" : "Running…")
-                                    : Diagnostics.state == 2 ? (root.de ? "Erneut ausführen" : "Run again")
-                                    : (root.de ? "Diagnose starten" : "Run diagnostics");
+                                text: Diagnostics.state == 1 ? (@tr("Running…"))
+                                    : Diagnostics.state == 2 ? (@tr("Run again"))
+                                    : (@tr("Run diagnostics"));
                                 enabled: Diagnostics.state != 1;
                                 clicked => { Diagnostics.run(); }
                             }
                             if Diagnostics.state == 1: GoButton {
                                 kind: "outline";
-                                text: root.de ? "Abbrechen" : "Cancel";
+                                text: @tr("Cancel");
                                 clicked => { Diagnostics.cancel(); }
                             }
                             GoButton {
                                 kind: "outline";
                                 icon: "clipboard";
-                                text: Diagnostics.copied ? (root.de ? "Kopiert" : "Copied")
-                                    : Diagnostics.copy-failed ? (root.de ? "Erneut kopieren" : "Retry copy")
-                                    : (root.de ? "Bericht kopieren" : "Copy report");
+                                text: Diagnostics.copied ? (@tr("Copied"))
+                                    : Diagnostics.copy-failed ? (@tr("Retry copy"))
+                                    : (@tr("Copy report"));
                                 enabled: Diagnostics.can-copy;
                                 clicked => { Diagnostics.copy-report(); }
                             }
                             GoButton {
                                 kind: "ghost";
-                                text: root.de ? "Protokolle öffnen" : "Open logs folder";
+                                text: @tr("Open logs folder");
                                 clicked => { Diagnostics.open-logs(); }
                             }
                         }
@@ -729,21 +740,21 @@ export component OptionsView inherits Rectangle {
                             GoButton {
                                 kind: "outline";
                                 icon: "shield";
-                                text: (root.de ? "Anti-Cheat: " : "Anti-cheat: ") + root.eac-action-text;
+                                text: @tr("Anti-cheat: {}", root.eac-action-text);
                                 enabled: root.eac-action-enabled;
                                 clicked => { root.eac-action(); }
                             }
                             GoButton {
                                 kind: "outline";
                                 icon: "wrench";
-                                text: Diagnostics.repair-busy ? (root.de ? "Repariere…" : "Repairing…") : (root.de ? "Kartencache reparieren" : "Repair map cache");
+                                text: Diagnostics.repair-busy ? (@tr("Repairing…")) : (@tr("Repair map cache"));
                                 enabled: Diagnostics.repair-enabled && !Diagnostics.repair-busy;
                                 clicked => { Diagnostics.repair-map-cache(); }
                             }
                             GoButton {
                                 kind: "outline";
                                 icon: "refresh";
-                                text: root.de ? "Installation reparieren" : "Repair installation";
+                                text: @tr("Repair installation");
                                 enabled: Diagnostics.install-repair-enabled;
                                 clicked => { Diagnostics.repair-installation(); }
                             }
@@ -755,7 +766,7 @@ export component OptionsView inherits Rectangle {
                             GoButton {
                                 kind: "outline";
                                 icon: "wrench";
-                                text: "Visual C++: " + Diagnostics.runtime-action-text;
+                                text: @tr("Visual C++: {}", Diagnostics.runtime-action-text);
                                 enabled: Diagnostics.runtime-action-enabled;
                                 clicked => { Diagnostics.install-runtime(); }
                             }
@@ -782,23 +793,23 @@ export component OptionsView inherits Rectangle {
                         }
                     }
                     Section {
-                        title: root.de ? "Aktuell" : "Live status";
+                        title: @tr("Live status");
                         note: Diagnostics.summary;
                         note-color: Diagnostics.summary-warn ? Theme.tan : Theme.muted;
                         DiagLine {
-                            title: root.de ? "Anti-Cheat-Dienst" : "Anti-cheat service";
+                            title: @tr("Anti-cheat service");
                             detail: root.eac-detail;
                             status: root.eac-status;
                             tone: root.eac-tone;
                         }
                         DiagLine {
-                            title: root.de ? "Visual-C++-Laufzeit (x86)" : "Visual C++ runtime (x86)";
+                            title: @tr("Visual C++ runtime (x86)");
                             detail: Diagnostics.runtime-detail;
                             status: Diagnostics.runtime-status;
                             tone: Diagnostics.runtime-tone;
                         }
                         DiagLine {
-                            title: root.de ? "Netzwerkverbindung" : "Network connection";
+                            title: @tr("Network connection");
                             detail: root.net-detail;
                             status: root.net-status;
                             tone: root.net-tone;
@@ -817,7 +828,6 @@ export component OptionsView inherits Rectangle {
             }
             // Docked at the bottom of the content area; takes no room while hidden.
             if root.show-bar: ActionBar {
-                de: root.de;
                 tab: root.tab;
                 prompt <=> root.prompt;
                 leave => { root.back(); }

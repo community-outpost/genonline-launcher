@@ -12,6 +12,7 @@ pub mod diagnostics;
 pub mod display;
 pub mod eac;
 pub mod fsutil;
+pub mod i18n;
 pub mod integrity;
 pub mod inventory;
 pub mod log;
@@ -35,4 +36,5 @@ pub mod updater;
 pub mod vcruntime;
 pub mod version;
 
-pub use app_state::{Language, Session, Stage, Validation};
+pub use app_state::{Session, Stage, Validation};
+pub use i18n::Language;

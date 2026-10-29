@@ -72,10 +72,11 @@ component HeaderButton inherits Rectangle {
 
 // The live counters (or the network state) under the logo, in radar greens.
 component LivePill inherits Rectangle {
-    in property <bool> de;
     in property <bool> has-stats;
     in property <string> players-text;
     in property <string> lobbies-text;
+    // The number of open lobbies (picks the plural form of the label).
+    in property <int> lobbies;
     // Shown instead of the counters ("Checking…", "Online services unavailable").
     in property <string> note;
     in property <bool> checking;
@@ -112,7 +113,7 @@ component LivePill inherits Rectangle {
         if root.has-stats: HorizontalLayout {
             spacing: 4px;
             Text { text: root.players-text; color: Theme.pill-value; font-size: 13px; font-weight: 700; vertical-alignment: center; }
-            Text { text: "online"; color: Theme.pill-text; font-size: 13px; vertical-alignment: center; }
+            Text { text: @tr("online"); color: Theme.pill-text; font-size: 13px; vertical-alignment: center; }
         }
         if root.has-stats: Rectangle {
             width: 1px;
@@ -125,7 +126,7 @@ component LivePill inherits Rectangle {
         if root.has-stats: HorizontalLayout {
             spacing: 4px;
             Text { text: root.lobbies-text; color: Theme.pill-value; font-size: 13px; font-weight: 700; vertical-alignment: center; }
-            Text { text: root.de ? "offene Lobbys" : "open lobbies"; color: Theme.pill-text; font-size: 13px; vertical-alignment: center; }
+            Text { text: @tr("open lobby" | "open lobbies" % root.lobbies); color: Theme.pill-text; font-size: 13px; vertical-alignment: center; }
         }
         if !root.has-stats: Text {
             text: root.note;
@@ -138,7 +139,6 @@ component LivePill inherits Rectangle {
 
 // "Patch notes / What's new in <release> →", bottom left of the hero.
 component PatchNotesCard inherits Rectangle {
-    in property <bool> de;
     in property <string> release;
     callback clicked();
     width: 340px;
@@ -148,7 +148,7 @@ component PatchNotesCard inherits Rectangle {
     border-width: 1px;
     border-color: touch.has-hover ? Theme.tan-ring : Theme.line;
     accessible-role: button;
-    accessible-label: root.de ? "Patchnotes" : "Patch notes";
+    accessible-label: @tr("Patch notes");
     accessible-action-default => { root.clicked(); }
     animate border-color { duration: 150ms; }
     VerticalLayout {
@@ -156,9 +156,9 @@ component PatchNotesCard inherits Rectangle {
         width: parent.width - 16px - 46px;
         alignment: center;
         spacing: 3px;
-        Text { text: root.de ? "Patchnotes" : "Patch notes"; color: Theme.tan; font-size: 11px; font-weight: 700; }
+        Text { text: @tr("Patch notes"); color: Theme.tan; font-size: 11px; font-weight: 700; }
         Text {
-            text: (root.de ? "Neu in " : "What's new in ") + root.release;
+            text: @tr("What's new in {}", root.release);
             color: Theme.text;
             font-size: 14px;
             font-weight: 700;
@@ -339,7 +339,7 @@ component PlayButton inherits Rectangle {
                 // Long German labels step down so they stay inside the button.
                 font-size: root.text.character-count > 14 ? 16px : 20px;
                 font-weight: 700;
-                letter-spacing: root.text.character-count > 14 ? 0.5px : 0.8px;
+                letter-spacing: Theme.tracking(root.text.character-count > 14 ? 0.5px : 0.8px);
                 vertical-alignment: center;
             }
         }
@@ -426,12 +426,14 @@ component ProgressButton inherits Rectangle {
 // runs before the focused control sees the key): in Options it leaves a text box first, then
 // behaves like Back (with the unapplied-changes question), as `MainWindow_PreviewKeyDown` does.
 export component LauncherScreen inherits FocusScope {
-    in property <bool> de;
     in property <string> game-path;
     in property <string> storage-note;
     in-out property <int> launcher-view;
     in-out property <int> options-tab;
     in-out property <int> options-prompt;
+    // The UI language (index of `Language::ALL`), changed from Options > Content & plugins.
+    in-out property <int> language;
+    callback language-changed(int);
     in-out property <int> channel;
     // The channel menu of the version picker is open (in-out so the screenshot example can open it).
     in-out property <bool> channel-menu-open;
@@ -525,9 +527,9 @@ export component LauncherScreen inherits FocusScope {
 
     private property <length> gutter: 28px;
     private property <bool> home: root.launcher-view == 0;
-    private property <string> live-name: root.de ? "Live-Client" : "Live client";
-    private property <string> test-name: root.de ? "Testumgebung" : "Test environment";
-    private property <string> test-version: root.de ? "Test-Build" : "Test build";
+    private property <string> live-name: @tr("Live client");
+    private property <string> test-name: @tr("Test environment");
+    private property <string> test-version: @tr("Test build");
     // The note line under the status: a launch error wins over the state note.
     private property <string> note: root.launch-error != "" ? root.launch-error : root.status-note;
     private property <string> note-tone: root.launch-error != "" ? "danger" : root.status-note-tone;
@@ -565,13 +567,13 @@ export component LauncherScreen inherits FocusScope {
             width: self.preferred-width;
             spacing: 28px;
             HeaderTab {
-                text: root.de ? "Spielen" : "Play";
+                text: @tr("Play");
                 current: root.home;
                 clicked => { root.go-home(); }
             }
             // Replays and Versions tabs go here (out of scope for v1).
             HeaderTab {
-                text: root.de ? "Patchnotes" : "Patch notes";
+                text: @tr("Patch notes");
                 enabled: root.patch-notes-available;
                 clicked => { root.open-patch-notes(); }
             }
@@ -580,7 +582,7 @@ export component LauncherScreen inherits FocusScope {
             x: controls.x - 8px - self.width;
             y: (parent.height - self.height) / 2;
             icon: "cog";
-            label: root.de ? "Optionen" : "Options";
+            label: @tr("Options");
             active: root.launcher-view == 1;
             enabled: root.options-enabled;
             clicked => { root.launcher-view = 1; }
@@ -589,7 +591,7 @@ export component LauncherScreen inherits FocusScope {
             x: options-button.x - self.width;
             y: (parent.height - self.height) / 2;
             icon: "help";
-            label: root.de ? "Hilfe" : "Help";
+            label: @tr("Help");
             clicked => { root.open-help(); }
         }
         controls := WindowControls {
@@ -629,17 +631,16 @@ export component LauncherScreen inherits FocusScope {
         if root.has-stats || root.home-note != "": LivePill {
             x: 40px;
             y: 152px;
-            de: root.de;
             has-stats: root.has-stats;
             players-text: root.players-text;
             lobbies-text: root.lobbies-text;
+            lobbies: root.lobbies;
             note: root.home-note;
             checking: root.home-state == 1;
         }
         if root.patch-notes-available: PatchNotesCard {
             x: 40px;
             y: parent.height - 28px - self.height;
-            de: root.de;
             release: root.patch-notes-release;
             clicked => { root.open-patch-notes(); }
         }
@@ -777,8 +778,9 @@ export component LauncherScreen inherits FocusScope {
     if root.launcher-view == 1: OptionsView {
         y: header.height;
         height: root.height - header.height;
-        de: root.de;
         game-path: root.game-path;
+        language <=> root.language;
+        language-changed(index) => { root.language-changed(index); }
         tab <=> root.options-tab;
         prompt <=> root.options-prompt;
         storage-note: root.storage-note;
@@ -823,7 +825,7 @@ export component LauncherScreen inherits FocusScope {
                 padding-left: 10px;
                 height: 24px;
                 Text {
-                    text: root.de ? "Kanal" : "Channel";
+                    text: @tr("Channel");
                     color: Theme.muted;
                     font-size: 11px;
                     font-weight: 700;

@@ -69,7 +69,7 @@ export component Section inherits VerticalLayout {
             color: Theme.tan;
             font-size: 12px;
             font-weight: 700;
-            letter-spacing: 1.4px;
+            letter-spacing: Theme.tracking(1.4px);
             overflow: elide;
         }
         if root.note != "": Text {
@@ -316,8 +316,8 @@ export component DualHeader inherits Rectangle {
     height: 30px;
     HorizontalLayout {
         alignment: end;
-        Text { width: 84px; text: root.first; color: Theme.tan; font-size: 13px; font-weight: 700; letter-spacing: 0.6px; horizontal-alignment: center; vertical-alignment: bottom; }
-        Text { width: 84px; text: root.second; color: Theme.tan; font-size: 13px; font-weight: 700; letter-spacing: 0.6px; horizontal-alignment: center; vertical-alignment: bottom; }
+        Text { width: 84px; text: root.first; color: Theme.tan; font-size: 13px; font-weight: 700; letter-spacing: Theme.tracking(0.6px); horizontal-alignment: center; vertical-alignment: bottom; }
+        Text { width: 84px; text: root.second; color: Theme.tan; font-size: 13px; font-weight: 700; letter-spacing: Theme.tracking(0.6px); horizontal-alignment: center; vertical-alignment: bottom; }
     }
     Rectangle {
         y: parent.height - 1px;

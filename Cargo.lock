@@ -1672,6 +1672,7 @@ dependencies = [
  "regex",
  "reqwest",
  "rfd",
+ "rspolib",
  "serde",
  "serde_json",
  "sha2",

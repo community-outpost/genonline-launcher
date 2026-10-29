@@ -13,7 +13,7 @@ use generals_online_prototype::{
     log, mapcache,
     options_text::{self, Latest},
     patch::PatchDetector,
-    process, shell, text,
+    process, shell, text, tr,
     version::{self, PatchStatus},
 };
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
@@ -218,11 +218,7 @@ pub fn apply_content(ui: &App, shared: &Shared) {
             )));
         }
         None => {
-            let checking = if language == Language::German {
-                "Wird gepr\u{fc}ft"
-            } else {
-                "Checking"
-            };
+            let checking = tr!(language, "Checking");
             c.set_maps_status(checking.into());
             c.set_maps_tone("muted".into());
             c.set_mapcache_status(checking.into());
