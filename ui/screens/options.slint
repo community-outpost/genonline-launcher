@@ -85,10 +85,17 @@ component GroupLabel inherits Rectangle {
     }
 }
 
-// A column that scrolls with the mouse wheel and shows a thin thumb. Children stack vertically.
+// A column that scrolls with the mouse wheel and shows a thin scroll bar while its content
+// overflows. The bar sits in the margin of the content pane (see `OptionsView`): 4 px from the
+// window edge, as tall as the column and never over a control, and it is mirrored with the layout.
 component ScrollColumn inherits Rectangle {
     in property <length> gap: 0px;
-    clip: true;
+    // The end padding of the content pane (`OptionsView`), where the bar goes.
+    private property <length> margin: 18px;
+    private property <length> bar-width: 6px;
+    private property <length> bar-inset: 4px;
+    private property <bool> overflows: flick.content-height > flick.height + 1px;
+    // The Flickable clips its own content; the bar is drawn past the end of the column.
     flick := Flickable {
         x: 0px;
         y: 0px;
@@ -97,7 +104,7 @@ component ScrollColumn inherits Rectangle {
         content-width: self.width;
         content-height: max(column.preferred-height, self.height);
         column := VerticalLayout {
-            // The 14 px strip for the scroll thumb is at the end edge.
+            // The 14 px strip of the column stays empty, so the content ends 32 px from the edge.
             x: Locale.rtl ? 14px : 0px;
             y: 0px;
             width: flick.content-width - 14px;
@@ -108,15 +115,17 @@ component ScrollColumn inherits Rectangle {
             @children
         }
     }
-    if flick.content-height > flick.height + 1px: Rectangle {
-        x: Locale.end-x(1px, self.width, parent.width);
+    if root.overflows: bar := Rectangle {
+        x: Locale.end-x(-(root.margin - root.bar-inset), root.bar-width, parent.width);
         y: 0px;
-        width: 4px;
+        width: root.bar-width;
         height: parent.height;
+        border-radius: root.bar-width / 2;
+        background: Theme.line.with-alpha(0.3);
         Rectangle {
             width: parent.width;
-            border-radius: 2px;
-            background: Theme.line;
+            border-radius: parent.border-radius;
+            background: Theme.empty.with-alpha(0.65);
             height: max(32px, parent.height * flick.height / flick.content-height);
             y: (parent.height - self.height) * (-flick.content-y) / max(1px, flick.content-height - flick.height);
         }

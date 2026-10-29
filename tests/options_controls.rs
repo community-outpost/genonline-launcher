@@ -696,3 +696,46 @@ fn setting_descriptions_fit_one_line_at_the_design_width() {
         );
     }
 }
+
+/// The scroll bars of the open page (there is at most one).
+fn scroll_bars(app: &App) -> Vec<ElementHandle> {
+    ElementQuery::from_root(app)
+        .match_id("ScrollColumn::bar")
+        .find_all()
+}
+
+#[test]
+fn the_scroll_bar_hugs_the_window_edge_and_only_shows_on_overflow() {
+    platform();
+    let app = App::new().unwrap();
+    app.show().unwrap();
+    let model = model();
+
+    // Audio has four rows: nothing to scroll, no bar.
+    open(&app, 2, &model);
+    app.window().set_size(slint::LogicalSize::new(960., 600.));
+    slint::platform::update_timers_and_animations();
+    assert!(
+        scroll_bars(&app).is_empty(),
+        "a short page has no scroll bar"
+    );
+
+    // Gameplay overflows 960 x 600: the bar is 4 px from the window edge, in the margin of the
+    // content pane, and spans the scrolling column only (below the title, above the window end).
+    open(&app, 0, &model);
+    app.window().set_size(slint::LogicalSize::new(960., 600.));
+    slint::platform::update_timers_and_animations();
+    let bars = scroll_bars(&app);
+    assert_eq!(bars.len(), 1);
+    let (at, size) = (bars[0].absolute_position(), bars[0].size());
+    assert_eq!(at.x + size.width, 960. - 4., "4 px from the right edge");
+    assert!(size.width <= 6. && at.y >= 96. && at.y + size.height <= 600.);
+
+    // Mirrored: the bar is at the left edge in Arabic.
+    app.global::<Locale>().set_rtl(true);
+    slint::platform::update_timers_and_animations();
+    let bars = scroll_bars(&app);
+    assert_eq!(bars.len(), 1);
+    assert_eq!(bars[0].absolute_position().x, 4., "4 px from the left edge");
+    app.global::<Locale>().set_rtl(false);
+}
