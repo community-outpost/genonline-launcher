@@ -1,4 +1,4 @@
-//! The elevated update helper: the same `Launcher.exe`, copied into the staging folder and started
+//! The elevated update helper: the same `GenOnlineLauncher.exe`, copied into the staging folder and started
 //! through `runas` (spec 4.5, 15 and 16(b)).
 //!
 //! Command lines (the C# contract, `LauncherUpdateService.cs:388-409`, `:467-483`):
@@ -36,7 +36,7 @@ pub const APPLY_UPDATE: &str = "--apply-update";
 pub const APPLY_INITIAL_SETUP: &str = "--apply-initial-game-setup";
 pub const RECOVER_UPDATE: &str = "--recover-update";
 /// The helper copy must have exactly this name (`ValidateTrackedSetupPaths`).
-pub const HELPER_EXE: &str = "Launcher.exe";
+pub const HELPER_EXE: &str = "GenOnlineLauncher.exe";
 /// Exit codes: success, failure, restart required (tracked), tracked failure (`ERROR_INSTALL_FAILURE`).
 pub const EXIT_OK: i32 = 0;
 pub const EXIT_FAILED: i32 = 1;
@@ -432,7 +432,7 @@ fn same_file_path(a: &Path, b: &Path) -> bool {
     fsutil::is_within_or_equal(a, b) && fsutil::is_within_or_equal(b, a)
 }
 
-/// The helper must run as `<staging>\helper\Launcher.exe`, with no link on the staging path, the
+/// The helper must run as `<staging>\helper\GenOnlineLauncher.exe`, with no link on the staging path, the
 /// helper folder or the payload (`ValidateTrackedSetupPaths`; checked in both modes here).
 fn validate_helper_location(staging: &Path, current: Option<&Path>) -> Result<(), UpdateError> {
     let staging = std::path::absolute(staging)?;
@@ -631,14 +631,20 @@ mod tests {
 
     #[test]
     fn apply_arguments_round_trip() {
-        let args = apply_arguments(&request(), Path::new(r"C:\L\Launcher.exe"), 42, None, false);
+        let args = apply_arguments(
+            &request(),
+            Path::new(r"C:\L\GenOnlineLauncher.exe"),
+            42,
+            None,
+            false,
+        );
         assert_eq!(args.len(), 15);
         assert!(is_helper_invocation(&args));
         assert_eq!(
             parse(&args).unwrap(),
             HelperCommand::Apply {
                 request: request(),
-                restart_executable: Some(PathBuf::from(r"C:\L\Launcher.exe")),
+                restart_executable: Some(PathBuf::from(r"C:\L\GenOnlineLauncher.exe")),
                 parent_pid: Some(42),
                 data_dir: None,
                 play_after: false,
@@ -660,7 +666,7 @@ mod tests {
 
     #[test]
     fn update_and_play_is_carried_by_an_optional_argument() {
-        let exe = Path::new(r"C:\L\Launcher.exe");
+        let exe = Path::new(r"C:\L\GenOnlineLauncher.exe");
         // Not asked for: the argument is absent, and the parser says no.
         let plain = apply_arguments(&request(), exe, 42, None, false);
         assert!(!plain.iter().any(|a| a == "--play-after"));
@@ -814,10 +820,11 @@ mod tests {
         std::fs::create_dir_all(staging.join("helper")).unwrap();
         std::fs::create_dir_all(staging.join("payload")).unwrap();
         std::fs::write(staging.join("helper").join(HELPER_EXE), "exe").unwrap();
-        let exe = staging.join("helper").join("launcher.EXE");
+        let exe = staging.join("helper").join("genonlinelauncher.EXE");
         assert!(validate_helper_location(&staging, Some(&exe)).is_ok());
         assert!(
-            validate_helper_location(&staging, Some(&dir.path().join("Launcher.exe"))).is_err()
+            validate_helper_location(&staging, Some(&dir.path().join("GenOnlineLauncher.exe")))
+                .is_err()
         );
         assert!(validate_helper_location(&staging, None).is_err());
     }

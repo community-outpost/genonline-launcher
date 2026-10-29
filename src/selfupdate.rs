@@ -21,7 +21,7 @@
 //! 4. `SelfUpdateClient::install` hands the verified bytes to `cargo-packager-updater`, which
 //!    writes them to a temporary file, starts the NSIS Setup passively with `/P /R` (progress
 //!    window only, no questions) and exits this process. Setup replaces the files and starts
-//!    `Launcher.exe` again. Setup is never started while the game runs (`install_gate`).
+//!    `GenOnlineLauncher.exe` again. Setup is never started while the game runs (`install_gate`).
 
 use crate::config::LauncherUpdates;
 use cargo_packager_updater::{

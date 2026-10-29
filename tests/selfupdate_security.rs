@@ -1,7 +1,7 @@
 //! The self-update's trust rules against a local scripted HTTP server: signature, size caps,
 //! redirects and the binding of the offered version to the signed Setup.
 //!
-//! The built `Launcher.exe` stands in for Setup: it is a PE file whose version resource carries the
+//! The built `GenOnlineLauncher.exe` stands in for Setup: it is a PE file whose version resource carries the
 //! package version (stamped by `build.rs`, like NSIS stamps the real Setup), so
 //! `selfupdate::setup_version` can be exercised on real bytes. Signatures come from a throwaway key
 //! pair generated per test (`minisign`), formatted like `cargo packager signer`.
@@ -154,7 +154,7 @@ fn version(text: &str) -> Version {
 
 /// The Setup stand-in and its package version.
 fn setup_bytes() -> Vec<u8> {
-    std::fs::read(env!("CARGO_BIN_EXE_Launcher")).expect("the built Launcher.exe")
+    std::fs::read(env!("CARGO_BIN_EXE_GenOnlineLauncher")).expect("the built GenOnlineLauncher.exe")
 }
 
 fn manifest(offered: &str, setup_url: &str, signature: &str) -> String {

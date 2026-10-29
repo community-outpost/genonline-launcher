@@ -33,7 +33,7 @@ Release notes text for the manifest.
 Parallel cargo jobs (LLVM can run out of memory at full parallelism). Default 4.
 
 .PARAMETER SkipCargoBuild
-Package the existing target/release/Launcher.exe.
+Package the existing target/release/GenOnlineLauncher.exe.
 #>
 [CmdletBinding()]
 param(
@@ -51,7 +51,7 @@ $ErrorActionPreference = 'Stop'
 $project = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $artifacts = Join-Path $project 'artifacts'
 $outputDir = Join-Path $artifacts 'installer'
-$exe = Join-Path $project 'target/release/Launcher.exe'
+$exe = Join-Path $project 'target/release/GenOnlineLauncher.exe'
 $publicKeyFile = Join-Path $PSScriptRoot 'updater.key.pub'
 
 function Assert-Inside([string]$Path, [string]$Root) {
@@ -88,27 +88,27 @@ if (-not $SkipCargoBuild) {
     Invoke-Native 'cargo build --release' { cargo build --release -j $Jobs --manifest-path (Join-Path $project 'Cargo.toml') }
 }
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Missing $exe." }
-if ((Get-PeMachine $exe) -ne 0x8664) { throw 'Launcher.exe must be an x86_64 executable (the NSIS Setup is built for x64).' }
+if ((Get-PeMachine $exe) -ne 0x8664) { throw 'GenOnlineLauncher.exe must be an x86_64 executable (the NSIS Setup is built for x64).' }
 $raw = (Get-Item -LiteralPath $exe).VersionInfo
 $exeVersion = '{0}.{1}.{2}' -f $raw.FileMajorPart, $raw.FileMinorPart, $raw.FileBuildPart
 $cargo = Get-Content -LiteralPath (Join-Path $project 'Cargo.toml') -Raw
 if ($cargo -notmatch '(?m)^version = "(\d+\.\d+\.\d+)"') { throw 'Cargo.toml has no package version.' }
 $version = $Matches[1]
 if ($exeVersion -ne $version -or $raw.FilePrivatePart -ne 0) {
-    throw "Launcher.exe FileVersion $($raw.FileVersion) does not match the Cargo.toml version $version (rebuild without -SkipCargoBuild)."
+    throw "GenOnlineLauncher.exe FileVersion $($raw.FileVersion) does not match the Cargo.toml version $version (rebuild without -SkipCargoBuild)."
 }
 $crt = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
 if ($crt -match '(?i)(vcruntime140(_1)?|msvcp140)\.dll') {
-    throw "Launcher.exe imports $($Matches[0]): the static CRT (.cargo/config.toml) is not in effect."
+    throw "GenOnlineLauncher.exe imports $($Matches[0]): the static CRT (.cargo/config.toml) is not in effect."
 }
-Write-Host "Launcher.exe $version (x86_64, no CRT DLL imports)"
+Write-Host "GenOnlineLauncher.exe $version (x86_64, no CRT DLL imports)"
 
 # ---- 2. cargo-packager (NSIS) ----------------------------------------------------------------
 if (-not (Get-Command cargo-packager -ErrorAction SilentlyContinue)) {
     throw 'cargo-packager is not installed: cargo install cargo-packager --locked'
 }
 [IO.Directory]::CreateDirectory((Assert-Inside $outputDir $project)) | Out-Null
-$produced = Join-Path $outputDir "Launcher_${version}_x64-setup.exe"
+$produced = Join-Path $outputDir "GenOnlineLauncher_${version}_x64-setup.exe"
 $setup = Join-Path $outputDir "GeneralsOnlineSetup-$version.exe"
 foreach ($stale in @($produced, $setup, "$setup.sig", (Join-Path $outputDir 'installer-release.json'))) {
     if (Test-Path -LiteralPath $stale) { Remove-Item -LiteralPath $stale }

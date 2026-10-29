@@ -2,7 +2,7 @@ fn main() {
     slint_build::compile("ui/app.slint").expect("compile launcher UI");
     // `Cargo.toml` is the single source of the launcher version: the self-update compares
     // `CARGO_PKG_VERSION` with the release manifest, cargo-packager stamps the same value on the
-    // installer, and the PE version resource of `Launcher.exe` is generated from it below.
+    // installer, and the PE version resource of `GenOnlineLauncher.exe` is generated from it below.
     println!("cargo:rerun-if-changed=Cargo.toml");
     #[cfg(windows)]
     embed_windows_resources();
@@ -53,8 +53,8 @@ fn embed_windows_resources() {
          VALUE \"CompanyName\", \"Generals Online community\"\n\
          VALUE \"FileDescription\", \"Generals Online Launcher\"\n\
          VALUE \"FileVersion\", \"{version}\"\n\
-         VALUE \"InternalName\", \"Launcher\"\n\
-         VALUE \"OriginalFilename\", \"Launcher.exe\"\n\
+         VALUE \"InternalName\", \"GenOnlineLauncher\"\n\
+         VALUE \"OriginalFilename\", \"GenOnlineLauncher.exe\"\n\
          VALUE \"ProductName\", \"Generals Online\"\n\
          VALUE \"ProductVersion\", \"{version}\"\n\
          END\n\

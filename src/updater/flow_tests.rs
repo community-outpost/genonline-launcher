@@ -550,7 +550,7 @@ struct InProcessElevator {
 
 impl Elevator for InProcessElevator {
     fn launch(&self, program: &Path, args: &[OsString], _working_dir: &Path) -> io::Result<()> {
-        assert!(program.ends_with("helper\\Launcher.exe"));
+        assert!(program.ends_with("helper\\GenOnlineLauncher.exe"));
         let command = helper::parse(args).map_err(io::Error::other)?;
         *self.system.exe.lock().unwrap() = Some(program.to_path_buf());
         *self.exit_code.lock().unwrap() = Some(helper::execute(command, &self.system));
@@ -646,7 +646,7 @@ async fn update_end_to_end_with_a_mock_cdn() {
         &check.manifest,
         check.approved_crc
     ));
-    let launcher_exe = fx.dir.path().join("Launcher.exe");
+    let launcher_exe = fx.dir.path().join("GenOnlineLauncher.exe");
     fs::write(&launcher_exe, b"launcher").unwrap();
     let phases = Arc::new(Mutex::new(Vec::new()));
     let seen = phases.clone();
@@ -791,7 +791,7 @@ async fn a_failed_apply_reports_the_rollback_to_the_relaunched_launcher() {
     let data_dir = fx.dir.path().join("data");
     let args = helper::apply_arguments(
         &request(&fx, &staging, false),
-        Path::new("Launcher.exe"),
+        Path::new("GenOnlineLauncher.exe"),
         9,
         Some(&data_dir),
         true,

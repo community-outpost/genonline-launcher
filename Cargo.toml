@@ -8,10 +8,11 @@ edition = "2024"
 license = "GPL-3.0-only"
 publish = false
 
-# The shipped executable must be `Launcher.exe`: the elevated update helper is a copy of it named
-# exactly that (porting spec 4.5), and the Burn installer starts `Launcher.exe` as its worker.
+# The shipped executable is `GenOnlineLauncher.exe`. Its name must match `updater::helper::HELPER_EXE`:
+# the elevated update helper is a copy of the running exe and is validated by that name (porting spec 4.5).
+# It is not `Launcher.exe` so it does not collide with the C# launcher, and the installer closes by name.
 [[bin]]
-name = "Launcher"
+name = "GenOnlineLauncher"
 path = "src/main.rs"
 
 [dependencies]
@@ -89,8 +90,8 @@ formats = ["nsis"]
 out-dir = "artifacts/installer"
 binaries-dir = "target/release"
 icons = ["installer/generals-online.ico"]
-# The executable must stay `Launcher.exe`: the elevated update helper is a copy of it.
-binaries = [{ path = "Launcher", main = true }]
+# The executable name must match `updater::helper::HELPER_EXE` (the elevated helper is a copy of it).
+binaries = [{ path = "GenOnlineLauncher", main = true }]
 
 [package.metadata.packager.windows]
 # Refuse to install over a newer version (a silent Setup aborts; the graphical one disables the
@@ -99,7 +100,7 @@ allow-downgrades = false
 # Code signing is optional until a certificate exists (installer/README.md, "Code signing"):
 # set `certificate-thumbprint` (SHA-1 of a certificate in the current user's store) together with
 # `digest-algorithm = "sha256"`, `tsp = true` and `timestamp-url = "http://timestamp.digicert.com"`,
-# or give `sign-command` a command with `%1` for the file to sign. It then signs Launcher.exe,
+# or give `sign-command` a command with `%1` for the file to sign. It then signs GenOnlineLauncher.exe,
 # the uninstaller and Setup.
 
 [package.metadata.packager.nsis]

@@ -52,7 +52,7 @@ pub fn cleanup_stale(updates_root: &Path) {
 }
 
 /// `PrepareGameUpdateAsync`: staging folder `<updates>\<identity>-<token>` with `package.zip`,
-/// `payload\` and `helper\Launcher.exe` (a copy of `current_exe`). Everything is removed again
+/// `payload\` and `helper\GenOnlineLauncher.exe` (a copy of `current_exe`). Everything is removed again
 /// on failure or cancellation.
 pub async fn prepare(
     client: &UpdateClient,
