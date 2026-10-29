@@ -64,7 +64,6 @@ component TitleButton inherits Rectangle {
         y: (parent.height - self.height) / 2;
         name: root.icon;
         size: 16px;
-        weight: 0.09;
         tint: root.active ? Theme.tan : (touch.has-hover && root.enabled ? Theme.text : Theme.muted);
     }
     touch := TouchArea {
@@ -154,8 +153,7 @@ component StatusChip inherits Rectangle {
         width: parent.width - 24px;
         spacing: 5px;
         icon: root.warn ? "alert" : "check";
-        icon-size: root.warn ? 12px : 11px;
-        weight: root.warn ? 0.1 : 0.125;
+        icon-size: 13px;
         tint: root.warn ? Theme.tan : Theme.green;
         text: root.fits ? root.full : root.short;
         text-color: root.warn ? Theme.tan : Theme.muted;
@@ -333,7 +331,6 @@ component PatchNotesCard inherits Rectangle {
         y: (parent.height - self.height) / 2;
         name: "arrow-right";
         size: 16px;
-        weight: 0.083;
         tint: touch.has-hover ? Theme.sand : Theme.tan;
     }
     touch := TouchArea {
@@ -365,7 +362,6 @@ component LauncherUpdateNotice inherits Rectangle {
         width: parent.width - 28px;
         icon: root.enabled ? "download" : "refresh";
         icon-size: 14px;
-        weight: 0.1;
         tint: Theme.tan;
         text: root.text;
         font-size: 12px;
@@ -417,8 +413,7 @@ component VersionPicker inherits Rectangle {
         x: Locale.end-x(14px, self.width, parent.width);
         y: (parent.height - self.height) / 2;
         name: "chevron-up";
-        size: 12px;
-        weight: 0.104;
+        size: 14px;
         tint: Theme.muted;
     }
     touch := TouchArea {
@@ -487,8 +482,6 @@ component PlayButton inherits Rectangle {
         IconLabel {
             spacing: 12px;
             icon: "play";
-            filled: true;
-            weight: 0;
             tint: Theme.ink;
             text: root.text.to-uppercase();
             text-color: Theme.ink;
@@ -566,7 +559,6 @@ component ProgressButton inherits Rectangle {
     if root.armed: IconLabel {
         icon: "x";
         icon-size: 14px;
-        weight: 0.13;
         tint: Theme.text;
         text: root.cancel-text;
         font-size: 17px;
@@ -733,7 +725,7 @@ export component LauncherScreen inherits FocusScope {
         options-button := TitleButton {
             x: Locale.rtl ? root.gutter : parent.width - 92px - 6px - self.width;
             y: (parent.height - self.height) / 2;
-            icon: "cog";
+            icon: "settings";
             label: @tr("Options");
             active: root.launcher-view == 1;
             enabled: root.options-enabled;

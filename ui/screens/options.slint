@@ -170,7 +170,7 @@ component PathRow inherits Rectangle {
         border-color: open-touch.has-hover ? Theme.tan : Theme.tan-ring;
         background: open-touch.has-hover ? Theme.tan-10 : transparent;
         IconLabel {
-            icon: "folder";
+            icon: "folder-open";
             tint: Theme.tan;
             text: @tr("Open");
             font-size: 14px;
@@ -825,7 +825,7 @@ export component OptionsView inherits Rectangle {
                             GoButton {
                                 compact: true;
                                 kind: "outline";
-                                icon: "clipboard";
+                                icon: "copy";
                                 text: Diagnostics.copied ? (@tr("Copied"))
                                     : Diagnostics.copy-failed ? (@tr("Retry copy"))
                                     : (@tr("Copy report"));
@@ -852,7 +852,7 @@ export component OptionsView inherits Rectangle {
                             GoButton {
                                 compact: true;
                                 kind: "outline";
-                                icon: "clipboard";
+                                icon: "copy";
                                 text: Diagnostics.copied ? (@tr("Copied"))
                                     : Diagnostics.copy-failed ? (@tr("Retry copy"))
                                     : (@tr("Copy report"));

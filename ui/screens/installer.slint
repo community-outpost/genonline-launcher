@@ -430,11 +430,11 @@ export component InstallerScreen inherits Rectangle {
                                 invalid: root.error-message != "";
                                 accepted => { root.advance(); }
                             }
-                            GoButton { kind: "outline"; text: @tr("Browse"); icon: "folder"; clicked => { root.browse(); } }
+                            GoButton { kind: "outline"; text: @tr("Browse"); icon: "folder-open"; clicked => { root.browse(); } }
                         }
                         if Locale.rtl: HorizontalLayout {
                             spacing: 10px;
-                            GoButton { kind: "outline"; text: @tr("Browse"); icon: "folder"; clicked => { root.browse(); } }
+                            GoButton { kind: "outline"; text: @tr("Browse"); icon: "folder-open"; clicked => { root.browse(); } }
                             Field {
                                 text <=> root.game-path;
                                 placeholder: "C:\\Games\\Zero Hour";

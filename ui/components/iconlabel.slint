@@ -10,8 +10,6 @@ export component IconLabel inherits HorizontalLayout {
     in property <string> icon;
     in property <length> icon-size: 16px;
     in property <color> tint: Theme.text;
-    in property <bool> filled: false;
-    in property <float> weight: 0.085;
     // A direction arrow after the text ("arrow-right" turns around in right-to-left languages).
     in property <string> after-icon;
     in property <length> after-size: 16px;
@@ -38,8 +36,6 @@ export component IconLabel inherits HorizontalLayout {
         name: root.icon;
         size: root.icon-size;
         tint: root.tint;
-        filled: root.filled;
-        weight: root.weight;
     }
     if Locale.rtl && root.after-icon != "": Icon {
         y: (parent.height - self.height) / 2;
@@ -67,7 +63,5 @@ export component IconLabel inherits HorizontalLayout {
         name: root.icon;
         size: root.icon-size;
         tint: root.tint;
-        filled: root.filled;
-        weight: root.weight;
     }
 }

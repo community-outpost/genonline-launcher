@@ -51,7 +51,7 @@ component CaptionButton inherits Rectangle {
         commands: root.glyph == "close" ? "M0 0 L10 10 M10 0 L0 10" : "M0 5 L10 5";
         stroke: touch.has-hover ? (root.danger ? #FFFFFF : Theme.text) : Theme.muted;
         // The stroke of the title bar icons.
-        stroke-width: 1.5px;
+        stroke-width: 1.4px;
         stroke-line-cap: round;
     }
     touch := TouchArea {
