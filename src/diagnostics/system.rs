@@ -3,7 +3,10 @@
 //! machine.
 
 use super::GraphicsAdapter;
-use crate::registry::{self, Hive, View};
+use crate::{
+    registry::{self, Hive, View},
+    vcruntime::{self, RuntimeStatus, RuntimeVersion},
+};
 
 /// `Environment.OSVersion`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,8 +36,9 @@ pub trait SystemInfo: Send + Sync {
     /// "x.x GB" of physical memory, or "Unknown".
     fn ram_amount(&self) -> String;
     fn graphics_adapters(&self) -> Vec<GraphicsAdapter>;
-    /// `HKLM\...\VC\Runtimes\x86` `Installed == 1` in either registry view.
-    fn visual_cpp_x86_installed(&self) -> bool;
+    /// `HKLM\...\VC\Runtimes\X86` in either registry view: missing, older than `minimum`, or
+    /// present (`vcruntime::detect`).
+    fn visual_cpp_x86(&self, minimum: RuntimeVersion) -> RuntimeStatus;
     fn os_version(&self) -> OsVersion;
 }
 
@@ -90,17 +94,8 @@ impl SystemInfo for SystemMachine {
         adapters
     }
 
-    fn visual_cpp_x86_installed(&self) -> bool {
-        [View::Registry32, View::Registry64]
-            .into_iter()
-            .any(|view| {
-                registry::read_u32(
-                    Hive::LocalMachine,
-                    view,
-                    r"SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x86",
-                    "Installed",
-                ) == Some(1)
-            })
+    fn visual_cpp_x86(&self, minimum: RuntimeVersion) -> RuntimeStatus {
+        vcruntime::detect(&vcruntime::SystemRegistry, minimum)
     }
 
     fn os_version(&self) -> OsVersion {
@@ -164,6 +159,8 @@ fn windows_version() -> OsVersion {
 pub struct FakeSystem {
     pub os: OsVersion,
     pub vc: bool,
+    /// The installed version; `None` means exactly the minimum.
+    pub vc_version: Option<RuntimeVersion>,
 }
 
 #[cfg(test)]
@@ -176,6 +173,7 @@ impl Default for FakeSystem {
                 build: 26200,
             },
             vc: true,
+            vc_version: None,
         }
     }
 }
@@ -197,8 +195,14 @@ impl SystemInfo for FakeSystem {
         }]
     }
 
-    fn visual_cpp_x86_installed(&self) -> bool {
-        self.vc
+    fn visual_cpp_x86(&self, minimum: RuntimeVersion) -> RuntimeStatus {
+        match (self.vc, self.vc_version) {
+            (false, _) => RuntimeStatus::Missing,
+            (true, Some(version)) if version < minimum => RuntimeStatus::Outdated { version },
+            (true, version) => RuntimeStatus::Present {
+                version: version.unwrap_or(minimum),
+            },
+        }
     }
 
     fn os_version(&self) -> OsVersion {
@@ -228,7 +232,10 @@ mod tests {
         println!("CPU: {}", system.cpu_name());
         println!("RAM: {}", system.ram_amount());
         println!("GPU: {:?}", system.graphics_adapters());
-        println!("VC++ x86: {}", system.visual_cpp_x86_installed());
+        println!(
+            "VC++ x86: {:?}",
+            system.visual_cpp_x86(RuntimeVersion::new(14, 51, 36247))
+        );
         println!("OS: {}", system.os_version().version_string());
         assert!(system.os_version().at_least_windows_10());
         assert!(system.ram_amount().ends_with(" GB"));

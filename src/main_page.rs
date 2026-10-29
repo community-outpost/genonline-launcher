@@ -8,7 +8,11 @@
 //! "repair recommended" state is a play-bar fact and a Content tab notice, not a page state (see
 //! `version::community_patch_repair_recommended`).
 
-use crate::{api::BasicStats, updater::Progress};
+use crate::{
+    api::BasicStats,
+    updater::Progress,
+    vcruntime::{RuntimeAction, RuntimeStatus},
+};
 
 /// Network availability as the home page shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,11 +131,60 @@ pub enum AutoLaunch {
     Cancel,
 }
 
+/// What a running runtime-only installation is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuntimeStage {
+    Downloading {
+        received: u64,
+        total: u64,
+    },
+    /// Hashing the downloaded installer.
+    Verifying,
+    /// The UAC prompt for the helper is open.
+    WaitingForPermission,
+    /// The helper runs the Microsoft installer; the launcher is about to close.
+    Applying,
+}
+
+/// The Visual C++ runtime part of the home (new in the port, see `docs/PORT_STATUS.md`): the
+/// game needs it, the launcher installs it through the elevated helper, and only after a click.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RuntimeState {
+    /// Not looked at yet: nothing is offered.
+    Unknown,
+    /// Installed and recent enough.
+    Ready,
+    /// Missing, or older than the pinned minimum. `failure` is the last attempt's error text.
+    Needed {
+        outdated: bool,
+        failure: Option<String>,
+    },
+    /// A runtime-only installation runs (started from the home or from Troubleshooting).
+    Installing {
+        stage: RuntimeStage,
+        action: RuntimeAction,
+        /// What the state was before, to go back to it when the attempt fails.
+        outdated: bool,
+    },
+}
+
+impl RuntimeState {
+    pub fn needed(&self) -> bool {
+        matches!(self, Self::Needed { .. })
+    }
+
+    pub fn installing(&self) -> bool {
+        matches!(self, Self::Installing { .. })
+    }
+}
+
 /// What the primary button does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Primary {
     Play,
     PlayOffline,
+    /// "Install game runtime": the Visual C++ runtime is missing or outdated.
+    InstallRuntime,
     /// "Update and play".
     Update,
     /// "Retry update".
@@ -189,6 +242,7 @@ pub struct MainPage {
     pub check_in_flight: bool,
     /// The "What's new" link (spec 4.4).
     pub patch_notes: Option<PatchNotes>,
+    pub runtime: RuntimeState,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -233,6 +287,22 @@ pub enum Event {
     /// "Restore installation".
     RecoveryRequested,
     PatchNotes(Option<PatchNotes>),
+    /// The registry check for the Visual C++ runtime finished (at start and after the game exits).
+    RuntimeChecked(RuntimeStatus),
+    /// "Install game runtime" on the home, or Install / Repair in Troubleshooting.
+    RuntimeInstallRequested(RuntimeAction),
+    RuntimeProgress(Progress),
+    /// The runtime helper was started; the launcher exits so it can run the installer.
+    RuntimeHelperStarted,
+    /// Preparing the runtime failed or was cancelled (`cancelled`: no error to show).
+    RuntimeInstallFailed {
+        message: String,
+        cancelled: bool,
+    },
+    /// The helper's report from the previous run: the runtime setup failed.
+    LastRuntimeFailed {
+        message: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -254,6 +324,8 @@ pub enum Effect {
     ExitForHelper,
     /// Start the elevated helper in recovery mode.
     StartRecovery,
+    /// Download and verify the runtime installer, then start the elevated helper for it.
+    StartRuntimeInstall(RuntimeAction),
 }
 
 impl Default for MainPage {
@@ -268,6 +340,7 @@ impl Default for MainPage {
             update: Update::Idle,
             check_in_flight: false,
             patch_notes: None,
+            runtime: RuntimeState::Unknown,
         }
     }
 }
@@ -289,11 +362,21 @@ impl MainPage {
         self.network != Network::Online
     }
 
+    /// An update or a runtime installation is running.
+    pub fn busy(&self) -> bool {
+        self.update.in_progress() || self.runtime.installing()
+    }
+
+    /// The Visual C++ runtime is missing or outdated: an update started now stages it too.
+    pub fn runtime_needed(&self) -> bool {
+        self.runtime.needed()
+    }
+
     /// Launching is disabled while the game runs, during the network check (spec 13.2: the
     /// primary button starts disabled, so a launch never races the first result) and while an
-    /// update is being installed.
+    /// update or the runtime is being installed.
     pub fn can_play(&self) -> bool {
-        !self.game_running && self.network != Network::Checking && !self.update.in_progress()
+        !self.game_running && self.network != Network::Checking && !self.busy()
     }
 
     /// The primary button and whether it is enabled (spec 13.5 "Primary button").
@@ -308,6 +391,10 @@ impl MainPage {
             // `UpdatePlayButtonAvailability`: Play waits for the update check.
             Update::Checking => (Primary::Play, false),
             update if update.in_progress() => (Primary::Busy, false),
+            _ if self.runtime.installing() => (Primary::Busy, false),
+            // The game does not start without the runtime: it is offered before Play, like an
+            // update. The secondary link is the way around it.
+            _ if self.runtime.needed() => (Primary::InstallRuntime, true),
             _ if self.network == Network::Unavailable => (Primary::PlayOffline, true),
             _ => (Primary::Play, self.can_play()),
         }
@@ -324,13 +411,21 @@ impl MainPage {
             }
             Update::Downloading { .. } | Update::Verifying(_) => (Secondary::Cancel, true),
             Update::RecoveryNeeded => (Secondary::PlayAnyway, self.can_play()),
-            _ => (Secondary::None, false),
+            _ => match self.runtime {
+                RuntimeState::Installing {
+                    stage: RuntimeStage::Downloading { .. } | RuntimeStage::Verifying,
+                    ..
+                } => (Secondary::Cancel, true),
+                RuntimeState::Needed { .. } => (Secondary::PlayAnyway, self.can_play()),
+                _ => (Secondary::None, false),
+            },
         }
     }
 
-    /// The Options button is off while the game runs or an update is being installed.
+    /// The Options button is off while the game runs or an update or the runtime is being
+    /// installed.
     pub fn options_enabled(&self) -> bool {
-        !self.game_running && !self.update.in_progress()
+        !self.game_running && !self.busy()
     }
 
     /// The relaunched launcher after a successful "Update and play": wait for the update check
@@ -355,7 +450,7 @@ impl MainPage {
     }
 
     fn start_check(&mut self, effects: &mut Vec<Effect>) {
-        if self.check_in_flight || self.game_running || self.update.in_progress() {
+        if self.check_in_flight || self.game_running || self.busy() {
             return;
         }
         self.check_in_flight = true;
@@ -451,7 +546,7 @@ impl MainPage {
                 }
             }
             Event::UpdateRequested => {
-                if self.game_running || self.update.in_progress() {
+                if self.game_running || self.busy() {
                     return effects;
                 }
                 match (&self.update, self.update.offer().cloned()) {
@@ -466,7 +561,7 @@ impl MainPage {
                 }
             }
             Event::RepairRequested => {
-                if !self.game_running && !self.update.in_progress() {
+                if !self.game_running && !self.busy() {
                     self.start_update(Offer::repair(), &mut effects);
                 }
             }
@@ -510,10 +605,19 @@ impl MainPage {
                 };
             }
             Event::CancelRequested => {
-                if matches!(
-                    self.update,
-                    Update::Downloading { .. } | Update::Verifying(_)
-                ) {
+                let runtime_download = matches!(
+                    self.runtime,
+                    RuntimeState::Installing {
+                        stage: RuntimeStage::Downloading { .. } | RuntimeStage::Verifying,
+                        ..
+                    }
+                );
+                if runtime_download
+                    || matches!(
+                        self.update,
+                        Update::Downloading { .. } | Update::Verifying(_)
+                    )
+                {
                     effects.push(Effect::CancelUpdate);
                 }
             }
@@ -547,6 +651,80 @@ impl MainPage {
                 }
             }
             Event::PatchNotes(notes) => self.patch_notes = notes,
+            Event::RuntimeChecked(status) => {
+                // The install in progress owns the state; it ends in a relaunch or an event.
+                if self.runtime.installing() {
+                    return effects;
+                }
+                self.runtime = match status {
+                    RuntimeStatus::Present { .. } => RuntimeState::Ready,
+                    RuntimeStatus::Outdated { .. } | RuntimeStatus::Missing => {
+                        let failure = match &self.runtime {
+                            RuntimeState::Needed { failure, .. } => failure.clone(),
+                            _ => None,
+                        };
+                        RuntimeState::Needed {
+                            outdated: matches!(status, RuntimeStatus::Outdated { .. }),
+                            failure,
+                        }
+                    }
+                };
+            }
+            Event::RuntimeInstallRequested(action) => {
+                if self.game_running || self.busy() {
+                    return effects;
+                }
+                let outdated = matches!(self.runtime, RuntimeState::Needed { outdated: true, .. });
+                self.runtime = RuntimeState::Installing {
+                    stage: RuntimeStage::Downloading {
+                        received: 0,
+                        total: 0,
+                    },
+                    action,
+                    outdated,
+                };
+                effects.push(Effect::StartRuntimeInstall(action));
+            }
+            Event::RuntimeProgress(progress) => {
+                if let RuntimeState::Installing { stage, .. } = &mut self.runtime
+                    && *stage != RuntimeStage::Applying
+                {
+                    *stage = match progress {
+                        Progress::Downloading { received, total } => {
+                            RuntimeStage::Downloading { received, total }
+                        }
+                        Progress::Verifying => RuntimeStage::Verifying,
+                        Progress::WaitingForPermission => RuntimeStage::WaitingForPermission,
+                    };
+                }
+            }
+            Event::RuntimeHelperStarted => {
+                if let RuntimeState::Installing { stage, .. } = &mut self.runtime {
+                    *stage = RuntimeStage::Applying;
+                    effects.push(Effect::ExitForHelper);
+                }
+            }
+            Event::RuntimeInstallFailed { message, cancelled } => {
+                if let RuntimeState::Installing {
+                    action, outdated, ..
+                } = self.runtime
+                {
+                    // A repair started while the runtime is present goes back to "ready"; a
+                    // missing runtime is offered again, with the reason unless the user declined.
+                    self.runtime = match action {
+                        RuntimeAction::Repair => RuntimeState::Ready,
+                        RuntimeAction::Install => RuntimeState::Needed {
+                            outdated,
+                            failure: (!cancelled).then_some(message),
+                        },
+                    };
+                }
+            }
+            Event::LastRuntimeFailed { message } => {
+                if let RuntimeState::Needed { failure, .. } = &mut self.runtime {
+                    *failure = Some(message);
+                }
+            }
         }
         effects
     }
@@ -950,5 +1128,283 @@ mod tests {
         assert_eq!(page.update, Update::Idle);
         assert!(page.reduce(Event::RepairRequested).is_empty());
         assert_eq!(page.primary(), (Primary::Busy, false));
+    }
+
+    // ---- Visual C++ runtime -----------------------------------------------------------------
+
+    use crate::vcruntime::{RuntimeAction, RuntimeStatus, RuntimeVersion};
+
+    fn present() -> RuntimeStatus {
+        RuntimeStatus::Present {
+            version: RuntimeVersion::new(14, 51, 36247),
+        }
+    }
+
+    fn outdated() -> RuntimeStatus {
+        RuntimeStatus::Outdated {
+            version: RuntimeVersion::new(14, 30, 1),
+        }
+    }
+
+    /// A page that finished its checks, online and up to date, with the runtime result applied.
+    fn with_runtime(status: RuntimeStatus) -> MainPage {
+        let mut page = entered();
+        page.reduce(stats());
+        page.reduce(Event::RuntimeChecked(status));
+        page
+    }
+
+    #[test]
+    fn a_present_runtime_leaves_play_alone() {
+        for status in [None, Some(present())] {
+            let mut page = entered();
+            page.reduce(stats());
+            if let Some(status) = status {
+                page.reduce(Event::RuntimeChecked(status));
+            }
+            assert_eq!(page.primary(), (Primary::Play, true));
+            assert_eq!(page.secondary(), (Secondary::None, false));
+            assert!(!page.runtime_needed());
+        }
+    }
+
+    #[test]
+    fn a_missing_or_outdated_runtime_is_offered_before_play() {
+        for status in [RuntimeStatus::Missing, outdated()] {
+            let page = with_runtime(status);
+            assert_eq!(page.primary(), (Primary::InstallRuntime, true));
+            // The way around it: the same pattern as the interrupted update.
+            assert_eq!(page.secondary(), (Secondary::PlayAnyway, true));
+            assert!(page.runtime_needed());
+            assert!(page.can_play());
+            assert!(page.options_enabled());
+        }
+        assert_eq!(
+            with_runtime(outdated()).runtime,
+            RuntimeState::Needed {
+                outdated: true,
+                failure: None
+            }
+        );
+    }
+
+    #[test]
+    fn the_runtime_offer_waits_for_the_update_check_and_does_not_hide_an_update() {
+        // While the update check runs, Play stays disabled as before.
+        let mut checking = MainPage::default();
+        checking.reduce(Event::Entered {
+            game_running: false,
+        });
+        checking.reduce(Event::RuntimeChecked(RuntimeStatus::Missing));
+        assert_eq!(checking.primary(), (Primary::Play, false));
+        // An available update comes first; it stages the runtime.
+        let mut page = entered();
+        page.reduce(stats());
+        page.reduce(Event::RuntimeChecked(RuntimeStatus::Missing));
+        page.reduce(Event::UpdateChecked(Some(offer())));
+        assert_eq!(page.primary(), (Primary::Update, true));
+        assert_eq!(page.secondary(), (Secondary::PlayWithoutUpdating, true));
+        assert!(page.runtime_needed());
+        // The update service being down does not hide the runtime.
+        let mut down = MainPage::default();
+        down.reduce(Event::Entered {
+            game_running: false,
+        });
+        down.reduce(stats());
+        down.reduce(Event::UpdateCheckFailed);
+        down.reduce(Event::RuntimeChecked(RuntimeStatus::Missing));
+        assert_eq!(down.primary(), (Primary::InstallRuntime, true));
+    }
+
+    #[test]
+    fn nothing_is_installed_without_a_request() {
+        let mut page = entered();
+        // Detecting a missing runtime only changes what is offered: no effect.
+        assert!(
+            page.reduce(Event::RuntimeChecked(RuntimeStatus::Missing))
+                .is_empty()
+        );
+        assert!(page.reduce(Event::RefreshTick).len() <= 1);
+        assert!(matches!(page.runtime, RuntimeState::Needed { .. }));
+    }
+
+    #[test]
+    fn the_request_starts_one_installation_and_blocks_the_rest() {
+        let mut page = with_runtime(RuntimeStatus::Missing);
+        assert_eq!(
+            page.reduce(Event::RuntimeInstallRequested(RuntimeAction::Install)),
+            [Effect::StartRuntimeInstall(RuntimeAction::Install)]
+        );
+        assert!(page.runtime.installing() && page.busy());
+        assert_eq!(page.primary(), (Primary::Busy, false));
+        assert!(!page.can_play());
+        assert!(!page.options_enabled());
+        // A second click, an update and a repair do nothing meanwhile.
+        assert!(
+            page.reduce(Event::RuntimeInstallRequested(RuntimeAction::Install))
+                .is_empty()
+        );
+        assert!(page.reduce(Event::UpdateRequested).is_empty());
+        assert!(page.reduce(Event::RepairRequested).is_empty());
+        // Download and verification can be cancelled, the prompt and the helper cannot.
+        assert_eq!(page.secondary(), (Secondary::Cancel, true));
+        assert_eq!(page.reduce(Event::CancelRequested), [Effect::CancelUpdate]);
+        page.reduce(Event::RuntimeProgress(Progress::Downloading {
+            received: 5,
+            total: 10,
+        }));
+        assert_eq!(
+            page.runtime,
+            RuntimeState::Installing {
+                stage: RuntimeStage::Downloading {
+                    received: 5,
+                    total: 10
+                },
+                action: RuntimeAction::Install,
+                outdated: false,
+            }
+        );
+        page.reduce(Event::RuntimeProgress(Progress::WaitingForPermission));
+        assert_eq!(page.secondary(), (Secondary::None, false));
+        assert!(page.reduce(Event::CancelRequested).is_empty());
+        // A registry read during the installation does not change the state.
+        assert!(
+            page.reduce(Event::RuntimeChecked(RuntimeStatus::Missing))
+                .is_empty()
+        );
+        assert!(page.runtime.installing());
+        assert_eq!(
+            page.reduce(Event::RuntimeHelperStarted),
+            [Effect::ExitForHelper]
+        );
+        assert!(matches!(
+            page.runtime,
+            RuntimeState::Installing {
+                stage: RuntimeStage::Applying,
+                ..
+            }
+        ));
+        // Late progress cannot move it back.
+        page.reduce(Event::RuntimeProgress(Progress::Verifying));
+        assert!(matches!(
+            page.runtime,
+            RuntimeState::Installing {
+                stage: RuntimeStage::Applying,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn a_failure_offers_the_runtime_again_with_the_reason() {
+        let mut page = with_runtime(outdated());
+        page.reduce(Event::RuntimeInstallRequested(RuntimeAction::Install));
+        page.reduce(Event::RuntimeInstallFailed {
+            message: "The game runtime could not be downloaded.".into(),
+            cancelled: false,
+        });
+        assert_eq!(
+            page.runtime,
+            RuntimeState::Needed {
+                outdated: true,
+                failure: Some("The game runtime could not be downloaded.".into())
+            }
+        );
+        assert_eq!(page.primary(), (Primary::InstallRuntime, true));
+        // A registry read keeps the reason; a later success clears everything.
+        page.reduce(Event::RuntimeChecked(outdated()));
+        assert!(matches!(
+            page.runtime,
+            RuntimeState::Needed {
+                failure: Some(_),
+                ..
+            }
+        ));
+        page.reduce(Event::RuntimeChecked(present()));
+        assert_eq!(page.runtime, RuntimeState::Ready);
+        assert_eq!(page.primary(), (Primary::Play, true));
+    }
+
+    #[test]
+    fn declining_the_prompt_or_cancelling_is_no_error() {
+        let mut page = with_runtime(RuntimeStatus::Missing);
+        page.reduce(Event::RuntimeInstallRequested(RuntimeAction::Install));
+        page.reduce(Event::RuntimeInstallFailed {
+            message: String::new(),
+            cancelled: true,
+        });
+        assert_eq!(
+            page.runtime,
+            RuntimeState::Needed {
+                outdated: false,
+                failure: None
+            }
+        );
+        assert_eq!(page.primary(), (Primary::InstallRuntime, true));
+    }
+
+    #[test]
+    fn a_repair_of_a_present_runtime_returns_to_ready() {
+        let mut page = with_runtime(present());
+        assert_eq!(
+            page.reduce(Event::RuntimeInstallRequested(RuntimeAction::Repair)),
+            [Effect::StartRuntimeInstall(RuntimeAction::Repair)]
+        );
+        page.reduce(Event::RuntimeInstallFailed {
+            message: "x".into(),
+            cancelled: false,
+        });
+        assert_eq!(page.runtime, RuntimeState::Ready);
+        assert_eq!(page.primary(), (Primary::Play, true));
+    }
+
+    #[test]
+    fn the_previous_runs_failure_attaches_to_a_missing_runtime_only() {
+        let mut page = with_runtime(RuntimeStatus::Missing);
+        page.reduce(Event::LastRuntimeFailed {
+            message: "failed".into(),
+        });
+        assert!(matches!(
+            page.runtime,
+            RuntimeState::Needed {
+                failure: Some(_),
+                ..
+            }
+        ));
+        // The runtime is there now (for example after a manual install): nothing to show.
+        let mut ready = with_runtime(present());
+        ready.reduce(Event::LastRuntimeFailed {
+            message: "failed".into(),
+        });
+        assert_eq!(ready.runtime, RuntimeState::Ready);
+    }
+
+    #[test]
+    fn the_runtime_is_never_installed_while_the_game_runs() {
+        let mut page = with_runtime(RuntimeStatus::Missing);
+        page.reduce(Event::GameRunning(true));
+        assert!(
+            page.reduce(Event::RuntimeInstallRequested(RuntimeAction::Install))
+                .is_empty()
+        );
+        assert!(!page.runtime.installing());
+        assert_eq!(page.primary(), (Primary::Busy, false));
+    }
+
+    #[test]
+    fn update_and_play_never_starts_the_game_over_a_missing_runtime() {
+        let mut page = with_runtime(RuntimeStatus::Missing);
+        assert_eq!(page.auto_launch(), AutoLaunch::Cancel);
+        page.reduce(Event::RuntimeChecked(present()));
+        assert_eq!(page.auto_launch(), AutoLaunch::Launch);
+    }
+
+    #[test]
+    fn entering_the_home_forgets_the_runtime_until_it_is_read_again() {
+        let mut page = with_runtime(RuntimeStatus::Missing);
+        page.reduce(Event::Entered {
+            game_running: false,
+        });
+        assert_eq!(page.runtime, RuntimeState::Unknown);
     }
 }

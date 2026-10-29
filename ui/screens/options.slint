@@ -748,6 +748,23 @@ export component OptionsView inherits Rectangle {
                                 clicked => { Diagnostics.repair-installation(); }
                             }
                         }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 10px;
+                            padding-top: 10px;
+                            GoButton {
+                                kind: "outline";
+                                icon: "wrench";
+                                text: "Visual C++: " + Diagnostics.runtime-action-text;
+                                enabled: Diagnostics.runtime-action-enabled;
+                                clicked => { Diagnostics.install-runtime(); }
+                            }
+                        }
+                        if Diagnostics.runtime-message != "": Note {
+                            text: Diagnostics.runtime-message;
+                            color: Diagnostics.runtime-message-error ? Theme.danger-text : Theme.muted;
+                            strong: true;
+                        }
                         if root.eac-message != "": Note {
                             text: root.eac-message;
                             color: root.eac-message-error ? Theme.danger-text : Theme.muted;
@@ -773,6 +790,12 @@ export component OptionsView inherits Rectangle {
                             detail: root.eac-detail;
                             status: root.eac-status;
                             tone: root.eac-tone;
+                        }
+                        DiagLine {
+                            title: root.de ? "Visual-C++-Laufzeit (x86)" : "Visual C++ runtime (x86)";
+                            detail: Diagnostics.runtime-detail;
+                            status: Diagnostics.runtime-status;
+                            tone: Diagnostics.runtime-tone;
                         }
                         DiagLine {
                             title: root.de ? "Netzwerkverbindung" : "Network connection";
