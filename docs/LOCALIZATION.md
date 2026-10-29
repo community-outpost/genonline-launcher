@@ -89,8 +89,8 @@ the moment the language changes (no restart). `Language::is_rtl` feeds the Slint
 always had: the English, German and Russian screenshots are pixel-identical to the ones before the
 mirroring (the one exception is the clock in the `troubleshooting-results` fixture).
 
-What mirrors: the setup wizard (rail, header, footer, plates, step badges), the home (header tabs,
-Help and Options, hero, radar position, logo, live pill, patch notes card, update notice, play bar,
+What mirrors: the setup wizard (rail, header, footer, plates, step badges), the home (tab bar,
+Help and Options in the title bar, hero, radar position, logo, live pill, patch notes card, update notice, play bar,
 version picker and its menu, progress fill), Options (sidebar, title row, every row, slider
 direction, number box suffix, scroll thumb, Apply/Reset bar, prompts) and every dialog. What stays:
 the window controls (always top right: the two title-bar labels trade places around them), the
@@ -122,7 +122,7 @@ edge in English and the right edge in Arabic). The helpers, all in `ui/locale.sl
   (`property <int> i: Locale.rtl ? n - 1 - pos : pos;`: `Segmented`, the folder cards);
 * the row written twice (`if !Locale.rtl: HorizontalLayout {...} if Locale.rtl: HorizontalLayout {...}`
   with the children reversed and `alignment` swapped): the button rows of Options, the live pill,
-  the play-bar facts, the two plates of Review.
+  the two plates of Review.
 
 The English branch must stay the plain layout it was, so that nothing moves in the other languages.
 
@@ -159,6 +159,8 @@ and overrides are not used.**
   `Easy Anti-Cheat ...`) would get a left-to-right base direction and read in the wrong order, so
   that leading run is isolated too (the first strong character outside an isolate sets the
   direction). `text::anticheat_fact` isolates the provider name for the same reason.
+  `text::patch_fact` isolates "Patch 1.0.1" as one run: it is joined with the anti-cheat fact in the
+  status chip, and a bare `Patch <isolated version>` would read `1.0.1 Patch` there.
 * Fixed runs in the Arabic catalog, only where the algorithm gets them wrong: `Visual C++`,
   `Microsoft Visual C++`, the product title `Command & Conquer: Generals - Zero Hour`, `.exe` (the
   leading dot would jump to the other side), `Generals.exe`, `W3DZH.big`, the example path and the
