@@ -155,6 +155,10 @@ and overrides are not used.**
   name keeps its order. Text that is built with `format!` or handed to a Slint `@tr("... {}", x)`
   placeholder must call `language.isolate(value)` itself (see `text::exe_pill`, `patch_pill`,
   `storage_note` and the patch notes release in `src/main.rs`).
+* A message that *starts* with a Latin run and goes on in Arabic (`Community Patch: {}`, `Zero Hour (...)`,
+  `Easy Anti-Cheat ...`) would get a left-to-right base direction and read in the wrong order, so
+  that leading run is isolated too (the first strong character outside an isolate sets the
+  direction). `text::anticheat_fact` isolates the provider name for the same reason.
 * Fixed runs in the Arabic catalog, only where the algorithm gets them wrong: `Visual C++`,
   `Microsoft Visual C++`, the product title `Command & Conquer: Generals - Zero Hour`, `.exe` (the
   leading dot would jump to the other side), `Generals.exe`, `W3DZH.big`, the example path and the
@@ -213,8 +217,9 @@ build used 1000/440 = 1.44).
   height for the Bold yeh (-463), which was never clipped in the UI. 1100/440 was chosen: it keeps
   the descent that already worked and centres best.
 * Line-height consequence: every `Text` without a fixed height is 1.54 em tall instead of 1.44
-  (+0.10 em, 1.3 px at 13 px, 2.4 px at 24 px). Rows that size to their text (Options rows grew from
-  48 to 52 px) follow; boxes with a hard-coded height do not change.
+  (+0.10 em, 1.3 px at 13 px, 2.4 px at 24 px). Boxes with a hard-coded height do not change; the
+  Options rows size to their text, so their vertical padding went from 6 to 3 px to keep them at
+  the 48-49 px they had.
 
 Does Slint really clip a text to its line box? **No.** `sharedparley::draw_text` (Slint 1.18.1)
 only clips to the item *geometry* (the `width` and `height` of the `Text`), and only when

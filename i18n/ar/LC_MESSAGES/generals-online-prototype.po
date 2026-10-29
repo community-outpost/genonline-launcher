@@ -262,11 +262,11 @@ msgstr "أغلق اللعبة قبل إصلاح ذاكرة الخرائط الم
 
 #: src/options_text.rs
 msgid "Community Data Patch does not match any published release"
-msgstr "Community Data Patch لا يطابق أي إصدار منشور"
+msgstr "⁦Community Data Patch⁩ لا يطابق أي إصدار منشور"
 
 #: src/options_text.rs
 msgid "Community Data Patch is missing"
-msgstr "Community Data Patch غير موجود"
+msgstr "⁦Community Data Patch⁩ غير موجود"
 
 #: src/options_text.rs
 msgid "Diagnostics cancelled."
@@ -532,7 +532,7 @@ msgstr "فشل تغيير Easy Anti-Cheat"
 
 #: src/text.rs
 msgid "Easy Anti-Cheat is up to date."
-msgstr "Easy Anti-Cheat محدّث."
+msgstr "⁦Easy Anti-Cheat⁩ محدّث."
 
 #: src/text.rs
 msgid "Enter a full folder path on a local drive, for example C:\\Games\\Zero Hour."
@@ -876,11 +876,11 @@ msgstr "Zero Hour (EA app)"
 
 #: src/text.rs
 msgid "Zero Hour (saved)"
-msgstr "Zero Hour (محفوظ)"
+msgstr "⁦Zero Hour⁩ (محفوظ)"
 
 #: src/text.rs
 msgid "Zero Hour (this folder)"
-msgstr "Zero Hour (هذا المجلد)"
+msgstr "⁦Zero Hour⁩ (هذا المجلد)"
 
 #: src/text.rs
 msgid "Zero Hour needs the Microsoft Visual C++ runtime"
@@ -1103,7 +1103,7 @@ msgstr "إلغاء"
 
 #: ui/screens/options.slint
 msgid "Community patch: {}"
-msgstr "Community Patch: {}"
+msgstr "⁦Community Patch⁩: {}"
 
 #: ui/screens/options.slint
 msgid "Community-maintained bug fixes and multiplayer balance updates."

@@ -131,7 +131,8 @@ export component KeyValue inherits Rectangle {
     height: root.compact ? 40px : 48px;
     Text {
         x: Locale.start-x(0px, self.width, parent.width);
-        width: parent.width * 0.38;
+        // With a value the label gets 38 %; with a control (a pill) it gets all but the control.
+        width: root.value != "" ? parent.width * 0.38 : parent.width - 124px;
         height: parent.height;
         text: root.label;
         horizontal-alignment: Locale.start;

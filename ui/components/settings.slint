@@ -26,8 +26,10 @@ export component SettingRow inherits Rectangle {
     private property <length> column: root.width - root.control-width - 20px;
     private property <length> text-height: label-text.preferred-height
         + (root.hint == "" ? 0px : 2px + hint-box.preferred-height);
-    // 40 px with a label only (room for the 32 px controls), about 48 px with a one-line hint.
-    height: Math.max(40px, Math.ceil((root.text-height + 6px) / 1px) * 1px);
+    // 40 px with a label only (room for the 32 px controls), about 48 px with a one-line hint. The
+    // padding is 3 px (it was 6 px with the 1.44 em line height of the first merged font): the lines
+    // grew with the 1.54 em metrics and the rows keep their height.
+    height: Math.max(40px, Math.ceil((root.text-height + 3px) / 1px) * 1px);
     clip: true;
     label-text := Text {
         x: Locale.start-x(0px, self.width, parent.width);
