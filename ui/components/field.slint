@@ -49,6 +49,8 @@ export component Select inherits Rectangle {
     in property <bool> controlled: false;
     // The 32 px box of the settings pages.
     in property <bool> compact: false;
+    // Off: the select ignores the pointer and cannot take the keyboard focus.
+    in property <bool> enabled: true;
     callback selected(int);
 
     // Long lists (resolutions) scroll inside the popup instead of leaving the window.
@@ -80,6 +82,7 @@ export component Select inherits Rectangle {
         tint: Theme.tan;
     }
     focus := FocusScope {
+        enabled: root.enabled;
         key-pressed(event) => {
             if (event.text == " " || event.text == "\n") {
                 popup.show();
@@ -88,6 +91,7 @@ export component Select inherits Rectangle {
             return reject;
         }
         touch := TouchArea {
+            enabled: root.enabled;
             clicked => {
                 focus.focus();
                 popup.show();
@@ -154,8 +158,16 @@ export component Checkbox inherits Rectangle {
     in property <string> text;
     // The owner keeps `checked` (it is bound from state): the box only reports the toggle.
     in property <bool> controlled: false;
+    // Off: the box ignores the pointer and cannot take the keyboard focus.
+    in property <bool> enabled: true;
+    // The name a screen reader reads (the text of the box when empty).
+    in property <string> accessible-name;
     callback toggled(bool);
 
+    accessible-role: checkbox;
+    accessible-label: root.accessible-name != "" ? root.accessible-name : root.text;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
     min-height: 24px;
     preferred-height: label-row.preferred-height + 2px;
 
@@ -201,6 +213,7 @@ export component Checkbox inherits Rectangle {
         }
     }
     focus := FocusScope {
+        enabled: root.enabled;
         key-pressed(event) => {
             if (event.text == " ") {
                 if (root.controlled) {
@@ -214,6 +227,7 @@ export component Checkbox inherits Rectangle {
             return reject;
         }
         touch := TouchArea {
+            enabled: root.enabled;
             clicked => {
                 focus.focus();
                 if (root.controlled) {

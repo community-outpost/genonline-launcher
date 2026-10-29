@@ -4,7 +4,11 @@
 //! reports typing and gets the owner's text back, check boxes and selects report instead of
 //! flipping themselves.
 
-use generals_online_prototype::{pref_values, settings::options::OptionsModel};
+use generals_online_prototype::{
+    pref_values,
+    settings::options::{Id, OptionsModel},
+};
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use slint::{
     ComponentHandle, LogicalPosition, ModelRc, SharedString, VecModel,
     platform::{Key, PointerEventButton, WindowEvent},
@@ -343,4 +347,271 @@ fn options_controls_report_edits() {
     click(&app, 1180., 72.);
     assert_eq!(app.get_launcher_view(), 0, "Back is at the right now");
     app.global::<Locale>().set_rtl(false);
+}
+
+/// The testing platform of this thread (every test runs on its own thread).
+fn platform() {
+    slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
+        i_slint_backend_testing::TestingBackendOptions {
+            mock_time: true,
+            threading: false,
+            renderer_name: Some("software".into()),
+        },
+    )))
+    .unwrap();
+}
+
+/// The `nth` control of `role` with the accessible label `label` (a row's own text has the same
+/// label, so the role picks the control).
+fn element(app: &App, role: AccessibleRole, label: &str, nth: usize) -> ElementHandle {
+    let wanted = label.to_owned();
+    ElementQuery::from_root(app)
+        .match_accessible_role(role)
+        .match_predicate(move |e| e.accessible_label().is_some_and(|l| l == wanted))
+        .find_all()
+        .into_iter()
+        .nth(nth)
+        .unwrap_or_else(|| panic!("no {role:?} labelled {label:?} (#{nth})"))
+}
+
+/// Clicks the centre of a control and returns what it reported.
+fn click_control(
+    app: &App,
+    log: &Log,
+    role: AccessibleRole,
+    label: &str,
+    nth: usize,
+) -> Vec<String> {
+    log.borrow_mut().clear();
+    let target = element(app, role, label, nth);
+    let (position, size) = (target.absolute_position(), target.size());
+    click(
+        app,
+        position.x + size.width / 2.,
+        position.y + size.height / 2.,
+    );
+    log.borrow().clone()
+}
+
+/// Clicks a check box and returns the toggles it reported (a click can also blur a text box,
+/// which commits it).
+fn click_label(app: &App, log: &Log, label: &str, nth: usize) -> Vec<String> {
+    click_control(app, log, AccessibleRole::Checkbox, label, nth)
+        .into_iter()
+        .filter(|entry| entry.starts_with("check "))
+        .collect()
+}
+
+/// Clicks a text box.
+fn click_input(app: &App, log: &Log, label: &str) {
+    click_control(app, log, AccessibleRole::TextInput, label, 0);
+}
+
+/// Presses Tab and Space `stops` times: every check box the keyboard can reach reports itself.
+fn tab_through(app: &App, log: &Log, stops: usize) -> Vec<String> {
+    log.borrow_mut().clear();
+    for _ in 0..stops {
+        press(app, Key::Tab);
+        press(app, Key::Space);
+    }
+    log.borrow().clone()
+}
+
+/// Shows the model the way the app does after an edit.
+fn show(app: &App, model: &OptionsModel) {
+    app.global::<Prefs>().set_v(pref_values!(PrefValues, model));
+    slint::platform::update_timers_and_animations();
+}
+
+#[test]
+fn dependent_settings_follow_their_parent_without_losing_values() {
+    platform();
+    let app = App::new().unwrap();
+    app.show().unwrap();
+    let log = record(&app);
+    let mut model = model();
+
+    // Gameplay: "Right-button scrolling" needs "Alternate mouse setup"; the observer settings
+    // need "Enable player observer overlay". Both parents start off here.
+    model.set_check(Id::AlternateMouse, false);
+    model.set_check(Id::PlayerObserver, false);
+    open(&app, 0, &model);
+    app.window().set_size(slint::LogicalSize::new(1280., 2400.));
+    slint::platform::update_timers_and_animations();
+
+    let right = "Right-button scrolling with alternate mouse";
+    assert_eq!(click_label(&app, &log, right, 0), Vec::<String>::new());
+    assert_eq!(
+        click_label(&app, &log, "Show observer income rate", 0),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        click_label(&app, &log, "Notify about player milestones", 0),
+        Vec::<String>::new()
+    );
+    // The value box of a dependent row does not take typing either.
+    click_input(&app, &log, "Statistics font size");
+    type_text(&app, "9");
+    assert_eq!(
+        *log.borrow(),
+        Vec::<String>::new(),
+        "typing into a dimmed box"
+    );
+    // The keyboard cannot reach them: Tab and Space only hit the live rows.
+    let reached = tab_through(&app, &log, 40);
+    assert!(!reached.is_empty(), "the live check boxes still react");
+    for dependent in [
+        "RightMouseScroll",
+        "ShowMoneyPerMinute",
+        "ObserverPowerUsage",
+        "ObserverPowerPurchase",
+        "ObserverMilestones",
+    ] {
+        assert!(
+            !reached.iter().any(|entry| entry.contains(dependent)),
+            "{dependent} was reached with its parent off: {reached:?}"
+        );
+    }
+    assert!(
+        reached.iter().any(|entry| entry.contains("Retaliation")),
+        "{reached:?}"
+    );
+
+    // Their values are still there, not cleared.
+    let shown = app.global::<Prefs>().get_v();
+    assert!(shown.right_mouse_scroll && shown.observer_milestones);
+
+    // Turn the parents on (the live, unapplied value): the rows react.
+    model.set_check(Id::AlternateMouse, true);
+    model.set_check(Id::PlayerObserver, true);
+    show(&app, &model);
+    assert_eq!(
+        click_label(&app, &log, right, 0),
+        ["check RightMouseScroll=false"]
+    );
+    assert_eq!(
+        click_label(&app, &log, "Show observer income rate", 0),
+        ["check ShowMoneyPerMinute=true"]
+    );
+    click_input(&app, &log, "Statistics font size");
+    type_text(&app, "9");
+    assert!(
+        log.borrow()
+            .iter()
+            .any(|entry| entry.starts_with("text ObserverStatsFontSize=")),
+        "{:?}",
+        log.borrow()
+    );
+    let reached = tab_through(&app, &log, 40);
+    assert!(
+        reached
+            .iter()
+            .any(|entry| entry.contains("RightMouseScroll")),
+        "{reached:?}"
+    );
+
+    // The Pointer matrix: only the column of the window mode in use is live, and edge scrolling
+    // also needs the cursor lock of its column.
+    model.set_check(Id::Windowed, true);
+    model.set_check(Id::CursorLockWindowed, false);
+    model.set_check(Id::CursorLockFullscreen, true);
+    show(&app, &model);
+    let cursor = "Keep cursor inside the game: ";
+    let edge = "Scroll at screen edges: ";
+    assert_eq!(
+        click_label(&app, &log, &format!("{cursor}Fullscreen"), 0),
+        Vec::<String>::new(),
+        "fullscreen column while windowed"
+    );
+    assert_eq!(
+        click_label(&app, &log, &format!("{edge}Windowed"), 0),
+        Vec::<String>::new(),
+        "edge scrolling without the windowed cursor lock"
+    );
+    assert_eq!(
+        click_label(&app, &log, &format!("{cursor}Windowed"), 0),
+        ["check CursorLockWindowed=true"]
+    );
+    model.set_check(Id::CursorLockWindowed, true);
+    show(&app, &model);
+    assert_eq!(
+        click_label(&app, &log, &format!("{edge}Windowed"), 0),
+        ["check EdgeScrollWindowed=true"]
+    );
+    model.set_check(Id::Windowed, false);
+    show(&app, &model);
+    assert_eq!(
+        click_label(&app, &log, &format!("{edge}Fullscreen"), 0),
+        ["check EdgeScrollFullscreen=false"]
+    );
+
+    // Display: "Maximum frame rate" needs "Limit frame rate"; the individual graphics options need
+    // the Custom profile (index 4).
+    model.set_check(Id::LimitFramerate, false);
+    model.set_choice(Id::DetailProfile, 2);
+    open(&app, 1, &model);
+    app.window().set_size(slint::LogicalSize::new(1280., 2400.));
+    slint::platform::update_timers_and_animations();
+    click_input(&app, &log, "Maximum frame rate");
+    type_text(&app, "5");
+    assert_eq!(
+        *log.borrow(),
+        Vec::<String>::new(),
+        "frame rate while unlimited"
+    );
+    assert_eq!(
+        click_label(&app, &log, "3D shadows", 0),
+        Vec::<String>::new(),
+        "a preset owns the effects"
+    );
+    assert_eq!(
+        click_label(&app, &log, "Heat effects", 0),
+        Vec::<String>::new()
+    );
+    model.set_check(Id::LimitFramerate, true);
+    model.set_choice(Id::DetailProfile, 4);
+    show(&app, &model);
+    click_input(&app, &log, "Maximum frame rate");
+    type_text(&app, "5");
+    assert!(
+        log.borrow()
+            .iter()
+            .any(|entry| entry.starts_with("text FpsLimit=")),
+        "{:?}",
+        log.borrow()
+    );
+    assert_eq!(
+        click_label(&app, &log, "3D shadows", 0),
+        ["check ShadowVolumes=false"]
+    );
+}
+
+#[test]
+fn a_locked_page_ignores_every_control() {
+    platform();
+    let app = App::new().unwrap();
+    app.show().unwrap();
+    let log = record(&app);
+    let model = model();
+    open(&app, 0, &model);
+    assert_eq!(
+        click_label(&app, &log, "Retaliation", 0),
+        ["check Retaliation=false"],
+        "an unlocked page reports the click"
+    );
+    app.global::<Prefs>().set_read_only(true);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(
+        click_label(&app, &log, "Retaliation", 0),
+        Vec::<String>::new()
+    );
+    click_input(&app, &log, "Maximum camera height");
+    type_text(&app, "1");
+    assert_eq!(*log.borrow(), Vec::<String>::new());
+    app.global::<Prefs>().set_read_only(false);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(
+        click_label(&app, &log, "Retaliation", 0),
+        ["check Retaliation=false"]
+    );
 }

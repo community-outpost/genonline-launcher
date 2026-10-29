@@ -1,7 +1,9 @@
 import { Theme } from "../theme.slint";
-import { Checkbox } from "field.slint";
+import { Checkbox, Select } from "field.slint";
 import { TextFocus } from "window.slint";
 import { Locale } from "../locale.slint";
+import { Prefs } from "../state.slint";
+import { Segmented } from "nav.slint";
 
 // A setting row: label and one or two lines of description on the left, the control (children)
 // on the right. `lines` is how many description lines the row has room for.
@@ -11,6 +13,12 @@ export component SettingRow inherits Rectangle {
     in property <int> lines: 1;
     in property <length> control-width: 210px;
     in property <bool> last: false;
+    // Off while the setting this row depends on is off: the row is dimmed and its control ignores
+    // the pointer and the keyboard. The value is kept (the owner binds it to the live, unsaved
+    // value of the parent setting).
+    in property <bool> enabled: true;
+    // What the control of the row binds to: the dependency is met and the page is writable.
+    out property <bool> live: root.enabled && !Prefs.read-only;
     height: root.hint == "" ? 38px : 24px + root.lines * 18px;
     clip: true;
     // The label column at the start edge, the control column at the end edge, 20 px apart.
@@ -20,6 +28,7 @@ export component SettingRow inherits Rectangle {
         height: parent.height;
         alignment: center;
         spacing: 0px;
+        opacity: root.enabled ? 1 : 0.4;
         Text {
             text: root.label;
             horizontal-alignment: Locale.start;
@@ -45,6 +54,8 @@ export component SettingRow inherits Rectangle {
         width: root.control-width;
         height: parent.height;
         alignment: center;
+        // A locked page (the game is running) is dimmed less than a disabled dependency.
+        opacity: !root.enabled ? 0.4 : Prefs.read-only ? 0.6 : 1;
         @children
     }
     if !root.last: Rectangle {
@@ -104,6 +115,10 @@ export component NumberBox inherits Rectangle {
     in property <string> text;
     in property <string> suffix;
     in property <length> box-width: 84px;
+    // Off: the box ignores the pointer and cannot take the keyboard focus.
+    in property <bool> enabled: true;
+    // The name a screen reader reads.
+    in property <string> accessible-name;
     callback edited(string);
     callback committed();
 
@@ -123,10 +138,13 @@ export component NumberBox inherits Rectangle {
     }
 
     touch := TouchArea {
+        enabled: root.enabled;
         mouse-cursor: MouseCursor.text;
         clicked => { input.focus(); }
     }
     input := TextInput {
+        enabled: root.enabled;
+        accessible-label: root.accessible-name;
         x: Locale.start-x(10px, self.width, parent.width);
         width: parent.width - 20px - suffix-text.preferred-width - (root.suffix != "" ? 6px : 0px);
         height: parent.height;
@@ -179,7 +197,6 @@ export component Slider inherits Rectangle {
 
     height: 28px;
     min-width: 60px;
-    opacity: root.enabled ? 1 : 0.45;
     accessible-role: slider;
     accessible-label: root.accessible-name;
     accessible-value: "\{root.value}";
@@ -296,6 +313,8 @@ export component SliderBox inherits Rectangle {
     in property <float> minimum: 0;
     in property <float> maximum: 100;
     in property <float> step: 5;
+    // Off: neither the slider nor the value box reacts.
+    in property <bool> enabled: true;
     callback edited(string);
     callback committed();
     min-width: 60px + 12px + 84px;
@@ -306,6 +325,7 @@ export component SliderBox inherits Rectangle {
         spacing: 12px;
         Slider {
             horizontal-stretch: 1;
+            enabled: root.enabled;
             value: root.text.to-float();
             minimum: root.minimum;
             maximum: root.maximum;
@@ -314,6 +334,7 @@ export component SliderBox inherits Rectangle {
             moved(next) => { root.edited("\{Math.round(next)}"); }
         }
         NumberBox {
+            enabled: root.enabled;
             text: root.text;
             suffix: root.suffix;
             box-width: 84px;
@@ -324,6 +345,7 @@ export component SliderBox inherits Rectangle {
     if Locale.rtl: HorizontalLayout {
         spacing: 12px;
         NumberBox {
+            enabled: root.enabled;
             text: root.text;
             suffix: root.suffix;
             box-width: 84px;
@@ -332,6 +354,7 @@ export component SliderBox inherits Rectangle {
         }
         Slider {
             horizontal-stretch: 1;
+            enabled: root.enabled;
             value: root.text.to-float();
             minimum: root.minimum;
             maximum: root.maximum;
@@ -346,10 +369,14 @@ export component SliderBox inherits Rectangle {
 export component DualHeader inherits Rectangle {
     in property <string> first;
     in property <string> second;
+    // The columns are window modes: `first-active` says which one is in use (the other one is
+    // muted and its check boxes are off). Left unset, both columns are plain headings.
+    in property <bool> marked: false;
+    in property <bool> first-active: true;
     height: 24px;
     // The columns sit at the end edge, the first one outermost from it last (reading order).
-    Text { x: Locale.end-x(84px, self.width, parent.width); y: 0px; width: 84px; height: parent.height; text: root.first; color: Theme.tan; font-size: 13px; font-weight: 700; letter-spacing: Theme.tracking(0.6px); horizontal-alignment: center; vertical-alignment: bottom; }
-    Text { x: Locale.end-x(0px, self.width, parent.width); y: 0px; width: 84px; height: parent.height; text: root.second; color: Theme.tan; font-size: 13px; font-weight: 700; letter-spacing: Theme.tracking(0.6px); horizontal-alignment: center; vertical-alignment: bottom; }
+    Text { x: Locale.end-x(84px, self.width, parent.width); y: 0px; width: 84px; height: parent.height; text: root.first; color: !root.marked || root.first-active ? Theme.tan : Theme.muted; font-size: 13px; font-weight: 700; letter-spacing: Theme.tracking(0.6px); horizontal-alignment: center; vertical-alignment: bottom; }
+    Text { x: Locale.end-x(0px, self.width, parent.width); y: 0px; width: 84px; height: parent.height; text: root.second; color: !root.marked || !root.first-active ? Theme.tan : Theme.muted; font-size: 13px; font-weight: 700; letter-spacing: Theme.tracking(0.6px); horizontal-alignment: center; vertical-alignment: bottom; }
     Rectangle {
         y: parent.height - 1px;
         height: 1px;
@@ -360,6 +387,13 @@ export component DualHeader inherits Rectangle {
 export component DualRow inherits SettingRow {
     in property <bool> first;
     in property <bool> second;
+    // A column is off while its window mode is not the one in use, or the setting it needs is off
+    // (the value stays). The row itself stays lit: only the check boxes change.
+    in property <bool> first-enabled: true;
+    in property <bool> second-enabled: true;
+    // The two column names, for screen readers.
+    in property <string> first-name;
+    in property <string> second-name;
     callback first-toggled(bool);
     callback second-toggled(bool);
     control-width: 168px;
@@ -368,11 +402,14 @@ export component DualRow inherits SettingRow {
         Rectangle {
             x: Locale.rtl ? 84px : 0px;
             width: 84px;
+            opacity: root.first-enabled ? 1 : 0.4;
             Checkbox {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
                 width: 20px;
                 height: 24px;
+                enabled: root.first-enabled && root.live;
+                accessible-name: root.label + ": " + root.first-name;
                 checked: root.first;
                 controlled: true;
                 toggled(v) => { root.first-toggled(v); }
@@ -381,11 +418,14 @@ export component DualRow inherits SettingRow {
         Rectangle {
             x: Locale.rtl ? 0px : 84px;
             width: 84px;
+            opacity: root.second-enabled ? 1 : 0.4;
             Checkbox {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
                 width: 20px;
                 height: 24px;
+                enabled: root.second-enabled && root.live;
+                accessible-name: root.label + ": " + root.second-name;
                 checked: root.second;
                 controlled: true;
                 toggled(v) => { root.second-toggled(v); }
@@ -400,8 +440,79 @@ export component ToggleRow inherits SettingRow {
     callback toggled(bool);
     control-width: 24px;
     Checkbox {
+        enabled: root.live;
+        accessible-name: root.label;
         checked: root.checked;
         controlled: true;
         toggled(v) => { root.toggled(v); }
+    }
+}
+
+// A row with a whole-number box (`control-width` is the width of the box).
+export component NumberRow inherits SettingRow {
+    in property <string> text;
+    in property <string> suffix;
+    callback edited(string);
+    callback committed();
+    NumberBox {
+        enabled: root.live;
+        accessible-name: root.label;
+        text: root.text;
+        suffix: root.suffix;
+        box-width: root.control-width;
+        edited(t) => { root.edited(t); }
+        committed => { root.committed(); }
+    }
+}
+
+// A row with a slider and its value box.
+export component SliderRow inherits SettingRow {
+    in property <string> text;
+    in property <string> suffix;
+    in property <string> name;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 5;
+    callback edited(string);
+    callback committed();
+    SliderBox {
+        enabled: root.live;
+        text: root.text;
+        suffix: root.suffix;
+        name: root.name;
+        minimum: root.minimum;
+        maximum: root.maximum;
+        step: root.step;
+        edited(t) => { root.edited(t); }
+        committed => { root.committed(); }
+    }
+}
+
+// A row with a drop-down. The owner keeps `index` and answers `selected`.
+export component SelectRow inherits SettingRow {
+    in property <[string]> options;
+    in property <int> index;
+    callback selected(int);
+    Select {
+        compact: true;
+        enabled: root.live;
+        options: root.options;
+        index: root.index;
+        controlled: true;
+        selected(i) => { root.selected(i); }
+    }
+}
+
+// A row with a segmented control. The owner keeps `index` and answers `selected`.
+export component SegmentedRow inherits SettingRow {
+    in property <[string]> options;
+    in property <int> index;
+    callback selected(int);
+    Segmented {
+        enabled: root.live;
+        options: root.options;
+        index: root.index;
+        controlled: true;
+        selected(i) => { root.selected(i); }
     }
 }

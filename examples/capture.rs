@@ -243,6 +243,9 @@ enum PrefFix {
     Reset,
     /// Edits while the game runs: Apply is off and the bar says why.
     Running,
+    /// The parents of the conditional settings are off (observer overlay, alternate mouse, frame
+    /// rate limit), the game is windowed and a preset is chosen: their rows are dimmed.
+    DependentsOff,
     /// settings.json could not be read: defaults staged.
     Unreadable,
     /// The last Apply failed.
@@ -317,6 +320,8 @@ const LOCALIZED: &[&str] = &[
     "options-prompt-reset",
     "options-game-running",
     "options-saved",
+    "options-dependents-gameplay",
+    "options-dependents-display",
 ];
 
 /// One screenshot fixture: page properties set directly on the compiled `App`.
@@ -589,6 +594,13 @@ fn apply_prefs_fixture(app: &App, shot: &Shot, language: Language) {
         PrefFix::Reset => {
             model.stage_defaults(Scope::Page(Page::Gameplay));
             model.set_check(Id::Retaliation, false);
+        }
+        PrefFix::DependentsOff => {
+            model.set_check(Id::PlayerObserver, false);
+            model.set_check(Id::AlternateMouse, false);
+            model.set_check(Id::LimitFramerate, false);
+            model.set_check(Id::Windowed, true);
+            model.set_choice(Id::DetailProfile, 2);
         }
         PrefFix::Clean | PrefFix::Unreadable | PrefFix::Saved => {}
     }
@@ -1484,6 +1496,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             launcher_view: 1,
             options_tab: 0,
             prefs: PrefFix::Reset,
+            ..BASE
+        },
+        Shot {
+            name: "options-dependents-gameplay",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 0,
+            size: (960., 1500.),
+            prefs: PrefFix::DependentsOff,
+            ..BASE
+        },
+        Shot {
+            name: "options-dependents-display",
+            stage: 3,
+            launcher_view: 1,
+            options_tab: 1,
+            size: (960., 1700.),
+            prefs: PrefFix::DependentsOff,
             ..BASE
         },
         Shot {
