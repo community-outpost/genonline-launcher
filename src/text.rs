@@ -415,7 +415,7 @@ pub struct HomeView {
     /// The primary button label (also the progress button label while busy).
     pub primary: String,
     pub primary_enabled: bool,
-    /// The secondary action ("Play without updating", "Cancel download"); empty when there is
+    /// The secondary action ("Play offline", "Cancel download"); empty when there is
     /// none.
     pub secondary: String,
     pub secondary_enabled: bool,
@@ -909,7 +909,7 @@ pub fn home_view(page: &MainPage, facts: &HomeFacts<'_>, language: Language) -> 
         primary_enabled,
         secondary: match secondary {
             Secondary::None => String::new(),
-            Secondary::PlayWithoutUpdating => tr!(language, "Play without updating").to_owned(),
+            Secondary::PlayOffline => tr!(language, "Play offline").to_owned(),
             Secondary::Cancel => tr!(language, "Cancel download").to_owned(),
             Secondary::PlayAnyway => tr!(language, "Play anyway").to_owned(),
         },
@@ -1680,8 +1680,12 @@ mod tests {
         );
         let available = table(&with_update(Update::Available(offer(false))));
         assert_eq!(available.0, "Update available · 179.2 MB");
-        assert_eq!(available.2, "Play without updating");
+        // Updates are mandatory while online: no way around the offer.
+        assert_eq!(available.2, "");
         assert_eq!(available.3, None);
+        let mut unreachable = with_update(Update::Available(offer(false)));
+        unreachable.network = Network::Unavailable;
+        assert_eq!(table(&unreachable).2, "Play offline");
         let downloading = Update::Downloading {
             offer: offer(false),
             received: 116_391_936,
@@ -1760,7 +1764,7 @@ mod tests {
             let page = with_update(failed);
             let view = view_of(&page);
             assert_eq!(view.bar_title, "Update failed");
-            assert_eq!(view.secondary, "Play without updating");
+            assert_eq!(view.secondary, "");
             let notice = view.notice.unwrap();
             assert_eq!((notice.tone, notice.title.as_str()), ("danger", title));
             assert_eq!(notice.body, "Access to GeneralsOnlineZH_60.exe was denied.");

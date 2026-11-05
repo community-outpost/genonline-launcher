@@ -675,10 +675,6 @@ msgid "Play offline"
 msgstr "Играть офлайн"
 
 #: src/text.rs
-msgid "Play without updating"
-msgstr "Играть без обновления"
-
-#: src/text.rs
 msgid "Ready"
 msgstr "Готово"
 

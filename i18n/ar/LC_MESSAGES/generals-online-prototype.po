@@ -687,10 +687,6 @@ msgid "Play offline"
 msgstr "العب دون اتصال"
 
 #: src/text.rs
-msgid "Play without updating"
-msgstr "العب دون تحديث"
-
-#: src/text.rs
 msgid "Ready"
 msgstr "جاهز"
 

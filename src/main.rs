@@ -1884,7 +1884,7 @@ fn wire_launcher(ui: &App, state: &State) {
             return;
         }
         match secondary {
-            Secondary::PlayWithoutUpdating | Secondary::PlayAnyway => launch_game(&ui, &shared),
+            Secondary::PlayOffline | Secondary::PlayAnyway => launch_game(&ui, &shared),
             Secondary::Cancel => dispatch(&ui, &shared, Event::CancelRequested),
             Secondary::None => {}
         }
@@ -2013,7 +2013,7 @@ fn wire_launcher(ui: &App, state: &State) {
     });
 }
 
-/// Starts the game (Play, Play offline, Play without updating, Play anyway).
+/// Starts the game (Play, Play offline, Play anyway).
 fn launch_game(ui: &App, shared: &State) {
     {
         let outcome = {

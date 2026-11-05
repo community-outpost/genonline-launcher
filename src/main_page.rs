@@ -199,7 +199,9 @@ pub enum Primary {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Secondary {
     None,
-    PlayWithoutUpdating,
+    /// Updates are mandatory: an offered or failed update can only be skipped while the server is
+    /// unreachable, and the game then starts offline.
+    PlayOffline,
     Cancel,
     PlayAnyway,
 }
@@ -412,9 +414,12 @@ impl MainPage {
             return (Secondary::None, false);
         }
         match &self.update {
-            Update::Available(_) | Update::Failed { .. } => {
-                (Secondary::PlayWithoutUpdating, self.can_play())
+            Update::Available(_) | Update::Failed { .. }
+                if self.network == Network::Unavailable =>
+            {
+                (Secondary::PlayOffline, self.can_play())
             }
+            Update::Available(_) | Update::Failed { .. } => (Secondary::None, false),
             Update::Downloading { .. } | Update::Verifying(_) => (Secondary::Cancel, true),
             Update::RecoveryNeeded => (Secondary::PlayAnyway, self.can_play()),
             _ => match self.runtime {
@@ -918,7 +923,7 @@ mod tests {
         let mut page = checking_updates();
         page.reduce(Event::UpdateChecked(Some(offer())));
         assert_eq!(page.primary(), (Primary::Update, true));
-        assert_eq!(page.secondary(), (Secondary::PlayWithoutUpdating, true));
+        assert_eq!(page.secondary(), (Secondary::None, false));
         assert_eq!(
             page.reduce(Event::UpdateRequested),
             [Effect::StartUpdate { repair: false }]
@@ -975,11 +980,37 @@ mod tests {
             }
         ));
         assert_eq!(page.primary(), (Primary::Retry, true));
-        assert_eq!(page.secondary(), (Secondary::PlayWithoutUpdating, true));
+        assert_eq!(page.secondary(), (Secondary::None, false));
         assert_eq!(
             page.reduce(Event::UpdateRequested),
             [Effect::StartUpdate { repair: false }]
         );
+    }
+
+    #[test]
+    fn updates_are_mandatory_unless_the_server_is_unreachable() {
+        // Online: an offered or failed update cannot be skipped.
+        let mut page = checking_updates();
+        page.reduce(Event::UpdateChecked(Some(offer())));
+        assert_eq!(page.secondary(), (Secondary::None, false));
+        page.reduce(Event::UpdateRequested);
+        page.reduce(Event::UpdateFailed {
+            message: "The download failed.".into(),
+            cancelled: false,
+        });
+        assert_eq!(page.secondary(), (Secondary::None, false));
+        // Server unreachable: the installed version may start offline.
+        page.reduce(Event::StatsFailed);
+        assert!(page.offline());
+        assert_eq!(page.secondary(), (Secondary::PlayOffline, true));
+        let mut offered = checking_updates();
+        offered.reduce(Event::UpdateChecked(Some(offer())));
+        offered.reduce(Event::StatsFailed);
+        assert_eq!(offered.primary(), (Primary::Update, true));
+        assert_eq!(offered.secondary(), (Secondary::PlayOffline, true));
+        // Back online: the skip is gone again.
+        offered.reduce(stats());
+        assert_eq!(offered.secondary(), (Secondary::None, false));
     }
 
     #[test]
@@ -1209,7 +1240,7 @@ mod tests {
         page.reduce(Event::RuntimeChecked(RuntimeStatus::Missing));
         page.reduce(Event::UpdateChecked(Some(offer())));
         assert_eq!(page.primary(), (Primary::Update, true));
-        assert_eq!(page.secondary(), (Secondary::PlayWithoutUpdating, true));
+        assert_eq!(page.secondary(), (Secondary::None, false));
         assert!(page.runtime_needed());
         // The update service being down does not hide the runtime.
         let mut down = MainPage::default();
