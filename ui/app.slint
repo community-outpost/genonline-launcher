@@ -124,7 +124,7 @@ export component App inherits Window {
     callback pick-candidate(int);
     // The primary button: Play, Update and play, Retry update or Restore installation.
     callback play();
-    // The secondary action: Play without updating, Cancel download or Play anyway.
+    // The secondary action: Play offline (an update while the server is unreachable), Cancel download or Play anyway.
     callback secondary-action();
     callback open-patch-notes();
     // Header Help button: the community support link.

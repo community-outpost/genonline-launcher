@@ -1106,7 +1106,7 @@ export component LauncherScreen inherits FocusScope {
             cancel => { root.secondary-action(); }
         }
         // The update state, centred on the button's centre line: a title and under it the progress
-        // detail or, when there is none, the secondary action (Play without updating, Play anyway,
+        // detail or, when there is none, the secondary action (Play offline, Play anyway,
         // Cancel). Both wrap instead of eliding; no error, note or health fact is ever here.
         VerticalLayout {
             x: Locale.end-x(root.gutter, self.width, parent.width);
