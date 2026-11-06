@@ -41,7 +41,7 @@ impl FolderProvider for SystemFolders {
 }
 
 #[cfg(windows)]
-fn known_folder(id: &windows_sys::core::GUID) -> Option<PathBuf> {
+pub(crate) fn known_folder(id: &windows_sys::core::GUID) -> Option<PathBuf> {
     use std::{ffi::OsString, os::windows::ffi::OsStringExt};
     use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::SHGetKnownFolderPath};
     let mut raw: *mut u16 = std::ptr::null_mut();

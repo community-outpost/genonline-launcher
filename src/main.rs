@@ -8,7 +8,7 @@ use generals_online_prototype::{
     config::UpdaterSettings,
     detect::{self, Candidate as DetectedFolder, SystemSources},
     eac::{EacError, EacLocations, EacService, EacStatus, SystemEacRunner},
-    log,
+    legacy, log,
     main_page::{
         AutoLaunch, Effect, Event, MainPage, Network, Offer, PATCH_NOTES_ENABLED, PatchNotes,
         Primary, RecoveryCheck, Secondary, View,
@@ -1426,6 +1426,11 @@ fn run() -> Result<(), String> {
     std::panic::set_hook(Box::new(|info| {
         log::global().write(log::Level::Error, "Panic", &info.to_string(), None);
     }));
+    // Replaces the old C# launcher (its folder, shortcuts and uninstall entry). A `--data-dir`
+    // sandbox never touches the real machine. In the background: it must not delay the window.
+    if paths.override_root().is_none() {
+        std::thread::spawn(legacy::retire_user_installs);
+    }
     let updater = UpdaterSettings::load_validated().map_err(|e| e.to_string())?;
     let session = app_state::initial_session(&paths, &updater);
     log::info("Startup", &format!("Starting in {:?}", session.stage));

@@ -15,6 +15,7 @@ pub mod fsutil;
 pub mod i18n;
 pub mod integrity;
 pub mod inventory;
+pub mod legacy;
 pub mod log;
 pub mod main_page;
 pub mod mapcache;
