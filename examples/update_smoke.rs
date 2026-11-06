@@ -174,6 +174,11 @@ impl HelperSystem for InProcess {
     fn show_error(&self, message: &str) {
         println!("  (error dialog) {message}");
     }
+
+    /// The smoke run is a sandbox: it never retires the real machine's old installs.
+    fn retire_legacy_installs(&self) {
+        println!("  (retire old installs skipped)");
+    }
 }
 
 fn write(path: &Path, bytes: &[u8]) {

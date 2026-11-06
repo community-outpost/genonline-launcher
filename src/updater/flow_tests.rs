@@ -601,6 +601,7 @@ struct FakeSystem {
     runtime: FakeRuntime,
     relaunched: Mutex<Vec<(PathBuf, Option<PathBuf>)>>,
     waited: Mutex<Vec<u32>>,
+    retired_legacy: Mutex<u32>,
 }
 
 impl HelperSystem for FakeSystem {
@@ -631,6 +632,9 @@ impl HelperSystem for FakeSystem {
     }
     fn show_error(&self, message: &str) {
         panic!("unexpected error dialog: {message}");
+    }
+    fn retire_legacy_installs(&self) {
+        *self.retired_legacy.lock().unwrap() += 1;
     }
 }
 
@@ -729,6 +733,8 @@ async fn update_end_to_end_with_a_mock_cdn() {
     .unwrap();
     assert_eq!(*elevator.exit_code.lock().unwrap(), Some(helper::EXIT_OK));
     assert_eq!(*elevator.system.waited.lock().unwrap(), [4242]);
+    // A `--data-dir` sandbox never retires the real machine's old installs.
+    assert_eq!(*elevator.system.retired_legacy.lock().unwrap(), 0);
     assert_eq!(
         *elevator.system.relaunched.lock().unwrap(),
         [(launcher_exe.clone(), Some(data_dir.clone()))]

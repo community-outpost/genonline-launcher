@@ -452,6 +452,8 @@ pub trait HelperSystem {
     fn relaunch(&self, executable: &Path, data_dir: Option<&Path>) -> io::Result<()>;
     /// The last resort when the launcher cannot be relaunched to show a failure.
     fn show_error(&self, message: &str);
+    /// Removes the per-machine installs this launcher replaces (`legacy::retire_machine_installs`).
+    fn retire_legacy_installs(&self);
 }
 
 /// The real machine.
@@ -510,6 +512,17 @@ impl HelperSystem for SystemHelper {
             .set_description(format!("The update could not be completed\n\n{message}"))
             .show();
     }
+
+    fn retire_legacy_installs(&self) {
+        crate::legacy::retire_machine_installs();
+    }
+}
+
+/// The elevated helper retires the old per-machine install after an update succeeded: it now owns
+/// the game files that install put there. Never inside a `--data-dir` sandbox, which must not
+/// touch the real machine.
+fn should_retire_legacy(update_succeeded: bool, data_dir: Option<&Path>) -> bool {
+    update_succeeded && data_dir.is_none()
 }
 
 /// The relaunch command: the launcher's folder as working directory and the `--data-dir`
@@ -764,6 +777,9 @@ fn execute_apply(
             }
             Ok(outcome)
         });
+    if should_retire_legacy(outcome.is_ok(), data_dir) {
+        system.retire_legacy_installs();
+    }
     // The runtime runs only after the file changes committed and never undoes them: its failure
     // is reported next to a successful update.
     let runtime_report = match (&outcome, runtime) {
@@ -852,6 +868,16 @@ pub fn recover_in_process(target: &Path, documents: &Path) -> Result<Recovery, U
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_installs_are_retired_only_after_a_real_successful_update() {
+        assert!(should_retire_legacy(true, None));
+        assert!(!should_retire_legacy(false, None));
+        assert!(!should_retire_legacy(
+            true,
+            Some(Path::new(r"C:\Temp\sandbox"))
+        ));
+    }
 
     #[test]
     fn the_relaunch_request_keeps_the_sandbox_and_the_launcher_folder() {
