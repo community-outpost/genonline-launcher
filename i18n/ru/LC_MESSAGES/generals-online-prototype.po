@@ -1124,10 +1124,6 @@ msgid "Go to Zero Hour"
 msgstr "Перейти к Zero Hour"
 
 #: ui/screens/launcher.slint
-msgid "Home"
-msgstr "Главная"
-
-#: ui/screens/launcher.slint
 msgid "Join us on Discord"
 msgstr "Присоединяйтесь к нам в Discord"
 

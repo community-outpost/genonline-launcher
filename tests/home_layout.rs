@@ -299,7 +299,7 @@ fn check(
         .iter()
         .map(Rect::of)
         .filter(|r| {
-            r.h >= 29.5 && (r.w - (PANEL - GUTTER - 24. + 16.)).abs() < 0.5 && r.within(panel)
+            r.h >= 25.5 && (r.w - (PANEL - GUTTER - 24. + 16.)).abs() < 0.5 && r.within(panel)
         })
         .collect();
     if rows.len() != 3 {

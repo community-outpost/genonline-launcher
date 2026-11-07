@@ -95,6 +95,22 @@ fn caption_buttons_are_windows_11_sized_and_flush_with_the_corner() {
 }
 
 #[test]
+fn the_title_bar_names_the_window_in_its_centre() {
+    let app = home();
+    let texts: Vec<ElementHandle> = texts_labelled(&app, "Generals Online");
+    let title = texts.first().expect("the title is in the title bar");
+    let (at, size) = (title.absolute_position(), title.size());
+    assert!(
+        at.y >= 0. && at.y + size.height <= 32.,
+        "in the title bar: {at:?} {size:?}"
+    );
+    assert!(
+        (at.x + size.width / 2. - 480.).abs() < 1.,
+        "centred in the window: {at:?} {size:?}"
+    );
+}
+
+#[test]
 fn the_title_bar_only_drags_and_the_rail_navigates() {
     let app = home();
     let (dragged, helped, closed) = (
@@ -425,10 +441,12 @@ fn the_rail_replaces_back_and_asks_about_unapplied_changes() {
         "no Back button: the rail is the navigation"
     );
 
-    // The Generals Online mark at the top of the rail returns to the current game's home.
-    let mark = element(&app, AccessibleRole::Button, "Home");
-    let (x, y) = centre(&mark);
-    assert!(x < RAIL && y < 64., "top of the rail: {x} {y}");
+    // No brand mark in the rail (the van is in the radar): the games start at the top of the rail,
+    // and the current game's tile returns to its home.
+    assert!(elements(&app, AccessibleRole::Button, "Home").is_empty());
+    let tile = element(&app, AccessibleRole::Tab, "Zero Hour");
+    let (x, y) = centre(&tile);
+    assert!(x < RAIL && y < 32. + 64., "top of the rail: {x} {y}");
     click(&app, x, y);
     assert_eq!(app.get_launcher_view(), 0);
 

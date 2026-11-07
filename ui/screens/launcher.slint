@@ -9,7 +9,7 @@ import { Prefs } from "../state.slint";
 import { OptionsView } from "options.slint";
 
 // Launcher home: a 32 px title bar (drag region, Discord, window controls), a 64 px game rail at the
-// start edge under it (the Generals Online mark, one tile per game, Options at the bottom) and, beside
+// start edge under it (one tile per game, Options at the bottom) and, beside
 // the rail, a 40 px tab bar that appears only when there is more than one page (Play, Patch notes),
 // the hero (a 320 px panel at the start edge with the game's name, the live pill, the status list and
 // the notice area; the radar fills the rest) and a 96 px play bar (client, primary button, update
@@ -72,24 +72,17 @@ component RailTile inherits Rectangle {
     accessible-item-selected: root.current;
     accessible-enabled: root.enabled;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
-    Rectangle {
-        x: Locale.start-x(0px, self.width, parent.width);
-        y: tile.y + 8px;
-        width: 3px;
-        height: tile.height - 16px;
-        border-radius: 1.5px;
-        background: root.current ? Theme.tan : transparent;
-        animate background { duration: 150ms; }
-    }
+    // The current tile is the one with the tan ring and tint; the others are bare emblems that get
+    // a surface on hover (no edge marker, no boxes around resting tiles).
     tile := Rectangle {
         x: (parent.width - self.width) / 2;
         y: 6px;
         width: 44px;
         height: 44px;
         border-radius: 8px;
-        background: root.current ? Theme.tan-14 : (touch.has-hover && root.enabled ? Theme.panel-3 : Theme.surface);
+        background: root.current ? Theme.tan-14 : (touch.has-hover && root.enabled ? Theme.panel-3 : transparent);
         border-width: 1px;
-        border-color: root.current ? Theme.tan-ring : Theme.line;
+        border-color: root.current ? Theme.tan-ring : (touch.has-hover && root.enabled ? Theme.line : transparent);
         opacity: !root.enabled ? 0.45 : (root.available || root.current ? 1 : 0.55);
         animate background, border-color { duration: 150ms; }
         // The emblems are pre-scaled to 72 px (2x) with an area filter, so drawing them at 36 px
@@ -107,7 +100,7 @@ component RailTile inherits Rectangle {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             name: root.icon;
-            size: 22px;
+            size: 20px;
             tint: root.current ? Theme.tan : (touch.has-hover && root.enabled ? Theme.text : Theme.nav);
         }
     }
@@ -154,9 +147,10 @@ component RailTip inherits Rectangle {
     }
 }
 
-// The rail at the start edge: the Generals Online mark (back to the current game's home), one tile
-// per game and Options at the bottom. It is the navigation: a game tile opens that game's home,
-// Options the settings both games share. Empty rail space drags the window, like the title bar.
+// The rail at the start edge: one tile per game and Options at the bottom. It is the navigation: a
+// game tile opens that game's home (the current game's tile leads back from Options), Options the
+// settings both games share. The brand mark is the van in the radar, not a rail tile. Empty rail
+// space drags the window, like the title bar.
 component GameRail inherits Rectangle {
     in-out property <int> game;
     // The home is shown (a game tile is current) or Options (the Options tile is).
@@ -164,18 +158,15 @@ component GameRail inherits Rectangle {
     in property <bool> options-enabled: true;
     callback game-selected(int);
     callback options();
-    callback go-home();
     // The tooltip of the hovered tile (empty: none): its name, a second line, and the tile's centre
     // line in the rail.
     out property <string> tip: zero-hour.hovered ? zero-hour.name
         : generals.hovered ? generals.name
-        : options.hovered ? options.name
-        : mark-touch.has-hover ? "Generals Online" : "";
+        : options.hovered ? options.name : "";
     out property <string> tip-detail: generals.hovered ? @tr("Coming soon") : "";
     out property <length> tip-y: zero-hour.hovered ? games.y + zero-hour.y + zero-hour.height / 2
         : generals.hovered ? games.y + generals.y + generals.height / 2
-        : options.hovered ? options.y + options.height / 2
-        : mark.y + mark.height / 2;
+        : options.y + options.height / 2;
     background: Theme.topbar;
     DragArea { }
     Rectangle {
@@ -183,39 +174,8 @@ component GameRail inherits Rectangle {
         width: 1px;
         background: Theme.topbar-line;
     }
-    mark := Rectangle {
-        x: (parent.width - self.width) / 2;
-        y: 10px;
-        width: 44px;
-        height: 40px;
-        border-radius: 6px;
-        background: mark-touch.has-hover ? Theme.surface : transparent;
-        accessible-role: button;
-        accessible-label: @tr("Home");
-        accessible-action-default => { root.go-home(); }
-        Image {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: 32px;
-            height: 32px;
-            source: @image-url("../assets/generals-online-mark.svg");
-            image-fit: contain;
-            accessible-role: none;
-        }
-        mark-touch := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { root.go-home(); }
-        }
-    }
-    Rectangle {
-        x: 14px;
-        y: 58px;
-        width: parent.width - 28px;
-        height: 1px;
-        background: Theme.topbar-line;
-    }
     games := VerticalLayout {
-        y: 66px;
+        y: 10px;
         height: self.preferred-height;
         spacing: 4px;
         accessible-role: tab-list;
@@ -331,8 +291,8 @@ component LivePill inherits Rectangle {
         ? m-players.preferred-width + 4px + m-online.preferred-width + 10px + 1px + 10px
             + m-lobbies.preferred-width + 4px + m-label.preferred-width
         : m-note.preferred-width);
-    height: 30px;
-    border-radius: 15px;
+    height: Theme.pill-height;
+    border-radius: Theme.pill-height / 2;
     background: #0A170F.with-alpha(0.7);
     border-width: 1px;
     border-color: Theme.green.with-alpha(root.has-stats ? 0.28 : 0.16);
@@ -437,8 +397,8 @@ component PatchNotesCard inherits Rectangle {
 component DiscordPill inherits Rectangle {
     callback clicked();
     width: row.preferred-width + 28px;
-    height: 34px;
-    border-radius: 17px;
+    height: Theme.pill-height;
+    border-radius: Theme.pill-height / 2;
     background: touch.has-hover ? Theme.radar-pill.brighter(0.4) : Theme.radar-pill;
     border-width: 1px;
     border-color: touch.has-hover ? Theme.tan-ring : Theme.line;
@@ -447,8 +407,11 @@ component DiscordPill inherits Rectangle {
     accessible-description: @tr("Join us on Discord");
     accessible-action-default => { root.clicked(); }
     animate background, border-color { duration: 150ms; }
+    // The row gets the pill's inner width: a layout without one takes the pill's full width, which
+    // centres the icon and the text 14 px too far to the end and runs the text into the edge.
     row := IconLabel {
         x: 14px;
+        width: parent.width - 28px;
         height: parent.height;
         icon: "discord";
         icon-size: 16px;
@@ -472,8 +435,8 @@ component LauncherUpdateNotice inherits Rectangle {
     callback clicked();
     private property <bool> lit: touch.has-hover && root.enabled;
     width: min(row.preferred-width + 28px, root.limit);
-    height: 32px;
-    border-radius: 16px;
+    height: Theme.pill-height;
+    border-radius: Theme.pill-height / 2;
     background: root.lit ? Theme.tan-14 : Theme.panel.with-alpha(0.88);
     border-width: 1px;
     border-color: root.lit ? Theme.tan : Theme.tan-ring;
@@ -499,13 +462,13 @@ component LauncherUpdateNotice inherits Rectangle {
     }
 }
 
-// One row of the status list: icon, label and value, muted when everything is in order and amber
-// when not. A click (or Space / Enter) opens Options > Troubleshooting, where the repairs are.
+// One row of the status list: a label and its value, muted when everything is in order and amber
+// when not (no icons: the list is a quiet ledger, the notice below carries the one message that
+// matters). A click (or Space / Enter) opens Options > Troubleshooting, where the repairs are.
 // Positions are logical (start and end edge), so the same row serves both directions. The value
 // is right-aligned and gets what the label leaves; a value that does not fit wraps and the row
 // grows by the extra lines, so nothing is cut off.
 component StatusRow inherits Rectangle {
-    in property <string> icon;
     in property <string> label;
     in property <string> value;
     in property <bool> warn;
@@ -514,9 +477,9 @@ component StatusRow inherits Rectangle {
     private property <bool> lit: touch.has-hover && root.enabled;
     private property <color> tone: root.warn ? Theme.tan : Theme.muted;
     private property <length> pad: 8px;
-    private property <length> label-x: root.pad + 16px + 10px;
-    // A one-line row is 30 px (13 px text is 20 px tall: 5 px above and below).
-    height: Math.max(30px, value-box.preferred-height + 10px);
+    private property <length> label-x: root.pad;
+    // A one-line row is 26 px (13 px text is 20 px tall: 3 px above and below).
+    height: Math.max(26px, value-box.preferred-height + 6px);
     border-radius: 6px;
     background: root.lit ? Theme.panel.with-alpha(0.7) : transparent;
     accessible-role: button;
@@ -525,18 +488,11 @@ component StatusRow inherits Rectangle {
     accessible-enabled: root.enabled;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
     animate background { duration: 150ms; }
-    Icon {
-        x: Locale.start-x(root.pad, self.width, parent.width);
-        y: 7px;
-        name: root.icon;
-        size: 16px;
-        tint: root.tone;
-    }
     label-text := Text {
         x: Locale.start-x(root.label-x, self.width, parent.width);
         y: 0px;
         width: self.preferred-width;
-        height: 30px;
+        height: 26px;
         text: root.label;
         color: root.tone;
         font-size: 13px;
@@ -545,7 +501,7 @@ component StatusRow inherits Rectangle {
     // Wrapping text is measured right in a one-child layout (see docs/LOCALIZATION.md).
     value-box := HorizontalLayout {
         x: Locale.end-x(root.pad, self.width, parent.width);
-        y: 5px;
+        y: 3px;
         width: Math.max(40px, root.width - root.label-x - label-text.preferred-width - 10px - root.pad);
         height: self.preferred-height;
         Text {
@@ -650,7 +606,7 @@ component NoticeArea inherits Rectangle {
                 wrap: word-wrap;
                 horizontal-alignment: Locale.start;
                 color: root.tone == "danger" ? Theme.danger-text.with-alpha(0.85) : Theme.muted;
-                font-size: 12.5px;
+                font-size: 13px;
             }
         }
         if root.action-text != "": GoButton {
@@ -718,8 +674,8 @@ component HomePanel inherits Rectangle {
     callback troubleshoot();
     callback notice-action();
     private property <bool> supported: root.game == 0;
-    private property <length> rows-y: root.pill-visible ? 150px : 112px;
-    private property <length> notice-y: row-runtime.y + row-runtime.height + 14px;
+    private property <length> rows-y: root.pill-visible ? 148px : 110px;
+    private property <length> notice-y: row-runtime.y + row-runtime.height + 16px;
     background: #080E0C;
     Rectangle {
         x: Locale.end-x(0px, self.width, parent.width);
@@ -802,7 +758,6 @@ component HomePanel inherits Rectangle {
         x: Locale.start-x(root.gutter - 8px, self.width, parent.width);
         y: root.rows-y;
         width: root.inner + 16px;
-        icon: "shield";
         label: @tr("Anti-cheat");
         value: root.anticheat-value;
         warn: root.anticheat-warn;
@@ -814,7 +769,6 @@ component HomePanel inherits Rectangle {
         x: Locale.start-x(root.gutter - 8px, self.width, parent.width);
         y: row-anticheat.y + row-anticheat.height;
         width: root.inner + 16px;
-        icon: "content";
         label: @tr("Community patch");
         value: root.patch-value;
         warn: root.patch-warn;
@@ -826,7 +780,6 @@ component HomePanel inherits Rectangle {
         x: Locale.start-x(root.gutter - 8px, self.width, parent.width);
         y: row-patch.y + row-patch.height;
         width: root.inner + 16px;
-        icon: "cpu";
         label: @tr("Game runtime");
         value: root.runtime-value;
         warn: root.runtime-warn;
@@ -854,7 +807,8 @@ component HomePanel inherits Rectangle {
         height: root.storage-note == "" ? 0px : self.preferred-height;
         Text {
             text: root.storage-note;
-            wrap: word-wrap;
+            // A path has no spaces to break at: word wrapping would run it past the panel.
+            wrap: char-wrap;
             horizontal-alignment: Locale.start;
             color: Theme.legal;
             font-size: 11px;
@@ -1228,11 +1182,21 @@ export component LauncherScreen inherits FocusScope {
         }
     }
 
-    // Title bar: a band with its line, empty but for the window controls, which stay in the
-    // top-right corner in every language. Empty space drags the window. Navigation is the rail.
+    // Title bar: the window's name centred in the band, like a native title, and the window
+    // controls in the top-right corner in every language. Empty space drags the window.
+    // Navigation is the rail.
     title-bar := TitleBar {
         y: 0px;
         z: 5;
+        Text {
+            x: (parent.width - self.width) / 2;
+            height: parent.height;
+            text: "Generals Online";
+            color: Theme.legal;
+            font-size: 12px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
     }
 
     // The rail at the start edge, under the title bar.
@@ -1251,7 +1215,6 @@ export component LauncherScreen inherits FocusScope {
             root.go-home();
         }
         options => { root.launcher-view = 1; }
-        go-home => { root.go-home(); }
     }
 
     // Tab bar: only with more than one page (Play and Patch notes), so it is hidden while the patch
