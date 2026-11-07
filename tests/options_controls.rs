@@ -341,11 +341,21 @@ fn options_controls_report_edits() {
         log.borrow()
     );
 
-    // Back sits at the right end of the sidebar: the left end is the page now.
+    // Back is in the title bar, next to the window controls on the right (the start side).
     app.set_launcher_view(1);
     slint::platform::update_timers_and_animations();
-    click(&app, 1180., 52.);
-    assert_eq!(app.get_launcher_view(), 0, "Back is at the right now");
+    let back = i_slint_backend_testing::ElementQuery::from_root(&app)
+        .match_accessible_role(i_slint_backend_testing::AccessibleRole::Button)
+        .match_predicate(|e| e.accessible_label().is_some_and(|l| l == "Back"))
+        .find_first()
+        .expect("the Back button");
+    let (at, size) = (back.absolute_position(), back.size());
+    assert!(
+        at.y < 32. && at.x > 1280. - 92. - 160. && at.x + size.width <= 1280. - 92.,
+        "Back is at the right, before the window controls: {at:?} {size:?}"
+    );
+    click(&app, at.x + size.width / 2., at.y + size.height / 2.);
+    assert_eq!(app.get_launcher_view(), 0);
     app.global::<Locale>().set_rtl(false);
 }
 

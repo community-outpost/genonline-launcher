@@ -84,6 +84,35 @@ component TitleButton inherits Rectangle {
     }
 }
 
+// "← Back" at the start of the title bar, outside the home: the arrow and the word, muted until
+// hovered. In a right-to-left language the arrow points right.
+component BackButton inherits Rectangle {
+    callback clicked();
+    width: row.preferred-width + 16px;
+    height: 24px;
+    border-radius: 4px;
+    background: touch.has-hover ? Theme.surface : transparent;
+    accessible-role: button;
+    accessible-label: @tr("Back");
+    accessible-action-default => { root.clicked(); }
+    animate background { duration: 150ms; }
+    row := IconLabel {
+        x: 8px;
+        height: parent.height;
+        icon: Locale.rtl ? "arrow-right" : "arrow-left";
+        icon-size: 14px;
+        tint: touch.has-hover ? Theme.text : Theme.muted;
+        text: @tr("Back");
+        text-color: touch.has-hover ? Theme.text : Theme.muted;
+        font-size: 13px;
+        font-weight: 600;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 // A game of the game rail: a 44 px monogram tile with the game's name under it. The current game has
 // a tan tile and a 3 px tan bar on the rail's start edge; a game that is not supported yet is dimmed
 // but can still be selected (its home says so).
@@ -146,14 +175,15 @@ component GameTile inherits Rectangle {
     }
 }
 
-// The game rail at the start edge, under the title bar: the Generals Online mark, one tile per game
-// and Options at the bottom. Each game has its own home; Generals is not supported yet.
+// The game rail at the start edge, under the title bar: the Generals Online mark, one tile per game,
+// and Discord and Options at the bottom. Each game has its own home; Generals is not supported yet.
 component GameRail inherits Rectangle {
     in-out property <int> game;
     in property <bool> options-active;
     in property <bool> options-enabled: true;
     callback game-selected(int);
     callback options();
+    callback discord();
     background: Theme.topbar;
     Rectangle {
         x: Locale.end-x(0px, self.width, parent.width);
@@ -197,7 +227,17 @@ component GameRail inherits Rectangle {
             clicked => { root.game-selected(1); }
         }
     }
-    TitleButton {
+    discord-button := TitleButton {
+        x: (parent.width - self.width) / 2;
+        y: options-button.y - 4px - self.height;
+        width: 36px;
+        height: 32px;
+        icon: "discord";
+        label: @tr("Discord");
+        description: @tr("Join the community on Discord");
+        clicked => { root.discord(); }
+    }
+    options-button := TitleButton {
         x: (parent.width - self.width) / 2;
         y: parent.height - 14px - self.height;
         width: 36px;
@@ -1157,19 +1197,16 @@ export component LauncherScreen inherits FocusScope {
         }
     }
 
-    // Title bar: Discord at the end side, before the window controls (Options is at the bottom of
-    // the game rail). Empty space drags the window. The controls stay top right in every language;
-    // in a right-to-left language Discord goes to the opposite (left) edge.
+    // Title bar: only the window controls (top right in every language) and, outside the home, the
+    // way back at the start: top left, or in a right-to-left language next to the controls. Empty
+    // space drags the window. Discord and Options are at the bottom of the game rail.
     title-bar := TitleBar {
         y: 0px;
         z: 5;
-        TitleButton {
-            x: Locale.rtl ? root.gutter : parent.width - 92px - 6px - self.width;
+        if !root.home: BackButton {
+            x: Locale.rtl ? parent.width - 92px - 6px - self.width : 8px;
             y: (parent.height - self.height) / 2;
-            icon: "discord";
-            label: @tr("Discord");
-            description: @tr("Join the community on Discord");
-            clicked => { root.open-discord(); }
+            clicked => { root.go-home(); }
         }
     }
 
@@ -1188,6 +1225,7 @@ export component LauncherScreen inherits FocusScope {
             root.go-home();
         }
         options => { root.launcher-view = 1; }
+        discord => { root.open-discord(); }
     }
 
     // Tab bar: only with more than one page (Play and Patch notes), so it is hidden while the patch

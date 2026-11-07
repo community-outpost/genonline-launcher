@@ -525,41 +525,12 @@ export component OptionsView inherits Rectangle {
                 width: 1px;
                 background: Theme.line;
             }
+            // The pages. Back to the home is the arrow at the top-left of the title bar.
             VerticalLayout {
                 padding-left: Locale.left(0px, 1px);
                 padding-right: Locale.right(0px, 1px);
+                padding-top: 10px;
                 alignment: start;
-                // "← Back" to the home (asks first while something is unapplied).
-                Rectangle {
-                    height: 40px;
-                    background: back-touch.has-hover ? Theme.tan-04 : transparent;
-                    IconLabel {
-                        pad: 20px;
-                        pack: start;
-                        icon: "arrow-left";
-                        tint: back-touch.has-hover ? Theme.text : Theme.muted;
-                        text: @tr("Back");
-                        text-color: back-touch.has-hover ? Theme.text : Theme.muted;
-                        font-size: 14.5px;
-                        font-weight: 600;
-                    }
-                    back-touch := TouchArea {
-                        clicked => {
-                            // Unapplied changes: ask before leaving (the bar shows the question).
-                            if (Prefs.has-changes) {
-                                root.prompt = 1;
-                            } else {
-                                root.back();
-                            }
-                        }
-                    }
-                    Rectangle {
-                        y: parent.height - 1px;
-                        height: 1px;
-                        background: Theme.line.with-alpha(0.6);
-                    }
-                }
-                Rectangle { height: 6px; }
                 SideNavItem { icon: "gameplay"; text: @tr("Gameplay"); current: root.tab == 0; dirty: Prefs.page-dirty[0]; clicked => { root.tab = 0; } }
                 SideNavItem { icon: "display"; text: @tr("Display"); current: root.tab == 1; dirty: Prefs.page-dirty[1]; clicked => { root.tab = 1; } }
                 SideNavItem { icon: "audio"; text: @tr("Audio"); current: root.tab == 2; dirty: Prefs.page-dirty[2]; clicked => { root.tab = 2; } }

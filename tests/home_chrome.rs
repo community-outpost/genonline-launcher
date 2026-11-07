@@ -121,13 +121,14 @@ fn title_bar_buttons_click_and_the_rest_drags() {
         "the Help button became the Discord button"
     );
     let (x, y) = centre(&discord);
-    assert!(y < 32., "the icons sit in the 32 px title bar");
-    click(&app, x, y);
-    assert_eq!(
-        (helped.get(), dragged.get()),
-        (1, 0),
-        "an icon is not a drag handle"
+    assert!(
+        x < RAIL && y > 600. - 110.,
+        "Discord is at the bottom of the rail: {x} {y}"
     );
+    click(&app, x, y);
+    assert_eq!((helped.get(), dragged.get()), (1, 0));
+    // The title bar holds only the window controls on the home (no Back there).
+    assert!(elements(&app, AccessibleRole::Button, "Back").is_empty());
 
     let (x, y) = centre(&element(&app, AccessibleRole::Button, "Close"));
     click(&app, x, y);
@@ -392,4 +393,30 @@ fn the_game_rail_switches_between_zero_hour_and_generals() {
     let tile = element(&app, AccessibleRole::Tab, "Zero Hour");
     let at = tile.absolute_position();
     assert!(at.x >= 960. - RAIL && at.y >= 32., "{at:?}");
+}
+
+#[test]
+fn back_is_at_the_top_left_outside_the_home_and_asks_about_unapplied_changes() {
+    let app = home();
+    app.set_launcher_view(1);
+    slint::platform::update_timers_and_animations();
+    let back = element(&app, AccessibleRole::Button, "Back");
+    let at = back.absolute_position();
+    assert!(
+        at.x < 32. && at.y < 32.,
+        "top left, in the title bar: {at:?}"
+    );
+    let (x, y) = centre(&back);
+    click(&app, x, y);
+    assert_eq!(app.get_launcher_view(), 0);
+    assert!(elements(&app, AccessibleRole::Button, "Back").is_empty());
+
+    // With unapplied changes Back asks first (the Options bar shows the question).
+    app.set_launcher_view(1);
+    app.global::<Prefs>().set_has_changes(true);
+    slint::platform::update_timers_and_animations();
+    let (x, y) = centre(&element(&app, AccessibleRole::Button, "Back"));
+    click(&app, x, y);
+    assert_eq!((app.get_launcher_view(), app.get_options_prompt()), (1, 1));
+    app.global::<Prefs>().set_has_changes(false);
 }
