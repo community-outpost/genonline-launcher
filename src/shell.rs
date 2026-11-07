@@ -6,6 +6,21 @@ use std::{
     process::{Command, Stdio},
 };
 
+/// `%SystemRoot%\explorer.exe` by full path: a bare `explorer.exe` would be searched in System32,
+/// which a 32-bit process sees as SysWOW64.
+#[cfg(windows)]
+fn explorer() -> std::path::PathBuf {
+    explorer_from(std::env::var_os("SystemRoot"))
+}
+
+#[cfg(windows)]
+fn explorer_from(system_root: Option<std::ffi::OsString>) -> std::path::PathBuf {
+    match system_root.filter(|root| !root.is_empty()) {
+        Some(root) => Path::new(&root).join("explorer.exe"),
+        None => "explorer.exe".into(),
+    }
+}
+
 /// Opens an existing folder in the file manager (`explorer.exe` on Windows). The process is
 /// not waited for. A missing folder is an error instead of Explorer's silent fallback.
 pub fn open_folder(path: &Path) -> io::Result<()> {
@@ -16,7 +31,7 @@ pub fn open_folder(path: &Path) -> io::Result<()> {
         ));
     }
     #[cfg(windows)]
-    let mut command = Command::new("explorer.exe");
+    let mut command = Command::new(explorer());
     #[cfg(not(windows))]
     let mut command = Command::new("xdg-open");
     command
@@ -41,7 +56,7 @@ pub fn open_url(url: &str) -> io::Result<()> {
             io::Error::new(io::ErrorKind::InvalidInput, "Only https links are opened")
         })?;
     #[cfg(windows)]
-    let mut command = Command::new("explorer.exe");
+    let mut command = Command::new(explorer());
     #[cfg(not(windows))]
     let mut command = Command::new("xdg-open");
     command
@@ -63,6 +78,18 @@ pub fn set_clipboard_text(text: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn explorer_is_started_from_the_windows_folder() {
+        assert_eq!(
+            explorer_from(Some(r"C:\Windows".into())),
+            Path::new(r"C:\Windows\explorer.exe")
+        );
+        assert_eq!(explorer_from(None), Path::new("explorer.exe"));
+        assert_eq!(explorer_from(Some("".into())), Path::new("explorer.exe"));
+        assert!(explorer().is_file(), "{}", explorer().display());
+    }
 
     #[test]
     fn missing_folders_are_reported_without_spawning() {

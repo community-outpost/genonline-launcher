@@ -62,6 +62,13 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
   !uninstfinalize '${UNINSTALLERSIGNCOMMAND}'
 !endif
 
+; The release scripts (installer/release.ps1, installer/release.sh) Authenticode-sign the uninstaller
+; with ssign: they point NSISCONFDIR at a generated nsisconf.nsh that defines this command ("%1" is
+; the uninstaller). A non-zero exit aborts the build. Development packages leave it undefined.
+!ifdef GO_UNINSTALLER_SIGN_COMMAND
+  !uninstfinalize '${GO_UNINSTALLER_SIGN_COMMAND}' = 0
+!endif
+
 ; Per user: never asks for administrator rights.
 RequestExecutionLevel user
 

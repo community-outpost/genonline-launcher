@@ -7,7 +7,8 @@
 //! 1. `SelfUpdateClient::check` reads the release manifest at `launcher_updates.source_url`
 //!    (`installer/package.ps1` writes it, see `installer/README.md`; the format is
 //!    cargo-packager-updater's: `version`, `notes`, `pub_date` and
-//!    `platforms.windows-x86_64.{url, signature, format: "nsis"}`). The request has no redirects,
+//!    `platforms.<target>.{url, signature, format: "nsis"}`, `windows-i686` for this 32-bit build;
+//!    the scripts also publish `windows-x86_64` for older 64-bit installs). The request has no redirects,
 //!    a 64 KiB cap and the source's origin rules.
 //! 2. `decide` offers the release only when updates are enabled and its version is strictly
 //!    greater than the running one (`running_version`, the Cargo package version).

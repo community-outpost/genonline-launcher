@@ -56,6 +56,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_Environment",
     "Win32_System_IO",
+    "Win32_System_LibraryLoader",
     "Win32_System_Registry",
     "Win32_System_Threading",
     "Win32_System_SystemInformation",
@@ -67,8 +68,8 @@ windows-sys = { version = "0.61", features = [
 slint-build = "=1.18.1"
 # Reads the gettext catalogs in i18n/ (the same files Slint bundles) into the Rust-side table.
 rspolib = "0.1.2"
-
-[target.'cfg(windows)'.build-dependencies]
+# Compiles the version resource, icon and application manifest when the target is Windows; build.rs
+# checks the target (not the host), so the Linux cross-build of release.sh gets them too.
 embed-resource = "3"
 
 [dev-dependencies]
@@ -95,7 +96,8 @@ homepage = "https://www.playgenerals.online"
 copyright = "Generals Online community"
 formats = ["nsis"]
 out-dir = "artifacts/installer"
-binaries-dir = "target/release"
+# No binaries-dir: cargo-packager reads <target dir>/<--target>/release. package.ps1 and release.sh
+# pass --target i686-win7-windows-msvc and stage the signed copy as CARGO_TARGET_DIR.
 icons = ["installer/generals-online.ico"]
 # The executable name must match `updater::helper::HELPER_EXE` (the elevated helper is a copy of it).
 binaries = [{ path = "GenOnlineLauncher", main = true }]

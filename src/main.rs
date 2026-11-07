@@ -47,6 +47,10 @@ slint::include_modules!();
 mod options_ui;
 mod prefs_ui;
 mod selfupdate_ui;
+// The delay-load hook is only installed in the Windows 7 build; elsewhere only its tests use it.
+#[cfg(windows)]
+#[cfg_attr(not(any(target_vendor = "win7", test)), allow(dead_code))]
+mod win7_compat;
 mod window_ui;
 
 /// At most this many detected folders are offered as cards.

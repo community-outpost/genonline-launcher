@@ -20,8 +20,7 @@ use std::{
 const EA_ROOT: &str = r"SOFTWARE\Electronic Arts\EA Games";
 const EA_GAMES_ROOT: &str = r"SOFTWARE\EA Games";
 const STEAM_USER_KEY: &str = r"Software\Valve\Steam";
-const STEAM_MACHINE_KEY: &str = r"SOFTWARE\WOW6432Node\Valve\Steam";
-const STEAM_MACHINE_KEY_NATIVE: &str = r"SOFTWARE\Valve\Steam";
+const STEAM_MACHINE_KEY: &str = r"SOFTWARE\Valve\Steam";
 
 /// Where a candidate directory came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,9 +77,7 @@ impl Sources for SystemSources<'_> {
     }
 
     fn program_files_x86(&self) -> Option<PathBuf> {
-        std::env::var_os("ProgramFiles(x86)")
-            .map(PathBuf::from)
-            .filter(|p| !p.as_os_str().is_empty())
+        crate::paths::program_files_x86()
     }
 }
 
@@ -220,22 +217,19 @@ fn steam_roots(sources: &dyn Sources) -> Vec<PathBuf> {
         STEAM_USER_KEY,
         &["SteamPath", "InstallPath"],
     );
-    push_registry(
-        &mut raw,
-        sources,
-        Hive::LocalMachine,
-        View::Default,
-        STEAM_MACHINE_KEY,
-        &["InstallPath"],
-    );
-    push_registry(
-        &mut raw,
-        sources,
-        Hive::LocalMachine,
-        View::Default,
-        STEAM_MACHINE_KEY_NATIVE,
-        &["InstallPath"],
-    );
+    // The 32-bit view first (the C# `WOW6432Node` key, where Steam registers), then the 64-bit
+    // one. By view, not by path: the launcher is a 32-bit process whose default view is the
+    // redirected one.
+    for view in [View::Registry32, View::Registry64] {
+        push_registry(
+            &mut raw,
+            sources,
+            Hive::LocalMachine,
+            view,
+            STEAM_MACHINE_KEY,
+            &["InstallPath"],
+        );
+    }
     if let Some(program_files) = sources.program_files_x86() {
         raw.push(program_files.join("Steam").to_string_lossy().into_owned());
     }
@@ -687,6 +681,30 @@ mod tests {
         let found = find_candidates(&fake, "W3DZH.big", STEAM_DIR);
         assert_eq!(paths(&found), [game]);
         assert_eq!(found[0].origin, Origin::Steam);
+    }
+
+    /// The machine-wide Steam key is read in both registry views by name, so a 32-bit launcher
+    /// (whose default view is the redirected one) finds a 32-bit or a 64-bit Steam alike.
+    #[test]
+    fn the_machine_steam_key_is_read_in_both_views() {
+        for view in [View::Registry32, View::Registry64] {
+            let tmp = tempfile::tempdir().unwrap();
+            let steam = tmp.path().join("Steam");
+            let game = game_dir(&steam, &format!("steamapps/common/{STEAM_DIR}"));
+            let mut fake = Fake::default();
+            fake.reg(
+                Hive::LocalMachine,
+                view,
+                r"SOFTWARE\Valve\Steam",
+                "InstallPath",
+                &steam.to_string_lossy(),
+            );
+            assert_eq!(
+                paths(&find_candidates(&fake, "W3DZH.big", STEAM_DIR)),
+                [game],
+                "{view:?}"
+            );
+        }
     }
 
     #[test]

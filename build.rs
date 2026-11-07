@@ -2,6 +2,12 @@
 const DOMAIN: &str = "generals-online-prototype";
 /// The translated languages (English is the source language and has no catalog).
 const LANGUAGES: [&str; 3] = ["de", "ru", "ar"];
+/// DLLs the Windows 7 build delay-loads (see src/win7_compat.rs).
+const WIN7_DELAY_LOADED: [&str; 3] = [
+    "combase.dll",
+    "api-ms-win-core-winrt-error-l1-1-0.dll",
+    "user32.dll",
+];
 
 fn main() {
     // `@tr` texts of the UI are bundled from the same catalogs the Rust side compiles below.
@@ -18,15 +24,34 @@ fn main() {
     // `CARGO_PKG_VERSION` with the release manifest, cargo-packager stamps the same value on the
     // installer, and the PE version resource of `GenOnlineLauncher.exe` is generated from it below.
     println!("cargo:rerun-if-changed=Cargo.toml");
-    #[cfg(windows)]
-    embed_windows_resources();
+    // The target, not the host, decides: release.sh cross-builds the Windows launcher on Linux.
+    if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
+        embed_windows_resources();
+    }
+    // Windows treats a 32-bit executable without a manifest whose name contains "patch", "setup",
+    // "update" or "install" as an installer and demands elevation (error 740 for patch_pack and
+    // selfupdate_security). Tests and examples get an asInvoker manifest; GenOnlineLauncher.exe has
+    // its own (resources/app.manifest).
+    if std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc") {
+        for kind in ["tests", "examples"] {
+            println!("cargo:rustc-link-arg-{kind}=/MANIFEST:EMBED");
+            println!("cargo:rustc-link-arg-{kind}=/MANIFESTUAC:level='asInvoker'");
+        }
+    }
+    // The Windows 7 build delay-loads the DLLs whose functions Windows 7 lacks; src/win7_compat.rs
+    // supplies replacements when they are missing (the shipped executable only).
+    if std::env::var("CARGO_CFG_TARGET_VENDOR").is_ok_and(|vendor| vendor == "win7") {
+        for dll in WIN7_DELAY_LOADED {
+            println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{dll}");
+        }
+        println!("cargo:rustc-link-arg-bins=delayimp.lib");
+    }
 }
 
 /// Generates `app.rc` (version resource, icon, application manifest) from the Cargo package
 /// version and compiles it into the executable. The application manifest is
 /// `resources/app.manifest` (`asInvoker`, PerMonitorV2 DPI, long paths, UTF-8 code page) with its
 /// `assemblyIdentity` version replaced by the package version.
-#[cfg(windows)]
 fn embed_windows_resources() {
     use std::{env, fs, path::Path};
 
@@ -88,7 +113,6 @@ fn embed_windows_resources() {
 }
 
 /// `1.0.13` -> `1.0.13.0` (three numeric parts, each a valid PE version component).
-#[cfg(windows)]
 fn file_version(package_version: &str) -> Option<String> {
     let parts: Vec<&str> = package_version.split('.').collect();
     let valid = parts.len() == 3
