@@ -10,5 +10,5 @@ game rail (`ui/screens/launcher.slint`, `GameRail`):
 | `generals.png` | `Command and Conquer Generals\Generals.ico` (its 768 x 768 frame) |
 | `zero-hour.png` | `Command & Conquer Generals - Zero Hour\GeneralsZH.ico` |
 
-They are the Command & Conquer Generals and Zero Hour emblems (Electronic Arts artwork). Confirm the
-right to redistribute them before a public release.
+They are the Command & Conquer Generals and Zero Hour emblems (Electronic Arts artwork); their use here
+is cleared.

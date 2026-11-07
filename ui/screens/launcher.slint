@@ -1151,6 +1151,9 @@ export component LauncherScreen inherits FocusScope {
     in property <bool> launcher-update-enabled;
     // The game of the rail: 0 Zero Hour, 1 Generals (not supported yet: its home says "Coming soon").
     in-out property <int> game: 0;
+    // The selected game changed (the launcher remembers it).
+    callback game-changed(int);
+    changed game => { root.game-changed(root.game); }
     callback play();
     callback secondary-action();
     callback open-patch-notes();

@@ -171,6 +171,7 @@ fn refresh(ui: &App, shared: &Shared) {
         Stage::Launcher => 3,
     });
     ui.set_language(session.language.index());
+    ui.set_game(session.game.index());
     ui.set_patch_notes_enabled(PATCH_NOTES_ENABLED);
     ui.global::<Theme>()
         .set_joined_script(session.language.joins_letters());
@@ -1746,7 +1747,9 @@ fn change_language(ui: &App, state: &State, language: Language) {
             options_ui::apply_content(ui, &s);
             options_ui::apply_diagnostics(ui, &s);
             prefs_ui::language_changed(ui, &s);
-            if let Err(error) = app_state::save_ui_state(&s.paths.ui_state(), language) {
+            if let Err(error) =
+                app_state::save_ui_state(&s.paths.ui_state(), language, s.session.game)
+            {
                 log::error("Language", "Could not save the language", &error);
             }
         }
@@ -1993,6 +1996,21 @@ fn wire_launcher(ui: &App, state: &State) {
     ui.on_launcher_update(move || {
         if let Some(ui) = weak.upgrade() {
             selfupdate_ui::install(&ui, &shared);
+        }
+    });
+
+    // The game of the rail: remembered for the next start (only real changes are written).
+    let shared = state.clone();
+    ui.on_game_changed(move |index| {
+        let mut s = shared.borrow_mut();
+        let game = app_state::Game::from_index(index);
+        if s.session.game == game {
+            return;
+        }
+        s.session.game = game;
+        if let Err(error) = app_state::save_ui_state(&s.paths.ui_state(), s.session.language, game)
+        {
+            log::error("Settings", "Could not save the selected game", &error);
         }
     });
 

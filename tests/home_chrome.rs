@@ -353,10 +353,21 @@ fn the_game_rail_switches_between_zero_hour_and_generals() {
         Some("Command & Conquer Generals (coming soon)")
     );
 
+    // Every change of game is reported once (main saves it in launcher-ui.json).
+    let changes = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = changes.clone();
+    app.on_game_changed(move |index| log.borrow_mut().push(index));
+
     // Generals is not supported yet: no status, no channel picker, a disabled "Coming soon".
     let (x, y) = centre(&generals);
     click(&app, x, y);
+    click(&app, x, y);
     assert_eq!(app.get_game(), 1);
+    assert_eq!(
+        *changes.borrow(),
+        [1],
+        "selecting the current game again changes nothing"
+    );
     assert!(elements(&app, AccessibleRole::Button, "Anti-cheat: Ready").is_empty());
     assert!(
         ElementQuery::from_root(&app)

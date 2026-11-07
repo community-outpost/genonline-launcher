@@ -122,6 +122,8 @@ export component App inherits Window {
     // Setup "Finish setup": validates, persists the game folder and language, opens the launcher.
     callback create-profile();
     callback language-changed(int);
+    // The game of the launcher's rail changed (saved in launcher-ui.json).
+    callback game-changed(int);
     callback browse();
     callback pick-candidate(int);
     // The primary button: Play, Update and play, Retry update or Restore installation.
@@ -233,6 +235,7 @@ export component App inherits Window {
         channel <=> root.channel;
         channel-menu-open <=> root.channel-menu-open;
         game <=> root.game;
+        game-changed(index) => { root.game-changed(index); }
         play => { root.play(); }
         secondary-action => { root.secondary-action(); }
         open-patch-notes => { root.open-patch-notes(); }
