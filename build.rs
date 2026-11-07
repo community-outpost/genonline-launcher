@@ -2,6 +2,12 @@
 const DOMAIN: &str = "generals-online-prototype";
 /// The translated languages (English is the source language and has no catalog).
 const LANGUAGES: [&str; 3] = ["de", "ru", "ar"];
+/// DLLs the Windows 7 build delay-loads (see src/win7_compat.rs).
+const WIN7_DELAY_LOADED: [&str; 3] = [
+    "combase.dll",
+    "api-ms-win-core-winrt-error-l1-1-0.dll",
+    "user32.dll",
+];
 
 fn main() {
     // `@tr` texts of the UI are bundled from the same catalogs the Rust side compiles below.
@@ -21,6 +27,14 @@ fn main() {
     // The target, not the host, decides: release.sh cross-builds the Windows launcher on Linux.
     if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
         embed_windows_resources();
+    }
+    // The Windows 7 build delay-loads the DLLs whose functions Windows 7 lacks; src/win7_compat.rs
+    // supplies replacements when they are missing (the shipped executable only).
+    if std::env::var("CARGO_CFG_TARGET_VENDOR").is_ok_and(|vendor| vendor == "win7") {
+        for dll in WIN7_DELAY_LOADED {
+            println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{dll}");
+        }
+        println!("cargo:rustc-link-arg-bins=delayimp.lib");
     }
 }
 

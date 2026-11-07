@@ -6,7 +6,8 @@
 #    release manifest (launcher_updates.source_url) whose Setup is not in the bucket yet.
 # 2. cargo fmt --check and clippy for the Windows target (unless --skip-checks). The tests need
 #    Windows; run them there.
-# 3. Cross-builds GenOnlineLauncher.exe (cargo-xwin, x86_64-pc-windows-msvc), asks for the Certum
+# 3. Cross-builds GenOnlineLauncher.exe (cargo-xwin, x86_64-win7-windows-msvc with the pinned nightly:
+#    one build for Windows 7 to 11, installer/README.md "Windows 7"), asks for the Certum
 #    one-time code once, and ssign signs the launcher, the uninstaller (inside makensis) and Setup.
 #    The updater (minisign) signature and installer-release.json come last.
 # 4. Uploads Setup (immutable) and then the manifest (no-cache) to Cloudflare R2, and checks that the
@@ -34,10 +35,14 @@ Usage: installer/release.sh [options]
   --bucket-prefix <prefix>       launcher folder in the bucket (default: launcher)
   --aws-profile <name>           AWS CLI profile with the R2 key (default: generals-online-r2)
   --jobs <n>                     parallel cargo jobs (default: 4)
+  --toolchain <name>             pinned nightly for the Windows 7 target (default: nightly-2026-11-07)
 EOF
 }
 
-TARGET=x86_64-pc-windows-msvc
+TARGET=x86_64-win7-windows-msvc
+# Static imports of these DLLs stop Windows 7 from loading the launcher: Windows 8+ DLLs (the wrong
+# target), and the ones build.rs delay-loads for src/win7_compat.rs.
+WIN7_MISSING_DLLS='api-ms-win-core-synch-l1-2-0.dll bcryptprimitives.dll combase.dll api-ms-win-core-winrt-error-l1-1-0.dll user32.dll'
 SITE_NAME='Generals Online'
 SITE_URL='https://www.playgenerals.online'
 
@@ -61,6 +66,39 @@ pe_machine() {
     offset=$(read_le "$file" $((0x3c)) 4)
     [[ $(read_le "$file" "$offset" 4) -eq $((0x4550)) ]] || die "Invalid PE signature in $file."
     read_le "$file" $((offset + 4)) 2
+}
+
+# Names of the DLLs in the PE import directory (static imports only, not delay-loaded ones), lower case.
+pe_static_import_dlls() {
+    local file=$1 pe optional directories sections count rva descriptor name_rva i header va size raw offset
+    pe=$(read_le "$file" $((0x3c)) 4)
+    count=$(read_le "$file" $((pe + 6)) 2)
+    optional=$((pe + 24))
+    if [[ $(read_le "$file" "$optional" 2) -eq $((0x20b)) ]]; then directories=$((optional + 112)); else directories=$((optional + 96)); fi
+    sections=$((optional + $(read_le "$file" $((pe + 20)) 2)))
+    to_offset() {
+        for ((i = 0; i < count; i++)); do
+            header=$((sections + 40 * i))
+            va=$(read_le "$file" $((header + 12)) 4)
+            size=$(read_le "$file" $((header + 8)) 4)
+            raw=$(read_le "$file" $((header + 16)) 4)
+            ((raw > size)) && size=$raw
+            if (($1 >= va && $1 < va + size)); then
+                printf '%d' $(($1 - va + $(read_le "$file" $((header + 20)) 4)))
+                return
+            fi
+        done
+        die "RVA $1 is outside the sections of $file."
+    }
+    rva=$(read_le "$file" $((directories + 8)) 4)
+    descriptor=$(to_offset "$rva")
+    while :; do
+        name_rva=$(read_le "$file" $((descriptor + 12)) 4)
+        ((name_rva == 0)) && break
+        offset=$(to_offset "$name_rva")
+        dd if="$file" bs=1 skip="$offset" count=64 2>/dev/null | tr '\0' '\n' | head -n 1 | tr 'A-Z' 'a-z'
+        descriptor=$((descriptor + 20))
+    done
 }
 
 # Whether <file> contains <text> as UTF-16LE (the version resource strings).
@@ -139,7 +177,7 @@ main() {
     PROJECT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
     local certum_email=${CERTUM_EMAIL:-} notes='' no_upload=0 skip_checks=0 allow_dirty=0
     local account_id=8cdf866b18a5deeeccd502216daf464d bucket=online-generals-cdn bucket_prefix=launcher
-    local aws_profile=generals-online-r2 jobs=4
+    local aws_profile=generals-online-r2 jobs=4 toolchain=nightly-2026-11-07
     PUBLISHER_CERT_SHA256=${GO_PUBLISHER_CERT_SHA256:-}
     PRIVATE_KEY=${CARGO_PACKAGER_SIGN_PRIVATE_KEY:-$HOME/.generalsonline-signing/updater.key}
     SSIGN=''
@@ -160,6 +198,7 @@ main() {
             --bucket-prefix) bucket_prefix=${2:?}; shift ;;
             --aws-profile) aws_profile=${2:?}; shift ;;
             --jobs) jobs=${2:?}; shift ;;
+            --toolchain) toolchain=${2:?}; shift ;;
             -h | --help) usage; return 0 ;;
             *) usage >&2; die "Unknown option $1" ;;
         esac
@@ -175,11 +214,13 @@ main() {
         die 'Pass --publisher-cert-sha256 or set GO_PUBLISHER_CERT_SHA256 (64 hex digits).'
     [[ -f $PRIVATE_KEY ]] || die "Updater private key not found: $PRIVATE_KEY (--private-key)."
     [[ -f $CA_FILE ]] || die "CA bundle not found: $CA_FILE (--ca-file)."
-    local tool tools=(git cargo cargo-xwin cargo-packager makensis osslsigncode openssl jq curl sha256sum od)
+    local tool tools=(git rustup cargo cargo-xwin cargo-packager makensis osslsigncode openssl jq curl sha256sum od)
     ((no_upload)) || tools+=(aws)
     for tool in "${tools[@]}"; do
         command -v "$tool" >/dev/null || die "$tool is required (installer/README.md, 'Release')."
     done
+    rustup component list --toolchain "$toolchain" --installed 2>/dev/null | grep '^rust-src' >/dev/null ||
+        die "The $toolchain toolchain with rust-src is required: rustup toolchain install $toolchain --profile minimal --component rust-src"
     [[ -n $SSIGN ]] || SSIGN=$(command -v ssign || true)
     [[ -n $SSIGN && -x $SSIGN ]] || die 'ssign was not found: install it (installer/README.md, "Release") or pass --ssign.'
     SSIGN=$(realpath -- "$SSIGN")
@@ -247,12 +288,14 @@ $head"
     # ---- 2. Checks -------------------------------------------------------------------------
     if ((!skip_checks)); then
         cargo fmt --check || die 'cargo fmt --check failed.'
-        cargo xwin clippy --target "$TARGET" -j "$jobs" --all-targets -- -D warnings || die 'cargo clippy failed.'
+        # Lints are target-independent here; the stable Windows target needs no build-std.
+        cargo xwin clippy --target x86_64-pc-windows-msvc -j "$jobs" --all-targets -- -D warnings || die 'cargo clippy failed.'
         info 'Tests: not run on Linux (the launcher tests need Windows); run cargo test there.'
     fi
 
     # ---- 3. Build ----------------------------------------------------------------------------
-    cargo xwin build --release --target "$TARGET" -j "$jobs" || die 'cargo xwin build failed.'
+    cargo "+$toolchain" xwin build --release --target "$TARGET" -j "$jobs" -Z build-std=std,panic_abort ||
+        die 'cargo xwin build failed.'
     local exe=$PROJECT/target/$TARGET/release/GenOnlineLauncher.exe
     [[ -f $exe ]] || die "Missing $exe."
     [[ $(pe_machine "$exe") -eq $((0x8664)) ]] || die 'GenOnlineLauncher.exe must be an x86_64 executable.'
@@ -261,7 +304,16 @@ $head"
     if LC_ALL=C grep -q -a -i -E '(vcruntime140(_1)?|msvcp140)\.dll' "$exe"; then
         die 'GenOnlineLauncher.exe imports a CRT DLL: the static CRT (.cargo/config.toml) is not in effect.'
     fi
-    info "GenOnlineLauncher.exe $version (x86_64, version resource, no CRT DLL imports)"
+    local dll imports blocking=''
+    # A plain substitution, so a malformed PE stops the release instead of reading as no imports.
+    imports=$(pe_static_import_dlls "$exe") || die "Cannot read the imports of $exe."
+    [[ -n $imports ]] || die "$exe has no static imports, which no real build has."
+    while read -r dll; do
+        [[ " $WIN7_MISSING_DLLS " == *" $dll "* ]] && blocking+="$dll "
+    done <<<"$imports"
+    [[ -z $blocking ]] ||
+        die "GenOnlineLauncher.exe statically imports ${blocking% }, so Windows 7 cannot load it (build for $TARGET with build.rs's delay-loading)."
+    info "GenOnlineLauncher.exe $version (x86_64, version resource, no CRT DLL imports, loadable on Windows 7)"
 
     local produced=$output_dir/GenOnlineLauncher_${version}_x64-setup.exe
     local setup=$output_dir/$setup_name

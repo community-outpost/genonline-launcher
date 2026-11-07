@@ -14,7 +14,7 @@ A minimal per-user NSIS Setup for the Rust launcher, built by [cargo-packager](h
 
 ## Build
 
-Requirements: Rust toolchain and MSVC build tools, `cargo install cargo-packager --locked` (0.11.x; it downloads NSIS 3.09 and two plugins into `%LOCALAPPDATA%\.cargo-packager` on first use, with hash checks), PowerShell 7 (`pwsh`), and the updater private key (below).
+Requirements: Rust toolchain (stable, plus the pinned nightly with `rust-src`, see "Windows 7") and MSVC build tools, `cargo install cargo-packager --locked` (0.11.x; it downloads NSIS 3.09 and two plugins into `%LOCALAPPDATA%\.cargo-packager` on first use, with hash checks), PowerShell 7 (`pwsh`), and the updater private key (below).
 
 ```powershell
 pwsh -File prototypes/rust-launcher/installer/package.ps1
@@ -25,7 +25,7 @@ Output in `prototypes/rust-launcher/artifacts/installer/` (gitignored):
 - `GeneralsOnlineSetup-<version>.exe` (about 12 MB; the script prints size and SHA-256) and `GeneralsOnlineSetup-<version>.exe.sig`.
 - `installer-release.json`, the release manifest (format below). `-ReleaseBaseUrl` sets the folder URL Setup is published under (default: the folder of `launcher_updates.source_url`, same origin required), `-Notes` the release notes.
 
-Options: `-SkipCargoBuild` packages the existing `target/release/GenOnlineLauncher.exe`; `-Jobs` limits cargo jobs (default 4, LLVM can run out of memory at full parallelism); `-NoUpdaterSignature` builds Setup only; `-PrivateKey <path>` names the updater key. The script refuses a `GenOnlineLauncher.exe` that does not match the Cargo version, that is not x86_64, or that imports a CRT DLL.
+Options: `-SkipCargoBuild` packages the existing `target/x86_64-win7-windows-msvc/release/GenOnlineLauncher.exe`; `-Toolchain` names the nightly; `-Jobs` limits cargo jobs (default 4, LLVM can run out of memory at full parallelism); `-NoUpdaterSignature` builds Setup only; `-PrivateKey <path>` names the updater key. The script refuses a `GenOnlineLauncher.exe` that does not match the Cargo version, that is not x86_64, that imports a CRT DLL, or that Windows 7 could not load.
 
 ### Version
 
@@ -43,7 +43,7 @@ Options: `-SkipCargoBuild` packages the existing `target/release/GenOnlineLaunch
 
 - This is **not** the folder of any earlier installer and it shares none of their registry keys. This Setup does not touch earlier installs; the launcher itself retires the ones it replaces (`src/legacy.rs`, see `docs/PORT_STATUS.md`). The launcher's own data folder `%LOCALAPPDATA%\GeneralsOnline` (no space) is separate from the install folder `%LOCALAPPDATA%\Generals Online`.
 - Setup never asks for administrator rights (`RequestExecutionLevel user`, per-user HKCU).
-- The VC++ x86 runtime the **game** needs is not part of Setup. The launcher installs it itself (`vcruntime`, `updater::runtime`): on a user click it downloads the pinned `VC_redist.x86.exe` (`game_runtime` in `config/updater.settings.json`, kept equal to `installer/GeneralsOnline.Bundle/vc-redist-x86.pin.json` by a unit test), verifies size, SHA-256 and SHA-512 and runs it `/install /quiet /norestart` from the same elevated helper that applies game updates (one UAC prompt); a runtime that is already present at the pinned version or newer is never replaced. Refreshing the pin means updating both files together (the unit test fails otherwise). `GenOnlineLauncher.exe` is x86_64 with a static CRT (`.cargo/config.toml`, `-C target-feature=+crt-static`) and renders with FemtoVG on wgpu (pure Rust), so it imports no `MSVCP140.dll`, `VCRUNTIME140.dll` or `VCRUNTIME140_1.dll`. `package.ps1` checks that on every run; by hand: `rg -a -o -i "(vcruntime140(_1)?|msvcp140)\.dll" target/release/GenOnlineLauncher.exe` must print nothing.
+- The VC++ x86 runtime the **game** needs is not part of Setup. The launcher installs it itself (`vcruntime`, `updater::runtime`): on a user click it downloads the pinned `VC_redist.x86.exe` (`game_runtime` in `config/updater.settings.json`, kept equal to `installer/GeneralsOnline.Bundle/vc-redist-x86.pin.json` by a unit test), verifies size, SHA-256 and SHA-512 and runs it `/install /quiet /norestart` from the same elevated helper that applies game updates (one UAC prompt); a runtime that is already present at the pinned version or newer is never replaced. Refreshing the pin means updating both files together (the unit test fails otherwise). `GenOnlineLauncher.exe` is x86_64 with a static CRT (`.cargo/config.toml`, `-C target-feature=+crt-static`) and renders with FemtoVG on wgpu (pure Rust), so it imports no `MSVCP140.dll`, `VCRUNTIME140.dll` or `VCRUNTIME140_1.dll`. `package.ps1` checks that on every run; by hand: `rg -a -o -i "(vcruntime140(_1)?|msvcp140)\.dll" target/x86_64-win7-windows-msvc/release/GenOnlineLauncher.exe` must print nothing.
 
 ### Behaviour
 
@@ -135,13 +135,35 @@ Setup cannot take `--data-dir` for the relaunch, so in a sandbox session the upd
 
 `cargo run --release --example selfupdate_roundtrip -- <absolute scratch data dir>` runs check, download, verification and the Setup start without the UI; `cargo test --test selfupdate_security` covers signature, size caps, redirects, origin and the version binding with a local scripted server and throwaway keys.
 
+## Windows 7
+
+The launcher is built for `x86_64-win7-windows-msvc`, so one executable runs on Windows 7 SP1 x64 to Windows 11. 64-bit only: EOS Anti-Cheat needs a 64-bit OS.
+
+- **Toolchain.** That target is tier 3, so it builds with a pinned nightly and `-Z build-std`:
+
+  ```powershell
+  rustup toolchain install nightly-2026-11-07 --profile minimal --component rust-src
+  cargo +nightly-2026-11-07 build --release -Z build-std=std,panic_abort --target x86_64-win7-windows-msvc
+  ```
+
+  `package.ps1`, `release.ps1` and `release.sh` do this, and take `-Toolchain` / `--toolchain`. Day-to-day development and `cargo test` stay on stable; `release.ps1` runs the tests on the Windows 7 target too.
+- **Imports Windows 7 lacks.** Four functions from dependencies do not exist on Windows 7:
+  - `CoTaskMemFree` and `CoCreateFreeThreadedMarshaler` from `combase.dll` (windows-core, through accesskit and fontique);
+  - `RoOriginateErrorW` (windows-result);
+  - `SystemParametersInfoForDpi` from `user32.dll` (Slint's winit backend).
+
+  `build.rs` delay-loads `combase.dll`, `api-ms-win-core-winrt-error-l1-1-0.dll` and `user32.dll` for this target. `src/win7_compat.rs` is the delay-load failure hook: it maps `combase.dll` to `ole32.dll`, stubs `RoOriginateErrorW`, and answers `SystemParametersInfoForDpi` with `SystemParametersInfoW`. On Windows 8 and later the hook never runs.
+- **The import check.** `package.ps1` and `release.sh` refuse an executable whose static imports name one of those DLLs, or a Windows 8+ DLL the standard library uses on the regular target (`api-ms-win-core-synch-l1-2-0.dll`, `bcryptprimitives.dll`). After a dependency update, run `package.ps1` and fix any new function the same way.
+- **Rendering and fonts.** Windows 7 has no DirectX 12; when the GPU renderer cannot start, the launcher falls back to the software renderer as it does elsewhere. DirectWrite font fallback (Windows 8.1+) is unavailable there, which fontique tolerates.
+- **Not yet run on Windows 7.** This setup is checked by the import audit and the hook's unit tests only; see `docs/PORT_STATUS.md`.
+
 ## Release
 
 `installer/release.ps1` (Windows, PowerShell 7) and `installer/release.sh` (Linux, bash) build, sign and publish a release. They run the same steps:
 
 1. **Preflight.** The working tree must be clean (`-AllowDirty` / `--allow-dirty` overrides that). The public manifest at `launcher_updates.source_url` must offer an older version, or none. `GeneralsOnlineSetup-<version>.exe` must not exist in the bucket yet. A wrong updater key fails here, before anything is built or signed.
 2. **Checks.** `cargo fmt --check` and `cargo clippy -- -D warnings`, plus `cargo test` on Windows. The tests need Windows, so `release.sh` runs only fmt and clippy (for the Windows target); run the tests on Windows. `-SkipTests` / `--skip-checks` skips this step.
-3. **Build and Authenticode.** Release build: `package.ps1 -Authenticode` on Windows, `cargo xwin build --target x86_64-pc-windows-msvc` on Linux.
+3. **Build and Authenticode.** Release build: `package.ps1 -Authenticode` on Windows, `cargo +<nightly> xwin build -Z build-std --target x86_64-win7-windows-msvc` on Linux (see "Windows 7").
    - The script then asks **once** for the 6-digit code of the SimplySign phone app and runs [ssign](https://github.com/Le-Syl21/ssign) on a staged copy of `GenOnlineLauncher.exe` straight away. The code expires in about 30 s; ssign keeps the session for about 18 minutes.
    - The uninstaller is signed inside makensis. The script points `NSISCONFDIR` at a generated `nsisconf.nsh` that defines `GO_UNINSTALLER_SIGN_COMMAND`, and `nsis/installer.nsi` runs it with `!uninstfinalize ... = 0`, so a failed signature stops the build.
    - Setup is signed last.
@@ -163,7 +185,7 @@ Inputs:
 
   Put it on `PATH` or pass `-Ssign` / `--ssign`. It is an unofficial tool, not affiliated with Certum.
 
-Linux tools: rustup with the `x86_64-pc-windows-msvc` target, `cargo install cargo-xwin cargo-packager --locked`, and `llvm` (for `llvm-rc`: `build.rs` embeds the version resource, icon and manifest whenever the target is Windows). Also `nsis` (makensis 3.x), `osslsigncode`, `openssl`, `jq`, `curl` and the AWS CLI. cargo-xwin downloads the MSVC CRT and Windows SDK on first use, which accepts Microsoft's license for them.
+Linux tools: rustup with stable (plus its `x86_64-pc-windows-msvc` target, for clippy) and the pinned nightly with `rust-src`, `cargo install cargo-xwin cargo-packager --locked`, and `llvm` (for `llvm-rc`: `build.rs` embeds the version resource, icon and manifest whenever the target is Windows). Also `nsis` (makensis 3.x), `osslsigncode`, `openssl`, `jq`, `curl` and the AWS CLI. cargo-xwin downloads the MSVC CRT and Windows SDK on first use, which accepts Microsoft's license for them.
 
 ```powershell
 $env:CERTUM_EMAIL = 'you@example.com'; $env:GO_PUBLISHER_CERT_SHA256 = '<64 hex>'

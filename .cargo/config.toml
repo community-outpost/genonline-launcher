@@ -2,3 +2,8 @@
 # The renderers are pure Rust (FemtoVG on wgpu, Slint software), so nothing needs the DLL CRT.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# The release build (x86_64-win7-windows-msvc, installer/README.md "Windows 7") links the CRT
+# statically too.
+[target.x86_64-win7-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

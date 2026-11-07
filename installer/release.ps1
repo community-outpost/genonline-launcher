@@ -5,7 +5,8 @@ Builds, signs and publishes a Generals Online launcher release (Windows). releas
 .DESCRIPTION
 1. Preflight: a clean git tree, the tools, the R2 credentials, and a version newer than the public
    release manifest (launcher_updates.source_url) whose Setup is not in the bucket yet.
-2. cargo fmt --check, clippy and the tests (unless -SkipTests).
+2. cargo fmt --check, clippy and the tests (unless -SkipTests); the tests run on the shipped
+   x86_64-win7-windows-msvc target with the pinned nightly.
 3. installer/package.ps1 -Authenticode: release build, then the Certum one-time code is asked once and
    ssign signs the launcher, the uninstaller and Setup; the updater (minisign) signature and
    installer-release.json come last.
@@ -52,6 +53,9 @@ AWS CLI profile with the R2 access key.
 
 .PARAMETER Jobs
 Parallel cargo jobs. Default 4.
+
+.PARAMETER Toolchain
+Pinned nightly for the Windows 7 target (installer/README.md, "Windows 7"). Default nightly-2026-11-07.
 #>
 #Requires -Version 7
 [CmdletBinding()]
@@ -68,7 +72,8 @@ param(
     [string]$Bucket = 'online-generals-cdn',
     [string]$BucketPrefix = 'launcher',
     [string]$AwsProfile = 'generals-online-r2',
-    [int]$Jobs = 4
+    [int]$Jobs = 4,
+    [string]$Toolchain = 'nightly-2026-11-07'
 )
 
 Set-StrictMode -Version Latest
@@ -86,8 +91,12 @@ function Invoke-Native([string]$What, [scriptblock]$Command) {
 if ($AccountId -notmatch '^[0-9a-fA-F]{32}$' -or $Bucket -notmatch '^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$' -or $BucketPrefix -notmatch '^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$') {
     throw 'Invalid R2 account, bucket or prefix.'
 }
-foreach ($tool in @('git', 'cargo', 'cargo-packager') + @(if (-not $NoUpload) { 'aws' })) {
+foreach ($tool in @('git', 'rustup', 'cargo', 'cargo-packager') + @(if (-not $NoUpload) { 'aws' })) {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "$tool is required (installer/README.md, 'Release')." }
+}
+$installed = rustup component list --toolchain $Toolchain --installed 2>$null
+if ($LASTEXITCODE -ne 0 -or -not ($installed -match '^rust-src')) {
+    throw "The $Toolchain toolchain with rust-src is required: rustup toolchain install $Toolchain --profile minimal --component rust-src"
 }
 if (-not $AllowDirty) {
     $dirty = git -C $project status --porcelain -- .
@@ -137,13 +146,15 @@ if (-not $SkipTests) {
     try {
         Invoke-Native 'cargo fmt --check' { cargo fmt --check }
         Invoke-Native 'cargo clippy' { cargo clippy -j $Jobs --all-targets -- -D warnings }
-        Invoke-Native 'cargo test' { cargo test -j 2 }
+        Invoke-Native "cargo +$Toolchain test (Windows 7 target)" {
+            cargo "+$Toolchain" test -j 2 -Z build-std --target x86_64-win7-windows-msvc
+        }
     }
     finally { Pop-Location }
 }
 
 # ---- 3. Build and sign -------------------------------------------------------------------------
-$package = @{ Authenticode = $true; Jobs = $Jobs }
+$package = @{ Authenticode = $true; Jobs = $Jobs; Toolchain = $Toolchain }
 foreach ($name in 'CertumEmail', 'PublisherCertificateSha256', 'PrivateKey', 'Ssign', 'Notes') {
     $value = Get-Variable -Name $name -ValueOnly
     if ($value) { $package[$name] = $value }

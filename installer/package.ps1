@@ -3,7 +3,9 @@
 Packages the Generals Online launcher: NSIS Setup (cargo-packager), updater signature and release manifest.
 
 .DESCRIPTION
-1. cargo build --release (prototypes/rust-launcher), unless -SkipCargoBuild.
+1. Builds the release launcher for x86_64-win7-windows-msvc (one build for Windows 7 to 11; a tier-3
+   target, so the pinned nightly -Toolchain with -Z build-std), unless -SkipCargoBuild, and checks
+   that no static import names a DLL Windows 7 lacks (installer/README.md, "Windows 7").
 2. Runs `cargo packager --release` (configuration: [package.metadata.packager] in Cargo.toml and the
    NSIS template installer/nsis/installer.nsi).
 3. Renames the Setup to GeneralsOnlineSetup-<version>.exe, signs it for the self-update with the
@@ -33,13 +35,17 @@ Release notes text for the manifest.
 Parallel cargo jobs (LLVM can run out of memory at full parallelism). Default 4.
 
 .PARAMETER SkipCargoBuild
-Package the existing target/release/GenOnlineLauncher.exe.
+Package the existing target/x86_64-win7-windows-msvc/release/GenOnlineLauncher.exe.
+
+.PARAMETER Toolchain
+The pinned nightly toolchain for the Windows 7 target. Default nightly-2026-11-07 (rustup toolchain
+install nightly-2026-11-07 --profile minimal --component rust-src).
 
 .PARAMETER Authenticode
 Authenticode-sign the launcher, the uninstaller and Setup with Certum SimplySign through ssign
 (installer/README.md, "Release"). After the build the script asks for the one-time code of the
 SimplySign app; ssign keeps the session for about 18 minutes, which covers the three signatures. The
-launcher is signed in a staged copy (artifacts/installer/stage), so target/release stays unsigned.
+launcher is signed in a staged copy (artifacts/installer/stage), so target/ stays unsigned.
 Every signature must verify and carry -PublisherCertificateSha256. Requires the updater signature.
 
 .PARAMETER Ssign
@@ -60,6 +66,7 @@ param(
     [string]$Notes,
     [int]$Jobs = 4,
     [switch]$SkipCargoBuild,
+    [string]$Toolchain = 'nightly-2026-11-07',
     [switch]$Authenticode,
     [string]$Ssign,
     [string]$CertumEmail,
@@ -72,7 +79,13 @@ $ErrorActionPreference = 'Stop'
 $project = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $artifacts = Join-Path $project 'artifacts'
 $outputDir = Join-Path $artifacts 'installer'
-$exe = Join-Path $project 'target/release/GenOnlineLauncher.exe'
+$target = 'x86_64-win7-windows-msvc'
+$binaries = Join-Path $project "target/$target/release"
+$exe = Join-Path $binaries 'GenOnlineLauncher.exe'
+# Static imports of these DLLs stop Windows 7 from loading the launcher: Windows 8+ DLLs (the
+# wrong target), and the ones build.rs delay-loads for src/win7_compat.rs.
+$win7MissingDlls = @('api-ms-win-core-synch-l1-2-0.dll', 'bcryptprimitives.dll', 'combase.dll',
+    'api-ms-win-core-winrt-error-l1-1-0.dll', 'user32.dll')
 $publicKeyFile = Join-Path $PSScriptRoot 'updater.key.pub'
 
 function Assert-Inside([string]$Path, [string]$Root) {
@@ -96,6 +109,35 @@ function Get-PeMachine([string]$Path) {
         $reader.ReadUInt16()
     }
     finally { $stream.Dispose() }
+}
+
+# Names of the DLLs in the PE import directory (static imports only, not delay-loaded ones).
+function Get-PeStaticImportDlls([string]$Path) {
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    $pe = [BitConverter]::ToInt32($bytes, 0x3c)
+    $sectionCount = [BitConverter]::ToUInt16($bytes, $pe + 6)
+    $optional = $pe + 24
+    $is64 = [BitConverter]::ToUInt16($bytes, $optional) -eq 0x20b
+    $directories = $optional + $(if ($is64) { 112 } else { 96 })
+    $sections = $optional + [BitConverter]::ToUInt16($bytes, $pe + 20)
+    function Get-Offset([uint32]$Rva) {
+        for ($i = 0; $i -lt $sectionCount; $i++) {
+            $header = $sections + 40 * $i
+            $va = [BitConverter]::ToUInt32($bytes, $header + 12)
+            $size = [Math]::Max([BitConverter]::ToUInt32($bytes, $header + 8), [BitConverter]::ToUInt32($bytes, $header + 16))
+            if ($Rva -ge $va -and $Rva -lt $va + $size) { return $Rva - $va + [BitConverter]::ToUInt32($bytes, $header + 20) }
+        }
+        throw "RVA $Rva is outside the sections of $Path."
+    }
+    $descriptor = Get-Offset ([BitConverter]::ToUInt32($bytes, $directories + 8))
+    while ($true) {
+        $nameRva = [BitConverter]::ToUInt32($bytes, $descriptor + 12)
+        if ($nameRva -eq 0) { break }
+        $start = Get-Offset $nameRva
+        $end = [Array]::IndexOf($bytes, [byte]0, [int]$start)
+        [Text.Encoding]::ASCII.GetString($bytes, $start, $end - $start)
+        $descriptor += 20
+    }
 }
 
 function Invoke-Native([string]$What, [scriptblock]$Command) {
@@ -185,7 +227,11 @@ if (-not $SkipCargoBuild) {
     # From the project folder: cargo reads .cargo/config.toml (static CRT) relative to the current
     # directory, not to --manifest-path.
     Push-Location $project
-    try { Invoke-Native 'cargo build --release' { cargo build --release -j $Jobs } }
+    try {
+        Invoke-Native "cargo +$Toolchain build --release --target $target" {
+            cargo "+$Toolchain" build --release -j $Jobs -Z build-std=std,panic_abort --target $target
+        }
+    }
     finally { Pop-Location }
 }
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Missing $exe." }
@@ -202,14 +248,18 @@ $crt = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
 if ($crt -match '(?i)(vcruntime140(_1)?|msvcp140)\.dll') {
     throw "GenOnlineLauncher.exe imports $($Matches[0]): the static CRT (.cargo/config.toml) is not in effect."
 }
-Write-Host "GenOnlineLauncher.exe $version (x86_64, no CRT DLL imports)"
+$blocking = @(Get-PeStaticImportDlls $exe | Where-Object { $win7MissingDlls -contains $_.ToLowerInvariant() })
+if ($blocking) {
+    throw "GenOnlineLauncher.exe statically imports $($blocking -join ', '), so Windows 7 cannot load it (build for $target with build.rs's delay-loading)."
+}
+Write-Host "GenOnlineLauncher.exe $version (x86_64, no CRT DLL imports, loadable on Windows 7)"
 
 $produced = Join-Path $outputDir "GenOnlineLauncher_${version}_x64-setup.exe"
 $setup = Join-Path $outputDir "GeneralsOnlineSetup-$version.exe"
 foreach ($stale in @($produced, $setup, "$setup.sig", (Join-Path $outputDir 'installer-release.json'))) {
     if (Test-Path -LiteralPath $stale) { Remove-Item -LiteralPath $stale }
 }
-$packagerArgs = @('packager', '--release', '--formats', 'nsis')
+$packagerArgs = @('packager', '--release', '--formats', 'nsis', '--binaries-dir', $binaries)
 
 # ---- 1b. Authenticode: the launcher, and the uninstaller through NSIS --------------------------
 $savedNsisConf = $env:NSISCONFDIR
@@ -234,7 +284,7 @@ try {
             "!define GO_UNINSTALLER_SIGN_COMMAND '`"$Ssign`" -n `"Generals Online`" -u `"https://www.playgenerals.online`" `"%1`"'`r`n",
             [Text.UTF8Encoding]::new($false))
         $env:NSISCONFDIR = $nsisConf
-        $packagerArgs += @('--binaries-dir', $stage)
+        $packagerArgs[-1] = $stage
     }
 
     # ---- 2. cargo-packager (NSIS) ----------------------------------------------------------------
