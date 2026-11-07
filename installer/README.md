@@ -7,7 +7,8 @@ A minimal per-user NSIS Setup for the Rust launcher, built by [cargo-packager](h
 | `../Cargo.toml` `[package.metadata.packager]` | Packager configuration (product, identifier, binaries, NSIS options, signing hooks) |
 | `nsis/installer.nsi` | The NSIS template (derived from cargo-packager 0.11.8, see below) |
 | `nsis/English.nsh` | NSIS message strings (cargo-packager's English file, with the uninstall checkbox reworded) |
-| `package.ps1` | Builds the launcher, runs `cargo packager`, signs Setup for the updater, writes the release manifest |
+| `package.ps1` | Builds the launcher, runs `cargo packager`, signs Setup for the updater, writes the release manifest; `-Authenticode` adds the Certum signatures (ssign) |
+| `release.ps1`, `release.sh` | The release: checks, signed build, upload to R2 (Windows and Linux; see "Release") |
 | `updater.key.pub` | The updater **public** key; compiled into `GenOnlineLauncher.exe` (`selfupdate::PUBLIC_KEY`) |
 | `generals-online.ico` | App and Setup icon; also embedded in `GenOnlineLauncher.exe` (`build.rs`) |
 
@@ -77,7 +78,7 @@ C:\Temp\go-test\uninstall.exe /S
 
 - **Removed:** welcome, license, install-mode, reinstall/uninstall, directory, Start menu and finish pages; the language selector and language registry value; the WiX-uninstall detection; the `both` and `perMachine` install modes and MultiUser; the finish-page "create desktop shortcut" and "run app" buttons; the Start menu folder (the shortcut is `Programs\Generals Online.lnk`). The VC++ runtime step that an earlier version of this template carried is gone too.
 - **Kept:** the install section (files, resources, uninstaller, registry entries for Apps & features, `/NS`), `CheckIfAppIsRunning`, passive mode (`/P`), `/R` relaunch, the remembered install folder, file-association and deep-link blocks, the uninstall section, the app-data checkbox and `appdata-paths`, `uninstfinalize` signing of the uninstaller.
-- **Added:** the progress-only install page with auto-close; the downgrade refusal in `.onInit` (single message box, silent exit code 1; cargo-packager's own check only ran on its reinstall page, which silent runs skip); starting `GenOnlineLauncher.exe` after a normal install; removal of the remembered-folder key on uninstall.
+- **Added:** the progress-only install page with auto-close; the downgrade refusal in `.onInit` (single message box, silent exit code 1; cargo-packager's own check only ran on its reinstall page, which silent runs skip); starting `GenOnlineLauncher.exe` after a normal install; removal of the remembered-folder key on uninstall; the release-only uninstaller signature through `GO_UNINSTALLER_SIGN_COMMAND` (see "Release").
 
 ## Updater signing key
 
@@ -122,8 +123,8 @@ The Setup URL must use the manifest's https origin without credentials, query or
 ### Release steps
 
 1. Bump `version` in `Cargo.toml` (and commit `Cargo.lock`).
-2. Run `package.ps1` on a machine with the updater private key; test the Setup (sandbox install, upgrade, uninstall).
-3. Upload `GeneralsOnlineSetup-<version>.exe` next to the manifest URL, then publish `installer-release.json` (Setup first, manifest last). The `.sig` file is only needed for the manifest.
+2. Run `release.ps1 -NoUpload` (or `release.sh --no-upload`) and test the signed Setup (sandbox install, upgrade, uninstall).
+3. Run the script again without the switch: it uploads Setup first and the manifest last, and checks the public copies (see "Release" below).
 4. To ship the self-update itself, set `launcher_updates.enabled: true` in `config/updater.settings.json` (embedded at build time) in a launcher release that users install first.
 
 ### Sandbox testing
@@ -134,6 +135,43 @@ Setup cannot take `--data-dir` for the relaunch, so in a sandbox session the upd
 
 `cargo run --release --example selfupdate_roundtrip -- <absolute scratch data dir>` runs check, download, verification and the Setup start without the UI; `cargo test --test selfupdate_security` covers signature, size caps, redirects, origin and the version binding with a local scripted server and throwaway keys.
 
-## Code signing (Authenticode)
+## Release
 
-Not configured: no certificate yet. Unsigned builds trigger SmartScreen warnings. The self-update does not depend on Authenticode (it is minisign-verified). To sign `GenOnlineLauncher.exe`, the uninstaller and Setup, fill `[package.metadata.packager.windows]` in `Cargo.toml`: `certificate-thumbprint` (SHA-1 of a certificate in the current user's store) with `digest-algorithm = "sha256"`, `tsp = true`, `timestamp-url = "http://timestamp.digicert.com"`, or `sign-command` (a command with `%1` for the file). `signtool.exe` (Windows SDK) must be on `PATH` for the thumbprint form. `package.ps1` needs no change: cargo-packager signs `GenOnlineLauncher.exe` and Setup (and the NSIS template signs the uninstaller via `uninstfinalize`) when these are set.
+`installer/release.ps1` (Windows, PowerShell 7) and `installer/release.sh` (Linux, bash) build, sign and publish a release. They run the same steps:
+
+1. **Preflight.** The working tree must be clean (`-AllowDirty` / `--allow-dirty` overrides that). The public manifest at `launcher_updates.source_url` must offer an older version, or none. `GeneralsOnlineSetup-<version>.exe` must not exist in the bucket yet. A wrong updater key fails here, before anything is built or signed.
+2. **Checks.** `cargo fmt --check` and `cargo clippy -- -D warnings`, plus `cargo test` on Windows. The tests need Windows, so `release.sh` runs only fmt and clippy (for the Windows target); run the tests on Windows. `-SkipTests` / `--skip-checks` skips this step.
+3. **Build and Authenticode.** Release build: `package.ps1 -Authenticode` on Windows, `cargo xwin build --target x86_64-pc-windows-msvc` on Linux.
+   - The script then asks **once** for the 6-digit code of the SimplySign phone app and runs [ssign](https://github.com/Le-Syl21/ssign) on a staged copy of `GenOnlineLauncher.exe` straight away. The code expires in about 30 s; ssign keeps the session for about 18 minutes.
+   - The uninstaller is signed inside makensis. The script points `NSISCONFDIR` at a generated `nsisconf.nsh` that defines `GO_UNINSTALLER_SIGN_COMMAND`, and `nsis/installer.nsi` runs it with `!uninstfinalize ... = 0`, so a failed signature stops the build.
+   - Setup is signed last.
+   - Each signature must verify, carry a timestamp and include the pinned certificate (`-PublisherCertificateSha256` / `--publisher-cert-sha256`, or `GO_PUBLISHER_CERT_SHA256`). Windows uses `Get-AuthenticodeSignature`; Linux uses `osslsigncode verify` against the system CA bundle, and openssl for the pin.
+4. **Updater signature and manifest** (`installer-release.json`). The minisign signature covers the final bytes, so it comes after every Authenticode signature.
+5. **Upload to Cloudflare R2** (`online-generals-cdn`, folder `launcher/`, served as `https://cdn.generals.online/launcher/`) with the AWS CLI profile `generals-online-r2`:
+   - Setup goes first, with `immutable` caching; the manifest goes last, with `no-cache`.
+   - The script then downloads both public copies and compares them with what it built.
+   - `-NoUpload` / `--no-upload` stops before this step.
+
+Inputs:
+
+- `CERTUM_EMAIL`: the SimplySign account. The one-time code is typed; the TOTP seed is never stored.
+- `GO_PUBLISHER_CERT_SHA256`: the SHA-256 of the Certum certificate.
+- The updater private key (see "Updater signing key").
+- ssign: v0.1.10 from <https://github.com/Le-Syl21/ssign/releases>. Check the SHA-256 shown on the release page:
+  - `ssign-windows-x86_64.zip`: `68acfc7535830abb716c85a08f28d36dd46ed3098e3cf5c6f0ebe3c8c6694516`
+  - `ssign-linux-x86_64.tar.gz`: `d5f82574b7f667556fec5cd1a2df77a6ae586f15c8acbb1f8b68c9a5c5517075`
+
+  Put it on `PATH` or pass `-Ssign` / `--ssign`. It is an unofficial tool, not affiliated with Certum.
+
+Linux tools: rustup with the `x86_64-pc-windows-msvc` target, `cargo install cargo-xwin cargo-packager --locked`, and `llvm` (for `llvm-rc`: `build.rs` embeds the version resource, icon and manifest whenever the target is Windows). Also `nsis` (makensis 3.x), `osslsigncode`, `openssl`, `jq`, `curl` and the AWS CLI. cargo-xwin downloads the MSVC CRT and Windows SDK on first use, which accepts Microsoft's license for them.
+
+```powershell
+$env:CERTUM_EMAIL = 'you@example.com'; $env:GO_PUBLISHER_CERT_SHA256 = '<64 hex>'
+pwsh -File prototypes/rust-launcher/installer/release.ps1 -NoUpload
+```
+
+```bash
+CERTUM_EMAIL=you@example.com GO_PUBLISHER_CERT_SHA256=<64 hex> prototypes/rust-launcher/installer/release.sh --no-upload
+```
+
+`package.ps1` without `-Authenticode` still builds an unsigned development Setup.

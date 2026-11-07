@@ -151,7 +151,7 @@ Tests: 62 updater tests plus inventory, reducer, text and EAC tests. Failure inj
 ## Notes for later phases
 
 - The initial-setup worker (spec 12) can reuse `updater::prepare::prepare` and start the helper with `--apply-initial-game-setup` (tracked mode: strict arguments, exit 3010 for a pending restart, 1603 on failure, no relaunch). The pipe protocol itself is not ported.
-- Launcher self-update (spec 5) is implemented but disabled in the shipped config. Before enabling it: create the production updater key pair (the private key stays out of the repository, `installer/README.md`), replace `installer/updater.key.pub`, sign releases with `installer/package.ps1` and publish the manifest at `launcher_updates.source_url`.
+- Launcher self-update (spec 5) is implemented but disabled in the shipped config. Before enabling it: create the production updater key pair (the private key stays out of the repository, `installer/README.md`), replace `installer/updater.key.pub`, and publish releases with `installer/release.ps1` or `installer/release.sh` (Authenticode through Certum SimplySign and ssign, minisign, upload to R2; `installer/README.md`, "Release").
 - Installer: cargo-packager NSIS (`[package.metadata.packager]` in `Cargo.toml`, template `installer/nsis/installer.nsi`, per user, product "Generals Online", installs into `%LOCALAPPDATA%\Generals Online`) built by `installer/package.ps1`. It replaces the Burn bundle for the Rust launcher; the initial-setup pipe worker (spec 12) is not needed by it. The game's VC++ x86 runtime is installed by the launcher itself (see the Visual C++ runtime deviation).
 
 ## What Phase 2 needed from these modules (historical)

@@ -18,15 +18,16 @@ fn main() {
     // `CARGO_PKG_VERSION` with the release manifest, cargo-packager stamps the same value on the
     // installer, and the PE version resource of `GenOnlineLauncher.exe` is generated from it below.
     println!("cargo:rerun-if-changed=Cargo.toml");
-    #[cfg(windows)]
-    embed_windows_resources();
+    // The target, not the host, decides: release.sh cross-builds the Windows launcher on Linux.
+    if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
+        embed_windows_resources();
+    }
 }
 
 /// Generates `app.rc` (version resource, icon, application manifest) from the Cargo package
 /// version and compiles it into the executable. The application manifest is
 /// `resources/app.manifest` (`asInvoker`, PerMonitorV2 DPI, long paths, UTF-8 code page) with its
 /// `assemblyIdentity` version replaced by the package version.
-#[cfg(windows)]
 fn embed_windows_resources() {
     use std::{env, fs, path::Path};
 
@@ -88,7 +89,6 @@ fn embed_windows_resources() {
 }
 
 /// `1.0.13` -> `1.0.13.0` (three numeric parts, each a valid PE version component).
-#[cfg(windows)]
 fn file_version(package_version: &str) -> Option<String> {
     let parts: Vec<&str> = package_version.split('.').collect();
     let valid = parts.len() == 3

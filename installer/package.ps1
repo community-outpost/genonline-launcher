@@ -34,6 +34,23 @@ Parallel cargo jobs (LLVM can run out of memory at full parallelism). Default 4.
 
 .PARAMETER SkipCargoBuild
 Package the existing target/release/GenOnlineLauncher.exe.
+
+.PARAMETER Authenticode
+Authenticode-sign the launcher, the uninstaller and Setup with Certum SimplySign through ssign
+(installer/README.md, "Release"). After the build the script asks for the one-time code of the
+SimplySign app; ssign keeps the session for about 18 minutes, which covers the three signatures. The
+launcher is signed in a staged copy (artifacts/installer/stage), so target/release stays unsigned.
+Every signature must verify and carry -PublisherCertificateSha256. Requires the updater signature.
+
+.PARAMETER Ssign
+Path of ssign. Default: ssign on PATH.
+
+.PARAMETER CertumEmail
+The SimplySign account e-mail. Default: $env:CERTUM_EMAIL.
+
+.PARAMETER PublisherCertificateSha256
+SHA-256 of the Certum code signing certificate every signature must carry. Default:
+$env:GO_PUBLISHER_CERT_SHA256.
 #>
 [CmdletBinding()]
 param(
@@ -42,7 +59,11 @@ param(
     [string]$ReleaseBaseUrl,
     [string]$Notes,
     [int]$Jobs = 4,
-    [switch]$SkipCargoBuild
+    [switch]$SkipCargoBuild,
+    [switch]$Authenticode,
+    [string]$Ssign,
+    [string]$CertumEmail,
+    [string]$PublisherCertificateSha256
 )
 
 Set-StrictMode -Version Latest
@@ -82,10 +103,90 @@ function Invoke-Native([string]$What, [scriptblock]$Command) {
     if ($LASTEXITCODE -ne 0) { throw "$What failed ($LASTEXITCODE)." }
 }
 
+# Minisign texts (updater.key.pub, *.sig) are base64 of "untrusted comment" + a base64 payload;
+# bytes 2..9 of the payload are the key id.
+function Get-MinisignKeyId([string]$Base64Text) {
+    $lines = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Base64Text)).Split("`n")
+    $payload = [Convert]::FromBase64String($lines[1].Trim())
+    [BitConverter]::ToString($payload, 2, 8)
+}
+
+# Signs $File with the updater key and returns the signature text. The key must match the public key
+# compiled into the launcher, or no installed launcher would accept the update.
+function New-UpdaterSignature([string]$File) {
+    $signatureFile = "$File.sig"
+    if (Test-Path -LiteralPath $signatureFile) { Remove-Item -LiteralPath $signatureFile }
+    # Out-Host: the signer's output must not become part of the returned signature.
+    Invoke-Native 'cargo packager signer sign' { cargo packager signer sign --private-key $PrivateKey $File | Out-Host }
+    if (-not (Test-Path -LiteralPath $signatureFile -PathType Leaf)) { throw "The signer did not write $signatureFile." }
+    $signature = (Get-Content -LiteralPath $signatureFile -Raw).Trim()
+    $publicKey = (Get-Content -LiteralPath $publicKeyFile -Raw).Trim()
+    if ((Get-MinisignKeyId $publicKey) -ne (Get-MinisignKeyId $signature)) {
+        throw "The updater private key $PrivateKey does not match installer/updater.key.pub (key id $(Get-MinisignKeyId $publicKey))."
+    }
+    $signature
+}
+
+# Authenticode: a valid, timestamped signature by the pinned certificate.
+function Assert-Authenticode([string]$File) {
+    $signature = Get-AuthenticodeSignature -LiteralPath $File
+    if ($signature.Status -ne 'Valid' -or $null -eq $signature.SignerCertificate) {
+        throw "$File has no valid Authenticode signature ($($signature.Status): $($signature.StatusMessage))."
+    }
+    $hash = $signature.SignerCertificate.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256)
+    if ($hash -ine $PublisherCertificateSha256) {
+        throw "$File is signed by $($signature.SignerCertificate.Subject) (SHA-256 $hash), not the pinned publisher certificate."
+    }
+    if ($null -eq $signature.TimeStamperCertificate) { throw "$File carries no timestamp: the signature would expire with the certificate." }
+    Write-Host "Authenticode OK: $(Split-Path -Leaf $File) ($($signature.SignerCertificate.Subject))"
+}
+
+function Invoke-Ssign([string]$File) {
+    Invoke-Native "ssign $File" { & $Ssign -n 'Generals Online' -u 'https://www.playgenerals.online' $File }
+}
+
+# ---- 0. Inputs ---------------------------------------------------------------------------------
+if ($Authenticode) {
+    if ($NoUpdaterSignature) { throw '-Authenticode builds a release and needs the updater signature: drop -NoUpdaterSignature.' }
+    if (-not $Ssign) { $Ssign = (Get-Command ssign -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source }
+    if (-not $Ssign -or -not (Test-Path -LiteralPath $Ssign -PathType Leaf)) { throw 'ssign was not found: install it (installer/README.md, "Release") or pass -Ssign.' }
+    $Ssign = [IO.Path]::GetFullPath($Ssign)
+    # The command goes into an NSIS !uninstfinalize '...' string.
+    if ($Ssign -match "['``]") { throw "The ssign path must not contain quotes: $Ssign" }
+    if (-not $CertumEmail) { $CertumEmail = $env:CERTUM_EMAIL }
+    if (-not $CertumEmail) { throw 'Pass -CertumEmail or set CERTUM_EMAIL (the SimplySign account).' }
+    if (-not $PublisherCertificateSha256) { $PublisherCertificateSha256 = $env:GO_PUBLISHER_CERT_SHA256 }
+    if ($PublisherCertificateSha256 -notmatch '^[0-9A-Fa-f]{64}$') { throw 'Pass -PublisherCertificateSha256 or set GO_PUBLISHER_CERT_SHA256 (64 hex digits).' }
+}
+if (-not $NoUpdaterSignature) {
+    if (-not $PrivateKey) { $PrivateKey = $env:CARGO_PACKAGER_SIGN_PRIVATE_KEY }
+    if (-not $PrivateKey) { $PrivateKey = Join-Path $env:USERPROFILE '.generalsonline-signing\updater.key' }
+    if (-not (Test-Path -LiteralPath $PrivateKey -PathType Leaf)) {
+        throw "Updater private key not found: $PrivateKey. Pass -PrivateKey or set CARGO_PACKAGER_SIGN_PRIVATE_KEY (installer/README.md, 'Updater signing key')."
+    }
+    # The packager's signer reads the key from -k; the environment copy must not be a second source.
+    Remove-Item Env:CARGO_PACKAGER_SIGN_PRIVATE_KEY -ErrorAction SilentlyContinue
+}
+if (-not (Get-Command cargo-packager -ErrorAction SilentlyContinue)) {
+    throw 'cargo-packager is not installed: cargo install cargo-packager --locked'
+}
+[IO.Directory]::CreateDirectory((Assert-Inside $outputDir $project)) | Out-Null
+if (-not $NoUpdaterSignature) {
+    # A wrong updater key fails here, before the build and before any Certum signature is spent.
+    $probe = Join-Path $outputDir 'updater-key-probe.txt'
+    [IO.File]::WriteAllText($probe, 'Generals Online updater key probe')
+    try { New-UpdaterSignature $probe | Out-Null }
+    finally { Remove-Item -LiteralPath $probe, "$probe.sig" -ErrorAction SilentlyContinue }
+}
+
 # ---- 1. Launcher -----------------------------------------------------------------------------
 $env:CARGO_BUILD_JOBS = "$Jobs"
 if (-not $SkipCargoBuild) {
-    Invoke-Native 'cargo build --release' { cargo build --release -j $Jobs --manifest-path (Join-Path $project 'Cargo.toml') }
+    # From the project folder: cargo reads .cargo/config.toml (static CRT) relative to the current
+    # directory, not to --manifest-path.
+    Push-Location $project
+    try { Invoke-Native 'cargo build --release' { cargo build --release -j $Jobs } }
+    finally { Pop-Location }
 }
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Missing $exe." }
 if ((Get-PeMachine $exe) -ne 0x8664) { throw 'GenOnlineLauncher.exe must be an x86_64 executable (the NSIS Setup is built for x64).' }
@@ -103,25 +204,58 @@ if ($crt -match '(?i)(vcruntime140(_1)?|msvcp140)\.dll') {
 }
 Write-Host "GenOnlineLauncher.exe $version (x86_64, no CRT DLL imports)"
 
-# ---- 2. cargo-packager (NSIS) ----------------------------------------------------------------
-if (-not (Get-Command cargo-packager -ErrorAction SilentlyContinue)) {
-    throw 'cargo-packager is not installed: cargo install cargo-packager --locked'
-}
-[IO.Directory]::CreateDirectory((Assert-Inside $outputDir $project)) | Out-Null
 $produced = Join-Path $outputDir "GenOnlineLauncher_${version}_x64-setup.exe"
 $setup = Join-Path $outputDir "GeneralsOnlineSetup-$version.exe"
 foreach ($stale in @($produced, $setup, "$setup.sig", (Join-Path $outputDir 'installer-release.json'))) {
     if (Test-Path -LiteralPath $stale) { Remove-Item -LiteralPath $stale }
 }
-Push-Location $project
+$packagerArgs = @('packager', '--release', '--formats', 'nsis')
+
+# ---- 1b. Authenticode: the launcher, and the uninstaller through NSIS --------------------------
+$savedNsisConf = $env:NSISCONFDIR
 try {
-    Invoke-Native 'cargo packager' { cargo packager --release --formats nsis }
+    if ($Authenticode) {
+        $stage = Assert-Inside (Join-Path $outputDir 'stage') $project
+        if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+        [IO.Directory]::CreateDirectory($stage) | Out-Null
+        $stagedExe = Join-Path $stage 'GenOnlineLauncher.exe'
+        Copy-Item -LiteralPath $exe -Destination $stagedExe
+        $code = Read-Host 'Certum SimplySign one-time code (6 digits)'
+        if ($code -notmatch '^\s*\d{6}\s*$') { throw 'The one-time code must be 6 digits.' }
+        $env:CERTUM_EMAIL = $CertumEmail
+        $env:CERTUM_TOKEN = $code.Trim()
+        # The first ssign call logs in with the code at once (it expires in about 30 s); later calls,
+        # including the one makensis runs for the uninstaller, reuse ssign's cached session.
+        Invoke-Ssign $stagedExe
+        Assert-Authenticode $stagedExe
+        $nsisConf = Assert-Inside (Join-Path $outputDir 'nsisconf') $project
+        [IO.Directory]::CreateDirectory($nsisConf) | Out-Null
+        [IO.File]::WriteAllText((Join-Path $nsisConf 'nsisconf.nsh'),
+            "!define GO_UNINSTALLER_SIGN_COMMAND '`"$Ssign`" -n `"Generals Online`" -u `"https://www.playgenerals.online`" `"%1`"'`r`n",
+            [Text.UTF8Encoding]::new($false))
+        $env:NSISCONFDIR = $nsisConf
+        $packagerArgs += @('--binaries-dir', $stage)
+    }
+
+    # ---- 2. cargo-packager (NSIS) ----------------------------------------------------------------
+    Push-Location $project
+    try { Invoke-Native 'cargo packager' { cargo @packagerArgs } }
+    finally { Pop-Location }
+    if (-not (Test-Path -LiteralPath $produced -PathType Leaf)) { throw "cargo-packager did not produce $produced." }
+    Move-Item -LiteralPath $produced -Destination $setup
+    if ($Authenticode) {
+        Invoke-Ssign $setup
+        Assert-Authenticode $setup
+    }
 }
-finally { Pop-Location }
-if (-not (Test-Path -LiteralPath $produced -PathType Leaf)) { throw "cargo-packager did not produce $produced." }
-Move-Item -LiteralPath $produced -Destination $setup
+finally {
+    # The one-time code and the NSIS configuration must not outlive this script in the session.
+    Remove-Item Env:CERTUM_TOKEN -ErrorAction SilentlyContinue
+    $env:NSISCONFDIR = $savedNsisConf
+}
 
 # ---- 3. Updater signature and release manifest ----------------------------------------------
+# The updater signature covers the final bytes, so it comes after every Authenticode signature.
 $file = Get-Item -LiteralPath $setup
 $sha256 = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
 Write-Host ''
@@ -134,31 +268,8 @@ if ($NoUpdaterSignature) {
     return
 }
 
-if (-not $PrivateKey) { $PrivateKey = $env:CARGO_PACKAGER_SIGN_PRIVATE_KEY }
-if (-not $PrivateKey) { $PrivateKey = Join-Path $env:USERPROFILE '.generalsonline-signing\updater.key' }
-if (-not (Test-Path -LiteralPath $PrivateKey -PathType Leaf)) {
-    throw "Updater private key not found: $PrivateKey. Pass -PrivateKey or set CARGO_PACKAGER_SIGN_PRIVATE_KEY (installer/README.md, 'Updater signing key')."
-}
-# The packager's signer reads the key from -k; the environment copy must not be a second source.
-Remove-Item Env:CARGO_PACKAGER_SIGN_PRIVATE_KEY -ErrorAction SilentlyContinue
-Invoke-Native 'cargo packager signer sign' { cargo packager signer sign --private-key $PrivateKey $setup }
-$signatureFile = "$setup.sig"
-if (-not (Test-Path -LiteralPath $signatureFile -PathType Leaf)) { throw "The signer did not write $signatureFile." }
-$signature = (Get-Content -LiteralPath $signatureFile -Raw).Trim()
-
-# The key must match the public key compiled into the launcher, or no installed launcher would accept
-# the update. Both are minisign texts (base64 of "untrusted comment" + base64 payload); bytes 2..9 of
-# the payload are the key id.
-function Get-MinisignKeyId([string]$Base64Text) {
-    $lines = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Base64Text)).Split("`n")
-    $payload = [Convert]::FromBase64String($lines[1].Trim())
-    [BitConverter]::ToString($payload, 2, 8)
-}
-$publicKey = (Get-Content -LiteralPath $publicKeyFile -Raw).Trim()
-if ((Get-MinisignKeyId $publicKey) -ne (Get-MinisignKeyId $signature)) {
-    throw "The updater private key $PrivateKey does not match installer/updater.key.pub (key id $(Get-MinisignKeyId $publicKey))."
-}
-Write-Host "Key id:      $(Get-MinisignKeyId $publicKey)"
+$signature = New-UpdaterSignature $setup
+Write-Host "Key id:      $(Get-MinisignKeyId $signature)"
 
 $settings = Get-Content -LiteralPath (Join-Path $project 'config/updater.settings.json') -Raw | ConvertFrom-Json
 $source = [uri]$settings.launcher_updates.source_url
@@ -184,5 +295,5 @@ $manifest = [ordered]@{
 $manifestPath = Join-Path $outputDir 'installer-release.json'
 [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 5) + "`n", [Text.UTF8Encoding]::new($false))
 
-Write-Host "Signature:   $signatureFile"
+Write-Host "Signature:   $setup.sig"
 Write-Host "Manifest:    $manifestPath (publish as $source)"
