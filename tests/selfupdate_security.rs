@@ -162,7 +162,12 @@ fn manifest(offered: &str, setup_url: &str, signature: &str) -> String {
         "version": offered,
         "notes": "test",
         "pub_date": "2026-10-29T12:00:00Z",
-        "platforms": { "windows-x86_64": { "url": setup_url, "signature": signature, "format": "nsis" } }
+        // As the release scripts publish it: the 32-bit launcher reads windows-i686, launchers
+        // installed before the switch to 32-bit read windows-x86_64; both get the same Setup.
+        "platforms": {
+            "windows-i686": { "url": setup_url, "signature": signature, "format": "nsis" },
+            "windows-x86_64": { "url": setup_url, "signature": signature, "format": "nsis" }
+        }
     })
     .to_string()
 }

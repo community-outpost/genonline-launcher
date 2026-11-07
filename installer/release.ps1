@@ -6,7 +6,7 @@ Builds, signs and publishes a Generals Online launcher release (Windows). releas
 1. Preflight: a clean git tree, the tools, the R2 credentials, and a version newer than the public
    release manifest (launcher_updates.source_url) whose Setup is not in the bucket yet.
 2. cargo fmt --check, clippy and the tests (unless -SkipTests); the tests run on the shipped
-   x86_64-win7-windows-msvc target with the pinned nightly.
+   i686-win7-windows-msvc target with the pinned nightly.
 3. installer/package.ps1 -Authenticode: release build, then the Certum one-time code is asked once and
    ssign signs the launcher, the uninstaller and Setup; the updater (minisign) signature and
    installer-release.json come last.
@@ -147,7 +147,7 @@ if (-not $SkipTests) {
         Invoke-Native 'cargo fmt --check' { cargo fmt --check }
         Invoke-Native 'cargo clippy' { cargo clippy -j $Jobs --all-targets -- -D warnings }
         Invoke-Native "cargo +$Toolchain test (Windows 7 target)" {
-            cargo "+$Toolchain" test -j 2 -Z build-std --target x86_64-win7-windows-msvc
+            cargo "+$Toolchain" test -j 2 -Z build-std --target i686-win7-windows-msvc
         }
     }
     finally { Pop-Location }
@@ -168,7 +168,8 @@ foreach ($file in $setup, $manifestPath) {
 }
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 $expectedUrl = [uri]::new($baseUrl, $setupName).AbsoluteUri
-if ($manifest.version -ne $version -or $manifest.platforms.'windows-x86_64'.url -ne $expectedUrl) {
+$platforms = 'windows-i686', 'windows-x86_64'
+if ($manifest.version -ne $version -or @($platforms | Where-Object { $manifest.platforms.$_.url -ne $expectedUrl })) {
     throw "installer-release.json does not describe $expectedUrl $version."
 }
 $sha256 = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
@@ -193,8 +194,10 @@ foreach ($item in @(
 # ---- 5. What players get -----------------------------------------------------------------------
 $live = Invoke-RestMethod -Uri $manifestUrl -Headers @{ 'Cache-Control' = 'no-cache' }
 if ($live.version -ne $manifest.version -or
-    $live.platforms.'windows-x86_64'.url -ne $manifest.platforms.'windows-x86_64'.url -or
-    $live.platforms.'windows-x86_64'.signature -ne $manifest.platforms.'windows-x86_64'.signature) {
+    @($platforms | Where-Object {
+            $live.platforms.$_.url -ne $manifest.platforms.$_.url -or
+            $live.platforms.$_.signature -ne $manifest.platforms.$_.signature
+        })) {
     throw "The public manifest $manifestUrl differs from the uploaded one (a cache in front of R2?)."
 }
 $download = Join-Path $outputDir "public-$setupName"

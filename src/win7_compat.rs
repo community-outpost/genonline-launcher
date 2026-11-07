@@ -1,4 +1,4 @@
-//! Windows 7 support for the `x86_64-win7-windows-msvc` release build.
+//! Windows 7 support for the `i686-win7-windows-msvc` release build (also correct for x86_64).
 //!
 //! Three dependencies import functions that Windows 7 lacks: `windows-core` (through accesskit and
 //! fontique) imports `CoTaskMemFree` and `CoCreateFreeThreadedMarshaler` from `combase.dll`,
@@ -173,12 +173,23 @@ mod tests {
     }
 
     #[test]
-    fn the_structures_match_delayimp_h_on_x64() {
-        assert_eq!(size_of::<DelayLoadProc>(), 16);
-        assert_eq!(size_of::<DelayLoadInfo>(), 72);
-        assert_eq!(std::mem::offset_of!(DelayLoadInfo, dlp), 32);
-        assert_eq!(std::mem::offset_of!(DelayLoadInfo, hmod_cur), 48);
-        assert_eq!(std::mem::offset_of!(DelayLoadInfo, last_error), 64);
+    fn the_structures_match_delayimp_h() {
+        // (DelayLoadProc size, DelayLoadInfo size, dlp, hmodCur, dwLastError) per pointer width.
+        let expected = if cfg!(target_pointer_width = "64") {
+            (16, 72, 32, 48, 64)
+        } else {
+            (8, 36, 16, 24, 32)
+        };
+        assert_eq!(
+            (
+                size_of::<DelayLoadProc>(),
+                size_of::<DelayLoadInfo>(),
+                std::mem::offset_of!(DelayLoadInfo, dlp),
+                std::mem::offset_of!(DelayLoadInfo, hmod_cur),
+                std::mem::offset_of!(DelayLoadInfo, last_error),
+            ),
+            expected
+        );
     }
 
     #[test]

@@ -6,7 +6,7 @@
 #    release manifest (launcher_updates.source_url) whose Setup is not in the bucket yet.
 # 2. cargo fmt --check and clippy for the Windows target (unless --skip-checks). The tests need
 #    Windows; run them there.
-# 3. Cross-builds GenOnlineLauncher.exe (cargo-xwin, x86_64-win7-windows-msvc with the pinned nightly:
+# 3. Cross-builds GenOnlineLauncher.exe (cargo-xwin, i686-win7-windows-msvc with the pinned nightly:
 #    one build for Windows 7 to 11, installer/README.md "Windows 7"), asks for the Certum
 #    one-time code once, and ssign signs the launcher, the uninstaller (inside makensis) and Setup.
 #    The updater (minisign) signature and installer-release.json come last.
@@ -39,7 +39,7 @@ Usage: installer/release.sh [options]
 EOF
 }
 
-TARGET=x86_64-win7-windows-msvc
+TARGET=i686-win7-windows-msvc
 # Static imports of these DLLs stop Windows 7 from loading the launcher: Windows 8+ DLLs (the wrong
 # target), and the ones build.rs delay-loads for src/win7_compat.rs.
 WIN7_MISSING_DLLS='api-ms-win-core-synch-l1-2-0.dll bcryptprimitives.dll combase.dll api-ms-win-core-winrt-error-l1-1-0.dll user32.dll'
@@ -298,7 +298,7 @@ $head"
         die 'cargo xwin build failed.'
     local exe=$PROJECT/target/$TARGET/release/GenOnlineLauncher.exe
     [[ -f $exe ]] || die "Missing $exe."
-    [[ $(pe_machine "$exe") -eq $((0x8664)) ]] || die 'GenOnlineLauncher.exe must be an x86_64 executable.'
+    [[ $(pe_machine "$exe") -eq $((0x14c)) ]] || die 'GenOnlineLauncher.exe must be a 32-bit x86 executable.'
     contains_utf16 "$exe" "$version.0" ||
         die "GenOnlineLauncher.exe has no version resource $version.0 (build.rs did not embed the Windows resources; is llvm-rc installed?)."
     if LC_ALL=C grep -q -a -i -E '(vcruntime140(_1)?|msvcp140)\.dll' "$exe"; then
@@ -313,9 +313,9 @@ $head"
     done <<<"$imports"
     [[ -z $blocking ]] ||
         die "GenOnlineLauncher.exe statically imports ${blocking% }, so Windows 7 cannot load it (build for $TARGET with build.rs's delay-loading)."
-    info "GenOnlineLauncher.exe $version (x86_64, version resource, no CRT DLL imports, loadable on Windows 7)"
+    info "GenOnlineLauncher.exe $version (x86, version resource, no CRT DLL imports, loadable on Windows 7)"
 
-    local produced=$output_dir/GenOnlineLauncher_${version}_x64-setup.exe
+    local produced=$output_dir/GenOnlineLauncher_${version}_x86-setup.exe
     local setup=$output_dir/$setup_name
     local manifest_path=$output_dir/installer-release.json
     rm -f -- "$produced" "$setup" "$setup.sig" "$manifest_path"
@@ -362,7 +362,8 @@ $head"
     jq -n --arg version "$version" --arg notes "${notes:-Generals Online launcher $version}" \
         --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg url "$base_url$setup_name" --arg signature "$signature" \
         '{version: $version, notes: $notes, pub_date: $date,
-          platforms: {"windows-x86_64": {url: $url, signature: $signature, format: "nsis"}}}' >"$manifest_path"
+          platforms: {"windows-i686": {url: $url, signature: $signature, format: "nsis"},
+                      "windows-x86_64": {url: $url, signature: $signature, format: "nsis"}}}' >"$manifest_path"
     info ''
     info "Setup:     $setup ($(stat -c %s -- "$setup") bytes)"
     info "SHA-256:   $sha256"
@@ -390,7 +391,9 @@ $head"
     local live=$output_dir/public-manifest.json download=$output_dir/public-$setup_name
     [[ $(http_status "$manifest_url" "$live") == 200 ]] || die "The public manifest $manifest_url cannot be read back."
     local field
-    for field in .version '.platforms."windows-x86_64".url' '.platforms."windows-x86_64".signature'; do
+    # windows-i686 for the 32-bit launcher, windows-x86_64 for launchers installed while it was 64-bit.
+    for field in .version '.platforms."windows-i686".url' '.platforms."windows-i686".signature' \
+        '.platforms."windows-x86_64".url' '.platforms."windows-x86_64".signature'; do
         [[ $(jq -r "$field" "$live") == "$(jq -r "$field" "$manifest_path")" ]] ||
             die "The public manifest $manifest_url differs from the uploaded one ($field; a cache in front of R2?)."
     done

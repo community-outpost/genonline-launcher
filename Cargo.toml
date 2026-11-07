@@ -97,7 +97,7 @@ copyright = "Generals Online community"
 formats = ["nsis"]
 out-dir = "artifacts/installer"
 # No binaries-dir: cargo-packager reads <target dir>/<--target>/release. package.ps1 and release.sh
-# pass --target x86_64-win7-windows-msvc and stage the signed copy as CARGO_TARGET_DIR.
+# pass --target i686-win7-windows-msvc and stage the signed copy as CARGO_TARGET_DIR.
 icons = ["installer/generals-online.ico"]
 # The executable name must match `updater::helper::HELPER_EXE` (the elevated helper is a copy of it).
 binaries = [{ path = "GenOnlineLauncher", main = true }]

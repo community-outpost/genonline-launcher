@@ -215,8 +215,47 @@ impl AppPaths {
     }
 }
 
+/// The folder of 32-bit programs: `%ProgramFiles(x86)%` on 64-bit Windows; 32-bit Windows has no
+/// such variable and keeps them in `%ProgramFiles%`.
+pub fn program_files_x86() -> Option<PathBuf> {
+    program_files_x86_from(
+        std::env::var_os("ProgramFiles(x86)"),
+        std::env::var_os("ProgramFiles"),
+    )
+}
+
+fn program_files_x86_from(
+    x86: Option<std::ffi::OsString>,
+    plain: Option<std::ffi::OsString>,
+) -> Option<PathBuf> {
+    [x86, plain]
+        .into_iter()
+        .flatten()
+        .find(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn program_files_x86_falls_back_to_program_files_on_32_bit_windows() {
+        use super::program_files_x86_from as pick;
+        let some = |s: &str| Some(std::ffi::OsString::from(s));
+        assert_eq!(
+            pick(some(r"C:\Program Files (x86)"), some(r"C:\Program Files")),
+            Some(r"C:\Program Files (x86)".into())
+        );
+        assert_eq!(
+            pick(None, some(r"C:\Program Files")),
+            Some(r"C:\Program Files".into())
+        );
+        assert_eq!(
+            pick(some(""), some(r"C:\Program Files")),
+            Some(r"C:\Program Files".into())
+        );
+        assert_eq!(pick(None, None), None);
+    }
+
     use super::*;
 
     struct Fake;

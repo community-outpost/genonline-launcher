@@ -25,7 +25,7 @@ Output in `prototypes/rust-launcher/artifacts/installer/` (gitignored):
 - `GeneralsOnlineSetup-<version>.exe` (about 12 MB; the script prints size and SHA-256) and `GeneralsOnlineSetup-<version>.exe.sig`.
 - `installer-release.json`, the release manifest (format below). `-ReleaseBaseUrl` sets the folder URL Setup is published under (default: the folder of `launcher_updates.source_url`, same origin required), `-Notes` the release notes.
 
-Options: `-SkipCargoBuild` packages the existing `target/x86_64-win7-windows-msvc/release/GenOnlineLauncher.exe`; `-Toolchain` names the nightly; `-Jobs` limits cargo jobs (default 4, LLVM can run out of memory at full parallelism); `-NoUpdaterSignature` builds Setup only; `-PrivateKey <path>` names the updater key. The script refuses a `GenOnlineLauncher.exe` that does not match the Cargo version, that is not x86_64, that imports a CRT DLL, or that Windows 7 could not load.
+Options: `-SkipCargoBuild` packages the existing `target/i686-win7-windows-msvc/release/GenOnlineLauncher.exe`; `-Toolchain` names the nightly; `-Jobs` limits cargo jobs (default 4, LLVM can run out of memory at full parallelism); `-NoUpdaterSignature` builds Setup only; `-PrivateKey <path>` names the updater key. The script refuses a `GenOnlineLauncher.exe` that does not match the Cargo version, that is not 32-bit x86, that imports a CRT DLL, or that Windows 7 could not load.
 
 ### Version
 
@@ -43,7 +43,7 @@ Options: `-SkipCargoBuild` packages the existing `target/x86_64-win7-windows-msv
 
 - This is **not** the folder of any earlier installer and it shares none of their registry keys. This Setup does not touch earlier installs; the launcher itself retires the ones it replaces (`src/legacy.rs`, see `docs/PORT_STATUS.md`). The launcher's own data folder `%LOCALAPPDATA%\GeneralsOnline` (no space) is separate from the install folder `%LOCALAPPDATA%\Generals Online`.
 - Setup never asks for administrator rights (`RequestExecutionLevel user`, per-user HKCU).
-- The VC++ x86 runtime the **game** needs is not part of Setup. The launcher installs it itself (`vcruntime`, `updater::runtime`): on a user click it downloads the pinned `VC_redist.x86.exe` (`game_runtime` in `config/updater.settings.json`, kept equal to `installer/GeneralsOnline.Bundle/vc-redist-x86.pin.json` by a unit test), verifies size, SHA-256 and SHA-512 and runs it `/install /quiet /norestart` from the same elevated helper that applies game updates (one UAC prompt); a runtime that is already present at the pinned version or newer is never replaced. Refreshing the pin means updating both files together (the unit test fails otherwise). `GenOnlineLauncher.exe` is x86_64 with a static CRT (`.cargo/config.toml`, `-C target-feature=+crt-static`) and renders with FemtoVG on wgpu (pure Rust), so it imports no `MSVCP140.dll`, `VCRUNTIME140.dll` or `VCRUNTIME140_1.dll`. `package.ps1` checks that on every run; by hand: `rg -a -o -i "(vcruntime140(_1)?|msvcp140)\.dll" target/x86_64-win7-windows-msvc/release/GenOnlineLauncher.exe` must print nothing.
+- The VC++ x86 runtime the **game** needs is not part of Setup. The launcher installs it itself (`vcruntime`, `updater::runtime`): on a user click it downloads the pinned `VC_redist.x86.exe` (`game_runtime` in `config/updater.settings.json`, kept equal to `installer/GeneralsOnline.Bundle/vc-redist-x86.pin.json` by a unit test), verifies size, SHA-256 and SHA-512 and runs it `/install /quiet /norestart` from the same elevated helper that applies game updates (one UAC prompt); a runtime that is already present at the pinned version or newer is never replaced. Refreshing the pin means updating both files together (the unit test fails otherwise). `GenOnlineLauncher.exe` is 32-bit x86 (see "Windows 7") with a static CRT (`.cargo/config.toml`, `-C target-feature=+crt-static`) and renders with FemtoVG on wgpu (pure Rust), so it imports no `MSVCP140.dll`, `VCRUNTIME140.dll` or `VCRUNTIME140_1.dll`. `package.ps1` checks that on every run; by hand: `rg -a -o -i "(vcruntime140(_1)?|msvcp140)\.dll" target/i686-win7-windows-msvc/release/GenOnlineLauncher.exe` must print nothing.
 
 ### Behaviour
 
@@ -109,16 +109,17 @@ Any failure shows "Launcher update failed · Try again" and is logged under `Lau
   "notes": "Release notes",
   "pub_date": "2026-10-29T12:00:00Z",
   "platforms": {
-    "windows-x86_64": {
+    "windows-i686": {
       "url": "https://cdn.generals.online/launcher/GeneralsOnlineSetup-1.0.14.exe",
       "signature": "<contents of GeneralsOnlineSetup-1.0.14.exe.sig>",
       "format": "nsis"
-    }
+    },
+    "windows-x86_64": { "url": "<the same>", "signature": "<the same>", "format": "nsis" }
   }
 }
 ```
 
-The Setup URL must use the manifest's https origin without credentials, query or fragment. Unlike the old design there is no `sha256`/`size` in the manifest: the signature authenticates the bytes.
+The launcher is 32-bit and reads `windows-i686`; `windows-x86_64` points at the same 32-bit Setup for launchers installed while it was 64-bit (those versions never shipped, so it can go once no test install needs it). The Setup URL must use the manifest's https origin without credentials, query or fragment. Unlike the old design there is no `sha256`/`size` in the manifest: the signature authenticates the bytes.
 
 ### Release steps
 
@@ -137,13 +138,19 @@ Setup cannot take `--data-dir` for the relaunch, so in a sandbox session the upd
 
 ## Windows 7
 
-The launcher is built for `x86_64-win7-windows-msvc`, so one executable runs on Windows 7 SP1 x64 to Windows 11. 64-bit only: EOS Anti-Cheat needs a 64-bit OS.
+The launcher is a 32-bit build for `i686-win7-windows-msvc`, so one executable runs on Windows 7 SP1 to Windows 11, 32- and 64-bit (on 64-bit Windows it runs under WOW64, large-address-aware). The game is 32-bit too. EOS Anti-Cheat needs a 64-bit OS, so on 32-bit Windows only the Generals Online anti-cheat provider is available.
+
+What a 32-bit process changes, and how the launcher handles it:
+
+- Registry: HKLM\SOFTWARE reads go through the 32-bit (WOW6432Node) view by default. Every machine-wide lookup names its views explicitly (EA keys, the Visual C++ runtime, Steam, the old installs), so 32- and 64-bit entries are both found.
+- File system: System32 is redirected to SysWOW64, so Explorer is started as `%SystemRoot%\explorer.exe`. `%ProgramFiles(x86)%` does not exist on 32-bit Windows; `paths::program_files_x86` falls back to `%ProgramFiles%` (Steam fallback, EAC service).
+- Setup: cargo-packager builds an x86 NSIS Setup (`SetRegView 32`; the launcher's keys are in HKCU, which both views share), so an upgrade over a 64-bit test install finds it.
 
 - **Toolchain.** That target is tier 3, so it builds with a pinned nightly and `-Z build-std`:
 
   ```powershell
   rustup toolchain install nightly-2026-11-07 --profile minimal --component rust-src
-  cargo +nightly-2026-11-07 build --release -Z build-std=std,panic_abort --target x86_64-win7-windows-msvc
+  cargo +nightly-2026-11-07 build --release -Z build-std=std,panic_abort --target i686-win7-windows-msvc
   ```
 
   `package.ps1`, `release.ps1` and `release.sh` do this, and take `-Toolchain` / `--toolchain`. Day-to-day development and `cargo test` stay on stable; `release.ps1` runs the tests on the Windows 7 target too.
@@ -153,7 +160,7 @@ The launcher is built for `x86_64-win7-windows-msvc`, so one executable runs on 
   - `SystemParametersInfoForDpi` from `user32.dll` (Slint's winit backend).
 
   `build.rs` delay-loads `combase.dll`, `api-ms-win-core-winrt-error-l1-1-0.dll` and `user32.dll` for this target. `src/win7_compat.rs` is the delay-load failure hook: it maps `combase.dll` to `ole32.dll`, stubs `RoOriginateErrorW`, and answers `SystemParametersInfoForDpi` with `SystemParametersInfoW`. On Windows 8 and later the hook never runs.
-- **Packaging.** cargo-packager takes the launcher from `<target dir>/<target>/release` and ignores `--binaries-dir`, so the scripts pass `--target x86_64-win7-windows-msvc`; the signed copy is staged as its own target dir (`CARGO_TARGET_DIR=artifacts/installer/stage`). After packaging, the scripts extract `GenOnlineLauncher.exe` from Setup with 7-Zip and require it to be byte-identical to the built (or signed) one.
+- **Packaging.** cargo-packager takes the launcher from `<target dir>/<target>/release` and ignores `--binaries-dir`, so the scripts pass `--target i686-win7-windows-msvc`; the signed copy is staged as its own target dir (`CARGO_TARGET_DIR=artifacts/installer/stage`). After packaging, the scripts extract `GenOnlineLauncher.exe` from Setup with 7-Zip and require it to be byte-identical to the built (or signed) one.
 - **The import check.** `package.ps1` and `release.sh` refuse an executable whose static imports name one of those DLLs, or a Windows 8+ DLL the standard library uses on the regular target (`api-ms-win-core-synch-l1-2-0.dll`, `bcryptprimitives.dll`). After a dependency update, run `package.ps1` and fix any new function the same way.
 - **Rendering and fonts.** Windows 7 has no DirectX 12; when the GPU renderer cannot start, the launcher falls back to the software renderer as it does elsewhere. DirectWrite font fallback (Windows 8.1+) is unavailable there, which fontique tolerates.
 - **Not yet run on Windows 7.** This setup is checked by the import audit and the hook's unit tests only; see `docs/PORT_STATUS.md`.
@@ -164,7 +171,7 @@ The launcher is built for `x86_64-win7-windows-msvc`, so one executable runs on 
 
 1. **Preflight.** The working tree must be clean (`-AllowDirty` / `--allow-dirty` overrides that). The public manifest at `launcher_updates.source_url` must offer an older version, or none. `GeneralsOnlineSetup-<version>.exe` must not exist in the bucket yet. A wrong updater key fails here, before anything is built or signed.
 2. **Checks.** `cargo fmt --check` and `cargo clippy -- -D warnings`, plus `cargo test` on Windows. The tests need Windows, so `release.sh` runs only fmt and clippy (for the Windows target); run the tests on Windows. `-SkipTests` / `--skip-checks` skips this step.
-3. **Build and Authenticode.** Release build: `package.ps1 -Authenticode` on Windows, `cargo +<nightly> xwin build -Z build-std --target x86_64-win7-windows-msvc` on Linux (see "Windows 7").
+3. **Build and Authenticode.** Release build: `package.ps1 -Authenticode` on Windows, `cargo +<nightly> xwin build -Z build-std --target i686-win7-windows-msvc` on Linux (see "Windows 7").
    - The script then asks **once** for the 6-digit code of the SimplySign phone app and runs [ssign](https://github.com/Le-Syl21/ssign) on a staged copy of `GenOnlineLauncher.exe` straight away. The code expires in about 30 s; ssign keeps the session for about 18 minutes.
    - The uninstaller is signed inside makensis. The script points `NSISCONFDIR` at a generated `nsisconf.nsh` that defines `GO_UNINSTALLER_SIGN_COMMAND`, and `nsis/installer.nsi` runs it with `!uninstfinalize ... = 0`, so a failed signature stops the build.
    - Setup is signed last.

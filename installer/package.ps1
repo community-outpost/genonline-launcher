@@ -3,7 +3,8 @@
 Packages the Generals Online launcher: NSIS Setup (cargo-packager), updater signature and release manifest.
 
 .DESCRIPTION
-1. Builds the release launcher for x86_64-win7-windows-msvc (one build for Windows 7 to 11; a tier-3
+1. Builds the release launcher for i686-win7-windows-msvc (one 32-bit build for Windows 7 to 11, 32- and
+   64-bit; a tier-3
    target, so the pinned nightly -Toolchain with -Z build-std), unless -SkipCargoBuild, and checks
    that no static import names a DLL Windows 7 lacks (installer/README.md, "Windows 7").
 2. Runs `cargo packager --release` (configuration: [package.metadata.packager] in Cargo.toml and the
@@ -35,7 +36,7 @@ Release notes text for the manifest.
 Parallel cargo jobs (LLVM can run out of memory at full parallelism). Default 4.
 
 .PARAMETER SkipCargoBuild
-Package the existing target/x86_64-win7-windows-msvc/release/GenOnlineLauncher.exe.
+Package the existing target/i686-win7-windows-msvc/release/GenOnlineLauncher.exe.
 
 .PARAMETER Toolchain
 The pinned nightly toolchain for the Windows 7 target. Default nightly-2026-11-07 (rustup toolchain
@@ -79,7 +80,7 @@ $ErrorActionPreference = 'Stop'
 $project = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $artifacts = Join-Path $project 'artifacts'
 $outputDir = Join-Path $artifacts 'installer'
-$target = 'x86_64-win7-windows-msvc'
+$target = 'i686-win7-windows-msvc'
 $binaries = Join-Path $project "target/$target/release"
 $exe = Join-Path $binaries 'GenOnlineLauncher.exe'
 # Static imports of these DLLs stop Windows 7 from loading the launcher: Windows 8+ DLLs (the
@@ -235,7 +236,7 @@ if (-not $SkipCargoBuild) {
     finally { Pop-Location }
 }
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Missing $exe." }
-if ((Get-PeMachine $exe) -ne 0x8664) { throw 'GenOnlineLauncher.exe must be an x86_64 executable (the NSIS Setup is built for x64).' }
+if ((Get-PeMachine $exe) -ne 0x14c) { throw 'GenOnlineLauncher.exe must be a 32-bit x86 executable (the NSIS Setup is built for x86).' }
 $raw = (Get-Item -LiteralPath $exe).VersionInfo
 $exeVersion = '{0}.{1}.{2}' -f $raw.FileMajorPart, $raw.FileMinorPart, $raw.FileBuildPart
 $cargo = Get-Content -LiteralPath (Join-Path $project 'Cargo.toml') -Raw
@@ -252,9 +253,9 @@ $blocking = @(Get-PeStaticImportDlls $exe | Where-Object { $win7MissingDlls -con
 if ($blocking) {
     throw "GenOnlineLauncher.exe statically imports $($blocking -join ', '), so Windows 7 cannot load it (build for $target with build.rs's delay-loading)."
 }
-Write-Host "GenOnlineLauncher.exe $version (x86_64, no CRT DLL imports, loadable on Windows 7)"
+Write-Host "GenOnlineLauncher.exe $version (x86, no CRT DLL imports, loadable on Windows 7)"
 
-$produced = Join-Path $outputDir "GenOnlineLauncher_${version}_x64-setup.exe"
+$produced = Join-Path $outputDir "GenOnlineLauncher_${version}_x86-setup.exe"
 $setup = Join-Path $outputDir "GeneralsOnlineSetup-$version.exe"
 foreach ($stale in @($produced, $setup, "$setup.sig", (Join-Path $outputDir 'installer-release.json'))) {
     if (Test-Path -LiteralPath $stale) { Remove-Item -LiteralPath $stale }
@@ -355,16 +356,20 @@ if ($setupUrl.GetLeftPart([UriPartial]::Authority) -ne $source.GetLeftPart([UriP
     Write-Warning "The Setup URL $setupUrl does not share the origin of $source; the launcher would refuse this manifest."
 }
 if (-not $Notes) { $Notes = "Generals Online launcher $version" }
+$platform = [ordered]@{
+    url       = $setupUrl.AbsoluteUri
+    signature = $signature
+    format    = 'nsis'
+}
+# The 32-bit launcher reads windows-i686; launchers installed while it was 64-bit read
+# windows-x86_64. Both get the same (32-bit) Setup.
 $manifest = [ordered]@{
     version  = $version
     notes    = $Notes
     pub_date = [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")
     platforms = [ordered]@{
-        'windows-x86_64' = [ordered]@{
-            url       = $setupUrl.AbsoluteUri
-            signature = $signature
-            format    = 'nsis'
-        }
+        'windows-i686'   = $platform
+        'windows-x86_64' = $platform
     }
 }
 $manifestPath = Join-Path $outputDir 'installer-release.json'

@@ -28,6 +28,16 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
         embed_windows_resources();
     }
+    // Windows treats a 32-bit executable without a manifest whose name contains "patch", "setup",
+    // "update" or "install" as an installer and demands elevation (error 740 for patch_pack and
+    // selfupdate_security). Tests and examples get an asInvoker manifest; GenOnlineLauncher.exe has
+    // its own (resources/app.manifest).
+    if std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc") {
+        for kind in ["tests", "examples"] {
+            println!("cargo:rustc-link-arg-{kind}=/MANIFEST:EMBED");
+            println!("cargo:rustc-link-arg-{kind}=/MANIFESTUAC:level='asInvoker'");
+        }
+    }
     // The Windows 7 build delay-loads the DLLs whose functions Windows 7 lacks; src/win7_compat.rs
     // supplies replacements when they are missing (the shipped executable only).
     if std::env::var("CARGO_CFG_TARGET_VENDOR").is_ok_and(|vendor| vendor == "win7") {

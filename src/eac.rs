@@ -98,7 +98,7 @@ pub struct EacLocations {
 impl EacLocations {
     pub fn system(local_root: &Path) -> Self {
         Self {
-            program_files_x86: std::env::var_os("ProgramFiles(x86)").map(PathBuf::from),
+            program_files_x86: crate::paths::program_files_x86(),
             cached_installer: local_root
                 .join("EasyAntiCheat")
                 .join("EasyAntiCheat_EOS_Setup.exe"),
