@@ -1,7 +1,7 @@
 //! Drives the window chrome of the launcher home in the compiled UI (headless software renderer):
-//! the 32 px title bar with its caption buttons and icon buttons, the tab bar that exists only with
-//! more than one page, and the start-side panel: the status rows that open Troubleshooting, the
-//! notice area with its button and the sandbox's data folder.
+//! the 32 px title bar with its caption buttons and icon buttons, the game rail at the start edge,
+//! the tab bar that exists only with more than one page, and the start-side panel: the status rows
+//! that open Troubleshooting, the notice area with its button and the sandbox's data folder.
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use slint::{
@@ -11,6 +11,9 @@ use slint::{
 use std::{cell::Cell, rc::Rc};
 
 slint::include_modules!();
+
+/// The game rail at the start edge; the hero, the play bar and Options are beside it.
+const RAIL: f32 = 64.;
 
 fn platform() {
     slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
@@ -134,8 +137,12 @@ fn title_bar_buttons_click_and_the_rest_drags() {
     click(&app, 300., 16.);
     assert_eq!(dragged.get(), 1);
 
-    // Options is one of the icons: it opens the Options view.
+    // Options is at the bottom of the game rail: it opens the Options view.
     let (x, y) = centre(&element(&app, AccessibleRole::Button, "Options"));
+    assert!(
+        x < RAIL && y > 600. - 64.,
+        "at the bottom of the rail: {x} {y}"
+    );
     click(&app, x, y);
     assert_eq!(app.get_launcher_view(), 1);
 }
@@ -154,7 +161,11 @@ fn the_tab_bar_exists_only_with_more_than_one_page() {
     let play = element(&app, AccessibleRole::Tab, "Play");
     let notes = element(&app, AccessibleRole::Tab, "Patch notes");
     let (play_at, notes_at) = (play.absolute_position(), notes.absolute_position());
-    assert_eq!(play_at.x, 28., "start-aligned on the gutter");
+    assert_eq!(
+        play_at.x,
+        RAIL + 28.,
+        "start-aligned on the gutter beside the rail"
+    );
     assert!(notes_at.x > play_at.x + play.size().width);
     assert!(play_at.y >= 32., "below the title bar");
 
@@ -162,7 +173,10 @@ fn the_tab_bar_exists_only_with_more_than_one_page() {
     app.global::<Locale>().set_rtl(true);
     slint::platform::update_timers_and_animations();
     let play = element(&app, AccessibleRole::Tab, "Play");
-    assert_eq!(play.absolute_position().x + play.size().width, 960. - 28.);
+    assert_eq!(
+        play.absolute_position().x + play.size().width,
+        960. - RAIL - 28.
+    );
     app.global::<Locale>().set_rtl(false);
 
     // Switching the feature off again removes the bar and the hero takes the space back.
@@ -200,7 +214,7 @@ fn the_status_rows_list_the_health_and_open_troubleshooting() {
     for row in &rows {
         let (at, size) = (row.absolute_position(), row.size());
         assert!(
-            at.x >= 0. && at.x + size.width <= 320.,
+            at.x >= RAIL && at.x + size.width <= RAIL + 320.,
             "inside the panel: {at:?} {size:?}"
         );
         assert!(at.y >= bottom && at.y + size.height <= 600. - 96.);
@@ -237,7 +251,7 @@ fn the_panel_moves_to_the_end_side_in_a_right_to_left_language() {
     let row = element(&app, AccessibleRole::Button, "Anti-cheat: Ready");
     let (at, size) = (row.absolute_position(), row.size());
     assert!(
-        at.x >= 960. - 320. && at.x + size.width <= 960.,
+        at.x >= 960. - RAIL - 320. && at.x + size.width <= 960. - RAIL,
         "{at:?} {size:?}"
     );
     // The title bar controls stay in the top-right corner.
@@ -266,7 +280,10 @@ fn the_notice_button_calls_back() {
     slint::platform::update_timers_and_animations();
     let button = element(&app, AccessibleRole::Button, "Repair");
     let (at, size) = (button.absolute_position(), button.size());
-    assert!(at.x >= 28. && at.x + size.width <= 320., "{at:?} {size:?}");
+    assert!(
+        at.x >= RAIL + 28. && at.x + size.width <= RAIL + 320.,
+        "{at:?} {size:?}"
+    );
     let (x, y) = centre(&button);
     click(&app, x, y);
     assert_eq!(presses.get(), 1);
@@ -294,8 +311,8 @@ fn the_test_data_folder_sits_at_the_bottom_of_the_panel_and_wraps() {
         .find_all();
     let note = note.first().expect("the sandbox note is shown");
     let (at, size) = (note.absolute_position(), note.size());
-    assert_eq!(at.x, 28., "start gutter");
-    assert!(at.x + size.width <= 320. - 24., "inside the panel");
+    assert_eq!(at.x, RAIL + 28., "start gutter");
+    assert!(at.x + size.width <= RAIL + 320. - 24., "inside the panel");
     assert!(
         size.height > 20.,
         "wrapped onto more than one line: {size:?}"
@@ -305,4 +322,74 @@ fn the_test_data_folder_sits_at_the_bottom_of_the_panel_and_wraps() {
         600. - 96. - 14.,
         "14 px above the play bar"
     );
+}
+
+#[test]
+fn the_game_rail_switches_between_zero_hour_and_generals() {
+    let app = home();
+    let zero_hour = element(&app, AccessibleRole::Tab, "Zero Hour");
+    let generals = element(&app, AccessibleRole::Tab, "Generals");
+    for tile in [&zero_hour, &generals] {
+        let (at, size) = (tile.absolute_position(), tile.size());
+        assert!(
+            at.x >= 0. && at.x + size.width <= RAIL && at.y >= 32.,
+            "in the rail: {at:?}"
+        );
+    }
+    assert_eq!(zero_hour.accessible_item_selected(), Some(true));
+    assert_eq!(generals.accessible_item_selected(), Some(false));
+    assert_eq!(
+        generals.accessible_description().as_deref(),
+        Some("Command & Conquer Generals (coming soon)")
+    );
+
+    // Generals is not supported yet: no status, no channel picker, a disabled "Coming soon".
+    let (x, y) = centre(&generals);
+    click(&app, x, y);
+    assert_eq!(app.get_game(), 1);
+    assert!(elements(&app, AccessibleRole::Button, "Anti-cheat: Ready").is_empty());
+    assert!(
+        ElementQuery::from_root(&app)
+            .match_predicate(|e| e
+                .accessible_label()
+                .is_some_and(|l| l.starts_with("Live client")))
+            .find_all()
+            .is_empty(),
+        "no channel picker"
+    );
+    let soon: Vec<ElementHandle> = ElementQuery::from_root(&app)
+        .match_accessible_role(AccessibleRole::Button)
+        .match_predicate(|e| {
+            e.accessible_label()
+                .is_some_and(|l| l.eq_ignore_ascii_case("Coming soon"))
+        })
+        .find_all();
+    assert_eq!(soon.len(), 1, "the primary button says Coming soon");
+    assert_eq!(soon[0].accessible_enabled(), Some(false));
+    let played = Rc::new(Cell::new(0));
+    let counter = played.clone();
+    app.on_play(move || counter.set(counter.get() + 1));
+    let (x, y) = centre(&soon[0]);
+    click(&app, x, y);
+    assert_eq!(played.get(), 0, "nothing starts for Generals");
+
+    // "Go to Zero Hour" returns, and the Zero Hour home is back.
+    let (x, y) = centre(&element(&app, AccessibleRole::Button, "Go to Zero Hour"));
+    click(&app, x, y);
+    assert_eq!(app.get_game(), 0);
+    element(&app, AccessibleRole::Button, "Anti-cheat: Ready");
+
+    // Choosing a game from Options goes back to the home.
+    app.set_launcher_view(1);
+    slint::platform::update_timers_and_animations();
+    let (x, y) = centre(&element(&app, AccessibleRole::Tab, "Generals"));
+    click(&app, x, y);
+    assert_eq!((app.get_game(), app.get_launcher_view()), (1, 0));
+
+    // Right to left: the rail is at the right edge, under the title bar.
+    app.global::<Locale>().set_rtl(true);
+    slint::platform::update_timers_and_animations();
+    let tile = element(&app, AccessibleRole::Tab, "Zero Hour");
+    let at = tile.absolute_position();
+    assert!(at.x >= 960. - RAIL && at.y >= 32., "{at:?}");
 }

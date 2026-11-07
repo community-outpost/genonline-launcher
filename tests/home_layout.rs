@@ -25,6 +25,8 @@ const HEIGHT: f32 = 600.;
 const BAR: f32 = 96.;
 const PANEL: f32 = 320.;
 const GUTTER: f32 = 28.;
+/// The game rail at the start edge; the hero and the play bar are laid out beside it.
+const RAIL: f32 = 64.;
 const TOLERANCE: f32 = 0.6;
 const SANDBOX: &str = "Screenshot fixture \u{2014} no installation, profile or game files created.";
 
@@ -166,29 +168,41 @@ fn check(
     };
     let hero_y = 32. + if tab_bar { 40. } else { 0. };
     let hero_bottom = HEIGHT - BAR;
+    // The content column beside the rail (the rail is at the start edge).
+    let (content_x, content_w) = (if rtl { 0. } else { RAIL }, WIDTH - RAIL);
+    let rail = Rect {
+        x: if rtl { WIDTH - RAIL } else { 0. },
+        y: 32.,
+        w: RAIL,
+        h: HEIGHT - 32.,
+    };
     // The panel is on the start side, the radar on the other.
     let panel = Rect {
-        x: if rtl { WIDTH - PANEL } else { 0. },
+        x: if rtl {
+            content_x + content_w - PANEL
+        } else {
+            content_x
+        },
         y: hero_y,
         w: PANEL,
         h: hero_bottom - hero_y,
     };
     let radar_side = Rect {
-        x: if rtl { 0. } else { PANEL },
+        x: if rtl { content_x } else { content_x + PANEL },
         y: hero_y,
-        w: WIDTH - PANEL,
+        w: content_w - PANEL,
         h: hero_bottom - hero_y,
     };
     let inner = Rect {
-        x: if rtl { panel.x + 24. } else { GUTTER },
+        x: if rtl { panel.x + 24. } else { panel.x + GUTTER },
         y: hero_y,
         w: PANEL - GUTTER - 24.,
         h: hero_bottom - hero_y,
     };
     let bar = Rect {
-        x: 0.,
+        x: content_x,
         y: hero_bottom,
-        w: WIDTH,
+        w: content_w,
         h: BAR,
     };
 
@@ -204,15 +218,23 @@ fn check(
     }
 
     // Play bar: the update state in the end column, the client in the start column.
-    let side = (WIDTH - 2. * GUTTER - 2. * 24. - 260.) / 2.;
+    let side = (content_w - 2. * GUTTER - 2. * 24. - 260.) / 2.;
     let end_column = Rect {
-        x: if rtl { GUTTER } else { WIDTH - GUTTER - side },
+        x: if rtl {
+            content_x + GUTTER
+        } else {
+            content_x + content_w - GUTTER - side
+        },
         y: bar.y,
         w: side,
         h: BAR,
     };
     let start_column = Rect {
-        x: if rtl { WIDTH - GUTTER - 220. } else { GUTTER },
+        x: if rtl {
+            content_x + content_w - GUTTER - 220.
+        } else {
+            content_x + GUTTER
+        },
         y: bar.y,
         w: 220.,
         h: BAR,
@@ -285,7 +307,7 @@ fn check(
             .filter(|(_, r)| {
                 r.y >= row.y - 1. && r.bottom() <= row.bottom() + 1. && r.x >= row.x - 20.
             })
-            .filter(|(_, r)| r.overlaps(*row) || r.right() > row.right())
+            .filter(|(_, r)| !r.within(rail) && (r.overlaps(*row) || r.right() > row.right()))
             .collect();
         if inside.len() != 2 {
             fail(format!(
@@ -423,8 +445,12 @@ fn check(
         }
     }
 
-    // Every text of the hero is in the panel or on the radar side, never across the seam.
+    // Every text of the hero is in the panel or on the radar side, never across the seam; the rail's
+    // game names stay in the rail.
     for (label, rect) in &all {
+        if rect.within(rail) {
+            continue;
+        }
         let in_hero = rect.y >= hero_y && rect.bottom() <= hero_bottom + TOLERANCE;
         if in_hero && !rect.within(panel) && !rect.within(radar_side) {
             fail(format!(
@@ -495,11 +521,11 @@ fn elide_is_only_used_for_values() {
         "overflow: elide without a `// value` comment (messages must wrap):\n{}",
         unmarked.join("\n")
     );
-    // The home keeps elide for the client picker and the channel menu only.
+    // The home keeps elide for the client picker, the channel menu and the rail's game names only.
     let launcher = std::fs::read_to_string(ui.join("screens/launcher.slint")).unwrap();
     assert_eq!(
         launcher.matches("overflow: elide;").count(),
-        4,
-        "version picker and channel menu"
+        5,
+        "version picker, channel menu and the rail's game names"
     );
 }

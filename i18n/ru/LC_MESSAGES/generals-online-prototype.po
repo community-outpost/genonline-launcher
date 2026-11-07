@@ -1096,12 +1096,32 @@ msgid "Channel"
 msgstr "Канал"
 
 #: ui/screens/launcher.slint
+msgid "Coming soon"
+msgstr "Скоро"
+
+#: ui/screens/launcher.slint
+msgid "Command & Conquer Generals (coming soon)"
+msgstr "Command & Conquer Generals (скоро)"
+
+#: ui/screens/launcher.slint
 msgid "Discord"
 msgstr "Discord"
 
 #: ui/screens/launcher.slint
 msgid "Game runtime"
 msgstr "Игровая среда"
+
+#: ui/screens/launcher.slint
+msgid "Games"
+msgstr "Игры"
+
+#: ui/screens/launcher.slint
+msgid "Generals Online is coming to Command & Conquer Generals. Zero Hour is ready to play now."
+msgstr "Generals Online скоро появится в Command & Conquer Generals. В Zero Hour можно играть уже сейчас."
+
+#: ui/screens/launcher.slint
+msgid "Go to Zero Hour"
+msgstr "Перейти к Zero Hour"
 
 #: ui/screens/launcher.slint
 msgid "Join the community on Discord"
@@ -1568,7 +1588,7 @@ msgstr "Ограничить частоту кадров"
 
 #: ui/screens/settings-tabs.slint
 msgid "Limits smoke, fire, dust and explosion particles"
-msgstr "Ограничивает число частиц дыма, огня, пыли и взрывов"
+msgstr "Частицы дыма, огня, пыли и взрывов"
 
 #: ui/screens/settings-tabs.slint
 msgid "Low"

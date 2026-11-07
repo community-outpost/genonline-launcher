@@ -8,11 +8,13 @@ import { Chrome, TextFocus, TitleBar } from "../components/window.slint";
 import { Prefs } from "../state.slint";
 import { OptionsView } from "options.slint";
 
-// Launcher home: a 32 px title bar (drag region, Discord, Options, window controls), a 40 px tab bar
-// that appears only when there is more than one page (Play, Patch notes), the hero (a 320 px panel
-// at the start edge with the logo, the live pill, the status list and the notice area; the radar
-// fills the rest) and a 96 px play bar (client, primary button, update state). The Options view
-// replaces the hero and the play bar.
+// Launcher home: a 32 px title bar (drag region, Discord, window controls), a 64 px game rail at the
+// start edge under it (the Generals Online mark, one tile per game, Options at the bottom) and, beside
+// the rail, a 40 px tab bar that appears only when there is more than one page (Play, Patch notes),
+// the hero (a 320 px panel at the start edge with the game's name, the live pill, the status list and
+// the notice area; the radar fills the rest) and a 96 px play bar (client, primary button, update
+// state). Each game has its own home; Generals is not supported yet and shows "Coming soon". The
+// Options view replaces the hero and the play bar.
 //
 // No message is ever cut off: wrapping text sits in a one-child layout and takes the height it
 // needs, and the notice area scrolls when a message is longer than the panel. `overflow: elide` is
@@ -79,6 +81,132 @@ component TitleButton inherits Rectangle {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
+    }
+}
+
+// A game of the game rail: a 44 px monogram tile with the game's name under it. The current game has
+// a tan tile and a 3 px tan bar on the rail's start edge; a game that is not supported yet is dimmed
+// but can still be selected (its home says so).
+component GameTile inherits Rectangle {
+    in property <string> monogram;
+    in property <string> name;
+    in property <string> description;
+    in property <bool> current;
+    in property <bool> available: true;
+    callback clicked();
+    width: 64px;
+    height: 70px;
+    accessible-role: tab;
+    accessible-label: root.name;
+    accessible-description: root.description;
+    accessible-item-selected: root.current;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        x: Locale.start-x(0px, self.width, parent.width);
+        y: tile.y + 8px;
+        width: 3px;
+        height: tile.height - 16px;
+        border-radius: 1.5px;
+        background: root.current ? Theme.tan : transparent;
+        animate background { duration: 150ms; }
+    }
+    tile := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 6px;
+        width: 44px;
+        height: 44px;
+        border-radius: 8px;
+        background: root.current ? Theme.tan-14 : (touch.has-hover ? Theme.panel-3 : Theme.surface);
+        border-width: 1px;
+        border-color: root.current ? Theme.tan-ring : Theme.line;
+        opacity: root.available || root.current ? 1 : 0.55;
+        animate background, border-color { duration: 150ms; }
+        Text {
+            text: root.monogram;
+            color: root.current ? Theme.sand : (root.available ? Theme.nav : Theme.muted);
+            font-size: 16px;
+            font-weight: 800;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    Text {
+        y: tile.y + tile.height + 4px;
+        width: parent.width;
+        text: root.name;
+        color: root.current ? Theme.text : Theme.muted;
+        font-size: 10px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        overflow: elide; // value
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The game rail at the start edge, under the title bar: the Generals Online mark, one tile per game
+// and Options at the bottom. Each game has its own home; Generals is not supported yet.
+component GameRail inherits Rectangle {
+    in-out property <int> game;
+    in property <bool> options-active;
+    in property <bool> options-enabled: true;
+    callback game-selected(int);
+    callback options();
+    background: Theme.topbar;
+    Rectangle {
+        x: Locale.end-x(0px, self.width, parent.width);
+        width: 1px;
+        background: Theme.topbar-line;
+    }
+    Image {
+        x: (parent.width - self.width) / 2;
+        y: 14px;
+        width: 32px;
+        height: 32px;
+        source: @image-url("../assets/generals-online-mark.svg");
+        image-fit: contain;
+        accessible-role: none;
+    }
+    Rectangle {
+        x: 14px;
+        y: 58px;
+        width: parent.width - 28px;
+        height: 1px;
+        background: Theme.topbar-line;
+    }
+    VerticalLayout {
+        y: 66px;
+        height: self.preferred-height;
+        accessible-role: tab-list;
+        accessible-label: @tr("Games");
+        GameTile {
+            monogram: "ZH";
+            name: "Zero Hour";
+            description: "Command & Conquer Generals Zero Hour";
+            current: root.game == 0;
+            clicked => { root.game-selected(0); }
+        }
+        GameTile {
+            monogram: "G";
+            name: "Generals";
+            description: @tr("Command & Conquer Generals (coming soon)");
+            current: root.game == 1;
+            available: false;
+            clicked => { root.game-selected(1); }
+        }
+    }
+    TitleButton {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 14px - self.height;
+        width: 36px;
+        height: 32px;
+        icon: "settings";
+        label: @tr("Options");
+        active: root.options-active;
+        enabled: root.options-enabled;
+        clicked => { root.options(); }
     }
 }
 
@@ -515,8 +643,13 @@ component HomePanel inherits Rectangle {
     in property <string> notice-action-text;
     in property <bool> notice-action-enabled: true;
     in property <string> storage-note;
+    // The selected game of the rail: 0 Zero Hour, 1 Generals (not supported yet: no status, no
+    // notice, a "Coming soon" note with a way back to Zero Hour).
+    in property <int> game;
+    callback play-zero-hour();
     callback troubleshoot();
     callback notice-action();
+    private property <bool> supported: root.game == 0;
     private property <length> rows-y: root.pill-visible ? 150px : 112px;
     private property <length> notice-y: row-runtime.y + row-runtime.height + 14px;
     background: #080E0C;
@@ -525,15 +658,68 @@ component HomePanel inherits Rectangle {
         width: 1px;
         background: Theme.line.with-alpha(0.55);
     }
-    Image {
+    // The game: "Command & Conquer Generals" over its name (product names, not translated).
+    VerticalLayout {
         x: Locale.start-x(root.gutter, self.width, parent.width);
-        y: 22px;
-        height: 72px;
-        width: 72px * 2164 / 820;
-        source: @image-url("../assets/generals-online-horizontal.svg");
-        image-fit: contain;
+        y: 26px;
+        width: root.inner;
+        height: self.preferred-height;
+        spacing: 0px;
+        Text {
+            text: root.game == 0 ? "COMMAND & CONQUER GENERALS" : "COMMAND & CONQUER";
+            color: Theme.tan;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: Theme.tracking(1.2px);
+            horizontal-alignment: Locale.start;
+        }
+        Text {
+            text: root.game == 0 ? "ZERO HOUR" : "GENERALS";
+            color: Theme.text;
+            font-size: 34px;
+            font-weight: 800;
+            letter-spacing: Theme.tracking(0.6px);
+            horizontal-alignment: Locale.start;
+        }
     }
-    if root.pill-visible: LivePill {
+    if !root.supported: coming := VerticalLayout {
+        x: Locale.start-x(root.gutter, self.width, parent.width);
+        y: 112px;
+        width: root.inner;
+        height: self.preferred-height;
+        spacing: 8px;
+        HorizontalLayout {
+            alignment: Locale.pack-start;
+            IconLabel {
+                icon: "info";
+                text: @tr("Coming soon");
+                text-color: Theme.text;
+                tint: Theme.tan;
+                font-size: 14px;
+                font-weight: 700;
+            }
+        }
+        HorizontalLayout {
+            Text {
+                text: @tr("Generals Online is coming to Command & Conquer Generals. Zero Hour is ready to play now.");
+                wrap: word-wrap;
+                color: Theme.muted;
+                font-size: 13px;
+                horizontal-alignment: Locale.start;
+            }
+        }
+        HorizontalLayout {
+            alignment: Locale.pack-start;
+            padding-top: 6px;
+            GoButton {
+                text: @tr("Go to Zero Hour");
+                kind: "outline";
+                compact: true;
+                clicked => { root.play-zero-hour(); }
+            }
+        }
+    }
+    if root.pill-visible && root.supported: LivePill {
         x: Locale.start-x(root.gutter, self.width, parent.width);
         y: 106px;
         has-stats: root.has-stats;
@@ -544,6 +730,7 @@ component HomePanel inherits Rectangle {
         checking: root.checking;
     }
     row-anticheat := StatusRow {
+        visible: root.supported;
         x: Locale.start-x(root.gutter - 8px, self.width, parent.width);
         y: root.rows-y;
         width: root.inner + 16px;
@@ -551,10 +738,11 @@ component HomePanel inherits Rectangle {
         label: @tr("Anti-cheat");
         value: root.anticheat-value;
         warn: root.anticheat-warn;
-        enabled: root.rows-enabled;
+        enabled: root.rows-enabled && root.supported;
         clicked => { root.troubleshoot(); }
     }
     row-patch := StatusRow {
+        visible: root.supported;
         x: Locale.start-x(root.gutter - 8px, self.width, parent.width);
         y: row-anticheat.y + row-anticheat.height;
         width: root.inner + 16px;
@@ -562,10 +750,11 @@ component HomePanel inherits Rectangle {
         label: @tr("Community patch");
         value: root.patch-value;
         warn: root.patch-warn;
-        enabled: root.rows-enabled;
+        enabled: root.rows-enabled && root.supported;
         clicked => { root.troubleshoot(); }
     }
     row-runtime := StatusRow {
+        visible: root.supported;
         x: Locale.start-x(root.gutter - 8px, self.width, parent.width);
         y: row-patch.y + row-patch.height;
         width: root.inner + 16px;
@@ -573,10 +762,10 @@ component HomePanel inherits Rectangle {
         label: @tr("Game runtime");
         value: root.runtime-value;
         warn: root.runtime-warn;
-        enabled: root.rows-enabled;
+        enabled: root.rows-enabled && root.supported;
         clicked => { root.troubleshoot(); }
     }
-    if root.notice-title != "": NoticeArea {
+    if root.notice-title != "" && root.supported: NoticeArea {
         x: Locale.start-x(root.gutter, self.width, parent.width);
         y: root.notice-y;
         width: root.inner;
@@ -892,6 +1081,8 @@ export component LauncherScreen inherits FocusScope {
     // Launcher self-update notice (empty hides it) and whether a click starts the update.
     in property <string> launcher-update-text;
     in property <bool> launcher-update-enabled;
+    // The game of the rail: 0 Zero Hour, 1 Generals (not supported yet: its home says "Coming soon").
+    in-out property <int> game: 0;
     callback play();
     callback secondary-action();
     callback open-patch-notes();
@@ -931,6 +1122,11 @@ export component LauncherScreen inherits FocusScope {
 
     private property <length> gutter: 28px;
     private property <bool> home: root.launcher-view == 0;
+    // The game rail at the start edge; everything else is laid out in the content column beside it.
+    private property <length> rail-width: 64px;
+    private property <length> content-x: Locale.rtl ? 0px : root.rail-width;
+    private property <length> content-width: root.width - root.rail-width;
+    private property <bool> supported: root.game == 0;
     // The tab bar needs more than one page: Play, and Patch notes when the feature is on.
     private property <int> tab-count: root.patch-notes-enabled ? 2 : 1;
     private property <bool> tab-bar-visible: root.tab-count > 1;
@@ -961,23 +1157,14 @@ export component LauncherScreen inherits FocusScope {
         }
     }
 
-    // Title bar: Discord and Options at the end side, before the window controls. Empty space drags
-    // the window. The controls stay top right in every language; in a right-to-left language the
-    // two icons go to the opposite (left) edge.
+    // Title bar: Discord at the end side, before the window controls (Options is at the bottom of
+    // the game rail). Empty space drags the window. The controls stay top right in every language;
+    // in a right-to-left language Discord goes to the opposite (left) edge.
     title-bar := TitleBar {
         y: 0px;
         z: 5;
-        options-button := TitleButton {
-            x: Locale.rtl ? root.gutter : parent.width - 92px - 6px - self.width;
-            y: (parent.height - self.height) / 2;
-            icon: "settings";
-            label: @tr("Options");
-            active: root.launcher-view == 1;
-            enabled: root.options-enabled;
-            clicked => { root.launcher-view = 1; }
-        }
         TitleButton {
-            x: Locale.rtl ? options-button.x + options-button.width + 2px : options-button.x - 2px - self.width;
+            x: Locale.rtl ? root.gutter : parent.width - 92px - 6px - self.width;
             y: (parent.height - self.height) / 2;
             icon: "discord";
             label: @tr("Discord");
@@ -986,9 +1173,28 @@ export component LauncherScreen inherits FocusScope {
         }
     }
 
+    GameRail {
+        x: Locale.start-x(0px, self.width, root.width);
+        y: title-bar.height;
+        width: root.rail-width;
+        height: root.height - title-bar.height;
+        z: 4;
+        game: root.game;
+        options-active: root.launcher-view == 1;
+        options-enabled: root.options-enabled;
+        game-selected(index) => {
+            root.channel-menu-open = false;
+            root.game = index;
+            root.go-home();
+        }
+        options => { root.launcher-view = 1; }
+    }
+
     // Tab bar: only with more than one page (Play and Patch notes), so it is hidden while the patch
     // notes are off and the hero takes the space.
     if root.tab-bar-visible: tab-bar := TabBar {
+        x: root.content-x;
+        width: root.content-width;
         y: title-bar.height;
         z: 5;
         gutter: root.gutter;
@@ -1003,6 +1209,8 @@ export component LauncherScreen inherits FocusScope {
     // filling the rest as a backdrop, the patch notes card and the launcher update in the radar
     // side's corners.
     if root.home: hero := Rectangle {
+        x: root.content-x;
+        width: root.content-width;
         y: root.top-height;
         height: root.height - root.top-height - bar.height;
         background: Theme.hero;
@@ -1015,7 +1223,7 @@ export component LauncherScreen inherits FocusScope {
             width: max(560px, parent.height * 1.24);
             x: parent.area-x + (parent.area-width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            lobbies: root.has-stats ? min(root.lobbies, 5) : 0;
+            lobbies: root.has-stats && root.supported ? min(root.lobbies, 5) : 0;
         }
         HomePanel {
             x: Locale.start-x(0px, self.width, parent.width);
@@ -1043,13 +1251,15 @@ export component LauncherScreen inherits FocusScope {
             notice-action-text: root.notice-action-text;
             notice-action-enabled: root.notice-action-enabled;
             storage-note: root.storage-note;
+            game: root.game;
+            play-zero-hour => { root.game = 0; }
             troubleshoot => {
                 root.options-tab = 5;
                 root.launcher-view = 1;
             }
             notice-action => { root.notice-action(); }
         }
-        if root.patch-notes-enabled && root.patch-notes-available: PatchNotesCard {
+        if root.patch-notes-enabled && root.patch-notes-available && root.supported: PatchNotesCard {
             x: Locale.end-x(root.gutter, self.width, parent.width);
             y: parent.height - 24px - self.height;
             release: root.patch-notes-release;
@@ -1067,6 +1277,8 @@ export component LauncherScreen inherits FocusScope {
 
     // Play bar: client | primary button | update state.
     bar := Rectangle {
+        x: root.content-x;
+        width: root.content-width;
         y: root.height - self.height;
         height: root.home ? 96px : 0px;
         visible: root.home;
@@ -1078,7 +1290,7 @@ export component LauncherScreen inherits FocusScope {
             height: 1px;
             background: Theme.line;
         }
-        VersionPicker {
+        if root.supported: VersionPicker {
             x: Locale.start-x(root.gutter, self.width, parent.width);
             y: (parent.height - self.height) / 2;
             channel-name: root.channel == 1 ? root.test-name : root.live-name;
@@ -1092,11 +1304,18 @@ export component LauncherScreen inherits FocusScope {
         if root.progress < 0: PlayButton {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            text: root.play-text;
-            enabled: root.can-play;
+            text: root.supported ? root.play-text : @tr("Coming soon");
+            enabled: root.can-play && root.supported;
             clicked => { root.play(); }
         }
-        if root.progress >= 0: ProgressButton {
+        // A Zero Hour download keeps its progress on the Zero Hour home only.
+        if root.progress >= 0 && !root.supported: PlayButton {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            text: @tr("Coming soon");
+            enabled: false;
+        }
+        if root.progress >= 0 && root.supported: ProgressButton {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             text: root.play-text;
@@ -1108,7 +1327,7 @@ export component LauncherScreen inherits FocusScope {
         // The update state, centred on the button's centre line: a title and under it the progress
         // detail or, when there is none, the secondary action (Play offline, Play anyway,
         // Cancel). Both wrap instead of eliding; no error, note or health fact is ever here.
-        VerticalLayout {
+        if root.supported: VerticalLayout {
             x: Locale.end-x(root.gutter, self.width, parent.width);
             width: parent.side;
             height: parent.height;
@@ -1157,6 +1376,8 @@ export component LauncherScreen inherits FocusScope {
     }
 
     if root.launcher-view == 1: OptionsView {
+        x: root.content-x;
+        width: root.content-width;
         y: root.top-height;
         height: root.height - root.top-height;
         game-path: root.game-path;
@@ -1188,7 +1409,7 @@ export component LauncherScreen inherits FocusScope {
         clicked => { root.channel-menu-open = false; }
     }
     if root.channel-menu-open && root.home: Rectangle {
-        x: Locale.start-x(root.gutter, self.width, root.width);
+        x: root.content-x + Locale.start-x(root.gutter, self.width, root.content-width);
         y: bar.y + (bar.height - 52px) / 2 - 8px - self.height;
         width: 280px;
         height: menu.preferred-height;

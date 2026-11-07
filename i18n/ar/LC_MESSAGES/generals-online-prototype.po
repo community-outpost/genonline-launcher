@@ -1108,12 +1108,32 @@ msgid "Channel"
 msgstr "القناة"
 
 #: ui/screens/launcher.slint
+msgid "Coming soon"
+msgstr "قريبًا"
+
+#: ui/screens/launcher.slint
+msgid "Command & Conquer Generals (coming soon)"
+msgstr "⁦Command & Conquer Generals⁩ (قريبًا)"
+
+#: ui/screens/launcher.slint
 msgid "Discord"
 msgstr "Discord"
 
 #: ui/screens/launcher.slint
 msgid "Game runtime"
 msgstr "بيئة تشغيل اللعبة"
+
+#: ui/screens/launcher.slint
+msgid "Games"
+msgstr "الألعاب"
+
+#: ui/screens/launcher.slint
+msgid "Generals Online is coming to Command & Conquer Generals. Zero Hour is ready to play now."
+msgstr "⁦Generals Online⁩ قادم إلى ⁦Command & Conquer Generals⁩. يمكنك لعب Zero Hour الآن."
+
+#: ui/screens/launcher.slint
+msgid "Go to Zero Hour"
+msgstr "الانتقال إلى Zero Hour"
 
 #: ui/screens/launcher.slint
 msgid "Join the community on Discord"

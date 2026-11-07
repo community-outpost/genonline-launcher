@@ -1091,11 +1091,31 @@ msgid "Channel"
 msgstr ""
 
 #: ui/screens/launcher.slint
+msgid "Coming soon"
+msgstr ""
+
+#: ui/screens/launcher.slint
+msgid "Command & Conquer Generals (coming soon)"
+msgstr ""
+
+#: ui/screens/launcher.slint
 msgid "Discord"
 msgstr ""
 
 #: ui/screens/launcher.slint
 msgid "Game runtime"
+msgstr ""
+
+#: ui/screens/launcher.slint
+msgid "Games"
+msgstr ""
+
+#: ui/screens/launcher.slint
+msgid "Generals Online is coming to Command & Conquer Generals. Zero Hour is ready to play now."
+msgstr ""
+
+#: ui/screens/launcher.slint
+msgid "Go to Zero Hour"
 msgstr ""
 
 #: ui/screens/launcher.slint

@@ -115,6 +115,8 @@ export component App inherits Window {
     in-out property <int> channel: 0;
     // The channel menu of the version picker (in-out for the screenshot example).
     in-out property <bool> channel-menu-open;
+    // The game of the launcher's rail: 0 Zero Hour, 1 Generals (coming soon).
+    in-out property <int> game;
     callback advance();
     callback go-back();
     // Setup "Finish setup": validates, persists the game folder and language, opens the launcher.
@@ -230,6 +232,7 @@ export component App inherits Window {
         options-prompt <=> root.options-prompt;
         channel <=> root.channel;
         channel-menu-open <=> root.channel-menu-open;
+        game <=> root.game;
         play => { root.play(); }
         secondary-action => { root.secondary-action(); }
         open-patch-notes => { root.open-patch-notes(); }

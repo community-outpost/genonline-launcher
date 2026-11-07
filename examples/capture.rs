@@ -58,6 +58,7 @@ const LOCALIZED: &[&str] = &[
     "game-location",
     "review",
     "launcher-home",
+    "launcher-home-generals",
     "launcher-home-offline",
     "launcher-home-running",
     "update-available",
@@ -122,6 +123,8 @@ struct Shot {
     channel: i32,
     /// The channel menu of the version picker is open.
     menu_open: bool,
+    /// The game selected in the rail (0 Zero Hour, 1 Generals).
+    game: i32,
     /// State of the Gameplay, Display, Audio and Social pages.
     prefs: PrefFix,
     /// Detected folders offered on the game-location page.
@@ -169,6 +172,7 @@ const BASE: Shot = Shot {
     prompt: 0,
     channel: 0,
     menu_open: false,
+    game: 0,
     prefs: PrefFix::Clean,
     candidates: true,
     update: Upd::UpToDate,
@@ -551,6 +555,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             name: "launcher-home-menu",
             stage: 3,
             menu_open: true,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-home-generals",
+            stage: 3,
+            game: 1,
             ..BASE
         },
         Shot {
@@ -1514,6 +1524,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.set_options_prompt(shot.prompt);
         app.set_channel(shot.channel);
         app.set_channel_menu_open(shot.menu_open);
+        app.set_game(shot.game);
         let cards = if shot.candidates {
             vec![
                 Candidate {
