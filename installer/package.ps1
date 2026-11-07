@@ -190,7 +190,7 @@ function Invoke-Ssign([string]$File) {
 # ---- 0. Inputs ---------------------------------------------------------------------------------
 if ($Authenticode) {
     if ($NoUpdaterSignature) { throw '-Authenticode builds a release and needs the updater signature: drop -NoUpdaterSignature.' }
-    if (-not $Ssign) { $Ssign = (Get-Command ssign -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source }
+    if (-not $Ssign) { $Ssign = Get-Command ssign -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object Source }
     if (-not $Ssign -or -not (Test-Path -LiteralPath $Ssign -PathType Leaf)) { throw 'ssign was not found: install it (installer/README.md, "Release") or pass -Ssign.' }
     $Ssign = [IO.Path]::GetFullPath($Ssign)
     # The command goes into an NSIS !uninstfinalize '...' string.
@@ -259,16 +259,25 @@ $setup = Join-Path $outputDir "GeneralsOnlineSetup-$version.exe"
 foreach ($stale in @($produced, $setup, "$setup.sig", (Join-Path $outputDir 'installer-release.json'))) {
     if (Test-Path -LiteralPath $stale) { Remove-Item -LiteralPath $stale }
 }
-$packagerArgs = @('packager', '--release', '--formats', 'nsis', '--binaries-dir', $binaries)
+# cargo-packager takes the launcher from <target dir>/<target>/release and ignores --binaries-dir, so
+# the signed copy is staged as its own target dir (CARGO_TARGET_DIR) below.
+$packagerArgs = @('packager', '--release', '--formats', 'nsis', '--target', $target)
+$packagedExe = $exe
+$sevenZip = @(Get-Command 7z -CommandType Application -ErrorAction SilentlyContinue | ForEach-Object Source) +
+    @(Join-Path $env:ProgramFiles '7-Zip' '7z.exe') | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+if (-not $sevenZip) { throw '7-Zip (7z.exe) is required to check the launcher inside Setup: install it or put 7z on PATH.' }
 
 # ---- 1b. Authenticode: the launcher, and the uninstaller through NSIS --------------------------
 $savedNsisConf = $env:NSISCONFDIR
+$savedTargetDir = $env:CARGO_TARGET_DIR
 try {
     if ($Authenticode) {
         $stage = Assert-Inside (Join-Path $outputDir 'stage') $project
         if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
         [IO.Directory]::CreateDirectory($stage) | Out-Null
-        $stagedExe = Join-Path $stage 'GenOnlineLauncher.exe'
+        $stagedRelease = Join-Path $stage "$target/release"
+        [IO.Directory]::CreateDirectory($stagedRelease) | Out-Null
+        $stagedExe = Join-Path $stagedRelease 'GenOnlineLauncher.exe'
         Copy-Item -LiteralPath $exe -Destination $stagedExe
         $code = Read-Host 'Certum SimplySign one-time code (6 digits)'
         if ($code -notmatch '^\s*\d{6}\s*$') { throw 'The one-time code must be 6 digits.' }
@@ -284,7 +293,8 @@ try {
             "!define GO_UNINSTALLER_SIGN_COMMAND '`"$Ssign`" -n `"Generals Online`" -u `"https://www.playgenerals.online`" `"%1`"'`r`n",
             [Text.UTF8Encoding]::new($false))
         $env:NSISCONFDIR = $nsisConf
-        $packagerArgs[-1] = $stage
+        $env:CARGO_TARGET_DIR = $stage
+        $packagedExe = $stagedExe
     }
 
     # ---- 2. cargo-packager (NSIS) ----------------------------------------------------------------
@@ -293,6 +303,20 @@ try {
     finally { Pop-Location }
     if (-not (Test-Path -LiteralPath $produced -PathType Leaf)) { throw "cargo-packager did not produce $produced." }
     Move-Item -LiteralPath $produced -Destination $setup
+    # Setup must carry exactly the launcher that was built (and signed): extract it and compare.
+    $check = Assert-Inside (Join-Path $outputDir 'setup-check') $project
+    if (Test-Path -LiteralPath $check) { Remove-Item -LiteralPath $check -Recurse -Force }
+    try {
+        & $sevenZip x -y "-o$check" $setup 'GenOnlineLauncher.exe' | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "7-Zip could not read $setup ($LASTEXITCODE)." }
+        $inside = Join-Path $check 'GenOnlineLauncher.exe'
+        if (-not (Test-Path -LiteralPath $inside -PathType Leaf) -or
+            (Get-FileHash -LiteralPath $inside).Hash -ne (Get-FileHash -LiteralPath $packagedExe).Hash) {
+            throw "Setup does not contain $packagedExe (cargo-packager packaged another launcher)."
+        }
+    }
+    finally { Remove-Item -LiteralPath $check -Recurse -Force -ErrorAction SilentlyContinue }
+    Write-Host "Setup carries $packagedExe"
     if ($Authenticode) {
         Invoke-Ssign $setup
         Assert-Authenticode $setup
@@ -302,6 +326,7 @@ finally {
     # The one-time code and the NSIS configuration must not outlive this script in the session.
     Remove-Item Env:CERTUM_TOKEN -ErrorAction SilentlyContinue
     $env:NSISCONFDIR = $savedNsisConf
+    $env:CARGO_TARGET_DIR = $savedTargetDir
 }
 
 # ---- 3. Updater signature and release manifest ----------------------------------------------

@@ -214,7 +214,7 @@ main() {
         die 'Pass --publisher-cert-sha256 or set GO_PUBLISHER_CERT_SHA256 (64 hex digits).'
     [[ -f $PRIVATE_KEY ]] || die "Updater private key not found: $PRIVATE_KEY (--private-key)."
     [[ -f $CA_FILE ]] || die "CA bundle not found: $CA_FILE (--ca-file)."
-    local tool tools=(git rustup cargo cargo-xwin cargo-packager makensis osslsigncode openssl jq curl sha256sum od)
+    local tool tools=(git rustup cargo cargo-xwin cargo-packager makensis osslsigncode openssl jq curl sha256sum od 7z)
     ((no_upload)) || tools+=(aws)
     for tool in "${tools[@]}"; do
         command -v "$tool" >/dev/null || die "$tool is required (installer/README.md, 'Release')."
@@ -319,10 +319,13 @@ $head"
     local setup=$output_dir/$setup_name
     local manifest_path=$output_dir/installer-release.json
     rm -f -- "$produced" "$setup" "$setup.sig" "$manifest_path"
+    # cargo-packager takes the launcher from <target dir>/<target>/release and ignores
+    # --binaries-dir, so the signed copy is staged as its own target dir (CARGO_TARGET_DIR).
     local stage=$output_dir/stage nsis_conf=$output_dir/nsisconf
+    local staged_exe=$stage/$TARGET/release/GenOnlineLauncher.exe
     rm -rf -- "$stage"
-    mkdir -p -- "$stage" "$nsis_conf"
-    cp -- "$exe" "$stage/GenOnlineLauncher.exe"
+    mkdir -p -- "${staged_exe%/*}" "$nsis_conf"
+    cp -- "$exe" "$staged_exe"
 
     # ---- 3b. Authenticode: launcher, uninstaller (inside makensis), Setup ------------------
     local code
@@ -332,14 +335,22 @@ $head"
     export CERTUM_EMAIL=$certum_email CERTUM_TOKEN=$code
     # The first ssign call logs in with the code at once (it expires in about 30 s); later calls,
     # including the one makensis runs for the uninstaller, reuse ssign's cached session.
-    run_ssign "$stage/GenOnlineLauncher.exe"
-    assert_authenticode "$stage/GenOnlineLauncher.exe"
+    run_ssign "$staged_exe"
+    assert_authenticode "$staged_exe"
     printf "!define GO_UNINSTALLER_SIGN_COMMAND '\"%s\" -n \"%s\" -u \"%s\" \"%%1\"'\n" \
         "$SSIGN" "$SITE_NAME" "$SITE_URL" >"$nsis_conf/nsisconf.nsh"
-    NSISCONFDIR=$nsis_conf cargo packager --release --formats nsis --binaries-dir "$stage" ||
+    NSISCONFDIR=$nsis_conf CARGO_TARGET_DIR=$stage cargo packager --release --formats nsis --target "$TARGET" ||
         die 'cargo packager failed.'
     [[ -f $produced ]] || die "cargo-packager did not produce $produced."
     mv -- "$produced" "$setup"
+    # Setup must carry exactly the signed launcher: extract it and compare.
+    local check=$output_dir/setup-check
+    rm -rf -- "$check"
+    7z x -y "-o$check" "$setup" GenOnlineLauncher.exe >/dev/null || die "7-Zip could not read $setup."
+    cmp -s -- "$check/GenOnlineLauncher.exe" "$staged_exe" ||
+        { rm -rf -- "$check"; die "Setup does not contain $staged_exe (cargo-packager packaged another launcher)."; }
+    rm -rf -- "$check"
+    info "Setup carries $staged_exe"
     run_ssign "$setup"
     assert_authenticode "$setup"
     unset CERTUM_TOKEN

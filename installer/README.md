@@ -14,7 +14,7 @@ A minimal per-user NSIS Setup for the Rust launcher, built by [cargo-packager](h
 
 ## Build
 
-Requirements: Rust toolchain (stable, plus the pinned nightly with `rust-src`, see "Windows 7") and MSVC build tools, `cargo install cargo-packager --locked` (0.11.x; it downloads NSIS 3.09 and two plugins into `%LOCALAPPDATA%\.cargo-packager` on first use, with hash checks), PowerShell 7 (`pwsh`), and the updater private key (below).
+Requirements: Rust toolchain (stable, plus the pinned nightly with `rust-src`, see "Windows 7") and MSVC build tools, `cargo install cargo-packager --locked` (0.11.x; it downloads NSIS 3.09 and two plugins into `%LOCALAPPDATA%\.cargo-packager` on first use, with hash checks), PowerShell 7 (`pwsh`), 7-Zip (`7z` on `PATH` or in `%ProgramFiles%-Zip`; the script extracts the launcher from Setup and checks it is the one it built), and the updater private key (below).
 
 ```powershell
 pwsh -File prototypes/rust-launcher/installer/package.ps1
@@ -153,6 +153,7 @@ The launcher is built for `x86_64-win7-windows-msvc`, so one executable runs on 
   - `SystemParametersInfoForDpi` from `user32.dll` (Slint's winit backend).
 
   `build.rs` delay-loads `combase.dll`, `api-ms-win-core-winrt-error-l1-1-0.dll` and `user32.dll` for this target. `src/win7_compat.rs` is the delay-load failure hook: it maps `combase.dll` to `ole32.dll`, stubs `RoOriginateErrorW`, and answers `SystemParametersInfoForDpi` with `SystemParametersInfoW`. On Windows 8 and later the hook never runs.
+- **Packaging.** cargo-packager takes the launcher from `<target dir>/<target>/release` and ignores `--binaries-dir`, so the scripts pass `--target x86_64-win7-windows-msvc`; the signed copy is staged as its own target dir (`CARGO_TARGET_DIR=artifacts/installer/stage`). After packaging, the scripts extract `GenOnlineLauncher.exe` from Setup with 7-Zip and require it to be byte-identical to the built (or signed) one.
 - **The import check.** `package.ps1` and `release.sh` refuse an executable whose static imports name one of those DLLs, or a Windows 8+ DLL the standard library uses on the regular target (`api-ms-win-core-synch-l1-2-0.dll`, `bcryptprimitives.dll`). After a dependency update, run `package.ps1` and fix any new function the same way.
 - **Rendering and fonts.** Windows 7 has no DirectX 12; when the GPU renderer cannot start, the launcher falls back to the software renderer as it does elsewhere. DirectWrite font fallback (Windows 8.1+) is unavailable there, which fontique tolerates.
 - **Not yet run on Windows 7.** This setup is checked by the import audit and the hook's unit tests only; see `docs/PORT_STATUS.md`.
@@ -185,7 +186,7 @@ Inputs:
 
   Put it on `PATH` or pass `-Ssign` / `--ssign`. It is an unofficial tool, not affiliated with Certum.
 
-Linux tools: rustup with stable (plus its `x86_64-pc-windows-msvc` target, for clippy) and the pinned nightly with `rust-src`, `cargo install cargo-xwin cargo-packager --locked`, and `llvm` (for `llvm-rc`: `build.rs` embeds the version resource, icon and manifest whenever the target is Windows). Also `nsis` (makensis 3.x), `osslsigncode`, `openssl`, `jq`, `curl` and the AWS CLI. cargo-xwin downloads the MSVC CRT and Windows SDK on first use, which accepts Microsoft's license for them.
+Linux tools: rustup with stable (plus its `x86_64-pc-windows-msvc` target, for clippy) and the pinned nightly with `rust-src`, `cargo install cargo-xwin cargo-packager --locked`, and `llvm` (for `llvm-rc`: `build.rs` embeds the version resource, icon and manifest whenever the target is Windows). Also `nsis` (makensis 3.x), `p7zip` (`7z`), `osslsigncode`, `openssl`, `jq`, `curl` and the AWS CLI. cargo-xwin downloads the MSVC CRT and Windows SDK on first use, which accepts Microsoft's license for them.
 
 ```powershell
 $env:CERTUM_EMAIL = 'you@example.com'; $env:GO_PUBLISHER_CERT_SHA256 = '<64 hex>'
