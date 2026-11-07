@@ -1140,8 +1140,8 @@ msgid "Home"
 msgstr "الرئيسية"
 
 #: ui/screens/launcher.slint
-msgid "Join the community on Discord"
-msgstr "انضم إلى المجتمع على Discord"
+msgid "Join us on Discord"
+msgstr "انضم إلينا على Discord"
 
 #: ui/screens/launcher.slint
 msgid "Live client"

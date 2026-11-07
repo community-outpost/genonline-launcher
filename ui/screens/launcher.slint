@@ -433,7 +433,7 @@ component PatchNotesCard inherits Rectangle {
 
 // Launcher self-update notice, top right of the hero: "Launcher update 1.0.14 available ·
 // Restart to update" (clickable), then the download progress. Never shown while the game runs.
-// "Join the community on Discord" in the radar side's bottom end corner of the home.
+// "Join us on Discord" in the radar side's bottom end corner of the home.
 component DiscordPill inherits Rectangle {
     callback clicked();
     width: row.preferred-width + 28px;
@@ -444,7 +444,7 @@ component DiscordPill inherits Rectangle {
     border-color: touch.has-hover ? Theme.tan-ring : Theme.line;
     accessible-role: button;
     accessible-label: @tr("Discord");
-    accessible-description: @tr("Join the community on Discord");
+    accessible-description: @tr("Join us on Discord");
     accessible-action-default => { root.clicked(); }
     animate background, border-color { duration: 150ms; }
     row := IconLabel {
@@ -453,7 +453,7 @@ component DiscordPill inherits Rectangle {
         icon: "discord";
         icon-size: 16px;
         tint: touch.has-hover ? Theme.text : Theme.nav;
-        text: @tr("Join the community on Discord");
+        text: @tr("Join us on Discord");
         text-color: touch.has-hover ? Theme.text : Theme.nav;
         font-size: 13px;
         font-weight: 600;

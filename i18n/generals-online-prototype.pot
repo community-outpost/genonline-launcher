@@ -1123,7 +1123,7 @@ msgid "Home"
 msgstr ""
 
 #: ui/screens/launcher.slint
-msgid "Join the community on Discord"
+msgid "Join us on Discord"
 msgstr ""
 
 #: ui/screens/launcher.slint

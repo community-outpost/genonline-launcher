@@ -385,7 +385,7 @@ fn spawn_runtime_install(ui: &App, state: &State, action: RuntimeAction) {
         if process::is_game_running(table.as_ref()) {
             return Err(UpdateError::GameRunning);
         }
-        let package = RuntimePackage::from_settings(&settings.game_runtime)?;
+        let package = RuntimePackage::from_settings(&settings.game_runtime.for_this_system())?;
         let http = vcdownload::http_client().map_err(|e| UpdateError::Download(e.to_string()))?;
         let current_exe = std::env::current_exe()?;
         let updates_root = prepare::updates_root(&local_root);
@@ -822,20 +822,21 @@ fn spawn_update(ui: &App, state: &State, repair: bool) {
         // installed and the home offers the runtime afterwards.
         let mut runtime_action = None;
         if with_runtime {
-            let staged = match RuntimePackage::from_settings(&settings.game_runtime) {
-                Ok(package) => {
-                    vcdownload::stage(
-                        &vcdownload::http_client()
-                            .map_err(|e| UpdateError::Download(e.to_string()))?,
-                        &package,
-                        &prepared.staging,
-                        &progress,
-                        &cancel,
-                    )
-                    .await
-                }
-                Err(error) => Err(error),
-            };
+            let staged =
+                match RuntimePackage::from_settings(&settings.game_runtime.for_this_system()) {
+                    Ok(package) => {
+                        vcdownload::stage(
+                            &vcdownload::http_client()
+                                .map_err(|e| UpdateError::Download(e.to_string()))?,
+                            &package,
+                            &prepared.staging,
+                            &progress,
+                            &cancel,
+                        )
+                        .await
+                    }
+                    Err(error) => Err(error),
+                };
             match staged {
                 Ok(_) => runtime_action = Some(RuntimeAction::Install),
                 Err(UpdateError::Cancelled) => {
@@ -1502,14 +1503,13 @@ fn run() -> Result<(), String> {
     let updates_root = prepare::updates_root(paths.local_root());
     let last_result = result::take(&updates_root);
     if let Some(report) = &last_result {
-        log::info(
-            updater::AREA,
-            &format!(
-                "Last update {}: {}",
-                report.version,
-                if report.ok { "installed" } else { "failed" }
-            ),
-        );
+        let outcome = if report.ok { "installed" } else { "failed" };
+        let line = if report.runtime_only || report.version.is_empty() {
+            format!("Last runtime install: {outcome}")
+        } else {
+            format!("Last update {}: {outcome}", report.version)
+        };
+        log::info(updater::AREA, &line);
     }
     runtime.spawn_blocking(move || prepare::cleanup_stale(&updates_root));
     let self_update = selfupdate_ui::SelfUpdateState::new(&paths, &updater);
@@ -1602,14 +1602,31 @@ const RENDERER_ENV: &str = "GO_LAUNCHER_RENDERER";
 /// Environment variable that logs the average frame rate every two seconds when set to `1`.
 const FPS_ENV: &str = "GO_LAUNCHER_FPS";
 
+/// The renderers to try, in order. Before Windows 10 there is no Direct3D 12, so wgpu falls to
+/// OpenGL, which can start and then never present a frame (seen on Windows 7): the window keeps
+/// its first frame and nothing animates. Those systems use software unless the GPU is forced.
+fn renderer_candidates(forced: Option<&str>, windows_10: bool) -> &'static [&'static str] {
+    match forced {
+        Some("software") => &["software"],
+        Some("femtovg-wgpu") => &["femtovg-wgpu", "software"],
+        _ if !windows_10 => &["software"],
+        _ => &["femtovg-wgpu", "software"],
+    }
+}
+
 /// Picks the first renderer that initialises: FemtoVG on wgpu first, software last.
 /// Returns the name of the renderer that is active.
 fn select_renderer() -> &'static str {
     let forced = std::env::var(RENDERER_ENV).ok().map(|v| v.to_lowercase());
-    let candidates: &[&'static str] = match forced.as_deref() {
-        Some("software") => &["software"],
-        _ => &["femtovg-wgpu", "software"],
-    };
+    let windows_10 = !cfg!(windows)
+        || generals_online_prototype::diagnostics::system::windows_version().at_least_windows_10();
+    let candidates = renderer_candidates(forced.as_deref(), windows_10);
+    if !windows_10 && forced.is_none() {
+        log::info(
+            "Renderer",
+            "Windows older than 10: using the software renderer",
+        );
+    }
     for name in candidates {
         match slint::BackendSelector::new()
             .backend_name("winit".into())
@@ -2100,6 +2117,22 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<OsString> {
         list.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn windows_before_10_renders_in_software_unless_the_gpu_is_forced() {
+        assert_eq!(renderer_candidates(None, false), ["software"]);
+        assert_eq!(
+            renderer_candidates(Some("femtovg-wgpu"), false),
+            ["femtovg-wgpu", "software"]
+        );
+        // Windows 10 and later keep trying the GPU first; software stays forceable everywhere.
+        assert_eq!(
+            renderer_candidates(None, true),
+            ["femtovg-wgpu", "software"]
+        );
+        assert_eq!(renderer_candidates(Some("software"), true), ["software"]);
+        assert_eq!(renderer_candidates(Some("software"), false), ["software"]);
     }
 
     #[test]

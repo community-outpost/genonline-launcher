@@ -147,15 +147,61 @@ pub struct GameRuntime {
     pub sha256: String,
     pub sha512: String,
     /// `major.minor.build` an installed runtime must reach to count as present; a newer one is
-    /// never replaced.
+    /// never replaced. On every Windows version, so it must not exceed the oldest package.
     pub minimum_version: String,
+    /// The package installed before Windows 10 (the newest redistributable that still supports
+    /// Windows 7, 8 and 8.1); the fields above are installed on Windows 10 and later.
+    #[serde(default)]
+    pub before_windows_10: Option<RuntimeDownload>,
+}
+
+/// One downloadable redistributable.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct RuntimeDownload {
+    pub display_name: String,
+    pub file_name: String,
+    pub url: String,
+    pub size: u64,
+    pub sha256: String,
+    pub sha512: String,
 }
 
 /// The largest redistributable the launcher will download and stage.
 pub const MAX_RUNTIME_BYTES: u64 = 64 * 1024 * 1024;
 
 impl GameRuntime {
+    /// The package to install on a system that is (or is not) Windows 10 or later, with the
+    /// shared minimum version.
+    pub fn for_windows(&self, windows_10: bool) -> GameRuntime {
+        match (&self.before_windows_10, windows_10) {
+            (Some(legacy), false) => GameRuntime {
+                display_name: legacy.display_name.clone(),
+                file_name: legacy.file_name.clone(),
+                url: legacy.url.clone(),
+                size: legacy.size,
+                sha256: legacy.sha256.clone(),
+                sha512: legacy.sha512.clone(),
+                minimum_version: self.minimum_version.clone(),
+                before_windows_10: None,
+            },
+            _ => GameRuntime {
+                before_windows_10: None,
+                ..self.clone()
+            },
+        }
+    }
+
+    /// The package for the running system.
+    pub fn for_this_system(&self) -> GameRuntime {
+        let windows_10 =
+            !cfg!(windows) || crate::diagnostics::system::windows_version().at_least_windows_10();
+        self.for_windows(windows_10)
+    }
+
     fn validate(&self) -> Result<(), ConfigError> {
+        if self.before_windows_10.is_some() {
+            self.for_windows(false).validate()?;
+        }
         if self.display_name.trim().is_empty() {
             return invalid("The game runtime configuration is incomplete");
         }
@@ -793,7 +839,8 @@ mod tests {
     fn game_runtime_matches_the_bundle_pin() {
         let s = settings();
         let runtime = &s.game_runtime;
-        assert_eq!(runtime.minimum_version, "14.51.36247");
+        // Required everywhere: the last VC++ 2022 build, the newest that Windows 7 can install.
+        assert_eq!(runtime.minimum_version, "14.44.35211");
         let pin = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../installer/GeneralsOnline.Bundle/vc-redist-x86.pin.json");
         // The prototype may be built outside the monorepo; only compare when the pin is present.
@@ -804,8 +851,11 @@ mod tests {
             assert_eq!(pin["sha256"], runtime.sha256.as_str());
             assert_eq!(pin["sha512"], runtime.sha512.as_str());
             assert_eq!(pin["fileName"], runtime.file_name.as_str());
+            // The Windows 10 package is newer than the minimum and so always satisfies it.
             let version = pin["fileVersion"].as_str().unwrap();
-            assert!(version.starts_with(&runtime.minimum_version), "{version}");
+            let parsed = crate::vcruntime::RuntimeVersion::parse(version).unwrap();
+            let minimum = crate::vcruntime::RuntimeVersion::parse(&runtime.minimum_version);
+            assert!(Some(parsed) >= minimum, "{version}");
         }
     }
 
@@ -832,6 +882,37 @@ mod tests {
         bad(&|r| r["sha512"] = serde_json::json!("A".repeat(64)));
         bad(&|r| r["minimum_version"] = serde_json::json!("14.51"));
         bad(&|r| r["minimum_version"] = serde_json::json!("v14.51.x"));
+        // The Windows 7 package is held to the same rules.
+        bad(&|r| r["before_windows_10"]["url"] = serde_json::json!("http://a.example/v.exe"));
+        bad(&|r| r["before_windows_10"]["sha512"] = serde_json::json!("ABC"));
+        bad(&|r| r["before_windows_10"]["size"] = serde_json::json!(0));
         assert!(settings().validate().is_ok());
+    }
+
+    #[test]
+    fn windows_before_10_installs_vc_2022_and_everyone_requires_it() {
+        let runtime = settings().game_runtime;
+        let legacy = runtime.for_windows(false);
+        assert_eq!(legacy.size, 13_953_392);
+        assert_eq!(
+            legacy.sha256,
+            "0C09F2611660441084CE0DF425C51C11E147E6447963C3690F97E0B25C55ED64"
+        );
+        assert!(legacy.url.contains(&legacy.sha256), "{}", legacy.url);
+        let modern = runtime.for_windows(true);
+        assert_eq!(modern.size, 6_941_536);
+        assert_eq!(
+            modern.sha256,
+            "F0BAB33A302B3CDB2E11113760D016F54FD3D2632C65BA7834FAC4F0ABD7F1A3"
+        );
+        assert_eq!(legacy.minimum_version, "14.44.35211");
+        assert_eq!(modern.minimum_version, "14.44.35211");
+        assert!(legacy.before_windows_10.is_none() && modern.before_windows_10.is_none());
+        // Without a Windows 7 package every system gets the main one.
+        let single = GameRuntime {
+            before_windows_10: None,
+            ..runtime.clone()
+        };
+        assert_eq!(single.for_windows(false), modern);
     }
 }

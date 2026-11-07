@@ -115,7 +115,7 @@ fn the_title_bar_only_drags_and_the_rail_navigates() {
     let discord = element(&app, AccessibleRole::Button, "Discord");
     assert_eq!(
         discord.accessible_description().as_deref(),
-        Some("Join the community on Discord")
+        Some("Join us on Discord")
     );
     let (x, y) = centre(&discord);
     assert!(

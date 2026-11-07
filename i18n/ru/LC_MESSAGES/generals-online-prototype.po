@@ -1128,8 +1128,8 @@ msgid "Home"
 msgstr "Главная"
 
 #: ui/screens/launcher.slint
-msgid "Join the community on Discord"
-msgstr "Присоединиться к сообществу в Discord"
+msgid "Join us on Discord"
+msgstr "Присоединяйтесь к нам в Discord"
 
 #: ui/screens/launcher.slint
 msgid "Live client"

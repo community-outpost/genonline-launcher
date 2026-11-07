@@ -1124,8 +1124,8 @@ msgid "Home"
 msgstr "Startseite"
 
 #: ui/screens/launcher.slint
-msgid "Join the community on Discord"
-msgstr "Der Community auf Discord beitreten"
+msgid "Join us on Discord"
+msgstr "Tritt uns auf Discord bei"
 
 #: ui/screens/launcher.slint
 msgid "Live client"
