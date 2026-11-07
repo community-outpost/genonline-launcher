@@ -430,3 +430,64 @@ fn the_rail_replaces_back_and_asks_about_unapplied_changes() {
     assert_eq!((app.get_launcher_view(), app.get_options_prompt()), (1, 1));
     app.global::<Prefs>().set_has_changes(false);
 }
+
+/// Texts currently shown whose label is `label` (the tooltip's are plain texts).
+fn texts_labelled(app: &App, label: &str) -> Vec<ElementHandle> {
+    let wanted = label.to_owned();
+    ElementQuery::from_root(app)
+        .match_accessible_role(AccessibleRole::Text)
+        .match_predicate(move |e| e.accessible_label().is_some_and(|l| l == wanted))
+        .find_all()
+}
+
+#[test]
+fn the_rail_shows_names_as_tooltips_on_hover_only() {
+    let app = home();
+    // No labels under the tiles.
+    for name in ["Zero Hour", "Generals", "Options"] {
+        assert!(
+            texts_labelled(&app, name).is_empty(),
+            "{name} is not written in the rail"
+        );
+    }
+
+    // Hovering Generals shows its name and "Coming soon" beside the rail, centred on the tile.
+    let tile = element(&app, AccessibleRole::Tab, "Generals");
+    let (x, y) = centre(&tile);
+    app.window().dispatch_event(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(x, y),
+    });
+    slint::platform::update_timers_and_animations();
+    let name = texts_labelled(&app, "Generals");
+    let detail = texts_labelled(&app, "Coming soon");
+    assert_eq!((name.len(), detail.len()), (1, 1), "the tooltip is shown");
+    let at = name[0].absolute_position();
+    assert!(at.x > RAIL && at.x < RAIL + 40., "beside the rail: {at:?}");
+    assert!(
+        (at.y - y).abs() < 24.,
+        "next to the tile: {at:?}, tile centre {y}"
+    );
+
+    // Leaving the tile hides it.
+    app.window().dispatch_event(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(500., 300.),
+    });
+    slint::platform::update_timers_and_animations();
+    assert!(texts_labelled(&app, "Generals").is_empty());
+
+    // Right to left: the tooltip is on the rail's left.
+    app.global::<Locale>().set_rtl(true);
+    slint::platform::update_timers_and_animations();
+    let (x, y) = centre(&element(&app, AccessibleRole::Tab, "Zero Hour"));
+    app.window().dispatch_event(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(x, y),
+    });
+    slint::platform::update_timers_and_animations();
+    let name = texts_labelled(&app, "Zero Hour");
+    assert_eq!(name.len(), 1);
+    let (at, size) = (name[0].absolute_position(), name[0].size());
+    assert!(
+        at.x + size.width < 960. - RAIL,
+        "left of the rail: {at:?} {size:?}"
+    );
+}

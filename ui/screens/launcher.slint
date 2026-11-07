@@ -51,9 +51,9 @@ component HeaderTab inherits Rectangle {
     }
 }
 
-// A destination of the rail: a 44 px tile (a game's emblem, or an icon) with its name under it. The
-// current one has a tan tile and a 3 px tan bar on the rail's start edge; a game that is not
-// supported yet is dimmed but can still be selected (its home says so).
+// A destination of the rail: a 44 px tile (a game's emblem, or an icon); its name is a tooltip on
+// hover (`RailTip`). The current one has a tan tile and a 3 px tan bar on the rail's start edge; a
+// game that is not supported yet is dimmed but can still be selected (its home says so).
 component RailTile inherits Rectangle {
     in property <image> emblem;
     in property <string> icon;
@@ -63,8 +63,9 @@ component RailTile inherits Rectangle {
     in property <bool> available: true;
     in property <bool> enabled: true;
     callback clicked();
+    out property <bool> hovered: touch.has-hover;
     width: 64px;
-    height: 70px;
+    height: 56px;
     accessible-role: tab;
     accessible-label: root.name;
     accessible-description: root.description;
@@ -91,11 +92,13 @@ component RailTile inherits Rectangle {
         border-color: root.current ? Theme.tan-ring : Theme.line;
         opacity: !root.enabled ? 0.45 : (root.available || root.current ? 1 : 0.55);
         animate background, border-color { duration: 150ms; }
+        // The emblems are pre-scaled to 72 px (2x) with an area filter, so drawing them at 36 px
+        // only halves them (ui/assets/games/README.md).
         if root.icon == "": Image {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: 34px;
-            height: 34px;
+            width: 36px;
+            height: 36px;
             source: root.emblem;
             image-fit: contain;
             accessible-role: none;
@@ -108,20 +111,46 @@ component RailTile inherits Rectangle {
             tint: root.current ? Theme.tan : (touch.has-hover && root.enabled ? Theme.text : Theme.nav);
         }
     }
-    Text {
-        y: tile.y + tile.height + 4px;
-        width: parent.width;
-        text: root.name;
-        color: root.current ? Theme.text : Theme.muted;
-        font-size: 10px;
-        font-weight: 700;
-        horizontal-alignment: center;
-        overflow: elide; // value
-    }
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
+    }
+}
+
+// The tooltip of a rail tile: a small dark bubble beside the rail with the name and an optional muted
+// second line, centred on the tile. Shown on hover only.
+component RailTip inherits Rectangle {
+    in property <string> text;
+    in property <string> detail;
+    width: column.preferred-width + 20px;
+    height: column.preferred-height + 12px;
+    border-radius: 6px;
+    background: Theme.panel-3;
+    border-width: 1px;
+    border-color: Theme.line;
+    drop-shadow-offset-y: 6px;
+    drop-shadow-blur: 16px;
+    drop-shadow-color: #00000066;
+    column := VerticalLayout {
+        x: 10px;
+        y: 6px;
+        width: parent.width - 20px;
+        height: parent.height - 12px;
+        spacing: 1px;
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: 12px;
+            font-weight: 700;
+            horizontal-alignment: Locale.start;
+        }
+        if root.detail != "": Text {
+            text: root.detail;
+            color: Theme.muted;
+            font-size: 11px;
+            horizontal-alignment: Locale.start;
+        }
     }
 }
 
@@ -136,6 +165,17 @@ component GameRail inherits Rectangle {
     callback game-selected(int);
     callback options();
     callback go-home();
+    // The tooltip of the hovered tile (empty: none): its name, a second line, and the tile's centre
+    // line in the rail.
+    out property <string> tip: zero-hour.hovered ? zero-hour.name
+        : generals.hovered ? generals.name
+        : options.hovered ? options.name
+        : mark-touch.has-hover ? "Generals Online" : "";
+    out property <string> tip-detail: generals.hovered ? @tr("Coming soon") : "";
+    out property <length> tip-y: zero-hour.hovered ? games.y + zero-hour.y + zero-hour.height / 2
+        : generals.hovered ? games.y + generals.y + generals.height / 2
+        : options.hovered ? options.y + options.height / 2
+        : mark.y + mark.height / 2;
     background: Theme.topbar;
     DragArea { }
     Rectangle {
@@ -174,19 +214,20 @@ component GameRail inherits Rectangle {
         height: 1px;
         background: Theme.topbar-line;
     }
-    VerticalLayout {
+    games := VerticalLayout {
         y: 66px;
         height: self.preferred-height;
+        spacing: 4px;
         accessible-role: tab-list;
         accessible-label: @tr("Games");
-        RailTile {
+        zero-hour := RailTile {
             emblem: @image-url("../assets/games/zero-hour.png");
             name: "Zero Hour";
             description: "Command & Conquer Generals Zero Hour";
             current: root.home && root.game == 0;
             clicked => { root.game-selected(0); }
         }
-        RailTile {
+        generals := RailTile {
             emblem: @image-url("../assets/games/generals.png");
             name: "Generals";
             description: @tr("Command & Conquer Generals (coming soon)");
@@ -195,7 +236,7 @@ component GameRail inherits Rectangle {
             clicked => { root.game-selected(1); }
         }
     }
-    RailTile {
+    options := RailTile {
         y: parent.height - 8px - self.height;
         icon: "settings";
         name: @tr("Options");
@@ -1184,52 +1225,17 @@ export component LauncherScreen inherits FocusScope {
         }
     }
 
-    // Under the seamless title bar each column carries on to the top edge: the panel's colour and
-    // its edge line over the panel, the hero's over the radar side (the home); the sidebar's over the
-    // Options sidebar.
-    if root.home: Rectangle {
-        x: root.content-x;
-        width: root.content-width;
-        height: Chrome.title-height;
-        background: Theme.hero;
-        Rectangle {
-            x: Locale.start-x(0px, self.width, parent.width);
-            width: root.panel-width;
-            background: #080E0C;
-            Rectangle {
-                x: Locale.end-x(0px, self.width, parent.width);
-                width: 1px;
-                background: Theme.line.with-alpha(0.55);
-            }
-        }
-    }
-    if root.launcher-view == 1: Rectangle {
-        x: root.content-x + Locale.start-x(0px, self.width, root.content-width);
-        width: 208px;
-        height: Chrome.title-height;
-        background: Theme.panel;
-        Rectangle {
-            x: Locale.end-x(0px, self.width, parent.width);
-            width: 1px;
-            background: Theme.line;
-        }
-    }
-
-    // Title bar: seamless (no band, no line) and empty but for the window controls, which stay in
-    // the top-right corner in every language. Empty space drags the window. Navigation is the rail.
+    // Title bar: a band with its line, empty but for the window controls, which stay in the
+    // top-right corner in every language. Empty space drags the window. Navigation is the rail.
     title-bar := TitleBar {
-        x: Locale.rtl ? 0px : root.rail-width;
-        width: Locale.rtl ? root.width : root.content-width;
         y: 0px;
         z: 5;
-        seamless: true;
     }
 
-    // The rail runs the full height at the start edge; in a right-to-left language it starts under
-    // the title bar, which keeps the window controls in the top-right corner.
-    GameRail {
+    // The rail at the start edge, under the title bar.
+    rail := GameRail {
         x: Locale.start-x(0px, self.width, root.width);
-        y: Locale.rtl ? title-bar.height : 0px;
+        y: title-bar.height;
         width: root.rail-width;
         height: root.height - self.y;
         z: 6;
@@ -1462,6 +1468,15 @@ export component LauncherScreen inherits FocusScope {
         eac-message-error: root.eac-message-error;
         eac-action => { root.eac-action(); }
         back => { root.launcher-view = 0; }
+    }
+
+    // The rail's tooltip, beside the rail on the content side, above everything.
+    if rail.tip != "": RailTip {
+        x: Locale.rtl ? rail.x - 8px - self.width : rail.x + rail.width + 8px;
+        y: rail.y + rail.tip-y - self.height / 2;
+        z: 20;
+        text: rail.tip;
+        detail: rail.tip-detail;
     }
 
     // Channel menu, opening upward from the version picker. A click outside closes it.

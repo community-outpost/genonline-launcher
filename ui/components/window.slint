@@ -81,12 +81,10 @@ export component WindowControls inherits HorizontalLayout {
 // children (labels, icon buttons) sit between the drag region and the controls, so they win the
 // clicks; every other point drags the window.
 export component TitleBar inherits Rectangle {
-    // Seamless: no band and no line; the screen's own columns show through (the launcher).
-    in property <bool> seamless: false;
     height: Chrome.title-height;
-    background: root.seamless ? transparent : Theme.topbar;
+    background: Theme.topbar;
     DragArea { }
-    if !root.seamless: Rectangle {
+    Rectangle {
         y: parent.height - 1px;
         height: 1px;
         background: Theme.topbar-line;

@@ -170,12 +170,12 @@ fn check(
     let hero_bottom = HEIGHT - BAR;
     // The content column beside the rail (the rail is at the start edge).
     let (content_x, content_w) = (if rtl { 0. } else { RAIL }, WIDTH - RAIL);
-    // Full height at the start edge; under the title bar in a right-to-left language.
+    // At the start edge, under the title bar.
     let rail = Rect {
         x: if rtl { WIDTH - RAIL } else { 0. },
-        y: if rtl { 32. } else { 0. },
+        y: 32.,
         w: RAIL,
-        h: if rtl { HEIGHT - 32. } else { HEIGHT },
+        h: HEIGHT - 32.,
     };
     // The panel is on the start side, the radar on the other.
     let panel = Rect {
@@ -525,11 +525,11 @@ fn elide_is_only_used_for_values() {
         "overflow: elide without a `// value` comment (messages must wrap):\n{}",
         unmarked.join("\n")
     );
-    // The home keeps elide for the client picker, the channel menu and the rail's game names only.
+    // The home keeps elide for the client picker and the channel menu only.
     let launcher = std::fs::read_to_string(ui.join("screens/launcher.slint")).unwrap();
     assert_eq!(
         launcher.matches("overflow: elide;").count(),
-        5,
-        "version picker, channel menu and the rail's game names"
+        4,
+        "version picker and channel menu"
     );
 }
