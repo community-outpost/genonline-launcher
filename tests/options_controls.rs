@@ -341,19 +341,16 @@ fn options_controls_report_edits() {
         log.borrow()
     );
 
-    // Back is in the title bar, next to the window controls on the right (the start side).
+    // No Back: the rail at the right edge (the start side) leads home through a game tile.
     app.set_launcher_view(1);
     slint::platform::update_timers_and_animations();
-    let back = i_slint_backend_testing::ElementQuery::from_root(&app)
-        .match_accessible_role(i_slint_backend_testing::AccessibleRole::Button)
-        .match_predicate(|e| e.accessible_label().is_some_and(|l| l == "Back"))
+    let tile = i_slint_backend_testing::ElementQuery::from_root(&app)
+        .match_accessible_role(i_slint_backend_testing::AccessibleRole::Tab)
+        .match_predicate(|e| e.accessible_label().is_some_and(|l| l == "Zero Hour"))
         .find_first()
-        .expect("the Back button");
-    let (at, size) = (back.absolute_position(), back.size());
-    assert!(
-        at.y < 32. && at.x > 1280. - 92. - 160. && at.x + size.width <= 1280. - 92.,
-        "Back is at the right, before the window controls: {at:?} {size:?}"
-    );
+        .expect("the Zero Hour tile");
+    let (at, size) = (tile.absolute_position(), tile.size());
+    assert!(at.x >= 1280. - 64., "the rail is on the right: {at:?}");
     click(&app, at.x + size.width / 2., at.y + size.height / 2.);
     assert_eq!(app.get_launcher_view(), 0);
     app.global::<Locale>().set_rtl(false);

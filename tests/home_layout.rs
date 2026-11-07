@@ -170,11 +170,12 @@ fn check(
     let hero_bottom = HEIGHT - BAR;
     // The content column beside the rail (the rail is at the start edge).
     let (content_x, content_w) = (if rtl { 0. } else { RAIL }, WIDTH - RAIL);
+    // Full height at the start edge; under the title bar in a right-to-left language.
     let rail = Rect {
         x: if rtl { WIDTH - RAIL } else { 0. },
-        y: 32.,
+        y: if rtl { 32. } else { 0. },
         w: RAIL,
-        h: HEIGHT - 32.,
+        h: if rtl { HEIGHT - 32. } else { HEIGHT },
     };
     // The panel is on the start side, the radar on the other.
     let panel = Rect {
@@ -278,6 +279,9 @@ fn check(
     }
     // The rest of the bar is the client picker and the primary button (centred, uppercase).
     for (label, rect) in &all {
+        if rect.within(rail) {
+            continue;
+        }
         let in_bar = rect.y >= hero_bottom;
         let mine = end_texts.iter().any(|(l, _)| l == label);
         let button = *label == view.primary || *label == view.primary.to_uppercase();

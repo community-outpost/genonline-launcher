@@ -979,7 +979,7 @@ msgstr "إغلاق"
 msgid "Minimise"
 msgstr "تصغير"
 
-#: ui/screens/installer.slint ui/screens/options.slint
+#: ui/screens/installer.slint
 msgid "Back"
 msgstr "رجوع"
 
@@ -1136,6 +1136,10 @@ msgid "Go to Zero Hour"
 msgstr "الانتقال إلى Zero Hour"
 
 #: ui/screens/launcher.slint
+msgid "Home"
+msgstr "الرئيسية"
+
+#: ui/screens/launcher.slint
 msgid "Join the community on Discord"
 msgstr "انضم إلى المجتمع على Discord"
 
@@ -1154,6 +1158,10 @@ msgstr "الإعدادات"
 #: ui/screens/launcher.slint
 msgid "Patch notes"
 msgstr "ملاحظات التحديث"
+
+#: ui/screens/launcher.slint
+msgid "Settings for Generals and Zero Hour"
+msgstr "إعدادات Generals و Zero Hour"
 
 #: ui/screens/launcher.slint
 msgid "Test build"

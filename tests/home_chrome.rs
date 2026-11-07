@@ -95,7 +95,7 @@ fn caption_buttons_are_windows_11_sized_and_flush_with_the_corner() {
 }
 
 #[test]
-fn title_bar_buttons_click_and_the_rest_drags() {
+fn the_title_bar_only_drags_and_the_rail_navigates() {
     let app = home();
     let (dragged, helped, closed) = (
         Rc::new(Cell::new(0)),
@@ -111,41 +111,50 @@ fn title_bar_buttons_click_and_the_rest_drags() {
     let counter = helped.clone();
     app.on_open_discord(move || counter.set(counter.get() + 1));
 
+    // Discord is a pill in the bottom end corner of the radar side, not in the title bar.
     let discord = element(&app, AccessibleRole::Button, "Discord");
     assert_eq!(
         discord.accessible_description().as_deref(),
         Some("Join the community on Discord")
     );
-    assert!(
-        elements(&app, AccessibleRole::Button, "Help").is_empty(),
-        "the Help button became the Discord button"
-    );
     let (x, y) = centre(&discord);
     assert!(
-        x < RAIL && y > 600. - 110.,
-        "Discord is at the bottom of the rail: {x} {y}"
+        x > RAIL + 320. && y > 400. && y < 600. - 96.,
+        "radar side, bottom: {x} {y}"
     );
     click(&app, x, y);
     assert_eq!((helped.get(), dragged.get()), (1, 0));
-    // The title bar holds only the window controls on the home (no Back there).
     assert!(elements(&app, AccessibleRole::Button, "Back").is_empty());
 
     let (x, y) = centre(&element(&app, AccessibleRole::Button, "Close"));
     click(&app, x, y);
     assert_eq!((closed.get(), dragged.get()), (1, 0));
 
-    // Empty title bar: a left press starts a drag.
+    // Empty title bar and empty rail space: a left press starts a drag.
     click(&app, 300., 16.);
     assert_eq!(dragged.get(), 1);
+    click(&app, RAIL / 2., 330.);
+    assert_eq!(dragged.get(), 2);
 
-    // Options is at the bottom of the game rail: it opens the Options view.
-    let (x, y) = centre(&element(&app, AccessibleRole::Button, "Options"));
+    // Options is a tile at the bottom of the rail; it is the current one while Options is open.
+    let options = element(&app, AccessibleRole::Tab, "Options");
+    assert_eq!(options.accessible_item_selected(), Some(false));
+    let (x, y) = centre(&options);
     assert!(
-        x < RAIL && y > 600. - 64.,
+        x < RAIL && y > 600. - 80.,
         "at the bottom of the rail: {x} {y}"
     );
     click(&app, x, y);
     assert_eq!(app.get_launcher_view(), 1);
+    assert_eq!(
+        element(&app, AccessibleRole::Tab, "Options").accessible_item_selected(),
+        Some(true)
+    );
+    assert_eq!(
+        element(&app, AccessibleRole::Tab, "Zero Hour").accessible_item_selected(),
+        Some(false),
+        "no game is current while Options is open"
+    );
 }
 
 #[test]
@@ -396,26 +405,27 @@ fn the_game_rail_switches_between_zero_hour_and_generals() {
 }
 
 #[test]
-fn back_is_at_the_top_left_outside_the_home_and_asks_about_unapplied_changes() {
+fn the_rail_replaces_back_and_asks_about_unapplied_changes() {
     let app = home();
     app.set_launcher_view(1);
     slint::platform::update_timers_and_animations();
-    let back = element(&app, AccessibleRole::Button, "Back");
-    let at = back.absolute_position();
     assert!(
-        at.x < 32. && at.y < 32.,
-        "top left, in the title bar: {at:?}"
+        elements(&app, AccessibleRole::Button, "Back").is_empty(),
+        "no Back button: the rail is the navigation"
     );
-    let (x, y) = centre(&back);
+
+    // The Generals Online mark at the top of the rail returns to the current game's home.
+    let mark = element(&app, AccessibleRole::Button, "Home");
+    let (x, y) = centre(&mark);
+    assert!(x < RAIL && y < 64., "top of the rail: {x} {y}");
     click(&app, x, y);
     assert_eq!(app.get_launcher_view(), 0);
-    assert!(elements(&app, AccessibleRole::Button, "Back").is_empty());
 
-    // With unapplied changes Back asks first (the Options bar shows the question).
+    // With unapplied changes a game tile asks first (the Options bar shows the question).
     app.set_launcher_view(1);
     app.global::<Prefs>().set_has_changes(true);
     slint::platform::update_timers_and_animations();
-    let (x, y) = centre(&element(&app, AccessibleRole::Button, "Back"));
+    let (x, y) = centre(&element(&app, AccessibleRole::Tab, "Zero Hour"));
     click(&app, x, y);
     assert_eq!((app.get_launcher_view(), app.get_options_prompt()), (1, 1));
     app.global::<Prefs>().set_has_changes(false);

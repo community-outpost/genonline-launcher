@@ -4,7 +4,7 @@ import { IconLabel } from "../components/iconlabel.slint";
 import { GoButton } from "../components/button.slint";
 import { Icon } from "../components/icon.slint";
 import { Radar } from "../components/radar.slint";
-import { Chrome, TextFocus, TitleBar } from "../components/window.slint";
+import { Chrome, DragArea, TextFocus, TitleBar } from "../components/window.slint";
 import { Prefs } from "../state.slint";
 import { OptionsView } from "options.slint";
 
@@ -51,77 +51,17 @@ component HeaderTab inherits Rectangle {
     }
 }
 
-// A small icon button of the title bar (Discord, Options): 30 x 24 px, centred in the 32 px bar.
-component TitleButton inherits Rectangle {
-    in property <string> icon;
-    in property <string> label;
-    // The longer accessible description, when the label alone does not say what the button does.
-    in property <string> description;
-    in property <bool> active;
-    in property <bool> enabled: true;
-    callback clicked();
-    width: 30px;
-    height: 24px;
-    border-radius: 4px;
-    background: root.active ? Theme.tan-10 : (touch.has-hover && root.enabled ? Theme.surface : transparent);
-    opacity: root.enabled ? 1 : 0.45;
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-description: root.description;
-    accessible-action-default => { root.clicked(); }
-    animate background { duration: 150ms; }
-    Icon {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        name: root.icon;
-        size: 16px;
-        tint: root.active ? Theme.tan : (touch.has-hover && root.enabled ? Theme.text : Theme.muted);
-    }
-    touch := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: root.enabled ? pointer : default;
-        clicked => { root.clicked(); }
-    }
-}
-
-// "← Back" at the start of the title bar, outside the home: the arrow and the word, muted until
-// hovered. In a right-to-left language the arrow points right.
-component BackButton inherits Rectangle {
-    callback clicked();
-    width: row.preferred-width + 16px;
-    height: 24px;
-    border-radius: 4px;
-    background: touch.has-hover ? Theme.surface : transparent;
-    accessible-role: button;
-    accessible-label: @tr("Back");
-    accessible-action-default => { root.clicked(); }
-    animate background { duration: 150ms; }
-    row := IconLabel {
-        x: 8px;
-        height: parent.height;
-        icon: Locale.rtl ? "arrow-right" : "arrow-left";
-        icon-size: 14px;
-        tint: touch.has-hover ? Theme.text : Theme.muted;
-        text: @tr("Back");
-        text-color: touch.has-hover ? Theme.text : Theme.muted;
-        font-size: 13px;
-        font-weight: 600;
-    }
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
-
-// A game of the game rail: a 44 px tile with the game's emblem and its name under it. The current game has
-// a tan tile and a 3 px tan bar on the rail's start edge; a game that is not supported yet is dimmed
-// but can still be selected (its home says so).
-component GameTile inherits Rectangle {
+// A destination of the rail: a 44 px tile (a game's emblem, or an icon) with its name under it. The
+// current one has a tan tile and a 3 px tan bar on the rail's start edge; a game that is not
+// supported yet is dimmed but can still be selected (its home says so).
+component RailTile inherits Rectangle {
     in property <image> emblem;
+    in property <string> icon;
     in property <string> name;
     in property <string> description;
     in property <bool> current;
     in property <bool> available: true;
+    in property <bool> enabled: true;
     callback clicked();
     width: 64px;
     height: 70px;
@@ -129,7 +69,8 @@ component GameTile inherits Rectangle {
     accessible-label: root.name;
     accessible-description: root.description;
     accessible-item-selected: root.current;
-    accessible-action-default => { root.clicked(); }
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
     Rectangle {
         x: Locale.start-x(0px, self.width, parent.width);
         y: tile.y + 8px;
@@ -145,12 +86,12 @@ component GameTile inherits Rectangle {
         width: 44px;
         height: 44px;
         border-radius: 8px;
-        background: root.current ? Theme.tan-14 : (touch.has-hover ? Theme.panel-3 : Theme.surface);
+        background: root.current ? Theme.tan-14 : (touch.has-hover && root.enabled ? Theme.panel-3 : Theme.surface);
         border-width: 1px;
         border-color: root.current ? Theme.tan-ring : Theme.line;
-        opacity: root.available || root.current ? 1 : 0.55;
+        opacity: !root.enabled ? 0.45 : (root.available || root.current ? 1 : 0.55);
         animate background, border-color { duration: 150ms; }
-        Image {
+        if root.icon == "": Image {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: 34px;
@@ -158,6 +99,13 @@ component GameTile inherits Rectangle {
             source: root.emblem;
             image-fit: contain;
             accessible-role: none;
+        }
+        if root.icon != "": Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            name: root.icon;
+            size: 22px;
+            tint: root.current ? Theme.tan : (touch.has-hover && root.enabled ? Theme.text : Theme.nav);
         }
     }
     Text {
@@ -171,34 +119,53 @@ component GameTile inherits Rectangle {
         overflow: elide; // value
     }
     touch := TouchArea {
-        mouse-cursor: pointer;
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
     }
 }
 
-// The game rail at the start edge, under the title bar: the Generals Online mark, one tile per game,
-// and Discord and Options at the bottom. Each game has its own home; Generals is not supported yet.
+// The rail at the start edge: the Generals Online mark (back to the current game's home), one tile
+// per game and Options at the bottom. It is the navigation: a game tile opens that game's home,
+// Options the settings both games share. Empty rail space drags the window, like the title bar.
 component GameRail inherits Rectangle {
     in-out property <int> game;
-    in property <bool> options-active;
+    // The home is shown (a game tile is current) or Options (the Options tile is).
+    in property <bool> home;
     in property <bool> options-enabled: true;
     callback game-selected(int);
     callback options();
-    callback discord();
+    callback go-home();
     background: Theme.topbar;
+    DragArea { }
     Rectangle {
         x: Locale.end-x(0px, self.width, parent.width);
         width: 1px;
         background: Theme.topbar-line;
     }
-    Image {
+    mark := Rectangle {
         x: (parent.width - self.width) / 2;
-        y: 14px;
-        width: 32px;
-        height: 32px;
-        source: @image-url("../assets/generals-online-mark.svg");
-        image-fit: contain;
-        accessible-role: none;
+        y: 10px;
+        width: 44px;
+        height: 40px;
+        border-radius: 6px;
+        background: mark-touch.has-hover ? Theme.surface : transparent;
+        accessible-role: button;
+        accessible-label: @tr("Home");
+        accessible-action-default => { root.go-home(); }
+        Image {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 32px;
+            height: 32px;
+            source: @image-url("../assets/generals-online-mark.svg");
+            image-fit: contain;
+            accessible-role: none;
+        }
+        mark-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.go-home(); }
+        }
     }
     Rectangle {
         x: 14px;
@@ -212,40 +179,28 @@ component GameRail inherits Rectangle {
         height: self.preferred-height;
         accessible-role: tab-list;
         accessible-label: @tr("Games");
-        GameTile {
+        RailTile {
             emblem: @image-url("../assets/games/zero-hour.png");
             name: "Zero Hour";
             description: "Command & Conquer Generals Zero Hour";
-            current: root.game == 0;
+            current: root.home && root.game == 0;
             clicked => { root.game-selected(0); }
         }
-        GameTile {
+        RailTile {
             emblem: @image-url("../assets/games/generals.png");
             name: "Generals";
             description: @tr("Command & Conquer Generals (coming soon)");
-            current: root.game == 1;
+            current: root.home && root.game == 1;
             available: false;
             clicked => { root.game-selected(1); }
         }
     }
-    discord-button := TitleButton {
-        x: (parent.width - self.width) / 2;
-        y: options-button.y - 4px - self.height;
-        width: 36px;
-        height: 32px;
-        icon: "discord";
-        label: @tr("Discord");
-        description: @tr("Join the community on Discord");
-        clicked => { root.discord(); }
-    }
-    options-button := TitleButton {
-        x: (parent.width - self.width) / 2;
-        y: parent.height - 14px - self.height;
-        width: 36px;
-        height: 32px;
+    RailTile {
+        y: parent.height - 8px - self.height;
         icon: "settings";
-        label: @tr("Options");
-        active: root.options-active;
+        name: @tr("Options");
+        description: @tr("Settings for Generals and Zero Hour");
+        current: !root.home;
         enabled: root.options-enabled;
         clicked => { root.options(); }
     }
@@ -437,6 +392,37 @@ component PatchNotesCard inherits Rectangle {
 
 // Launcher self-update notice, top right of the hero: "Launcher update 1.0.14 available ·
 // Restart to update" (clickable), then the download progress. Never shown while the game runs.
+// "Join the community on Discord" in the radar side's bottom end corner of the home.
+component DiscordPill inherits Rectangle {
+    callback clicked();
+    width: row.preferred-width + 28px;
+    height: 34px;
+    border-radius: 17px;
+    background: touch.has-hover ? Theme.radar-pill.brighter(0.4) : Theme.radar-pill;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.tan-ring : Theme.line;
+    accessible-role: button;
+    accessible-label: @tr("Discord");
+    accessible-description: @tr("Join the community on Discord");
+    accessible-action-default => { root.clicked(); }
+    animate background, border-color { duration: 150ms; }
+    row := IconLabel {
+        x: 14px;
+        height: parent.height;
+        icon: "discord";
+        icon-size: 16px;
+        tint: touch.has-hover ? Theme.text : Theme.nav;
+        text: @tr("Join the community on Discord");
+        text-color: touch.has-hover ? Theme.text : Theme.nav;
+        font-size: 13px;
+        font-weight: 600;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 component LauncherUpdateNotice inherits Rectangle {
     in property <string> text;
     in property <bool> enabled;
@@ -1198,27 +1184,57 @@ export component LauncherScreen inherits FocusScope {
         }
     }
 
-    // Title bar: only the window controls (top right in every language) and, outside the home, the
-    // way back at the start: top left, or in a right-to-left language next to the controls. Empty
-    // space drags the window. Discord and Options are at the bottom of the game rail.
-    title-bar := TitleBar {
-        y: 0px;
-        z: 5;
-        if !root.home: BackButton {
-            x: Locale.rtl ? parent.width - 92px - 6px - self.width : 8px;
-            y: (parent.height - self.height) / 2;
-            clicked => { root.go-home(); }
+    // Under the seamless title bar each column carries on to the top edge: the panel's colour and
+    // its edge line over the panel, the hero's over the radar side (the home); the sidebar's over the
+    // Options sidebar.
+    if root.home: Rectangle {
+        x: root.content-x;
+        width: root.content-width;
+        height: Chrome.title-height;
+        background: Theme.hero;
+        Rectangle {
+            x: Locale.start-x(0px, self.width, parent.width);
+            width: root.panel-width;
+            background: #080E0C;
+            Rectangle {
+                x: Locale.end-x(0px, self.width, parent.width);
+                width: 1px;
+                background: Theme.line.with-alpha(0.55);
+            }
+        }
+    }
+    if root.launcher-view == 1: Rectangle {
+        x: root.content-x + Locale.start-x(0px, self.width, root.content-width);
+        width: 208px;
+        height: Chrome.title-height;
+        background: Theme.panel;
+        Rectangle {
+            x: Locale.end-x(0px, self.width, parent.width);
+            width: 1px;
+            background: Theme.line;
         }
     }
 
+    // Title bar: seamless (no band, no line) and empty but for the window controls, which stay in
+    // the top-right corner in every language. Empty space drags the window. Navigation is the rail.
+    title-bar := TitleBar {
+        x: Locale.rtl ? 0px : root.rail-width;
+        width: Locale.rtl ? root.width : root.content-width;
+        y: 0px;
+        z: 5;
+        seamless: true;
+    }
+
+    // The rail runs the full height at the start edge; in a right-to-left language it starts under
+    // the title bar, which keeps the window controls in the top-right corner.
     GameRail {
         x: Locale.start-x(0px, self.width, root.width);
-        y: title-bar.height;
+        y: Locale.rtl ? title-bar.height : 0px;
         width: root.rail-width;
-        height: root.height - title-bar.height;
-        z: 4;
+        height: root.height - self.y;
+        z: 6;
         game: root.game;
-        options-active: root.launcher-view == 1;
+        home: root.home;
         options-enabled: root.options-enabled;
         game-selected(index) => {
             root.channel-menu-open = false;
@@ -1226,7 +1242,7 @@ export component LauncherScreen inherits FocusScope {
             root.go-home();
         }
         options => { root.launcher-view = 1; }
-        discord => { root.open-discord(); }
+        go-home => { root.go-home(); }
     }
 
     // Tab bar: only with more than one page (Play and Patch notes), so it is hidden while the patch
@@ -1298,9 +1314,14 @@ export component LauncherScreen inherits FocusScope {
             }
             notice-action => { root.notice-action(); }
         }
+        discord := DiscordPill {
+            x: Locale.end-x(root.gutter, self.width, parent.width);
+            y: parent.height - 20px - self.height;
+            clicked => { root.open-discord(); }
+        }
         if root.patch-notes-enabled && root.patch-notes-available && root.supported: PatchNotesCard {
             x: Locale.end-x(root.gutter, self.width, parent.width);
-            y: parent.height - 24px - self.height;
+            y: discord.y - 12px - self.height;
             release: root.patch-notes-release;
             clicked => { root.open-patch-notes(); }
         }
