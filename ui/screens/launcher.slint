@@ -113,11 +113,11 @@ component BackButton inherits Rectangle {
     }
 }
 
-// A game of the game rail: a 44 px monogram tile with the game's name under it. The current game has
+// A game of the game rail: a 44 px tile with the game's emblem and its name under it. The current game has
 // a tan tile and a 3 px tan bar on the rail's start edge; a game that is not supported yet is dimmed
 // but can still be selected (its home says so).
 component GameTile inherits Rectangle {
-    in property <string> monogram;
+    in property <image> emblem;
     in property <string> name;
     in property <string> description;
     in property <bool> current;
@@ -150,13 +150,14 @@ component GameTile inherits Rectangle {
         border-color: root.current ? Theme.tan-ring : Theme.line;
         opacity: root.available || root.current ? 1 : 0.55;
         animate background, border-color { duration: 150ms; }
-        Text {
-            text: root.monogram;
-            color: root.current ? Theme.sand : (root.available ? Theme.nav : Theme.muted);
-            font-size: 16px;
-            font-weight: 800;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        Image {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 34px;
+            height: 34px;
+            source: root.emblem;
+            image-fit: contain;
+            accessible-role: none;
         }
     }
     Text {
@@ -212,14 +213,14 @@ component GameRail inherits Rectangle {
         accessible-role: tab-list;
         accessible-label: @tr("Games");
         GameTile {
-            monogram: "ZH";
+            emblem: @image-url("../assets/games/zero-hour.png");
             name: "Zero Hour";
             description: "Command & Conquer Generals Zero Hour";
             current: root.game == 0;
             clicked => { root.game-selected(0); }
         }
         GameTile {
-            monogram: "G";
+            emblem: @image-url("../assets/games/generals.png");
             name: "Generals";
             description: @tr("Command & Conquer Generals (coming soon)");
             current: root.game == 1;
