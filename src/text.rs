@@ -1528,6 +1528,7 @@ mod tests {
             patch_enabled: true,
             anticheat_provider: "easyanticheat".into(),
             anticheat_available: true,
+            anticheat_installed: vec!["easyanticheat"],
             eac_launcher: Some(crate::process::EacLauncherFile {
                 name: crate::process::EAC_EXE.into(),
                 present: true,

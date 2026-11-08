@@ -113,13 +113,15 @@ export component App inherits Window {
     // Screenshot fixture only: the question open in the Options action bar.
     in-out property <int> options-prompt: 0;
     in-out property <int> channel: 0;
-    // The channel menu of the version picker (in-out for the screenshot example).
-    in-out property <bool> channel-menu-open;
+    // The game of the launcher's rail: 0 Zero Hour, 1 Generals (coming soon).
+    in-out property <int> game;
     callback advance();
     callback go-back();
     // Setup "Finish setup": validates, persists the game folder and language, opens the launcher.
     callback create-profile();
     callback language-changed(int);
+    // The game of the launcher's rail changed (saved in launcher-ui.json).
+    callback game-changed(int);
     callback browse();
     callback pick-candidate(int);
     // The primary button: Play, Update and play, Retry update or Restore installation.
@@ -229,7 +231,8 @@ export component App inherits Window {
         options-tab <=> root.options-tab;
         options-prompt <=> root.options-prompt;
         channel <=> root.channel;
-        channel-menu-open <=> root.channel-menu-open;
+        game <=> root.game;
+        game-changed(index) => { root.game-changed(index); }
         play => { root.play(); }
         secondary-action => { root.secondary-action(); }
         open-patch-notes => { root.open-patch-notes(); }

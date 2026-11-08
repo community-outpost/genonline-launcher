@@ -341,11 +341,18 @@ fn options_controls_report_edits() {
         log.borrow()
     );
 
-    // Back sits at the right end of the sidebar: the left end is the page now.
+    // No Back: the rail at the right edge (the start side) leads home through a game tile.
     app.set_launcher_view(1);
     slint::platform::update_timers_and_animations();
-    click(&app, 1180., 52.);
-    assert_eq!(app.get_launcher_view(), 0, "Back is at the right now");
+    let tile = i_slint_backend_testing::ElementQuery::from_root(&app)
+        .match_accessible_role(i_slint_backend_testing::AccessibleRole::Tab)
+        .match_predicate(|e| e.accessible_label().is_some_and(|l| l == "Zero Hour"))
+        .find_first()
+        .expect("the Zero Hour tile");
+    let (at, size) = (tile.absolute_position(), tile.size());
+    assert!(at.x >= 1280. - 64., "the rail is on the right: {at:?}");
+    click(&app, at.x + size.width / 2., at.y + size.height / 2.);
+    assert_eq!(app.get_launcher_view(), 0);
     app.global::<Locale>().set_rtl(false);
 }
 

@@ -121,7 +121,7 @@ fn total_physical_bytes() -> Option<u64> {
 
 /// `RtlGetVersion` reports the real version regardless of the manifest.
 #[cfg(windows)]
-fn windows_version() -> OsVersion {
+pub fn windows_version() -> OsVersion {
     use windows_sys::{
         Wdk::System::SystemServices::RtlGetVersion,
         Win32::System::SystemInformation::OSVERSIONINFOW,
@@ -146,7 +146,7 @@ fn windows_version() -> OsVersion {
 }
 
 #[cfg(not(windows))]
-fn windows_version() -> OsVersion {
+pub fn windows_version() -> OsVersion {
     OsVersion {
         major: 0,
         minor: 0,

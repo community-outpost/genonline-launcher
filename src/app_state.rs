@@ -79,6 +79,8 @@ pub struct SetupChoice {
 pub struct Session {
     pub stage: Stage,
     pub language: Language,
+    /// The game selected in the launcher's rail.
+    pub game: Game,
     pub game_directory: String,
     pub acknowledged: bool,
 }
@@ -89,6 +91,7 @@ impl Session {
         Self {
             stage: Stage::Launcher,
             language,
+            game: Game::default(),
             game_directory,
             acknowledged: false,
         }
@@ -148,13 +151,45 @@ impl Session {
 const UI_STATE_SCHEMA: u32 = 1;
 const UI_STATE_LIMIT: u64 = 16 * 1024;
 
-/// Launcher-owned UI preferences (`%LOCALAPPDATA%\GeneralsOnline\launcher-ui.json`). The C#
-/// launcher has no language setting; this file is new and ignored by it.
+/// The game selected in the launcher's rail. `launcher-ui.json` keeps the last one; a file from
+/// before the rail has none and opens on Zero Hour.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Game {
+    #[default]
+    ZeroHour,
+    Generals,
+}
+
+impl Game {
+    /// The rail's index (`game` of the launcher screen): 0 Zero Hour, 1 Generals.
+    pub fn index(self) -> i32 {
+        match self {
+            Game::ZeroHour => 0,
+            Game::Generals => 1,
+        }
+    }
+
+    /// Any other index is Zero Hour.
+    pub fn from_index(index: i32) -> Self {
+        if index == 1 {
+            Game::Generals
+        } else {
+            Game::ZeroHour
+        }
+    }
+}
+
+/// Launcher-owned UI preferences (`%LOCALAPPDATA%\GeneralsOnline\launcher-ui.json`): the language
+/// and the game selected in the rail. The C# launcher has neither; this file is new and ignored by
+/// it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UiState {
     pub schema: u32,
     pub language: Language,
+    /// Added with the game rail, so optional (schema 1 files without it are Zero Hour).
+    #[serde(default)]
+    pub game: Game,
 }
 
 pub fn load_ui_state(path: &Path) -> io::Result<Option<UiState>> {
@@ -173,10 +208,11 @@ pub fn load_ui_state(path: &Path) -> io::Result<Option<UiState>> {
     Ok(Some(state))
 }
 
-pub fn save_ui_state(path: &Path, language: Language) -> io::Result<()> {
+pub fn save_ui_state(path: &Path, language: Language, game: Game) -> io::Result<()> {
     let state = UiState {
         schema: UI_STATE_SCHEMA,
         language,
+        game,
     };
     let json = serde_json::to_vec_pretty(&state).map_err(io::Error::other)?;
     fsutil::atomic_write(path, &json)
@@ -196,11 +232,13 @@ pub fn initial_session_for(
     updater: &UpdaterSettings,
     first_run_language: Language,
 ) -> Session {
-    let language = match load_ui_state(&paths.ui_state()) {
-        Ok(state) => state.map_or(first_run_language, |s| s.language),
+    let (language, game) = match load_ui_state(&paths.ui_state()) {
+        Ok(state) => state.map_or((first_run_language, Game::default()), |s| {
+            (s.language, s.game)
+        }),
         Err(error) => {
             log::warning("Startup", &format!("Ignoring launcher UI state: {error}"));
-            Language::default()
+            (Language::default(), Game::default())
         }
     };
     let validation_file = &updater.installation_discovery.validation_file;
@@ -208,10 +246,14 @@ pub fn initial_session_for(
         && let Some(directory) = detect::normalize_directory(&saved)
         && detect::has_game_installation(&directory, validation_file)
     {
-        return Session::launcher(language, directory.to_string_lossy().into_owned());
+        return Session {
+            game,
+            ..Session::launcher(language, directory.to_string_lossy().into_owned())
+        };
     }
     Session {
         language,
+        game,
         ..Session::default()
     }
 }
@@ -224,7 +266,12 @@ pub fn finish_setup(
     updater: &UpdaterSettings,
     choice: &SetupChoice,
 ) -> io::Result<()> {
-    save_ui_state(&paths.ui_state(), choice.language)?;
+    // A game chosen earlier (setup run again) is kept.
+    let game = load_ui_state(&paths.ui_state())
+        .ok()
+        .flatten()
+        .map_or(Game::default(), |state| state.game);
+    save_ui_state(&paths.ui_state(), choice.language, game)?;
     let saved = detect::persist_if_valid(
         paths.install_store().as_ref(),
         &choice.game_directory,
@@ -385,6 +432,8 @@ pub struct Home {
     pub patch_enabled: bool,
     pub anticheat_provider: String,
     pub anticheat_available: bool,
+    /// The known providers installed in the game folder (the Options picker offers these).
+    pub anticheat_installed: Vec<&'static str>,
     /// The Easy Anti-Cheat launcher the selected client starts online and whether it is in the
     /// game folder (`None`: Easy Anti-Cheat is not used for it). A missing file makes Play fail.
     pub eac_launcher: Option<process::EacLauncherFile>,
@@ -422,6 +471,7 @@ pub fn gather_home(
         patch_enabled: version::community_patch_enabled(settings.as_ref()),
         anticheat_provider: provider,
         anticheat_available: available,
+        anticheat_installed: anticheat::installed(game_dir),
         eac_launcher: process::eac_launcher_file(
             game_dir,
             clients,
@@ -560,6 +610,7 @@ mod tests {
             game_directory: game.path().to_string_lossy().into(),
             acknowledged: true,
             language: Language::German,
+            game: Game::default(),
         };
         let choice = s.choice().unwrap();
         finish_setup(&paths, &updater, &choice).unwrap();
@@ -843,7 +894,7 @@ mod tests {
                 language
             );
         }
-        save_ui_state(&paths.ui_state(), Language::Russian).unwrap();
+        save_ui_state(&paths.ui_state(), Language::Russian, Game::ZeroHour).unwrap();
         assert_eq!(
             initial_session_for(&paths, &updater(), Language::Arabic).language,
             Language::Russian
@@ -868,11 +919,59 @@ mod tests {
     }
 
     #[test]
+    fn the_selected_game_is_remembered_and_older_files_mean_zero_hour() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("launcher-ui.json");
+        for game in [Game::Generals, Game::ZeroHour] {
+            save_ui_state(&path, Language::German, game).unwrap();
+            let state = load_ui_state(&path).unwrap().unwrap();
+            assert_eq!((state.language, state.game), (Language::German, game));
+        }
+        // A file from before the rail has no game: Zero Hour.
+        fs::write(&path, r#"{"schema":1,"language":"Russian"}"#).unwrap();
+        let state = load_ui_state(&path).unwrap().unwrap();
+        assert_eq!(
+            (state.language, state.game),
+            (Language::Russian, Game::ZeroHour)
+        );
+        // An unknown game fails closed like an unknown language.
+        fs::write(&path, r#"{"schema":1,"language":"English","game":"Kane"}"#).unwrap();
+        assert!(load_ui_state(&path).is_err());
+        // The rail's indices.
+        assert_eq!(Game::from_index(Game::Generals.index()), Game::Generals);
+        assert_eq!(Game::from_index(7), Game::ZeroHour);
+    }
+
+    #[test]
+    fn the_session_opens_on_the_saved_game_and_setup_keeps_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(dir.path());
+        save_ui_state(&paths.ui_state(), Language::English, Game::Generals).unwrap();
+        assert_eq!(
+            initial_session_for(&paths, &updater(), Language::English).game,
+            Game::Generals
+        );
+        let game = tempfile::tempdir().unwrap();
+        fs::write(game.path().join("W3DZH.big"), "x").unwrap();
+        fs::write(game.path().join("Generals.exe"), "x").unwrap();
+        let choice = SetupChoice {
+            language: Language::German,
+            game_directory: game.path().to_path_buf(),
+        };
+        finish_setup(&paths, &updater(), &choice).unwrap();
+        let state = load_ui_state(&paths.ui_state()).unwrap().unwrap();
+        assert_eq!(
+            (state.language, state.game),
+            (Language::German, Game::Generals)
+        );
+    }
+
+    #[test]
     fn every_language_survives_a_save_and_load() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("launcher-ui.json");
         for language in Language::ALL {
-            save_ui_state(&path, language).unwrap();
+            save_ui_state(&path, language, Game::ZeroHour).unwrap();
             assert_eq!(load_ui_state(&path).unwrap().unwrap().language, language);
         }
     }

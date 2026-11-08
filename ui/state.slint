@@ -59,6 +59,11 @@ export global ContentInfo {
     callback open-patch-page();
     // "game" | "launcher" | "documents"
     callback open-folder(string);
+    // The anti-cheat providers installed in the game folder (their names) and the one in use;
+    // picking one writes `plugins.anticheat` in settings.json at once.
+    in property <[string]> anticheat-options;
+    in property <int> anticheat-index;
+    callback anticheat-selected(int);
 }
 
 // The Gameplay, Display, Audio and Social pages: values, resolution list, dirty state and the

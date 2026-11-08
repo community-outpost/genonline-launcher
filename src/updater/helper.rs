@@ -445,7 +445,7 @@ pub trait HelperSystem {
     /// tests substitute their own).
     fn game_runtime(&self) -> Result<GameRuntime, UpdateError> {
         UpdaterSettings::load_validated()
-            .map(|settings| settings.game_runtime)
+            .map(|settings| settings.game_runtime.for_this_system())
             .map_err(|error| invalid(error.to_string()))
     }
     /// Starts the launcher again (`TryRestartLauncher`).

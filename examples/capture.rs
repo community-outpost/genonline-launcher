@@ -58,6 +58,7 @@ const LOCALIZED: &[&str] = &[
     "game-location",
     "review",
     "launcher-home",
+    "launcher-home-generals",
     "launcher-home-offline",
     "launcher-home-running",
     "update-available",
@@ -120,8 +121,8 @@ struct Shot {
     /// 4 reset all, 5 close the window).
     prompt: i32,
     channel: i32,
-    /// The channel menu of the version picker is open.
-    menu_open: bool,
+    /// The game selected in the rail (0 Zero Hour, 1 Generals).
+    game: i32,
     /// State of the Gameplay, Display, Audio and Social pages.
     prefs: PrefFix,
     /// Detected folders offered on the game-location page.
@@ -168,7 +169,7 @@ const BASE: Shot = Shot {
     options_tab: 1,
     prompt: 0,
     channel: 0,
-    menu_open: false,
+    game: 0,
     prefs: PrefFix::Clean,
     candidates: true,
     update: Upd::UpToDate,
@@ -548,16 +549,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
-            name: "launcher-home-menu",
+            name: "launcher-home-generals",
             stage: 3,
-            menu_open: true,
+            game: 1,
             ..BASE
         },
         Shot {
-            name: "launcher-home-menu-test",
+            name: "launcher-home-test-channel",
             stage: 3,
             channel: 1,
-            menu_open: true,
             ..BASE
         },
         Shot {
@@ -1513,7 +1513,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         slint::platform::update_timers_and_animations();
         app.set_options_prompt(shot.prompt);
         app.set_channel(shot.channel);
-        app.set_channel_menu_open(shot.menu_open);
+        app.set_game(shot.game);
         let cards = if shot.candidates {
             vec![
                 Candidate {

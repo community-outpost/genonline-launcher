@@ -963,7 +963,7 @@ msgstr "Schließen"
 msgid "Minimise"
 msgstr "Minimieren"
 
-#: ui/screens/installer.slint ui/screens/options.slint
+#: ui/screens/installer.slint
 msgid "Back"
 msgstr "Zurück"
 
@@ -975,7 +975,7 @@ msgstr "Durchsuchen"
 msgid "Check the details before your setup is saved."
 msgstr "Prüfe die Angaben, bevor deine Einrichtung gespeichert wird."
 
-#: ui/screens/installer.slint ui/screens/launcher.slint ui/screens/options.slint
+#: ui/screens/installer.slint ui/screens/options.slint
 msgid "Community patch"
 msgstr "Community-Patch"
 
@@ -1084,32 +1084,40 @@ msgid "Your game folder and language are saved for this launcher."
 msgstr "Spielordner und Sprache werden für diesen Launcher gespeichert."
 
 #: ui/screens/launcher.slint
-msgid "Anti-cheat"
-msgstr "Anti-Cheat"
+msgid "Coming soon"
+msgstr "Demnächst"
 
 #: ui/screens/launcher.slint
-msgid "Channel"
-msgstr "Kanal"
+msgid "Command & Conquer Generals (coming soon)"
+msgstr "Command & Conquer Generals (demnächst)"
 
 #: ui/screens/launcher.slint
 msgid "Discord"
 msgstr "Discord"
 
 #: ui/screens/launcher.slint
-msgid "Game runtime"
-msgstr "Spiel-Laufzeit"
+msgid "Game client"
+msgstr "Spielclient"
 
 #: ui/screens/launcher.slint
-msgid "Join the community on Discord"
-msgstr "Der Community auf Discord beitreten"
+msgid "Games"
+msgstr "Spiele"
 
 #: ui/screens/launcher.slint
-msgid "Live client"
-msgstr "Live-Client"
+msgid "Generals Online is coming to Command & Conquer Generals. Zero Hour is ready to play now."
+msgstr "Generals Online kommt zu Command & Conquer Generals. Zero Hour kannst du schon jetzt spielen."
 
 #: ui/screens/launcher.slint
-msgid "Opens Troubleshooting"
-msgstr "Öffnet die Fehlerbehebung"
+msgid "Go to Zero Hour"
+msgstr "Zu Zero Hour"
+
+#: ui/screens/launcher.slint
+msgid "Join us on Discord"
+msgstr "Tritt uns auf Discord bei"
+
+#: ui/screens/launcher.slint
+msgid "Live"
+msgstr "Live"
 
 #: ui/screens/launcher.slint
 msgid "Options"
@@ -1120,12 +1128,20 @@ msgid "Patch notes"
 msgstr "Patchnotes"
 
 #: ui/screens/launcher.slint
+msgid "Settings for Generals and Zero Hour"
+msgstr "Einstellungen für Generals und Zero Hour"
+
+#: ui/screens/launcher.slint
+msgid "Test"
+msgstr "Test"
+
+#: ui/screens/launcher.slint
 msgid "Test build"
 msgstr "Test-Build"
 
 #: ui/screens/launcher.slint
-msgid "Test environment"
-msgstr "Testumgebung"
+msgid "Version {}"
+msgstr "Version {}"
 
 #: ui/screens/launcher.slint
 msgid "What's new in {}"
@@ -1140,6 +1156,10 @@ msgid "open lobby"
 msgid_plural "open lobbies"
 msgstr[0] "offene Lobby"
 msgstr[1] "offene Lobbys"
+
+#: ui/screens/options.slint
+msgid "Anti-cheat"
+msgstr "Anti-Cheat"
 
 #: ui/screens/options.slint
 msgid "Anti-cheat service"
@@ -1246,6 +1266,10 @@ msgid "Open logs folder"
 msgstr "Protokolle öffnen"
 
 #: ui/screens/options.slint
+msgid "Provider"
+msgstr "Anbieter"
+
+#: ui/screens/options.slint
 msgid "Release notes"
 msgstr "Versionshinweise"
 
@@ -1316,6 +1340,10 @@ msgstr "Nicht übernommene Änderungen: {}"
 #: ui/screens/options.slint
 msgid "Undo last reset"
 msgstr "Letzten Reset rückgängig"
+
+#: ui/screens/options.slint
+msgid "Used when the game starts online; applies at the next launch"
+msgstr "Wird beim Online-Start des Spiels verwendet; gilt ab dem nächsten Start"
 
 #: ui/screens/options.slint
 msgid "Visual C++ runtime (x86)"
@@ -1423,7 +1451,7 @@ msgstr "Wolkenschatten ziehen über das Gelände"
 
 #: ui/screens/settings-tabs.slint
 msgid "Combat, unit, interface and environment sounds"
-msgstr "Kampf-, Einheiten-, Oberflächen- und Umgebungsgeräusche"
+msgstr "Kampf-, Einheiten-, Menü- und Umgebungsgeräusche"
 
 #: ui/screens/settings-tabs.slint
 msgid "Controls"

@@ -22,9 +22,10 @@ use home_fixture::{HomeFixture, apply_home, home_states};
 
 const WIDTH: f32 = 960.;
 const HEIGHT: f32 = 600.;
-const BAR: f32 = 96.;
 const PANEL: f32 = 320.;
 const GUTTER: f32 = 28.;
+/// The game rail at the start edge; the hero is laid out beside it.
+const RAIL: f32 = 64.;
 const TOLERANCE: f32 = 0.6;
 const SANDBOX: &str = "Screenshot fixture \u{2014} no installation, profile or game files created.";
 
@@ -151,6 +152,7 @@ fn check(
     app: &App,
     view: &HomeView,
     tab_bar: bool,
+    test_client: bool,
     language: Language,
     sandbox: bool,
 ) -> Vec<String> {
@@ -164,32 +166,35 @@ fn check(
         w: WIDTH,
         h: HEIGHT,
     };
-    let hero_y = 32. + if tab_bar { 40. } else { 0. };
-    let hero_bottom = HEIGHT - BAR;
+    // The tabs float on the hero (a pill on its top edge): the hero starts under the title bar.
+    let _ = tab_bar;
+    let hero_y = 32.;
+    // The hero reaches the bottom edge: there is no play bar.
+    let hero_bottom = HEIGHT;
+    // The content column beside the rail (the rail is at the start edge).
+    let (content_x, content_w) = (if rtl { 0. } else { RAIL }, WIDTH - RAIL);
     // The panel is on the start side, the radar on the other.
     let panel = Rect {
-        x: if rtl { WIDTH - PANEL } else { 0. },
+        x: if rtl {
+            content_x + content_w - PANEL
+        } else {
+            content_x
+        },
         y: hero_y,
         w: PANEL,
         h: hero_bottom - hero_y,
     };
-    let radar_side = Rect {
-        x: if rtl { 0. } else { PANEL },
+    let hero = Rect {
+        x: content_x,
         y: hero_y,
-        w: WIDTH - PANEL,
+        w: content_w,
         h: hero_bottom - hero_y,
     };
     let inner = Rect {
-        x: if rtl { panel.x + 24. } else { GUTTER },
+        x: if rtl { panel.x + 12. } else { panel.x + GUTTER },
         y: hero_y,
-        w: PANEL - GUTTER - 24.,
+        w: PANEL - GUTTER - 12.,
         h: hero_bottom - hero_y,
-    };
-    let bar = Rect {
-        x: 0.,
-        y: hero_bottom,
-        w: WIDTH,
-        h: BAR,
     };
 
     let in_notice = |label: &str| {
@@ -203,128 +208,154 @@ fn check(
         }
     }
 
-    // Play bar: the update state in the end column, the client in the start column.
-    let side = (WIDTH - 2. * GUTTER - 2. * 24. - 260.) / 2.;
-    let end_column = Rect {
-        x: if rtl { GUTTER } else { WIDTH - GUTTER - side },
-        y: bar.y,
-        w: side,
-        h: BAR,
+    // The play state on the radar side, above the primary button: the title, the detail or the
+    // secondary action, each shown once, inside the radar side and never overlapping.
+    let primary: Vec<Rect> = ElementQuery::from_root(app)
+        .match_accessible_role(AccessibleRole::Button)
+        .find_all()
+        .iter()
+        .map(Rect::of)
+        .filter(|r| (r.w - 260.).abs() < 0.5 && (r.h - 60.).abs() < 0.5 && r.within(panel))
+        .collect();
+    let primary = match primary.as_slice() {
+        [rect] => Some(*rect),
+        other => {
+            fail(format!(
+                "expected one primary button, found {}",
+                other.len()
+            ));
+            None
+        }
     };
-    let start_column = Rect {
-        x: if rtl { WIDTH - GUTTER - 220. } else { GUTTER },
-        y: bar.y,
-        w: 220.,
-        h: BAR,
+    // At the bottom of the column, 28 px over the bottom edge.
+    if let Some(button) = primary
+        && ((button.bottom() - (HEIGHT - 28.)).abs() > TOLERANCE
+            || (button.x - inner.x).abs() > TOLERANCE && !rtl
+            || (button.right() - inner.right()).abs() > TOLERANCE && rtl)
+    {
+        fail(format!(
+            "the primary button is not at the bottom of the column, 28 px over the edge: {button:?}"
+        ));
+    }
+    // The state inside the button: the progress detail, else the title unless it only repeats
+    // the button's own label. The other one is not on the radar side at all.
+    let detail = if !view.bar_detail.is_empty() {
+        Some(&view.bar_detail)
+    } else if view.bar_title != view.primary {
+        Some(&view.bar_title)
+    } else {
+        None
     };
-    let mut end_texts: Vec<(String, Rect)> = Vec::new();
+    let mut state_texts: Vec<(String, Rect)> = Vec::new();
     for label in [&view.bar_title, &view.bar_detail] {
         if label.is_empty() {
             continue;
         }
-        match find_in(&all, label, end_column).as_slice() {
-            [rect] => end_texts.push((label.clone(), *rect)),
-            other => fail(format!(
-                "the bar text {label:?} is shown {} times",
-                other.len()
-            )),
+        let found = find_in(&all, label, hero);
+        if Some(label) == detail {
+            match found.as_slice() {
+                [rect] => {
+                    state_texts.push((label.clone(), *rect));
+                    if let Some(button) = primary
+                        && !rect.within(button)
+                    {
+                        fail(format!(
+                            "the play state {label:?} is not inside the primary button: {rect:?} {button:?}"
+                        ));
+                    }
+                }
+                other => fail(format!(
+                    "the play state {label:?} is shown {} times",
+                    other.len()
+                )),
+            }
+        } else if !found.is_empty() && label != &view.primary {
+            fail(format!(
+                "the play state {label:?} is shown although the button carries {detail:?}"
+            ));
         }
     }
+    // The secondary action (Play offline, Play anyway) is a link beside the button, on its line.
     if view.bar_detail.is_empty() && !view.secondary.is_empty() {
-        match buttons_in(app, &view.secondary, bar).as_slice() {
-            [rect] => end_texts.push((view.secondary.clone(), *rect)),
+        match buttons_in(app, &view.secondary, hero).as_slice() {
+            [rect] => {
+                state_texts.push((view.secondary.clone(), *rect));
+                let beside = if rtl {
+                    rect.right() <= primary.map_or(0., |b| b.x) + TOLERANCE
+                } else {
+                    rect.x >= primary.map_or(WIDTH, |b| b.right()) - TOLERANCE
+                };
+                let on_line = primary.is_some_and(|b| {
+                    rect.y >= b.y - TOLERANCE && rect.bottom() <= b.bottom() + TOLERANCE
+                });
+                if !beside || !on_line {
+                    fail(format!(
+                        "the secondary action is not beside the primary button: {rect:?} {primary:?}"
+                    ));
+                }
+            }
             other => fail(format!(
-                "the secondary action {:?} is shown {} times in the bar",
+                "the secondary action {:?} is shown {} times on the home",
                 view.secondary,
                 other.len()
             )),
         }
     }
-    for (label, rect) in &end_texts {
-        if !rect.within(end_column) {
-            fail(format!(
-                "the bar text {label:?} is outside the end column: {rect:?} {end_column:?}"
-            ));
-        }
-    }
-    for (i, (a, ra)) in end_texts.iter().enumerate() {
-        for (b, rb) in &end_texts[i + 1..] {
+    for (i, (a, ra)) in state_texts.iter().enumerate() {
+        for (b, rb) in &state_texts[i + 1..] {
             if ra.overlaps(*rb) {
-                fail(format!("{a:?} overlaps {b:?} in the bar"));
+                fail(format!("{a:?} overlaps {b:?} in the play state"));
             }
         }
     }
-    // The rest of the bar is the client picker and the primary button (centred, uppercase).
-    for (label, rect) in &all {
-        let in_bar = rect.y >= hero_bottom;
-        let mine = end_texts.iter().any(|(l, _)| l == label);
-        let button = *label == view.primary || *label == view.primary.to_uppercase();
-        if in_bar && !mine && !button && !rect.within(start_column) {
-            fail(format!(
-                "{label:?} leaves the client box: {rect:?} {start_column:?}"
-            ));
-        }
-    }
 
-    // The status list: three rows in the panel, each text inside its row.
-    let rows: Vec<Rect> = ElementQuery::from_root(app)
+    // No install status lines (22 px buttons) anywhere on the hero: problems are the notice's job.
+    let rows = ElementQuery::from_root(app)
         .match_accessible_role(AccessibleRole::Button)
         .find_all()
         .iter()
         .map(Rect::of)
-        .filter(|r| {
-            r.h >= 29.5 && (r.w - (PANEL - GUTTER - 24. + 16.)).abs() < 0.5 && r.within(panel)
-        })
-        .collect();
-    if rows.len() != 3 {
-        fail(format!("expected 3 status rows, found {}", rows.len()));
+        .filter(|r| (r.h - 22.).abs() < 0.5 && r.within(hero))
+        .count();
+    if rows != 0 {
+        fail(format!("{rows} install status lines are on the home"));
     }
-    for row in &rows {
-        let inside: Vec<&(String, Rect)> = all
-            .iter()
-            .filter(|(_, r)| {
-                r.y >= row.y - 1. && r.bottom() <= row.bottom() + 1. && r.x >= row.x - 20.
-            })
-            .filter(|(_, r)| r.overlaps(*row) || r.right() > row.right())
-            .collect();
-        if inside.len() != 2 {
-            fail(format!(
-                "a status row has {} texts: {inside:?}",
-                inside.len()
-            ));
-        }
-        for (label, rect) in &inside {
-            if !rect.within(*row) {
-                fail(format!(
-                    "{label:?} sticks out of its status row: {rect:?} {row:?}"
-                ));
-            }
-        }
-        if let [(_, a), (_, b)] = inside.as_slice()
-            && a.overlaps(*b)
-        {
-            fail(format!("the texts of a status row overlap: {a:?} {b:?}"));
-        }
-    }
-    let rows_bottom = rows.iter().map(|r| r.bottom()).fold(0., f32::max);
 
-    // The sandbox's data folder: at the very bottom, wrapping inside the panel.
+    // The sandbox's data folder: in the bottom end corner of the hero, wrapping.
     let sandbox_rect = find(&all, SANDBOX).first().copied();
     match (sandbox, sandbox_rect) {
-        (true, Some(rect)) => {
-            if !rect.within(inner) || (rect.bottom() - (hero_bottom - 14.)).abs() > TOLERANCE {
-                fail(format!("the sandbox note is misplaced: {rect:?} {inner:?}"));
-            }
-        }
-        (true, None) => fail("the sandbox note is missing".into()),
+        (true, Some(rect)) => fail(format!("the sandbox note is not on the home: {rect:?}")),
+        (true, None) => {}
         (false, Some(_)) => fail("the sandbox note is shown without a data folder".into()),
         (false, None) => {}
     }
 
     // The notice area: inside the panel, below the rows, above the sandbox note. A message longer
     // than the area scrolls: its end must be reachable.
-    let notice_top = rows_bottom + 14.;
-    let notice_bottom = sandbox_rect.map_or(hero_bottom - 14., |r| r.y - 10.);
+    // The notice starts 144 px under the hero's top with the live pill (whose texts sit around
+    // 102 px), else 104 px.
+    let pill_shown = all
+        .iter()
+        .any(|(_, r)| r.within(inner) && r.y >= hero_y + 94. && r.y < hero_y + 130.);
+    let notice_top = hero_y + if pill_shown { 144. } else { 104. };
+    // The client selector (260 x 52) sits 8 px above the primary button; the notice area ends
+    // 16 px above the selector.
+    let selector = ElementQuery::from_root(app)
+        .match_accessible_role(AccessibleRole::Button)
+        .find_all()
+        .iter()
+        .map(Rect::of)
+        .find(|r| (r.w - 260.).abs() < 0.5 && (r.h - 52.).abs() < 0.5 && r.within(panel));
+    match (selector, primary) {
+        (Some(sel), Some(button)) if (sel.bottom() + 8. - button.y).abs() > TOLERANCE => fail(
+            format!("the client selector is not 8 px above Play: {sel:?} {button:?}"),
+        ),
+        (None, _) => fail("the client selector is missing".into()),
+        _ => {}
+    }
+    let _ = test_client;
+    let content_bottom = selector.map_or(hero_bottom - 14., |r| r.y - 16.);
+    let notice_bottom = content_bottom;
     let area = Rect {
         x: inner.x,
         y: notice_top,
@@ -344,7 +375,12 @@ fn check(
             }
             let notice_texts: Vec<(String, Rect)> = all
                 .iter()
-                .filter(|(_, r)| r.x >= inner.x - TOLERANCE && r.y >= rows_bottom + 4.)
+                // In the column only: a status line in the corner may carry the same words.
+                .filter(|(_, r)| {
+                    r.x >= inner.x - TOLERANCE
+                        && r.right() <= inner.right() + TOLERANCE
+                        && r.y >= notice_top - 4.
+                })
                 .cloned()
                 .collect();
             for (name, label) in &parts {
@@ -395,7 +431,13 @@ fn check(
                 };
                 scroll(-100_000.);
                 let end = match &notice.action {
-                    Some(action) => match buttons_in(app, &action.label, in_panel).as_slice() {
+                    // The primary button may carry the same label ("Retry update"): skip it.
+                    Some(action) => match buttons_in(app, &action.label, in_panel)
+                        .into_iter()
+                        .filter(|r| (r.h - 60.).abs() > 0.5)
+                        .collect::<Vec<Rect>>()
+                        .as_slice()
+                    {
                         [button] => Some(*button),
                         other => {
                             fail(format!(
@@ -423,15 +465,6 @@ fn check(
         }
     }
 
-    // Every text of the hero is in the panel or on the radar side, never across the seam.
-    for (label, rect) in &all {
-        let in_hero = rect.y >= hero_y && rect.bottom() <= hero_bottom + TOLERANCE;
-        if in_hero && !rect.within(panel) && !rect.within(radar_side) {
-            fail(format!(
-                "{label:?} straddles the panel and the radar side: {rect:?}"
-            ));
-        }
-    }
     problems
 }
 
@@ -447,7 +480,14 @@ fn every_home_state_fits_in_every_language() {
             for sandbox in [false, true] {
                 let view = show(&app, &state, language, sandbox);
                 renderings += 1;
-                for problem in check(&app, &view, state.patch_notes, language, sandbox) {
+                for problem in check(
+                    &app,
+                    &view,
+                    state.patch_notes,
+                    state.test_client,
+                    language,
+                    sandbox,
+                ) {
                     problems.push(format!(
                         "{name} / {} / sandbox note {sandbox}: {problem}",
                         language.code()
@@ -495,11 +535,7 @@ fn elide_is_only_used_for_values() {
         "overflow: elide without a `// value` comment (messages must wrap):\n{}",
         unmarked.join("\n")
     );
-    // The home keeps elide for the client picker and the channel menu only.
+    // The home has no value boxes left: nothing on it elides.
     let launcher = std::fs::read_to_string(ui.join("screens/launcher.slint")).unwrap();
-    assert_eq!(
-        launcher.matches("overflow: elide;").count(),
-        4,
-        "version picker and channel menu"
-    );
+    assert_eq!(launcher.matches("overflow: elide;").count(), 0);
 }

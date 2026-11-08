@@ -741,7 +741,7 @@ mod tests {
         );
         assert_eq!(
             r.visual_cpp_runtime,
-            CheckResult::passed("Visual C++ 2015\u{2013}2022 x86 installed (14.51.36247)")
+            CheckResult::passed("Visual C++ 2015\u{2013}2022 x86 installed (14.44.35211)")
         );
         assert_eq!(r.cpu_name, "Test CPU");
         assert_eq!(r.graphics_adapters.len(), 1);
@@ -849,7 +849,7 @@ mod tests {
         assert_eq!(r.visual_cpp_runtime.status, CheckStatus::Warning);
         let detail = &r.visual_cpp_runtime.detail;
         assert!(
-            detail.contains("14.30.30704") && detail.contains("14.51.36247"),
+            detail.contains("14.30.30704") && detail.contains("14.44.35211"),
             "{detail}"
         );
     }

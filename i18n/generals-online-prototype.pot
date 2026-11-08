@@ -962,7 +962,7 @@ msgstr ""
 msgid "Minimise"
 msgstr ""
 
-#: ui/screens/installer.slint ui/screens/options.slint
+#: ui/screens/installer.slint
 msgid "Back"
 msgstr ""
 
@@ -974,7 +974,7 @@ msgstr ""
 msgid "Check the details before your setup is saved."
 msgstr ""
 
-#: ui/screens/installer.slint ui/screens/launcher.slint ui/screens/options.slint
+#: ui/screens/installer.slint ui/screens/options.slint
 msgid "Community patch"
 msgstr ""
 
@@ -1083,11 +1083,11 @@ msgid "Your game folder and language are saved for this launcher."
 msgstr ""
 
 #: ui/screens/launcher.slint
-msgid "Anti-cheat"
+msgid "Coming soon"
 msgstr ""
 
 #: ui/screens/launcher.slint
-msgid "Channel"
+msgid "Command & Conquer Generals (coming soon)"
 msgstr ""
 
 #: ui/screens/launcher.slint
@@ -1095,19 +1095,27 @@ msgid "Discord"
 msgstr ""
 
 #: ui/screens/launcher.slint
-msgid "Game runtime"
+msgid "Game client"
 msgstr ""
 
 #: ui/screens/launcher.slint
-msgid "Join the community on Discord"
+msgid "Games"
 msgstr ""
 
 #: ui/screens/launcher.slint
-msgid "Live client"
+msgid "Generals Online is coming to Command & Conquer Generals. Zero Hour is ready to play now."
 msgstr ""
 
 #: ui/screens/launcher.slint
-msgid "Opens Troubleshooting"
+msgid "Go to Zero Hour"
+msgstr ""
+
+#: ui/screens/launcher.slint
+msgid "Join us on Discord"
+msgstr ""
+
+#: ui/screens/launcher.slint
+msgid "Live"
 msgstr ""
 
 #: ui/screens/launcher.slint
@@ -1119,11 +1127,19 @@ msgid "Patch notes"
 msgstr ""
 
 #: ui/screens/launcher.slint
+msgid "Settings for Generals and Zero Hour"
+msgstr ""
+
+#: ui/screens/launcher.slint
+msgid "Test"
+msgstr ""
+
+#: ui/screens/launcher.slint
 msgid "Test build"
 msgstr ""
 
 #: ui/screens/launcher.slint
-msgid "Test environment"
+msgid "Version {}"
 msgstr ""
 
 #: ui/screens/launcher.slint
@@ -1139,6 +1155,10 @@ msgid "open lobby"
 msgid_plural "open lobbies"
 msgstr[0] ""
 msgstr[1] ""
+
+#: ui/screens/options.slint
+msgid "Anti-cheat"
+msgstr ""
 
 #: ui/screens/options.slint
 msgid "Anti-cheat service"
@@ -1245,6 +1265,10 @@ msgid "Open logs folder"
 msgstr ""
 
 #: ui/screens/options.slint
+msgid "Provider"
+msgstr ""
+
+#: ui/screens/options.slint
 msgid "Release notes"
 msgstr ""
 
@@ -1314,6 +1338,10 @@ msgstr ""
 
 #: ui/screens/options.slint
 msgid "Undo last reset"
+msgstr ""
+
+#: ui/screens/options.slint
+msgid "Used when the game starts online; applies at the next launch"
 msgstr ""
 
 #: ui/screens/options.slint

@@ -2,7 +2,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use generals_online_prototype::{
-    Language, Session, Stage,
+    Language, Session, Stage, anticheat,
     api::{self, StatsClient},
     app_state::{self, GameMonitor, Home, LauncherState, SetupChoice},
     config::UpdaterSettings,
@@ -18,7 +18,9 @@ use generals_online_prototype::{
     patch_watch::PatchWatcher,
     paths::AppPaths,
     process::{self, ProcessTable, SystemProcessTable, SystemSpawner},
-    restart, shell, text, tr,
+    restart,
+    settings::json::GameSettingsFile,
+    shell, text, tr,
     updater::{
         self, Cancel, ManifestCheck, Progress, Sources, UpdateClient, UpdateError,
         helper::{self, RunasElevator},
@@ -171,6 +173,7 @@ fn refresh(ui: &App, shared: &Shared) {
         Stage::Launcher => 3,
     });
     ui.set_language(session.language.index());
+    ui.set_game(session.game.index());
     ui.set_patch_notes_enabled(PATCH_NOTES_ENABLED);
     ui.global::<Theme>()
         .set_joined_script(session.language.joins_letters());
@@ -216,8 +219,26 @@ fn apply_home(ui: &App, shared: &mut Shared, home: Home) {
         language,
     )));
     ui.set_release_installed(home.release.is_some());
+    apply_anticheat_choice(ui, &home);
     shared.home = Some(home);
     apply_page(ui, shared);
+}
+
+/// Options > Content & plugins offers the installed anti-cheat providers, the one in use selected.
+fn apply_anticheat_choice(ui: &App, home: &Home) {
+    let options: Vec<slint::SharedString> = home
+        .anticheat_installed
+        .iter()
+        .map(|provider| anticheat::display_name(provider).into())
+        .collect();
+    let index = home
+        .anticheat_installed
+        .iter()
+        .position(|provider| provider.eq_ignore_ascii_case(&home.anticheat_provider))
+        .map_or(0, |i| i as i32);
+    let content = ui.global::<ContentInfo>();
+    content.set_anticheat_options(slint::ModelRc::new(slint::VecModel::from(options)));
+    content.set_anticheat_index(index);
 }
 
 /// The home view of the current state: the status list, the play bar's end column and the notice.
@@ -384,7 +405,7 @@ fn spawn_runtime_install(ui: &App, state: &State, action: RuntimeAction) {
         if process::is_game_running(table.as_ref()) {
             return Err(UpdateError::GameRunning);
         }
-        let package = RuntimePackage::from_settings(&settings.game_runtime)?;
+        let package = RuntimePackage::from_settings(&settings.game_runtime.for_this_system())?;
         let http = vcdownload::http_client().map_err(|e| UpdateError::Download(e.to_string()))?;
         let current_exe = std::env::current_exe()?;
         let updates_root = prepare::updates_root(&local_root);
@@ -821,20 +842,21 @@ fn spawn_update(ui: &App, state: &State, repair: bool) {
         // installed and the home offers the runtime afterwards.
         let mut runtime_action = None;
         if with_runtime {
-            let staged = match RuntimePackage::from_settings(&settings.game_runtime) {
-                Ok(package) => {
-                    vcdownload::stage(
-                        &vcdownload::http_client()
-                            .map_err(|e| UpdateError::Download(e.to_string()))?,
-                        &package,
-                        &prepared.staging,
-                        &progress,
-                        &cancel,
-                    )
-                    .await
-                }
-                Err(error) => Err(error),
-            };
+            let staged =
+                match RuntimePackage::from_settings(&settings.game_runtime.for_this_system()) {
+                    Ok(package) => {
+                        vcdownload::stage(
+                            &vcdownload::http_client()
+                                .map_err(|e| UpdateError::Download(e.to_string()))?,
+                            &package,
+                            &prepared.staging,
+                            &progress,
+                            &cancel,
+                        )
+                        .await
+                    }
+                    Err(error) => Err(error),
+                };
             match staged {
                 Ok(_) => runtime_action = Some(RuntimeAction::Install),
                 Err(UpdateError::Cancelled) => {
@@ -1501,14 +1523,13 @@ fn run() -> Result<(), String> {
     let updates_root = prepare::updates_root(paths.local_root());
     let last_result = result::take(&updates_root);
     if let Some(report) = &last_result {
-        log::info(
-            updater::AREA,
-            &format!(
-                "Last update {}: {}",
-                report.version,
-                if report.ok { "installed" } else { "failed" }
-            ),
-        );
+        let outcome = if report.ok { "installed" } else { "failed" };
+        let line = if report.runtime_only || report.version.is_empty() {
+            format!("Last runtime install: {outcome}")
+        } else {
+            format!("Last update {}: {outcome}", report.version)
+        };
+        log::info(updater::AREA, &line);
     }
     runtime.spawn_blocking(move || prepare::cleanup_stale(&updates_root));
     let self_update = selfupdate_ui::SelfUpdateState::new(&paths, &updater);
@@ -1601,14 +1622,31 @@ const RENDERER_ENV: &str = "GO_LAUNCHER_RENDERER";
 /// Environment variable that logs the average frame rate every two seconds when set to `1`.
 const FPS_ENV: &str = "GO_LAUNCHER_FPS";
 
+/// The renderers to try, in order. Before Windows 10 there is no Direct3D 12, so wgpu falls to
+/// OpenGL, which can start and then never present a frame (seen on Windows 7): the window keeps
+/// its first frame and nothing animates. Those systems use software unless the GPU is forced.
+fn renderer_candidates(forced: Option<&str>, windows_10: bool) -> &'static [&'static str] {
+    match forced {
+        Some("software") => &["software"],
+        Some("femtovg-wgpu") => &["femtovg-wgpu", "software"],
+        _ if !windows_10 => &["software"],
+        _ => &["femtovg-wgpu", "software"],
+    }
+}
+
 /// Picks the first renderer that initialises: FemtoVG on wgpu first, software last.
 /// Returns the name of the renderer that is active.
 fn select_renderer() -> &'static str {
     let forced = std::env::var(RENDERER_ENV).ok().map(|v| v.to_lowercase());
-    let candidates: &[&'static str] = match forced.as_deref() {
-        Some("software") => &["software"],
-        _ => &["femtovg-wgpu", "software"],
-    };
+    let windows_10 = !cfg!(windows)
+        || generals_online_prototype::diagnostics::system::windows_version().at_least_windows_10();
+    let candidates = renderer_candidates(forced.as_deref(), windows_10);
+    if !windows_10 && forced.is_none() {
+        log::info(
+            "Renderer",
+            "Windows older than 10: using the software renderer",
+        );
+    }
     for name in candidates {
         match slint::BackendSelector::new()
             .backend_name("winit".into())
@@ -1746,7 +1784,9 @@ fn change_language(ui: &App, state: &State, language: Language) {
             options_ui::apply_content(ui, &s);
             options_ui::apply_diagnostics(ui, &s);
             prefs_ui::language_changed(ui, &s);
-            if let Err(error) = app_state::save_ui_state(&s.paths.ui_state(), language) {
+            if let Err(error) =
+                app_state::save_ui_state(&s.paths.ui_state(), language, s.session.game)
+            {
                 log::error("Language", "Could not save the language", &error);
             }
         }
@@ -1996,6 +2036,52 @@ fn wire_launcher(ui: &App, state: &State) {
         }
     });
 
+    // The game of the rail: remembered for the next start (only real changes are written).
+    let shared = state.clone();
+    ui.on_game_changed(move |index| {
+        let mut s = shared.borrow_mut();
+        let game = app_state::Game::from_index(index);
+        if s.session.game == game {
+            return;
+        }
+        s.session.game = game;
+        if let Err(error) = app_state::save_ui_state(&s.paths.ui_state(), s.session.language, game)
+        {
+            log::error("Settings", "Could not save the selected game", &error);
+        }
+    });
+
+    // Options > Content & plugins: the anti-cheat provider, written to settings.json at once.
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    ui.global::<ContentInfo>()
+        .on_anticheat_selected(move |index| {
+            let Some(ui) = weak.upgrade() else { return };
+            let (provider, settings_json) = {
+                let s = shared.borrow();
+                let Some(home) = &s.home else { return };
+                let Some(provider) = usize::try_from(index)
+                    .ok()
+                    .and_then(|i| home.anticheat_installed.get(i).copied())
+                else {
+                    return;
+                };
+                if provider.eq_ignore_ascii_case(&home.anticheat_provider) {
+                    return;
+                }
+                (provider, s.paths.settings_json())
+            };
+            match GameSettingsFile::update(&settings_json, |settings| {
+                settings.plugins.anticheat = provider.to_owned();
+            }) {
+                Ok(()) => log::info("Settings", &format!("Anti-cheat provider: {provider}")),
+                Err(error) => {
+                    log::error("Settings", "Could not save the anti-cheat provider", &error)
+                }
+            }
+            // Re-read what is saved: the picker and the home follow the file.
+            spawn_home_refresh(&ui, &shared);
+        });
+
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.on_channel_changed(move |index| {
         let Some(ui) = weak.upgrade() else { return };
@@ -2082,6 +2168,22 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<OsString> {
         list.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn windows_before_10_renders_in_software_unless_the_gpu_is_forced() {
+        assert_eq!(renderer_candidates(None, false), ["software"]);
+        assert_eq!(
+            renderer_candidates(Some("femtovg-wgpu"), false),
+            ["femtovg-wgpu", "software"]
+        );
+        // Windows 10 and later keep trying the GPU first; software stays forceable everywhere.
+        assert_eq!(
+            renderer_candidates(None, true),
+            ["femtovg-wgpu", "software"]
+        );
+        assert_eq!(renderer_candidates(Some("software"), true), ["software"]);
+        assert_eq!(renderer_candidates(Some("software"), false), ["software"]);
     }
 
     #[test]

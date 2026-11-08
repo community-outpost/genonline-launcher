@@ -17,6 +17,9 @@ export global Theme {
         return root.joined-script ? 0px : spacing;
     }
 
+    // Sizes shared by the pills (live counters, Discord, launcher update): one height, fully round.
+    out property <length> pill-height: 32px;
+
     // Surfaces
     out property <color> ground: #0B1114;
     out property <color> panel: #141C1F;
