@@ -563,12 +563,15 @@ Starting the game:
 - `-setCwd <path>` is TheSuperHackers' working-directory option (GeneralsGameCode #3149, in
   upstream `main` since 2026-09-09; `-useCwd` keeps the directory the process was started in).
   Without either option the engine still sets its working directory to the exe's own folder, as
-  before. The Generals Online client's last upstream merge predates #3149, so its `WinMain.cpp`
-  still forces the exe folder unconditionally; the next upstream merge brings the option, and no
-  Generals Online-specific argument is needed.
+  before. The Generals Online client's last upstream merge predates #3149, so the client branch
+  `arctic/go/feat/genonline-json` ports it by hand (3cd127f44e); no Generals Online-specific
+  argument is needed.
 - With `-setCwd`, the archives, `Data\` and `GeneralsOnlineGameData\` resolve against the retail
   game folder, and so does Generals Online code that uses the working directory. The exe CRC is
   read from the exe's own path either way.
+- Files the client ships next to its exe are looked up from the exe's folder, not the working
+  directory: the anti-cheat plugins (`plugins\...`) and `EasyAntiCheat\` stay in the client
+  folder (3.1), because the retail game folder is read only.
 - One Generals Online-only change remains: the language fallback in `registry.cpp` (used when
   the registry has no language, a Steam crash fix) looks for the language archives next to the
   exe. It must look in the working directory instead.
@@ -589,6 +592,16 @@ Starting the game:
   from then on the client uses only `genonline.json`. Deleting it switches the player back.
 - The launcher's Options page edits `genonline.json` when it exists, and otherwise keeps editing
   `settings.json` and `Options.ini`, even for a client that supports `genonline.json`.
+- `-genonline-config` is made absolute against the final working directory.
+- An unusable file (bad JSON, a top level that is not an object, `game` not an object, or a
+  Generals Online key with the wrong type) logs one line, and the client uses the old behaviour
+  for that session. The file is left byte-identical.
+- Sections: the Generals Online sections are the same top-level keys as `settings.json`
+  (`camera`, `render`, `chat`, `social`, `network`, `plugins`, `data_packs`, plus
+  `debug.verbose_logging`). `game` holds the flat `Options.ini` keys as strings and is shared by
+  all instances (no `Options_InstanceNN`). `launcher`, `maps` (`maps.favourites`), unknown
+  sections and unknown keys round-trip untouched.
+- The client saves through a temporary file and `MoveFileExW`, and only when something changed.
 - Synced `Options.ini` keys are copied as text, unchanged, in both directions. For the keys the
   Options page edits itself, the engine's formats are: `Resolution` is `"1920 1080"`,
   `StaticGameLOD` a level name, `MusicVolume` a decimal, `Gamma`, `ScrollFactor` and
