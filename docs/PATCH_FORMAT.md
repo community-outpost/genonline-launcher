@@ -1,510 +1,941 @@
 # Content patch format v2 (proposal)
 
-**Status: Draft, for review.** Nothing here is implemented. It replaces the single zip plus
-`manifest.json` described in [`PATCH_PACKAGING.md`](PATCH_PACKAGING.md), which stays as the
-legacy format during the transition.
+**Status: Draft, revision 3 (2026-11-08), for review.** Nothing here is implemented. It replaces
+the single zip plus `manifest.json` described in [`PATCH_PACKAGING.md`](PATCH_PACKAGING.md), which
+stays as the legacy format during the transition.
+
+Revision 2 replaced the single `data` component with **data packs** that each live in their own
+folder, added user packs, mod setups, structured patch notes, replay playback per pack and a
+GenHub export, and relaxed signing: signatures are required only for the game client and the
+channel pointer.
+
+Revision 3 moves everything Generals Online owns out of the retail game folder. The launcher, the
+client, the packs and the settings files live under `%LOCALAPPDATA%`; the retail game folder is
+read only; the Documents data folder keeps only the player's own data (`Options.ini`, maps,
+saves, replays, screenshots). Content updates no longer need elevation, Live and Test install side
+by side, and replays run an old client folder directly. It also records the settings contract
+agreed with the client team (6.8).
 
 ## Summary
 
-Game content is split into two **components**, `client` (the game executable and its DLLs) and
-`data` (INI, `.big` archives, maps), each with its own signed **release manifests** and ids. A
-signed **channel pointer** (`live.json`, `test.json`) names exactly one client release and one data
-release; the launcher only ever installs the pair a pointer names, and it is always mandatory. A
-release manifest is a full file list `{path, size, sha256}`; file bodies are stored once, by hash,
-as zstd-compressed **objects**, so the launcher downloads only objects it does not already have and
-keeps old releases cheaply in a local store for replay playback. The launcher checks health by
-comparing the installed files and the INI CRC with what the installed releases declare.
+Game content is split into one **client** component (the game executable, its DLLs and the
+anti-cheat files) and any number of **data packs** (INI, `.big`
+archives, maps, interface art). Each has its own **release manifests**: a complete file list
+`{path, size, sha256}`. File bodies are fetched once, by hash.
+
+- The **client** installs into `%LOCALAPPDATA%\GeneralsOnline\client\<channel>\`, one fixed folder
+  per channel, replaced as a whole on update. It runs with the retail game folder as its working
+  directory, so the engine still finds the retail archives. Its release manifests must be signed.
+- **Packs** install into their own folders under `%LOCALAPPDATA%\GeneralsOnline\packs\`, one
+  complete, read-only folder per release, and switch atomically: a pack update never patches files
+  in place, so there are no add or remove lists. **Map packs** are the exception: their maps are
+  copied into the player's Maps folder in Documents (3.5).
+- **Nothing is written to the retail game folder** and no content update needs elevation. The
+  elevated helper remains only for the Visual C++ runtime, the Easy Anti-Cheat service and a
+  one-time cleanup of legacy files (13.1).
+- A signed **channel pointer** (`live.json`, `test.json`) names one client release and the
+  official packs (`generals_online`, `community_patch`) by the SHA-256 of their manifests. Only
+  what the pointer names can be mandatory, and the pointer's hashes authenticate the official
+  pack manifests, which therefore need no signature of their own.
+- **User packs** come from URLs players add. They sit in the user tier above the official packs,
+  can declare a **base** pack and version range so they keep receiving the base's updates while
+  overriding it, and can **exclude** files from the tiers below.
+- What a pack does decides where it lives in the launcher: packs that leave the online CRC
+  unchanged (maps, interface packs such as Control Bar Pro) are global and always on, in
+  **Options > Content & plugins**; packs that change it (gameplay mods) are combined into
+  **mod setups** in the **Mods** tab.
+- Release manifests carry structured **patch notes**, shown on the launcher's Patch notes tab.
 
 ```text
- channels/live.json (+.minisig)        signed by the channel key, sequence + expiry
-   |  client: {id, sha256 of manifest}
-   |  data:   {id, sha256 of manifest}
+ channels/live.json (+.minisig)                 signed by the channel key: REQUIRED
+   |  client:  {id, sha256 of manifest}
+   |  packs:   [{name, id, sha256, mandatory}]
    v
- releases/client/<id>.json (+.minisig) releases/data/<id>.json (+.minisig)
-   files: [{path, size, sha256}]       files: [{path, size, sha256}]     signed by the release key
-   crc:   exe file CRC-32, game exe CRC crc: INI CRC
-   |                                     |
-   +-----------------+-------------------+
-                     v
- objects/<aa>/<sha256>.zst              one per distinct file body, sha256 of the uncompressed bytes
+ releases/client/<id>.json (+.minisig)          signed by the release key: REQUIRED
+ releases/pack/<name>/<id>.json (+.minisig?)    official: pinned by the pointer's sha256
+   files: [{path, size, sha256}], notes, crc    user packs: signature optional
+   |
+   v
+ objects/<aa>/<sha256>.zst                      one per distinct file body
+   |
+   +--> client: %LOCALAPPDATA%\GeneralsOnline\client\<channel>\        (fixed folder, swapped)
+   +--> packs:  %LOCALAPPDATA%\GeneralsOnline\packs\<name>\<id>\       (one folder per release)
+   +--> maps:   <Documents data>\Maps\<map>\                           (map packs only, copied)
 ```
 
 ## 1. Goals and non-goals
 
 Goals:
 
-- Ship client and data updates independently, but install only approved pairs (decision 5).
-- Every update is mandatory; the installed pair starts only when the update server is
-  unreachable (decision 1).
+- Ship the client and each pack independently. Every update the pointer names is mandatory; the
+  installed set starts only when the update server is unreachable (decision 1).
 - Live and test channels (decision 2).
 - Old releases stay available locally at low cost, for replay playback (decision 3).
 - Health check against the expected INI CRC and exe CRC (decision 4).
-- Authenticity by signature, not only by HTTPS: a CDN or mirror compromise cannot install code.
-- Download only what changed; delete files a release no longer has.
-- Reuse the existing staging, journal and rollback apply (`plan`, `apply`, `journal`).
+- Authenticity by signature where code runs: a CDN or mirror compromise cannot install code.
+- Packs are simple to reason about: one folder per release, replaced as a whole, never patched.
+- Players and modders can add their own packs and combine them, without breaking the official
+  setup that online play needs.
+- Patch notes inside the launcher, per component, available before an update downloads.
+- The retail game folder stays untouched: no Generals Online file is written there, so
+  uninstalling, store "verify files" and other tools never conflict with the launcher.
+- No elevation for any content update.
 
 Non-goals (v1):
 
 - Binary deltas or chunking inside a file (whole-file objects; see 4.1).
 - A server-side API. Everything is static files on the existing content bases.
 - Protecting against local administrators or malware already running as the user.
-- Managing user-created content (custom maps, loose mods): it is reported, never deleted.
+- Code in packs: no pack may ship or replace an executable, a DLL or the anti-cheat.
 - The launcher's own Setup (`selfupdate.rs`), which keeps its format.
 
 ## 2. Terminology
 
 | Term | Meaning |
 |---|---|
-| **component** | `client` or `data`. A disjoint set of paths with its own releases. |
-| **client component** | The game executable, its DLLs and the Easy Anti-Cheat files. Not to be confused with the live/test "client" switch in today's UI. |
-| **channel** | `live` or `test`. What today's UI calls the "Live client" / "Test client" switch. This spec only says "channel" for it. |
-| **release** | One immutable version of one component, named by an **id** (e.g. client `250101_QFE2`, data `250214`). Ids are unique per component and never reused. |
-| **release manifest** | The signed JSON describing a release: its full file list and expected CRCs. |
-| **pointer** | The signed `channels/<channel>.json` naming one client release and one data release. |
-| **pair** | A (client release, data release) tuple. The installed state is always one pair. |
-| **object** | A file body stored by the sha256 of its uncompressed bytes, zstd-compressed. |
-| **store** | `%LOCALAPPDATA%\GeneralsOnline\store`, the local object and manifest cache. |
-| **logical path** | A path as it appears in the package (`Data/INI/Weapon.ini`, `Maps/X/X.map`). `path_overrides` still map `Maps/` and `GeneralsOnlineGameData/` into Documents. |
+| **component** | The `client`, or one pack (`pack/<name>`). A disjoint set of paths with its own releases. |
+| **client** | The game executable, its DLLs and the Easy Anti-Cheat files. Installed in a client folder. Not to be confused with the Live/Test choice in the UI. |
+| **client folder** | `%LOCALAPPDATA%\GeneralsOnline\client\live\` or `client\test\`: the client release a channel runs, at a path that never changes. |
+| **retail game folder** | The player's Zero Hour install (Steam, EA app, CD). Read only for the launcher; the client runs with it as working directory. |
+| **Documents data folder** | `Documents\Command and Conquer Generals Zero Hour Data\`: the player's `Options.ini`, maps, saves, replays and screenshots. |
+| **pack** | A named set of game data (`generals_online`, `community_patch`, a map pack, a mod). Installed in its own folder, one folder per release. |
+| **official pack** | A pack named in a channel pointer: today `generals_online` and `community_patch`. The only packs that can be mandatory. |
+| **user pack** | A pack a player added by URL. Never mandatory. |
+| **pack kind** | `map`, `interface` or `gameplay`, decided by the launcher from the pack's contents (3.3). |
+| **tier** | The load order of the game's data layer: `user` (highest), `generals_online`, `community_patch`, retail (lowest). A higher tier wins each file. |
+| **base** | A pack (and version range) a user pack was made for. |
+| **exclude** | Paths a pack hides from the tiers below it while it is active. |
+| **variant** | One of several mutually exclusive file sets in a pack, chosen by the launcher (for example Control Bar Pro's resolution). |
+| **option** | An optional file set in a pack the player can turn on (for example "Hide IP"). |
+| **mod setup** | A named combination of the client channel and gameplay packs in order. "Generals Online (official)" and "Test" are built in. Picked above Play, edited on the Mods tab. |
+| **channel** | `live` or `test`. |
+| **release** | One immutable version of one component, named by an **id**, unique per component and never reused. |
+| **release manifest** | The JSON describing a release: its full file list, expected CRCs and notes. |
+| **pointer** | The signed `channels/<channel>.json` naming one client release and the official pack releases. |
+| **release folder** | `packs\<name>\<id>\` or `client\releases\<id>\`, a complete, read-only copy of one release. |
+| **object** | A file body stored by the sha256 of its uncompressed bytes, zstd-compressed on the CDN. |
 | **exe file CRC-32** | IEEE CRC-32 of `GeneralsOnlineZH_60.exe`; what the server gate `execrc_60` compares. |
-| **game exe CRC** | `GlobalData::generateExeCRC`: the game's own CRC over the exe bytes, `TheVersion` number and `Data\Scripts\SkirmishScripts.scb` / `MultiplayerScripts.scb`. Recorded in replays and compared by the lobby. |
+| **game exe CRC** | `GlobalData::generateExeCRC`: the game's own CRC over the exe bytes, `TheVersion` number and the two `.scb` scripts as resolved through the data layer. Recorded in replays and compared by the lobby. |
 | **INI CRC** | The `XferCRC` the engine accumulates while loading the INI directories in `GameEngine::init`. Recorded in replays and compared by the lobby. |
 
-## 3. Components and path ownership
+## 3. Components, packs and where they live
 
-Rule: every logical path belongs to exactly one component. The scope rules are compiled into the
-launcher (a new `components` block in `config/updater.settings.json`); the packer classifies with
-the same rules, and the launcher rejects a release manifest that lists a path outside its
-component's scope. Matching is case-insensitive on normalized `/` paths, first rule wins.
+### 3.1 The client
 
-| Component | Paths (logical) | Why |
-|---|---|---|
-| `client` | `*.exe`, `*.dll` in the install root | The executable and what it loads. |
-| `client` | `EasyAntiCheat/**`, `plugins/easyanticheat/**`, `EasyAntiCheat_EOS_Setup.exe` | Tied to the exe build; the existing `easyanticheat` conditional group and `ignore_archive_paths` keep applying. |
-| `client` | `Data/Scripts/SkirmishScripts.scb`, `Data/Scripts/MultiplayerScripts.scb` | They feed the **game exe CRC**, so the client release alone must determine it. |
-| `data` | `Data/**` (everything else), `*.big` in the install root, `Maps/**`, `GeneralsOnlineGameData/**` | INI, archives, official maps and the community patch archive (`GeneralsOnlineGameData/500_900_CommunityPatch_CoreINI.big`), which counts in the INI CRC. |
-| neither | `GeneralsOnline.exe` (legacy launcher), the launcher's own files, `.generalsonline-*` state files | Not game content. |
+Scope (logical paths, case-insensitive, normalized `/`):
 
-Correction to the proposed direction: "exe CRC belongs to the client" only holds if the two
-`.scb` scripts are client-owned. The packer refuses a data release that contains them loose, and
-warns if a data `.big` contains a `Data\Scripts\*.scb` entry (it can read the `.big` table of
-contents). See open question 1.
+| Paths | Why |
+|---|---|
+| `*.exe`, `*.dll` in the install root | The executable and what it loads. |
+| `EasyAntiCheat/**`, `plugins/easyanticheat/**`, `plugins/goanticheat/**`, `EasyAntiCheat_EOS_Setup.exe` | Tied to the exe build; the existing `easyanticheat` conditional group and `ignore_archive_paths` keep applying. |
 
-## 4. CDN layout
+The client lives outside the retail game folder, one fixed folder per channel:
+
+```text
+%LOCALAPPDATA%\GeneralsOnline\client\
+  live\                the client release Live runs: exe, DLLs, EasyAntiCheat\, plugins\
+  live.json            {"id":"250101_QFE2","sha256":"<manifest sha256>"}
+  test\                the Test client, side by side
+  test.json
+  releases\<id>\       earlier client releases, read-only, for replays and rollback (7.2)
+  .live-new\           an update being built (6.3)
+```
+
+- The folder of a channel never moves. The Windows Firewall rule, and the trust antivirus and
+  anti-cheat software keep per executable, are tied to the exe's full path, so a new path per
+  release would ask again after every update.
+- An update builds the complete new release next to it and swaps by renaming (6.3). There are no
+  in-place patches and no deletion lists.
+- `Data/Scripts/SkirmishScripts.scb` and `MultiplayerScripts.scb` are not client files. Generals
+  Online uses the retail copies, which feed the **game exe CRC**; the health check verifies their
+  retail hashes (8). Packs can replace or exclude them (3.4).
+- The client is started with `-setCwd "<retail game folder>"` (6.8), so the engine loads the
+  retail archives from there as if it were installed in it. The option comes from
+  TheSuperHackers (6.8); the Generals Online client gets it with its next upstream merge.
+
+### 3.2 Packs
+
+Each pack lives in its own folder under the launcher's data folder, on the same volume as the
+client folders:
+
+```text
+%LOCALAPPDATA%\GeneralsOnline\packs\
+  generals_online\
+    250103\            complete, read-only release folder
+    250102\            kept for replays and rollback (7.2)
+    current.json       {"id":"250103","sha256":"<manifest sha256>"}
+  community_patch\
+    1.0.2\
+    current.json
+  user\
+    <source id>\       one folder per user pack source (4.2)
+      <release id>\
+      current.json
+  maps\<name>.json     what a map pack copied into the Documents Maps folder (3.5)
+```
+
+The hard-link store that release folders link from is shared with the client (7.1).
+
+- A release folder holds the release's files at their logical paths, nothing else, and is never
+  modified after it is complete. Files are marked read-only.
+- An update writes the new release into a new folder, verifies every file, then replaces
+  `current.json` atomically. An interrupted update leaves the old folder and `current.json`
+  untouched; rollback is pointing `current.json` back.
+- The game never sees these folders directly by path guessing: the launcher writes each active
+  pack's current folder, tier, order and excludes into the client's settings file
+  (`genonline.json`, `data_packs`; agreed with the client team), and the game's data layer loads
+  them in tier order. Nothing is copied into the retail game folder.
+- Pack scope: any data path except the client scope of 3.1. A pack may ship its own
+  `Data/Scripts/SkirmishScripts.scb` and `MultiplayerScripts.scb` (3.4). A pack manifest
+  that lists `*.exe`, `*.dll`, `*.asi`, anti-cheat files or any path that escapes its folder is
+  rejected.
+
+### 3.3 Pack kinds
+
+The launcher classifies every pack release from its **contents**, never from what its manifest
+claims:
+
+| Kind | Rule | Where it lives in the launcher | Active |
+|---|---|---|---|
+| `map` | Every file is under `Maps/<map>/` (the `.map`, its preview, `map.ini` and string files, which the game loads only with that map), and the pack excludes nothing | Options > Content & plugins, Maps; installed into the Documents Maps folder (3.5) | Always, in every mod setup, online included |
+| `interface` | Leaves the INI CRC and the game exe CRC unchanged (computed by the launcher, 8) and excludes nothing that affects them; for example Control Bar Pro | Options > Content & plugins, Interface | Always, in every mod setup, online included |
+| `gameplay` | Anything else: changes INI data, ships or excludes the `.scb` scripts, or changes the CRC in any other way | The Mods tab, inside mod setups | Only in the mod setups that include it; labelled "Modded lobbies only" |
+
+A pack whose manifest declares `"kind": "interface"` but changes a CRC is treated as `gameplay`
+and the player is told why. Official packs are always active in every setup and are not
+classified.
+
+### 3.4 Overrides and excludes
+
+- Tier order, lowest to highest: retail, `community_patch`, `generals_online`, global user packs
+  (maps and interface, in the order shown in Content & plugins), then the gameplay packs of the
+  active mod setup in their setup order. A higher tier wins each file.
+- `exclude` (5.2) hides paths of **lower** tiers while the pack is active, like an overlay
+  "whiteout". The files stay on disk; turning the pack off brings them back. Mods that cannot run
+  with the retail `.scb` scripts exclude them, or ship their own, which win by tier.
+- `exclude` never applies to the client scope: a pack cannot disable the executable, a DLL or the
+  anti-cheat.
+- Exclusion is done by the game's data layer from the per-tier exclude lists the launcher writes;
+  the launcher cannot hide a loose client file without changing signed files (open question 9).
+
+### 3.5 Map packs and player data
+
+Maps, saves, replays and screenshots are the player's and stay global, in the Documents data
+folder, where the game and other tools already look for them. A map pack therefore does not use
+a release folder at load time; its maps are copied into the player's Maps folder:
+
+- Each map of the pack goes to `<Documents data>\Maps\<map>\`, copied (Documents may be on another
+  volume, and the player may edit or delete maps with other tools).
+- `packs\maps\<name>.json` records which map folders the pack owns and the hash of every file it
+  wrote. An update replaces only folders it owns whose files are still unchanged; removing the pack
+  deletes only those.
+- A map folder that already exists and the pack does not own is never overwritten: it is skipped
+  and listed in Content & plugins ("3 maps skipped: a map with that name already exists").
+- A map file the player changed is left alone and reported, never overwritten silently.
+
+Other user data is not touched by the launcher at all, except `Options.ini`, which the launcher
+reads and writes on the player's behalf as today.
+
+## 4. Distribution
+
+### 4.1 Official content bases
 
 Each content base (`content_sources.base_urls`) serves the same tree:
 
 ```text
-<base>/v2/channels/live.json            live.json.minisig      no-cache, max 64 KiB
-<base>/v2/channels/test.json            test.json.minisig
-<base>/v2/releases/client/<id>.json     <id>.json.minisig      immutable, max 16 MiB
-<base>/v2/releases/data/<id>.json       <id>.json.minisig
-<base>/v2/releases/client/index.json    index.json.minisig     no-cache, list of all releases
-<base>/v2/releases/data/index.json      index.json.minisig
-<base>/v2/objects/<aa>/<sha256>.zst                            immutable
-<base>/manifest.json, <base>/GeneralsOnline_portable_<id>.zip  legacy, unchanged
+<base>/v2/channels/live.json                  live.json.minisig     no-cache, max 64 KiB
+<base>/v2/channels/test.json                  test.json.minisig
+<base>/v2/releases/client/<id>.json           <id>.json.minisig     immutable, max 16 MiB
+<base>/v2/releases/client/index.json          index.json.minisig    no-cache
+<base>/v2/releases/pack/<name>/<id>.json      (signature optional)  immutable, max 16 MiB
+<base>/v2/releases/pack/<name>/index.json     (signature optional)  no-cache
+<base>/v2/objects/<aa>/<sha256>.zst                                 immutable
+<base>/manifest.json, <base>/GeneralsOnline_portable_<id>.zip       legacy, unchanged
 ```
 
 - `<aa>` is the first two hex digits of the lowercase `sha256`. Hex is lowercase in all v2 files
   and compared case-insensitively.
-- No file contains a URL. Every URL is `<base>` plus a path the launcher derives from ids and
-  hashes, so the same-origin rule (as in `selfupdate.rs`: https, no credentials, query or
-  fragment, no redirects) holds by construction.
-- Mirrors: pointers and release manifests are signed and objects are hash-addressed, so the
-  launcher may take any file from any configured base and falls back from one base to the next per
-  request, as today.
-- Publishing order: objects, then release manifests and indexes, then the pointer (and the legacy
-  `manifest.json`) last. A pointer never names something not yet uploaded.
+- No official file contains a URL to content. Every URL is `<base>` plus a path derived from ids
+  and hashes, so the same-origin rule (as in `selfupdate.rs`: https, no credentials, query or
+  fragment, no redirects) holds by construction. Notes may contain one https link for "Full
+  patch notes" (5.3); the launcher opens it in the browser only.
+- Mirrors: pointers and client manifests are signed, official pack manifests are pinned by the
+  pointer and objects are hash-addressed, so any file may come from any configured base, with
+  fallback per request as today.
+- Publishing order: objects, then release manifests and indexes, then the pointer (and the
+  legacy `manifest.json`) last.
 
-### 4.1 Objects and compression
+### 4.2 User pack sources
 
-- One object per distinct uncompressed file body; `sha256` is over the uncompressed bytes, so the
-  identity is independent of compression level. Objects are zstd frames (level 19, `--long=27`,
-  with the content size in the frame header).
-- v1 uses whole-file objects, including large `.big` archives. Trade-off: a one-line INI change
-  inside a 300 MB `.big` re-downloads and re-stores 300 MB (compressed). That is acceptable while
-  data releases are infrequent and keeps the client simple and memory-bounded.
+- A player adds a pack by the https URL of its **pack index** (`index.json`, 5.5). The index's
+  folder is the source's base: manifests are fetched from `<folder>/<id>.json`, objects from
+  `<folder>/objects/<aa>/<sha256>.zst`. Same caps and same-origin rules as official content.
+- Each source gets a local id (`user/<source id>`, a short hash of its URL) so two packs named
+  alike cannot collide.
+- A source is checked for updates on launcher start and every 6 hours while open; failures
+  disable nothing that is installed (6.6).
+
+### 4.3 Objects and compression
+
+- One object per distinct uncompressed file body; `sha256` is over the uncompressed bytes, so
+  the identity is independent of compression level. Objects are zstd frames (level 19,
+  `--long=27`, with the content size in the frame header).
+- Whole-file objects, including large `.big` archives: a one-line INI change inside a 300 MB
+  `.big` re-downloads that archive. Acceptable while releases are infrequent.
 - Future extension, without a format break: an optional `delta` hint per file
-  (`{"from": <sha256>, "object": "deltas/<from>-<to>.zst"}`, made with `zstd --patch-from`). It
-  saves bandwidth but not store space, and needs the old file in memory plus a window as large as
-  the file (about 2x the file size in RAM for a big archive). Content-defined chunking would save
-  both bandwidth and store space across releases, but costs a chunk index and reassembly. Decide
-  once real release history shows how much of a `.big` changes per release.
+  (`{"from": <sha256>, "object": "deltas/<from>-<to>.zst"}`, `zstd --patch-from`), or
+  content-defined chunking. Decide once real release history shows how much of a `.big` changes
+  per release.
 
 ## 5. JSON schemas
 
-All v2 JSON files are UTF-8, case-sensitive keys, unknown keys ignored, `format` checked first.
-A `format` the launcher does not know means "launcher update required" (6.6). Times are RFC 3339
-UTC. Every file has a detached minisign signature (`<file>.minisig`) over its exact bytes; there
-is no JSON canonicalization.
+All v2 JSON files are UTF-8, case-sensitive keys, unknown keys ignored, `format` checked first. A
+`format` the launcher does not know means "launcher update required" (6.7). Times are RFC 3339
+UTC. A signature, where present, is a detached minisign signature (`<file>.minisig`) over the
+file's exact bytes; there is no JSON canonicalization.
 
-### 5.1 Release manifest
+### 5.1 Client release manifest (signature required)
 
 ```json
 {
-  "format": 1,
+  "format": 2,
   "type": "release",
   "component": "client",
   "id": "250101_QFE2",
   "created": "2026-10-29T12:00:00Z",
   "min_launcher": "2.1.0",
-  "notes": "https://playgenerals.online/patchnotes/250101_QFE2",
   "crc": { "exe_file_crc32": "6F3A01C2", "game_exe": "1A2B3C4D" },
   "data_formats": [6, 7],
+  "notes": { "...": "5.3" },
   "files": [
-    { "path": "GeneralsOnlineZH_60.exe", "size": 9437184, "zsize": 3801233,
-      "sha256": "9f2c...e1" },
-    { "path": "Data/Scripts/MultiplayerScripts.scb", "size": 51234, "zsize": 9012,
-      "sha256": "41aa...07" }
-  ],
-  "remove": []
+    { "path": "GeneralsOnlineZH_60.exe", "size": 9437184, "zsize": 3801233, "sha256": "9f2c...e1" },
+    { "path": "GameNetworkingSockets.dll", "size": 1843200, "zsize": 702113, "sha256": "41aa...07" }
+  ]
 }
 ```
-
-The data variant has `"component": "data"`, `"crc": { "ini": "8C1D44E0" }`, a single
-`"data_format": 7` instead of `data_formats`, and its own `files`.
 
 | Field | Rule |
 |---|---|
 | `type`, `component`, `id` | Must equal what the pointer (or index) asked for, so a signed file cannot be served in place of another. |
-| `min_launcher` | Lowest launcher version that may apply it; higher than ours means 6.6. |
-| `notes` | https URL or absent; shown as today. |
-| `crc` | Hex, 8 digits. `game_exe` is supplied by the game build (the packer cannot compute it, it needs the compiled-in version number); `exe_file_crc32` and `ini` are computed by the packer. |
-| `files` | The **complete** file list. Paths pass `extract::checked_name`, are unique case-insensitively and lie in the component's scope. `size` is the uncompressed size, `zsize` the object size. |
-| `remove` | Optional extra paths in scope to delete although no release ever installed them (generated caches such as `MapCacheGO.ini`). Replaces `delete_before_update` for v2. |
-| `data_formats` / `data_format` | Compatibility, see below. |
+| `min_launcher` | Lowest launcher version that may apply it; higher than ours means 6.7. |
+| `crc` | Hex, 8 digits. `game_exe` is supplied by the game build (it needs the compiled-in version number); `exe_file_crc32` is computed by the packer. |
+| `data_formats` | The INI format levels this client can load; see 5.2 `data_format`. |
+| `files` | The complete file list, in the client scope (3.1). Paths pass `extract::checked_name` and are unique case-insensitively. `size` is the uncompressed size, `zsize` the object size. |
+| `notes` | Structured notes (5.3), optional. |
 
-**Compatibility is declared by the client.** A data release states the one INI format level it
-was written for (`data_format`); a client release lists the levels it can load (`data_formats`).
-A pair is valid only if the data release's level is in the client's list. Why: a new client is
-built knowing which data it supports, data is published later against an existing client, and
-neither side has to be re-signed when the other ships (naming release ids would force a re-sign
-of old manifests on every new release). The pointer remains the approval; this check only stops a
-publishing mistake from installing a pair that cannot load.
-
-**Deletions.** The new file list implies deletions, but only of paths the launcher installed: the
-files of the previously installed release of that component (plus `remove`) that are not in the
-new list. Unknown files in scope are never deleted. This narrows the proposed "anything missing in
-scope is deleted" rule, because `Maps/**` and `Data/INI/**` hold players' own custom maps and
-mods; those are reported by the health check instead (8).
-
-### 5.2 Channel pointer
+### 5.2 Pack release manifest (signature optional)
 
 ```json
 {
-  "format": 1,
+  "format": 2,
+  "type": "release",
+  "component": "pack/community_patch",
+  "id": "1.0.2",
+  "created": "2026-11-20T12:00:00Z",
+  "name": "Community patch",
+  "author": "Community patch team",
+  "kind": "gameplay",
+  "data_format": 7,
+  "crc": { "ini": "81FB5632" },
+  "base": { "pack": "generals_online", "versions": ">=250101" },
+  "exclude": [],
+  "variants": [],
+  "options": [],
+  "notes": { "...": "5.3" },
+  "files": [
+    { "path": "GeneralsOnlineGameData/500_900_CommunityPatch_CoreINI.big", "size": 1048576,
+      "zsize": 401233, "sha256": "aa01...9c" }
+  ]
+}
+```
+
+A Control Bar Pro style interface pack with variants and options:
+
+```json
+{
+  "format": 2, "type": "release", "component": "pack/controlbarpro", "id": "1.2",
+  "name": "Control Bar Pro", "kind": "interface",
+  "files": [ { "path": "340_ControlBarProZH.big", "size": 0, "zsize": 0, "sha256": "..." } ],
+  "variants": [
+    { "id": "1080", "label": "1080p", "fits": { "min_height": 1000, "max_height": 1299 },
+      "files": [ { "path": "340_ControlBarPro1080ZH.big", "size": 0, "zsize": 0, "sha256": "..." } ] },
+    { "id": "1440", "label": "1440p", "fits": { "min_height": 1300, "max_height": 1799 },
+      "files": [ { "path": "340_ControlBarPro1440ZH.big", "size": 0, "zsize": 0, "sha256": "..." } ] }
+  ],
+  "options": [
+    { "id": "hide_ip", "label": "Hide IP", "default": false,
+      "files": [ { "path": "339_ControlBarProHideIpZH.big", "size": 0, "zsize": 0, "sha256": "..." } ] }
+  ]
+}
+```
+
+| Field | Rule |
+|---|---|
+| `component` | `pack/<name>`; for a user pack the launcher prefixes its source id. Must match the index or pointer entry. |
+| `name`, `author` | Shown in the launcher. |
+| `kind` | A hint only; the launcher classifies (3.3). |
+| `data_format` | The INI format level this pack was written for. A pack is usable only with a client whose `data_formats` lists it. |
+| `crc.ini` | Official packs: the INI CRC of the official stack up to and including this pack, as computed by the packer. User packs: optional. |
+| `base` | Optional. `pack` names an official pack or another user pack source; `versions` is a range over release ids (`>=`, `<`, `,` for and; ids compare numerically where both are numeric, else as strings). When the installed base leaves the range the pack stays installed but is turned off, with the reason shown, until a compatible release of it appears. |
+| `exclude` | Paths (exact, or `dir/**`) hidden from lower tiers while the pack is active (3.4). |
+| `variants` | Mutually exclusive file sets; the launcher picks exactly one. `fits` matches the game resolution from Options > Display (`min_height`/`max_height`, inclusive); if none fits, the nearest by height. A variant can also be pinned by the player. |
+| `options` | Optional file sets the player turns on; `default` is the initial state. |
+| `files` | The files always in the release. `files`, every variant's and every option's files together must be unique case-insensitively and lie in pack scope (3.2). |
+
+### 5.3 Notes
+
+Notes are part of the manifest, so they are as authentic as the release and arrive before any
+file downloads.
+
+```json
+"notes": {
+  "title": "Community patch 1.0.2",
+  "date": "2026-11-20",
+  "summary": "Balance pass for China and GLA.",
+  "sections": [
+    { "heading": "Balance", "items": ["Overlord cost raised to 2200.", "..."] },
+    { "heading": "Fixes", "items": ["..."] }
+  ],
+  "url": "https://playgenerals.online/patchnotes/cp-1.0.2"
+}
+```
+
+- Plain text only: no HTML, no Markdown. At most 32 sections, 64 items per section, 500
+  characters per item, 64 KiB per `notes` object.
+- `url` is optional, https only, and opened in the browser as "Full patch notes".
+- A release without `notes` shows its title from the index and "No notes for this release".
+
+### 5.4 Channel pointer (signature required)
+
+```json
+{
+  "format": 2,
   "type": "channel",
   "channel": "live",
-  "sequence": 42,
-  "created": "2026-10-29T12:00:00Z",
-  "expires": "2027-01-27T12:00:00Z",
+  "sequence": 1042,
+  "created": "2026-11-20T12:00:00Z",
+  "expires": "2027-02-18T12:00:00Z",
   "client": { "id": "250101_QFE2", "sha256": "c0ff...ee" },
-  "data":   { "id": "250214",      "sha256": "beef...42" },
+  "packs": [
+    { "name": "generals_online", "id": "250103", "sha256": "beef...42", "mandatory": true },
+    { "name": "community_patch", "id": "1.0.2",  "sha256": "aa55...01", "mandatory": true }
+  ],
+  "stack_crc": { "ini": "81FB5632", "game_exe": "1A2B3C4D" },
   "legacy_identity": "250214"
 }
 ```
 
-- `sha256` is over the release manifest's exact bytes. The pointer therefore pins the manifest,
-  and the manifest pins every object.
-- `sequence` increases by at least 1 on every publish of that channel (rollback by re-pointing
-  to older releases is a new, higher sequence). The launcher stores the highest sequence it has
+- `sha256` is over each manifest's exact bytes. The pointer pins every official manifest, and
+  the manifests pin every object, so official packs are authentic without their own signatures.
+- `mandatory: true` is honoured only here. Play requires exactly these releases. A pack that is
+  not mandatory may be turned off by the player (it stays installed).
+- `stack_crc` is the CRC of the full official setup (client plus all official packs), computed by
+  the packer; the health check (8) and replay lookup (7.3) use it.
+- `sequence` increases on every publish of that channel; the launcher stores the highest it
   accepted per channel and refuses lower ones.
-- `expires` bounds a freeze attack (a mirror serving an old but valid pointer forever). Default
-  90 days after `created`; the packer warns 14 days before. Behaviour on expiry: 6.5.
-- `legacy_identity`: the identity written to `.generalsonline-version` and used for the legacy zip
-  name (`[0-9]{6}(_QFE[0-9]+)?`). It must change whenever the live pair changes, even for a
-  data-only release, because the C# launcher only compares this identity.
+- `expires` bounds a freeze attack (default 90 days after `created`). Behaviour on expiry: 6.6.
+- `legacy_identity` is written to `.generalsonline-version` for the C# launcher and must change
+  whenever the live set changes.
 
-### 5.3 Release index
+### 5.5 Release and pack indexes
 
-`releases/<component>/index.json` lists every release ever published, append-only, so the launcher
-can map installed files (migration) and replay CRCs to releases without guessing ids:
+`releases/client/index.json`, `releases/pack/<name>/index.json` and a user source's `index.json`
+list every release ever published, append-only:
 
 ```json
-{ "format": 1, "type": "index", "component": "data", "sequence": 17,
-  "releases": [ { "id": "250214", "sha256": "beef...42", "created": "2026-10-29T12:00:00Z",
-                  "crc": { "ini": "8C1D44E0" } } ] }
+{ "format": 2, "type": "index", "component": "pack/community_patch", "sequence": 17,
+  "name": "Community patch", "author": "Community patch team",
+  "releases": [ { "id": "1.0.2", "sha256": "aa55...01", "created": "2026-11-20T12:00:00Z",
+                  "title": "Community patch 1.0.2", "summary": "Balance pass for China and GLA.",
+                  "crc": { "ini": "81FB5632" } } ] }
 ```
 
-Signed with the release key; `sequence` has the same anti-rollback rule as pointers.
+- The client index is signed with the release key. Official pack indexes may be signed; the
+  launcher uses an unsigned official index only for history and notes, never to choose what to
+  install (the pointer does that).
+- A user source's newest index entry is that pack's latest release. `sequence` has the same
+  anti-rollback rule as pointers, per source.
 
 ## 6. Client algorithm
 
 ### 6.1 Check
 
-1. Read the channel from launcher settings (`live` unless the test channel is chosen).
+1. Read the channel from the active mod setup (`live` unless the setup uses the test client).
 2. For each base in order: GET `v2/channels/<channel>.json` and its `.minisig` (no redirects,
-   64 KiB cap, connect timeout 10 s, total 20 s). Classify the result (6.5). Stop at the first
+   64 KiB cap, connect timeout 10 s, total 20 s). Classify the result (6.6). Stop at the first
    **valid** pointer whose `sequence` is not lower than the stored one.
 3. Valid means: signature verifies with a trusted channel key; `type`, `format`, `channel` match;
    `sequence` ≥ stored; not expired.
-4. Fetch both release manifests (from the store if cached by `sha256`, else from the bases),
-   check their `sha256` against the pointer, their signatures against the release key, `type`,
-   `component`, `id`, scope, `min_launcher`, and the pair compatibility (5.1).
-5. Update required if the installed pair (`.generalsonline-install.json`, 7.1) differs from the
-   pointer's pair, or if a quick verify (size and mtime against the stat cache, 8) finds a managed
-   file changed. Then store the new `sequence`.
+4. Fetch the client manifest and each official pack manifest (from the cache by `sha256`, else
+   from the bases); check every `sha256` against the pointer, the client manifest's signature
+   against the release key, `type`, `component`, `id`, scope, `min_launcher`, and that each
+   official pack's `data_format` is in the client's `data_formats`.
+5. For each user pack source: fetch its index, and the newest release's manifest if it is not
+   installed yet. Check scope, verify a signature if present (11.3), resolve `base` and
+   `data_format` against the installed official set.
+6. An update is required for each component whose installed release differs from the target, or
+   whose quick verify (8) finds a managed file changed.
 
 ### 6.2 Download
 
-1. Plan: for each file of the target pair, skip it if the installed file is already that object
-   (stat cache, hash on doubt); otherwise it needs object `sha256`, from the store if present,
-   else from the CDN.
-2. Caps: an object download is refused beyond `zsize` bytes (from `Content-Length` and while
-   streaming), decompression stops beyond `size` bytes, and a release over 16 GiB in total is
-   refused. These bound decompression bombs as the existing caps bound downloads.
-3. Each object streams to `store\tmp\<token>.part` while being decompressed and hashed in one
-   pass; on a size or hash mismatch it is deleted and the next base is tried; after all bases it
-   is an **integrity failure** (6.5). On success the compressed file is renamed to
-   `store\objects\<aa>\<sha256>.zst`. Downloads run 4 at a time, resumable per object.
+1. Plan: for each file of each target release, skip it if its body is already in the hard-link
+   store (7.1); otherwise fetch object `sha256` from the CDN or the pack source.
+2. Caps: an object download is refused beyond `zsize` bytes, decompression stops beyond `size`
+   bytes, a release over 16 GiB in total is refused (user packs: 4 GiB unless the player
+   confirms).
+3. Each object streams to `tmp\<token>.part` while being decompressed and hashed in one pass; on
+   a mismatch it is deleted and the next base is tried; after all bases it is an **integrity
+   failure** (6.6). Downloads run 4 at a time, resumable per object.
 
-### 6.3 Verify, stage and apply
+### 6.3 Client: build and swap (no elevation)
 
-Order: signatures (6.1), then hashes (6.2), then staging, then apply.
+1. Build the new release in `client\.<channel>-new\`: hard-link every file from the store (7.1),
+   falling back to a copy; verify sizes, and hashes of anything copied; mark files read-only.
+2. Refuse to swap while a game process from that client folder runs; the update waits for it to
+   exit.
+3. Swap by two renames: `client\<channel>\` to `client\releases\<old id>\` (unless that release
+   folder already exists, then the old folder is deleted), then `client\.<channel>-new\` to
+   `client\<channel>\`. Then replace `client\<channel>.json` atomically.
+4. Recovery at start-up: if `client\<channel>\` is missing and `client\.<channel>-new\` is
+   complete, finish the second rename; if the new folder is incomplete, rename the old release
+   back. The launcher never leaves a channel without a runnable client.
+5. The Visual C++ runtime and the Easy Anti-Cheat service, when a client release needs a newer one,
+   are still installed through the elevated helper, which verifies their signatures as today.
+   They are the only elevated steps of an update.
 
-1. Stage the changed files into `Updates\<pair>-<token>\payload\` (logical paths, decompressed
-   from the store), as `prepare.rs` does for the zip payload today. Unchanged files are not
-   staged.
-2. The elevated helper receives the staging folder, both manifests and their signatures. It
-   re-verifies the signatures with its compiled-in keys and the sha256 of every staged file before
-   touching the game folder, because the unelevated launcher could have been tampered with between
-   staging and apply.
-3. The helper applies both components in **one** journal transaction (`journal.rs`): replaced
-   and new files, then deletions (5.1), with `plan::plan_files` mapping logical paths through
-   `path_overrides`, the ignore list and conditional groups as today. A failure rolls the whole
-   pair back, so a half-applied pair never exists.
-4. On commit it writes `.generalsonline-install.json`, and for the C# launcher the legacy
-   `.generalsonline-version` (= `legacy_identity`) and `.generalsonline-files.json`.
+### 6.4 Packs: install a release folder (no elevation)
 
-### 6.4 Channel switch
+1. Create `packs\<name>\.<id>.partial\`. For each file of the release (plus the chosen variant's
+   and the enabled options' files), hard-link it from the store (7.1), falling back to a copy when
+   a hard link is not possible. A map pack instead copies its maps into the Documents Maps folder
+   (3.5) and skips steps 2 and 3.
+2. Verify sizes, and hashes of anything copied; mark files read-only.
+3. Rename the folder to `packs\<name>\<id>\`, then replace `current.json` atomically (write a
+   temporary file, flush, rename).
+4. Rewrite `genonline.json`'s `data_packs` for the active mod setup (9.2). The game reads it at
+   start-up, so a change while the game runs applies at the next start; the launcher never
+   writes pack state while a game process runs.
+5. Official packs are installed before the client is swapped, and the client is swapped last,
+   so a client that needs a new `data_format` never starts against old packs.
 
-The install holds one pair. Switching channel makes the other channel's pointer the target and
-runs the normal update; going back is the same. The store usually has every object already, so
-a switch is a local re-stage. (Side-by-side test installs: open question 2.)
+### 6.5 Channel switch
 
-### 6.5 Unreachable versus invalid
+Live and Test are installed side by side, each in its own client folder. Picking a mod setup on
+the other channel only selects the other client folder and rewrites `data_packs`; the Test client
+is downloaded the first time it is picked and kept up to date from then on while it is installed.
+Removing it is a button in Options.
+
+### 6.6 Unreachable versus invalid
 
 Each base's answer is classified; the overall result is the best one over all bases.
 
 | Class | Cases | Launcher behaviour |
 |---|---|---|
 | **valid** | 6.1 step 3 holds | Update if needed (mandatory), then Play. |
-| **unreachable** | DNS, connect, TLS or timeout error; HTTP 404, 408, 429, 5xx; a body that is not a JSON object with `"type": "channel"` (captive portals, error pages) | Offline: Play starts the installed pair, the home shows "offline". |
-| **stale** | Valid signature and sequence, but `expires` is past | Like unreachable (installed pair, with a "update server out of date" notice), and logged. |
-| **invalid** | A pointer-shaped body whose signature fails, unknown key id, wrong `channel`, lower `sequence`; a release manifest whose hash or signature fails; an object that fails its hash on every base | Play is blocked with an error that says the update could not be verified, with Retry. An explicit secondary "Play offline" button starts the installed pair; it is never automatic. |
+| **unreachable** | DNS, connect, TLS or timeout error; HTTP 404, 408, 429, 5xx; a body that is not a JSON object with `"type": "channel"` | Offline: Play starts the installed set, the home shows "offline". |
+| **stale** | Valid signature and sequence, but `expires` is past | Like unreachable, with an "update server out of date" notice, and logged. |
+| **invalid** | A pointer-shaped body whose signature fails, unknown key id, wrong `channel`, lower `sequence`; a client manifest whose hash or signature fails; an official pack manifest whose hash differs from the pointer; an object that fails its hash on every base | Play is blocked with an error that says the update could not be verified, with Retry. An explicit secondary "Play offline" starts the installed set; never automatic. |
 
-Why classify like this: offline play only ever runs the installed, already-verified pair, so
-anyone able to make the server look unreachable gains nothing over dropping packets, and treating
-garbage as unreachable costs no security. A correctly shaped but wrongly signed response, though,
-means a CDN mistake, a key mismatch or an attack; it must be visible and reported, so it is never
-silent. It is not a hard lock either, because then an attacker could stop people playing at all.
+User pack sources never block Play for the official setup: an unreachable, invalid or
+incompatible user pack keeps its installed release (or stays off) and shows its reason in
+Content & plugins or on the Mods tab. A mod setup whose gameplay pack is missing or incompatible
+shows that on the home and offers "Play Generals Online (official)" instead.
 
-A download that fails after a valid pointer (network lost mid-update) is treated as unreachable
-once all bases and retries fail: the journal guarantees the installed pair is intact.
+A download that fails after a valid pointer is treated as unreachable once all bases and retries
+fail: the client folders and the pack release folders keep the installed set intact. A first install has no
+installed set, so offline and invalid both mean "cannot play yet".
 
-A first install has no installed pair, so offline and invalid both mean "cannot play yet".
-
-### 6.6 Launcher too old
+### 6.7 Launcher too old
 
 An unknown `format` or `min_launcher` above our version: the launcher runs its self-update
 (`selfupdate.rs`). Until it is updated, Play behaves as **invalid** (explicit offline play only).
 A signature by an unknown key id is **invalid** too; the launcher also checks for a self-update
 then, since key rotation (11.1) ships through it.
 
-## 7. Local store and replays
+### 6.8 Launch and the settings file
+
+Starting the game:
+
+- The launcher starts `client\<channel>\GeneralsOnlineZH_60.exe` with
+  `-setCwd "<retail game folder>"`, plus the launch token (`-launcher-token`, named event
+  `Local\GeneralsOnline.Launch.<hex>`) as agreed with the client team. It also sets the working
+  directory to the retail game folder.
+- `-setCwd <path>` is TheSuperHackers' working-directory option (GeneralsGameCode #3149, in
+  upstream `main` since 2026-09-09; `-useCwd` keeps the directory the process was started in).
+  Without either option the engine still sets its working directory to the exe's own folder, as
+  before. The Generals Online client's last upstream merge predates #3149, so its `WinMain.cpp`
+  still forces the exe folder unconditionally; the next upstream merge brings the option, and no
+  Generals Online-specific argument is needed.
+- With `-setCwd`, the archives, `Data\` and `GeneralsOnlineGameData\` resolve against the retail
+  game folder, and so does Generals Online code that uses the working directory. The exe CRC is
+  read from the exe's own path either way.
+- One Generals Online-only change remains: the language fallback in `registry.cpp` (used when
+  the registry has no language, a Steam crash fix) looks for the language archives next to the
+  exe. It must look in the working directory instead.
+- The two `.scb` scripts are the retail copies (3.1). The engine opens
+  `Data\Scripts\SkirmishScripts.scb` and `MultiplayerScripts.scb` through its file system,
+  relative to the working directory first, so with `-setCwd` it reads them from the retail game
+  folder as today. No client change is needed for them.
+- The client's settings file is `%LOCALAPPDATA%\GeneralsOnline\genonline.json` by default (agreed).
+  A replay instance (7.3) gets its own file through `-genonline-config "<path>"`, which is meant
+  for replay instances only.
+- `Options.ini` stays in the Documents data folder, where the game reads it.
+
+`genonline.json` and the fallback (agreed with the client team, 2026-11-08):
+
+- When `genonline.json` does not exist, a new client reads and writes `settings.json` and
+  `Options.ini` exactly like the current Generals Online client, with the same keys and meanings.
+- The client never creates `genonline.json`. The launcher's first-run import creates it (13.1);
+  from then on the client uses only `genonline.json`. Deleting it switches the player back.
+- The launcher's Options page edits `genonline.json` when it exists, and otherwise keeps editing
+  `settings.json` and `Options.ini`, even for a client that supports `genonline.json`.
+- Synced `Options.ini` keys are copied as text, unchanged, in both directions. For the keys the
+  Options page edits itself, the engine's formats are: `Resolution` is `"1920 1080"`,
+  `StaticGameLOD` a level name, `MusicVolume` a decimal, `Gamma`, `ScrollFactor` and
+  `AntiAliasing` whole numbers; `FPSLimit`, `UseShadowVolumes` and `SendDelay` are on only for
+  exactly `yes` (`true` or `1` read as off).
+
+Describing a client (`-describe`):
+
+- The launcher runs `GeneralsOnlineZH_60.exe -describe` with stdout piped and reads it until the
+  process exits. Exit code 0 means stdout is valid JSON; any other result means a client older
+  than this contract.
+- Included from the first version: `plugins.anticheat_interface` (an integer),
+  `plugins.providers` and a top-level `requires_launcher`.
+- The data layer description (`data_layer`) is deferred until the launcher's CRC code (8) is
+  ported and the archive tiers of #648 are settled; it will be designed with the client team.
+
+## 7. Local storage, retention and replays
 
 ### 7.1 Layout
 
 ```text
-%LOCALAPPDATA%\GeneralsOnline\store\
-  objects\<aa>\<sha256>.zst        compressed objects (CDN bytes, or locally compressed on adoption)
-  releases\client\<id>.json(+.minisig)   cached manifests, re-verified on every read
-  releases\data\<id>.json(+.minisig)
-  index\client.json, index\data.json     cached release indexes
-  state.json                       highest accepted sequence per channel and index, retained pairs
-  stat-cache.json                  path -> (size, mtime, sha256) for the installed files
-  tmp\                             partial downloads, cleared at start-up
-<game dir>\.generalsonline-install.json  {channel, client:{id, sha256}, data:{id, sha256}, sequence}
+%LOCALAPPDATA%\Generals Online\          the launcher itself (installed here today)
+%LOCALAPPDATA%\GeneralsOnline\
+  client\                                client folders and releases (3.1)
+  packs\                                 pack release folders (3.2)
+  store\
+    files\<aa>\<sha256>                  uncompressed file bodies, read-only, hard-linked into
+                                         client and pack release folders (same volume)
+    manifests\client\<id>.json(+.minisig) cached client manifests, re-verified on every read
+    manifests\pack\<component>\<id>.json cached pack manifests, re-checked against their pin
+    index\...                            cached indexes
+    state.json                           highest accepted sequence per channel, index and source
+    tmp\                                 partial downloads, cleared at start-up
+  genonline.json                         the client's settings (6.8)
+  launcher.json                          launcher settings, mod setups, Options.ini sync state
+  launcher-ui.json                       UI state (last-seen notes, last selected game)
+  sessions.json                          game starts, for replay attribution (7.3)
+  Logs\, Updates\                        as today
+<Documents data>\                        Options.ini, Maps\, Save\, Replays\, Screenshots\
+<retail game folder>                     read only
 ```
 
-The store keeps objects compressed, not hardlinked into the game folder: the game folder is
-often on another volume (Steam library), and a hardlink would let a user edit or a game write
-change the stored object in place.
+Hard links make a release that changes one archive cost one archive: unchanged files are the same
+inode in every release folder that has them. Since the client now lives on the same volume, it
+shares the store with the packs, and compressed objects are no longer kept locally. Files in the
+store and in release folders are read-only; the health check (8) catches a file that was modified
+anyway and repairs it from the CDN.
 
-### 7.2 Retention and garbage collection
+### 7.2 Retention
 
-- Retained releases: the installed pair, both channels' current pairs, and every release ever
-  installed on this machine (replays need them). A future size cap (open question 6) evicts the
-  least recently used retained release that is not installed or current.
-- GC is mark and sweep: after a successful apply, every object referenced by a retained manifest
-  is kept and the rest is deleted. Releases evicted later can be re-downloaded from the CDN
-  (objects are immutable there).
+- Kept: the installed client folders and the previous release of each; every client or pack
+  release folder that is current, belongs to a mod setup, or was used by a replay the player
+  pinned with "Keep this version"; and otherwise every release used in the last 90 days (open
+  question 6 sets a size cap).
+- Garbage collection is mark and sweep: release folders not kept are deleted, then every store
+  file with a link count of one (no release folder uses it).
 
 ### 7.3 Replay playback
 
-1. Read the replay's game exe CRC and INI CRC.
-2. Find the client release whose `crc.game_exe` and the data release whose `crc.ini` match, in
-   the cached indexes (fetched fresh when online). No match: "this replay needs a version that was
-   never published by Generals Online".
-3. Fetch any missing objects, then materialize the pair into
-   `%LOCALAPPDATA%\GeneralsOnline\replay-installs\<client>+<data>\`: the pair's install-root files
-   decompressed from the store (identical files are hardlinked between replay folders, which are
-   launcher-owned and read-only), and the retail game files hardlinked from the game folder when
-   on the same volume, otherwise copied after a size warning.
-4. Start that copy with the replay. The live install, its state files and the journal are never
-   touched. Documents-rooted files (`Maps/`, `GeneralsOnlineGameData/`) need a separate user data
+1. Identify what the replay was recorded with:
+   - the launcher records each game start in `sessions.json` (time, client id, every active pack
+     and release, variants and options, mod setup); a replay written during a session is
+     attributed to it;
+   - otherwise by CRC: the replay's game exe CRC selects the client release (`crc.game_exe`),
+     and its INI CRC is matched against `stack_crc` of the channel's pointer history and the
+     `crc.ini` of the indexed official pack releases;
+   - no match: "This replay was recorded with a version or mods the launcher doesn't know."
+2. Fetch any missing release: build `client\releases\<id>\` and the pack release folders as in
+   6.3 and 6.4, without swapping anything.
+3. Start `client\releases\<id>\GeneralsOnlineZH_60.exe` (or the live folder, if it is that
+   release) with `-setCwd`, the replay, and a replay-only settings file passed with
+   `-genonline-config` that points `data_packs` at the recorded pack folders. A client release
+   without `-setCwd` cannot run outside the game folder, so replays from those releases are
+   not supported. The client folders and
+   `genonline.json` are never touched. Documents-rooted user data needs a separate user data
    folder for the replay instance (open question 4).
 
 ## 8. Health check
 
 Runs at start-up and before Play, cheap by default:
 
-1. **Files.** For every file of the installed pair, compare size and mtime with the stat cache;
-   re-hash only those that changed. A mismatch or a missing file is a **managed file modified**.
-2. **Exe CRC.** The exe file CRC-32 against the client manifest's `exe_file_crc32` (the value the
-   server gate compares). The game exe CRC is not recomputed: it is a function of the exe and the
-   two `.scb` files, which step 1 already verified by sha256.
-3. **Unmanaged overrides.** List files under `Data/INI/**` and `*.big` / `*.gib` in the install
-   root and in `GeneralsOnlineGameData/` that no installed manifest and no retail baseline lists.
-   Loose INI files override archive content and change the INI CRC.
-4. **INI CRC.** Recompute the INI CRC the way the engine does (same directory order, `Default`
-   before the override directory, archives and loose files in the engine's precedence, the line
-   normalization of `INI::load`, `XferCRC`), and compare it with the data manifest's `crc.ini`. It
-   is recomputed only when step 1 or 3 saw a change, and cached otherwise. The implementation is
-   validated against the CRCs the game logs for each published release.
+1. **Client and pack folders.** For the active client folder and each active pack release folder:
+   every listed file exists with its size and the read-only attribute; re-hash a file whose mtime
+   changed. A mismatch or a missing file is a **managed file modified**; extra files are reported.
+2. **Map packs.** Each owned map folder still holds the files its record lists (3.5); changes are
+   reported, not repaired.
+3. **Exe CRC.** The exe file CRC-32 against the client manifest's `exe_file_crc32` (the value the
+   server gate compares).
+4. **Retail scripts.** `Data/Scripts/SkirmishScripts.scb` and `MultiplayerScripts.scb` in the
+   retail game folder (or the retail archives) match the retail hashes. A mismatch is reported
+   with a hint to repair the retail install (for example the store's "verify files"); the
+   launcher never writes there.
+5. **Unmanaged overrides.** List files under `Data/INI/**` and `*.big` / `*.gib` in the retail
+   game folder that no retail baseline lists, including Generals Online files an older launcher
+   left there. The game still reads loose files from its working directory, so they override
+   archive content and change the INI CRC.
+6. **CRC.** Compute the INI CRC and the game exe CRC of the stack the game will load (retail, the
+   official packs, the active user packs with their excludes) the way the engine does
+   (`gen-ini-check`'s GO mode for the INI CRC; GenCRC's `ExeCRC` for the game exe CRC), only
+   when steps 1 to 5 saw a change, cached otherwise. For the official setup the result must equal
+   the pointer's `stack_crc`; for any other setup it decides the "Modded lobbies only" label and
+   pack classification (3.3).
 
-Result: healthy; or "modified files" with the list (managed files that differ, unmanaged INI
-overrides). **Repair** re-verifies every managed file by full hash, fetches the objects that
-differ (normally from the store) and applies them through the same journal; unmanaged overrides
-are moved, never deleted, to `<game dir>\.generalsonline-quarantine\<date>\` after confirmation.
-This replaces the community patch hash lookup (`hash_versions`, the GitHub probe): the patch
-archive is just a data file with a known sha256.
+Result: healthy; or "modified files" with the list. **Repair** re-verifies every managed file by
+full hash and restores what differs by rebuilding the release folder. Unmanaged overrides are
+moved, never deleted, to `%LOCALAPPDATA%\GeneralsOnline\quarantine\<date>\` after confirmation;
+when the retail game folder needs administrator rights, that move is the one repair step that
+goes through the elevated helper.
 
-## 9. Packing tool
+This replaces the community patch hash lookup (`hash_versions`, the
+GitHub probe).
+
+## 9. In the launcher
+
+### 9.1 Content & plugins
+
+Options > Content & plugins holds everything global and online-safe:
+
+- **Interface** packs (for example Control Bar Pro): on or off, the chosen variant ("1080p,
+  follows your resolution", or pinned), and the options (Hide IP, Hide e-mail).
+- **Maps** packs: on or off, installed and latest release.
+- **Sources**: "Add a pack by URL", each source's name, author, installed and latest release,
+  signature state, Remove.
+- The setting **"Warn about unsigned packs"** (off by default, 11.3).
+- The anti-cheat provider, folders and language, as today.
+
+### 9.2 Mods tab and mod setups
+
+- Tabs: **Play · Mods · Replays · Patch notes**.
+- The selector above Play lists the mod setups by name ("Generals Online (official)", "Test",
+  then the player's), each with an **Online** or **Modded** badge.
+- The Mods tab lists the setups and edits one: name, client (Live or Test), and the gameplay
+  packs in load order (drag to reorder, on or off), with each pack's excludes shown and the
+  resulting online status. Official packs show as required and locked; map and interface packs
+  are listed as "on in every setup".
+- "Generals Online (official)" and "Test" are built in, cannot be edited or deleted, only
+  duplicated. New setups start as a duplicate.
+- Setups are stored in the launcher's own `launcher.json` (`mod_setups`, `active_setup`). Picking
+  one only rewrites `genonline.json`'s `data_packs` (folders, tiers, order, excludes, enabled)
+  and the channel; nothing is downloaded or deleted, so switching is instant when everything is
+  installed.
+
+### 9.3 Patch notes tab
+
+- A list grouped as **Coming in this update** (target releases not installed yet), **Installed**,
+  and **Earlier** (from the indexes), filterable by component, with the note text on the right.
+- The tab shows a dot when an installed or offered release has notes the player has not opened;
+  the last-seen release per component is kept in `launcher-ui.json`.
+- Offline, cached notes show with "Notes may be out of date". A release with only a legacy
+  `notes` URL shows one "Open patch notes" line.
+- User packs' notes appear under their pack, marked with the author's name.
+
+### 9.4 Replays tab
+
+A table of the replays in the player's Replays folder: players, map, length, what it was recorded
+with (7.3), and whether it can be watched now ("Ready to watch", "Needs 241215 · 38 MB", "Needs
+[pack] 2"). A detail panel shows the players, the exact client and packs, **Watch replay**, **Keep
+this version** (pins the releases, 7.2) and **Show in folder**.
+
+## 10. Packing tool
 
 `patch_pack` (the existing example, `src/updater/pack.rs`) grows into a publisher that writes a
-**publish folder** mirroring the CDN `v2/` tree, so uploading is a plain sync.
+**publish folder** mirroring the `v2/` tree, so uploading is a plain sync.
 
 ```text
-patch_pack pack <game files folder> --publish <dir> [--client-id <id> --game-exe-crc <hex>
-                [--data-formats 6,7]] [--data-id <id> --data-format <n>] [--notes <url>]
-                [--retail <Zero Hour folder>] --release-key <file>
-patch_pack promote --publish <dir> --channel live|test --client <id> --data <id>
-                [--legacy-identity <id>] [--expires 90d] --channel-key <file>
+patch_pack client <client files> --publish <dir> --id <id> --game-exe-crc <hex>
+                  [--data-formats 6,7] [--notes notes.json] --release-key <file>
+patch_pack pack <pack files> --publish <dir> --name <name> --id <id> --data-format <n>
+                [--kind map|interface|gameplay] [--base <pack> --base-versions <range>]
+                [--exclude <path>]... [--variants variants.json] [--options options.json]
+                [--notes notes.json] [--sign <key file>]
+patch_pack promote --publish <dir> --channel live|test --client <id>
+                   --pack generals_online=<id> --pack community_patch=<id> [--optional <name>]
+                   [--legacy-identity <id>] [--expires 90d] --channel-key <file>
 patch_pack legacy --publish <dir> --channel live --out <dir>   # zip + manifest.json for C#
-patch_pack verify --publish <dir>                              # full self-check, as today
+patch_pack genhub --publish <dir> --out <dir>                  # GenHub publisher and catalog (12)
+patch_pack verify --publish <dir>                              # full self-check
 ```
 
-- `pack` splits the folder by the scope rules (3), compares each component with the previous
-  release in the publish folder, and creates a release only for a component that changed (and
-  requires its id then). It writes the new objects, the manifests, updated indexes, and signs
-  them. It computes `exe_file_crc32` and, with `--retail`, the INI CRC; the game exe CRC comes
-  from the game build.
-- `promote` writes and signs the pointer after checking that both releases exist, are compatible,
-  and that `sequence` grows. It prints the file-level difference against the channel's current
-  pair.
-- `legacy` produces the C# launcher's zip (the union of the pair's files, deterministic as
-  today) named after `legacy_identity`, and its `manifest.json`.
-- The window gains the same three steps: pick folder and ids, Pack; choose channel and pair (with
-  the difference shown), Promote; Export legacy. Keys are read from files with a passphrase
-  prompt and never stored in `patch-pack.json`.
-- `verify` re-runs the launcher's own parsing, signature, hash, scope and planning code on the
-  publish folder in a temporary sandbox, as the current self-check does.
-
-## 10. Migration
-
-### 10.1 First run on an existing install
-
-1. No `.generalsonline-install.json`. Fetch the pointer and both indexes (online needed; offline,
-   the legacy check and Play continue to work as today).
-2. Hash the installed files named by the target pair's manifests (and, if needed to identify the
-   installed releases, by the indexed releases whose `exe_file_crc32` or `crc.ini` matches the
-   installed exe and data). Files that match are **adopted**: compressed locally (zstd level 3)
-   into the store, so they never download. An object's identity is its uncompressed sha256, so
-   the local bytes need not equal the CDN bytes.
-3. A component release is "installed" if all of its files match; otherwise that component is
-   "unknown" and the update rewrites whatever differs.
-4. The deletion baseline for this one update is the legacy `.generalsonline-files.json` plus the
-   legacy `delete_before_update` list (bounded by the component scopes).
-5. Apply the target pair (6.3). From then on the install state file is authoritative.
-
-### 10.2 Coexistence with the legacy format
-
-- The CDN keeps serving `manifest.json` and the zip, produced by `patch_pack legacy` from the live
-  pair on every live promote, until the C# launcher is retired.
-- The Rust launcher uses v2 when `content_format` in `updater.settings.json` is `v2`; the legacy
-  code path (`check.rs`, `prepare.rs` zip flow) stays until cutover, behind that switch.
-- After a v2 apply the legacy marker and inventory are written (6.3 step 4), so a player who
-  goes back to the C# launcher sees a consistent install; a test-channel install simply looks
-  outdated to it and is replaced with live.
-
-### 10.3 The `execrc_60` server gate
-
-The pointer decides what to install. The gate (IEEE CRC-32 of `GeneralsOnlineZH_60.exe`) becomes
-a consistency check: after a check or apply, if the gate's value differs from the live client
-release's `exe_file_crc32`, the launcher re-fetches the pointer once (bypassing caches) and then
-shows "the server expects a different version, try again shortly". It no longer triggers an
-update by itself. During a rollout the CDN and the backend disagree for minutes; see open
-question 3.
+- `client` and `pack` write new objects, the manifest and the updated index; `client` signs, `pack`
+  signs only with `--sign`. Both refuse files outside the component's scope. `pack` computes the
+  pack's own INI CRC contribution only with `--retail`; official packs get the stack CRC at
+  `promote`.
+- `promote` checks that every release exists and that every official pack's `data_format` is in
+  the client's `data_formats`, computes `stack_crc` with `--retail`, then writes and signs the
+  pointer, printing the difference against the channel's current set.
+- User pack authors run the same `pack` command with their own publish folder and host it
+  anywhere over https; no Generals Online key is involved.
+- `legacy` produces the C# launcher's zip (the union of the client and official packs' files,
+  deterministic) named after `legacy_identity`, and its `manifest.json`.
+- `verify` re-runs the launcher's own parsing, signature, hash, scope, classification and
+  planning code on the publish folder in a temporary sandbox.
 
 ## 11. Security
 
 ### 11.1 Keys
 
 - Two minisign keys, separate from the launcher Setup key (`installer/updater.key.pub`):
-  - **release key**: signs release manifests and indexes, used by `pack`;
-  - **channel key**: signs pointers, used by `promote`.
-  Why two: stealing only the channel key lets an attacker re-point to existing signed releases
-  (no new code), bounded by the lobby's version checks; stealing only the release key installs
-  nothing without a pointer. An attacker needs both to ship code.
+  - **release key**: signs client release manifests and the client index (and may sign official
+    pack manifests and indexes);
+  - **channel key**: signs pointers.
+  Stealing only the channel key lets an attacker re-point to existing releases (no new code);
+  stealing only the release key installs nothing without a pointer.
 - Both are kept offline (encrypted minisign secret keys on the maintainers' machines, never on
-  the CDN or CI runners that upload).
-- The public keys are compiled in, as `selfupdate.rs` does (`include_str!` of
-  `installer/content-release.key.pub` and `installer/content-channel.key.pub`), each as a list
-  of trusted key ids. Rotation: ship a launcher that trusts the current and the next key, wait for
-  adoption, then sign with the next key. Revocation is a launcher update that drops a key id.
-- Verification uses the existing `minisign_verify` (prehashed signatures, as in
-  `selfupdate::verify_signature`); `zstd` is a new dependency.
+  the CDN or the upload runners).
+- The public keys are compiled in (`include_str!` of `installer/content-release.key.pub` and
+  `installer/content-channel.key.pub`), each as a list of trusted key ids. Rotation: ship a
+  launcher that trusts the current and the next key, then sign with the next key. Revocation is a
+  launcher update that drops a key id.
 
-### 11.2 What the signatures cover
+### 11.2 What must be signed
 
-The exact bytes of each JSON file. Inside: the file's `type`, `component` or `channel`, `id` and
-`sequence`, so a signed file cannot be substituted for another; the pointer pins the manifests by
-sha256, and the manifests pin every object by sha256 and size. Objects themselves are unsigned
-and need not be: their name is their hash.
+| File | Signature | Why |
+|---|---|---|
+| Channel pointer | **Required**, channel key | It decides what is mandatory and pins the official packs. |
+| Client release manifest and client index | **Required**, release key | Its files are executed. |
+| Official pack manifest | Optional | Authenticated by the pointer's sha256. |
+| Official pack index | Optional | Used for history and notes only. |
+| User pack manifest and index | Optional, author's key | See 11.3. |
 
-### 11.3 Threat model
+Objects are never signed: their name is their hash, and every manifest pins every object by
+sha256 and size.
 
-- **Compromised CDN or mirror, or MITM despite HTTPS**: cannot forge content (signatures, hashes).
-  It can withhold (offline play of the verified installed pair), replay an older pointer (refused
-  by `sequence` once a newer one was seen, bounded by `expires` otherwise) or serve garbage
-  (unreachable or invalid, never installed).
-- **Path traversal or scope escape in a manifest**: `checked_name`, scope rules and the existing
-  `plan` containment and reparse-point checks; deletions only touch paths the launcher installed.
-- **Decompression bombs and oversized responses**: per-file `zsize` / `size` caps, file caps for
-  JSON, a total release cap.
-- **Unelevated process tampering with staged files**: the elevated helper re-verifies signatures
-  and hashes before applying.
-- **Key theft**: see 11.1; one key alone is not enough to ship code.
+### 11.3 User packs
+
+- **Data only.** A pack may not list `*.exe`, `*.dll`, `*.asi`, anti-cheat paths or paths outside
+  its folder; such a manifest is rejected whatever its signature. Packs install without
+  elevation, into their own folders.
+- **Signatures are optional.** If a user pack's index or manifest has a signature, the launcher
+  verifies it and **pins** the author's public key on first install (shown to the player); later
+  updates must be signed by the same key, or the source is flagged and not updated until the
+  player accepts the new key. An unsigned pack installs on its hashes alone.
+- **Warning setting.** "Warn about unsigned packs" (Content & plugins, off by default) labels
+  unsigned packs and asks before each new release of one is installed.
+- **Never mandatory.** Only the signed pointer can make a pack mandatory.
+- The remaining risk is a deliberately malformed archive or INI that exploits the game's parser;
+  signatures would not remove it for third-party packs, so it is the game's to harden.
+
+### 11.4 Threat model
+
+- **Compromised CDN or mirror, or MITM despite HTTPS**: cannot forge the client or official
+  packs (pointer and client signatures, pinned hashes). It can withhold (offline play of the
+  installed set), replay an older pointer (refused by `sequence` once a newer one was seen,
+  bounded by `expires`) or serve garbage (unreachable or invalid, never installed).
+- **Compromised user pack host**: can change that pack's data (unsigned), or is refused (signed
+  and pinned). It cannot reach the client, the official packs or code.
+- **Path traversal or scope escape in a manifest**: `checked_name`, scope rules, the existing
+  `plan` containment and reparse-point checks; updates only ever write inside
+  `%LOCALAPPDATA%\GeneralsOnline\`, and map packs only inside map folders they own.
+- **Decompression bombs and oversized responses**: per-file `zsize` / `size` caps, JSON size
+  caps, a total release cap.
+- **Processes running as the player changing the client folder**: the client folder is writable
+  by the player, like the Documents data folder always was. This is the "malware running as the
+  user" case below; the health check (8) catches accidental changes and the anti-cheat protects
+  the running game. Code-signing the client exe matters more here, since antivirus heuristics are
+  stricter about executables under `AppData`.
 - **Out of scope**: local administrators, malware running as the user, players modifying their
   own install on purpose (the health check and the lobby CRC check handle that).
 
-## 12. Open questions for the user
+## 12. GenHub export
 
-1. Where does Generals Online ship `Data\Scripts\SkirmishScripts.scb` and
-   `MultiplayerScripts.scb` (loose, inside a GO `.big`, or only the retail copies)? They feed the
-   game exe CRC, so this proposal makes them client files.
-2. Test channel: is one install that switches pairs acceptable, or must the test client stay
-   installable side by side (today's `GeneralsOnlineZH_TestEnvironment.exe`)? And does the test
-   build pick its backend itself, or does the launcher pass something?
+`patch_pack genhub` writes, from the publish folder, a GenHub publisher definition
+(`generalsonline.publisher.json`) and a catalog (`catalog-zerohour.json`) for
+[GenHub](https://github.com/community-outpost/GenHub), so GenHub users can install and update
+Generals Online through it:
+
+- one catalog entry per component and release, each pointing at a ZIP of that release (built by
+  the command, with its SHA-256);
+- content types: the client is `gameclient`, gameplay packs `patch`, map packs `mappack`,
+  interface packs `addon`;
+- dependencies: the client requires the official packs of the pointer, with the versions the
+  pointer names; the client is exclusive with GenTool, as GenHub's own examples say.
+
+The launcher never reads these files; GenHub has no manifest signatures, so it is an export, not
+a source. The GenHub manifest format is not formally specified and changes between releases; the
+exporter pins format version 2 (`MaxSupportedManifestFormatVersion` at the time of writing) and
+is best-effort.
+
+## 13. Migration
+
+### 13.1 First run on an existing install
+
+1. No `client\live.json`. Fetch the pointer, the client manifest, the official pack manifests and
+   the indexes (online needed; offline, the legacy check and Play continue as today).
+2. **Adopt:** hash the Generals Online files in the retail game folder and in
+   `GeneralsOnlineGameData/`. Files matching the target client or an official pack release are
+   copied into the store (hard-linked only if they happen to be on the same volume), so they never
+   download.
+3. Build the client folder (6.3) and the official pack release folders (6.4); download what is
+   missing.
+4. **Settings import:** create `genonline.json` from `settings.json` and the synced `Options.ini`
+   keys (6.8), with `data_packs` for "Generals Online (official)". This is the step that switches
+   the player to `genonline.json`.
+5. **Cleanup, once:** remove the legacy Generals Online files from the retail game folder (the
+   exe, DLLs, anti-cheat files and data files, never the retail `.scb` scripts; deletion baseline:
+   the legacy
+   `.generalsonline-files.json` plus `delete_before_update`, bounded to paths a client or official
+   pack release lists, and moved to the quarantine rather than deleted). When the game folder needs
+   administrator rights this is one elevated step; if the player declines, the launcher still
+   works and the health check (8) keeps listing them as unmanaged overrides.
+6. Files Control Bar Pro installed through an earlier launcher are removed as today
+   (`controlbar.rs`); Control Bar Pro returns as an interface pack once published in this format.
+
+### 13.2 Coexistence with the legacy format
+
+- The CDN keeps serving `manifest.json` and the zip, produced by `patch_pack legacy`, until the C#
+  launcher is retired.
+- The Rust launcher uses v2 when `content_format` in `updater.settings.json` is `v2` **and** the
+  installed client reports the pack-aware data layer and `-setCwd` support (its `-describe`
+  output, 6.8); the legacy code path stays until cutover, behind that switch.
+- The C# launcher only knows the retail game folder. A player who goes back to it gets a full
+  legacy reinstall there, which is safe: old clients ignore the folders under `%LOCALAPPDATA%`,
+  and without the launcher a new client falls back to `settings.json` only when `genonline.json`
+  is missing (6.8).
+
+### 13.3 The `execrc_60` server gate
+
+The pointer decides what to install. The gate (IEEE CRC-32 of `GeneralsOnlineZH_60.exe`) becomes a
+consistency check: if it differs from the live client release's `exe_file_crc32`, the launcher
+re-fetches the pointer once (bypassing caches) and then shows "the server expects a different
+version, try again shortly". See open question 3.
+
+## 14. Open questions
+
+1. Answered: Generals Online ships no `SkirmishScripts.scb` or `MultiplayerScripts.scb`; it uses
+   the retail copies, which the health check verifies by hash (3.1, 8).
+2. Easy Anti-Cheat outside Program Files: does EAC (its launcher, the `EasyAntiCheat\` folder next
+   to the exe in `client\live\`, and the service installed elevated) work with the game in a
+   per-user folder? Not verified; it needs a real test install before the layout is final.
+   Running from that folder at all needs `-setCwd` in the client (6.8).
 3. Can the backend serve `execrc_60` from the live pointer (or accept a set of CRCs during a
    rollout), so the gate and the CDN cannot disagree?
-4. Replays: can the game be told to use a separate user data folder (for `Maps/` and
-   `GeneralsOnlineGameData/`), so a replay instance never touches the live Documents content?
-5. Pointer expiry: is 90 days with offline re-signing acceptable, or should expiry be shorter
-   with a re-sign job (which puts the channel key on a server)?
-6. Store size: keep every installed release forever, or cap it (for example 20 GB, LRU)?
-7. Can the game build publish the game exe CRC (as logged by `generateExeCRC`) per build, for
-   the client manifest's `crc.game_exe`?
-8. Local INI CRC: is reimplementing the engine's INI CRC in the launcher acceptable (validated
-   against the game's logged CRCs), or should v1 rely on file verification plus the unmanaged
-   override scan only?
+4. Replays: can the game be told to use a separate user data folder, so a replay instance never
+   touches the live Documents content?
+5. Pointer expiry: is 90 days with offline re-signing acceptable?
+6. Storage cap: keep releases for 90 days plus pinned ones, or a size cap (for example 20 GB)?
+7. Can the game build publish the game exe CRC per build, for the client manifest's
+   `crc.game_exe`?
+8. Is `gen-ini-check`'s GO mode (and a port of GenCRC's `ExeCRC`) the agreed reference for the
+   launcher's CRC computation, with a check against the game's version label value?
+9. Client data layer (#648): it must load pack folders from `genonline.json`'s `data_packs` in
+   tier order, honour per-tier `exclude` lists including the two retail `.scb` scripts, and read a
+   replay-only settings file. Key names and the `-describe` `data_layer` block are deferred until
+   the CRC port (6.8).
+10. Who writes and approves notes for the client, `generals_online` and `community_patch`, and is
+    plain headings plus items enough?
+11. Control Bar Pro: who publishes it as an interface pack (the Generals Online team mirroring
+    gentool.net's files with hashes, or its author)?
+12. Should the game embed the active pack releases in replays, so 7.3 does not depend on the
+    launcher's session log?
