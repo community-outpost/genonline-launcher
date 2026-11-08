@@ -66,7 +66,8 @@ component Blip inherits Rectangle {
 
 // The launcher hero radar (design A10): a square of `size` drawn on a 560-unit grid with a green
 // core glow, four rings, a rotating sweep, one blip per open lobby (at most five), a radial fade
-// into the hero ground and the Generals Online van in the middle.
+// of the map towards the outer ring and the Generals Online van in the middle; transparent around
+// it, so the key art behind shows.
 export component Radar inherits Rectangle {
     // Real data: the number of open lobbies drives how many blips show. Blip positions are
     // decorative; the API has no location data.
@@ -84,8 +85,8 @@ export component Radar inherits Rectangle {
         // Core glow: #1F4430 fading out at 72% of the radius. Slint's default radial radius is
         // half the diagonal, so CSS closest-side stops are scaled by 1/sqrt(2).
         Rectangle {
-            // Opaque stops: the hero ground is the same colour, and it keeps the falloff smooth.
-            background: @radial-gradient(circle, #1F4430 0%, Theme.hero 50.9%);
+            // Fades to transparent, so the key art behind the radar shows around it.
+            background: @radial-gradient(circle, #1F4430 0%, #1F443000 50.9%);
         }
         // World dot map (viewBox 360 x 134) across the full radar width; the fade below blends
         // its ends into the hero ground.
@@ -94,6 +95,8 @@ export component Radar inherits Rectangle {
             y: (root.height - self.height) / 2;
             width: root.width;
             height: self.width * 134 / 360;
+            // The map fades out towards the outer ring inside the SVG itself (a radial mask), so no
+            // opaque fade layer covers the key art behind the radar.
             source: @image-url("../assets/world-dots.svg");
             image-fit: fill;
             opacity: 0.4;
@@ -105,7 +108,8 @@ export component Radar inherits Rectangle {
             height: self.width;
             border-radius: self.width / 2;
             border-width: 1px;
-            border-color: Theme.green.with-alpha(0.2);
+            // The outer rings fade out.
+            border-color: Theme.green.with-alpha(0.22 * (1 - i * 0.18));
         }
     }
     // Sweep: fading wedges whose geometry follows the rotation (one turn every 5 seconds).
@@ -179,10 +183,6 @@ export component Radar inherits Rectangle {
     if root.lobbies > 3: Blip { cx: 437.5 * root.u; cy: 224.4 * root.u; radius: 3 * root.u; offset: 0.85; }
     // India (248.75, 46.25)
     if root.lobbies > 4: Blip { cx: 386.9 * root.u; cy: 247.7 * root.u; radius: 3 * root.u; offset: 0.5; }
-    // Fade into the hero ground from 62% of the radius (closest-side stops scaled by 1/sqrt(2)).
-    Rectangle {
-        background: @radial-gradient(circle, #0A121000 0%, #0A121000 43.8%, Theme.hero 70.7%);
-    }
     // The radar centre: the Generals Online van, 140 units wide on the 560 grid and lifted so its
     // wheels sit on the centre, over a soft ground shadow; a slow ring pulses out from under it.
     Blip {

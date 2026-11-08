@@ -975,7 +975,7 @@ msgstr "Durchsuchen"
 msgid "Check the details before your setup is saved."
 msgstr "Prüfe die Angaben, bevor deine Einrichtung gespeichert wird."
 
-#: ui/screens/installer.slint ui/screens/launcher.slint ui/screens/options.slint
+#: ui/screens/installer.slint ui/screens/options.slint
 msgid "Community patch"
 msgstr "Community-Patch"
 
@@ -1084,14 +1084,6 @@ msgid "Your game folder and language are saved for this launcher."
 msgstr "Spielordner und Sprache werden für diesen Launcher gespeichert."
 
 #: ui/screens/launcher.slint
-msgid "Anti-cheat"
-msgstr "Anti-Cheat"
-
-#: ui/screens/launcher.slint
-msgid "Channel"
-msgstr "Kanal"
-
-#: ui/screens/launcher.slint
 msgid "Coming soon"
 msgstr "Demnächst"
 
@@ -1104,8 +1096,8 @@ msgid "Discord"
 msgstr "Discord"
 
 #: ui/screens/launcher.slint
-msgid "Game runtime"
-msgstr "Spiel-Laufzeit"
+msgid "Game client"
+msgstr "Spielclient"
 
 #: ui/screens/launcher.slint
 msgid "Games"
@@ -1124,12 +1116,8 @@ msgid "Join us on Discord"
 msgstr "Tritt uns auf Discord bei"
 
 #: ui/screens/launcher.slint
-msgid "Live client"
-msgstr "Live-Client"
-
-#: ui/screens/launcher.slint
-msgid "Opens Troubleshooting"
-msgstr "Öffnet die Fehlerbehebung"
+msgid "Live"
+msgstr "Live"
 
 #: ui/screens/launcher.slint
 msgid "Options"
@@ -1144,12 +1132,16 @@ msgid "Settings for Generals and Zero Hour"
 msgstr "Einstellungen für Generals und Zero Hour"
 
 #: ui/screens/launcher.slint
+msgid "Test"
+msgstr "Test"
+
+#: ui/screens/launcher.slint
 msgid "Test build"
 msgstr "Test-Build"
 
 #: ui/screens/launcher.slint
-msgid "Test environment"
-msgstr "Testumgebung"
+msgid "Version {}"
+msgstr "Version {}"
 
 #: ui/screens/launcher.slint
 msgid "What's new in {}"
@@ -1164,6 +1156,10 @@ msgid "open lobby"
 msgid_plural "open lobbies"
 msgstr[0] "offene Lobby"
 msgstr[1] "offene Lobbys"
+
+#: ui/screens/options.slint
+msgid "Anti-cheat"
+msgstr "Anti-Cheat"
 
 #: ui/screens/options.slint
 msgid "Anti-cheat service"
@@ -1270,6 +1266,10 @@ msgid "Open logs folder"
 msgstr "Protokolle öffnen"
 
 #: ui/screens/options.slint
+msgid "Provider"
+msgstr "Anbieter"
+
+#: ui/screens/options.slint
 msgid "Release notes"
 msgstr "Versionshinweise"
 
@@ -1340,6 +1340,10 @@ msgstr "Nicht übernommene Änderungen: {}"
 #: ui/screens/options.slint
 msgid "Undo last reset"
 msgstr "Letzten Reset rückgängig"
+
+#: ui/screens/options.slint
+msgid "Used when the game starts online; applies at the next launch"
+msgstr "Wird beim Online-Start des Spiels verwendet; gilt ab dem nächsten Start"
 
 #: ui/screens/options.slint
 msgid "Visual C++ runtime (x86)"

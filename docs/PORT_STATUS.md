@@ -61,7 +61,7 @@ Tracks [`PORTING_SPEC.md`](PORTING_SPEC.md) against the Rust code. Section numbe
 - [x] 9.2 Installation integrity and the read side of `.generalsonline-files.json` (`integrity`, `inventory`)
 - [x] 14.3 COPY REPORT: format checked byte for byte against the C# code, deterministic user-name scramble checked against values produced by the C# implementation (`diagnostics::report`)
 - [x] 14.4 Diagnostics: local checks, DNS, ICMP (`IcmpSendEcho`), geolocation, stats API, update source, STUN and NAT classification, TURN, Cloudflare speed test; two concurrent groups with a per-check timeout, cancellable (`diagnostics`)
-- [x] Options > Troubleshooting (list, run, cancel, copy report, open logs, repair map cache) and Content & plugins (patch, integrity, folders), home patch fact from the real detector (`options_ui`, `ui/state.slint`)
+- [x] Options > Troubleshooting (list, run, cancel, copy report, open logs, repair map cache) and Content & plugins (anti-cheat provider picker listing the installed providers, Easy Anti-Cheat and GenOnline Anti-Cheat, written to `settings.json` `plugins.anticheat` at once; patch, integrity, folders), home patch fact from the real detector (`options_ui`, `ui/state.slint`)
 
 ## Phase 4 (Options: Gameplay, Display, Audio, Social)
 

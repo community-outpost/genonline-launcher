@@ -979,7 +979,7 @@ msgstr "Обзор"
 msgid "Check the details before your setup is saved."
 msgstr "Проверьте данные, прежде чем настройка будет сохранена."
 
-#: ui/screens/installer.slint ui/screens/launcher.slint ui/screens/options.slint
+#: ui/screens/installer.slint ui/screens/options.slint
 msgid "Community patch"
 msgstr "Community patch"
 
@@ -1088,14 +1088,6 @@ msgid "Your game folder and language are saved for this launcher."
 msgstr "Папка игры и язык сохраняются для этого лаунчера."
 
 #: ui/screens/launcher.slint
-msgid "Anti-cheat"
-msgstr "Античит"
-
-#: ui/screens/launcher.slint
-msgid "Channel"
-msgstr "Канал"
-
-#: ui/screens/launcher.slint
 msgid "Coming soon"
 msgstr "Скоро"
 
@@ -1108,8 +1100,8 @@ msgid "Discord"
 msgstr "Discord"
 
 #: ui/screens/launcher.slint
-msgid "Game runtime"
-msgstr "Игровая среда"
+msgid "Game client"
+msgstr "Игровой клиент"
 
 #: ui/screens/launcher.slint
 msgid "Games"
@@ -1128,12 +1120,8 @@ msgid "Join us on Discord"
 msgstr "Присоединяйтесь к нам в Discord"
 
 #: ui/screens/launcher.slint
-msgid "Live client"
-msgstr "Основной клиент"
-
-#: ui/screens/launcher.slint
-msgid "Opens Troubleshooting"
-msgstr "Открывает диагностику"
+msgid "Live"
+msgstr "Основной"
 
 #: ui/screens/launcher.slint
 msgid "Options"
@@ -1148,12 +1136,16 @@ msgid "Settings for Generals and Zero Hour"
 msgstr "Настройки для Generals и Zero Hour"
 
 #: ui/screens/launcher.slint
+msgid "Test"
+msgstr "Тестовый"
+
+#: ui/screens/launcher.slint
 msgid "Test build"
 msgstr "Тестовая сборка"
 
 #: ui/screens/launcher.slint
-msgid "Test environment"
-msgstr "Тестовая среда"
+msgid "Version {}"
+msgstr "Версия {}"
 
 #: ui/screens/launcher.slint
 msgid "What's new in {}"
@@ -1169,6 +1161,10 @@ msgid_plural "open lobbies"
 msgstr[0] "открытое лобби"
 msgstr[1] "открытых лобби"
 msgstr[2] "открытых лобби"
+
+#: ui/screens/options.slint
+msgid "Anti-cheat"
+msgstr "Античит"
 
 #: ui/screens/options.slint
 msgid "Anti-cheat service"
@@ -1275,6 +1271,10 @@ msgid "Open logs folder"
 msgstr "Открыть папку журналов"
 
 #: ui/screens/options.slint
+msgid "Provider"
+msgstr "Поставщик"
+
+#: ui/screens/options.slint
 msgid "Release notes"
 msgstr "Примечания к релизу"
 
@@ -1345,6 +1345,10 @@ msgstr "Непримененные изменения: {}"
 #: ui/screens/options.slint
 msgid "Undo last reset"
 msgstr "Отменить последний сброс"
+
+#: ui/screens/options.slint
+msgid "Used when the game starts online; applies at the next launch"
+msgstr "Используется при запуске игры онлайн; применяется при следующем запуске"
 
 #: ui/screens/options.slint
 msgid "Visual C++ runtime (x86)"

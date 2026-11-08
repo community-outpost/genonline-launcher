@@ -2,7 +2,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use generals_online_prototype::{
-    Language, Session, Stage,
+    Language, Session, Stage, anticheat,
     api::{self, StatsClient},
     app_state::{self, GameMonitor, Home, LauncherState, SetupChoice},
     config::UpdaterSettings,
@@ -18,7 +18,9 @@ use generals_online_prototype::{
     patch_watch::PatchWatcher,
     paths::AppPaths,
     process::{self, ProcessTable, SystemProcessTable, SystemSpawner},
-    restart, shell, text, tr,
+    restart,
+    settings::json::GameSettingsFile,
+    shell, text, tr,
     updater::{
         self, Cancel, ManifestCheck, Progress, Sources, UpdateClient, UpdateError,
         helper::{self, RunasElevator},
@@ -217,8 +219,26 @@ fn apply_home(ui: &App, shared: &mut Shared, home: Home) {
         language,
     )));
     ui.set_release_installed(home.release.is_some());
+    apply_anticheat_choice(ui, &home);
     shared.home = Some(home);
     apply_page(ui, shared);
+}
+
+/// Options > Content & plugins offers the installed anti-cheat providers, the one in use selected.
+fn apply_anticheat_choice(ui: &App, home: &Home) {
+    let options: Vec<slint::SharedString> = home
+        .anticheat_installed
+        .iter()
+        .map(|provider| anticheat::display_name(provider).into())
+        .collect();
+    let index = home
+        .anticheat_installed
+        .iter()
+        .position(|provider| provider.eq_ignore_ascii_case(&home.anticheat_provider))
+        .map_or(0, |i| i as i32);
+    let content = ui.global::<ContentInfo>();
+    content.set_anticheat_options(slint::ModelRc::new(slint::VecModel::from(options)));
+    content.set_anticheat_index(index);
 }
 
 /// The home view of the current state: the status list, the play bar's end column and the notice.
@@ -2030,6 +2050,37 @@ fn wire_launcher(ui: &App, state: &State) {
             log::error("Settings", "Could not save the selected game", &error);
         }
     });
+
+    // Options > Content & plugins: the anti-cheat provider, written to settings.json at once.
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    ui.global::<ContentInfo>()
+        .on_anticheat_selected(move |index| {
+            let Some(ui) = weak.upgrade() else { return };
+            let (provider, settings_json) = {
+                let s = shared.borrow();
+                let Some(home) = &s.home else { return };
+                let Some(provider) = usize::try_from(index)
+                    .ok()
+                    .and_then(|i| home.anticheat_installed.get(i).copied())
+                else {
+                    return;
+                };
+                if provider.eq_ignore_ascii_case(&home.anticheat_provider) {
+                    return;
+                }
+                (provider, s.paths.settings_json())
+            };
+            match GameSettingsFile::update(&settings_json, |settings| {
+                settings.plugins.anticheat = provider.to_owned();
+            }) {
+                Ok(()) => log::info("Settings", &format!("Anti-cheat provider: {provider}")),
+                Err(error) => {
+                    log::error("Settings", "Could not save the anti-cheat provider", &error)
+                }
+            }
+            // Re-read what is saved: the picker and the home follow the file.
+            spawn_home_refresh(&ui, &shared);
+        });
 
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.on_channel_changed(move |index| {

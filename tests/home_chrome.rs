@@ -127,7 +127,7 @@ fn the_title_bar_only_drags_and_the_rail_navigates() {
     let counter = helped.clone();
     app.on_open_discord(move || counter.set(counter.get() + 1));
 
-    // Discord is a pill in the bottom end corner of the radar side, not in the title bar.
+    // Discord is a pill in the top end corner of the radar side, under the title bar.
     let discord = element(&app, AccessibleRole::Button, "Discord");
     assert_eq!(
         discord.accessible_description().as_deref(),
@@ -135,8 +135,8 @@ fn the_title_bar_only_drags_and_the_rail_navigates() {
     );
     let (x, y) = centre(&discord);
     assert!(
-        x > RAIL + 320. && y > 400. && y < 600. - 96.,
-        "radar side, bottom: {x} {y}"
+        x > RAIL + 320. && y > 32. && y < 80.,
+        "radar side, top: {x} {y}"
     );
     click(&app, x, y);
     assert_eq!((helped.get(), dragged.get()), (1, 0));
@@ -178,7 +178,7 @@ fn the_tab_bar_exists_only_with_more_than_one_page() {
     let app = home();
     assert!(
         elements(&app, AccessibleRole::Tab, "Play").is_empty(),
-        "patch notes are off: one page, no tab bar"
+        "patch notes are off: one page, no tabs"
     );
 
     app.set_patch_notes_enabled(true);
@@ -186,87 +186,130 @@ fn the_tab_bar_exists_only_with_more_than_one_page() {
     slint::platform::update_timers_and_animations();
     let play = element(&app, AccessibleRole::Tab, "Play");
     let notes = element(&app, AccessibleRole::Tab, "Patch notes");
+    assert_eq!(play.accessible_item_selected(), Some(true));
     let (play_at, notes_at) = (play.absolute_position(), notes.absolute_position());
-    assert_eq!(
-        play_at.x,
-        RAIL + 28.,
-        "start-aligned on the gutter beside the rail"
+    // A pill centred on the hero's top edge, Play first.
+    let centre_x = (play_at.x + notes_at.x + notes.size().width) / 2.;
+    assert!(
+        (centre_x - (RAIL + (960. - RAIL) / 2.)).abs() < 4.,
+        "centred on the hero: {centre_x}"
     );
-    assert!(notes_at.x > play_at.x + play.size().width);
-    assert!(play_at.y >= 32., "below the title bar");
+    assert!(notes_at.x > play_at.x);
+    assert!(
+        play_at.y >= 32. && play_at.y < 32. + 56.,
+        "on the hero's top edge: {play_at:?}"
+    );
 
-    // Mirrored: the tabs start at the right gutter.
+    // Mirrored: Play is the rightmost tab.
     app.global::<Locale>().set_rtl(true);
     slint::platform::update_timers_and_animations();
     let play = element(&app, AccessibleRole::Tab, "Play");
-    assert_eq!(
-        play.absolute_position().x + play.size().width,
-        960. - RAIL - 28.
-    );
+    let notes = element(&app, AccessibleRole::Tab, "Patch notes");
+    assert!(play.absolute_position().x > notes.absolute_position().x);
     app.global::<Locale>().set_rtl(false);
 
-    // Switching the feature off again removes the bar and the hero takes the space back.
+    // Switching the feature off again removes the tabs.
     app.set_patch_notes_enabled(false);
     slint::platform::update_timers_and_animations();
     assert!(elements(&app, AccessibleRole::Tab, "Play").is_empty());
 }
 
 #[test]
-fn the_status_rows_list_the_health_and_open_troubleshooting() {
+fn the_client_selector_sits_above_play_and_opens_the_client_menu() {
     let app = home();
-    let healthy = element(&app, AccessibleRole::Button, "Anti-cheat: Ready");
-    assert_eq!(
-        healthy.accessible_description().as_deref(),
-        Some("Opens Troubleshooting")
-    );
-    element(&app, AccessibleRole::Button, "Community patch: 1.0.1");
-    element(&app, AccessibleRole::Button, "Game runtime: Installed");
+    // Without a test client the selector is a label: the client and its version, no menu.
+    app.set_has_test_client(false);
+    app.set_release_text("240117".into());
+    slint::platform::update_timers_and_animations();
+    let selector = element(&app, AccessibleRole::Button, "Game client");
+    assert_eq!(selector.accessible_enabled(), Some(false));
+    assert_eq!(selector.accessible_value().as_deref(), Some("Live 240117"));
+    let (at, size) = (selector.absolute_position(), selector.size());
+    assert_eq!((size.width, size.height), (260., 52.));
+    assert_eq!(at.x, RAIL + 28.);
+    assert_eq!(at.y + size.height, 600. - 28. - 60. - 8., "8 px above Play");
 
+    // With a test client it opens the menu upward; picking Test switches and closes it.
+    app.set_has_test_client(true);
+    slint::platform::update_timers_and_animations();
+    let picked = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = picked.clone();
+    app.on_channel_changed(move |index| log.borrow_mut().push(index));
+    let selector = element(&app, AccessibleRole::Button, "Game client");
+    assert_eq!(selector.accessible_enabled(), Some(true));
+    let (x, y) = centre(&selector);
+    click(&app, x, y);
+    let test = element(&app, AccessibleRole::Button, "Test");
+    assert_eq!(test.accessible_item_selected(), Some(false));
+    assert!(
+        test.absolute_position().y + test.size().height < at.y,
+        "the menu opens upward"
+    );
+    let (x, y) = centre(&test);
+    click(&app, x, y);
+    assert_eq!(app.get_channel(), 1);
+    assert_eq!(*picked.borrow(), [1]);
+    assert!(
+        elements(&app, AccessibleRole::Button, "Live").is_empty(),
+        "closed"
+    );
+    assert_eq!(
+        element(&app, AccessibleRole::Button, "Game client")
+            .accessible_value()
+            .as_deref(),
+        Some("Test Test build")
+    );
+
+    // Picking the client in use again changes nothing; a click elsewhere closes the menu.
+    let (x, y) = centre(&element(&app, AccessibleRole::Button, "Game client"));
+    click(&app, x, y);
+    let (x, y) = centre(&element(&app, AccessibleRole::Button, "Test"));
+    click(&app, x, y);
+    assert_eq!(*picked.borrow(), [1]);
+    let (x, y) = centre(&element(&app, AccessibleRole::Button, "Game client"));
+    click(&app, x, y);
+    click(&app, 700., 300.);
+    assert!(elements(&app, AccessibleRole::Button, "Live").is_empty());
+
+    // The secondary action stays visible beside Play.
+    let offline = Rc::new(Cell::new(0));
+    let counter = offline.clone();
+    app.on_secondary_action(move || counter.set(counter.get() + 1));
+    app.set_secondary_text("Play offline".into());
+    app.set_secondary_enabled(true);
+    slint::platform::update_timers_and_animations();
+    let link = element(&app, AccessibleRole::Button, "Play offline");
+    assert!(
+        link.absolute_position().x > RAIL + 28. + 260.,
+        "beside the button"
+    );
+    let (x, y) = centre(&link);
+    click(&app, x, y);
+    assert_eq!(offline.get(), 1);
+}
+
+#[test]
+fn the_home_has_no_install_status_lines() {
+    let app = home();
+    // Healthy or not, the install facts are not listed on the home: a problem is the notice's
+    // job (with its button), and Options > Troubleshooting has the details.
     app.set_anticheat_value("Not installed".into());
     app.set_anticheat_warn(true);
     app.set_patch_value("Missing \u{b7} repair".into());
     app.set_patch_warn(true);
+    app.set_runtime_value("Missing".into());
+    app.set_runtime_warn(true);
     slint::platform::update_timers_and_animations();
-    // The three rows are on the start side, one under the other, inside the 320 px panel.
-    let rows: Vec<ElementHandle> = [
+    for label in [
         "Anti-cheat: Not installed",
         "Community patch: Missing \u{b7} repair",
-        "Game runtime: Installed",
-    ]
-    .iter()
-    .map(|label| element(&app, AccessibleRole::Button, label))
-    .collect();
-    let mut bottom = 0.;
-    for row in &rows {
-        let (at, size) = (row.absolute_position(), row.size());
+        "Game runtime: Missing",
+    ] {
         assert!(
-            at.x >= RAIL && at.x + size.width <= RAIL + 320.,
-            "inside the panel: {at:?} {size:?}"
+            elements(&app, AccessibleRole::Button, label).is_empty(),
+            "{label}"
         );
-        assert!(at.y >= bottom && at.y + size.height <= 600. - 96.);
-        bottom = at.y + size.height;
     }
-
-    // A click (or the accessible action: Space and Enter go through the same callback) opens
-    // Options > Troubleshooting.
-    let (x, y) = centre(&rows[1]);
-    click(&app, x, y);
-    assert_eq!((app.get_launcher_view(), app.get_options_tab()), (1, 5));
-    app.set_launcher_view(0);
-    slint::platform::update_timers_and_animations();
-    element(&app, AccessibleRole::Button, "Game runtime: Installed")
-        .invoke_accessible_default_action();
-    assert_eq!((app.get_launcher_view(), app.get_options_tab()), (1, 5));
-
-    // While the game runs or an update installs, Options is off and so are the rows.
-    app.set_launcher_view(0);
-    app.set_options_enabled(false);
-    slint::platform::update_timers_and_animations();
-    let row = element(&app, AccessibleRole::Button, "Anti-cheat: Not installed");
-    assert_eq!(row.accessible_enabled(), Some(false));
-    let (x, y) = centre(&row);
-    click(&app, x, y);
-    assert_eq!(app.get_launcher_view(), 0);
 }
 
 #[test]
@@ -274,12 +317,10 @@ fn the_panel_moves_to_the_end_side_in_a_right_to_left_language() {
     let app = home();
     app.global::<Locale>().set_rtl(true);
     slint::platform::update_timers_and_animations();
-    let row = element(&app, AccessibleRole::Button, "Anti-cheat: Ready");
-    let (at, size) = (row.absolute_position(), row.size());
-    assert!(
-        at.x >= 960. - RAIL - 320. && at.x + size.width <= 960. - RAIL,
-        "{at:?} {size:?}"
-    );
+    // The column, with the client selector, is at the right, beside the rail.
+    let selector = element(&app, AccessibleRole::Button, "Game client");
+    let (at, size) = (selector.absolute_position(), selector.size());
+    assert_eq!(at.x + size.width, 960. - RAIL - 28., "{at:?} {size:?}");
     // The title bar controls stay in the top-right corner.
     assert_eq!(
         element(&app, AccessibleRole::Button, "Close")
@@ -322,7 +363,7 @@ fn the_notice_button_calls_back() {
 }
 
 #[test]
-fn the_test_data_folder_sits_at_the_bottom_of_the_panel_and_wraps() {
+fn the_test_data_folder_is_not_on_the_home() {
     let app = home();
     app.set_storage_note(
         "Test data folder: C:\\Temp\\a-rather-long-folder-name-that-does-not-fit-on-one-line\\x"
@@ -335,19 +376,7 @@ fn the_test_data_folder_sits_at_the_bottom_of_the_panel_and_wraps() {
                 .is_some_and(|l| l.starts_with("Test data folder"))
         })
         .find_all();
-    let note = note.first().expect("the sandbox note is shown");
-    let (at, size) = (note.absolute_position(), note.size());
-    assert_eq!(at.x, RAIL + 28., "start gutter");
-    assert!(at.x + size.width <= RAIL + 320. - 24., "inside the panel");
-    assert!(
-        size.height > 20.,
-        "wrapped onto more than one line: {size:?}"
-    );
-    assert_eq!(
-        at.y + size.height,
-        600. - 96. - 14.,
-        "14 px above the play bar"
-    );
+    assert!(note.is_empty(), "the sandbox note belongs to Options only");
 }
 
 #[test]
@@ -414,7 +443,7 @@ fn the_game_rail_switches_between_zero_hour_and_generals() {
     let (x, y) = centre(&element(&app, AccessibleRole::Button, "Go to Zero Hour"));
     click(&app, x, y);
     assert_eq!(app.get_game(), 0);
-    element(&app, AccessibleRole::Button, "Anti-cheat: Ready");
+    assert!(elements(&app, AccessibleRole::Button, "Go to Zero Hour").is_empty());
 
     // Choosing a game from Options goes back to the home.
     app.set_launcher_view(1);

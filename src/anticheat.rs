@@ -25,6 +25,26 @@ pub fn is_available(game_dir: &Path, provider: &str) -> bool {
     directory.is_dir() && has_extension(&directory, "json") && has_extension(&directory, "dll")
 }
 
+/// The providers the launcher knows, in the order they are offered.
+pub const PROVIDERS: [&str; 2] = [ANTICHEAT_EASY, ANTICHEAT_GENERALS_ONLINE];
+
+/// The name of a provider for the UI (product names, not translated).
+pub fn display_name(provider: &str) -> &'static str {
+    if provider.eq_ignore_ascii_case(ANTICHEAT_EASY) {
+        "Easy Anti-Cheat"
+    } else {
+        "GenOnline Anti-Cheat"
+    }
+}
+
+/// The known providers installed in `game_dir`, in [`PROVIDERS`] order.
+pub fn installed(game_dir: &Path) -> Vec<&'static str> {
+    PROVIDERS
+        .into_iter()
+        .filter(|provider| is_available(game_dir, provider))
+        .collect()
+}
+
 /// Easy Anti-Cheat when available, else the built-in provider (also the final fallback).
 pub fn preferred_available(game_dir: &Path) -> &'static str {
     if is_available(game_dir, ANTICHEAT_EASY) {

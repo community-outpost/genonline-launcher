@@ -341,6 +341,7 @@ impl HomeFixture {
             patch_enabled: true,
             anticheat_provider: "easyanticheat".into(),
             anticheat_available: true,
+            anticheat_installed: vec!["easyanticheat"],
             eac_launcher: Some(EacLauncherFile {
                 name: EAC_EXE.to_owned(),
                 present: !self.eac_launcher_missing,

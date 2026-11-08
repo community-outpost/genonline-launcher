@@ -432,6 +432,8 @@ pub struct Home {
     pub patch_enabled: bool,
     pub anticheat_provider: String,
     pub anticheat_available: bool,
+    /// The known providers installed in the game folder (the Options picker offers these).
+    pub anticheat_installed: Vec<&'static str>,
     /// The Easy Anti-Cheat launcher the selected client starts online and whether it is in the
     /// game folder (`None`: Easy Anti-Cheat is not used for it). A missing file makes Play fail.
     pub eac_launcher: Option<process::EacLauncherFile>,
@@ -469,6 +471,7 @@ pub fn gather_home(
         patch_enabled: version::community_patch_enabled(settings.as_ref()),
         anticheat_provider: provider,
         anticheat_available: available,
+        anticheat_installed: anticheat::installed(game_dir),
         eac_launcher: process::eac_launcher_file(
             game_dir,
             clients,

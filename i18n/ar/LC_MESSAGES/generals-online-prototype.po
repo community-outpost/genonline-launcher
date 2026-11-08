@@ -991,7 +991,7 @@ msgstr "استعراض"
 msgid "Check the details before your setup is saved."
 msgstr "راجع التفاصيل قبل حفظ الإعداد."
 
-#: ui/screens/installer.slint ui/screens/launcher.slint ui/screens/options.slint
+#: ui/screens/installer.slint ui/screens/options.slint
 msgid "Community patch"
 msgstr "Community patch"
 
@@ -1100,14 +1100,6 @@ msgid "Your game folder and language are saved for this launcher."
 msgstr "يُحفظ مجلد اللعبة واللغة لهذا المشغّل."
 
 #: ui/screens/launcher.slint
-msgid "Anti-cheat"
-msgstr "مكافحة الغش"
-
-#: ui/screens/launcher.slint
-msgid "Channel"
-msgstr "القناة"
-
-#: ui/screens/launcher.slint
 msgid "Coming soon"
 msgstr "قريبًا"
 
@@ -1120,8 +1112,8 @@ msgid "Discord"
 msgstr "Discord"
 
 #: ui/screens/launcher.slint
-msgid "Game runtime"
-msgstr "بيئة تشغيل اللعبة"
+msgid "Game client"
+msgstr "عميل اللعبة"
 
 #: ui/screens/launcher.slint
 msgid "Games"
@@ -1140,12 +1132,8 @@ msgid "Join us on Discord"
 msgstr "انضم إلينا على Discord"
 
 #: ui/screens/launcher.slint
-msgid "Live client"
-msgstr "العميل الرسمي"
-
-#: ui/screens/launcher.slint
-msgid "Opens Troubleshooting"
-msgstr "يفتح استكشاف الأخطاء"
+msgid "Live"
+msgstr "الرسمي"
 
 #: ui/screens/launcher.slint
 msgid "Options"
@@ -1160,12 +1148,16 @@ msgid "Settings for Generals and Zero Hour"
 msgstr "إعدادات Generals و Zero Hour"
 
 #: ui/screens/launcher.slint
+msgid "Test"
+msgstr "اختبار"
+
+#: ui/screens/launcher.slint
 msgid "Test build"
 msgstr "إصدار تجريبي"
 
 #: ui/screens/launcher.slint
-msgid "Test environment"
-msgstr "بيئة اختبار"
+msgid "Version {}"
+msgstr "الإصدار {}"
 
 #: ui/screens/launcher.slint
 msgid "What's new in {}"
@@ -1184,6 +1176,10 @@ msgstr[2] "ردهتان مفتوحتان"
 msgstr[3] "ردهات مفتوحة"
 msgstr[4] "ردهة مفتوحة"
 msgstr[5] "ردهة مفتوحة"
+
+#: ui/screens/options.slint
+msgid "Anti-cheat"
+msgstr "مكافحة الغش"
 
 #: ui/screens/options.slint
 msgid "Anti-cheat service"
@@ -1290,6 +1286,10 @@ msgid "Open logs folder"
 msgstr "فتح مجلد السجلات"
 
 #: ui/screens/options.slint
+msgid "Provider"
+msgstr "المزوّد"
+
+#: ui/screens/options.slint
 msgid "Release notes"
 msgstr "ملاحظات الإصدار"
 
@@ -1360,6 +1360,10 @@ msgstr "تغييرات غير مطبّقة: {}"
 #: ui/screens/options.slint
 msgid "Undo last reset"
 msgstr "التراجع عن آخر إعادة ضبط"
+
+#: ui/screens/options.slint
+msgid "Used when the game starts online; applies at the next launch"
+msgstr "يُستخدم عند تشغيل اللعبة عبر الإنترنت؛ يُطبَّق في التشغيل التالي"
 
 #: ui/screens/options.slint
 msgid "Visual C++ runtime (x86)"
