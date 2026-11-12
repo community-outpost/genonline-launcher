@@ -616,8 +616,14 @@ mod tests {
         assert!(!s.launcher_updates.enabled);
         assert_eq!(s.community_patch.hash_versions.len(), 2);
         assert_eq!(s.path_overrides.len(), 2);
-        assert_eq!(s.delete_before_update.len(), 8);
+        assert_eq!(s.delete_before_update.len(), 9);
         assert!(s.delete_before_update[3].recursive);
+        // The old in-folder launcher goes with the next update.
+        assert!(
+            s.delete_before_update
+                .iter()
+                .any(|r| r.root == "install" && r.path == "GeneralsOnlineZH.exe" && !r.recursive)
+        );
         assert_eq!(s.conditional_groups[0].name, "easyanticheat");
     }
 
@@ -638,6 +644,12 @@ mod tests {
             // Deliberate deviation: the C# stack installed the Visual C++ runtime in the Burn
             // bundle; the Rust launcher installs it through its helper (`game_runtime`).
             embedded.as_object_mut().unwrap().remove("game_runtime");
+            // Deliberate deviation: the old in-folder launcher of the Inno installer is deleted
+            // with the next update; the C# launcher left it.
+            embedded["delete_before_update"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|rule| rule["path"] != "GeneralsOnlineZH.exe");
             assert_eq!(original, embedded);
         }
     }

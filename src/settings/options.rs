@@ -1085,8 +1085,6 @@ impl OptionsModel {
         launcher.windowed = windowed;
         launcher.resolution_width = width;
         launcher.resolution_height = height;
-        launcher.windowed_width = width;
-        launcher.windowed_height = height;
         self.merge_settings(&mut settings, network);
 
         launcher

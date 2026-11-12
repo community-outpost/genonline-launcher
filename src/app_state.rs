@@ -724,7 +724,11 @@ mod tests {
             LauncherSettingsFile::parse(&fs::read_to_string(paths.launcher_json()).unwrap())
                 .unwrap();
         assert_eq!(saved.channel, Some(Channel::Test));
-        assert!(!saved.prefer_experiemental_client);
+        assert!(
+            !fs::read_to_string(paths.launcher_json())
+                .unwrap()
+                .contains("prefer_experiemental_client")
+        );
         assert!(saved.windowed);
         assert_eq!(saved.resolution_width, 1280);
         assert_eq!(saved.extra["future"]["a"], 1);

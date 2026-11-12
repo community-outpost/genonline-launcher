@@ -279,7 +279,7 @@ pub struct LaunchInputs<'a> {
     /// Arguments the launcher itself received, forwarded verbatim.
     pub incoming_args: &'a [OsString],
     pub options: LaunchOptions,
-    /// launcher.json `prefer_experiemental_client == false`.
+    /// launcher.json `channel` is `test`.
     pub use_test_client: bool,
     /// `None` when settings.json is missing or unreadable (EAC is then off).
     pub settings: Option<&'a GameSettingsFile>,

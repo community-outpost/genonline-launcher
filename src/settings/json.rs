@@ -209,20 +209,23 @@ pub enum Channel {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LauncherSettingsFile {
-    /// The selected client. Missing in files written by the C# launcher (which also drops it
-    /// when it saves): `prefer_experiemental_client` decides then. Use [`Self::channel`].
+    /// The selected client. Use [`Self::channel`]. A file the old C# launcher wrote has no
+    /// `channel`; [`Self::parse`] takes it from that launcher's key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel: Option<Channel>,
-    /// Legacy channel key of the C# launcher, misspelt on disk and inverted in meaning: `true`
-    /// selects the live client. Still written as a mirror of `channel` so the C# launcher keeps
-    /// the choice; drop it once that launcher is retired.
-    pub prefer_experiemental_client: bool,
     pub windowed: bool,
     pub resolution_width: i32,
     pub resolution_height: i32,
-    /// Retained for migration from launcher versions where resolution was windowed-only.
-    pub windowed_width: i32,
-    pub windowed_height: i32,
+    /// The old C# launcher's channel key, misspelt on disk and inverted in meaning (`true`
+    /// selects the live client). Read once into `channel` by [`Self::parse`], never written.
+    #[serde(rename = "prefer_experiemental_client", skip_serializing)]
+    old_prefer_live: Option<bool>,
+    /// The old C# launcher's resolution keys. Read once into `resolution_*` by [`Self::parse`]
+    /// (per axis, when that axis is not set), never written.
+    #[serde(rename = "windowed_width", skip_serializing)]
+    old_width: i32,
+    #[serde(rename = "windowed_height", skip_serializing)]
+    old_height: i32,
     /// Per-client launch configuration (`launcher.json` `clients`).
     #[serde(deserialize_with = "nullable")]
     pub clients: ClientsConfig,
@@ -329,12 +332,12 @@ impl Default for LauncherSettingsFile {
     fn default() -> Self {
         Self {
             channel: Some(Channel::Live),
-            prefer_experiemental_client: true,
             windowed: false,
             resolution_width: 0,
             resolution_height: 0,
-            windowed_width: 0,
-            windowed_height: 0,
+            old_prefer_live: None,
+            old_width: 0,
+            old_height: 0,
             clients: ClientsConfig::default(),
             extra: Map::new(),
         }
@@ -342,42 +345,42 @@ impl Default for LauncherSettingsFile {
 }
 
 impl LauncherSettingsFile {
-    /// The selected client: `channel`, else the legacy key.
+    /// The selected client; live when nothing was chosen.
     pub fn channel(&self) -> Channel {
-        self.channel.unwrap_or(if self.prefer_experiemental_client {
-            Channel::Live
-        } else {
-            Channel::Test
-        })
+        self.channel.unwrap_or(Channel::Live)
     }
 
-    /// Selects a client, keeping the legacy key in step for the C# launcher.
     pub fn set_channel(&mut self, channel: Channel) {
         self.channel = Some(channel);
-        self.prefer_experiemental_client = channel == Channel::Live;
     }
 
+    /// Parses the file and carries the old C# launcher's keys over: its channel key into
+    /// `channel`, its `windowed_*` resolution into `resolution_*`. Saving then writes only the
+    /// current keys.
     pub fn parse(text: &str) -> Result<Self, SettingsError> {
-        parse_object(text)
+        let mut file: Self = parse_object(text)?;
+        if file.channel.is_none() {
+            file.channel = file
+                .old_prefer_live
+                .map(|live| if live { Channel::Live } else { Channel::Test });
+        }
+        if file.resolution_width <= 0 {
+            file.resolution_width = file.old_width;
+        }
+        if file.resolution_height <= 0 {
+            file.resolution_height = file.old_height;
+        }
+        Ok(file)
     }
 
     pub fn to_pretty_json(&self) -> String {
         pretty(self)
     }
 
-    /// The saved resolution: `resolution_*` if both are positive, else `windowed_*`; `None`
-    /// means "use the native resolution".
+    /// The saved resolution when both axes are positive; `None` means "use the native
+    /// resolution".
     pub fn saved_resolution(&self) -> Option<(i32, i32)> {
-        let width = if self.resolution_width > 0 {
-            self.resolution_width
-        } else {
-            self.windowed_width
-        };
-        let height = if self.resolution_height > 0 {
-            self.resolution_height
-        } else {
-            self.windowed_height
-        };
+        let (width, height) = (self.resolution_width, self.resolution_height);
         (width > 0 && height > 0).then_some((width, height))
     }
 
@@ -585,49 +588,66 @@ mod tests {
     }
 
     #[test]
-    fn channel_key_wins_and_the_legacy_key_is_the_fallback() {
-        // New files carry both keys.
+    fn channel_key_wins_and_the_old_launcher_key_is_read_once() {
+        // New files carry only `channel`.
         let text = LauncherSettingsFile::default().to_pretty_json();
         assert!(text.contains("\"channel\": \"live\""));
-        assert!(text.contains("\"prefer_experiemental_client\": true"));
-        // C# files have only the legacy key (true = live).
+        assert!(!text.contains("prefer_experiemental_client"));
+        // Old launcher files have only its misspelt key (true = live); it becomes `channel`.
         let legacy =
             LauncherSettingsFile::parse(r#"{"prefer_experiemental_client":false}"#).unwrap();
-        assert_eq!(legacy.channel, None);
+        assert_eq!(legacy.channel, Some(Channel::Test));
         assert_eq!(legacy.channel(), Channel::Test);
+        let live = LauncherSettingsFile::parse(r#"{"prefer_experiemental_client":true}"#).unwrap();
+        assert_eq!(live.channel(), Channel::Live);
+        // Neither key: live.
+        assert_eq!(
+            LauncherSettingsFile::parse("{}").unwrap().channel(),
+            Channel::Live
+        );
         // `channel` decides when present.
         let both = LauncherSettingsFile::parse(
             r#"{"channel":"live","prefer_experiemental_client":false}"#,
         )
         .unwrap();
         assert_eq!(both.channel(), Channel::Live);
-        // Selecting mirrors the legacy key.
+        // Saving writes the choice as `channel` and drops the old key.
         let mut file = legacy;
-        file.set_channel(Channel::Live);
-        assert_eq!(file.channel, Some(Channel::Live));
-        assert!(file.prefer_experiemental_client);
-        file.set_channel(Channel::Test);
         let saved = file.to_pretty_json();
         assert!(saved.contains("\"channel\": \"test\""));
-        assert!(saved.contains("\"prefer_experiemental_client\": false"));
+        assert!(!saved.contains("prefer_experiemental_client"));
+        file.set_channel(Channel::Live);
+        assert_eq!(file.channel, Some(Channel::Live));
+        assert!(
+            !file
+                .to_pretty_json()
+                .contains("prefer_experiemental_client")
+        );
         // An unknown channel value is an error, like any other malformed field.
         assert!(LauncherSettingsFile::parse(r#"{"channel":"beta"}"#).is_err());
     }
 
     #[test]
-    fn launcher_json_keeps_the_misspelt_key() {
-        let defaults = LauncherSettingsFile::default();
-        assert!(defaults.prefer_experiemental_client);
-        let text = defaults.to_pretty_json();
-        assert!(text.contains("\"prefer_experiemental_client\": true"));
-        assert!(!text.contains("experimental"));
-        let parsed = LauncherSettingsFile::parse(
-            r#"{"prefer_experiemental_client":false,"windowed":true,"future":{"x":1}}"#,
+    fn old_launcher_resolution_keys_are_read_once_and_never_written() {
+        // Old launcher files kept the resolution in `windowed_*`; it moves to `resolution_*`.
+        let old = LauncherSettingsFile::parse(
+            r#"{"windowed":true,"windowed_width":1280,"windowed_height":720,"future":{"x":1}}"#,
         )
         .unwrap();
-        assert!(!parsed.prefer_experiemental_client);
-        assert!(parsed.windowed);
-        assert!(parsed.to_pretty_json().contains("\"future\""));
+        assert_eq!((old.resolution_width, old.resolution_height), (1280, 720));
+        assert_eq!(old.saved_resolution(), Some((1280, 720)));
+        assert!(old.windowed);
+        let text = old.to_pretty_json();
+        assert!(!text.contains("windowed_width"));
+        assert!(!text.contains("windowed_height"));
+        assert!(text.contains("\"resolution_width\": 1280"));
+        assert!(text.contains("\"future\""));
+        // `resolution_*` wins, per axis, as before.
+        let mixed = LauncherSettingsFile::parse(
+            r#"{"resolution_width":1920,"windowed_width":1280,"windowed_height":720}"#,
+        )
+        .unwrap();
+        assert_eq!(mixed.saved_resolution(), Some((1920, 720)));
     }
 
     #[test]
@@ -696,21 +716,6 @@ mod tests {
         assert_eq!(out["clients"]["live"]["note"], 1);
         assert_eq!(out["clients"]["beta"]["exe"], "B.exe");
         assert_eq!(out["future"], true);
-    }
-
-    #[test]
-    fn saved_resolution_prefers_resolution_then_windowed() {
-        let mut s = LauncherSettingsFile::default();
-        assert_eq!(s.saved_resolution(), None);
-        s.windowed_width = 1280;
-        s.windowed_height = 720;
-        assert_eq!(s.saved_resolution(), Some((1280, 720)));
-        s.resolution_width = 1920;
-        s.resolution_height = 1080;
-        assert_eq!(s.saved_resolution(), Some((1920, 1080)));
-        // Mixed: each axis falls back independently, as in the C# code.
-        s.resolution_height = 0;
-        assert_eq!(s.saved_resolution(), Some((1920, 720)));
     }
 
     #[test]
