@@ -1,5 +1,8 @@
 # Generals Online installer (cargo-packager, NSIS)
 
+> **Planned replacement:** the launcher is to become its own installer, updater and uninstaller,
+> and this NSIS Setup is to be dropped. See [`docs/LAUNCHER_LIFECYCLE.md`](../docs/LAUNCHER_LIFECYCLE.md).
+
 A minimal per-user NSIS Setup for the Rust launcher, built by [cargo-packager](https://github.com/crabnebula-dev/cargo-packager) 0.11, plus the signed release manifest the launcher's self-update reads (`src/selfupdate.rs`, built on `cargo-packager-updater`).
 
 | File | Purpose |
