@@ -20,10 +20,10 @@ A minimal per-user NSIS Setup for the Rust launcher, built by [cargo-packager](h
 Requirements: Rust toolchain (stable, plus the pinned nightly with `rust-src`, see "Windows 7") and MSVC build tools, `cargo install cargo-packager --locked` (0.11.x; it downloads NSIS 3.09 and two plugins into `%LOCALAPPDATA%\.cargo-packager` on first use, with hash checks), PowerShell 7 (`pwsh`), 7-Zip (`7z` on `PATH` or in `%ProgramFiles%-Zip`; the script extracts the launcher from Setup and checks it is the one it built), and the updater private key (below).
 
 ```powershell
-pwsh -File prototypes/rust-launcher/installer/package.ps1
+pwsh -File installer/package.ps1
 ```
 
-Output in `prototypes/rust-launcher/artifacts/installer/` (gitignored):
+Output in `artifacts/installer/` (gitignored):
 
 - `GeneralsOnlineSetup-<version>.exe` (about 12 MB; the script prints size and SHA-256) and `GeneralsOnlineSetup-<version>.exe.sig`.
 - `installer-release.json`, the release manifest (format below). `-ReleaseBaseUrl` sets the folder URL Setup is published under (default: the folder of `launcher_updates.source_url`, same origin required), `-Notes` the release notes.
@@ -46,7 +46,7 @@ Options: `-SkipCargoBuild` packages the existing `target/i686-win7-windows-msvc/
 
 - This is **not** the folder of any earlier installer and it shares none of their registry keys. This Setup does not touch earlier installs; the launcher itself retires the ones it replaces (`src/legacy.rs`, see `docs/PORT_STATUS.md`). The launcher's own data folder `%LOCALAPPDATA%\GeneralsOnline` (no space) is separate from the install folder `%LOCALAPPDATA%\Generals Online`.
 - Setup never asks for administrator rights (`RequestExecutionLevel user`, per-user HKCU).
-- The VC++ x86 runtime the **game** needs is not part of Setup. The launcher installs it itself (`vcruntime`, `updater::runtime`): on a user click it downloads the pinned `VC_redist.x86.exe` (`game_runtime` in `config/updater.settings.json`, kept equal to `installer/GeneralsOnline.Bundle/vc-redist-x86.pin.json` by a unit test; before Windows 10 `game_runtime.before_windows_10`, the last VC++ 2022 build, which is also the minimum required everywhere), verifies size, SHA-256 and SHA-512 and runs it `/install /quiet /norestart` from the same elevated helper that applies game updates (one UAC prompt); a runtime that is already present at the pinned version or newer is never replaced. Refreshing the pin means updating both files together (the unit test fails otherwise). `GenOnlineLauncher.exe` is 32-bit x86 (see "Windows 7") with a static CRT (`.cargo/config.toml`, `-C target-feature=+crt-static`) and renders with FemtoVG on wgpu (pure Rust), so it imports no `MSVCP140.dll`, `VCRUNTIME140.dll` or `VCRUNTIME140_1.dll`. `package.ps1` checks that on every run; by hand: `rg -a -o -i "(vcruntime140(_1)?|msvcp140)\.dll" target/i686-win7-windows-msvc/release/GenOnlineLauncher.exe` must print nothing.
+- The VC++ x86 runtime the **game** needs is not part of Setup. The launcher installs it itself (`vcruntime`, `updater::runtime`): on a user click it downloads the pinned `VC_redist.x86.exe` (`game_runtime` in `config/updater.settings.json`, kept equal to `config/vc-redist-x86.pin.json` by a unit test; before Windows 10 `game_runtime.before_windows_10`, the last VC++ 2022 build, which is also the minimum required everywhere), verifies size, SHA-256 and SHA-512 and runs it `/install /quiet /norestart` from the same elevated helper that applies game updates (one UAC prompt); a runtime that is already present at the pinned version or newer is never replaced. Refreshing the pin means updating both files together (the unit test fails otherwise). `GenOnlineLauncher.exe` is 32-bit x86 (see "Windows 7") with a static CRT (`.cargo/config.toml`, `-C target-feature=+crt-static`) and renders with FemtoVG on wgpu (pure Rust), so it imports no `MSVCP140.dll`, `VCRUNTIME140.dll` or `VCRUNTIME140_1.dll`. `package.ps1` checks that on every run; by hand: `rg -a -o -i "(vcruntime140(_1)?|msvcp140)\.dll" target/i686-win7-windows-msvc/release/GenOnlineLauncher.exe` must print nothing.
 
 ### Behaviour
 
@@ -200,11 +200,11 @@ Linux tools: rustup with stable (plus its `x86_64-pc-windows-msvc` target, for c
 
 ```powershell
 $env:CERTUM_EMAIL = 'you@example.com'; $env:GO_PUBLISHER_CERT_SHA256 = '<64 hex>'
-pwsh -File prototypes/rust-launcher/installer/release.ps1 -NoUpload
+pwsh -File installer/release.ps1 -NoUpload
 ```
 
 ```bash
-CERTUM_EMAIL=you@example.com GO_PUBLISHER_CERT_SHA256=<64 hex> prototypes/rust-launcher/installer/release.sh --no-upload
+CERTUM_EMAIL=you@example.com GO_PUBLISHER_CERT_SHA256=<64 hex> installer/release.sh --no-upload
 ```
 
 `package.ps1` without `-Authenticode` still builds an unsigned development Setup.

@@ -1,7 +1,7 @@
 //! Runs extraction, planning and apply against a real downloaded update package, inside a sandbox.
 //!
 //! ```text
-//! cargo run --manifest-path prototypes/rust-launcher/Cargo.toml --example real_package -- \
+//! cargo run --example real_package -- \
 //!     <package.zip> <manifest.json> <empty short absolute sandbox dir> [server execrc_60]
 //! ```
 //!
