@@ -44,8 +44,8 @@ next to the helper copy, applied in order:
 
 | Job | Does | Needs administrator |
 |---|---|---|
+| `install_runtime` | today's `--install-runtime` (pinned VC++ x86, verified again); always first | yes |
 | `apply_update` | today's `--apply-update` (legacy game update, journaled) | when the game folder is not writable |
-| `install_runtime` | today's `--install-runtime` (pinned VC++ x86, verified again) | yes |
 | `install_eac` | the Easy Anti-Cheat setup | yes |
 | `retire_old_launcher_machine` | the Inno entry, the all-users shortcuts, `<game>\GeneralsOnlineZH.exe` (2.3) | yes |
 
@@ -86,27 +86,43 @@ so a self-install over it replaces its exe in place, rewrites the same uninstall
 
 ### 2.2 Onboarding steps
 
-Onboarding runs on this launcher's first run (no `launcher-ui.json`), also when
-`HKCU\Software\GeneralsOnline\InstallPath` is already valid: the folder is then pre-filled, so a
-player coming from an old launcher clicks through (implemented). It also runs again when the saved game folder
-lost its files (implemented).
+Onboarding runs on this launcher's first run (no `launcher-ui.json`). It also runs again when the
+saved game folder lost its files (implemented). The screens are a compact, typical installer
+(720 × 460) with a richer look: a hero band on the first and last screen, a game card, chips and a
+stepper (Welcome › Terms › Game › Anti-cheat › Install). The designs and a clickable prototype are in
+the Figma file "Generals Online launcher – Onboarding", page "Installer (prototype)", with two flows:
+"Fresh install" and "Update from the old launcher".
 
-The screens follow a typical installer and are compact (720 × 460). The designs are in the Figma
-file "Generals Online launcher – Onboarding", page "Compact installer".
+**Install or update.** When an old Generals Online install is found (the Velopack or Inno launcher,
+or Generals Online files in the game folder), the same flow is framed as an **update**: "Update
+Generals Online", the final button says Update, and the game step and the anti-cheat step are
+skipped because the game folder and the anti-cheat choice carry over. Removing the old launcher is
+part of the update but is not listed as a step.
 
-1. **Welcome and language.** "Install Generals Online", the language preselected from the Windows
-   display language when the launcher has that translation, else English (implemented). Cancel, Next.
-2. **Game folder.** Detected installs as a choice list (the folder an old launcher saved is marked
-   "Used by your previous launcher"), a path field with Browse, and the version facts. Back, Next.
-3. **Ready to install.** "Nothing has been changed yet." The planned work as a list, each line marked
-   when it needs administrator rights (for example: install the launcher · 12 MB; download Generals
-   Online 100126_QFE6 · 27 MB; Visual C++ runtime · admin; remove the old launcher · admin; Easy
-   Anti-Cheat · admin, when selected), the desktop-shortcut option, the total download, and "Windows
-   will ask for administrator permission once, when you click Install". The Install button carries
-   the Windows shield when a prompt will follow. Back, Install.
-4. **Install.** The UAC prompt first (when needed). Then one progress bar and the same list with a
-   state per line (done, current with its progress, waiting). Cancel stops before the next item.
-5. **Finished.** What was installed and removed, and "Start Generals Online" (ticked). Finish.
+1. **Welcome.** Hero band; the language as chips (English, Deutsch, Русский, العربية), preselected
+   from the Windows display language when the launcher has that translation, else English
+   (implemented). Footer links: License, Privacy. Cancel, Get started (Continue for an update).
+2. **Terms.** The Generals Online license (GNU GPL v3), the Easy Anti-Cheat terms (proprietary;
+   they apply only when Easy Anti-Cheat is chosen) and the privacy policy, each with a link, and
+   one checkbox: "I accept the license agreement and have read the privacy policy." Next stays
+   disabled until it is ticked. The privacy policy URL is still to be confirmed.
+3. **Game.** One answer, not a list: "We found Zero Hour" with a game card (source such as Steam,
+   EA app, Origin, The First Decade, Retail disc or Repack; the game version and language from the
+   registry; the folder) and Change…. When nothing is found: "Where is Zero Hour installed?" with
+   Browse. No community patch information in the installer.
+4. **Anti-cheat.** Two cards: Easy Anti-Cheat (recommended; proprietary license; needs
+   administrator) and Generals Online Anti-Cheat (built into the client; GPL v3). Changeable later
+   in Options › Anti-cheat.
+5. **Ready to install.** "Nothing on your PC has changed yet. Setup will, in this order:" a numbered
+   list with sizes and an Admin badge where needed, the shortcut toggles, the total download and
+   "Windows asks for permission once". The order is fixed: **Visual C++ runtime first**, then Easy
+   Anti-Cheat, then the launcher, then the game download, so a runtime that cannot be installed
+   stops setup before the large download. The Install (or Update) button carries the Windows
+   shield when a prompt will follow.
+6. **Installing.** The UAC prompt first (when needed), then one progress bar with the current
+   download and speed, and the same list with a state per line. Cancel stops before the next item.
+7. **Finished.** Hero band "You're ready to play", a summary (game and source, anti-cheat, version)
+   and "Start Generals Online now" (on). Finish.
 
 **Declined prompt:** "Setup couldn't install Generals Online. Administrator permission was declined.
 Nothing was installed or changed." Buttons: Exit, Try again (with the shield). No partial install:
@@ -115,6 +131,20 @@ the per-user steps only start after the prompt was accepted.
 **A failure during Install** (a download or an item fails): the screen names the item and offers
 Retry or Exit. Items already applied stay applied (each is journaled on its own); the launcher counts
 as installed only after every item succeeded, so Exit leaves no half-installed launcher behind.
+
+**Finding the game.** Detection follows GenDozer (`internal/install/detect.go`, `steam.go`), which
+follows GenPatcher's rules, first match wins: Steam (library folders, then the app manifest
+`appmanifest_2732960.acf`, then Steam's `Installed` flag with an `InstallPath` under `steamapps`, or
+the `EA Games\ZeroHour` key only the Steam release writes); Origin or the EA app (`EA Games\Command
+and Conquer Generals Zero Hour\Install Dir` confirmed by Origin's entry, EA Desktop's
+`InstallSuccessful` telling them apart); The First Decade (`gr_folder`, `zh_folder`); the
+half-finished EA app install; then the plain `InstallPath` values, labelled Repack (R.G. Mechanics)
+or Retail disc (the disc installer's Start menu links). A folder picked by hand always wins. A folder
+counts as Zero Hour by its archives (`INIZH.big`). **The launcher no longer reads its own
+`HKCU\Software\GeneralsOnline\InstallPath`** for detection: the game's own records decide, and
+the folder the player confirmed is kept in the launcher's `launcher.json`. GenDozer also reports
+whether the folder is backed by a record only administrators can write; the elevated helper should
+only write into a backed folder.
 
 ### 2.3 Removing the old launchers
 
@@ -199,7 +229,7 @@ change, so it survives a restart, and `ready` items are applied after one.
 | `%LOCALAPPDATA%\Generals Online\` | the launcher exe (install folder) |
 | `%LOCALAPPDATA%\GeneralsOnline\` | launcher data: `launcher.json` (implemented), `launcher-ui.json`, `queue.json`, `Logs\`, `Updates\`, and rev. 3 `client\`, `packs\`, `store\` |
 | `HKCU\…\Uninstall\Generals Online` | the uninstall entry |
-| `HKCU\Software\GeneralsOnline\InstallPath` | the game folder (implemented) |
+| `launcher.json` `game_folder` | the game folder the player confirmed (planned; `HKCU\Software\GeneralsOnline\InstallPath` is no longer read) |
 | Retail game folder, Documents data folder | the game and the player; the launcher writes there only as today |
 
 ## 6. Self-update
