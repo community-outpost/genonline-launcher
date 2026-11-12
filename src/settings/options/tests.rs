@@ -571,9 +571,9 @@ fn apply_round_trips_through_crlf_and_lf_files() {
         assert_eq!(launcher["windowed"], true);
         assert_eq!(launcher["resolution_width"], 1280);
         assert_eq!(launcher["resolution_height"], 720);
-        assert_eq!(launcher["windowed_width"], 1280);
-        assert_eq!(launcher["windowed_height"], 720);
-        assert_eq!(launcher["prefer_experiemental_client"], true);
+        assert!(launcher.get("windowed_width").is_none());
+        assert!(launcher.get("windowed_height").is_none());
+        assert!(launcher.get("prefer_experiemental_client").is_none());
 
         let raw = fs::read_to_string(&sandbox.files.settings_json).unwrap();
         assert!(

@@ -206,7 +206,14 @@ impl AppPaths {
         self.game_data_dir().join("settings.json")
     }
 
+    /// `%LOCALAPPDATA%\GeneralsOnline\launcher.json`.
     pub fn launcher_json(&self) -> PathBuf {
+        self.local_root.join("launcher.json")
+    }
+
+    /// Where the old C# launcher kept `launcher.json`; moved once by
+    /// [`crate::app_state::move_launcher_json`].
+    pub fn old_launcher_json(&self) -> PathBuf {
         self.game_data_dir().join("launcher.json")
     }
 
@@ -278,8 +285,14 @@ mod tests {
             )
         );
         assert_eq!(
-            p.launcher_json().file_name().unwrap(),
-            std::ffi::OsStr::new("launcher.json")
+            p.launcher_json(),
+            PathBuf::from(r"C:\Users\x\AppData\Local\GeneralsOnline\launcher.json")
+        );
+        assert_eq!(
+            p.old_launcher_json(),
+            PathBuf::from(
+                r"D:\OneDrive\Dokumente-Ü\Command and Conquer Generals Zero Hour Data\GeneralsOnlineData\launcher.json"
+            )
         );
         assert_eq!(
             p.options_ini(),
@@ -301,6 +314,7 @@ mod tests {
         for path in [
             p.settings_json(),
             p.launcher_json(),
+            p.old_launcher_json(),
             p.options_ini(),
             p.logs_dir(),
             p.ui_state(),

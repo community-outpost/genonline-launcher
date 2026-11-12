@@ -68,6 +68,8 @@ fn fixture() -> Fixture {
     write(&game.join(".generalsonline-version"), b"111111");
     // Delete rules.
     write(&game.join("dbghelp.dll"), b"dbg");
+    // The old in-folder launcher of the Inno installer.
+    write(&game.join("GeneralsOnlineZH.exe"), b"old launcher");
     write(&game.join("GeneralsOnlineGameData/stale.big"), b"stale");
     write(&game.join("MapCacheGO.ini"), b"cache");
     write(&docs.join("Maps/MapCacheGO.ini"), b"cache");
@@ -218,10 +220,10 @@ fn apply_installs_deletes_and_records_like_csharp() {
         file(&after, "docs/Maps/NewMap/new.map").unwrap(),
         b"new map"
     );
-    // Ignore list and the EAC conditional group (no plugins/easyanticheat folder).
+    // Ignore list and the EAC conditional group (no plugins/easyanticheat folder). The package's
+    // GeneralsOnlineZH.exe (the old launcher) is ignored and the old copy deleted (below).
     for skipped in [
         "game/EasyAntiCheat_EOS_Setup.exe",
-        "game/GeneralsOnlineZH.exe",
         "game/EasyAntiCheat",
         "game/EAC_LaunchGeneralsOnline.exe",
     ] {
@@ -230,6 +232,7 @@ fn apply_installs_deletes_and_records_like_csharp() {
     // delete_before_update.
     for deleted in [
         "game/dbghelp.dll",
+        "game/GeneralsOnlineZH.exe",
         "game/GeneralsOnlineGameData",
         "game/MapCacheGO.ini",
         "docs/Maps/MapCacheGO.ini",

@@ -4,7 +4,9 @@
 //! Neither old uninstaller is ever run. Velopack's runs the C# cleanup hook, which deletes game
 //! files, the Documents data folders and the launcher settings. Inno's deletes game files this
 //! launcher now manages. So only their program files, shortcuts and uninstall entries go. Player
-//! data stays where it is, because this launcher reads the same locations.
+//! data stays where it is, because this launcher reads the same locations. The Inno install's
+//! in-folder launcher (`GeneralsOnlineZH.exe`) is not removed here but by the game update itself
+//! (`delete_before_update` in the embedded configuration), so it goes through the journal.
 //!
 //! Each step is idempotent. The uninstall entry is removed last, so a step that fails (a file in
 //! use, a key that needs administrator rights) is retried on the next run.

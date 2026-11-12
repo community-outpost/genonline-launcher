@@ -15,8 +15,8 @@ cargo run --manifest-path prototypes/rust-launcher/Cargo.toml -- --data-dir D:\S
 | Real location | With `--data-dir D` |
 |---|---|
 | `HKCU\Software\GeneralsOnline\InstallPath` | `D\install-path.txt` |
-| `%LOCALAPPDATA%\GeneralsOnline\` (logs, `launcher-ui.json` with the language and the last selected game, caches) | `D\LocalAppData\GeneralsOnline\` |
-| `Documents\Command and Conquer Generals Zero Hour Data\` (`GeneralsOnlineData\launcher.json`, `settings.json`, `Options.ini`) | `D\Documents\Command and Conquer Generals Zero Hour Data\` |
+| `%LOCALAPPDATA%\GeneralsOnline\` (logs, `launcher.json`, `launcher-ui.json` with the language and the last selected game, caches) | `D\LocalAppData\GeneralsOnline\` |
+| `Documents\Command and Conquer Generals Zero Hour Data\` (`GeneralsOnlineData\settings.json`, `Options.ini`; an old `GeneralsOnlineData\launcher.json` is moved to LocalAppData at start-up) | `D\Documents\Command and Conquer Generals Zero Hour Data\` |
 
 Without the flag the app uses the real locations. With `--data-dir`, the environment variable `GO_LAUNCHER_UPDATE_BASE=<url>` points the updater at another base URL (`<url>manifest.json`, `<url>VersionManifest`, `<url><package>`; plain http allowed) for local testing; it is ignored without `--data-dir`. Detection of the game is always read-only against the real registry, Steam libraries and file system. Any other command-line argument is forwarded to the game, as the C# launcher does (`-win`, `-xres N` and `-yres N` also override the saved launch options).
 
@@ -73,7 +73,7 @@ Do **not** point `--data-dir` at your game folder. Pressing Play in a `--data-di
 }
 ```
 
-- `channel` (`"live"` or `"test"`) selects the client Play starts; switching channels never rewrites `clients`. Files from the C# launcher only have its legacy key `prefer_experiemental_client` (misspelt and inverted: `true` = live), which decides when `channel` is missing. The launcher keeps writing that key as a mirror of `channel` while the C# launcher is still in use (the C# launcher drops `channel` when it saves, so the two never disagree).
+- `channel` (`"live"` or `"test"`) selects the client Play starts; switching channels never rewrites `clients`. Files from the old C# launcher only have its key `prefer_experiemental_client` (misspelt and inverted: `true` = live) and keep the resolution in `windowed_width`/`windowed_height`. They are read once into `channel` and `resolution_*` and never written again.
 - `eac_launcher` is the Easy Anti-Cheat launcher of that client. It starts instead of `exe` when `settings.json` selects Easy Anti-Cheat and the game is not played offline. `null` or omitted means the client never uses Easy Anti-Cheat, so the live client can have its own launcher and the test client another (or none).
 - The pending-restart gate only applies when an EAC launcher would start.
 - Names must be plain file names ending in `.exe` (no folders, drive letters or `..`). An invalid live name makes Play fail with a message; an invalid test name hides the test client.
@@ -89,7 +89,7 @@ Do **not** point `--data-dir` at your game folder. Pressing Play in a `--data-di
 | `fsutil` | Atomic write, containment, reparse-point checks, CRC-32, SHA-256 | 16(a) |
 | `paths` | All state locations, folder providers, install-path store, `--data-dir` override | 1.2-1.4 |
 | `registry` | Thin `winreg` wrapper (HKCU/HKLM, 32/64-bit views) | 16(c) |
-| `settings::json` | `settings.json` (unknown fields round-trip) and `launcher.json` (keeps the `prefer_experiemental_client` typo) | 1.2 |
+| `settings::json` | `settings.json` (unknown fields round-trip) and `launcher.json` (reads the old C# keys once, never writes them) | 1.2 |
 | `settings::ini` | Line-preserving `Options.ini` reader/writer, settings table, derived values | 10 |
 | `settings::options` | Options page view-model: the 59 controls, load, graphics presets, dirty tracking, Defaults/Undo/Discard, Apply write-back | 10.2 |
 | `detect` | `GameInstallationLocator`, Steam VDF parsing, setup-time validation | 2 |

@@ -36,7 +36,8 @@
     { "root": "install", "path": "MapCacheGO.ini", "recursive": false },
     { "root": "documents", "path": "GeneralsOnlineGameData/MapCacheGO.ini", "recursive": false },
     { "root": "documents", "path": "Maps/MapCacheGO.ini", "recursive": false },
-    { "root": "documents", "path": "MapCacheGO.ini", "recursive": false }
+    { "root": "documents", "path": "MapCacheGO.ini", "recursive": false },
+    { "root": "install", "path": "GeneralsOnlineZH.exe", "recursive": false }
   ],
   "ignore_archive_paths": [
     "EasyAntiCheat_EOS_Setup.exe",
