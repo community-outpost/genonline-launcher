@@ -218,7 +218,9 @@ pub fn save_ui_state(path: &Path, language: Language, game: Game) -> io::Result<
     fsutil::atomic_write(path, &json)
 }
 
-/// The first session: the launcher when a valid game folder is already saved, otherwise setup.
+/// The first session: the launcher when a valid game folder is saved and this launcher finished
+/// onboarding before (`launcher-ui.json` exists), otherwise setup. On this launcher's first run a
+/// valid folder an older launcher saved is pre-filled.
 /// The language is the saved one; on the very first run it is the Windows UI language when the
 /// launcher has that translation, else English. A malformed UI state is logged and ignored
 /// (English); it is never overwritten until setup finishes.
@@ -232,13 +234,14 @@ pub fn initial_session_for(
     updater: &UpdaterSettings,
     first_run_language: Language,
 ) -> Session {
-    let (language, game) = match load_ui_state(&paths.ui_state()) {
-        Ok(state) => state.map_or((first_run_language, Game::default()), |s| {
-            (s.language, s.game)
-        }),
+    // No UI state at all means this launcher never finished onboarding, even when an older
+    // launcher already saved the game folder.
+    let (language, game, first_run) = match load_ui_state(&paths.ui_state()) {
+        Ok(Some(state)) => (state.language, state.game, false),
+        Ok(None) => (first_run_language, Game::default(), true),
         Err(error) => {
             log::warning("Startup", &format!("Ignoring launcher UI state: {error}"));
-            (Language::default(), Game::default())
+            (Language::default(), Game::default(), false)
         }
     };
     let validation_file = &updater.installation_discovery.validation_file;
@@ -246,9 +249,19 @@ pub fn initial_session_for(
         && let Some(directory) = detect::normalize_directory(&saved)
         && detect::has_game_installation(&directory, validation_file)
     {
+        let directory = directory.to_string_lossy().into_owned();
+        if first_run {
+            // Onboarding, with the folder the old launcher saved already filled in.
+            return Session {
+                language,
+                game,
+                game_directory: directory,
+                ..Session::default()
+            };
+        }
         return Session {
             game,
-            ..Session::launcher(language, directory.to_string_lossy().into_owned())
+            ..Session::launcher(language, directory)
         };
     }
     Session {
@@ -711,6 +724,48 @@ mod tests {
             "inert test fixture"
         );
         assert_eq!(fs::read_dir(game.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_folder_saved_by_the_old_launcher_still_gets_onboarding_prefilled() {
+        let game = game();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let updater = updater();
+        // The old launcher saved a valid folder, but this launcher never ran: no launcher-ui.json.
+        paths
+            .install_store()
+            .set(&game.path().to_string_lossy())
+            .unwrap();
+        let session = initial_session_for(&paths, &updater, Language::German);
+        assert_eq!(session.stage, Stage::Welcome);
+        assert_eq!(session.language, Language::German);
+        assert_eq!(session.game_directory, game.path().to_string_lossy());
+        assert!(!paths.ui_state().exists());
+
+        // Finishing onboarding marks the first run done: the next start opens the launcher.
+        let mut s = session;
+        s.advance().unwrap();
+        s.advance().unwrap();
+        s.acknowledged = true;
+        finish_setup(&paths, &updater, &s.choice().unwrap()).unwrap();
+        let reopened = initial_session_for(&paths, &updater, Language::English);
+        assert_eq!(reopened.stage, Stage::Launcher);
+        assert_eq!(reopened.language, Language::German);
+    }
+
+    #[test]
+    fn a_saved_folder_that_is_not_a_game_is_not_prefilled() {
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let empty = tempfile::tempdir().unwrap();
+        paths
+            .install_store()
+            .set(&empty.path().to_string_lossy())
+            .unwrap();
+        let session = initial_session_for(&paths, &updater(), Language::English);
+        assert_eq!(session.stage, Stage::Welcome);
+        assert_eq!(session.game_directory, "");
     }
 
     #[test]

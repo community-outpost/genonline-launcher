@@ -81,7 +81,7 @@ so a self-install over it replaces its exe in place, rewrites the same uninstall
 
 Onboarding runs on this launcher's first run (no `launcher-ui.json`), also when
 `HKCU\Software\GeneralsOnline\InstallPath` is already valid: the folder is then pre-filled, so a
-player coming from an old launcher clicks through. It also runs again when the saved game folder
+player coming from an old launcher clicks through (implemented). It also runs again when the saved game folder
 lost its files (implemented).
 
 1. **Language.** Preselected from the Windows display language when the launcher has that
