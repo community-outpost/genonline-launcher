@@ -1,6 +1,6 @@
 # Launcher lifecycle: install, onboarding, task queue, elevation, update, uninstall (proposal)
 
-**Status: Draft (2026-11-12), for review.** Nothing here is implemented yet except where marked.
+**Status: Draft (2026-11-12; installer model and compact screens revised the same day), for review.** Nothing here is implemented yet except where marked.
 It replaces the NSIS Setup described in [`installer/README.md`](../installer/README.md) and applies
 to both the legacy content format and [`PATCH_FORMAT.md`](PATCH_FORMAT.md) revision 3.
 
@@ -9,9 +9,10 @@ to both the legacy content format and [`PATCH_FORMAT.md`](PATCH_FORMAT.md) revis
 - **One exe, several roles.** `GenOnlineLauncher.exe` is the installer, the onboarding, the launcher,
   the elevated helper, the updater and the uninstaller. It never changes its own file while it runs:
   the roles that replace or delete it run from a copy.
-- **Onboarding is the installer.** Language → Game folder → Review → **Install**. Everything that
-  needs no administrator rights happens without a prompt; everything that does goes into **one** UAC
-  prompt at the end of Install.
+- **Onboarding is the installer, and behaves like a typical one.** Language → Game folder → Ready to
+  install → **Install** → Finish. Nothing on the PC changes before the player clicks Install and, when
+  any item needs it, accepts the **one** UAC prompt that comes right after the click. A declined
+  prompt ends with "Setup couldn't install Generals Online", and nothing was changed.
 - **One task queue** for everything the launcher downloads or changes: game updates, packs, the
   VC++ runtime, Easy Anti-Cheat, the removal of the old launchers and the launcher's own update.
   Downloads pause or throttle while a game runs; nothing is applied while a game runs.
@@ -53,8 +54,13 @@ next to the helper copy, applied in order:
 - One job failing never undoes another; each update stays journaled on its own. The result file
   (`Updates\last-update-result.json`) gets a `jobs` array with one result per job; the old fields
   stay for the existing single-job modes.
-- A batch is only built from jobs whose downloads are complete and verified, so the prompt never
-  appears before the work is ready.
+- **Onboarding:** the prompt comes first, before anything is downloaded or changed (2.2). The
+  installer starts the helper copy with `--serve-jobs` right after the Install click; once it runs
+  elevated it waits on a named pipe. The installer then does the per-user steps and the downloads,
+  stages each verified job and sends it over the pipe; the helper applies it and reports progress
+  back. A declined prompt (error 1223) stops before any of that.
+- **After onboarding (Steam model, 4):** a batch is only built from jobs whose downloads are complete
+  and verified, so the prompt never appears before the work is ready.
 
 ## 2. Install and onboarding
 
@@ -62,16 +68,17 @@ next to the helper copy, applied in order:
 
 1. If an installed launcher exists (the uninstall entry `HKCU\…\Uninstall\Generals Online` and its
    exe) and it is the same version or newer, start it with the same arguments and exit.
-2. Otherwise show onboarding (2.2) from the downloaded copy. Nothing is written until the player
-   presses **Install**.
+2. Otherwise show onboarding (2.2) from the downloaded copy. Nothing is written, moved, downloaded
+   or removed until the player clicks **Install** and accepts the UAC prompt when one is needed.
 3. Install copies the exe to `%LOCALAPPDATA%\Generals Online\GenOnlineLauncher.exe` (through a
    temporary file and a rename; an older installed copy is replaced the way self-update does, 6),
    creates the Start menu shortcut "Generals Online" (desktop shortcut optional, on the Review
    page), and writes the uninstall entry: `DisplayName`, `DisplayVersion`, `Publisher`,
    `DisplayIcon`, `InstallLocation`, `EstimatedSize`, `UninstallString` =
    `"…\GenOnlineLauncher.exe" --uninstall`, `NoModify` and `NoRepair` = 1.
-4. Then the queue items of the Install step run (2.2) and the installed copy starts on the home
-   screen; the downloaded copy exits. The player may delete the download.
+4. Then the remaining Install items run (2.2) and Finish offers "Start Generals Online"; the
+   installed copy starts on the home screen and the downloaded copy exits. The player may delete
+   the download.
 
 **Taking over an NSIS install.** The folder and the uninstall key are the ones the NSIS Setup used,
 so a self-install over it replaces its exe in place, rewrites the same uninstall entry, and removes
@@ -84,35 +91,47 @@ Onboarding runs on this launcher's first run (no `launcher-ui.json`), also when
 player coming from an old launcher clicks through (implemented). It also runs again when the saved game folder
 lost its files (implemented).
 
-1. **Language.** Preselected from the Windows display language when the launcher has that
-   translation, else English (implemented).
-2. **Game location.** Detected installs plus Browse (implemented).
-3. **Review.** The folder facts (implemented) and the planned work as a list, each line marked when
-   it needs administrator rights, for example:
-   - Generals Online 100126_QFE6 · 27 MB download
-   - Visual C++ runtime · needs administrator
-   - Remove the old Generals Online launcher · needs administrator
-   - Easy Anti-Cheat · needs administrator (only when selected)
-4. **Install.** Downloads and verifies every item without elevation, with progress. Then **one** UAC
-   prompt for every item that needs it (1.1). The launcher closes for the prompt and comes back on
-   the home screen with the results.
+The screens follow a typical installer and are compact (720 × 460). The designs are in the Figma
+file "Generals Online launcher – Onboarding", page "Compact installer".
 
-A declined prompt still finishes onboarding: the declined items stay in the queue (3) and are
-offered again at the next launch. If the game needs one of them to run (a required game update, the
-runtime), Play says so and offers it; otherwise Play works.
+1. **Welcome and language.** "Install Generals Online", the language preselected from the Windows
+   display language when the launcher has that translation, else English (implemented). Cancel, Next.
+2. **Game folder.** Detected installs as a choice list (the folder an old launcher saved is marked
+   "Used by your previous launcher"), a path field with Browse, and the version facts. Back, Next.
+3. **Ready to install.** "Nothing has been changed yet." The planned work as a list, each line marked
+   when it needs administrator rights (for example: install the launcher · 12 MB; download Generals
+   Online 100126_QFE6 · 27 MB; Visual C++ runtime · admin; remove the old launcher · admin; Easy
+   Anti-Cheat · admin, when selected), the desktop-shortcut option, the total download, and "Windows
+   will ask for administrator permission once, when you click Install". The Install button carries
+   the Windows shield when a prompt will follow. Back, Install.
+4. **Install.** The UAC prompt first (when needed). Then one progress bar and the same list with a
+   state per line (done, current with its progress, waiting). Cancel stops before the next item.
+5. **Finished.** What was installed and removed, and "Start Generals Online" (ticked). Finish.
+
+**Declined prompt:** "Setup couldn't install Generals Online. Administrator permission was declined.
+Nothing was installed or changed." Buttons: Exit, Try again (with the shield). No partial install:
+the per-user steps only start after the prompt was accepted.
+
+**A failure during Install** (a download or an item fails): the screen names the item and offers
+Retry or Exit. Items already applied stay applied (each is journaled on its own); the launcher counts
+as installed only after every item succeeded, so Exit leaves no half-installed launcher behind.
 
 ### 2.3 Removing the old launchers
 
 | Old piece | When | Rights |
 |---|---|---|
-| Velopack C# launcher (folder, shortcuts, HKCU entry) | every start (implemented) | none |
-| Shortcuts to `GeneralsOnlineZH.exe` in the user's own Start menu and desktop | onboarding | none |
-| `<game>\GeneralsOnlineZH.exe`, when the game folder is writable (Steam libraries, `C:\Games`) | onboarding | none |
-| Old keys in `launcher.json`; its Documents copy | first load / start-up (implemented) | none |
-| Inno uninstall entry, all-users shortcuts, `GeneralsOnlineZH.exe` under Program Files | the `retire_old_launcher_machine` job | administrator |
+| Velopack C# launcher (folder, shortcuts, HKCU entry) | at Install; later starts too (runs at every start today, to be gated) | none |
+| Shortcuts to `GeneralsOnlineZH.exe` in the user's own Start menu and desktop | at Install | none |
+| `<game>\GeneralsOnlineZH.exe`, when the game folder is writable (Steam libraries, `C:\Games`) | at Install | none |
+| Old keys in `launcher.json`; its Documents copy | at Install; later starts too (runs at start-up today, to be gated) | none |
+| Inno uninstall entry, all-users shortcuts, `GeneralsOnlineZH.exe` under Program Files | the `retire_old_launcher_machine` job, in the Install prompt | administrator |
 
-The administrator part is a queue item, so it rides on the first prompt the player accepts. On a
-Program Files install every legacy game update needs that prompt anyway. The update's
+Nothing in this table runs while the player is still in onboarding: on a first run, the start-up
+retirement of Velopack and the `launcher.json` move wait until Install.
+
+During onboarding the administrator part belongs to the one Install prompt. Afterwards it is a
+queue item that rides on the next prompt the player accepts; on a Program Files install every
+legacy game update needs that prompt anyway. The update's
 `delete_before_update` rule for `GeneralsOnlineZH.exe` stays as a fallback (implemented). The Inno
 uninstaller is never run: it deletes client files the launcher manages.
 
@@ -161,7 +180,8 @@ change, so it survives a restart, and `ready` items are applied after one.
 
 ## 4. Elevation
 
-- **Onboarding:** one prompt at the end of Install, for every item that needs it (2.2).
+- **Onboarding:** one prompt right after the Install click, before anything changes, for every item
+  that needs it (2.2). Declining it ends setup with nothing changed.
 - **Afterwards (Steam model):** an item that needs administrator rights is downloaded in the
   background and then waits as `waiting_for_administrator`. At the next launcher start, every
   waiting item goes into one prompt, shown before Play ("2 items need administrator rights" with
