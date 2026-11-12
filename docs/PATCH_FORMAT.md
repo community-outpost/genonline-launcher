@@ -901,6 +901,9 @@ is best-effort.
 
 ### 13.1 First run on an existing install
 
+How the launcher installs itself, runs onboarding, queues these steps and batches the ones that
+need administrator rights into one prompt is in [`LAUNCHER_LIFECYCLE.md`](LAUNCHER_LIFECYCLE.md).
+
 1. No `client\live.json`. Fetch the pointer, the client manifest, the official pack manifests and
    the indexes (online needed; offline, the legacy check and Play continue as today).
 2. **Adopt:** hash the Generals Online files in the retail game folder and in
