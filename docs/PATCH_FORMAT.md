@@ -1,11 +1,12 @@
 # Content patch format v2 (proposal)
 
-**Status: Draft, revision 3 (2026-11-08), for review.** Nothing here is implemented. It replaces
-the single zip plus `manifest.json` described in [`PATCH_PACKAGING.md`](PATCH_PACKAGING.md), which
-stays as the legacy format during the transition.
+**Status: Draft, revision 3 (2026-11-08; settings and profiles revised 2026-11-11), for
+review.** Nothing here is implemented. It replaces the single zip plus `manifest.json`
+described in [`PATCH_PACKAGING.md`](PATCH_PACKAGING.md), which stays as the legacy format during
+the transition.
 
 Revision 2 replaced the single `data` component with **data packs** that each live in their own
-folder, added user packs, mod setups, structured patch notes, replay playback per pack and a
+folder, added user packs, mod setups (now profiles), structured patch notes, replay playback per pack and a
 GenHub export, and relaxed signing: signatures are required only for the game client and the
 channel pointer.
 
@@ -13,8 +14,8 @@ Revision 3 moves everything Generals Online owns out of the retail game folder. 
 client, the packs and the settings files live under `%LOCALAPPDATA%`; the retail game folder is
 read only; the Documents data folder keeps only the player's own data (`Options.ini`, maps,
 saves, replays, screenshots). Content updates no longer need elevation, Live and Test install side
-by side, and replays run an old client folder directly. It also records the settings contract
-agreed with the client team (6.8).
+by side, and replays run an old client folder directly. It also proposes the settings files,
+profiles and starting through the launcher (6.8).
 
 ## Summary
 
@@ -43,7 +44,7 @@ archives, maps, interface art). Each has its own **release manifests**: a comple
 - What a pack does decides where it lives in the launcher: packs that leave the online CRC
   unchanged (maps, interface packs such as Control Bar Pro) are global and always on, in
   **Options > Content & plugins**; packs that change it (gameplay mods) are combined into
-  **mod setups** in the **Mods** tab.
+  **profiles** in the **Mods** tab.
 - Release manifests carry structured **patch notes**, shown on the launcher's Patch notes tab.
 
 ```text
@@ -107,7 +108,7 @@ Non-goals (v1):
 | **exclude** | Paths a pack hides from the tiers below it while it is active. |
 | **variant** | One of several mutually exclusive file sets in a pack, chosen by the launcher (for example Control Bar Pro's resolution). |
 | **option** | An optional file set in a pack the player can turn on (for example "Hide IP"). |
-| **mod setup** | A named combination of the client channel and gameplay packs in order. "Generals Online (official)" and "Test" are built in. Picked above Play, edited on the Mods tab. |
+| **profile** | A named combination of the client channel and gameplay packs in order. "Generals Online (official)" and "Test" are built in. Picked above Play, edited on the Mods tab. |
 | **channel** | `live` or `test`. |
 | **release** | One immutable version of one component, named by an **id**, unique per component and never reused. |
 | **release manifest** | The JSON describing a release: its full file list, expected CRCs and notes. |
@@ -182,8 +183,8 @@ The hard-link store that release folders link from is shared with the client (7.
   `current.json` atomically. An interrupted update leaves the old folder and `current.json`
   untouched; rollback is pointing `current.json` back.
 - The game never sees these folders directly by path guessing: the launcher writes each active
-  pack's current folder, tier, order and excludes into the client's settings file
-  (`genonline.json`, `data_packs`; agreed with the client team), and the game's data layer loads
+  pack's current folder, tier, order and excludes into the active profile's pack list file
+  (`profiles\<id>.json`, passed with `-packs`, 6.8), and the game's data layer loads
   them in tier order. Nothing is copied into the retail game folder.
 - Pack scope: any data path except the client scope of 3.1. A pack may ship its own
   `Data/Scripts/SkirmishScripts.scb` and `MultiplayerScripts.scb` (3.4). A pack manifest
@@ -197,9 +198,9 @@ claims:
 
 | Kind | Rule | Where it lives in the launcher | Active |
 |---|---|---|---|
-| `map` | Every file is under `Maps/<map>/` (the `.map`, its preview, `map.ini` and string files, which the game loads only with that map), and the pack excludes nothing | Options > Content & plugins, Maps; installed into the Documents Maps folder (3.5) | Always, in every mod setup, online included |
-| `interface` | Leaves the INI CRC and the game exe CRC unchanged (computed by the launcher, 8) and excludes nothing that affects them; for example Control Bar Pro | Options > Content & plugins, Interface | Always, in every mod setup, online included |
-| `gameplay` | Anything else: changes INI data, ships or excludes the `.scb` scripts, or changes the CRC in any other way | The Mods tab, inside mod setups | Only in the mod setups that include it; labelled "Modded lobbies only" |
+| `map` | Every file is under `Maps/<map>/` (the `.map`, its preview, `map.ini` and string files, which the game loads only with that map), and the pack excludes nothing | Options > Content & plugins, Maps; installed into the Documents Maps folder (3.5) | Always, in every profile, online included |
+| `interface` | Leaves the INI CRC and the game exe CRC unchanged (computed by the launcher, 8) and excludes nothing that affects them; for example Control Bar Pro | Options > Content & plugins, Interface | Always, in every profile, online included |
+| `gameplay` | Anything else: changes INI data, ships or excludes the `.scb` scripts, or changes the CRC in any other way | The Mods tab, inside profiles | Only in the profiles that include it; labelled "Modded lobbies only" |
 
 A pack whose manifest declares `"kind": "interface"` but changes a CRC is treated as `gameplay`
 and the player is told why. Official packs are always active in every setup and are not
@@ -209,7 +210,7 @@ classified.
 
 - Tier order, lowest to highest: retail, `community_patch`, `generals_online`, global user packs
   (maps and interface, in the order shown in Content & plugins), then the gameplay packs of the
-  active mod setup in their setup order. A higher tier wins each file.
+  active profile in their profile order. A higher tier wins each file.
 - `exclude` (5.2) hides paths of **lower** tiers while the pack is active, like an overlay
   "whiteout". The files stay on disk; turning the pack off brings them back. Mods that cannot run
   with the retail `.scb` scripts exclude them, or ship their own, which win by tier.
@@ -460,7 +461,7 @@ list every release ever published, append-only:
 
 ### 6.1 Check
 
-1. Read the channel from the active mod setup (`live` unless the setup uses the test client).
+1. Read the channel from the active profile (`live` unless the profile uses the test client).
 2. For each base in order: GET `v2/channels/<channel>.json` and its `.minisig` (no redirects,
    64 KiB cap, connect timeout 10 s, total 20 s). Classify the result (6.6). Stop at the first
    **valid** pointer whose `sequence` is not lower than the stored one.
@@ -512,7 +513,7 @@ list every release ever published, append-only:
 2. Verify sizes, and hashes of anything copied; mark files read-only.
 3. Rename the folder to `packs\<name>\<id>\`, then replace `current.json` atomically (write a
    temporary file, flush, rename).
-4. Rewrite `genonline.json`'s `data_packs` for the active mod setup (9.2). The game reads it at
+4. Rewrite the pack list file of every profile that uses the pack (6.8, 9.2). The game reads it at
    start-up, so a change while the game runs applies at the next start; the launcher never
    writes pack state while a game process runs.
 5. Official packs are installed before the client is swapped, and the client is swapped last,
@@ -520,8 +521,8 @@ list every release ever published, append-only:
 
 ### 6.5 Channel switch
 
-Live and Test are installed side by side, each in its own client folder. Picking a mod setup on
-the other channel only selects the other client folder and rewrites `data_packs`; the Test client
+Live and Test are installed side by side, each in its own client folder. Picking a profile on
+the other channel only selects the other client folder and that profile's pack list; the Test client
 is downloaded the first time it is picked and kept up to date from then on while it is installed.
 Removing it is a button in Options.
 
@@ -538,7 +539,7 @@ Each base's answer is classified; the overall result is the best one over all ba
 
 User pack sources never block Play for the official setup: an unreachable, invalid or
 incompatible user pack keeps its installed release (or stays off) and shows its reason in
-Content & plugins or on the Mods tab. A mod setup whose gameplay pack is missing or incompatible
+Content & plugins or on the Mods tab. A profile whose gameplay pack is missing or incompatible
 shows that on the home and offers "Play Generals Online (official)" instead.
 
 A download that fails after a valid pointer is treated as unreachable once all bases and retries
@@ -579,34 +580,48 @@ Starting the game:
   `Data\Scripts\SkirmishScripts.scb` and `MultiplayerScripts.scb` through its file system,
   relative to the working directory first, so with `-setCwd` it reads them from the retail game
   folder as today. No client change is needed for them.
-- The client's settings file is `%LOCALAPPDATA%\GeneralsOnline\genonline.json` by default (agreed).
-  A replay instance (7.3) gets its own file through `-genonline-config "<path>"`, which is meant
-  for replay instances only.
-- `Options.ini` stays in the Documents data folder, where the game reads it.
+Settings files (proposed 2026-11-11; replaces the `genonline.json` design of 2026-11-08 and
+still needs the client team's agreement). Each file has one job:
 
-`genonline.json` and the fallback (agreed with the client team, 2026-11-08):
+| File | Location | Holds | Written by |
+|---|---|---|---|
+| `Options.ini` | Documents data folder, as today | Every player option the game can keep as a flat `Key = Value`: the retail keys, the upstream keys, and the Generals Online options that are simple per-player values (camera, render, chat display) | The game; the launcher's Options page |
+| `client.json` | `%LOCALAPPDATA%\GeneralsOnline\` | Generals Online state that does not fit `Options.ini`: the anti-cheat provider (`plugins`), `network`, `social`, and nested or list values; a top-level `schema_version` | The client; the launcher's Options page |
+| `profiles\<id>.json` | `%LOCALAPPDATA%\GeneralsOnline\` | One profile (9.2): its name, client channel and pack list (each pack's current folder, tier, order, excludes, enabled) | The launcher only |
 
-- When `genonline.json` does not exist, a new client reads and writes `settings.json` and
-  `Options.ini` exactly like the current Generals Online client, with the same keys and meanings.
-- The client never creates `genonline.json`. The launcher's first-run import creates it (13.1);
-  from then on the client uses only `genonline.json`. Deleting it switches the player back.
-- The launcher's Options page edits `genonline.json` when it exists, and otherwise keeps editing
-  `settings.json` and `Options.ini`, even for a client that supports `genonline.json`.
-- `-genonline-config` is made absolute against the final working directory.
-- An unusable file (bad JSON, a top level that is not an object, `game` not an object, or a
-  Generals Online key with the wrong type) logs one line, and the client uses the old behaviour
-  for that session. The file is left byte-identical.
-- Sections: the Generals Online sections are the same top-level keys as `settings.json`
-  (`camera`, `render`, `chat`, `social`, `network`, `plugins`, `data_packs`, plus
-  `debug.verbose_logging`). `game` holds the flat `Options.ini` keys as strings and is shared by
-  all instances (no `Options_InstanceNN`). `launcher`, `maps` (`maps.favourites`), unknown
-  sections and unknown keys round-trip untouched.
-- The client saves through a temporary file and `MoveFileExW`, and only when something changed.
-- Synced `Options.ini` keys are copied as text, unchanged, in both directions. For the keys the
-  Options page edits itself, the engine's formats are: `Resolution` is `"1920 1080"`,
-  `StaticGameLOD` a level name, `MusicVolume` a decimal, `Gamma`, `ScrollFactor` and
+- `Options.ini` is used as much as possible, as upstream does: TheSuperHackers `main` already
+  keeps its own new options there (for example `ShowMoneyPerMinute`, #1481, `FPSLimit` and the
+  cursor capture keys). There is no copy of `Options.ini` keys in another file and nothing to
+  sync.
+- The client reads the pack list only from the file named by `-packs "<path>"`, made absolute
+  against the final working directory, and never writes it. The launcher passes the active
+  profile's file for Play and a temporary file of the same format for a replay (7.3).
+- `client.json` changes go through `schema_version`: a client or launcher that finds an older
+  version migrates the file on purpose, and one that finds a newer version does not write it.
+- An unusable `client.json` (bad JSON, a top level that is not an object, a key with the wrong
+  type) logs one line; the client uses defaults for that session and leaves the file
+  byte-identical. Unknown keys round-trip untouched. Saves go through a temporary file and
+  `MoveFileExW`, and only when something changed.
+- When `client.json` does not exist, a new client reads and writes `settings.json` exactly like
+  the current Generals Online client. The client never creates `client.json`; the launcher's
+  first-run import does (13.1).
+- Which `settings.json` keys move to `Options.ini` and which to `client.json`, and how new
+  Generals Online keys in `Options.ini` avoid colliding with future upstream keys, are open
+  (question 13).
+- The launcher's Options page writes the engine's own formats in `Options.ini`: `Resolution` is
+  `"1920 1080"`, `StaticGameLOD` a level name, `MusicVolume` a decimal, `Gamma`, `ScrollFactor` and
   `AntiAliasing` whole numbers; `FPSLimit`, `UseShadowVolumes` and `SendDelay` are on only for
   exactly `yes` (`true` or `1` read as off).
+
+Starting through the launcher (proposed 2026-11-11):
+
+- A client started without a valid launch token (`-launcher-token`) starts the launcher with the
+  request to play and exits, the way Steam games restart through Steam. Shortcuts and other
+  tools that start the exe therefore still go through the launcher, which applies updates, the
+  active profile and `-setCwd` first.
+- This is a convenience, not a security feature: the token can be faked. Keeping modified or
+  outdated clients out of online games stays the server's job (the version check at login, 13.3,
+  and the anti-cheat session).
 
 Describing a client (`-describe`):
 
@@ -635,8 +650,9 @@ Describing a client (`-describe`):
     index\...                            cached indexes
     state.json                           highest accepted sequence per channel, index and source
     tmp\                                 partial downloads, cleared at start-up
-  genonline.json                         the client's settings (6.8)
-  launcher.json                          launcher settings, mod setups, Options.ini sync state
+  client.json                            Generals Online settings that do not fit Options.ini (6.8)
+  profiles<id>.json                     one profile and its pack list, launcher-owned (6.8, 9.2)
+  launcher.json                          launcher settings, active profile
   launcher-ui.json                       UI state (last-seen notes, last selected game)
   sessions.json                          game starts, for replay attribution (7.3)
   Logs\, Updates\                        as today
@@ -653,7 +669,7 @@ anyway and repairs it from the CDN.
 ### 7.2 Retention
 
 - Kept: the installed client folders and the previous release of each; every client or pack
-  release folder that is current, belongs to a mod setup, or was used by a replay the player
+  release folder that is current, belongs to a profile, or was used by a replay the player
   pinned with "Keep this version"; and otherwise every release used in the last 90 days (open
   question 6 sets a size cap).
 - Garbage collection is mark and sweep: release folders not kept are deleted, then every store
@@ -663,7 +679,7 @@ anyway and repairs it from the CDN.
 
 1. Identify what the replay was recorded with:
    - the launcher records each game start in `sessions.json` (time, client id, every active pack
-     and release, variants and options, mod setup); a replay written during a session is
+     and release, variants and options, profile); a replay written during a session is
      attributed to it;
    - otherwise by CRC: the replay's game exe CRC selects the client release (`crc.game_exe`),
      and its INI CRC is matched against `stack_crc` of the channel's pointer history and the
@@ -672,11 +688,12 @@ anyway and repairs it from the CDN.
 2. Fetch any missing release: build `client\releases\<id>\` and the pack release folders as in
    6.3 and 6.4, without swapping anything.
 3. Start `client\releases\<id>\GeneralsOnlineZH_60.exe` (or the live folder, if it is that
-   release) with `-setCwd`, the replay, and a replay-only settings file passed with
-   `-genonline-config` that points `data_packs` at the recorded pack folders. A client release
+   release) with `-setCwd`, the replay, and a temporary pack list file of the profile format
+   passed with `-packs` that points at the recorded pack folders. The replay uses the player's
+   own `Options.ini` and `client.json`. A client release
    without `-setCwd` cannot run outside the game folder, so replays from those releases are
    not supported. The client folders and
-   `genonline.json` are never touched. Documents-rooted user data needs a separate user data
+   profile files are never touched. Documents-rooted user data needs a separate user data
    folder for the replay instance (open question 4).
 
 ## 8. Health check
@@ -728,20 +745,20 @@ Options > Content & plugins holds everything global and online-safe:
 - The setting **"Warn about unsigned packs"** (off by default, 11.3).
 - The anti-cheat provider, folders and language, as today.
 
-### 9.2 Mods tab and mod setups
+### 9.2 Mods tab and profiles
 
 - Tabs: **Play · Mods · Replays · Patch notes**.
-- The selector above Play lists the mod setups by name ("Generals Online (official)", "Test",
+- The selector above Play lists the profiles by name ("Generals Online (official)", "Test",
   then the player's), each with an **Online** or **Modded** badge.
-- The Mods tab lists the setups and edits one: name, client (Live or Test), and the gameplay
+- The Mods tab lists the profiles and edits one: name, client (Live or Test), and the gameplay
   packs in load order (drag to reorder, on or off), with each pack's excludes shown and the
   resulting online status. Official packs show as required and locked; map and interface packs
-  are listed as "on in every setup".
+  are listed as "on in every profile".
 - "Generals Online (official)" and "Test" are built in, cannot be edited or deleted, only
-  duplicated. New setups start as a duplicate.
-- Setups are stored in the launcher's own `launcher.json` (`mod_setups`, `active_setup`). Picking
-  one only rewrites `genonline.json`'s `data_packs` (folders, tiers, order, excludes, enabled)
-  and the channel; nothing is downloaded or deleted, so switching is instant when everything is
+  duplicated. New profiles start as a duplicate.
+- Each profile is one file, `profiles\<id>.json` (6.8), and `launcher.json` keeps
+  `active_profile`. Picking one only changes `active_profile`, so the next start passes that
+  profile's file with `-packs` and uses its channel; nothing is downloaded or deleted, so switching is instant when everything is
   installed.
 
 ### 9.3 Patch notes tab
@@ -892,9 +909,10 @@ is best-effort.
    download.
 3. Build the client folder (6.3) and the official pack release folders (6.4); download what is
    missing.
-4. **Settings import:** create `genonline.json` from `settings.json` and the synced `Options.ini`
-   keys (6.8), with `data_packs` for "Generals Online (official)". This is the step that switches
-   the player to `genonline.json`.
+4. **Settings import:** split `settings.json` (6.8): keys that move to `Options.ini` are written
+   there, the rest into a new `client.json`; write the built-in profiles and make
+   "Generals Online (official)" active. This is the step that switches the player to
+   `client.json`. `settings.json` is left in place for the C# launcher (13.2).
 5. **Cleanup, once:** remove the legacy Generals Online files from the retail game folder (the
    exe, DLLs, anti-cheat files and data files, never the retail `.scb` scripts; deletion baseline:
    the legacy
@@ -914,7 +932,7 @@ is best-effort.
   output, 6.8); the legacy code path stays until cutover, behind that switch.
 - The C# launcher only knows the retail game folder. A player who goes back to it gets a full
   legacy reinstall there, which is safe: old clients ignore the folders under `%LOCALAPPDATA%`,
-  and without the launcher a new client falls back to `settings.json` only when `genonline.json`
+  and without the launcher a new client falls back to `settings.json` only when `client.json`
   is missing (6.8).
 
 ### 13.3 The `execrc_60` server gate
@@ -942,13 +960,16 @@ version, try again shortly". See open question 3.
    `crc.game_exe`?
 8. Is `gen-ini-check`'s GO mode (and a port of GenCRC's `ExeCRC`) the agreed reference for the
    launcher's CRC computation, with a check against the game's version label value?
-9. Client data layer (#648): it must load pack folders from `genonline.json`'s `data_packs` in
+9. Client data layer (#648): it must load pack folders from the `-packs` file (6.8) in
    tier order, honour per-tier `exclude` lists including the two retail `.scb` scripts, and read a
-   replay-only settings file. Key names and the `-describe` `data_layer` block are deferred until
-   the CRC port (6.8).
+   replay's temporary pack list file. Key names and the `-describe` `data_layer` block are
+   deferred until the CRC port (6.8).
 10. Who writes and approves notes for the client, `generals_online` and `community_patch`, and is
     plain headings plus items enough?
 11. Control Bar Pro: who publishes it as an interface pack (the Generals Online team mirroring
     gentool.net's files with hashes, or its author)?
 12. Should the game embed the active pack releases in replays, so 7.3 does not depend on the
     launcher's session log?
+13. Settings split (6.8): which `settings.json` keys move to `Options.ini` and which stay in
+    `client.json`, and do new Generals Online keys in `Options.ini` get a prefix (such as `GO_`)
+    or only a check against upstream's `OptionPreferences` before they are named?
