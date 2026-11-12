@@ -1458,6 +1458,12 @@ fn run() -> Result<(), String> {
         std::thread::spawn(legacy::retire_user_installs);
     }
     let updater = UpdaterSettings::load_validated().map_err(|e| e.to_string())?;
+    // launcher.json now lives in LocalAppData; carry the old launcher's Documents copy over.
+    match app_state::move_launcher_json(&paths) {
+        Ok(true) => log::info("Startup", "Moved launcher.json to LocalAppData"),
+        Ok(false) => {}
+        Err(error) => log::error("Startup", "Could not move launcher.json", &error),
+    }
     let session = app_state::initial_session(&paths, &updater);
     log::info("Startup", &format!("Starting in {:?}", session.stage));
 

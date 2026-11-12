@@ -15,8 +15,8 @@ cargo run --manifest-path prototypes/rust-launcher/Cargo.toml -- --data-dir D:\S
 | Real location | With `--data-dir D` |
 |---|---|
 | `HKCU\Software\GeneralsOnline\InstallPath` | `D\install-path.txt` |
-| `%LOCALAPPDATA%\GeneralsOnline\` (logs, `launcher-ui.json` with the language and the last selected game, caches) | `D\LocalAppData\GeneralsOnline\` |
-| `Documents\Command and Conquer Generals Zero Hour Data\` (`GeneralsOnlineData\launcher.json`, `settings.json`, `Options.ini`) | `D\Documents\Command and Conquer Generals Zero Hour Data\` |
+| `%LOCALAPPDATA%\GeneralsOnline\` (logs, `launcher.json`, `launcher-ui.json` with the language and the last selected game, caches) | `D\LocalAppData\GeneralsOnline\` |
+| `Documents\Command and Conquer Generals Zero Hour Data\` (`GeneralsOnlineData\settings.json`, `Options.ini`; an old `GeneralsOnlineData\launcher.json` is moved to LocalAppData at start-up) | `D\Documents\Command and Conquer Generals Zero Hour Data\` |
 
 Without the flag the app uses the real locations. With `--data-dir`, the environment variable `GO_LAUNCHER_UPDATE_BASE=<url>` points the updater at another base URL (`<url>manifest.json`, `<url>VersionManifest`, `<url><package>`; plain http allowed) for local testing; it is ignored without `--data-dir`. Detection of the game is always read-only against the real registry, Steam libraries and file system. Any other command-line argument is forwarded to the game, as the C# launcher does (`-win`, `-xres N` and `-yres N` also override the saved launch options).
 

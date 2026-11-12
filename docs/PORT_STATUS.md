@@ -5,7 +5,7 @@ Tracks [`PORTING_SPEC.md`](PORTING_SPEC.md) against the Rust code. Section numbe
 ## Phase 1 (foundation, setup, launch)
 
 - [x] 1.1 `updater.settings.json` embedded (`config/`), serde model, `Validate()` rules, base/manifest/asset URL helpers (`config`)
-- [x] 1.2 `settings.json` with unknown-field round-trip at every level, `launcher.json` (typo key kept, resolution fallbacks) (`settings::json`)
+- [x] 1.2 `settings.json` with unknown-field round-trip at every level, `launcher.json` in `%LOCALAPPDATA%\GeneralsOnline\` (the old C# launcher's Documents copy is moved there byte for byte at start-up and deleted; its typo key and `windowed_*` resolution are read once, never written) (`settings::json`, `app_state::move_launcher_json`)
 - [x] 1.2 Command-line overrides `-win`, `-xres`, `-yres` and verbatim forwarding (`process`, `main`)
 - [x] 1.3 State locations, with a `--data-dir` override for all of them (`paths`); `launcher-ui.json` is new (language, and the game selected in the rail)
 - [~] 1.3 `community-patch-versions.json` is read and written (`patch`); `pending-system-restart.json` is read, cleared and written (`restart`, also by the update helper); `control-bar-pro.json`, read only to clean up files an earlier version installed (`controlbar`); `Updates\` holds the staging folders and the helper's `last-update-result.json` (`updater`)

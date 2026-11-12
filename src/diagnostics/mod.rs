@@ -723,6 +723,7 @@ mod tests {
             "\u{feff}{\"plugins\":{\"anticheat\":\"goanticheat\"}}",
         )
         .unwrap();
+        fs::create_dir_all(paths.local_root()).unwrap();
         fs::write(paths.launcher_json(), "{}").unwrap();
         let (r, _) = local(game.path(), docs.path());
         assert_eq!(r.game_installation.status, CheckStatus::Passed);
@@ -775,6 +776,7 @@ mod tests {
         assert_eq!(r.settings_files.status, CheckStatus::Failed);
         // Only launcher.json exists and is fine.
         fs::remove_file(paths.settings_json()).unwrap();
+        fs::create_dir_all(paths.local_root()).unwrap();
         fs::write(paths.launcher_json(), "{}").unwrap();
         let (r, _) = local(game.path(), docs.path());
         assert_eq!(r.settings_files, CheckResult::passed("Valid JSON"));

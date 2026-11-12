@@ -287,6 +287,26 @@ pub fn finish_setup(
     }
 }
 
+/// Moves the old C# launcher's `launcher.json` (Documents) to LocalAppData, byte for byte, and
+/// deletes the Documents copy. A LocalAppData file that already exists wins; the Documents copy is
+/// deleted then too. Copy, not rename: Documents is often on another volume. Returns whether a
+/// file was moved.
+pub fn move_launcher_json(paths: &AppPaths) -> io::Result<bool> {
+    let old = paths.old_launcher_json();
+    let bytes = match fs::read(&old) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    let new = paths.launcher_json();
+    let moved = !new.exists();
+    if moved {
+        fsutil::atomic_write(&new, &bytes)?;
+    }
+    fs::remove_file(&old)?;
+    Ok(moved)
+}
+
 /// launcher.json plus the effective launch options for the launcher home.
 #[derive(Debug)]
 pub struct LauncherState {
@@ -484,6 +504,70 @@ pub fn gather_home(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sandbox() -> (tempfile::TempDir, AppPaths) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(dir.path());
+        (dir, paths)
+    }
+
+    fn put(path: &Path, text: &str) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn launcher_json_moves_from_documents_once() {
+        let (_dir, paths) = sandbox();
+        let old = r#"{"prefer_experiemental_client":false,"windowed_width":1280,"future":1}"#;
+        put(&paths.old_launcher_json(), old);
+        assert!(move_launcher_json(&paths).unwrap());
+        assert!(!paths.old_launcher_json().exists());
+        // Carried over byte for byte; loading reads the old launcher's keys.
+        assert_eq!(fs::read_to_string(paths.launcher_json()).unwrap(), old);
+        let loaded = LauncherSettingsFile::load_or_create(&paths.launcher_json()).unwrap();
+        assert_eq!(loaded.channel(), Channel::Test);
+        assert_eq!(loaded.resolution_width, 1280);
+        // Nothing left to move.
+        assert!(!move_launcher_json(&paths).unwrap());
+    }
+
+    #[test]
+    fn the_local_launcher_json_wins_and_the_documents_copy_goes() {
+        let (_dir, paths) = sandbox();
+        put(&paths.launcher_json(), r#"{"channel":"live"}"#);
+        put(&paths.old_launcher_json(), r#"{"channel":"test"}"#);
+        assert!(!move_launcher_json(&paths).unwrap());
+        assert!(!paths.old_launcher_json().exists());
+        assert_eq!(
+            fs::read_to_string(paths.launcher_json()).unwrap(),
+            r#"{"channel":"live"}"#
+        );
+    }
+
+    #[test]
+    fn a_malformed_documents_launcher_json_is_moved_unchanged() {
+        let (_dir, paths) = sandbox();
+        put(&paths.old_launcher_json(), "{ not json");
+        assert!(move_launcher_json(&paths).unwrap());
+        assert_eq!(
+            fs::read_to_string(paths.launcher_json()).unwrap(),
+            "{ not json"
+        );
+        // And a load still never overwrites it.
+        assert!(LauncherSettingsFile::load_or_create(&paths.launcher_json()).is_err());
+        assert_eq!(
+            fs::read_to_string(paths.launcher_json()).unwrap(),
+            "{ not json"
+        );
+    }
+
+    #[test]
+    fn no_launcher_json_anywhere_moves_nothing() {
+        let (_dir, paths) = sandbox();
+        assert!(!move_launcher_json(&paths).unwrap());
+        assert!(!paths.launcher_json().exists());
+    }
     use crate::process::{GameChild, GameProcess, LIVE_EXE, TEST_EXE};
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -710,7 +794,7 @@ mod tests {
         fs::write(game.path().join(TEST_EXE), "x").unwrap();
         let scratch = tempfile::tempdir().unwrap();
         let paths = AppPaths::with_data_dir(scratch.path());
-        fs::create_dir_all(paths.game_data_dir()).unwrap();
+        fs::create_dir_all(paths.local_root()).unwrap();
         fs::write(
             paths.launcher_json(),
             r#"{"prefer_experiemental_client":true,"windowed":true,"resolution_width":1280,"resolution_height":720,"future":{"a":1}}"#,
@@ -743,7 +827,7 @@ mod tests {
         let game = game();
         let scratch = tempfile::tempdir().unwrap();
         let paths = AppPaths::with_data_dir(scratch.path());
-        fs::create_dir_all(paths.game_data_dir()).unwrap();
+        fs::create_dir_all(paths.local_root()).unwrap();
         fs::write(paths.launcher_json(), "{ broken").unwrap();
         let mut state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
         assert_eq!(
