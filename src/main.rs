@@ -173,6 +173,8 @@ fn refresh(ui: &App, shared: &Shared) {
         Stage::Launcher => 3,
     });
     ui.set_language(session.language.index());
+    ui.set_detected_language(Language::system().index());
+    ui.set_launcher_version(set_text(env!("CARGO_PKG_VERSION")));
     ui.set_game(session.game.index());
     ui.set_patch_notes_enabled(PATCH_NOTES_ENABLED);
     ui.global::<Theme>()

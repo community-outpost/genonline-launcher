@@ -32,6 +32,7 @@ const SAME_AS_ENGLISH: &[&str] = &[
     "Live",
     "Test",
     "Version {}",
+    "Launcher {}",
     "Gameplay",
     "INSTALLATION",
     "INTERNET",

@@ -38,6 +38,9 @@ export component App inherits Window {
     in-out property <bool> acknowledged;
     in property <string> error-message;
     in property <string> storage-note;
+    // Setup: the Windows display language (its Welcome card is marked "Detected") and the launcher version.
+    in property <int> detected-language: -1;
+    in property <string> launcher-version;
     // Setup: detected Zero Hour folders (at most two are shown).
     in property <[Candidate]> candidates;
     // Review and Options: the installed executable and Community Patch, with a tone (green | tan | danger).
@@ -160,6 +163,8 @@ export component App inherits Window {
         acknowledged <=> root.acknowledged;
         error-message: root.error-message;
         storage-note: root.storage-note;
+        detected-language: root.detected-language;
+        launcher-version: root.launcher-version;
         candidates: root.candidates;
         exe-text: root.exe-text;
         exe-tone: root.exe-tone;

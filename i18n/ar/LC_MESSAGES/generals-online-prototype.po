@@ -167,7 +167,7 @@ msgstr "فشل الطلب"
 msgid "Resolution failed"
 msgstr "فشل التحليل"
 
-#: src/diagnostics/view.rs ui/screens/installer.slint
+#: src/diagnostics/view.rs
 msgid "Review"
 msgstr "مراجعة"
 
@@ -979,6 +979,10 @@ msgstr "إغلاق"
 msgid "Minimise"
 msgstr "تصغير"
 
+#: ui/screens/installer.slint ui/screens/options.slint
+msgid "Anti-cheat"
+msgstr "مكافحة الغش"
+
 #: ui/screens/installer.slint
 msgid "Back"
 msgstr "رجوع"
@@ -986,6 +990,10 @@ msgstr "رجوع"
 #: ui/screens/installer.slint
 msgid "Browse"
 msgstr "استعراض"
+
+#: ui/screens/installer.slint ui/screens/options.slint
+msgid "Cancel"
+msgstr "إلغاء"
 
 #: ui/screens/installer.slint
 msgid "Check the details before your setup is saved."
@@ -996,8 +1004,8 @@ msgid "Community patch"
 msgstr "Community patch"
 
 #: ui/screens/installer.slint
-msgid "Continue"
-msgstr "متابعة"
+msgid "Detected"
+msgstr "مُكتشفة"
 
 #: ui/screens/installer.slint
 msgid "Detected on this PC"
@@ -1015,9 +1023,21 @@ msgstr "إنهاء الإعداد"
 msgid "Full game folder path"
 msgstr "المسار الكامل لمجلد اللعبة"
 
+#: ui/screens/installer.slint ui/screens/launcher.slint
+msgid "Games"
+msgstr "الألعاب"
+
 #: ui/screens/installer.slint
-msgid "Game location"
-msgstr "موقع اللعبة"
+msgid "Generals Online Setup"
+msgstr "إعداد Generals Online"
+
+#: ui/screens/installer.slint
+msgid "Generals Online is a community project. It is not affiliated with or endorsed by Electronic Arts."
+msgstr "Generals Online مشروع مجتمعي، وليس تابعًا لشركة Electronic Arts ولا معتمدًا منها."
+
+#: ui/screens/installer.slint
+msgid "Get started"
+msgstr "ابدأ"
 
 #: ui/screens/installer.slint
 msgid "LOCATE YOUR GAME."
@@ -1028,8 +1048,16 @@ msgid "Language"
 msgstr "اللغة"
 
 #: ui/screens/installer.slint
+msgid "Launcher {}"
+msgstr "المشغّل {}"
+
+#: ui/screens/installer.slint
 msgid "Looks for Generals.exe and W3DZH.big. Their presence does not verify a version or file integrity."
 msgstr "يبحث عن ⁦Generals.exe⁩ و⁦W3DZH.big⁩. وجودهما لا يؤكد الإصدار ولا سلامة الملفات."
+
+#: ui/screens/installer.slint
+msgid "Next"
+msgstr "التالي"
 
 #: ui/screens/installer.slint
 msgid "No Zero Hour installation was found automatically. Use Browse to pick your folder."
@@ -1040,48 +1068,28 @@ msgid "Nothing is downloaded or installed yet."
 msgstr "لا يتم تنزيل أو تثبيت أي شيء بعد."
 
 #: ui/screens/installer.slint
-msgid "One home for setup and play. Start by choosing your language."
-msgstr "مكان واحد للإعداد واللعب. ابدأ باختيار لغتك."
-
-#: ui/screens/installer.slint
-msgid "PREVIEW BUILD"
-msgstr "إصدار تجريبي"
-
-#: ui/screens/installer.slint
 msgid "REVIEW YOUR SETUP."
 msgstr "راجع إعدادك."
 
 #: ui/screens/installer.slint
-msgid "Setup"
-msgstr "الإعداد"
-
-#: ui/screens/installer.slint
-msgid "Setup does not install or download anything yet."
-msgstr "الإعداد لا يثبّت ولا ينزّل أي شيء بعد."
-
-#: ui/screens/installer.slint
-msgid "Setup only checks for your game files and remembers where they are. It does not install or modify the game."
-msgstr "الإعداد يبحث عن ملفات اللعبة ويتذكر موقعها فقط. لا يثبّت اللعبة ولا يعدّلها."
-
-#: ui/screens/installer.slint
-msgid "Step {} of 4"
-msgstr "الخطوة {} من 4"
+msgid "Ranked matchmaking, lobbies and a maintained game client for Generals and Zero Hour. Setup takes about a minute."
+msgstr "مباريات مصنّفة وردهات وعميل لعبة محدَّث لـ Generals وZero Hour. يستغرق الإعداد نحو دقيقة."
 
 #: ui/screens/installer.slint
 msgid "This is my Zero Hour folder."
 msgstr "هذا هو مجلد Zero Hour الخاص بي."
 
 #: ui/screens/installer.slint
-msgid "Unofficial community project"
-msgstr "مشروع مجتمعي غير رسمي"
-
-#: ui/screens/installer.slint
 msgid "Use your existing Zero Hour folder. Your files stay untouched."
 msgstr "استخدم مجلد Zero Hour الحالي. ملفاتك تبقى كما هي."
 
 #: ui/screens/installer.slint
-msgid "WELCOME TO"
-msgstr "مرحبًا بك في"
+msgid "WELCOME TO GENERALS ONLINE"
+msgstr "مرحبًا بك في GENERALS ONLINE"
+
+#: ui/screens/installer.slint
+msgid "Welcome"
+msgstr "مرحبًا"
 
 #: ui/screens/installer.slint
 msgid "What happens"
@@ -1090,10 +1098,6 @@ msgstr "ما الذي سيحدث"
 #: ui/screens/installer.slint
 msgid "Your game files are only read, never changed."
 msgstr "ملفات اللعبة تُقرأ فقط ولا تتغير."
-
-#: ui/screens/installer.slint
-msgid "Your game files stay untouched."
-msgstr "ملفات اللعبة تبقى كما هي."
 
 #: ui/screens/installer.slint
 msgid "Your game folder and language are saved for this launcher."
@@ -1114,10 +1118,6 @@ msgstr "Discord"
 #: ui/screens/launcher.slint
 msgid "Game client"
 msgstr "عميل اللعبة"
-
-#: ui/screens/launcher.slint
-msgid "Games"
-msgstr "الألعاب"
 
 #: ui/screens/launcher.slint
 msgid "Generals Online is coming to Command & Conquer Generals. Zero Hour is ready to play now."
@@ -1178,10 +1178,6 @@ msgstr[4] "ردهة مفتوحة"
 msgstr[5] "ردهة مفتوحة"
 
 #: ui/screens/options.slint
-msgid "Anti-cheat"
-msgstr "مكافحة الغش"
-
-#: ui/screens/options.slint
 msgid "Anti-cheat service"
 msgstr "خدمة مكافحة الغش"
 
@@ -1196,10 +1192,6 @@ msgstr "يُطبَّق فورًا ويُحفظ لهذا المشغّل"
 #: ui/screens/options.slint
 msgid "Apply"
 msgstr "تطبيق"
-
-#: ui/screens/options.slint
-msgid "Cancel"
-msgstr "إلغاء"
 
 #: ui/screens/options.slint
 msgid "Community patch: {}"

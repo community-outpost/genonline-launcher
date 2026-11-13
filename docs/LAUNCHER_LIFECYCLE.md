@@ -1,6 +1,6 @@
 # Launcher lifecycle: install, onboarding, task queue, elevation, update, uninstall (proposal)
 
-**Status: Draft (2026-11-12; installer design, Generals support, system check and game folder access revised the same day), for review.** Nothing here is implemented yet except where marked.
+**Status: Draft (2026-11-13; installer steps, common fixes and game folder access revised), for review.** Nothing here is implemented yet except where marked.
 It replaces the NSIS Setup described in [`installer/README.md`](../installer/README.md) and applies
 to both the legacy content format and [`PATCH_FORMAT.md`](PATCH_FORMAT.md) revision 3.
 
@@ -67,7 +67,10 @@ next to the helper copy, applied in order:
 ### 2.1 First start of a downloaded copy
 
 1. If an installed launcher exists (the uninstall entry `HKCU\…\Uninstall\Generals Online` and its
-   exe) and it is the same version or newer, start it with the same arguments and exit.
+   exe), never show onboarding: when it is the same version or newer, start it with the same
+   arguments and exit; when it is older, replace its exe exactly the way self-update does (6), then
+   start it. The new launcher is only ever updated by itself; running setup again is not a way to
+   update or repair it. Repair lives in the launcher (Options › Troubleshooting).
 2. Otherwise show onboarding (2.2) from the downloaded copy. Nothing is written, moved, downloaded
    or removed until the player clicks **Install** and accepts the UAC prompt when one is needed.
 3. Install copies the exe to `%LOCALAPPDATA%\Generals Online\GenOnlineLauncher.exe` (through a
@@ -93,42 +96,83 @@ primary button with its bronze bevel, outline buttons and plates. A sidebar hold
 step list and a game screenshot below the logo. Scroll areas reserve their scrollbar lane, so
 nothing shifts. The clickable prototype is the artifact "Generals Online installer"
 (https://claude.ai/artifact/8CcqTnDfU5waihBJCw3ue3), with tweaks for install or update, an accepted
-or declined prompt, which games were found and whether the system check finds problems.
+or declined prompt, which games were found and whether common problems are found.
 
-**Install or update.** When an old Generals Online install is found (the Velopack or Inno launcher,
-or Generals Online files in the game folder), the same flow is framed as an **update**: "Update
-Generals Online", the final button says Update, and the Games, Check and Anti-cheat steps are
-skipped because the game folder and the anti-cheat choice carry over. Removing the old launcher is
-part of the update but is not listed as a step.
+**Install or upgrade from the old launcher.** Onboarding has two framings. A fresh install runs
+Welcome › Games › Anti-cheat › Install. When an old Generals Online install is found (the Velopack,
+Inno or NSIS launcher, or Generals Online files in the game folder), setup offers a one-time
+**upgrade** that only replaces the launcher: Welcome › Upgrade. Welcome reads "Upgrade Generals
+Online" and "The new launcher replaces the
+old one. Your games, settings and anti-cheat choice stay as they are."; Ready says "Setup will
+replace the old launcher with the new one." and ends with an **Upgrade** button; it has no shortcut
+switches, because the old launcher's shortcuts are pointed at the new one (2.3). The upgrade does
+nothing with the games: no game detection, no game downloads, no game-folder fixes, no anti-cheat
+step. The game folder and the anti-cheat choice carry over from the old launcher; the new launcher
+handles the rest after it starts (offering Generals when it finds it, the common fixes as queue
+items, and asking for an anti-cheat choice only if none was recorded). Removing the old launcher is
+part of the upgrade. An installed new launcher never sees onboarding again (2.1).
 
 1. **Welcome.** The language as cards (English, Deutsch, Русский, العربية), preselected from the
    Windows display language when the launcher has that translation, else English (implemented).
-   Choosing one switches the whole installer (Arabic right to left). Cancel, Get started.
-2. **License.** The Generals Online license (GNU GPL v3) shown in full inside the installer, "I accept
-   the license agreement" (required for Next), and the notice "Generals Online is a community
-   project. It is not affiliated with or endorsed by Electronic Arts."
-3. **Games.** Generals and Zero Hour are both supported from launch. Every game that is found is set
-   up, with no choice to make: one card per game (its emblem, the source such as Steam, EA app,
-   Origin, The First Decade, Retail disc or Repack, the version and language from the registry, the
-   folder) and a line "Both games will be set up." A quiet "Wrong folder? Choose another…" link opens
-   a per-game folder picker. A game that is not found shows Browse. No community patch information.
-4. **System check.** Display settings (resolution preset to the screen, fullscreen or windowed) and
-   the recommended fixes found on this PC, ticked by default, each marked when it needs
-   administrator rights, plus warnings that have no fix (for example OneDrive syncing Documents).
-   The checks and fixes come from GenDozer (2.4). Nothing changes until Install.
-5. **Anti-cheat.** Two cards: Easy Anti-Cheat (recommended; proprietary license; needs
+   Choosing one switches the whole installer (Arabic right to left). The notice "Generals Online is
+   a community project. It is not affiliated with or endorsed by Electronic Arts." sits below the
+   cards. The footer has Cancel and Get started. The sidebar ends with the version ("Launcher
+   2026.11.0"; CalVer `YYYY.MM.N`).
+
+   **No licenses in the installer.** The GPL v3 needs no acceptance to use the program (GPL v3
+   section 9), and the installer cannot show the exact notices of a client build it has not
+   downloaded yet. The notices live where the GPL asks for them instead: `LICENSE-GPL3.txt` and
+   `THIRD_PARTY_NOTICES.txt` next to the launcher, the client's own notice files in its package,
+   and the launcher's Settings › About (Appropriate Legal Notices, GPL v3 section 5(d)), which
+   shows the launcher's and the installed client's notices and links each to its source on
+   `playgenerals.online/source`. The Easy Anti-Cheat terms are the only acceptance (step 3).
+2. **Games.** Generals and Zero Hour are both supported from launch. Each game is one row, Generals
+   first: on the left its faction box art (USA for Generals, GLA for Zero Hour) with the emblem; on
+   the right "COMMAND & CONQUER" over the title (GENERALS, GENERALS – ZERO HOUR) and an info box of
+   the same height for every game. A found game's box shows the source as icon and name (Steam, EA
+   app, Origin, The First Decade, Retail disc, or "Picked by hand") over the full folder path on one
+   line (full path on hover). A missing game's box is itself the Browse button: "Not found", "Pick
+   the folder that contains generals.exe." and Browse…. A settings cog at the row's top right opens
+   a menu: "Set up this game" (a switch, on by default), "Change folder…" and, after a folder was
+   picked by hand, "Use the folder we found". A game switched off turns grey with a "Skipped" chip;
+   at least one game must stay on, and the line below the rows says what will be set up. No version
+   or community patch information. The art comes from GenHub's assets (EA artwork; check its use
+   before release).
+3. **Anti-cheat.** Two cards: Easy Anti-Cheat (recommended; proprietary license; needs
    administrator) and Generals Online Anti-Cheat (built into the client; GPL v3). Choosing Easy
    Anti-Cheat shows its terms inside the installer and requires "I accept the Easy Anti-Cheat terms";
    Generals Online Anti-Cheat needs no extra acceptance. Changeable later in Options › Anti-cheat.
-6. **Ready to install.** "Nothing on your PC has changed yet. Setup will, in this order:" a numbered
-   list with sizes and an Admin badge where needed. The order is fixed: **Visual C++ runtime first**,
-   then the selected fixes, then Easy Anti-Cheat, then the launcher, then one download per game, so
+4. **Ready to install.** One line ("Setup will set up Generals and Zero Hour and download about
+   N MB.") and below it the numbered list of what setup will do, with sizes and an Admin badge
+   where needed, always shown (no toggle). There is no separate system check page: the common problems setup found (2.4) are
+   fixed as part of the install, shown in that list as one row "Fix common problems" naming them
+   (for example "Registry entries, folder access, firewall, DirectX 9"). Setup shows no warnings.
+   Display settings
+   are not part of the installer: the launcher sets the game to windowed at the screen's native
+   resolution on its first run, and the player changes it in the launcher's options. The order is
+   fixed: **Visual C++ runtime first**, then the fixes, then Easy Anti-Cheat, then the launcher, then one download per game, so
    a runtime that cannot be installed stops setup before the large downloads. Toggles: desktop
-   shortcut, Start menu shortcut and "Send crash reports" (off by default), with the privacy policy
-   shown in place next to it. The Install button carries the Windows shield when a prompt follows.
-7. **Installing.** The UAC prompt first (when needed), then one progress bar with the current item,
-   and the same list with a state per line. Cancel stops before the next item.
-8. **Finished.** "You're ready to play", a summary (games, anti-cheat) and "Start Generals Online
+   shortcut, Start menu shortcut and "Send crash reports" (**on by default**, opt-out: "For the
+   launcher and the game: sends where it crashed and its state at that moment, to help fix bugs.
+   Your account name is not attached. Turn this off any time in Options."; not "no account name",
+   because a minidump can by chance hold
+   text that was in memory), with the
+   privacy policy shown in place next to it. The Install button carries the Windows shield when a
+   prompt follows.
+
+   **Crash report setting.** The switch writes `SendCrashReports = yes|no` to the game's
+   `Options.ini` (a missing key means yes); the launcher's Options edit the same key. The one
+   switch covers both programs: the client reads the key before starting Sentry and skips Sentry
+   entirely on `no`, and the launcher's own crash reporting (not built yet) follows the same key and
+   the same rules. Opt-out rests on legitimate
+   interest, not consent, so before it ships on by default the client must: honour the key; send no
+   display name; use a pseudonymous ID or none; have IP storage turned off in its Sentry project;
+   keep crashpad dumps as small as possible (no full-memory dumps); and keep the crash handler
+   compatible with Easy Anti-Cheat (limited handle until a crash; a handler name starting with
+   "CrashReport" or declared in the EAC config). Agreed with the client session; tracked there as T3.
+5. **Installing.** The UAC prompt first (when needed), then one progress bar with the current item;
+   "Show each step" opens the same list with a state per line. Cancel stops before the next item.
+6. **Finished.** "You're ready to play", a summary (games, anti-cheat) and "Start Generals Online
    now" (on; the button then reads Play). Finish.
 
 **Declined prompt:** "Setup couldn't install Generals Online. Administrator permission was declined.
@@ -166,13 +210,21 @@ only write into a backed folder.
 Nothing in this table runs while the player is still in onboarding: on a first run, the start-up
 retirement of Velopack and the `launcher.json` move wait until Install.
 
+**Shortcuts carry over.** An upgrade does not ask about shortcuts: it keeps the ones the old
+launcher left and points them at the new exe. A shortcut in the player's own Start menu or desktop
+is rewritten in place (same name and location, new target, the new icon). An all-users shortcut
+from the Inno install is replaced by a per-user shortcut in the same place (desktop or Start menu)
+and the all-users one is removed in the `retire_old_launcher_machine` job, because other accounts
+cannot run an exe in this player's LocalAppData. Where the old launcher left no shortcut, none is
+created. A fresh install keeps the two shortcut switches on Ready.
+
 During onboarding the administrator part belongs to the one Install prompt. Afterwards it is a
 queue item that rides on the next prompt the player accepts; on a Program Files install every
 legacy game update needs that prompt anyway. The update's
 `delete_before_update` rule for `GeneralsOnlineZH.exe` stays as a fallback (implemented). The Inno
 uninstaller is never run: it deletes client files the launcher manages.
 
-### 2.4 System check and fixes (from GenDozer)
+### 2.4 Common problems fixed during setup (from GenDozer)
 
 The launcher reuses GenDozer's checks and fixes where they matter for Generals Online
 (GenDozer: `internal/checks/fixable.go`, `fixes/*.yaml`, `docs/fix-format.md`). Planned approach:
@@ -180,20 +232,31 @@ reuse GenDozer's fix-file format and catalogue with a Rust engine that enforces 
 (registry only under the EA keys, `HKCU\Software\GeneralsOnline` and the compatibility flags;
 only the `EasyAntiCheat_EOS` service; firewall rules only under the launcher's own prefix;
 installers pinned by hash and signature), with GenDozer's journaled undo. Elevated steps join the
-one administrator batch (1.1).
+one administrator batch (1.1). There is no page to review them: setup checks while the player goes
+through the steps, fixes what it found during the install, and lists it on the Ready screen.
 
-| In onboarding (ticked when found) | Fix |
+| Fixed during setup (when found) | Fix |
 |---|---|
-| Game folder write access | Your account gets Modify on the Generals and Zero Hour folders (GD-1030), see 4.1 |
-| Clean up the game folder | Stray `dbghelp.dll`, `BrowserEngine.dll`, `PatchWindow.big`, an old `INIZH.big`, read-only flags (GD-1001 to 1004, 1011), moved to a backup |
-| Firewall rules for online play | `generals.exe` and the Generals Online client (GD-1006) |
-| Blurry graphics at high scaling | `HIGHDPIAWARE` for the user (GD-1007) |
-| Display | Resolution larger than the screen or the 800 × 600 default (GD-1010, 1035), shown as the Display settings |
+| Game folder write access | The Windows `Users` group gets Modify on the Generals and Zero Hour folders (GD-1030), see 4.1 |
+| Read-only game files | Clear read-only flags on files the updater replaces (GD-1011) |
+| Firewall rule for online play | The Generals Online client only (from GD-1006) |
 | DirectX 9 runtime, EA 1.04 / 1.08 patch for retail and First Decade installs | Signed-source installers (GD-1043, 1050 to 1069), only when detected |
 | Easy Anti-Cheat service disabled | Start mode manual (GD-1013), only when Easy Anti-Cheat is chosen |
-| Warnings only | OneDrive syncing Documents, `d3d8x.dll`, Malwarebytes, unusual characters in the Documents path |
 
-Not in onboarding, but available in Options › Troubleshooting: prefer IPv4 (system-wide, needs a
+Display problems (a resolution larger than the screen or the 800 × 600 default, GD-1010 and 1035)
+are not an installer fix: the launcher applies windowed at the native resolution on its first run
+and offers display settings in its options.
+
+Deliberately not ported: removing DLLs from the game folder (`dbghelp.dll`, `d3d8.dll` or
+`dinput8.dll` wrappers); the client should load system DLLs such as `dbghelp.dll` from System32
+itself instead. The `HIGHDPIAWARE` flag and a firewall rule for EA's `generals.exe` (neither
+affects the Generals Online client; DPI awareness belongs in the client's manifest). No warnings
+are shown, including OneDrive: the client finds a Documents folder that OneDrive redirects
+(`SHGetSpecialFolderPath(CSIDL_PERSONAL)`), and there is no evidence yet that syncing breaks the
+game. GenPatcher's other warnings (`d3d8x.dll`, Malwarebytes, unusual characters in the Documents
+path, mods) are not shown either.
+
+Not in setup, but available in Options › Troubleshooting: prefer IPv4 (system-wide, needs a
 reboot), rewriting the registry `InstallPath` and `UserDataLeafName`, removing a broken
 `settings.json` or `credentials.json`, GameRanger fixes, add-ons.
 
@@ -256,18 +319,17 @@ change, so it survives a restart, and `ready` items are applied after one.
 
 ### 4.1 Game folder write access
 
-With the player's agreement (a ticked fix in the system check, part of the one install prompt), the
-helper gives the player's own account Modify rights on the Generals and Zero Hour folders, as Steam
-does for its library folders. Later legacy updates and game-folder fixes then need no prompt. The
-rules that keep this safe:
+As part of the one install prompt, the helper gives the Windows `Users` group Modify rights on the
+Generals and Zero Hour folders, the way Steam opens its own folder. Later legacy updates and
+game-folder fixes then need no prompt, for any account on the PC. The rules that keep this safe:
 
-1. Only the current user's SID gets the right, never `Users`, `Authenticated Users` or `Everyone`,
-   and only on the two game folders.
+1. Only the two game folders, and only Modify for `Users` (not `Everyone`).
 2. **Nothing elevated ever executes a file from those folders.** The helper runs from its own
    staging folder; the Easy Anti-Cheat setup and any installer run from the verified download in the
-   helper's staging folder, never from the game folder. Code review keeps this rule.
-3. The original security descriptor is saved before the change; Undo and uninstall restore it.
-4. It is listed openly in the system check and on the Ready screen, never done silently.
+   helper's staging folder, never from the game folder. Code review keeps this rule. Unlike Steam,
+   there is no permanent elevated service.
+3. The change stays when Generals Online is uninstalled, as Steam leaves its folder open.
+4. It is listed on the Ready screen as part of "Fix common problems", never done silently.
 5. A folder that is already writable (most Steam libraries, `C:\Games`) is left alone.
 
 ## 5. Where things live
@@ -304,8 +366,8 @@ rules that keep this safe:
    its name; a running game blocks the uninstall with a message.
 3. Remove the shortcuts, the install folder and the uninstall entry; with the option ticked, also
    `%LOCALAPPDATA%\GeneralsOnline\`.
-4. Never touched: the retail game folder (including legacy Generals Online files there), the
-   Documents data folder, `HKCU\Software\GeneralsOnline`.
+4. Never touched: the retail game folder (including legacy Generals Online files there, and its
+   write access from 4.1, which stays), the Documents data folder, `HKCU\Software\GeneralsOnline`.
 5. The `%TEMP%` copy deletes itself through a delayed delete (`MoveFileExW` with
    `MOVEFILE_DELAY_UNTIL_REBOOT` when it cannot delete itself on exit).
 

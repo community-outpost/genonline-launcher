@@ -162,7 +162,7 @@ msgstr ""
 msgid "Resolution failed"
 msgstr ""
 
-#: src/diagnostics/view.rs ui/screens/installer.slint
+#: src/diagnostics/view.rs
 msgid "Review"
 msgstr ""
 
@@ -962,12 +962,20 @@ msgstr ""
 msgid "Minimise"
 msgstr ""
 
+#: ui/screens/installer.slint ui/screens/options.slint
+msgid "Anti-cheat"
+msgstr ""
+
 #: ui/screens/installer.slint
 msgid "Back"
 msgstr ""
 
 #: ui/screens/installer.slint
 msgid "Browse"
+msgstr ""
+
+#: ui/screens/installer.slint ui/screens/options.slint
+msgid "Cancel"
 msgstr ""
 
 #: ui/screens/installer.slint
@@ -979,7 +987,7 @@ msgid "Community patch"
 msgstr ""
 
 #: ui/screens/installer.slint
-msgid "Continue"
+msgid "Detected"
 msgstr ""
 
 #: ui/screens/installer.slint
@@ -998,8 +1006,20 @@ msgstr ""
 msgid "Full game folder path"
 msgstr ""
 
+#: ui/screens/installer.slint ui/screens/launcher.slint
+msgid "Games"
+msgstr ""
+
 #: ui/screens/installer.slint
-msgid "Game location"
+msgid "Generals Online Setup"
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Generals Online is a community project. It is not affiliated with or endorsed by Electronic Arts."
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Get started"
 msgstr ""
 
 #: ui/screens/installer.slint
@@ -1011,7 +1031,15 @@ msgid "Language"
 msgstr ""
 
 #: ui/screens/installer.slint
+msgid "Launcher {}"
+msgstr ""
+
+#: ui/screens/installer.slint
 msgid "Looks for Generals.exe and W3DZH.big. Their presence does not verify a version or file integrity."
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Next"
 msgstr ""
 
 #: ui/screens/installer.slint
@@ -1023,31 +1051,11 @@ msgid "Nothing is downloaded or installed yet."
 msgstr ""
 
 #: ui/screens/installer.slint
-msgid "One home for setup and play. Start by choosing your language."
-msgstr ""
-
-#: ui/screens/installer.slint
-msgid "PREVIEW BUILD"
-msgstr ""
-
-#: ui/screens/installer.slint
 msgid "REVIEW YOUR SETUP."
 msgstr ""
 
 #: ui/screens/installer.slint
-msgid "Setup"
-msgstr ""
-
-#: ui/screens/installer.slint
-msgid "Setup does not install or download anything yet."
-msgstr ""
-
-#: ui/screens/installer.slint
-msgid "Setup only checks for your game files and remembers where they are. It does not install or modify the game."
-msgstr ""
-
-#: ui/screens/installer.slint
-msgid "Step {} of 4"
+msgid "Ranked matchmaking, lobbies and a maintained game client for Generals and Zero Hour. Setup takes about a minute."
 msgstr ""
 
 #: ui/screens/installer.slint
@@ -1055,15 +1063,15 @@ msgid "This is my Zero Hour folder."
 msgstr ""
 
 #: ui/screens/installer.slint
-msgid "Unofficial community project"
-msgstr ""
-
-#: ui/screens/installer.slint
 msgid "Use your existing Zero Hour folder. Your files stay untouched."
 msgstr ""
 
 #: ui/screens/installer.slint
-msgid "WELCOME TO"
+msgid "WELCOME TO GENERALS ONLINE"
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Welcome"
 msgstr ""
 
 #: ui/screens/installer.slint
@@ -1072,10 +1080,6 @@ msgstr ""
 
 #: ui/screens/installer.slint
 msgid "Your game files are only read, never changed."
-msgstr ""
-
-#: ui/screens/installer.slint
-msgid "Your game files stay untouched."
 msgstr ""
 
 #: ui/screens/installer.slint
@@ -1096,10 +1100,6 @@ msgstr ""
 
 #: ui/screens/launcher.slint
 msgid "Game client"
-msgstr ""
-
-#: ui/screens/launcher.slint
-msgid "Games"
 msgstr ""
 
 #: ui/screens/launcher.slint
@@ -1157,10 +1157,6 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: ui/screens/options.slint
-msgid "Anti-cheat"
-msgstr ""
-
-#: ui/screens/options.slint
 msgid "Anti-cheat service"
 msgstr ""
 
@@ -1174,10 +1170,6 @@ msgstr ""
 
 #: ui/screens/options.slint
 msgid "Apply"
-msgstr ""
-
-#: ui/screens/options.slint
-msgid "Cancel"
 msgstr ""
 
 #: ui/screens/options.slint

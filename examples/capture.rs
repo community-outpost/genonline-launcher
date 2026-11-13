@@ -471,6 +471,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.set_storage_note(
         "Screenshot fixture — no installation, profile or game files created.".into(),
     );
+    // Setup: English is the detected Windows language; the sidebar shows the real version.
+    app.set_detected_language(0);
+    app.set_launcher_version(env!("CARGO_PKG_VERSION").into());
     app.show()?;
     let shots = [
         Shot {

@@ -6,20 +6,7 @@ import { Field, Select, Checkbox } from "../components/field.slint";
 import { Plate, StatusPill, NoticeTag, Tag, KeyValue } from "../components/surface.slint";
 import { StepItem } from "../components/nav.slint";
 import { Candidate } from "../types.slint";
-import { TitleBar } from "../components/window.slint";
-
-component Scrims inherits Rectangle {
-    // The website hero scrims, in order: horizontal, bottom, top.
-    Rectangle {
-        background: @linear-gradient(Locale.rtl ? 270deg : 90deg, #0B1114 0%, #0B1114.with-alpha(0.82) 34%, #0B1114.with-alpha(0.25) 72%, #0B1114.with-alpha(0.4) 100%);
-    }
-    Rectangle {
-        background: @linear-gradient(0deg, #0B1114 0%, transparent 30%);
-    }
-    Rectangle {
-        background: @linear-gradient(180deg, #0B1114.with-alpha(0.6) 0%, transparent 18%);
-    }
-}
+import { TitleBar, Chrome } from "../components/window.slint";
 
 // An icon beside a wrapping text, in reading order (the icon is a conditional child on either side
 // of the text). `dy` nudges the icon to the first line.
@@ -183,6 +170,164 @@ component WhatPlate inherits Plate {
     }
 }
 
+// The sidebar step list: a 22 px dot (green check when done, tan number when current, an outlined
+// number when upcoming) and the step name.
+component StepRow inherits Rectangle {
+    in property <string> text;
+    in property <int> number;
+    // 0 upcoming, 1 current, 2 done.
+    in property <int> state;
+    height: 34px;
+    border-radius: 6px;
+    background: root.state == 1 ? Theme.tan-10 : transparent;
+    Rectangle {
+        x: Locale.start-x(10px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
+        background: root.state == 2 ? Theme.green : (root.state == 1 ? Theme.tan : Theme.topbar.with-alpha(0.6));
+        border-width: root.state == 0 ? 1px : 0px;
+        border-color: Theme.line;
+        if root.state == 2: Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            name: "check";
+            size: 12px;
+            tint: Theme.ink;
+        }
+        if root.state != 2: Text {
+            accessible-role: none;
+            width: parent.width;
+            height: parent.height;
+            text: root.number;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-size: 11px;
+            font-weight: 700;
+            color: root.state == 1 ? Theme.ink : Theme.muted;
+        }
+    }
+    Text {
+        x: Locale.start-x(44px, self.width, parent.width);
+        width: parent.width - 52px;
+        height: parent.height;
+        text: root.text;
+        horizontal-alignment: Locale.start;
+        vertical-alignment: center;
+        font-size: 13px;
+        font-weight: root.state == 1 ? 700 : 600;
+        color: root.state == 1 ? Theme.sand : (root.state == 2 ? Theme.text : Theme.muted);
+    }
+}
+
+// One Welcome language card: a radio dot, the language in its own script with its English name
+// under it, and a "Detected" chip on the Windows display language. A radio button for assistive
+// technology; the chip is its description.
+component LanguageCard inherits Rectangle {
+    in property <string> native;
+    in property <string> english;
+    in property <string> font-family;
+    in property <bool> checked;
+    in property <bool> detected;
+    callback picked();
+    height: 48px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: root.checked ? Theme.tan : (touch.has-hover ? #3A4C51 : #233033);
+    background: root.checked ? #19201C : #121A1D;
+    accessible-role: radio-button;
+    accessible-checked: root.checked;
+    accessible-label: root.native;
+    accessible-description: root.detected ? @tr("Detected") : "";
+    accessible-action-default => { root.picked(); }
+    // The radio dot.
+    Rectangle {
+        x: Locale.start-x(14px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        border-width: root.checked ? 5px : 1.5px;
+        border-color: root.checked ? Theme.tan : Theme.muted;
+    }
+    Text {
+        accessible-role: none;
+        x: Locale.start-x(40px, self.width, parent.width);
+        y: 7px;
+        width: parent.width - 40px - 92px;
+        text: root.native;
+        horizontal-alignment: Locale.start;
+        font-family: root.font-family;
+        color: Theme.text;
+        font-size: 14px;
+        font-weight: 700;
+        // value: a language name
+        overflow: elide;
+    }
+    Text {
+        accessible-role: none;
+        x: Locale.start-x(40px, self.width, parent.width);
+        y: 27px;
+        width: parent.width - 40px - 92px;
+        text: root.english;
+        horizontal-alignment: Locale.start;
+        color: Theme.muted;
+        font-size: 11px;
+        // value: a language name
+        overflow: elide;
+    }
+    if root.detected: Rectangle {
+        x: Locale.end-x(14px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: chip.preferred-width + 16px;
+        height: 20px;
+        border-radius: 10px;
+        background: Theme.green-14;
+        chip := Text {
+            accessible-role: none;
+            width: parent.width;
+            height: parent.height;
+            text: @tr("Detected");
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: Theme.green;
+            font-size: 11px;
+            font-weight: 700;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
+// The 56 px footer of every step: a status note at the start edge, the buttons at the end edge.
+component Footer inherits Rectangle {
+    in property <string> note;
+    // The width the buttons take at the end edge.
+    in property <length> buttons;
+    height: 56px;
+    background: #0E1619;
+    Rectangle {
+        height: 1px;
+        y: 0px;
+        background: Theme.topbar-line;
+    }
+    Text {
+        x: Locale.start-x(36px, self.width, parent.width);
+        width: parent.width - 72px - 16px - root.buttons;
+        height: parent.height;
+        horizontal-alignment: Locale.start;
+        vertical-alignment: center;
+        text: root.note;
+        color: Theme.muted;
+        font-size: 12px;
+        wrap: word-wrap;
+    }
+    @children
+}
+
 export component InstallerScreen inherits Rectangle {
     in-out property <int> stage;
     in-out property <int> language;
@@ -190,6 +335,10 @@ export component InstallerScreen inherits Rectangle {
     in-out property <bool> acknowledged;
     in property <string> error-message;
     in property <string> storage-note;
+    // The Windows display language (a `Language` index): its card carries the "Detected" chip.
+    in property <int> detected-language: -1;
+    // The launcher version shown at the foot of the sidebar.
+    in property <string> launcher-version;
     callback advance();
     callback go-back();
     callback create-profile();
@@ -203,98 +352,81 @@ export component InstallerScreen inherits Rectangle {
     in property <string> patch-tone: "tan";
 
     private property <bool> on-review: root.stage == 2;
+    // The sidebar step: Welcome, Games, Anti-cheat, Install (the review is the Install step).
+    private property <int> step: root.stage == 0 ? 0 : (root.stage == 1 ? 1 : 3);
+    private property <length> sidebar: 260px;
+
+    background: Theme.ground;
 
     VerticalLayout {
-        // Title bar (the window is frameless): the legal note and the setup label.
+        // Title bar (the window is frameless): the mark and "Generals Online Setup", centred.
         TitleBar {
-            Text {
-                x: Locale.rtl ? parent.width - 92px - 16px - self.width : 28px;
+            HorizontalLayout {
+                width: parent.width;
                 height: parent.height;
-                text: @tr("Unofficial community project");
-                horizontal-alignment: Locale.start;
-                color: Theme.legal;
-                font-size: 12px;
-                vertical-alignment: center;
-            }
-            Text {
-                x: Locale.rtl ? 28px : parent.width - self.width - 92px - 16px;
-                height: parent.height;
-                text: @tr("Setup");
-                color: Theme.legal;
-                font-size: 12px;
-                vertical-alignment: center;
-                horizontal-alignment: Locale.end;
+                alignment: center;
+                spacing: 8px;
+                Image {
+                    y: (parent.height - self.height) / 2;
+                    width: 16px;
+                    height: 17px;
+                    source: @image-url("../assets/generals-online-mark.svg");
+                    image-fit: contain;
+                }
+                Text {
+                    text: @tr("Generals Online Setup");
+                    color: Theme.nav;
+                    font-size: 12px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
             }
         }
-        // Header
         Rectangle {
-            height: 60px;
-            background: Theme.header;
-            Rectangle {
-                y: parent.height - 1px;
-                height: 1px;
-                background: Theme.line;
-            }
-            Image {
-                x: Locale.start-x(28px, self.width, parent.width);
-                y: 10px;
-                height: 40px;
-                width: 106px;
-                source: @image-url("../assets/generals-online-horizontal.svg");
-                image-fit: contain;
-            }
-            StatusPill {
-                width: self.preferred-width;
-                x: Locale.end-x(28px, self.width, parent.width);
-                y: (parent.height - self.height) / 2;
-                tone: "muted";
-                text: @tr("Step {} of 4", root.stage + 1);
-            }
-        }
-        // Body: the step rail at the start edge and the page beside it
-        Rectangle {
-            // Step rail
+            // Sidebar at the start edge: the logo, the steps and the launcher version.
             Rectangle {
                 x: Locale.start-x(0px, self.width, parent.width);
-                width: 248px;
+                width: root.sidebar;
+                background: Theme.hero;
+                clip: true;
+                Image {
+                    y: 96px;
+                    width: parent.width;
+                    height: parent.height - 96px;
+                    source: @image-url("../assets/hero-poster.jpg");
+                    image-fit: cover;
+                    opacity: 0.7;
+                }
+                Rectangle {
+                    background: @linear-gradient(180deg, Theme.hero 0%, Theme.hero 18%, Theme.hero.with-alpha(0.72) 30%, Theme.hero.with-alpha(0.72) 55%, Theme.hero.with-alpha(0.2) 75%, Theme.topbar.with-alpha(0.95) 100%);
+                }
                 VerticalLayout {
-                    padding-left: Locale.left(20px, 18px);
-                    padding-right: Locale.right(20px, 18px);
-                    padding-top: 22px;
-                    padding-bottom: 20px;
-                    spacing: 6px;
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-top: 20px;
+                    padding-bottom: 14px;
+                    spacing: 4px;
+                    HorizontalLayout {
+                        alignment: Locale.pack-start;
+                        Image {
+                            width: 200px;
+                            height: 76px;
+                            source: @image-url("../assets/generals-online-horizontal.svg");
+                            image-fit: contain;
+                            image-rendering: smooth;
+                        }
+                    }
+                    Rectangle { height: 20px; }
+                    StepRow { number: 1; text: @tr("Welcome"); state: root.step == 0 ? 1 : 2; }
+                    StepRow { number: 2; text: @tr("Games"); state: root.step == 1 ? 1 : (root.step > 1 ? 2 : 0); }
+                    StepRow { number: 3; text: @tr("Anti-cheat"); state: root.step == 2 ? 1 : (root.step > 2 ? 2 : 0); }
+                    StepRow { number: 4; text: @tr("Install"); state: root.step == 3 ? 1 : 0; }
+                    Rectangle { vertical-stretch: 1; }
                     Text {
-                        text: @tr("Setup");
+                        text: @tr("Launcher {}", root.launcher-version);
                         horizontal-alignment: Locale.start;
                         color: Theme.legal;
-                        font-size: 13px;
-                        font-weight: 700;
-                        height: 28px;
-                    }
-                    StepItem { number: 1; text: @tr("Language"); state: root.stage == 0 ? 1 : 2; }
-                    StepItem { number: 2; text: @tr("Game location"); state: root.stage == 1 ? 1 : (root.stage > 1 ? 2 : 0); }
-                    StepItem { number: 3; text: @tr("Review"); state: root.stage == 2 ? 1 : 0; }
-                    StepItem { number: 4; text: @tr("Install"); state: 0; }
-                    Rectangle { vertical-stretch: 1; }
-                    Plate {
-                        pad: 16px;
-                        gap: 8px;
-                        accent: true;
-                        IconLine {
-                            gap: 8px;
-                            icon: "shield";
-                            dy: 1px;
-                            text: @tr("Your game files stay untouched.");
-                            text-color: Theme.text;
-                            font-weight: 700;
-                        }
-                        Text {
-                            text: @tr("Setup does not install or download anything yet.");
-                            horizontal-alignment: Locale.start;
-                            color: Theme.muted;
-                            font-size: 13px;
-                            wrap: word-wrap;
-                        }
+                        font-size: 11px;
                     }
                 }
                 Rectangle {
@@ -303,95 +435,77 @@ export component InstallerScreen inherits Rectangle {
                     background: Theme.topbar-line;
                 }
             }
-            // Content
+            // The step's page and its footer beside the sidebar.
             Rectangle {
-                x: Locale.rtl ? 0px : 248px;
-                width: parent.width - 248px;
-                // Stage 0: hero
-                if root.stage == 0: Rectangle {
-                    x: 24px;
-                    y: 20px;
-                    width: parent.width - 48px;
-                    height: parent.height - 40px;
-                    border-radius: 8px;
-                    border-width: 1px;
-                    border-color: Theme.plate-ring;
-                    background: Theme.ground;
-                    clip: true;
-                    Image {
-                        source: @image-url("../assets/hero-poster.jpg");
-                        image-fit: cover;
-                        opacity: 0.45;
-                    }
-                    Scrims { }
-                    VerticalLayout {
-                        padding-left: 36px;
-                        padding-right: 36px;
-                        padding-top: 24px;
-                        padding-bottom: 24px;
-                        alignment: center;
-                        spacing: 16px;
-                        HorizontalLayout {
-                            alignment: Locale.pack-start;
-                            NoticeTag { text: @tr("PREVIEW BUILD"); }
-                        }
-                        VerticalLayout {
-                            Text {
-                                text: @tr("WELCOME TO");
-                                horizontal-alignment: Locale.start;
-                                color: Theme.text;
-                                font-size: 44px;
-                                font-weight: 700;
-                            }
-                            Text {
-                                text: "GENERALS ONLINE.";
-                                horizontal-alignment: Locale.start;
-                                color: Theme.tan;
-                                font-size: 44px;
-                                font-weight: 700;
-                            }
-                        }
-                        StartBox {
-                            max: 520px;
-                            Text {
-                                text: @tr("One home for setup and play. Start by choosing your language.");
-                                horizontal-alignment: Locale.start;
-                                color: Theme.muted;
-                                font-size: 17px;
-                                wrap: word-wrap;
-                            }
-                        }
-                        StartBox {
-                            max: 280px;
+                x: Locale.rtl ? 0px : root.sidebar;
+                width: parent.width - root.sidebar;
+                VerticalLayout {
+                    Rectangle {
+                        vertical-stretch: 1;
+                        // Welcome: the title, the language cards and the community notice.
+                        if root.stage == 0: VerticalLayout {
+                            padding-left: 36px;
+                            padding-right: 36px;
+                            padding-top: 20px;
+                            padding-bottom: 24px;
+                            alignment: center;
+                            spacing: 20px;
                             VerticalLayout {
                                 spacing: 8px;
                                 Text {
-                                    text: @tr("Language");
+                                    text: @tr("WELCOME TO GENERALS ONLINE");
                                     horizontal-alignment: Locale.start;
                                     color: Theme.text;
+                                    font-size: 32px;
+                                    font-weight: 700;
+                                    letter-spacing: Theme.tracking(0.3px);
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: @tr("Ranked matchmaking, lobbies and a maintained game client for Generals and Zero Hour. Setup takes about a minute.");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.muted;
                                     font-size: 14px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            VerticalLayout {
+                                spacing: 8px;
+                                accessible-role: radio-group;
+                                accessible-label: @tr("Language");
+                                Text {
+                                    text: @tr("Language");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.muted;
+                                    font-size: 12px;
                                     font-weight: 700;
                                 }
-                                Select {
-                                    options: ["English", "Deutsch", "Русский", "العربية"];
-                                    index <=> root.language;
-                                    selected(index) => { root.language-changed(index); }
+                                for row in 2: HorizontalLayout {
+                                    spacing: 10px;
+                                    // In reading order: the first card of a row is at the start edge.
+                                    for pos in 2: LanguageCard {
+                                        property <int> i: row * 2 + (Locale.rtl ? 1 - pos : pos);
+                                        horizontal-stretch: 1;
+                                        native: ["English", "Deutsch", "Русский", "العربية"][self.i];
+                                        english: ["English", "German", "Russian", "Arabic"][self.i];
+                                        font-family: Theme.font;
+                                        checked: root.language == self.i;
+                                        detected: root.detected-language == self.i;
+                                        picked => {
+                                            root.language = self.i;
+                                            root.language-changed(self.i);
+                                        }
+                                    }
                                 }
                             }
-                        }
-                        StartBox {
-                            max: 560px;
-                            IconLine {
-                                gap: 10px;
-                                icon: "shield";
-                                tint: Theme.muted;
-                                text: @tr("Setup only checks for your game files and remembers where they are. It does not install or modify the game.");
-                                font-size: 13.5px;
+                            Text {
+                                text: @tr("Generals Online is a community project. It is not affiliated with or endorsed by Electronic Arts.");
+                                horizontal-alignment: Locale.start;
+                                color: Theme.legal;
+                                font-size: 11px;
+                                wrap: word-wrap;
                             }
                         }
-                    }
-                }
-                // Stage 1: game location
                 if root.stage == 1: VerticalLayout {
                     padding-left: Locale.left(32px, 28px);
                     padding-right: Locale.right(32px, 28px);
@@ -482,7 +596,6 @@ export component InstallerScreen inherits Rectangle {
                     }
                     Rectangle { vertical-stretch: 1; }
                 }
-                // Stage 2: review
                 if root.stage == 2: VerticalLayout {
                     padding-left: Locale.left(32px, 28px);
                     padding-right: Locale.right(32px, 28px);
@@ -548,51 +661,45 @@ export component InstallerScreen inherits Rectangle {
                     ErrorPlate { message: root.error-message; }
                     Rectangle { vertical-stretch: 1; }
                 }
-            }
-        }
-        // Footer
-        Rectangle {
-            height: 68px;
-            background: Theme.topbar;
-            Rectangle {
-                y: 0px;
-                height: 1px;
-                background: Theme.topbar-line;
-            }
-            // The note at the start edge; Back and Continue at the end edge (Continue last).
-            private property <length> buttons: next.width + (root.stage > 0 ? back.width + 12px : 0px);
-            Text {
-                x: Locale.start-x(28px, self.width, parent.width);
-                width: parent.width - 56px - 12px - parent.buttons;
-                height: parent.height;
-                horizontal-alignment: Locale.start;
-                text: root.storage-note;
-                color: Theme.legal;
-                font-size: 12.5px;
-                wrap: word-wrap;
-                vertical-alignment: center;
-            }
-            back := GoButton {
-                visible: root.stage > 0;
-                x: Locale.end-x(28px + next.width + 12px, self.width, parent.width);
-                y: (parent.height - self.height) / 2;
-                width: self.preferred-width;
-                kind: "outline";
-                text: @tr("Back");
-                clicked => { root.go-back(); }
-            }
-            next := GoButton {
-                x: Locale.end-x(28px, self.width, parent.width);
-                y: (parent.height - self.height) / 2;
-                width: self.preferred-width;
-                text: root.on-review ? (@tr("Finish setup")) : (@tr("Continue"));
-                icon: root.on-review ? "check" : "";
-                enabled: !root.on-review || root.acknowledged;
-                clicked => {
-                    if (root.on-review) {
-                        root.create-profile();
-                    } else {
-                        root.advance();
+                    }
+                    footer := Footer {
+                        note: root.stage == 0 ? "" : root.storage-note;
+                        buttons: next.width + (back.visible || cancel.visible ? back.width + 10px : 0px);
+                        cancel := GoButton {
+                            visible: root.stage == 0;
+                            x: Locale.end-x(36px + next.width + 10px, self.width, parent.width);
+                            y: (parent.height - self.height) / 2;
+                            width: self.preferred-width;
+                            compact: true;
+                            kind: "outline";
+                            text: @tr("Cancel");
+                            clicked => { Chrome.close(); }
+                        }
+                        back := GoButton {
+                            visible: root.stage > 0;
+                            x: Locale.end-x(36px + next.width + 10px, self.width, parent.width);
+                            y: (parent.height - self.height) / 2;
+                            width: self.preferred-width;
+                            compact: true;
+                            kind: "outline";
+                            text: @tr("Back");
+                            clicked => { root.go-back(); }
+                        }
+                        next := GoButton {
+                            x: Locale.end-x(36px, self.width, parent.width);
+                            y: (parent.height - self.height) / 2;
+                            width: self.preferred-width;
+                            compact: true;
+                            text: root.stage == 0 ? @tr("Get started") : (root.on-review ? @tr("Finish setup") : @tr("Next"));
+                            enabled: !root.on-review || root.acknowledged;
+                            clicked => {
+                                if (root.on-review) {
+                                    root.create-profile();
+                                } else {
+                                    root.advance();
+                                }
+                            }
+                        }
                     }
                 }
             }
