@@ -1,5 +1,7 @@
 use generals_online_prototype::{
     Language,
+    app_state::FolderSource,
+    detect::Origin,
     diagnostics::{CheckResult, DiagnosticsResult, GraphicsAdapter, NatType, view},
     integrity::IntegrityResult,
     mapcache,
@@ -20,6 +22,73 @@ slint::include_modules!();
 #[path = "../tests/common/home_fixture.rs"]
 mod home_fixture;
 use home_fixture::{Eac, Fail, HomeFixture, NEXT_LAUNCHER, Net, PatchFix, Rt, Upd};
+
+/// The games of the setup's Games step.
+#[derive(Clone, Copy, PartialEq)]
+enum GamesFix {
+    /// Zero Hour found on Steam, Generals not found.
+    OneMissing,
+    /// Generals from the retail disc, Zero Hour from Steam.
+    Both,
+    /// Neither game found.
+    None,
+    /// Both found, Generals switched off.
+    Skipped,
+    /// Zero Hour picked by hand, its cog menu open (with "Use the folder we found").
+    Menu,
+}
+
+/// The rows of the Games step (Generals, Zero Hour) for a fixture.
+fn games_fixture(fix: GamesFix, language: Language) -> Vec<GameRow> {
+    let row = |path: &str, source: FolderSource, enabled: bool, can_use_found: bool| {
+        let (name, icon) = text::folder_source(source, language);
+        GameRow {
+            found: true,
+            path: path.into(),
+            source: name.into(),
+            source_icon: icon.into(),
+            enabled,
+            can_use_found,
+        }
+    };
+    let missing = GameRow {
+        found: false,
+        path: "".into(),
+        source: "".into(),
+        source_icon: "".into(),
+        enabled: true,
+        can_use_found: false,
+    };
+    let generals = |enabled| {
+        row(
+            r"C:\Demo\EA Games\Command and Conquer Generals (screenshot fixture)",
+            FolderSource::Detected(Origin::EaRegistry),
+            enabled,
+            false,
+        )
+    };
+    let steam = row(
+        r"C:\Demo\Steam\steamapps\common\Command & Conquer Generals - Zero Hour (screenshot fixture)",
+        FolderSource::Detected(Origin::Steam),
+        true,
+        false,
+    );
+    match fix {
+        GamesFix::OneMissing => vec![missing, steam],
+        GamesFix::Both => vec![generals(true), steam],
+        GamesFix::None => vec![missing.clone(), missing],
+        GamesFix::Skipped => vec![generals(false), steam],
+        GamesFix::Menu => vec![
+            generals(true),
+            row(
+                r"D:\Games\Zero Hour (screenshot fixture)",
+                FolderSource::Picked,
+                true,
+                true,
+            ),
+        ],
+    }
+}
 
 /// The diagnostics list of the Troubleshooting tab.
 #[derive(Clone, Copy, PartialEq)]
@@ -56,6 +125,8 @@ enum PrefFix {
 const LOCALIZED: &[&str] = &[
     "welcome",
     "game-location",
+    "game-location-both",
+    "game-location-menu",
     "review",
     "launcher-home",
     "launcher-home-generals",
@@ -125,8 +196,8 @@ struct Shot {
     game: i32,
     /// State of the Gameplay, Display, Audio and Social pages.
     prefs: PrefFix,
-    /// Detected folders offered on the game-location page.
-    candidates: bool,
+    /// The games of the game-location page (the Games step).
+    games: GamesFix,
     /// The update state of the launcher home.
     update: Upd,
     /// Network and game state of the launcher home.
@@ -171,7 +242,7 @@ const BASE: Shot = Shot {
     channel: 0,
     game: 0,
     prefs: PrefFix::Clean,
-    candidates: true,
+    games: GamesFix::OneMissing,
     update: Upd::UpToDate,
     net: Net::Online,
     eac: Eac::Installed,
@@ -491,15 +562,53 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
+            name: "game-location-both",
+            stage: 1,
+            games: GamesFix::Both,
+            ..BASE
+        },
+        Shot {
             name: "game-location-error",
             stage: 1,
-            error: "The folder must contain Generals.exe and W3DZH.big.",
+            error: "The Generals folder must contain generals.exe and INI.big.",
             ..BASE
         },
         Shot {
             name: "game-location-none-found",
             stage: 1,
-            candidates: false,
+            games: GamesFix::None,
+            ..BASE
+        },
+        Shot {
+            name: "game-location-skipped",
+            stage: 1,
+            games: GamesFix::Skipped,
+            ..BASE
+        },
+        Shot {
+            name: "game-location-menu",
+            stage: 1,
+            games: GamesFix::Menu,
+            ..BASE
+        },
+        Shot {
+            name: "game-location-de",
+            stage: 1,
+            language: 1,
+            ..BASE
+        },
+        Shot {
+            name: "game-location-menu-de",
+            stage: 1,
+            language: 1,
+            games: GamesFix::Menu,
+            ..BASE
+        },
+        Shot {
+            name: "game-location-none-found-de",
+            stage: 1,
+            language: 1,
+            games: GamesFix::None,
             ..BASE
         },
         Shot {
@@ -1517,23 +1626,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.set_options_prompt(shot.prompt);
         app.set_channel(shot.channel);
         app.set_game(shot.game);
-        let cards = if shot.candidates {
-            vec![
-                Candidate {
-                    title: "Zero Hour (Steam)".into(),
-                    path: r"C:\Demo\Steam\steamapps\common\Zero Hour (screenshot fixture)".into(),
-                    tag: "Steam".into(),
-                },
-                Candidate {
-                    title: "Zero Hour (EA)".into(),
-                    path: r"C:\Demo\EA Games\Zero Hour (screenshot fixture)".into(),
-                    tag: "EA".into(),
-                },
-            ]
-        } else {
-            Vec::new()
-        };
-        app.set_candidates(ModelRc::new(VecModel::from(cards)));
+        app.set_games(ModelRc::new(VecModel::from(games_fixture(
+            shot.games,
+            Language::from_index(shot.language),
+        ))));
+        app.set_game_menu(if shot.games == GamesFix::Menu { 1 } else { -1 });
         app.set_exe_text("240117".into());
         app.set_exe_tone("green".into());
         let language = Language::from_index(shot.language);

@@ -120,7 +120,7 @@ msgstr "ИНТЕРНЕТ"
 msgid "Internet provider"
 msgstr "Интернет-провайдер"
 
-#: src/diagnostics/view.rs ui/screens/options.slint
+#: src/diagnostics/view.rs src/text.rs ui/screens/options.slint
 msgid "Launcher folder"
 msgstr "Папка лаунчера"
 
@@ -228,10 +228,6 @@ msgstr "проверка…"
 msgctxt "diagnostics"
 msgid "Checking"
 msgstr "Проверка"
-
-#: src/main.rs
-msgid "Locate Command & Conquer: Generals – Zero Hour"
-msgstr "Найдите Command & Conquer: Generals – Zero Hour"
 
 #: src/options_text.rs
 msgid "All present"
@@ -558,10 +554,6 @@ msgstr "Укажите папку с игрой."
 msgid "Failed to launch game"
 msgstr "Не удалось запустить игру"
 
-#: src/text.rs ui/screens/installer.slint
-msgid "Folder"
-msgstr "Папка"
-
 #: src/text.rs
 msgid "Game running"
 msgstr "Игра запущена"
@@ -623,6 +615,14 @@ msgid "Launcher update {version} available · Restart to update"
 msgstr "Доступно обновление лаунчера {version} · Перезапустите"
 
 #: src/text.rs
+msgid "Locate Command & Conquer: Generals"
+msgstr "Найдите Command & Conquer: Generals"
+
+#: src/text.rs
+msgid "Locate Command & Conquer: Generals – Zero Hour"
+msgstr "Найдите Command & Conquer: Generals – Zero Hour"
+
+#: src/text.rs
 msgid "Microsoft Visual C++ runtime for Zero Hour."
 msgstr "Среда выполнения Microsoft Visual C++ для Zero Hour."
 
@@ -661,6 +661,10 @@ msgstr "Онлайн-службы недоступны"
 #: src/text.rs
 msgid "Outdated"
 msgstr "Устарело"
+
+#: src/text.rs
+msgid "Picked by hand"
+msgstr "Выбрана вручную"
 
 #: src/text.rs ui/screens/launcher.slint
 msgid "Play"
@@ -731,6 +735,10 @@ msgid "Restore your installation before playing online"
 msgstr "Восстановите установку перед игрой онлайн"
 
 #: src/text.rs
+msgid "Retail disc"
+msgstr "Розничный диск"
+
+#: src/text.rs
 msgid "Retry"
 msgstr "Повторить"
 
@@ -747,8 +755,8 @@ msgid "Runtime setup failed (exit code {code})"
 msgstr "Не удалось установить среду (код {code})"
 
 #: src/text.rs
-msgid "Saved"
-msgstr "Сохранено"
+msgid "Saved by the old launcher"
+msgstr "Сохранена старым лаунчером"
 
 #: src/text.rs
 msgid "Select the Zero Hour folder, not a drive root."
@@ -759,12 +767,20 @@ msgid "Server unavailable"
 msgstr "Сервер недоступен"
 
 #: src/text.rs
+msgid "Setup can only finish with Zero Hour for now. Go back and switch Zero Hour on."
+msgstr "Пока завершить установку можно только с Zero Hour. Вернитесь назад и включите Zero Hour."
+
+#: src/text.rs
 msgid "Setup finished, but the service state could not be verified. Reopen Options to check again."
 msgstr "Установка завершена, но состояние службы проверить не удалось. Откройте настройки снова."
 
 #: src/text.rs
 msgid "Starting the download…"
 msgstr "Начало загрузки…"
+
+#: src/text.rs ui/screens/installer.slint
+msgid "Switch on at least one game to continue."
+msgstr "Включите хотя бы одну игру, чтобы продолжить."
 
 #: src/text.rs
 msgid "Test data folder"
@@ -789,6 +805,10 @@ msgstr "Не удалось загрузить установщик Easy Anti-Ch
 #: src/text.rs
 msgid "The Easy Anti-Cheat setup is not available."
 msgstr "Установщик Easy Anti-Cheat недоступен."
+
+#: src/text.rs
+msgid "The Generals folder must contain generals.exe and INI.big."
+msgstr "В папке Generals должны быть generals.exe и INI.big."
 
 #: src/text.rs
 msgid "The Visual C++ runtime is up to date."
@@ -927,18 +947,6 @@ msgid "You can still play. The launcher checks again after the game closes."
 msgstr "Играть всё равно можно. Лаунчер проверит снова после закрытия игры."
 
 #: src/text.rs
-msgid "Zero Hour (EA app)"
-msgstr "Zero Hour (EA app)"
-
-#: src/text.rs
-msgid "Zero Hour (saved)"
-msgstr "Zero Hour (сохранено)"
-
-#: src/text.rs
-msgid "Zero Hour (this folder)"
-msgstr "Zero Hour (эта папка)"
-
-#: src/text.rs
 msgid "Zero Hour needs the Microsoft Visual C++ runtime"
 msgstr "Zero Hour требуется среда Microsoft Visual C++"
 
@@ -976,12 +984,20 @@ msgid "Back"
 msgstr "Назад"
 
 #: ui/screens/installer.slint
-msgid "Browse"
-msgstr "Обзор"
+msgid "Both games will be set up."
+msgstr "Будут настроены обе игры."
+
+#: ui/screens/installer.slint
+msgid "Browse…"
+msgstr "Обзор…"
 
 #: ui/screens/installer.slint ui/screens/options.slint
 msgid "Cancel"
 msgstr "Отмена"
+
+#: ui/screens/installer.slint
+msgid "Change folder…"
+msgstr "Сменить папку…"
 
 #: ui/screens/installer.slint
 msgid "Check the details before your setup is saved."
@@ -996,20 +1012,24 @@ msgid "Detected"
 msgstr "Определён"
 
 #: ui/screens/installer.slint
-msgid "Detected on this PC"
-msgstr "Найдено на этом ПК"
-
-#: ui/screens/installer.slint
 msgid "Executable version"
 msgstr "Версия exe"
+
+#: ui/screens/installer.slint
+msgid "FIND YOUR GAMES"
+msgstr "НАЙДИТЕ СВОИ ИГРЫ"
 
 #: ui/screens/installer.slint
 msgid "Finish setup"
 msgstr "Завершить настройку"
 
 #: ui/screens/installer.slint
-msgid "Full game folder path"
-msgstr "Полный путь к папке игры"
+msgid "Folder"
+msgstr "Папка"
+
+#: ui/screens/installer.slint
+msgid "Game settings"
+msgstr "Настройки игры"
 
 #: ui/screens/installer.slint ui/screens/launcher.slint
 msgid "Games"
@@ -1024,12 +1044,20 @@ msgid "Generals Online is a community project. It is not affiliated with or endo
 msgstr "Generals Online — проект сообщества. Он не связан с Electronic Arts и не одобрен ею."
 
 #: ui/screens/installer.slint
-msgid "Get started"
-msgstr "Начать"
+msgid "Generals Online runs on your own copies of the games."
+msgstr "Generals Online работает с вашими копиями игр."
 
 #: ui/screens/installer.slint
-msgid "LOCATE YOUR GAME."
-msgstr "УКАЖИТЕ ИГРУ."
+msgid "Generals Online runs on your own copies of the games. Pick the folder of each game you have."
+msgstr "Generals Online работает с вашими копиями игр. Выберите папку каждой игры, которая у вас есть."
+
+#: ui/screens/installer.slint
+msgid "Generals will be set up."
+msgstr "Generals будет настроена."
+
+#: ui/screens/installer.slint
+msgid "Get started"
+msgstr "Начать"
 
 #: ui/screens/installer.slint ui/screens/options.slint
 msgid "Language"
@@ -1040,20 +1068,24 @@ msgid "Launcher {}"
 msgstr "Лаунчер {}"
 
 #: ui/screens/installer.slint
-msgid "Looks for Generals.exe and W3DZH.big. Their presence does not verify a version or file integrity."
-msgstr "Ищет Generals.exe и W3DZH.big. Их наличие не подтверждает версию или целостность файлов."
-
-#: ui/screens/installer.slint
 msgid "Next"
 msgstr "Далее"
 
 #: ui/screens/installer.slint
-msgid "No Zero Hour installation was found automatically. Use Browse to pick your folder."
-msgstr "Zero Hour автоматически не найден. Нажмите «Обзор» и выберите папку."
+msgid "Not found"
+msgstr "Не найдено"
 
 #: ui/screens/installer.slint
 msgid "Nothing is downloaded or installed yet."
 msgstr "Пока ничего не загружается и не устанавливается."
+
+#: ui/screens/installer.slint
+msgid "Pick at least one game folder to continue."
+msgstr "Выберите хотя бы одну папку с игрой, чтобы продолжить."
+
+#: ui/screens/installer.slint
+msgid "Pick the folder that contains generals.exe."
+msgstr "Выберите папку, где лежит generals.exe."
 
 #: ui/screens/installer.slint
 msgid "REVIEW YOUR SETUP."
@@ -1064,12 +1096,24 @@ msgid "Ranked matchmaking, lobbies and a maintained game client for Generals and
 msgstr "Рейтинговые матчи, лобби и поддерживаемый игровой клиент для Generals и Zero Hour. Установка займёт около минуты."
 
 #: ui/screens/installer.slint
+msgid "Set up this game"
+msgstr "Настроить эту игру"
+
+#: ui/screens/installer.slint
+msgid "Skipped"
+msgstr "Пропущено"
+
+#: ui/screens/installer.slint
 msgid "This is my Zero Hour folder."
 msgstr "Это моя папка Zero Hour."
 
 #: ui/screens/installer.slint
-msgid "Use your existing Zero Hour folder. Your files stay untouched."
-msgstr "Используйте существующую папку Zero Hour. Ваши файлы не затрагиваются."
+msgid "Use the folder we found"
+msgstr "Использовать найденную папку"
+
+#: ui/screens/installer.slint
+msgid "WE FOUND YOUR GAMES"
+msgstr "МЫ НАШЛИ ВАШИ ИГРЫ"
 
 #: ui/screens/installer.slint
 msgid "WELCOME TO GENERALS ONLINE"
@@ -1090,6 +1134,10 @@ msgstr "Файлы игры только читаются, но не измен�
 #: ui/screens/installer.slint
 msgid "Your game folder and language are saved for this launcher."
 msgstr "Папка игры и язык сохраняются для этого лаунчера."
+
+#: ui/screens/installer.slint
+msgid "Zero Hour will be set up."
+msgstr "Zero Hour будет настроена."
 
 #: ui/screens/launcher.slint
 msgid "Coming soon"

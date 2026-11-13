@@ -118,7 +118,7 @@ msgstr ""
 msgid "Internet provider"
 msgstr ""
 
-#: src/diagnostics/view.rs ui/screens/options.slint
+#: src/diagnostics/view.rs src/text.rs ui/screens/options.slint
 msgid "Launcher folder"
 msgstr ""
 
@@ -225,10 +225,6 @@ msgstr ""
 #: src/diagnostics/view.rs
 msgctxt "diagnostics"
 msgid "Checking"
-msgstr ""
-
-#: src/main.rs
-msgid "Locate Command & Conquer: Generals – Zero Hour"
 msgstr ""
 
 #: src/options_text.rs
@@ -553,10 +549,6 @@ msgstr ""
 msgid "Failed to launch game"
 msgstr ""
 
-#: src/text.rs ui/screens/installer.slint
-msgid "Folder"
-msgstr ""
-
 #: src/text.rs
 msgid "Game running"
 msgstr ""
@@ -618,6 +610,14 @@ msgid "Launcher update {version} available · Restart to update"
 msgstr ""
 
 #: src/text.rs
+msgid "Locate Command & Conquer: Generals"
+msgstr ""
+
+#: src/text.rs
+msgid "Locate Command & Conquer: Generals – Zero Hour"
+msgstr ""
+
+#: src/text.rs
 msgid "Microsoft Visual C++ runtime for Zero Hour."
 msgstr ""
 
@@ -655,6 +655,10 @@ msgstr ""
 
 #: src/text.rs
 msgid "Outdated"
+msgstr ""
+
+#: src/text.rs
+msgid "Picked by hand"
 msgstr ""
 
 #: src/text.rs ui/screens/launcher.slint
@@ -726,6 +730,10 @@ msgid "Restore your installation before playing online"
 msgstr ""
 
 #: src/text.rs
+msgid "Retail disc"
+msgstr ""
+
+#: src/text.rs
 msgid "Retry"
 msgstr ""
 
@@ -742,7 +750,7 @@ msgid "Runtime setup failed (exit code {code})"
 msgstr ""
 
 #: src/text.rs
-msgid "Saved"
+msgid "Saved by the old launcher"
 msgstr ""
 
 #: src/text.rs
@@ -754,11 +762,19 @@ msgid "Server unavailable"
 msgstr ""
 
 #: src/text.rs
+msgid "Setup can only finish with Zero Hour for now. Go back and switch Zero Hour on."
+msgstr ""
+
+#: src/text.rs
 msgid "Setup finished, but the service state could not be verified. Reopen Options to check again."
 msgstr ""
 
 #: src/text.rs
 msgid "Starting the download…"
+msgstr ""
+
+#: src/text.rs ui/screens/installer.slint
+msgid "Switch on at least one game to continue."
 msgstr ""
 
 #: src/text.rs
@@ -783,6 +799,10 @@ msgstr ""
 
 #: src/text.rs
 msgid "The Easy Anti-Cheat setup is not available."
+msgstr ""
+
+#: src/text.rs
+msgid "The Generals folder must contain generals.exe and INI.big."
 msgstr ""
 
 #: src/text.rs
@@ -922,18 +942,6 @@ msgid "You can still play. The launcher checks again after the game closes."
 msgstr ""
 
 #: src/text.rs
-msgid "Zero Hour (EA app)"
-msgstr ""
-
-#: src/text.rs
-msgid "Zero Hour (saved)"
-msgstr ""
-
-#: src/text.rs
-msgid "Zero Hour (this folder)"
-msgstr ""
-
-#: src/text.rs
 msgid "Zero Hour needs the Microsoft Visual C++ runtime"
 msgstr ""
 
@@ -971,11 +979,19 @@ msgid "Back"
 msgstr ""
 
 #: ui/screens/installer.slint
-msgid "Browse"
+msgid "Both games will be set up."
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Browse…"
 msgstr ""
 
 #: ui/screens/installer.slint ui/screens/options.slint
 msgid "Cancel"
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Change folder…"
 msgstr ""
 
 #: ui/screens/installer.slint
@@ -991,11 +1007,11 @@ msgid "Detected"
 msgstr ""
 
 #: ui/screens/installer.slint
-msgid "Detected on this PC"
+msgid "Executable version"
 msgstr ""
 
 #: ui/screens/installer.slint
-msgid "Executable version"
+msgid "FIND YOUR GAMES"
 msgstr ""
 
 #: ui/screens/installer.slint
@@ -1003,7 +1019,11 @@ msgid "Finish setup"
 msgstr ""
 
 #: ui/screens/installer.slint
-msgid "Full game folder path"
+msgid "Folder"
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Game settings"
 msgstr ""
 
 #: ui/screens/installer.slint ui/screens/launcher.slint
@@ -1019,11 +1039,19 @@ msgid "Generals Online is a community project. It is not affiliated with or endo
 msgstr ""
 
 #: ui/screens/installer.slint
-msgid "Get started"
+msgid "Generals Online runs on your own copies of the games."
 msgstr ""
 
 #: ui/screens/installer.slint
-msgid "LOCATE YOUR GAME."
+msgid "Generals Online runs on your own copies of the games. Pick the folder of each game you have."
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Generals will be set up."
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Get started"
 msgstr ""
 
 #: ui/screens/installer.slint ui/screens/options.slint
@@ -1035,19 +1063,23 @@ msgid "Launcher {}"
 msgstr ""
 
 #: ui/screens/installer.slint
-msgid "Looks for Generals.exe and W3DZH.big. Their presence does not verify a version or file integrity."
-msgstr ""
-
-#: ui/screens/installer.slint
 msgid "Next"
 msgstr ""
 
 #: ui/screens/installer.slint
-msgid "No Zero Hour installation was found automatically. Use Browse to pick your folder."
+msgid "Not found"
 msgstr ""
 
 #: ui/screens/installer.slint
 msgid "Nothing is downloaded or installed yet."
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Pick at least one game folder to continue."
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Pick the folder that contains generals.exe."
 msgstr ""
 
 #: ui/screens/installer.slint
@@ -1059,11 +1091,23 @@ msgid "Ranked matchmaking, lobbies and a maintained game client for Generals and
 msgstr ""
 
 #: ui/screens/installer.slint
+msgid "Set up this game"
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Skipped"
+msgstr ""
+
+#: ui/screens/installer.slint
 msgid "This is my Zero Hour folder."
 msgstr ""
 
 #: ui/screens/installer.slint
-msgid "Use your existing Zero Hour folder. Your files stay untouched."
+msgid "Use the folder we found"
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "WE FOUND YOUR GAMES"
 msgstr ""
 
 #: ui/screens/installer.slint
@@ -1084,6 +1128,10 @@ msgstr ""
 
 #: ui/screens/installer.slint
 msgid "Your game folder and language are saved for this launcher."
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Zero Hour will be set up."
 msgstr ""
 
 #: ui/screens/launcher.slint

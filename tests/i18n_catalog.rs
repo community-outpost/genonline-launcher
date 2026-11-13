@@ -44,7 +44,6 @@ const SAME_AS_ENGLISH: &[&str] = &[
     "SYSTEM",
     "Offline",
     "online",
-    "Zero Hour (EA app)",
 ];
 
 fn language_name(language: Language) -> &'static str {

@@ -2,7 +2,7 @@
 //! Slint files; this is only text that depends on runtime values or errors.
 
 use crate::{
-    app_state::{Home, Validation},
+    app_state::{FolderSource, Game, Home, Validation},
     detect::Origin,
     eac::{EacError, EacStatus},
     i18n::Language,
@@ -35,6 +35,15 @@ pub fn validation_text(error: Validation, language: Language) -> &'static str {
             language,
             "The folder must contain Generals.exe and W3DZH.big."
         ),
+        MissingGeneralsFiles => tr!(
+            language,
+            "The Generals folder must contain generals.exe and INI.big."
+        ),
+        NoGameSelected => tr!(language, "Switch on at least one game to continue."),
+        ZeroHourRequired => tr!(
+            language,
+            "Setup can only finish with Zero Hour for now. Go back and switch Zero Hour on."
+        ),
         AcknowledgementRequired => tr!(language, "Confirm your game folder before continuing."),
         InvalidStage => tr!(language, "This action is not available on this page."),
     }
@@ -66,22 +75,30 @@ pub fn launch_error_text(error: &LaunchError, language: Language) -> String {
     }
 }
 
-pub fn origin_title(origin: Origin, language: Language) -> &'static str {
-    match origin {
-        Origin::Steam => "Zero Hour (Steam)",
-        Origin::EaApp => tr!(language, "Zero Hour (EA app)"),
-        Origin::EaRegistry => "Zero Hour (EA)",
-        Origin::Saved => tr!(language, "Zero Hour (saved)"),
-        Origin::CurrentFolder | Origin::AppFolder => tr!(language, "Zero Hour (this folder)"),
+/// Name and icon of where a setup game folder came from (the Games step's info box). The icon is
+/// `download` for a download store, `disc` for a disc or disc collection and `folder` otherwise.
+/// Store and collection names are product names and stay untranslated.
+pub fn folder_source(source: FolderSource, language: Language) -> (&'static str, &'static str) {
+    match source {
+        FolderSource::Detected(Origin::Steam) => ("Steam", "download"),
+        FolderSource::Detected(Origin::EaApp) => ("EA app", "download"),
+        FolderSource::Detected(Origin::FirstDecade) => ("The First Decade", "disc"),
+        FolderSource::Detected(Origin::EaRegistry) => (tr!(language, "Retail disc"), "disc"),
+        FolderSource::Detected(Origin::Saved) => {
+            (tr!(language, "Saved by the old launcher"), "folder")
+        }
+        FolderSource::Detected(Origin::AppFolder | Origin::CurrentFolder) => {
+            (tr!(language, "Launcher folder"), "folder")
+        }
+        FolderSource::Picked => (tr!(language, "Picked by hand"), "folder"),
     }
 }
 
-pub fn origin_tag(origin: Origin, language: Language) -> &'static str {
-    match origin {
-        Origin::Steam => "Steam",
-        Origin::EaApp | Origin::EaRegistry => "EA",
-        Origin::Saved => tr!(language, "Saved"),
-        Origin::CurrentFolder | Origin::AppFolder => tr!(language, "Folder"),
+/// Title of the folder dialog that picks the folder of `game`.
+pub fn locate_title(game: Game, language: Language) -> &'static str {
+    match game {
+        Game::ZeroHour => tr!(language, "Locate Command & Conquer: Generals – Zero Hour"),
+        Game::Generals => tr!(language, "Locate Command & Conquer: Generals"),
     }
 }
 
@@ -1325,6 +1342,9 @@ mod tests {
             Validation::DriveRoot,
             Validation::LinkedPath,
             Validation::MissingGameFiles,
+            Validation::MissingGeneralsFiles,
+            Validation::NoGameSelected,
+            Validation::ZeroHourRequired,
             Validation::AcknowledgementRequired,
             Validation::InvalidStage,
         ] {
@@ -1423,18 +1443,50 @@ mod tests {
     }
 
     #[test]
-    fn candidate_labels_cover_all_origins() {
-        for origin in [
+    fn folder_sources_have_a_name_and_an_icon() {
+        let sources = [
             Origin::AppFolder,
             Origin::Saved,
             Origin::EaRegistry,
             Origin::EaApp,
+            Origin::FirstDecade,
             Origin::CurrentFolder,
             Origin::Steam,
-        ] {
-            assert!(origin_title(origin, Language::English).starts_with("Zero Hour"));
-            assert!(!origin_tag(origin, Language::German).is_empty());
+        ]
+        .map(FolderSource::Detected);
+        for source in sources.into_iter().chain([FolderSource::Picked]) {
+            let (name, icon) = folder_source(source, Language::German);
+            assert!(!name.is_empty(), "{source:?}");
+            assert!(["download", "disc", "folder"].contains(&icon), "{source:?}");
         }
+        assert_eq!(
+            folder_source(FolderSource::Detected(Origin::Steam), Language::German),
+            ("Steam", "download")
+        );
+        assert_eq!(
+            folder_source(FolderSource::Picked, Language::English).0,
+            "Picked by hand"
+        );
+        assert_eq!(
+            folder_source(
+                FolderSource::Detected(Origin::EaRegistry),
+                Language::English
+            )
+            .0,
+            "Retail disc"
+        );
+    }
+
+    #[test]
+    fn each_game_has_its_folder_dialog_title() {
+        assert_eq!(
+            locate_title(Game::Generals, Language::English),
+            "Locate Command & Conquer: Generals"
+        );
+        assert_eq!(
+            locate_title(Game::ZeroHour, Language::English),
+            "Locate Command & Conquer: Generals – Zero Hour"
+        );
     }
 
     #[test]

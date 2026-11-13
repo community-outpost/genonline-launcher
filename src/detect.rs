@@ -4,6 +4,11 @@
 //! Candidate order, first one containing the validation file wins:
 //! app folder, saved install path, EA registry keys (32-bit view then 64-bit view), current
 //! directory, then Steam libraries. All machine access goes through [`Sources`].
+//!
+//! Generals (the original game) is found the same way from its own records
+//! ([`find_generals_candidates`]): the `EA Games\Generals` key, The First Decade's `gr_folder`,
+//! the folder beside Origin's or the EA app's Zero Hour, the sibling of a registered Zero Hour and
+//! the Steam libraries. A folder counts as Generals by [`GENERALS_VALIDATION_FILE`].
 
 use crate::{
     fsutil,
@@ -11,6 +16,7 @@ use crate::{
     registry::{self, Hive, View},
 };
 use regex::{Regex, RegexBuilder};
+use serde::{Deserialize, Serialize};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -22,13 +28,39 @@ const EA_GAMES_ROOT: &str = r"SOFTWARE\EA Games";
 const STEAM_USER_KEY: &str = r"Software\Valve\Steam";
 const STEAM_MACHINE_KEY: &str = r"SOFTWARE\Valve\Steam";
 
-/// Where a candidate directory came from.
+/// A folder counts as Generals when it holds this archive: the original game's INI archive, which
+/// Zero Hour does not ship (its own is `INIZH.big`, the archive GenDozer recognises Zero Hour by).
+pub const GENERALS_VALIDATION_FILE: &str = "INI.big";
+/// The files setup requires in a Generals folder.
+const GENERALS_SETUP_FILES: [&str; 2] = ["generals.exe", GENERALS_VALIDATION_FILE];
+/// The files setup requires in a Zero Hour folder.
+const ZERO_HOUR_SETUP_FILES: [&str; 2] = ["Generals.exe", "W3DZH.big"];
+/// Folder names of Generals beside Zero Hour (retail, Origin, the EA app) and in a Steam library.
+const GENERALS_FOLDERS: [&str; 2] = ["Command and Conquer Generals", "Command & Conquer Generals"];
+
+/// The two games Generals Online runs on. Also the game selected in the launcher's rail
+/// (`launcher-ui.json` keeps the last one; a file from before the rail has none and opens on Zero
+/// Hour).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Game {
+    #[default]
+    ZeroHour,
+    Generals,
+}
+
+/// Where a candidate directory came from, as far as the records tell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Origin {
     AppFolder,
     Saved,
+    /// A plain `InstallPath` under the EA keys: the retail disc installer (or a repack that copies
+    /// it; the records read here cannot tell them apart).
     EaRegistry,
+    /// Origin or the EA app (`EA Games\...\Install Dir`; telling the two apart needs Origin's own
+    /// records, which are not read).
     EaApp,
+    /// The First Decade collection (`zh_folder`, `gr_folder`).
+    FirstDecade,
     CurrentFolder,
     Steam,
 }
@@ -37,6 +69,8 @@ pub enum Origin {
 pub struct Candidate {
     pub path: PathBuf,
     pub origin: Origin,
+    /// The game the folder holds.
+    pub game: Game,
 }
 
 /// Everything detection reads from the machine, so tests can supply a fake.
@@ -186,11 +220,13 @@ fn game_registry_candidates(sources: &dyn Sources) -> Vec<(String, Origin)> {
         for value in registry_values(sources, view, &ea_zh, &["InstallPath", "installpath"]) {
             out.push((value, Origin::EaRegistry));
         }
+        // Only the Steam release writes `EA Games\ZeroHour` (GenDozer's rule, see
+        // docs/LAUNCHER_LIFECYCLE.md "Finding the game").
         for value in registry_values(sources, view, &zero_hour, &["InstallPath", "installpath"]) {
-            out.push((value, Origin::EaRegistry));
+            out.push((value, Origin::Steam));
         }
         for value in registry_values(sources, view, &first_decade, &["zh_folder"]) {
-            out.push((value, Origin::EaRegistry));
+            out.push((value, Origin::FirstDecade));
         }
         for root in registry_values(sources, view, &origin_key, &["Install Dir"]) {
             // The directory itself, then the game folder below it.
@@ -302,6 +338,11 @@ pub fn find_candidates(
         }
     }
 
+    collect(raw, &required, Game::ZeroHour)
+}
+
+/// The raw candidates that exist and hold `required`, in order and without duplicates.
+fn collect(raw: Vec<(String, Origin)>, required: &str, game: Game) -> Vec<Candidate> {
     let mut seen_raw: Vec<String> = Vec::new();
     let mut found: Vec<Candidate> = Vec::new();
     for (value, origin) in raw {
@@ -313,16 +354,72 @@ pub fn find_candidates(
         let Some(directory) = normalize_directory(&value) else {
             continue;
         };
-        if directory.join(&required).is_file()
+        if directory.join(required).is_file()
             && !found.iter().any(|c| same_path(&c.path, &directory))
         {
             found.push(Candidate {
                 path: directory,
                 origin,
+                game,
             });
         }
     }
     found
+}
+
+/// Every Generals folder the machine's records point to, the most specific source first:
+/// `EA Games\Generals` (`InstallPath`, the retail disc), The First Decade (`gr_folder`), the folder
+/// beside Origin's or the EA app's Zero Hour (`Install Dir`), the sibling of every Zero Hour folder
+/// the EA keys name, then each Steam library (`steamapps\common\<name>`, beside and inside the
+/// Zero Hour folder `steam_zero_hour_directory`). A candidate counts when it holds
+/// [`GENERALS_VALIDATION_FILE`]. The launcher's own folder, the current folder and the saved
+/// install path are Zero Hour records and are not used.
+pub fn find_generals_candidates(
+    sources: &dyn Sources,
+    steam_zero_hour_directory: &str,
+) -> Vec<Candidate> {
+    let mut raw: Vec<(String, Origin)> = Vec::new();
+    for view in [View::Registry32, View::Registry64] {
+        let generals = format!(r"{EA_ROOT}\Generals");
+        let first_decade = format!(r"{EA_ROOT}\Command and Conquer The First Decade");
+        let origin_key = format!(r"{EA_GAMES_ROOT}\Command and Conquer Generals Zero Hour");
+        for value in registry_values(sources, view, &generals, &["InstallPath", "installpath"]) {
+            raw.push((value, Origin::EaRegistry));
+        }
+        for value in registry_values(sources, view, &first_decade, &["gr_folder"]) {
+            raw.push((value, Origin::FirstDecade));
+        }
+        for root in registry_values(sources, view, &origin_key, &["Install Dir"]) {
+            for name in GENERALS_FOLDERS {
+                raw.push((join_str(&root, name), Origin::EaApp));
+            }
+        }
+    }
+    // Beside a Zero Hour folder the registry names (the games install side by side).
+    for (zero_hour, origin) in game_registry_candidates(sources) {
+        let Some(parent) = normalize_directory(&zero_hour)
+            .and_then(|directory| directory.parent().map(Path::to_path_buf))
+        else {
+            continue;
+        };
+        for name in GENERALS_FOLDERS {
+            raw.push((parent.join(name).to_string_lossy().into_owned(), origin));
+        }
+    }
+    for root in steam_roots(sources) {
+        for library in steam_library_roots(&root) {
+            let common = library.join("steamapps").join("common");
+            for name in GENERALS_FOLDERS {
+                for path in [
+                    common.join(name),
+                    common.join(steam_zero_hour_directory).join(name),
+                ] {
+                    raw.push((path.to_string_lossy().into_owned(), Origin::Steam));
+                }
+            }
+        }
+    }
+    collect(raw, GENERALS_VALIDATION_FILE, Game::Generals)
 }
 
 /// `GameInstallationLocator.Find`: the first candidate, else the app folder (so the UI can show
@@ -390,6 +487,25 @@ pub fn is_local_absolute_directory(value: &str) -> bool {
 /// `InitialGameSetupWorker.ValidateGameDirectory` plus the file names the UI requires. Returns
 /// the full path without a trailing separator. Only reads metadata.
 pub fn validate_setup_directory(value: &str) -> Result<PathBuf, DirectoryError> {
+    validate_directory(value, &ZERO_HOUR_SETUP_FILES)
+}
+
+/// [`validate_setup_directory`] for a Generals folder: `generals.exe` and
+/// [`GENERALS_VALIDATION_FILE`] instead of the Zero Hour files.
+pub fn validate_generals_directory(value: &str) -> Result<PathBuf, DirectoryError> {
+    validate_directory(value, &GENERALS_SETUP_FILES)
+}
+
+/// The setup folder of `game`, validated ([`validate_setup_directory`] or
+/// [`validate_generals_directory`]).
+pub fn validate_game_directory(game: Game, value: &str) -> Result<PathBuf, DirectoryError> {
+    match game {
+        Game::ZeroHour => validate_setup_directory(value),
+        Game::Generals => validate_generals_directory(value),
+    }
+}
+
+fn validate_directory(value: &str, files: &[&str]) -> Result<PathBuf, DirectoryError> {
     if value.trim().is_empty() {
         return Err(DirectoryError::Required);
     }
@@ -407,7 +523,7 @@ pub fn validate_setup_directory(value: &str) -> Result<PathBuf, DirectoryError> 
         Ok(true) => return Err(DirectoryError::ReparsePoint),
         Err(_) => return Err(DirectoryError::MissingGameFiles),
     }
-    for file in ["Generals.exe", "W3DZH.big"] {
+    for file in files {
         let path = full.join(file);
         let usable = fs::symlink_metadata(&path)
             .map(|m| m.is_file() && m.len() > 0)
@@ -480,6 +596,188 @@ mod tests {
     }
 
     const STEAM_DIR: &str = "Command & Conquer Generals - Zero Hour";
+
+    /// A Generals folder: the executable and the original game's INI archive.
+    fn generals_dir(root: &Path, relative: &str) -> PathBuf {
+        let dir = root.join(relative);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("INI.big"), "x").unwrap();
+        fs::write(dir.join("generals.exe"), "x").unwrap();
+        dir
+    }
+
+    fn origins(found: &[Candidate]) -> Vec<Origin> {
+        found.iter().map(|c| c.origin).collect()
+    }
+
+    #[test]
+    fn generals_is_found_from_each_record_in_order() {
+        let tmp = tempfile::tempdir().unwrap();
+        let retail = generals_dir(tmp.path(), "retail/Command and Conquer Generals");
+        let decade = generals_dir(tmp.path(), "decade/Generals");
+        let ea_root = tmp.path().join("ea");
+        let ea = generals_dir(&ea_root, "Command and Conquer Generals");
+        let steam = tmp.path().join("Steam");
+        let steam_game = generals_dir(&steam, "steamapps/common/Command & Conquer Generals");
+        let mut fake = Fake::default();
+        fake.reg(
+            Hive::LocalMachine,
+            View::Registry32,
+            r"SOFTWARE\Electronic Arts\EA Games\Generals",
+            "InstallPath",
+            &retail.to_string_lossy(),
+        );
+        fake.reg(
+            Hive::LocalMachine,
+            View::Registry32,
+            r"SOFTWARE\Electronic Arts\EA Games\Command and Conquer The First Decade",
+            "gr_folder",
+            &decade.to_string_lossy(),
+        );
+        fake.reg(
+            Hive::LocalMachine,
+            View::Registry64,
+            r"SOFTWARE\EA Games\Command and Conquer Generals Zero Hour",
+            "Install Dir",
+            &ea_root.to_string_lossy(),
+        );
+        fake.reg(
+            Hive::CurrentUser,
+            View::Default,
+            r"Software\Valve\Steam",
+            "SteamPath",
+            &steam.to_string_lossy(),
+        );
+        let found = find_generals_candidates(&fake, STEAM_DIR);
+        assert_eq!(paths(&found), [retail, decade, ea, steam_game]);
+        assert_eq!(
+            origins(&found),
+            [
+                Origin::EaRegistry,
+                Origin::FirstDecade,
+                Origin::EaApp,
+                Origin::Steam
+            ]
+        );
+        assert!(found.iter().all(|c| c.game == Game::Generals));
+    }
+
+    #[test]
+    fn generals_beside_a_registered_zero_hour_and_inside_the_steam_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let zero_hour = game_dir(
+            tmp.path(),
+            "EA Games/Command and Conquer Generals Zero Hour",
+        );
+        let beside = generals_dir(tmp.path(), "EA Games/Command and Conquer Generals");
+        let steam = tmp.path().join("Steam");
+        let inside = generals_dir(
+            &steam,
+            &format!("steamapps/common/{STEAM_DIR}/Command and Conquer Generals"),
+        );
+        let mut fake = Fake {
+            program_files: Some(tmp.path().to_path_buf()),
+            ..Default::default()
+        };
+        fake.reg(
+            Hive::LocalMachine,
+            View::Registry32,
+            r"SOFTWARE\Electronic Arts\EA Games\Command and Conquer Generals Zero Hour",
+            "InstallPath",
+            &zero_hour.to_string_lossy(),
+        );
+        let found = find_generals_candidates(&fake, STEAM_DIR);
+        assert_eq!(paths(&found), [beside, inside]);
+        assert_eq!(origins(&found), [Origin::EaRegistry, Origin::Steam]);
+    }
+
+    /// A Zero Hour folder is never offered as Generals, and the launcher's folder, the current
+    /// folder and the saved path (Zero Hour records) are not Generals sources.
+    #[test]
+    fn a_zero_hour_folder_is_not_generals() {
+        let tmp = tempfile::tempdir().unwrap();
+        let zero_hour = game_dir(tmp.path(), "zh");
+        let also_generals = generals_dir(tmp.path(), "app");
+        let mut fake = Fake {
+            base: Some(also_generals.clone()),
+            cwd: Some(also_generals.clone()),
+            saved: Some(also_generals.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        fake.reg(
+            Hive::LocalMachine,
+            View::Registry32,
+            r"SOFTWARE\Electronic Arts\EA Games\Generals",
+            "InstallPath",
+            &zero_hour.to_string_lossy(),
+        );
+        assert!(find_generals_candidates(&fake, STEAM_DIR).is_empty());
+    }
+
+    #[test]
+    fn zero_hour_candidates_say_they_are_zero_hour() {
+        let tmp = tempfile::tempdir().unwrap();
+        let good = game_dir(tmp.path(), "good");
+        let fake = Fake {
+            saved: Some(good.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        let found = find_candidates(&fake, "W3DZH.big", STEAM_DIR);
+        assert_eq!(found[0].game, Game::ZeroHour);
+    }
+
+    #[test]
+    fn the_first_decade_and_the_steam_only_key_name_their_source() {
+        let tmp = tempfile::tempdir().unwrap();
+        let decade = game_dir(tmp.path(), "decade");
+        let steam = game_dir(tmp.path(), "steam");
+        let mut fake = Fake::default();
+        fake.reg(
+            Hive::LocalMachine,
+            View::Registry32,
+            r"SOFTWARE\Electronic Arts\EA Games\Command and Conquer The First Decade",
+            "zh_folder",
+            &decade.to_string_lossy(),
+        );
+        fake.reg(
+            Hive::LocalMachine,
+            View::Registry64,
+            r"SOFTWARE\Electronic Arts\EA Games\ZeroHour",
+            "InstallPath",
+            &steam.to_string_lossy(),
+        );
+        let found = find_candidates(&fake, "W3DZH.big", STEAM_DIR);
+        assert_eq!(paths(&found), [decade, steam]);
+        assert_eq!(origins(&found), [Origin::FirstDecade, Origin::Steam]);
+    }
+
+    #[test]
+    fn generals_setup_validation_wants_generals_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let generals = generals_dir(tmp.path(), "Generals");
+        assert_eq!(
+            validate_game_directory(Game::Generals, &generals.to_string_lossy()),
+            Ok(generals.clone())
+        );
+        // A Zero Hour folder is not a Generals folder, and the other way round.
+        let zero_hour = game_dir(tmp.path(), "ZH");
+        assert_eq!(
+            validate_generals_directory(&zero_hour.to_string_lossy()),
+            Err(DirectoryError::MissingGameFiles)
+        );
+        assert_eq!(
+            validate_game_directory(Game::ZeroHour, &generals.to_string_lossy()),
+            Err(DirectoryError::MissingGameFiles)
+        );
+        assert_eq!(
+            validate_game_directory(Game::ZeroHour, &zero_hour.to_string_lossy()),
+            Ok(zero_hour)
+        );
+        assert_eq!(
+            validate_generals_directory(" "),
+            Err(DirectoryError::Required)
+        );
+    }
 
     fn paths(found: &[Candidate]) -> Vec<PathBuf> {
         found.iter().map(|c| c.path.clone()).collect()

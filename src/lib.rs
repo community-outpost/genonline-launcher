@@ -13,6 +13,7 @@ pub mod display;
 pub mod eac;
 pub mod fsutil;
 pub mod i18n;
+pub mod inicheck;
 pub mod integrity;
 pub mod inventory;
 pub mod legacy;

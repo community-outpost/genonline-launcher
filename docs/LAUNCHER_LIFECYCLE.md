@@ -160,11 +160,16 @@ part of the upgrade. An installed new launcher never sees onboarding again (2.1)
    privacy policy shown in place next to it. The Install button carries the Windows shield when a
    prompt follows.
 
-   **Crash report setting.** The switch writes `SendCrashReports = yes|no` to the game's
-   `Options.ini` (a missing key means yes); the launcher's Options edit the same key. The one
-   switch covers both programs: the client reads the key before starting Sentry and skips Sentry
-   entirely on `no`, and the launcher's own crash reporting (not built yet) follows the same key and
-   the same rules. Opt-out rests on legitimate
+   **Crash report setting.** One switch covers both programs through one key in each program's
+   settings file: `"send_crash_reports": true|false` at the top level of
+   `%LOCALAPPDATA%\GeneralsOnline\launcher.json` (the launcher) and of
+   `%LOCALAPPDATA%\GeneralsOnline\client.json` (the game client, see PATCH_FORMAT.md 6.8). A
+   missing key means on. The installer switch and the launcher's Options write both files. The
+   client reads only `client.json`, before starting Sentry, and skips Sentry entirely on `false`;
+   while a player has no `client.json` yet (still on the legacy `settings.json`), the client treats
+   the switch as on. The client never creates `client.json` (the launcher's first-run import does),
+   and the legacy client stays as it is. The launcher's own crash reporting (not built yet) follows
+   its key and the same rules. Opt-out rests on legitimate
    interest, not consent, so before it ships on by default the client must: honour the key; send no
    display name; use a pseudonymous ID or none; have IP storage turned off in its Sentry project;
    keep crashpad dumps as small as possible (no full-memory dumps); and keep the crash handler
@@ -172,8 +177,9 @@ part of the upgrade. An installed new launcher never sees onboarding again (2.1)
    "CrashReport" or declared in the EAC config). Agreed with the client session; tracked there as T3.
 5. **Installing.** The UAC prompt first (when needed), then one progress bar with the current item;
    "Show each step" opens the same list with a state per line. Cancel stops before the next item.
-6. **Finished.** "You're ready to play", a summary (games, anti-cheat) and "Start Generals Online
-   now" (on; the button then reads Play). Finish.
+6. **Finished.** "You're ready to play", a summary (games, anti-cheat) and one button, **Open
+   Generals Online**, which opens the launcher home (setup and launcher are the same program). No
+   "Play" and no "start now" switch: the game itself is started from the launcher.
 
 **Declined prompt:** "Setup couldn't install Generals Online. Administrator permission was declined.
 Nothing was installed or changed." Buttons: Exit, Try again (with the shield). No partial install:

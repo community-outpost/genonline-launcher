@@ -596,6 +596,15 @@ still needs the client team's agreement). Each file has one job:
 - The client reads the pack list only from the file named by `-packs "<path>"`, made absolute
   against the final working directory, and never writes it. The launcher passes the active
   profile's file for Play and a temporary file of the same format for a replay (7.3).
+- **Packs are per game** (agreed 2026-11-13 with the client session; client work is its T18).
+  Each profile (and each replay's temporary pack list) has `"game": "generals" | "generalsmd"`
+  (the same values as the Sentry game tag), and the launcher offers only the profiles of the
+  game being played. The client refuses a `-packs` file whose `game` does not match the running
+  game: it logs one line and uses its built-in defaults. `client.json` carries no `data_packs`.
+- Without `-packs` the client uses built-in defaults per game: Zero Hour keeps today's
+  Generals Online and community patch packs; Generals gets nothing above retail until there is
+  Generals content. A legacy `settings.json` `data_packs` block keeps working until
+  `client.json` exists.
 - `client.json` changes go through `schema_version`: a client or launcher that finds an older
   version migrates the file on purpose, and one that finds a newer version does not write it.
 - An unusable `client.json` (bad JSON, a top level that is not an object, a key with the wrong
@@ -756,8 +765,9 @@ Options > Content & plugins holds everything global and online-safe:
   are listed as "on in every profile".
 - "Generals Online (official)" and "Test" are built in, cannot be edited or deleted, only
   duplicated. New profiles start as a duplicate.
-- Each profile is one file, `profiles\<id>.json` (6.8), and `launcher.json` keeps
-  `active_profile`. Picking one only changes `active_profile`, so the next start passes that
+- Each profile is one file, `profiles\<id>.json` (6.8), for one game (`"game"`:
+  `generals` or `generalsmd`), and `launcher.json` keeps the `active_profile` per game; each
+  game's list shows only its own profiles. Picking one only changes `active_profile`, so the next start passes that
   profile's file with `-packs` and uses its channel; nothing is downloaded or deleted, so switching is instant when everything is
   installed.
 
@@ -964,7 +974,8 @@ version, try again shortly". See open question 3.
 8. Is `gen-ini-check`'s GO mode (and a port of GenCRC's `ExeCRC`) the agreed reference for the
    launcher's CRC computation, with a check against the game's version label value?
 9. Client data layer (#648): it must load pack folders from the `-packs` file (6.8) in
-   tier order, honour per-tier `exclude` lists including the two retail `.scb` scripts, and read a
+   tier order, refuse a file whose `game` is not the running game (one log line, built-in
+   defaults; agreed 2026-11-13, client T18), honour per-tier `exclude` lists including the two retail `.scb` scripts, and read a
    replay's temporary pack list file. Key names and the `-describe` `data_layer` block are
    deferred until the CRC port (6.8).
 10. Who writes and approves notes for the client, `generals_online` and `community_patch`, and is

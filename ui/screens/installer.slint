@@ -2,10 +2,11 @@ import { Theme } from "../theme.slint";
 import { Locale, StartBox } from "../locale.slint";
 import { Icon } from "../components/icon.slint";
 import { GoButton } from "../components/button.slint";
-import { Field, Select, Checkbox } from "../components/field.slint";
-import { Plate, StatusPill, NoticeTag, Tag, KeyValue } from "../components/surface.slint";
-import { StepItem } from "../components/nav.slint";
-import { Candidate } from "../types.slint";
+import { Checkbox } from "../components/field.slint";
+import { Plate, StatusPill, KeyValue } from "../components/surface.slint";
+import { Switch } from "../components/switch.slint";
+import { IconLabel } from "../components/iconlabel.slint";
+import { GameRow } from "../types.slint";
 import { TitleBar, Chrome } from "../components/window.slint";
 
 // An icon beside a wrapping text, in reading order (the icon is a conditional child on either side
@@ -61,57 +62,370 @@ component ErrorPlate inherits Rectangle {
     }
 }
 
-component CandidateCard inherits Plate {
+// The icon of where a game folder came from: a launcher icon, or the disc of a disc collection.
+component SourceIcon inherits Rectangle {
+    in property <string> name;
+    in property <color> tint;
+    width: 16px;
+    height: 16px;
+    if root.name == "disc": Image {
+        width: parent.width;
+        height: parent.height;
+        source: @image-url("../assets/icons/disc.svg");
+        image-fit: contain;
+        colorize: root.tint;
+    }
+    if root.name != "disc": Icon {
+        name: root.name;
+        size: parent.width;
+        tint: root.tint;
+    }
+}
+
+// A box with a dashed 1 px outline (Slint draws no dashed borders): 5 px dashes, 4 px gaps.
+component DashedBox inherits Rectangle {
+    in property <color> dash: Theme.line;
+    private property <length> step: 9px;
+    for i in floor((root.width - 8px) / root.step): Rectangle {
+        x: 4px + i * root.step;
+        y: 0px;
+        width: 5px;
+        height: 1px;
+        background: root.dash;
+    }
+    for i in floor((root.width - 8px) / root.step): Rectangle {
+        x: 4px + i * root.step;
+        y: root.height - 1px;
+        width: 5px;
+        height: 1px;
+        background: root.dash;
+    }
+    for i in floor((root.height - 8px) / root.step): Rectangle {
+        x: 0px;
+        y: 4px + i * root.step;
+        width: 1px;
+        height: 5px;
+        background: root.dash;
+    }
+    for i in floor((root.height - 8px) / root.step): Rectangle {
+        x: root.width - 1px;
+        y: 4px + i * root.step;
+        width: 1px;
+        height: 5px;
+        background: root.dash;
+    }
+    @children
+}
+
+// One game of the Games step: the emblem on a dark panel at the start edge, "COMMAND & CONQUER"
+// over the title, and an info box of the same height for every game: where the folder came from
+// over the full path when the game was found, else a dashed box that is itself the Browse button.
+// A found game has a settings cog at the top end corner; switched off, it is dimmed and "Skipped".
+component GameCard inherits Rectangle {
+    in property <GameRow> data;
+    // The title as on the box ("GENERALS") and the game's name ("Generals").
     in property <string> title;
-    in property <string> path;
-    in property <string> tag;
-    pad: 0px;
-    height: 76px;
-    interactive: true;
+    in property <string> name;
+    in property <image> emblem;
+    in property <bool> menu-open;
+    callback browse();
+    callback menu();
+
+    private property <bool> skipped: root.data.found && !root.data.enabled;
+    private property <length> art: 200px;
+    private property <length> side: root.art + 20px;
+
+    height: 112px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.plate-ring;
+    background: @linear-gradient(180deg, Theme.surface 0%, Theme.panel 100%);
+    clip: true;
+    accessible-role: groupbox;
+    accessible-label: root.name;
+
+    // The art panel at the start edge.
     Rectangle {
-        Rectangle {
-            x: Locale.start-x(18px, self.width, parent.width);
+        x: Locale.start-x(0px, self.width, parent.width);
+        width: root.art;
+        height: parent.height;
+        background: @linear-gradient(180deg, #142024 0%, #0A1114 100%);
+        Image {
+            x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: 40px;
-            height: 40px;
-            border-radius: 20px;
-            background: Theme.tan-14;
-            Icon {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                name: "folder";
-                size: 20px;
-                tint: Theme.tan;
-            }
+            width: 64px;
+            height: 64px;
+            source: root.emblem;
+            image-fit: contain;
+            opacity: root.skipped ? 0.35 : 1;
+        }
+        Rectangle {
+            x: Locale.end-x(0px, self.width, parent.width);
+            width: 1px;
+            background: Theme.topbar-line;
+        }
+    }
+    Text {
+        x: Locale.start-x(root.side, self.width, parent.width);
+        y: 12px;
+        width: parent.width - root.side - 60px;
+        text: "COMMAND & CONQUER";
+        horizontal-alignment: Locale.start;
+        color: Theme.muted;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: Theme.tracking(1.6px);
+        opacity: root.skipped ? 0.5 : 1;
+    }
+    Text {
+        x: Locale.start-x(root.side, self.width, parent.width);
+        y: 24px;
+        width: parent.width - root.side - 60px - (root.skipped ? chip.width + 8px : 0px);
+        text: root.title;
+        horizontal-alignment: Locale.start;
+        color: root.skipped ? Theme.muted : Theme.text;
+        font-size: 20px;
+        font-weight: 700;
+    }
+    // Found: where the folder came from over its full path.
+    if root.data.found: Rectangle {
+        x: Locale.start-x(root.side, self.width, parent.width);
+        y: 52px;
+        width: parent.width - root.side - 14px;
+        height: 52px;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Theme.line.with-alpha(0.7);
+        background: #0C1417;
+        opacity: root.skipped ? 0.5 : 1;
+        SourceIcon {
+            x: Locale.start-x(12px, self.width, parent.width);
+            y: 9px;
+            name: root.data.source-icon;
+            tint: root.skipped ? Theme.muted : Theme.green;
         }
         Text {
-            x: Locale.start-x(74px, self.width, parent.width);
-            y: 15px;
-            width: parent.width - 74px - 100px;
+            x: Locale.start-x(36px, self.width, parent.width);
+            y: 7px;
+            width: parent.width - 48px;
+            text: root.data.source;
             horizontal-alignment: Locale.start;
-            text: root.title;
             color: Theme.text;
-            font-size: 16px;
+            font-size: 13px;
             font-weight: 700;
-            // value: the name of a detected game folder
+            // value: the store or collection the folder came from
             overflow: elide;
         }
         Text {
-            x: Locale.start-x(74px, self.width, parent.width);
-            y: 40px;
-            width: parent.width - 74px - 20px;
+            x: Locale.start-x(12px, self.width, parent.width);
+            y: 28px;
+            width: parent.width - 24px;
+            text: root.data.path;
             horizontal-alignment: Locale.start;
-            text: root.path;
             color: Theme.muted;
-            font-size: 13px;
+            font-size: 12px;
             // value: a folder path
             overflow: elide;
         }
-        Tag {
+    }
+    // Missing: the dashed box is the Browse button.
+    if !root.data.found: DashedBox {
+        x: Locale.start-x(root.side, self.width, parent.width);
+        y: 52px;
+        width: parent.width - root.side - 14px;
+        height: 52px;
+        dash: browse-touch.has-hover ? Theme.tan : Theme.tan-ring;
+        background: browse-touch.has-hover ? Theme.tan-08 : Theme.tan-04;
+        accessible-role: button;
+        accessible-label: @tr("Browse…");
+        accessible-description: root.name;
+        accessible-action-default => { root.browse(); }
+        Image {
+            x: Locale.start-x(14px, self.width, parent.width);
+            y: (parent.height - self.height) / 2;
+            width: 20px;
+            height: 20px;
+            source: @image-url("../assets/icons/folder-plus.svg");
+            image-fit: contain;
+            colorize: Theme.tan;
+        }
+        HorizontalLayout {
+            x: Locale.start-x(46px, self.width, parent.width);
+            width: parent.width - 46px - 14px - browse-text.preferred-width - 12px;
+            height: parent.height;
+            VerticalLayout {
+                alignment: center;
+                spacing: 1px;
+                Text {
+                    text: @tr("Not found");
+                    horizontal-alignment: Locale.start;
+                    color: Theme.text;
+                    font-size: 13px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: @tr("Pick the folder that contains generals.exe.");
+                    horizontal-alignment: Locale.start;
+                    color: Theme.muted;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        browse-text := Text {
+            x: Locale.end-x(14px, self.width, parent.width);
             width: self.preferred-width;
-            x: Locale.end-x(18px, self.width, parent.width);
-            y: 14px;
-            text: root.tag;
+            height: parent.height;
+            vertical-alignment: center;
+            text: @tr("Browse…");
+            color: browse-touch.has-hover ? Theme.sand : Theme.tan;
+            font-size: 13px;
+            font-weight: 700;
+        }
+        browse-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.browse(); }
+        }
+    }
+    // Switched off: the "Skipped" chip beside the cog.
+    chip := Rectangle {
+        visible: root.skipped;
+        x: Locale.end-x(48px, self.width, parent.width);
+        y: 14px;
+        width: chip-text.preferred-width + 16px;
+        height: 20px;
+        border-radius: 10px;
+        background: Theme.line;
+        chip-text := Text {
+            width: parent.width;
+            height: parent.height;
+            text: @tr("Skipped");
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: Theme.text;
+            font-size: 11px;
+            font-weight: 700;
+        }
+    }
+    // The settings cog of a found game: opens the game's menu.
+    if root.data.found: Rectangle {
+        x: Locale.end-x(10px, self.width, parent.width);
+        y: 10px;
+        width: 28px;
+        height: 28px;
+        border-radius: 4px;
+        background: root.menu-open || cog-touch.has-hover ? Theme.tan-10 : transparent;
+        accessible-role: button;
+        accessible-label: @tr("Game settings");
+        accessible-description: root.name;
+        accessible-action-default => { root.menu(); }
+        Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            name: "settings";
+            size: 16px;
+            tint: root.menu-open || cog-touch.has-hover ? Theme.tan : Theme.muted;
+        }
+        cog-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.menu(); }
+        }
+    }
+}
+
+// One item of the game menu: an icon and a label in reading order, a button for assistive
+// technology.
+component MenuItem inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    callback activated();
+    height: 34px;
+    border-radius: 4px;
+    background: item-touch.has-hover ? Theme.tan-10 : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.activated(); }
+    IconLabel {
+        x: Locale.start-x(10px, self.width, parent.width);
+        width: parent.width - 20px;
+        height: parent.height;
+        pack: LayoutAlignment.start;
+        icon: root.icon;
+        tint: Theme.tan;
+        text: root.text;
+        text-color: Theme.text;
+        font-size: 13px;
+        font-weight: 600;
+    }
+    item-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.activated(); }
+    }
+}
+
+// The menu of a game's cog: "Set up this game" (a switch), "Change folder…" and, after a folder
+// was picked by hand, "Use the folder we found".
+component GameMenu inherits Rectangle {
+    in property <GameRow> data;
+    callback toggled(bool);
+    callback change-folder();
+    callback use-found();
+    width: 260px;
+    height: items.preferred-height;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: #131C1F;
+    drop-shadow-blur: 18px;
+    drop-shadow-color: #000000A0;
+    accessible-role: list;
+    // Clicks inside the menu do not close it.
+    TouchArea { }
+    items := VerticalLayout {
+        padding: 6px;
+        spacing: 2px;
+        Rectangle {
+            height: 38px;
+            border-radius: 4px;
+            background: switch-row.has-hover ? Theme.tan-10 : transparent;
+            switch-row := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.toggled(!root.data.enabled); }
+            }
+            Text {
+                accessible-role: none;
+                x: Locale.start-x(10px, self.width, parent.width);
+                width: parent.width - 20px - 36px - 10px;
+                height: parent.height;
+                text: @tr("Set up this game");
+                horizontal-alignment: Locale.start;
+                vertical-alignment: center;
+                color: Theme.text;
+                font-size: 13px;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+            Switch {
+                x: Locale.end-x(10px, self.width, parent.width);
+                y: (parent.height - self.height) / 2;
+                checked: root.data.enabled;
+                label: @tr("Set up this game");
+                toggled(on) => { root.toggled(on); }
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Theme.topbar-line;
+        }
+        MenuItem {
+            icon: "folder-open";
+            text: @tr("Change folder…");
+            activated => { root.change-folder(); }
+        }
+        if root.data.can-use-found: MenuItem {
+            icon: "undo";
+            text: @tr("Use the folder we found");
+            activated => { root.use-found(); }
         }
     }
 }
@@ -343,15 +657,23 @@ export component InstallerScreen inherits Rectangle {
     callback go-back();
     callback create-profile();
     callback language-changed(int);
-    callback browse();
-    callback pick-candidate(int);
-    in property <[Candidate]> candidates;
+    // Games step: the rows (Generals, Zero Hour), the row whose cog menu is open (-1: none) and
+    // what the player does with a row (by its index).
+    in property <[GameRow]> games;
+    in-out property <int> game-menu: -1;
+    callback browse-game(int);
+    callback game-toggled(int, bool);
+    callback use-found-game(int);
     in property <string> exe-text;
     in property <string> exe-tone: "tan";
     in property <string> patch-text;
     in property <string> patch-tone: "tan";
 
     private property <bool> on-review: root.stage == 2;
+    // Games step: which games will be set up (a folder and switched on), and whether any was found.
+    private property <bool> generals-on: root.games.length > 0 && root.games[0].found && root.games[0].enabled;
+    private property <bool> zero-hour-on: root.games.length > 1 && root.games[1].found && root.games[1].enabled;
+    private property <bool> any-found: (root.games.length > 0 && root.games[0].found) || (root.games.length > 1 && root.games[1].found);
     // The sidebar step: Welcome, Games, Anti-cheat, Install (the review is the Install step).
     private property <int> step: root.stage == 0 ? 0 : (root.stage == 1 ? 1 : 3);
     private property <length> sidebar: 260px;
@@ -506,96 +828,83 @@ export component InstallerScreen inherits Rectangle {
                                 wrap: word-wrap;
                             }
                         }
-                if root.stage == 1: VerticalLayout {
-                    padding-left: Locale.left(32px, 28px);
-                    padding-right: Locale.right(32px, 28px);
-                    padding-top: 18px;
-                    padding-bottom: 10px;
-                    spacing: 10px;
-                    VerticalLayout {
-                        spacing: 6px;
-                        Text {
-                            text: @tr("LOCATE YOUR GAME.");
-                            horizontal-alignment: Locale.start;
-                            color: Theme.text;
-                            font-size: 30px;
-                            font-weight: 700;
-                        }
-                        Text {
-                            text: @tr("Use your existing Zero Hour folder. Your files stay untouched.");
-                            horizontal-alignment: Locale.start;
-                            color: Theme.muted;
-                            font-size: 15px;
-                        }
-                    }
-                    Plate {
-                        pad: 24px;
-                        gap: 12px;
-                        Text {
-                            text: @tr("Full game folder path");
-                            horizontal-alignment: Locale.start;
-                            color: Theme.text;
-                            font-size: 15px;
-                            font-weight: 700;
-                        }
-                        if !Locale.rtl: HorizontalLayout {
-                            spacing: 10px;
-                            Field {
-                                text <=> root.game-path;
-                                placeholder: "C:\\Games\\Zero Hour";
-                                invalid: root.error-message != "";
-                                accepted => { root.advance(); }
+                        // Games: one row per game (Generals first), the summary, any error, and the
+                        // menu of the row whose cog was clicked over the rows.
+                        if root.stage == 1: Rectangle {
+                            VerticalLayout {
+                                padding-left: 36px;
+                                padding-right: 36px;
+                                padding-top: 22px;
+                                padding-bottom: 16px;
+                                spacing: 16px;
+                                VerticalLayout {
+                                    spacing: 6px;
+                                    Text {
+                                        text: root.any-found ? @tr("WE FOUND YOUR GAMES") : @tr("FIND YOUR GAMES");
+                                        horizontal-alignment: Locale.start;
+                                        color: Theme.text;
+                                        font-size: 24px;
+                                        font-weight: 700;
+                                        letter-spacing: Theme.tracking(0.3px);
+                                        wrap: word-wrap;
+                                    }
+                                    Text {
+                                        text: root.any-found ? @tr("Generals Online runs on your own copies of the games.") : @tr("Generals Online runs on your own copies of the games. Pick the folder of each game you have.");
+                                        horizontal-alignment: Locale.start;
+                                        color: Theme.muted;
+                                        font-size: 14px;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                                rows := VerticalLayout {
+                                    spacing: 12px;
+                                    for i in root.games.length: GameCard {
+                                        data: root.games[i];
+                                        title: i == 0 ? "GENERALS" : "GENERALS – ZERO HOUR";
+                                        name: i == 0 ? "Generals" : "Zero Hour";
+                                        emblem: i == 0 ? @image-url("../assets/games/generals.png") : @image-url("../assets/games/zero-hour.png");
+                                        menu-open: root.game-menu == i;
+                                        browse => {
+                                            root.game-menu = -1;
+                                            root.browse-game(i);
+                                        }
+                                        menu => { root.game-menu = root.game-menu == i ? -1 : i; }
+                                    }
+                                }
+                                IconLine {
+                                    icon: root.generals-on || root.zero-hour-on ? "check" : "info";
+                                    tint: root.generals-on || root.zero-hour-on ? Theme.green : Theme.tan;
+                                    text: root.generals-on && root.zero-hour-on ? @tr("Both games will be set up.")
+                                        : root.generals-on ? @tr("Generals will be set up.")
+                                        : root.zero-hour-on ? @tr("Zero Hour will be set up.")
+                                        : root.any-found ? @tr("Switch on at least one game to continue.")
+                                        : @tr("Pick at least one game folder to continue.");
+                                    text-color: Theme.nav;
+                                }
+                                ErrorPlate { message: root.error-message; }
+                                Rectangle { vertical-stretch: 1; }
                             }
-                            GoButton { kind: "outline"; text: @tr("Browse"); icon: "folder-open"; clicked => { root.browse(); } }
-                        }
-                        if Locale.rtl: HorizontalLayout {
-                            spacing: 10px;
-                            GoButton { kind: "outline"; text: @tr("Browse"); icon: "folder-open"; clicked => { root.browse(); } }
-                            Field {
-                                text <=> root.game-path;
-                                placeholder: "C:\\Games\\Zero Hour";
-                                invalid: root.error-message != "";
-                                accepted => { root.advance(); }
+                            // A click outside the open menu closes it.
+                            if root.game-menu >= 0: TouchArea {
+                                clicked => { root.game-menu = -1; }
+                            }
+                            if root.game-menu >= 0 && root.game-menu < root.games.length: GameMenu {
+                                x: Locale.end-x(36px + 6px, self.width, parent.width);
+                                y: rows.y + root.game-menu * (112px + 12px) + 42px;
+                                data: root.games[root.game-menu];
+                                toggled(on) => { root.game-toggled(root.game-menu, on); }
+                                change-folder => {
+                                    let index = root.game-menu;
+                                    root.game-menu = -1;
+                                    root.browse-game(index);
+                                }
+                                use-found => {
+                                    let index = root.game-menu;
+                                    root.game-menu = -1;
+                                    root.use-found-game(index);
+                                }
                             }
                         }
-                        Text {
-                            text: @tr("Looks for Generals.exe and W3DZH.big. Their presence does not verify a version or file integrity.");
-                            horizontal-alignment: Locale.start;
-                            color: Theme.muted;
-                            font-size: 13px;
-                            wrap: word-wrap;
-                        }
-                    }
-                    ErrorPlate { message: root.error-message; }
-                    Text {
-                        text: @tr("Detected on this PC");
-                        horizontal-alignment: Locale.start;
-                        color: Theme.text;
-                        font-size: 20px;
-                        font-weight: 700;
-                        vertical-alignment: center;
-                    }
-                    if root.candidates.length == 0: Text {
-                        text: @tr("No Zero Hour installation was found automatically. Use Browse to pick your folder.");
-                        horizontal-alignment: Locale.start;
-                        color: Theme.muted;
-                        font-size: 14.5px;
-                        wrap: word-wrap;
-                    }
-                    HorizontalLayout {
-                        spacing: 12px;
-                        // In reading order: the first folder is at the start edge.
-                        for pos in root.candidates.length: CandidateCard {
-                            property <int> i: Locale.rtl ? root.candidates.length - 1 - pos : pos;
-                            title: root.candidates[i].title;
-                            path: root.candidates[i].path;
-                            tag: root.candidates[i].tag;
-                            accent: root.candidates[i].path == root.game-path;
-                            clicked => { root.pick-candidate(i); }
-                        }
-                    }
-                    Rectangle { vertical-stretch: 1; }
-                }
                 if root.stage == 2: VerticalLayout {
                     padding-left: Locale.left(32px, 28px);
                     padding-right: Locale.right(32px, 28px);
@@ -691,7 +1000,7 @@ export component InstallerScreen inherits Rectangle {
                             width: self.preferred-width;
                             compact: true;
                             text: root.stage == 0 ? @tr("Get started") : (root.on-review ? @tr("Finish setup") : @tr("Next"));
-                            enabled: !root.on-review || root.acknowledged;
+                            enabled: root.stage == 1 ? root.generals-on || root.zero-hour-on : (!root.on-review || root.acknowledged);
                             clicked => {
                                 if (root.on-review) {
                                     root.create-profile();

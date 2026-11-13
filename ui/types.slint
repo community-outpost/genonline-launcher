@@ -1,8 +1,16 @@
-// A detected Zero Hour folder offered during setup.
-export struct Candidate {
-    title: string,
+// One game of the setup's Games step (rows in order: Generals, Zero Hour).
+export struct GameRow {
+    // The game has a folder (found on this PC or picked by hand).
+    found: bool,
+    // The folder in use, in full.
     path: string,
-    tag: string,
+    // Where the folder came from ("Steam", "Picked by hand", ...) and its icon (download | disc | folder).
+    source: string,
+    source-icon: string,
+    // "Set up this game" is on (off: the row is skipped).
+    enabled: bool,
+    // A folder was picked by hand and one was found: "Use the folder we found" is offered.
+    can-use-found: bool,
 }
 
 // One row of the Troubleshooting diagnostics list. `header` is non-empty on the first row of a

@@ -6,7 +6,7 @@
 use crate::{
     anticheat,
     config::UpdaterSettings,
-    detect::{self, DirectoryError},
+    detect::{self, DirectoryError, Origin},
     display, fsutil,
     i18n::Language,
     log,
@@ -46,6 +46,12 @@ pub enum Validation {
     DriveRoot,
     LinkedPath,
     MissingGameFiles,
+    /// A Generals folder without `generals.exe` and `INI.big`.
+    MissingGeneralsFiles,
+    /// Games step: no game is set up (none found, or every found one switched off).
+    NoGameSelected,
+    /// Review: Zero Hour is switched off, but finishing setup still needs its folder.
+    ZeroHourRequired,
     AcknowledgementRequired,
     InvalidStage,
 }
@@ -68,6 +74,64 @@ pub fn validate_game(path: &str) -> Result<PathBuf, Validation> {
     detect::validate_setup_directory(path).map_err(Validation::from)
 }
 
+/// [`validate_game`] for either game. A Generals folder without its files (or a drive root) says
+/// so for Generals.
+pub fn validate_setup_game(game: Game, path: &str) -> Result<PathBuf, Validation> {
+    match game {
+        Game::ZeroHour => validate_game(path),
+        Game::Generals => detect::validate_generals_directory(path).map_err(|error| match error {
+            DirectoryError::MissingGameFiles | DirectoryError::DriveRoot => {
+                Validation::MissingGeneralsFiles
+            }
+            other => other.into(),
+        }),
+    }
+}
+
+/// The games of the setup's Games step, in row order (Generals first).
+pub const SETUP_GAMES: [Game; 2] = [Game::Generals, Game::ZeroHour];
+
+/// Where a game folder of the setup came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FolderSource {
+    Detected(Origin),
+    /// Picked in the folder dialog.
+    Picked,
+}
+
+/// One game of the Games step: the folder detection found, a folder picked by hand (it wins) and
+/// whether the player switched the game off. A game without a folder is not set up.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GameSetup {
+    pub found: Option<detect::Candidate>,
+    pub picked: Option<PathBuf>,
+    pub skipped: bool,
+}
+
+impl GameSetup {
+    /// The folder in use: the one picked by hand, else the one found.
+    pub fn folder(&self) -> Option<&Path> {
+        self.picked
+            .as_deref()
+            .or(self.found.as_ref().map(|c| c.path.as_path()))
+    }
+
+    pub fn source(&self) -> Option<FolderSource> {
+        if self.picked.is_some() {
+            Some(FolderSource::Picked)
+        } else {
+            self.found
+                .as_ref()
+                .map(|c| FolderSource::Detected(c.origin))
+        }
+    }
+
+    /// "Use the folder we found" is offered: a folder was picked by hand and one was found.
+    pub fn can_use_found(&self) -> bool {
+        self.picked.is_some() && self.found.is_some()
+    }
+}
+
 /// What the user chose, ready to persist.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetupChoice {
@@ -81,8 +145,14 @@ pub struct Session {
     pub language: Language,
     /// The game selected in the launcher's rail.
     pub game: Game,
+    /// The Zero Hour folder (the one the launcher plays). The Games step keeps it in step with
+    /// `zero_hour`.
     pub game_directory: String,
     pub acknowledged: bool,
+    /// The Games step: what was found and chosen for each game. Kept for this session only; only
+    /// the Zero Hour folder is persisted (`finish_setup`).
+    pub generals: GameSetup,
+    pub zero_hour: GameSetup,
 }
 
 impl Session {
@@ -94,6 +164,88 @@ impl Session {
             game: Game::default(),
             game_directory,
             acknowledged: false,
+            generals: GameSetup::default(),
+            zero_hour: GameSetup::default(),
+        }
+    }
+
+    pub fn setup(&self, game: Game) -> &GameSetup {
+        match game {
+            Game::Generals => &self.generals,
+            Game::ZeroHour => &self.zero_hour,
+        }
+    }
+
+    fn setup_mut(&mut self, game: Game) -> &mut GameSetup {
+        match game {
+            Game::Generals => &mut self.generals,
+            Game::ZeroHour => &mut self.zero_hour,
+        }
+    }
+
+    /// The folder of `game` in use (for Zero Hour, `game_directory`).
+    pub fn folder(&self, game: Game) -> Option<PathBuf> {
+        match game {
+            Game::ZeroHour => {
+                (!self.game_directory.is_empty()).then(|| PathBuf::from(&self.game_directory))
+            }
+            Game::Generals => self.generals.folder().map(Path::to_path_buf),
+        }
+    }
+
+    /// `game` will be set up: it has a folder and is not switched off.
+    pub fn is_on(&self, game: Game) -> bool {
+        self.folder(game).is_some() && !self.setup(game).skipped
+    }
+
+    /// Detection results of the Games step (the first candidate is offered). A Zero Hour folder
+    /// already filled in (an older launcher's) that detection did not find counts as picked.
+    pub fn set_detected(&mut self, game: Game, candidates: &[detect::Candidate]) {
+        let current = (game == Game::ZeroHour && !self.game_directory.is_empty())
+            .then(|| PathBuf::from(&self.game_directory));
+        let setup = self.setup_mut(game);
+        setup.found = match &current {
+            // The filled-in folder, when detection found it too, keeps its source.
+            Some(path) => candidates
+                .iter()
+                .find(|c| c.path == *path)
+                .or(candidates.first())
+                .cloned(),
+            None => candidates.first().cloned(),
+        };
+        if let Some(path) = current
+            && setup.picked.is_none()
+            && setup.found.as_ref().is_none_or(|c| c.path != path)
+        {
+            setup.picked = Some(path);
+        }
+        self.sync_zero_hour();
+    }
+
+    /// A folder picked by hand for `game`: validated for that game, then used (and the game is on).
+    pub fn pick_folder(&mut self, game: Game, raw: &str) -> Result<(), Validation> {
+        let folder = validate_setup_game(game, raw.trim().trim_matches('"').trim())?;
+        let setup = self.setup_mut(game);
+        setup.picked = Some(folder);
+        setup.skipped = false;
+        self.sync_zero_hour();
+        Ok(())
+    }
+
+    /// "Use the folder we found": drops the folder picked by hand.
+    pub fn use_found_folder(&mut self, game: Game) {
+        self.setup_mut(game).picked = None;
+        self.sync_zero_hour();
+    }
+
+    /// "Set up this game" switched on or off.
+    pub fn set_game_on(&mut self, game: Game, on: bool) {
+        self.setup_mut(game).skipped = !on;
+    }
+
+    fn sync_zero_hour(&mut self) {
+        if let Some(folder) = self.zero_hour.folder() {
+            self.game_directory = folder.to_string_lossy().into_owned();
         }
     }
 
@@ -106,9 +258,20 @@ impl Session {
         self.stage = match self.stage {
             Stage::Welcome => Stage::Game,
             Stage::Game => {
-                self.game_directory = validate_game(&self.game_directory)?
-                    .to_string_lossy()
-                    .into_owned();
+                if !self.is_on(Game::ZeroHour) && !self.is_on(Game::Generals) {
+                    return Err(Validation::NoGameSelected);
+                }
+                if self.is_on(Game::Generals)
+                    && let Some(folder) = self.generals.folder()
+                {
+                    // Files removed since they were found or picked are caught here.
+                    validate_setup_game(Game::Generals, &folder.to_string_lossy())?;
+                }
+                if self.is_on(Game::ZeroHour) {
+                    self.game_directory = validate_game(&self.game_directory)?
+                        .to_string_lossy()
+                        .into_owned();
+                }
                 self.acknowledged = false;
                 Stage::Review
             }
@@ -132,6 +295,10 @@ impl Session {
         if self.stage != Stage::Review {
             return Err(Validation::InvalidStage);
         }
+        // Finishing persists the Zero Hour folder: a setup without Zero Hour cannot finish yet.
+        if self.zero_hour.skipped {
+            return Err(Validation::ZeroHourRequired);
+        }
         let game_directory = validate_game(&self.game_directory)?;
         if !self.acknowledged {
             return Err(Validation::AcknowledgementRequired);
@@ -151,14 +318,9 @@ impl Session {
 const UI_STATE_SCHEMA: u32 = 1;
 const UI_STATE_LIMIT: u64 = 16 * 1024;
 
-/// The game selected in the launcher's rail. `launcher-ui.json` keeps the last one; a file from
-/// before the rail has none and opens on Zero Hour.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Game {
-    #[default]
-    ZeroHour,
-    Generals,
-}
+/// The game selected in the launcher's rail (and the games of setup). `launcher-ui.json` keeps the
+/// last one; a file from before the rail has none and opens on Zero Hour.
+pub use crate::detect::Game;
 
 impl Game {
     /// The rail's index (`game` of the launcher screen): 0 Zero Hour, 1 Generals.
@@ -604,8 +766,175 @@ mod tests {
     fn invalid_game_stays_in_setup() {
         let mut s = Session::default();
         s.advance().unwrap();
-        assert_eq!(s.advance(), Err(Validation::PathRequired));
+        // No folder for either game: nothing to set up.
+        assert_eq!(s.advance(), Err(Validation::NoGameSelected));
         assert_eq!(s.stage, Stage::Game);
+        // A Zero Hour folder that is not one stays in setup with the folder message, as before.
+        let empty = tempfile::tempdir().unwrap();
+        s.set_game_directory(&empty.path().to_string_lossy());
+        assert_eq!(s.advance(), Err(Validation::MissingGameFiles));
+        assert_eq!(s.stage, Stage::Game);
+    }
+
+    fn generals() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("generals.exe"), "inert test fixture").unwrap();
+        fs::write(dir.path().join("INI.big"), "inert test fixture").unwrap();
+        dir
+    }
+
+    fn candidate(path: &Path, origin: Origin, game: Game) -> detect::Candidate {
+        detect::Candidate {
+            path: path.to_path_buf(),
+            origin,
+            game,
+        }
+    }
+
+    fn at_games() -> Session {
+        let mut s = Session::default();
+        s.advance().unwrap();
+        s
+    }
+
+    #[test]
+    fn found_games_are_on_and_missing_ones_are_not_set_up() {
+        let zh = game();
+        let mut s = at_games();
+        s.set_detected(
+            Game::ZeroHour,
+            &[candidate(zh.path(), Origin::Steam, Game::ZeroHour)],
+        );
+        s.set_detected(Game::Generals, &[]);
+        assert!(s.is_on(Game::ZeroHour));
+        assert!(!s.is_on(Game::Generals));
+        assert_eq!(
+            s.setup(Game::ZeroHour).source(),
+            Some(FolderSource::Detected(Origin::Steam))
+        );
+        assert_eq!(s.game_directory, zh.path().to_string_lossy());
+        s.advance().unwrap();
+        assert_eq!(s.stage, Stage::Review);
+    }
+
+    #[test]
+    fn at_least_one_game_must_stay_on() {
+        let (zh, gn) = (game(), generals());
+        let mut s = at_games();
+        s.set_detected(
+            Game::ZeroHour,
+            &[candidate(zh.path(), Origin::EaApp, Game::ZeroHour)],
+        );
+        s.set_detected(
+            Game::Generals,
+            &[candidate(gn.path(), Origin::FirstDecade, Game::Generals)],
+        );
+        s.set_game_on(Game::ZeroHour, false);
+        s.set_game_on(Game::Generals, false);
+        assert_eq!(s.advance(), Err(Validation::NoGameSelected));
+        s.set_game_on(Game::Generals, true);
+        s.advance().unwrap();
+        assert_eq!(s.stage, Stage::Review);
+        // Finishing still needs Zero Hour (its folder is what is persisted).
+        s.acknowledged = true;
+        assert_eq!(s.choice(), Err(Validation::ZeroHourRequired));
+    }
+
+    #[test]
+    fn a_folder_picked_by_hand_wins_and_the_found_one_comes_back() {
+        let (found, picked) = (generals(), generals());
+        let mut s = at_games();
+        s.set_detected(
+            Game::Generals,
+            &[candidate(found.path(), Origin::EaRegistry, Game::Generals)],
+        );
+        assert!(!s.setup(Game::Generals).can_use_found());
+        s.set_game_on(Game::Generals, false);
+        s.pick_folder(Game::Generals, &picked.path().to_string_lossy())
+            .unwrap();
+        assert_eq!(s.folder(Game::Generals).as_deref(), Some(picked.path()));
+        assert_eq!(s.setup(Game::Generals).source(), Some(FolderSource::Picked));
+        assert!(
+            s.is_on(Game::Generals),
+            "picking a folder switches the game on"
+        );
+        assert!(s.setup(Game::Generals).can_use_found());
+        s.use_found_folder(Game::Generals);
+        assert_eq!(s.folder(Game::Generals).as_deref(), Some(found.path()));
+        assert!(!s.setup(Game::Generals).can_use_found());
+    }
+
+    #[test]
+    fn a_picked_folder_must_hold_that_game() {
+        let (zh, gn) = (game(), generals());
+        let mut s = at_games();
+        assert_eq!(
+            s.pick_folder(Game::Generals, &zh.path().to_string_lossy()),
+            Err(Validation::MissingGeneralsFiles)
+        );
+        assert_eq!(
+            s.pick_folder(Game::ZeroHour, &gn.path().to_string_lossy()),
+            Err(Validation::MissingGameFiles)
+        );
+        assert_eq!(s.folder(Game::Generals), None);
+        assert_eq!(s.game_directory, "");
+        s.pick_folder(Game::ZeroHour, &format!(" \"{}\" ", zh.path().display()))
+            .unwrap();
+        assert_eq!(s.game_directory, zh.path().to_string_lossy());
+        assert_eq!(s.setup(Game::ZeroHour).source(), Some(FolderSource::Picked));
+    }
+
+    #[test]
+    fn generals_files_are_checked_again_on_next() {
+        let (zh, gn) = (game(), generals());
+        let mut s = at_games();
+        s.set_detected(
+            Game::ZeroHour,
+            &[candidate(zh.path(), Origin::Steam, Game::ZeroHour)],
+        );
+        s.set_detected(
+            Game::Generals,
+            &[candidate(gn.path(), Origin::Steam, Game::Generals)],
+        );
+        fs::remove_file(gn.path().join("INI.big")).unwrap();
+        assert_eq!(s.advance(), Err(Validation::MissingGeneralsFiles));
+        // Switched off, Generals no longer blocks.
+        s.set_game_on(Game::Generals, false);
+        s.advance().unwrap();
+    }
+
+    #[test]
+    fn a_prefilled_zero_hour_folder_keeps_its_place() {
+        let (saved, steam) = (game(), game());
+        let mut s = Session {
+            game_directory: saved.path().to_string_lossy().into(),
+            ..at_games()
+        };
+        // Detection found another folder first: the filled-in one stays, as picked.
+        s.set_detected(
+            Game::ZeroHour,
+            &[candidate(steam.path(), Origin::Steam, Game::ZeroHour)],
+        );
+        assert_eq!(s.game_directory, saved.path().to_string_lossy());
+        assert_eq!(s.setup(Game::ZeroHour).source(), Some(FolderSource::Picked));
+        s.use_found_folder(Game::ZeroHour);
+        assert_eq!(s.game_directory, steam.path().to_string_lossy());
+        // Detection that found the filled-in folder keeps its source.
+        let mut t = Session {
+            game_directory: saved.path().to_string_lossy().into(),
+            ..at_games()
+        };
+        t.set_detected(
+            Game::ZeroHour,
+            &[
+                candidate(steam.path(), Origin::Steam, Game::ZeroHour),
+                candidate(saved.path(), Origin::Saved, Game::ZeroHour),
+            ],
+        );
+        assert_eq!(
+            t.setup(Game::ZeroHour).source(),
+            Some(FolderSource::Detected(Origin::Saved))
+        );
     }
 
     #[test]
@@ -708,6 +1037,7 @@ mod tests {
             acknowledged: true,
             language: Language::German,
             game: Game::default(),
+            ..Session::default()
         };
         let choice = s.choice().unwrap();
         finish_setup(&paths, &updater, &choice).unwrap();

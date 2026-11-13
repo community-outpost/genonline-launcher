@@ -123,7 +123,7 @@ msgstr "الإنترنت"
 msgid "Internet provider"
 msgstr "مزوّد الإنترنت"
 
-#: src/diagnostics/view.rs ui/screens/options.slint
+#: src/diagnostics/view.rs src/text.rs ui/screens/options.slint
 msgid "Launcher folder"
 msgstr "مجلد المشغّل"
 
@@ -231,10 +231,6 @@ msgstr "جارٍ الفحص…"
 msgctxt "diagnostics"
 msgid "Checking"
 msgstr "فحص"
-
-#: src/main.rs
-msgid "Locate Command & Conquer: Generals – Zero Hour"
-msgstr "حدّد موقع ⁦Command & Conquer: Generals – Zero Hour⁩"
 
 #: src/options_text.rs
 msgid "All present"
@@ -570,10 +566,6 @@ msgstr "أدخل مجلد اللعبة."
 msgid "Failed to launch game"
 msgstr "فشل تشغيل اللعبة"
 
-#: src/text.rs ui/screens/installer.slint
-msgid "Folder"
-msgstr "مجلد"
-
 #: src/text.rs
 msgid "Game running"
 msgstr "اللعبة قيد التشغيل"
@@ -635,6 +627,14 @@ msgid "Launcher update {version} available · Restart to update"
 msgstr "تحديث المشغّل {version} متاح · أعد التشغيل للتحديث"
 
 #: src/text.rs
+msgid "Locate Command & Conquer: Generals"
+msgstr "حدّد موقع ⁦Command & Conquer: Generals⁩"
+
+#: src/text.rs
+msgid "Locate Command & Conquer: Generals – Zero Hour"
+msgstr "حدّد موقع ⁦Command & Conquer: Generals – Zero Hour⁩"
+
+#: src/text.rs
 msgid "Microsoft Visual C++ runtime for Zero Hour."
 msgstr "بيئة تشغيل ⁦Microsoft Visual C++⁩ للعبة Zero Hour."
 
@@ -673,6 +673,10 @@ msgstr "الخدمات عبر الإنترنت غير متاحة"
 #: src/text.rs
 msgid "Outdated"
 msgstr "قديم"
+
+#: src/text.rs
+msgid "Picked by hand"
+msgstr "اختيار يدوي"
 
 #: src/text.rs ui/screens/launcher.slint
 msgid "Play"
@@ -743,6 +747,10 @@ msgid "Restore your installation before playing online"
 msgstr "استعد التثبيت قبل اللعب عبر الإنترنت"
 
 #: src/text.rs
+msgid "Retail disc"
+msgstr "قرص أصلي"
+
+#: src/text.rs
 msgid "Retry"
 msgstr "أعد المحاولة"
 
@@ -759,8 +767,8 @@ msgid "Runtime setup failed (exit code {code})"
 msgstr "فشل إعداد بيئة التشغيل (الرمز {code})"
 
 #: src/text.rs
-msgid "Saved"
-msgstr "تم الحفظ"
+msgid "Saved by the old launcher"
+msgstr "حفظه المشغّل القديم"
 
 #: src/text.rs
 msgid "Select the Zero Hour folder, not a drive root."
@@ -771,12 +779,20 @@ msgid "Server unavailable"
 msgstr "الخادم غير متاح"
 
 #: src/text.rs
+msgid "Setup can only finish with Zero Hour for now. Go back and switch Zero Hour on."
+msgstr "لا يمكن إكمال الإعداد حاليًا إلا مع Zero Hour. ارجع وفعّل Zero Hour."
+
+#: src/text.rs
 msgid "Setup finished, but the service state could not be verified. Reopen Options to check again."
 msgstr "انتهى الإعداد لكن تعذّر التحقق من حالة الخدمة. افتح الإعدادات مجددًا للفحص."
 
 #: src/text.rs
 msgid "Starting the download…"
 msgstr "جارٍ بدء التنزيل…"
+
+#: src/text.rs ui/screens/installer.slint
+msgid "Switch on at least one game to continue."
+msgstr "فعّل لعبة واحدة على الأقل للمتابعة."
 
 #: src/text.rs
 msgid "Test data folder"
@@ -801,6 +817,10 @@ msgstr "تعذّر تنزيل برنامج إعداد Easy Anti-Cheat. تحقق 
 #: src/text.rs
 msgid "The Easy Anti-Cheat setup is not available."
 msgstr "برنامج إعداد Easy Anti-Cheat غير متاح."
+
+#: src/text.rs
+msgid "The Generals folder must contain generals.exe and INI.big."
+msgstr "يجب أن يحتوي مجلد Generals على ⁦generals.exe⁩ و⁦INI.big⁩."
 
 #: src/text.rs
 msgid "The Visual C++ runtime is up to date."
@@ -939,18 +959,6 @@ msgid "You can still play. The launcher checks again after the game closes."
 msgstr "لا يزال بإمكانك اللعب. سيفحص المشغّل مجددًا بعد إغلاق اللعبة."
 
 #: src/text.rs
-msgid "Zero Hour (EA app)"
-msgstr "Zero Hour (EA app)"
-
-#: src/text.rs
-msgid "Zero Hour (saved)"
-msgstr "⁦Zero Hour⁩ (محفوظ)"
-
-#: src/text.rs
-msgid "Zero Hour (this folder)"
-msgstr "⁦Zero Hour⁩ (هذا المجلد)"
-
-#: src/text.rs
 msgid "Zero Hour needs the Microsoft Visual C++ runtime"
 msgstr "تحتاج Zero Hour إلى بيئة تشغيل ⁦Microsoft Visual C++⁩"
 
@@ -988,12 +996,20 @@ msgid "Back"
 msgstr "رجوع"
 
 #: ui/screens/installer.slint
-msgid "Browse"
-msgstr "استعراض"
+msgid "Both games will be set up."
+msgstr "سيتم إعداد اللعبتين كلتيهما."
+
+#: ui/screens/installer.slint
+msgid "Browse…"
+msgstr "استعراض…"
 
 #: ui/screens/installer.slint ui/screens/options.slint
 msgid "Cancel"
 msgstr "إلغاء"
+
+#: ui/screens/installer.slint
+msgid "Change folder…"
+msgstr "تغيير المجلد…"
 
 #: ui/screens/installer.slint
 msgid "Check the details before your setup is saved."
@@ -1008,20 +1024,24 @@ msgid "Detected"
 msgstr "مُكتشفة"
 
 #: ui/screens/installer.slint
-msgid "Detected on this PC"
-msgstr "مكتشف على هذا الجهاز"
-
-#: ui/screens/installer.slint
 msgid "Executable version"
 msgstr "إصدار الملف التنفيذي"
+
+#: ui/screens/installer.slint
+msgid "FIND YOUR GAMES"
+msgstr "اعثر على ألعابك"
 
 #: ui/screens/installer.slint
 msgid "Finish setup"
 msgstr "إنهاء الإعداد"
 
 #: ui/screens/installer.slint
-msgid "Full game folder path"
-msgstr "المسار الكامل لمجلد اللعبة"
+msgid "Folder"
+msgstr "مجلد"
+
+#: ui/screens/installer.slint
+msgid "Game settings"
+msgstr "إعدادات اللعبة"
 
 #: ui/screens/installer.slint ui/screens/launcher.slint
 msgid "Games"
@@ -1036,12 +1056,20 @@ msgid "Generals Online is a community project. It is not affiliated with or endo
 msgstr "Generals Online مشروع مجتمعي، وليس تابعًا لشركة Electronic Arts ولا معتمدًا منها."
 
 #: ui/screens/installer.slint
-msgid "Get started"
-msgstr "ابدأ"
+msgid "Generals Online runs on your own copies of the games."
+msgstr "يعمل Generals Online على نسخك الخاصة من الألعاب."
 
 #: ui/screens/installer.slint
-msgid "LOCATE YOUR GAME."
-msgstr "حدّد موقع لعبتك."
+msgid "Generals Online runs on your own copies of the games. Pick the folder of each game you have."
+msgstr "يعمل Generals Online على نسخك الخاصة من الألعاب. اختر مجلد كل لعبة لديك."
+
+#: ui/screens/installer.slint
+msgid "Generals will be set up."
+msgstr "سيتم إعداد Generals."
+
+#: ui/screens/installer.slint
+msgid "Get started"
+msgstr "ابدأ"
 
 #: ui/screens/installer.slint ui/screens/options.slint
 msgid "Language"
@@ -1052,20 +1080,24 @@ msgid "Launcher {}"
 msgstr "المشغّل {}"
 
 #: ui/screens/installer.slint
-msgid "Looks for Generals.exe and W3DZH.big. Their presence does not verify a version or file integrity."
-msgstr "يبحث عن ⁦Generals.exe⁩ و⁦W3DZH.big⁩. وجودهما لا يؤكد الإصدار ولا سلامة الملفات."
-
-#: ui/screens/installer.slint
 msgid "Next"
 msgstr "التالي"
 
 #: ui/screens/installer.slint
-msgid "No Zero Hour installation was found automatically. Use Browse to pick your folder."
-msgstr "لم يُعثر على Zero Hour تلقائيًا. استخدم «استعراض» لاختيار المجلد."
+msgid "Not found"
+msgstr "لم يُعثر عليها"
 
 #: ui/screens/installer.slint
 msgid "Nothing is downloaded or installed yet."
 msgstr "لا يتم تنزيل أو تثبيت أي شيء بعد."
+
+#: ui/screens/installer.slint
+msgid "Pick at least one game folder to continue."
+msgstr "اختر مجلد لعبة واحدًا على الأقل للمتابعة."
+
+#: ui/screens/installer.slint
+msgid "Pick the folder that contains generals.exe."
+msgstr "اختر المجلد الذي يحتوي على ⁦generals.exe⁩."
 
 #: ui/screens/installer.slint
 msgid "REVIEW YOUR SETUP."
@@ -1076,12 +1108,24 @@ msgid "Ranked matchmaking, lobbies and a maintained game client for Generals and
 msgstr "مباريات مصنّفة وردهات وعميل لعبة محدَّث لـ Generals وZero Hour. يستغرق الإعداد نحو دقيقة."
 
 #: ui/screens/installer.slint
+msgid "Set up this game"
+msgstr "إعداد هذه اللعبة"
+
+#: ui/screens/installer.slint
+msgid "Skipped"
+msgstr "تم التخطي"
+
+#: ui/screens/installer.slint
 msgid "This is my Zero Hour folder."
 msgstr "هذا هو مجلد Zero Hour الخاص بي."
 
 #: ui/screens/installer.slint
-msgid "Use your existing Zero Hour folder. Your files stay untouched."
-msgstr "استخدم مجلد Zero Hour الحالي. ملفاتك تبقى كما هي."
+msgid "Use the folder we found"
+msgstr "استخدام المجلد الذي وجدناه"
+
+#: ui/screens/installer.slint
+msgid "WE FOUND YOUR GAMES"
+msgstr "وجدنا ألعابك"
 
 #: ui/screens/installer.slint
 msgid "WELCOME TO GENERALS ONLINE"
@@ -1102,6 +1146,10 @@ msgstr "ملفات اللعبة تُقرأ فقط ولا تتغير."
 #: ui/screens/installer.slint
 msgid "Your game folder and language are saved for this launcher."
 msgstr "يُحفظ مجلد اللعبة واللغة لهذا المشغّل."
+
+#: ui/screens/installer.slint
+msgid "Zero Hour will be set up."
+msgstr "سيتم إعداد Zero Hour."
 
 #: ui/screens/launcher.slint
 msgid "Coming soon"

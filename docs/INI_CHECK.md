@@ -1,0 +1,150 @@
+# How the INI checksum works
+
+> Moved from the standalone gen-ini-check tool, commit 6066582 (MIT, same authors); it is now
+> maintained here with the engine in `src/inicheck/`. "gen-ini-check" below means that engine;
+> its tests are now `tests/inicheck_retail.rs` and `tests/inicheck_synthetic.rs`.
+
+This document records what `gen-ini-check` models and where each rule comes from. Scope is
+Zero Hour with GeneralsOnline rules; retail rules and Generals are not modelled.
+**VERIFIED** means read in source and/or reproduced by a test on real data;
+**INFERRED** means reasoned from code or comments but not directly observed.
+
+References:
+
+- `GV` = `D:\Projects\GenVersion` (Go reference implementation, commit 88ef604).
+- `GGC` = `D:\Projects\GeneralsGameCode`, committed `HEAD` (TheSuperHackers-based tree).
+- `GO` = GeneralsOnline GameClient `main` @ 6ff4044 (2026-10-02), read from the sparse
+  clone `goclient-ref` and the identical local ref `GeneralsOnline/main` (same commit).
+- `SRV` = `D:\Projects\GOServices` (GeneralsOnline server, commit 76cff940).
+
+## 1. The checksum algorithm — VERIFIED
+
+- One `XferCRC` ("lightCRC") is opened before the file systems start and closed after the
+  last CRC'd subsystem: `GGC GeneralsMD/Code/GameEngine/Source/Common/GameEngine.cpp:430-431,665-666`
+  (`GO …/GameEngine.cpp:492-493,732-733`).
+- Every line read by `INI::readLine` is fed to the CRC (`GGC Core/GameEngine/Source/Common/INI/INI.cpp:445-511`):
+  the line ends at `\n` or after `INI_MAX_CHARS_PER_LINE` = 1028 chars (`INI.h:60`), `;` starts a comment,
+  bytes 1..31 become spaces, and `strlen` stops at the first NUL.
+- `XferCRC::xferImplementation` adds whole 32-bit words byte-swapped (`htobe`), and the 1..3 byte
+  tail little-endian without swap; `addCRC` is `crc = (crc << 1) + v + (crc >> 31)`; `getCRC`
+  returns the byte-swapped value (`GGC Core/GameEngine/Source/Common/System/XferCRC.cpp:95,123,165`).
+  Ported from `GV internal/checksum/checksum.go:20-80` (identical).
+- Differences from GV: GV does not truncate at NUL bytes and does not split lines longer than
+  1028 chars. Splitting never changes the CRC (1028 is a multiple of 4), NUL bytes would.
+  `gen-ini-check` follows the engine.
+
+## 2. Which INI files are included — VERIFIED
+
+`initSubsystem(sys, path1, path2, &xferCRC)` calls `INI::loadFileDirectory` for path1 then path2
+(`GGC Core/GameEngine/Source/Common/System/SubsystemInterface.cpp:154-166`). Zero Hour order
+(`GGC GeneralsMD/.../GameEngine.cpp:456,490-493,524-527,555-556,567-573,586,601,613,616`):
+
+`Default\GameData`+`GameData` → (loadMods) → `Default\Water`, `Water`, `Default\Weather`, `Weather`
+→ `Science`, `Multiplayer`, `Terrain`, `Roads` (each Default + normal) → `Rank` → `PlayerTemplate`
+→ `FXList` → `Weapon` → `ObjectCreationList` → `Locomotor` → `SpecialPower` → `DamageFX` → `Armor`
+→ `Object` → `Upgrade` → `AIData` → `Crate`. Same table: `GV internal/gamecrc/gamecrc.go:268-272`.
+
+`loadFileDirectory("X")` reads `X.ini` (if it exists), then every `*.ini` under `X\`: files directly
+in the folder first, then files in subfolders, each group in case-insensitive sorted order
+(`INI.cpp:192-268`). Not included: `CommandMap`, `MappedImages`, language/`Data\<Language>` files,
+`GameDataDebug` (null xfer), map.ini (maps load later with their own data).
+
+The engine itself checks the partial CRC after GameData+Water+Weather against the retail
+value (`ZH 0xA1E7F8E6`: `GameEngine.cpp:520`). `gen-ini-check` reproduces that constant from the
+retail archives (`tests/inicheck_retail.rs`) — this independently confirms algorithm and order.
+
+## 3. Where files come from (precedence) — VERIFIED
+
+1. **Loose files beat archives.** `FileSystem::openFile` tries `TheLocalFileSystem` first and only
+   then `TheArchiveFileSystem` (`GGC Core/.../System/FileSystem.cpp:175-216`; `GO FileSystem.cpp:191,216`).
+   File listings are the union of both (`FileSystem.cpp:286-290`). The local file system is
+   relative to the game folder, so only `<game>\Data\INI\…` matters (the user data folder is not
+   searched for these files).
+2. **Game-folder archives, recursive, alphabetical, first wins.** `Win32BIGFileSystem::init`
+   loads `*.big` from `""` with `getFileListInDirectory(…, TRUE)` (recursive) into a
+   `FilenameList` = `std::set<AsciiString, less_than_nocase>` (`FileSystem.h:66`, `STLTypedefs.h:233-239`),
+   i.e. case-insensitive path order (`GO Win32BIGFileSystem.cpp:54-71,243-270`). Each archive is
+   added with `overwrite=FALSE`, which *appends* to the per-file list; lookups use the first entry
+   (`ArchiveFileSystem.cpp loadIntoDirectoryTree`, `GO :130-190`, `getArchiveFile`). So the
+   alphabetically first archive path wins. Note that subfolders count (Steam ZH ships
+   `ZH_Generals\INI.big`; "inizh.big" sorts before "zh_generals\…").
+3. **Zero Hour also loads the Generals install.** After the game folder, `GetStringFromGeneralsRegistry("", "InstallPath")`
+   (HKCU then HKLM `SOFTWARE\Electronic Arts\EA Games\Generals`, 32-bit view;
+   `GO GeneralsMD/.../System/registry.cpp:122-131`) → `*.big` there are appended (`Win32BIGFileSystem.cpp:61-69`).
+   They only add files Zero Hour does not have. GV models this only as an opt-in
+   `--fallback-generals-root` and with *overwrite* semantics (`GV gamecrc.go:131-152`, `addArchive(…, true)`),
+   which differs from the engine; `gen-ini-check` appends like the engine. On the user's machine both
+   give the same CRC because the Generals folder adds no new CRC-relevant files.
+4. **`Data\INI\INIZH.big` is ignored.** TheSuperHackers/GeneralsOnline skip any path ending in
+   `Data\INI\INIZH.big` (`GO Win32BIGFileSystem.cpp:252-258`, comment: EN/CN/KR SKUs shipped a
+   duplicate, retail deleted it at startup but that fails on read-only installs). GV always skips it
+   for ZH (`GV gamecrc.go:47-50`). `gen-ini-check` skips it too and lists it as "ignored" in the
+   details; it is never a cause. A copy of `INIZH.big` anywhere else (for example `Backup\INIZH.big`)
+   is a normal archive and, if it sorts first, wins.
+5. **`loadMods` after GameData** (`GGC GeneralsMD/.../GameEngine.cpp:477`, `GO :544`):
+   - GeneralsOnline community patch (`GO Core/.../ArchiveFileSystem.cpp:234-255`): when
+     `settings.json` `data_packs.use_community_data_patch` is true (default true:
+     `GO GeneralsOnline_Settings.h:142`, keys `GeneralsOnline_Settings.cpp:39-40`, file
+     `<UserData>\GeneralsOnlineData\settings.json` `:101-103`, legacy `<game>\GeneralsOnline_settings.json`
+     is migrated over it `:114-121`) and no `-disableCommunityDataPatch` (`CommandLine.cpp:1102,1188`),
+     `<UserData>\GeneralsOnlineGameData\500_900_CommunityPatch_CoreINI.big` is inserted with
+     `sortedByName=TRUE`: before the first existing entry whose archive *base name* sorts after
+     `500_900_CommunityPatch_CoreINI.big` (`ArchiveFileSystem.cpp:170-178`). Archives such as
+     `!Hotkeys.big`, `000_….big`, `340_….big` therefore beat the patch; `INIZH.big`, `990_….big` lose.
+     GV's `--sideload <file>` uses the same base-name rule (`GV gamecrc.go:85-96`).
+   - `-mod <file|folder>` (`CommandLine.cpp:1055-1100`, relative to the user data folder) is
+     loaded with `overwrite=TRUE` (front of the list: wins over everything except loose files).
+   - Because `loadMods` runs after GameData, neither the patch nor `-mod` can change the
+     GameData part of the CRC.
+6. **User data folder** = `Documents\<UserDataLeafName>\` (HKCU/HKLM `…\Command and Conquer Generals Zero Hour`
+   value `UserDataLeafName`, default "Command and Conquer Generals Zero Hour Data";
+   `GO GeneralsMD/.../GlobalData.cpp:1132-1146`).
+
+Install discovery: EA registry keys from `GV internal/installpath/installpath.go:12-15` (32-bit view first),
+plus Steam `libraryfolders.vdf` + `appmanifest_2732960.acf` (Zero Hour). A folder counts as Zero Hour
+when it holds `INIZH.big` (`GV gamecrc.go:316-336`).
+
+GeneralsOnline counts as installed in a Zero Hour folder when a `GeneralsOnline*.exe` sits in it or
+`<UserData>\GeneralsOnlineData` exists. Otherwise the tool shows "GeneralsOnline isn't installed in
+this Zero Hour folder" and does not fall back to retail rules.
+
+## 4. Who decides "modded", against what — VERIFIED
+
+- There is **no allowlist** of INI CRCs on the server, and so **no fixed "correct" checksum** on
+  GeneralsOnline. `SRV` only stores `ini_crc` per lobby / matchmaking session
+  (`LobbiesController.cs:271-289,338`, `MatchmakingManager.cs:743` "crcs must match"); login does
+  not look at it (`LoginWithTokenController.cs:144-145` only records `exe_crc`).
+- The client sends `ini_crc` at login and when hosting/matchmaking (`GO OnlineServices_Auth.cpp:322,522`,
+  `OnlineServices_LobbyInterface.cpp:1527`, `OnlineServices_MatchmakingInterface.cpp:86`).
+- "Modded" is relative: a lobby whose `exe_crc` or `ini_crc` differs from yours is coloured as a
+  CRC mismatch and gets the `TOOLTIP:InvalidGameVersion` tooltip (`GeneralsOnline/main:Core/GameEngine/Source/GameNetwork/GameSpy/LobbyUtils.cpp:406-413,824-827`, not in the sparse clone);
+  matchmaking only groups identical CRC pairs. The EXE CRC matters in exactly the same way.
+  So a mismatch warning can come from the **other** player's files (an outdated or disabled
+  community patch) just as well as from yours; the window says so when your files are clean.
+- Value used as "expected": what most other players have, i.e. retail INIZH.big **plus the
+  current community patch** (on by default). On the user's machine: `81FB5632` (retail `FEAAE3F3`
+  + patch file dated 2026-08-28). This depends on the patch version, so `gen-ini-check` computes it
+  from the local patch file over the verified retail archive rather than hard-coding it
+  (INFERRED that this equals other up-to-date players' value). The retail value `FEAAE3F3`
+  (`GV docs/api.md:31-32`, reproduced) is shown only as "players with the community patch off".
+
+## 5. Known-good archive fingerprints — VERIFIED
+
+`data/known_good.json` holds SHA-256 per INI entry of the retail `INIZH.big` and of Generals'
+`INI.big` (generated by `examples/gen_manifest.rs` from GV's snapshots, whose whole-archive hashes
+are pinned in `GV internal/retailsnapshot/baseline-lock.json`). Zero Hour installs also carry
+Generals' `INI.big` (Steam: `ZH_Generals\INI.big`, or the Generals-folder fallback), so both are
+needed to tell original archives from changed ones. Whole-archive hashes are not enough: the user's
+Steam `INIZH.big` has a different SHA-256 (`1a6d41a7…`) yet identical INI entries and the same CRC.
+Archives without a reference (add-ons, the community patch) are reported as "can't verify".
+
+## 6. Cross-check results — VERIFIED
+
+| Case | GenVersion `gencrc` | gen-ini-check |
+| --- | --- | --- |
+| Real Steam ZH + community patch | 81FB5632 | 81FB5632 (with and without the Generals fallback) |
+| GV retail snapshot ZH | FEAAE3F3 | same (+ engine checkpoint A1E7F8E6), `tests/inicheck_retail.rs` |
+| Synthetic fixtures f1-f4 | 185DEF05, CA2401DF / CA24F9DE (-mod), 0E51AB83 / FE50AB83 (no patch), A07587BA | identical (`tests/inicheck_synthetic.rs`) |
+
+The synthetic fixtures use `INIZH.big` as the base archive. They contain no Weather files, so the
+vectors computed earlier with Generals' load order are unchanged.

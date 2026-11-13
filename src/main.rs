@@ -6,7 +6,7 @@ use generals_online_prototype::{
     api::{self, StatsClient},
     app_state::{self, GameMonitor, Home, LauncherState, SetupChoice},
     config::UpdaterSettings,
-    detect::{self, Candidate as DetectedFolder, SystemSources},
+    detect::{self, SystemSources},
     eac::{EacError, EacLocations, EacService, EacStatus, SystemEacRunner},
     legacy, log,
     main_page::{
@@ -20,7 +20,7 @@ use generals_online_prototype::{
     process::{self, ProcessTable, SystemProcessTable, SystemSpawner},
     restart,
     settings::json::GameSettingsFile,
-    shell, text, tr,
+    shell, text,
     updater::{
         self, Cancel, ManifestCheck, Progress, Sources, UpdateClient, UpdateError,
         helper::{self, RunasElevator},
@@ -55,8 +55,6 @@ mod selfupdate_ui;
 mod win7_compat;
 mod window_ui;
 
-/// At most this many detected folders are offered as cards.
-const MAX_CANDIDATE_CARDS: usize = 2;
 /// The whole update check (manifest, gate, identity) gives up after this; the C# client's
 /// 10-minute timeout would keep Play disabled that long.
 const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(20);
@@ -110,7 +108,6 @@ struct Shared {
     updater: UpdaterSettings,
     session: Session,
     game_args: Vec<OsString>,
-    detected: Vec<DetectedFolder>,
     review: Option<(Option<String>, PatchStatus)>,
     launcher: Option<LauncherState>,
     monitor: Arc<GameMonitor>,
@@ -186,20 +183,43 @@ fn refresh(ui: &App, shared: &Shared) {
         shared.paths.override_root(),
         session.language,
     )));
-    let cards: Vec<Candidate> = shared
-        .detected
+    let rows: Vec<GameRow> = app_state::SETUP_GAMES
         .iter()
-        .take(MAX_CANDIDATE_CARDS)
-        .map(|c| Candidate {
-            title: set_text(text::origin_title(c.origin, session.language)),
-            path: set_text(c.path.to_string_lossy().into_owned()),
-            tag: set_text(text::origin_tag(c.origin, session.language)),
-        })
+        .map(|&game| game_row(session, game))
         .collect();
-    ui.set_candidates(ModelRc::new(VecModel::from(cards)));
+    ui.set_games(ModelRc::new(VecModel::from(rows)));
     if let Some((release, patch)) = &shared.review {
         apply_pills(ui, release.as_deref(), patch, session.language);
     }
+}
+
+/// One row of the setup's Games step.
+fn game_row(session: &Session, game: app_state::Game) -> GameRow {
+    let setup = session.setup(game);
+    let (source, icon) = setup
+        .source()
+        .map(|source| text::folder_source(source, session.language))
+        .unwrap_or_default();
+    GameRow {
+        found: session.folder(game).is_some(),
+        path: set_text(
+            session
+                .folder(game)
+                .map(|folder| folder.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        ),
+        source: set_text(source),
+        source_icon: set_text(icon),
+        enabled: !setup.skipped,
+        can_use_found: setup.can_use_found(),
+    }
+}
+
+/// The game of a Games step row (`SETUP_GAMES` order); `None` for any other index.
+fn setup_game(index: i32) -> Option<app_state::Game> {
+    usize::try_from(index)
+        .ok()
+        .and_then(|i| app_state::SETUP_GAMES.get(i).copied())
 }
 
 fn apply_pills(ui: &App, release: Option<&str>, patch: &PatchStatus, language: Language) {
@@ -1371,13 +1391,15 @@ fn enter_game_stage(shared: &mut Shared) {
         store: store.as_ref(),
     };
     let info = &shared.updater.installation_discovery;
-    shared.detected =
+    let zero_hour =
         detect::find_candidates(&sources, &info.validation_file, &info.steam_game_directory);
-    if shared.session.game_directory.trim().is_empty()
-        && let Some(first) = shared.detected.first()
-    {
-        shared.session.game_directory = first.path.to_string_lossy().into_owned();
-    }
+    let generals = detect::find_generals_candidates(&sources, &info.steam_game_directory);
+    shared
+        .session
+        .set_detected(app_state::Game::ZeroHour, &zero_hour);
+    shared
+        .session
+        .set_detected(app_state::Game::Generals, &generals);
 }
 
 fn enter_review_stage(shared: &mut Shared) {
@@ -1570,7 +1592,6 @@ fn run() -> Result<(), String> {
         updater,
         session,
         game_args: cli.game_args,
-        detected: Vec::new(),
         review: None,
         launcher: None,
         monitor: Arc::new(GameMonitor::new(table.clone())),
@@ -1843,39 +1864,52 @@ fn wire_setup(ui: &App, state: &State) {
         change_language(&ui, &shared, Language::from_index(index));
     });
 
+    // Games step: the missing game's box and "Change folder…" open the folder dialog.
     let (weak, shared) = (ui.as_weak(), state.clone());
-    ui.on_browse(move || {
+    ui.on_browse_game(move |index| {
         let Some(ui) = weak.upgrade() else { return };
-        let language = shared.borrow().session.language;
-        let mut dialog = rfd::FileDialog::new().set_title(tr!(
-            language,
-            "Locate Command & Conquer: Generals – Zero Hour"
-        ));
-        let current = PathBuf::from(ui.get_game_path().as_str());
-        if current.is_dir() {
+        let Some(game) = setup_game(index) else {
+            return;
+        };
+        let (language, current) = {
+            let s = shared.borrow();
+            (s.session.language, s.session.folder(game))
+        };
+        let mut dialog = rfd::FileDialog::new().set_title(text::locate_title(game, language));
+        if let Some(current) = current.filter(|folder| folder.is_dir()) {
             dialog = dialog.set_directory(current);
         }
         let Some(picked) = dialog.pick_folder() else {
             return;
         };
         let mut s = shared.borrow_mut();
-        s.session.set_game_directory(&picked.to_string_lossy());
+        match s.session.pick_folder(game, &picked.to_string_lossy()) {
+            Ok(()) => ui.set_error_message(SharedString::default()),
+            Err(e) => ui.set_error_message(set_text(text::validation_text(e, language))),
+        }
+        refresh(&ui, &s);
+    });
+
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    ui.on_game_toggled(move |index, on| {
+        let Some(ui) = weak.upgrade() else { return };
+        let Some(game) = setup_game(index) else {
+            return;
+        };
+        let mut s = shared.borrow_mut();
+        s.session.set_game_on(game, on);
         ui.set_error_message(SharedString::default());
         refresh(&ui, &s);
     });
 
     let (weak, shared) = (ui.as_weak(), state.clone());
-    ui.on_pick_candidate(move |index| {
+    ui.on_use_found_game(move |index| {
         let Some(ui) = weak.upgrade() else { return };
-        let mut s = shared.borrow_mut();
-        let Some(path) = usize::try_from(index)
-            .ok()
-            .and_then(|i| s.detected.get(i))
-            .map(|c| c.path.to_string_lossy().into_owned())
-        else {
+        let Some(game) = setup_game(index) else {
             return;
         };
-        s.session.set_game_directory(&path);
+        let mut s = shared.borrow_mut();
+        s.session.use_found_folder(game);
         ui.set_error_message(SharedString::default());
         refresh(&ui, &s);
     });

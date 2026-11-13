@@ -2,12 +2,12 @@ import { Theme } from "theme.slint";
 import { Locale } from "locale.slint";
 import { InstallerScreen } from "screens/installer.slint";
 import { LauncherScreen } from "screens/launcher.slint";
-import { Candidate, DiagItem, PrefValues } from "types.slint";
+import { GameRow, DiagItem, PrefValues } from "types.slint";
 import { Render } from "components/radar.slint";
 import { Diagnostics, ContentInfo, Prefs } from "state.slint";
 import { Chrome } from "components/window.slint";
 
-export { Theme, Locale, Render, Chrome, Candidate, DiagItem, PrefValues, Diagnostics, ContentInfo, Prefs }
+export { Theme, Locale, Render, Chrome, GameRow, DiagItem, PrefValues, Diagnostics, ContentInfo, Prefs }
 
 export component App inherits Window {
     title: "Generals Online";
@@ -41,8 +41,9 @@ export component App inherits Window {
     // Setup: the Windows display language (its Welcome card is marked "Detected") and the launcher version.
     in property <int> detected-language: -1;
     in property <string> launcher-version;
-    // Setup: detected Zero Hour folders (at most two are shown).
-    in property <[Candidate]> candidates;
+    // Setup, Games step: one row per game (Generals, Zero Hour) and the row whose cog menu is open.
+    in property <[GameRow]> games;
+    in-out property <int> game-menu: -1;
     // Review and Options: the installed executable and Community Patch, with a tone (green | tan | danger).
     in property <string> exe-text;
     in property <string> exe-tone: "tan";
@@ -125,8 +126,10 @@ export component App inherits Window {
     callback language-changed(int);
     // The game of the launcher's rail changed (saved in launcher-ui.json).
     callback game-changed(int);
-    callback browse();
-    callback pick-candidate(int);
+    // Games step, by row: the folder dialog, "Set up this game" and "Use the folder we found".
+    callback browse-game(int);
+    callback game-toggled(int, bool);
+    callback use-found-game(int);
     // The primary button: Play, Update and play, Retry update or Restore installation.
     callback play();
     // The secondary action: Play offline (an update while the server is unreachable), Cancel download or Play anyway.
@@ -165,7 +168,8 @@ export component App inherits Window {
         storage-note: root.storage-note;
         detected-language: root.detected-language;
         launcher-version: root.launcher-version;
-        candidates: root.candidates;
+        games: root.games;
+        game-menu <=> root.game-menu;
         exe-text: root.exe-text;
         exe-tone: root.exe-tone;
         patch-text: root.patch-text;
@@ -174,8 +178,9 @@ export component App inherits Window {
         go-back => { root.go-back(); }
         create-profile => { root.create-profile(); }
         language-changed(index) => { root.language-changed(index); }
-        browse => { root.browse(); }
-        pick-candidate(index) => { root.pick-candidate(index); }
+        browse-game(index) => { root.browse-game(index); }
+        game-toggled(index, on) => { root.game-toggled(index, on); }
+        use-found-game(index) => { root.use-found-game(index); }
     }
     if root.stage == 3: LauncherScreen {
         game-path: root.game-path;
