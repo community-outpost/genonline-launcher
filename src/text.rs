@@ -2,10 +2,11 @@
 //! Slint files; this is only text that depends on runtime values or errors.
 
 use crate::{
-    app_state::{FolderSource, Game, Home, Validation},
+    app_state::{AntiCheat, FolderSource, Game, Home, ReadyItem, ReadyStep, Validation},
     detect::Origin,
     eac::{EacError, EacStatus},
     i18n::Language,
+    install::{Finished, LineState},
     main_page::{
         FailureStage, MainPage, Network, Offer, Primary, RuntimeStage, RuntimeState, Secondary,
         Update, View,
@@ -40,11 +41,10 @@ pub fn validation_text(error: Validation, language: Language) -> &'static str {
             "The Generals folder must contain generals.exe and INI.big."
         ),
         NoGameSelected => tr!(language, "Switch on at least one game to continue."),
-        ZeroHourRequired => tr!(
+        EacTermsRequired => tr!(
             language,
-            "Setup can only finish with Zero Hour for now. Go back and switch Zero Hour on."
+            "Accept the Easy Anti-Cheat terms to continue, or choose Generals Online Anti-Cheat."
         ),
-        AcknowledgementRequired => tr!(language, "Confirm your game folder before continuing."),
         InvalidStage => tr!(language, "This action is not available on this page."),
     }
 }
@@ -100,6 +100,95 @@ pub fn locate_title(game: Game, language: Language) -> &'static str {
         Game::ZeroHour => tr!(language, "Locate Command & Conquer: Generals – Zero Hour"),
         Game::Generals => tr!(language, "Locate Command & Conquer: Generals"),
     }
+}
+
+/// One line of the setup's Ready step: its name, the note under it (the game folder of a game)
+/// and its status at the end edge.
+pub fn ready_line(
+    step: ReadyStep,
+    folder: Option<&std::path::Path>,
+    language: Language,
+) -> (String, String, String) {
+    let (name, note) = match step.item {
+        ReadyItem::Runtime => (tr!(language, "Visual C++ runtime"), String::new()),
+        ReadyItem::EasyAntiCheat => (
+            "Easy Anti-Cheat",
+            tr!(language, "Installs a small Windows service.").to_owned(),
+        ),
+        ReadyItem::Launcher => (tr!(language, "Generals Online launcher"), String::new()),
+        ReadyItem::Game(game) => (
+            match game {
+                Game::ZeroHour => tr!(language, "Generals Online for Zero Hour"),
+                Game::Generals => tr!(language, "Generals Online for Generals"),
+            },
+            folder
+                .map(|folder| language.isolate(&folder.display().to_string()).into_owned())
+                .unwrap_or_default(),
+        ),
+    };
+    let status = if step.done {
+        tr!(language, "Already installed").to_owned()
+    } else {
+        String::new()
+    };
+    (name.to_owned(), note, status)
+}
+
+/// The status at the end of an Installing line; `already` is a line that was done before setup.
+pub fn install_status(state: LineState, already: bool, language: Language) -> String {
+    match state {
+        LineState::Waiting => String::new(),
+        LineState::Working => tr!(language, "Installing…").to_owned(),
+        LineState::Done if already => tr!(language, "Already installed").to_owned(),
+        LineState::Done => tr!(language, "Done").to_owned(),
+        LineState::Failed => tr!(language, "Failed").to_owned(),
+        LineState::Later => tr!(language, "Continues in the launcher").to_owned(),
+    }
+}
+
+/// The line under the Finished title: the Start menu entry when it was created.
+pub fn finished_lead(start_menu_shortcut: bool, language: Language) -> &'static str {
+    if start_menu_shortcut {
+        tr!(language, "Generals Online is in your Start menu.")
+    } else {
+        tr!(
+            language,
+            "Setup is complete. The launcher installs the game files when you open it."
+        )
+    }
+}
+
+/// The Finished summary chips: the games set up (Generals first), then the anti-cheat.
+pub fn finished_chips(finished: &Finished, _language: Language) -> Vec<String> {
+    let mut chips: Vec<String> = finished
+        .games
+        .iter()
+        .map(|game| match game {
+            Game::Generals => "Generals",
+            Game::ZeroHour => "Zero Hour",
+        })
+        .map(str::to_owned)
+        .collect();
+    chips.push(
+        match finished.anticheat {
+            AntiCheat::Easy => "Easy Anti-Cheat",
+            AntiCheat::GeneralsOnline => "Generals Online Anti-Cheat",
+        }
+        .to_owned(),
+    );
+    chips
+}
+
+/// "Setup couldn't install" after an item failed: the item and the reason.
+pub fn install_failure(item: &str, message: &str, language: Language) -> String {
+    let item = language.isolate(item).into_owned();
+    let message = language.isolate(message).into_owned();
+    tr!(
+        language,
+        "{item} could not be installed: {message}",
+        item,
+        message
+    )
 }
 
 /// The installed release for the version picker (`"240117"`), or "Not installed" when there is none.
@@ -1335,6 +1424,64 @@ mod tests {
     }
 
     #[test]
+    fn ready_lines_name_each_step_and_its_status() {
+        let line = |item, done, folder: Option<&str>, language| {
+            ready_line(
+                ReadyStep {
+                    item,
+                    admin: false,
+                    done,
+                },
+                folder.map(std::path::Path::new),
+                language,
+            )
+        };
+        let en = Language::English;
+        assert_eq!(
+            line(ReadyItem::Runtime, true, None, en),
+            (
+                "Visual C++ runtime".into(),
+                String::new(),
+                "Already installed".into()
+            )
+        );
+        assert_eq!(line(ReadyItem::Runtime, false, None, en).2, "");
+        assert_eq!(
+            line(ReadyItem::EasyAntiCheat, false, None, en),
+            (
+                "Easy Anti-Cheat".into(),
+                "Installs a small Windows service.".into(),
+                String::new()
+            )
+        );
+        assert_eq!(
+            line(ReadyItem::Launcher, false, None, en).0,
+            "Generals Online launcher"
+        );
+        assert_eq!(
+            line(
+                ReadyItem::Game(Game::ZeroHour),
+                false,
+                Some(r"C:\Games\ZH"),
+                en
+            ),
+            (
+                "Generals Online for Zero Hour".into(),
+                r"C:\Games\ZH".into(),
+                String::new()
+            )
+        );
+        assert_eq!(
+            line(ReadyItem::Game(Game::Generals), false, None, en).0,
+            "Generals Online for Generals"
+        );
+        // Translated, product names kept.
+        let de = line(ReadyItem::Runtime, true, None, Language::German);
+        assert_ne!(de.2, "Already installed");
+        assert!(!de.2.is_empty());
+    }
+
+    #[test]
     fn every_validation_has_text_in_both_languages() {
         for error in [
             Validation::PathRequired,
@@ -1344,8 +1491,6 @@ mod tests {
             Validation::MissingGameFiles,
             Validation::MissingGeneralsFiles,
             Validation::NoGameSelected,
-            Validation::ZeroHourRequired,
-            Validation::AcknowledgementRequired,
             Validation::InvalidStage,
         ] {
             let en = validation_text(error, Language::English);

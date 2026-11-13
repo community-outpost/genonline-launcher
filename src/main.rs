@@ -4,10 +4,11 @@
 use generals_online_prototype::{
     Language, Session, Stage, anticheat,
     api::{self, StatsClient},
-    app_state::{self, GameMonitor, Home, LauncherState, SetupChoice},
+    app_state::{self, GameMonitor, Home, LauncherState},
     config::UpdaterSettings,
     detect::{self, SystemSources},
     eac::{EacError, EacLocations, EacService, EacStatus, SystemEacRunner},
+    install::{self, LineState},
     legacy, log,
     main_page::{
         AutoLaunch, Effect, Event, MainPage, Network, Offer, PATCH_NOTES_ENABLED, PatchNotes,
@@ -20,7 +21,7 @@ use generals_online_prototype::{
     process::{self, ProcessTable, SystemProcessTable, SystemSpawner},
     restart,
     settings::json::GameSettingsFile,
-    shell, text,
+    shell, shortcut, text,
     updater::{
         self, Cancel, ManifestCheck, Progress, Sources, UpdateClient, UpdateError,
         helper::{self, RunasElevator},
@@ -108,7 +109,6 @@ struct Shared {
     updater: UpdaterSettings,
     session: Session,
     game_args: Vec<OsString>,
-    review: Option<(Option<String>, PatchStatus)>,
     launcher: Option<LauncherState>,
     monitor: Arc<GameMonitor>,
     table: Arc<dyn ProcessTable>,
@@ -153,6 +153,13 @@ struct Shared {
     open_watch: process::OpenStateWatch,
     /// Launcher self-update (spec 5): release check, update pill on the home, Setup hand-off.
     self_update: selfupdate_ui::SelfUpdateState,
+    /// Setup's Install step: what the Install click does, the Installing screen's state, its
+    /// Cancel, and how it ended (the Finished screen or what failed).
+    install_plan: Option<install::Plan>,
+    install: Option<install::Tracker>,
+    install_cancel: Option<Cancel>,
+    install_finished: Option<install::Finished>,
+    install_error: String,
 }
 
 type State = Rc<RefCell<Shared>>;
@@ -166,8 +173,12 @@ fn refresh(ui: &App, shared: &Shared) {
     ui.set_stage(match session.stage {
         Stage::Welcome => 0,
         Stage::Game => 1,
-        Stage::Review => 2,
-        Stage::Launcher => 3,
+        Stage::AntiCheat => 2,
+        Stage::Ready => 3,
+        Stage::Launcher => 4,
+        Stage::Installing => 5,
+        Stage::Finished => 6,
+        Stage::Declined => 7,
     });
     ui.set_language(session.language.index());
     ui.set_detected_language(Language::system().index());
@@ -178,7 +189,8 @@ fn refresh(ui: &App, shared: &Shared) {
         .set_joined_script(session.language.joins_letters());
     ui.global::<Locale>().set_rtl(session.language.is_rtl());
     ui.set_game_path(set_text(session.game_directory.clone()));
-    ui.set_acknowledged(session.acknowledged);
+    ui.set_setup_anticheat(session.anticheat().index());
+    ui.set_eac_terms_accepted(session.eac_terms_accepted);
     ui.set_storage_note(set_text(text::storage_note(
         shared.paths.override_root(),
         session.language,
@@ -188,9 +200,103 @@ fn refresh(ui: &App, shared: &Shared) {
         .map(|&game| game_row(session, game))
         .collect();
     ui.set_games(ModelRc::new(VecModel::from(rows)));
-    if let Some((release, patch)) = &shared.review {
-        apply_pills(ui, release.as_deref(), patch, session.language);
+    // The Installing screen shows the plan's lines with their states; the Ready step the list.
+    let steps: Vec<ReadyRow> = match (&shared.install_plan, &shared.install) {
+        (Some(plan), Some(tracker)) if session.stage == Stage::Installing => plan
+            .steps
+            .iter()
+            .zip(&tracker.states)
+            .map(|(&step, &state)| install_row(session, step, state))
+            .collect(),
+        _ => session
+            .ready_steps()
+            .into_iter()
+            .map(|step| ready_row(session, step))
+            .collect(),
+    };
+    ui.set_ready_steps(ModelRc::new(VecModel::from(steps)));
+    ui.set_needs_admin(match &shared.install_plan {
+        Some(plan) if session.stage == Stage::Declined => plan.needs_admin(),
+        _ => session.needs_admin(),
+    });
+    apply_install(ui, shared);
+    ui.set_offer_shortcuts(session.offers_shortcuts());
+    ui.set_desktop_shortcut(session.ready.desktop_shortcut);
+    ui.set_start_menu_shortcut(session.ready.start_menu_shortcut);
+    ui.set_send_crash_reports(session.ready.send_crash_reports);
+}
+
+/// One line of the setup's Ready step.
+fn ready_row(session: &Session, step: app_state::ReadyStep) -> ReadyRow {
+    let folder = match step.item {
+        app_state::ReadyItem::Game(game) => session.folder(game),
+        _ => None,
+    };
+    let (name, note, status) = text::ready_line(step, folder.as_deref(), session.language);
+    ReadyRow {
+        name: set_text(name),
+        note: set_text(note),
+        admin: step.admin,
+        status: set_text(status),
+        done: step.done,
+        state: 0,
     }
+}
+
+/// One line of the Installing screen: the Ready line with its state.
+fn install_row(session: &Session, step: app_state::ReadyStep, state: LineState) -> ReadyRow {
+    let row = ready_row(session, step);
+    ReadyRow {
+        status: set_text(text::install_status(state, step.done, session.language)),
+        done: state == LineState::Done,
+        state: match state {
+            LineState::Waiting => 1,
+            LineState::Working => 2,
+            LineState::Done => 3,
+            LineState::Failed => 4,
+            LineState::Later => 5,
+        },
+        ..row
+    }
+}
+
+/// The Installing, Finished and Couldn't install properties.
+fn apply_install(ui: &App, shared: &Shared) {
+    let language = shared.session.language;
+    let (fraction, item) = match (&shared.install_plan, &shared.install) {
+        (Some(plan), Some(tracker)) => (
+            tracker.fraction,
+            tracker
+                .current
+                .and_then(|index| plan.steps.get(index))
+                .map(|&step| text::ready_line(step, None, language).0)
+                .unwrap_or_default(),
+        ),
+        _ => (0.0, String::new()),
+    };
+    ui.set_install_fraction(fraction);
+    ui.set_install_item(set_text(item));
+    ui.set_install_cancelling(
+        shared
+            .install_cancel
+            .as_ref()
+            .is_some_and(Cancel::is_cancelled),
+    );
+    ui.set_install_error(set_text(shared.install_error.clone()));
+    let finished = shared.install_finished.as_ref();
+    ui.set_finished_lead(set_text(
+        finished
+            .map(|f| text::finished_lead(f.start_menu_shortcut, language))
+            .unwrap_or_default(),
+    ));
+    let chips: Vec<SharedString> = finished
+        .map(|f| text::finished_chips(f, language))
+        .unwrap_or_default()
+        .into_iter()
+        .map(SharedString::from)
+        .collect();
+    ui.set_finished_chips(ModelRc::new(VecModel::from(chips)));
+    ui.set_finished_restart(finished.is_some_and(|f| f.restart_required));
 }
 
 /// One row of the setup's Games step.
@@ -1239,10 +1345,12 @@ fn enter_launcher(ui: &App, state: &State) {
         s.eac_message = None;
         apply_page(ui, &s);
         apply_eac(ui, &s);
-        // Remember the folder like the C# launcher does on its first load.
+        // Remember the folder like the C# launcher does on its first load (a Generals-only setup
+        // has no Zero Hour folder).
         let required = s.updater.installation_discovery.validation_file.clone();
-        if let Err(error) =
-            detect::persist_if_valid(s.paths.install_store().as_ref(), &game_dir, &required)
+        if !game_dir.as_os_str().is_empty()
+            && let Err(error) =
+                detect::persist_if_valid(s.paths.install_store().as_ref(), &game_dir, &required)
         {
             log::error("Startup", "Could not remember the game folder", &error);
         }
@@ -1402,14 +1510,35 @@ fn enter_game_stage(shared: &mut Shared) {
         .set_detected(app_state::Game::Generals, &generals);
 }
 
-fn enter_review_stage(shared: &mut Shared) {
-    let facts = version::gather_facts(
-        std::path::Path::new(&shared.session.game_directory),
-        shared.paths.documents_data(),
-        &shared.updater,
-        &shared.paths.community_patch_cache(),
-    );
-    shared.review = Some((facts.release, facts.patch));
+/// The anti-cheat step: the provider of an earlier install's settings.json preselects its card.
+fn enter_anticheat_stage(shared: &mut Shared) {
+    let configured = GameSettingsFile::try_load(&shared.paths.settings_json())
+        .ok()
+        .flatten()
+        .map(|settings| settings.plugins.anticheat);
+    shared.session.preselect_anticheat(configured.as_deref());
+}
+
+/// The setup state the UI keeps in its own properties (typed folder, checkboxes, the anti-cheat
+/// card, the Ready step's switches), read back before the session acts on it.
+fn read_setup_ui(ui: &App, session: &mut Session) {
+    session.set_game_directory(&ui.get_game_path());
+    if session.stage == Stage::AntiCheat {
+        session.set_anticheat(app_state::AntiCheat::from_index(ui.get_setup_anticheat()));
+        session.eac_terms_accepted = ui.get_eac_terms_accepted();
+    }
+    if session.stage == Stage::Ready {
+        session.ready.desktop_shortcut = ui.get_desktop_shortcut();
+        session.ready.start_menu_shortcut = ui.get_start_menu_shortcut();
+        session.ready.send_crash_reports = ui.get_send_crash_reports();
+    }
+}
+
+/// The Ready step: whether the Visual C++ runtime is already installed (a few registry reads;
+/// read-only).
+fn enter_ready_stage(shared: &mut Shared) {
+    let status = vcruntime::detect_system(&shared.updater.game_runtime.minimum_version);
+    shared.session.runtime_installed = !status.needs_install();
 }
 
 fn report_startup_error(message: &str) {
@@ -1434,14 +1563,16 @@ fn main() {
     }
 }
 
-/// `--apply-update`, `--apply-initial-game-setup`, `--recover-update` or `--install-runtime`.
+/// `--apply-update`, `--apply-initial-game-setup`, `--recover-update`, `--install-runtime` or
+/// `--apply-jobs`.
 fn run_helper(args: &[OsString]) -> i32 {
     let command = helper::parse(args);
     let data_dir = match &command {
         Ok(
             helper::HelperCommand::Apply { data_dir, .. }
             | helper::HelperCommand::InstallRuntime { data_dir, .. }
-            | helper::HelperCommand::Recover { data_dir, .. },
+            | helper::HelperCommand::Recover { data_dir, .. }
+            | helper::HelperCommand::ApplyJobs { data_dir, .. },
         ) => data_dir.clone(),
         Err(_) => None,
     };
@@ -1592,7 +1723,6 @@ fn run() -> Result<(), String> {
         updater,
         session,
         game_args: cli.game_args,
-        review: None,
         launcher: None,
         monitor: Arc::new(GameMonitor::new(table.clone())),
         table,
@@ -1619,6 +1749,11 @@ fn run() -> Result<(), String> {
         patch_watcher: None,
         open_watch: process::OpenStateWatch::default(),
         self_update,
+        install_plan: None,
+        install: None,
+        install_cancel: None,
+        install_finished: None,
+        install_error: String::new(),
     }));
     refresh(&ui, &state.borrow());
     if start_in_launcher {
@@ -1799,8 +1934,7 @@ fn change_language(ui: &App, state: &State, language: Language) {
     let launcher = {
         let mut s = state.borrow_mut();
         if s.session.stage != Stage::Launcher {
-            s.session.set_game_directory(&ui.get_game_path());
-            s.session.acknowledged = ui.get_acknowledged();
+            read_setup_ui(ui, &mut s.session);
         }
         s.session.language = language;
         ui.set_play_text(set_text(text::play_label(language)));
@@ -1832,14 +1966,15 @@ fn wire_setup(ui: &App, state: &State) {
     ui.on_advance(move || {
         let Some(ui) = weak.upgrade() else { return };
         let mut s = shared.borrow_mut();
-        s.session.set_game_directory(&ui.get_game_path());
+        read_setup_ui(&ui, &mut s.session);
         let language = s.session.language;
         match s.session.advance() {
             Ok(()) => {
                 ui.set_error_message(SharedString::default());
                 match s.session.stage {
                     Stage::Game => enter_game_stage(&mut s),
-                    Stage::Review => enter_review_stage(&mut s),
+                    Stage::AntiCheat => enter_anticheat_stage(&mut s),
+                    Stage::Ready => enter_ready_stage(&mut s),
                     _ => {}
                 }
             }
@@ -1852,7 +1987,7 @@ fn wire_setup(ui: &App, state: &State) {
     ui.on_go_back(move || {
         let Some(ui) = weak.upgrade() else { return };
         let mut s = shared.borrow_mut();
-        s.session.set_game_directory(&ui.get_game_path());
+        read_setup_ui(&ui, &mut s.session);
         s.session.back();
         ui.set_error_message(SharedString::default());
         refresh(&ui, &s);
@@ -1914,32 +2049,168 @@ fn wire_setup(ui: &App, state: &State) {
         refresh(&ui, &s);
     });
 
-    // "Finish setup" (the callback keeps its prototype name `create-profile`).
+    // Install (the callback keeps its prototype name `create-profile`): the Installing screen,
+    // one administrator prompt when a line needs it, then the save (`install::run`).
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.on_create_profile(move || {
         let Some(ui) = weak.upgrade() else { return };
         {
             let mut s = shared.borrow_mut();
-            s.session.acknowledged = ui.get_acknowledged();
+            read_setup_ui(&ui, &mut s.session);
             let language = s.session.language;
-            let choice: SetupChoice = match s.session.choice() {
-                Ok(choice) => choice,
+            match install::Plan::from_session(&s.session) {
+                Ok(plan) => s.install_plan = Some(plan),
                 Err(e) => {
                     ui.set_error_message(set_text(text::validation_text(e, language)));
                     return;
                 }
-            };
-            if let Err(error) = app_state::finish_setup(&s.paths, &s.updater, &choice) {
-                log::error("Setup", "Could not save the setup", &error);
-                ui.set_error_message(set_text(text::save_failed_text(&error, language)));
-                return;
             }
-            log::info("Setup", "Setup finished");
-            s.session.complete();
+        }
+        start_install(&ui, &shared);
+    });
+
+    // Couldn't install: Try again runs the same plan again (the same single prompt).
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    ui.on_retry_install(move || {
+        if let Some(ui) = weak.upgrade() {
+            start_install(&ui, &shared);
+        }
+    });
+
+    // Installing: Cancel stops before the next item.
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    ui.on_cancel_install(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let s = shared.borrow();
+        if let Some(cancel) = &s.install_cancel {
+            log::info("Setup", "Cancel requested; stopping after the current item");
+            cancel.cancel();
+        }
+        apply_install(&ui, &s);
+    });
+
+    // Finished: "Open Generals Online" opens the launcher home on the game setup chose.
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    ui.on_open_launcher(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        {
+            let mut s = shared.borrow_mut();
+            let Some(finished) = s.install_finished.take() else {
+                return;
+            };
+            s.session
+                .open_launcher(finished.start_game, finished.zero_hour.as_deref());
+            s.install_plan = None;
+            s.install = None;
             ui.set_error_message(SharedString::default());
         }
         enter_launcher(&ui, &shared);
         refresh(&ui, &shared.borrow());
+    });
+}
+
+/// Runs the install plan on a blocking worker and follows it on the Installing screen.
+fn start_install(ui: &App, state: &State) {
+    let cancel = Cancel::new();
+    let (plan, paths, updater, system, runtime) = {
+        let mut s = state.borrow_mut();
+        let Some(plan) = s.install_plan.clone() else {
+            return;
+        };
+        let current_exe = match std::env::current_exe() {
+            Ok(exe) => exe,
+            Err(error) => {
+                log::error("Setup", "The launcher's own path is unknown", &error);
+                ui.set_error_message(set_text(text::save_failed_text(&error, s.session.language)));
+                return;
+            }
+        };
+        // A `--data-dir` sandbox never writes the real desktop or Start menu.
+        let shortcuts: Box<dyn shortcut::ShortcutWriter> = match s.paths.override_root() {
+            Some(root) => Box::new(shortcut::SystemShortcuts::sandbox(root)),
+            None => Box::new(shortcut::SystemShortcuts::user()),
+        };
+        let system = install::SystemInstall {
+            paths: s.paths.clone(),
+            settings: s.updater.clone(),
+            updates: s.updates.clone(),
+            runtime: s.runtime.clone(),
+            elevator: Arc::new(RunasElevator),
+            current_exe,
+            shortcuts,
+        };
+        s.install = Some(install::Tracker::new(&plan));
+        s.install_cancel = Some(cancel.clone());
+        s.install_finished = None;
+        s.install_error.clear();
+        s.session.stage = Stage::Installing;
+        ui.set_error_message(SharedString::default());
+        refresh(ui, &s);
+        (
+            plan,
+            s.paths.clone(),
+            s.updater.clone(),
+            system,
+            s.runtime.clone(),
+        )
+    };
+    log::info("Setup", "Install started");
+    let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel::<install::Event>();
+    let task = runtime.spawn_blocking(move || {
+        install::run(&plan, &paths, &updater, &system, &cancel, &|event| {
+            let _ = sender.send(event);
+        })
+    });
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    let _ = slint::spawn_local(async move {
+        while let Some(event) = receiver.recv().await {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut s = shared.borrow_mut();
+            if let Some(tracker) = &mut s.install {
+                tracker.apply(event);
+            }
+            if s.session.stage == Stage::Installing {
+                refresh(&ui, &s);
+            }
+        }
+    });
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    let _ = slint::spawn_local(async move {
+        let outcome = task.await;
+        let Some(ui) = weak.upgrade() else { return };
+        let mut s = shared.borrow_mut();
+        s.install_cancel = None;
+        let language = s.session.language;
+        match outcome {
+            Ok(install::Outcome::Finished(finished)) => {
+                s.install_finished = Some(finished);
+                s.session.stage = Stage::Finished;
+            }
+            Ok(install::Outcome::Declined) => {
+                s.install_error.clear();
+                s.session.stage = Stage::Declined;
+            }
+            Ok(install::Outcome::Failed { line, message }) => {
+                let item = s
+                    .install_plan
+                    .as_ref()
+                    .and_then(|plan| plan.steps.get(line))
+                    .map(|&step| text::ready_line(step, None, language).0)
+                    .unwrap_or_default();
+                s.install_error = text::install_failure(&item, &message, language);
+                s.session.stage = Stage::Declined;
+            }
+            Ok(install::Outcome::Cancelled { .. }) => {
+                log::info("Setup", "Install cancelled");
+                s.session.stage = Stage::Ready;
+            }
+            Err(error) => {
+                log::warning("Setup", &format!("The install task failed: {error}"));
+                s.install_error = text::install_failure("", &error.to_string(), language);
+                s.session.stage = Stage::Declined;
+            }
+        }
+        refresh(&ui, &s);
     });
 }
 

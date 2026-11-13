@@ -132,7 +132,7 @@ fn show(app: &App, state: &HomeFixture, language: Language, sandbox: bool) -> Ho
     app.global::<Locale>().set_rtl(language.is_rtl());
     app.window()
         .set_size(slint::LogicalSize::new(WIDTH, HEIGHT));
-    app.set_stage(3);
+    app.set_stage(4);
     app.set_language(language.index());
     app.set_launcher_view(0);
     app.set_game_path(r"C:\Demo\Zero Hour (screenshot fixture)".into());

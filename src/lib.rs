@@ -14,6 +14,7 @@ pub mod eac;
 pub mod fsutil;
 pub mod i18n;
 pub mod inicheck;
+pub mod install;
 pub mod integrity;
 pub mod inventory;
 pub mod legacy;
@@ -30,6 +31,7 @@ pub mod restart;
 pub mod selfupdate;
 pub mod settings;
 pub mod shell;
+pub mod shortcut;
 #[cfg(test)]
 mod testutil;
 pub mod text;

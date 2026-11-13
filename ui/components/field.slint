@@ -170,6 +170,18 @@ export component Checkbox inherits Rectangle {
     accessible-label: root.accessible-name != "" ? root.accessible-name : root.text;
     accessible-checkable: true;
     accessible-checked: root.checked;
+    // Assistive technology toggles the box like a click.
+    accessible-action-default => {
+        if (!root.enabled) {
+            return;
+        }
+        if (root.controlled) {
+            root.toggled(!root.checked);
+        } else {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
     min-height: 24px;
     preferred-height: label-row.preferred-height + 2px;
 

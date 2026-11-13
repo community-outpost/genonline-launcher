@@ -79,7 +79,7 @@ msgstr "Treiber"
 msgid "External IP"
 msgstr "Externe IP"
 
-#: src/diagnostics/view.rs
+#: src/diagnostics/view.rs src/text.rs
 msgid "Failed"
 msgstr "Fehlgeschlagen"
 
@@ -87,7 +87,7 @@ msgstr "Fehlgeschlagen"
 msgid "GAME SERVER"
 msgstr "SPIELSERVER"
 
-#: src/diagnostics/view.rs ui/screens/installer.slint ui/screens/options.slint
+#: src/diagnostics/view.rs ui/screens/options.slint
 msgid "Game folder"
 msgstr "Spielordner"
 
@@ -215,7 +215,7 @@ msgstr "Updater-Einstellungen"
 msgid "Upload speed"
 msgstr "Upload-Geschwindigkeit"
 
-#: src/diagnostics/view.rs
+#: src/diagnostics/view.rs src/text.rs
 msgid "Visual C++ runtime"
 msgstr "Visual-C++-Laufzeit"
 
@@ -387,6 +387,10 @@ msgid "\"{name}\" in launcher.json is not a valid client executable. Use a plain
 msgstr "\"{name}\" in launcher.json ist keine gültige Client-Programmdatei. Verwende einen einfachen Dateinamen mit der Endung .exe."
 
 #: src/text.rs
+msgid "Accept the Easy Anti-Cheat terms to continue, or choose Generals Online Anti-Cheat."
+msgstr "Akzeptiere die Bedingungen von Easy Anti-Cheat, um fortzufahren, oder wähle Generals Online Anti-Cheat."
+
+#: src/text.rs
 msgid "Administrator permission installs the runtime"
 msgstr "Die Administratorfreigabe installiert die Laufzeit"
 
@@ -401,6 +405,10 @@ msgstr "Die Administratorfreigabe wurde abgelehnt. Die Spiel-Laufzeit wurde nich
 #: src/text.rs
 msgid "Administrator permission was declined. The update was not installed."
 msgstr "Die Administratorfreigabe wurde abgelehnt. Das Update wurde nicht installiert."
+
+#: src/text.rs
+msgid "Already installed"
+msgstr "Bereits installiert"
 
 #: src/text.rs
 msgid "Also installs the Microsoft Visual C++ runtime"
@@ -487,12 +495,12 @@ msgid "Confirm the Windows prompt"
 msgstr "Bestätige die Windows-Abfrage"
 
 #: src/text.rs
-msgid "Confirm your game folder before continuing."
-msgstr "Bestätige zuerst deinen Spielordner."
-
-#: src/text.rs
 msgid "Connected"
 msgstr "Verbunden"
+
+#: src/text.rs
+msgid "Continues in the launcher"
+msgstr "Geht im Launcher weiter"
 
 #: src/text.rs
 msgid "Could not save the client channel"
@@ -509,6 +517,10 @@ msgstr "Das Spiel konnte nicht gestartet werden"
 #: src/text.rs
 msgid "Could not verify"
 msgstr "Nicht prüfbar"
+
+#: src/text.rs
+msgid "Done"
+msgstr "Fertig"
 
 #: src/text.rs
 msgid "Downloading launcher update {version} · {percent}%"
@@ -562,6 +574,22 @@ msgstr "Spiel-Laufzeit fehlt"
 msgid "Game runtime outdated"
 msgstr "Spiel-Laufzeit veraltet"
 
+#: src/text.rs
+msgid "Generals Online for Generals"
+msgstr "Generals Online für Generals"
+
+#: src/text.rs
+msgid "Generals Online for Zero Hour"
+msgstr "Generals Online für Zero Hour"
+
+#: src/text.rs
+msgid "Generals Online is in your Start menu."
+msgstr "Generals Online ist in deinem Startmenü."
+
+#: src/text.rs
+msgid "Generals Online launcher"
+msgstr "Generals Online Launcher"
+
 #: src/text.rs ui/screens/installer.slint
 msgid "Install"
 msgstr "Installieren"
@@ -597,6 +625,10 @@ msgstr "Update wird installiert"
 #: src/text.rs
 msgid "Installing…"
 msgstr "Wird installiert…"
+
+#: src/text.rs
+msgid "Installs a small Windows service."
+msgstr "Installiert einen kleinen Windows-Dienst."
 
 #: src/text.rs
 msgid "Launch failed"
@@ -763,12 +795,12 @@ msgid "Server unavailable"
 msgstr "Server nicht erreichbar"
 
 #: src/text.rs
-msgid "Setup can only finish with Zero Hour for now. Go back and switch Zero Hour on."
-msgstr "Setup lässt sich vorerst nur mit Zero Hour abschließen. Geh zurück und schalte Zero Hour ein."
-
-#: src/text.rs
 msgid "Setup finished, but the service state could not be verified. Reopen Options to check again."
 msgstr "Das Setup ist beendet, der Dienstzustand konnte aber nicht bestätigt werden. Öffne die Optionen erneut."
+
+#: src/text.rs
+msgid "Setup is complete. The launcher installs the game files when you open it."
+msgstr "Die Einrichtung ist abgeschlossen. Der Launcher installiert die Spieldateien, wenn du ihn öffnest."
 
 #: src/text.rs
 msgid "Starting the download…"
@@ -951,6 +983,10 @@ msgid "Zero Hour needs the Microsoft Visual C++ runtime (x86)."
 msgstr "Zero Hour benötigt die Microsoft-Visual-C++-Laufzeit (x86)."
 
 #: src/text.rs
+msgid "{item} could not be installed: {message}"
+msgstr "{item} konnte nicht installiert werden: {message}"
+
+#: src/text.rs
 msgid "{name} was not found in the game folder. Game updates are not part of this build yet."
 msgstr "{name} wurde im Spielordner nicht gefunden. Spiel-Updates sind in diesem Build noch nicht enthalten."
 
@@ -971,6 +1007,14 @@ msgstr "Schließen"
 msgid "Minimise"
 msgstr "Minimieren"
 
+#: ui/screens/installer.slint
+msgid "Admin"
+msgstr "Administrator"
+
+#: ui/screens/installer.slint
+msgid "Administrator permission was declined. Nothing was installed or changed."
+msgstr "Die Administratorberechtigung wurde abgelehnt. Es wurde nichts installiert oder geändert."
+
 #: ui/screens/installer.slint ui/screens/options.slint
 msgid "Anti-cheat"
 msgstr "Anti-Cheat"
@@ -987,6 +1031,14 @@ msgstr "Beide Spiele werden eingerichtet."
 msgid "Browse…"
 msgstr "Durchsuchen…"
 
+#: ui/screens/installer.slint
+msgid "Built into the game client. Nothing extra to install."
+msgstr "In den Spiel-Client eingebaut. Es wird nichts zusätzlich installiert."
+
+#: ui/screens/installer.slint
+msgid "CHOOSE YOUR ANTI-CHEAT"
+msgstr "WÄHLE DEIN ANTI-CHEAT"
+
 #: ui/screens/installer.slint ui/screens/options.slint
 msgid "Cancel"
 msgstr "Abbrechen"
@@ -996,32 +1048,36 @@ msgid "Change folder…"
 msgstr "Ordner ändern…"
 
 #: ui/screens/installer.slint
-msgid "Check the details before your setup is saved."
-msgstr "Prüfe die Angaben, bevor deine Einrichtung gespeichert wird."
-
-#: ui/screens/installer.slint ui/screens/options.slint
-msgid "Community patch"
-msgstr "Community-Patch"
+msgid "Desktop shortcut"
+msgstr "Desktop-Verknüpfung"
 
 #: ui/screens/installer.slint
 msgid "Detected"
 msgstr "Erkannt"
 
 #: ui/screens/installer.slint
-msgid "Executable version"
-msgstr "Programmversion"
+msgid "Easy Anti-Cheat is provided by Epic Games under its own terms."
+msgstr "Easy Anti-Cheat wird von Epic Games unter eigenen Bedingungen bereitgestellt."
+
+#: ui/screens/installer.slint
+msgid "Easy Anti-Cheat terms"
+msgstr "Bedingungen von Easy Anti-Cheat"
+
+#: ui/screens/installer.slint
+msgid "Epic's anti-cheat service. Installs a small Windows service."
+msgstr "Der Anti-Cheat-Dienst von Epic. Installiert einen kleinen Windows-Dienst."
+
+#: ui/screens/installer.slint
+msgid "Exit"
+msgstr "Beenden"
 
 #: ui/screens/installer.slint
 msgid "FIND YOUR GAMES"
 msgstr "FINDE DEINE SPIELE"
 
 #: ui/screens/installer.slint
-msgid "Finish setup"
-msgstr "Einrichtung abschließen"
-
-#: ui/screens/installer.slint
-msgid "Folder"
-msgstr "Ordner"
+msgid "For the launcher and the game: sends where it crashed and its state at that moment, to help fix bugs. Your account name is not attached. Turn this off any time in Options."
+msgstr "Für den Launcher und das Spiel: sendet, wo es abgestürzt ist und seinen Zustand in diesem Moment, damit Fehler behoben werden können. Dein Kontoname wird nicht mitgesendet. Du kannst das jederzeit in den Optionen ausschalten."
 
 #: ui/screens/installer.slint
 msgid "Game settings"
@@ -1030,6 +1086,10 @@ msgstr "Spieleinstellungen"
 #: ui/screens/installer.slint ui/screens/launcher.slint
 msgid "Games"
 msgstr "Spiele"
+
+#: ui/screens/installer.slint
+msgid "Generals Online Anti-Cheat needs no extra terms."
+msgstr "Generals Online Anti-Cheat braucht keine zusätzlichen Bedingungen."
 
 #: ui/screens/installer.slint
 msgid "Generals Online Setup"
@@ -1055,6 +1115,22 @@ msgstr "Generals wird eingerichtet."
 msgid "Get started"
 msgstr "Los geht’s"
 
+#: ui/screens/installer.slint
+msgid "Hide privacy policy"
+msgstr "Datenschutzerklärung ausblenden"
+
+#: ui/screens/installer.slint
+msgid "Hide terms"
+msgstr "Bedingungen ausblenden"
+
+#: ui/screens/installer.slint
+msgid "I accept the Easy Anti-Cheat terms"
+msgstr "Ich akzeptiere die Bedingungen von Easy Anti-Cheat"
+
+#: ui/screens/installer.slint
+msgid "INSTALLING…"
+msgstr "INSTALLATION LÄUFT…"
+
 #: ui/screens/installer.slint ui/screens/options.slint
 msgid "Language"
 msgstr "Sprache"
@@ -1072,8 +1148,20 @@ msgid "Not found"
 msgstr "Nicht gefunden"
 
 #: ui/screens/installer.slint
-msgid "Nothing is downloaded or installed yet."
-msgstr "Es wird noch nichts heruntergeladen oder installiert."
+msgid "Nothing on your PC has changed yet."
+msgstr "An deinem PC wurde noch nichts verändert."
+
+#: ui/screens/installer.slint
+msgid "Online games need one. You can change it later in Options."
+msgstr "Online-Spiele brauchen eines. Du kannst es später in den Optionen ändern."
+
+#: ui/screens/installer.slint
+msgid "Open Generals Online"
+msgstr "Generals Online öffnen"
+
+#: ui/screens/installer.slint
+msgid "Open source · GPL v3"
+msgstr "Open Source · GPL v3"
 
 #: ui/screens/installer.slint
 msgid "Pick at least one game folder to continue."
@@ -1084,24 +1172,80 @@ msgid "Pick the folder that contains generals.exe."
 msgstr "Wähle den Ordner mit generals.exe."
 
 #: ui/screens/installer.slint
-msgid "REVIEW YOUR SETUP."
-msgstr "ALLES IM BLICK."
+msgid "Proprietary license · needs administrator"
+msgstr "Proprietäre Lizenz · braucht Administratorrechte"
+
+#: ui/screens/installer.slint
+msgid "READY TO INSTALL"
+msgstr "BEREIT ZUR INSTALLATION"
 
 #: ui/screens/installer.slint
 msgid "Ranked matchmaking, lobbies and a maintained game client for Generals and Zero Hour. Setup takes about a minute."
 msgstr "Ranglistenspiele, Lobbys und ein gepflegter Spielclient für Generals und Zero Hour. Die Einrichtung dauert etwa eine Minute."
 
 #: ui/screens/installer.slint
+msgid "Recommended"
+msgstr "Empfohlen"
+
+#: ui/screens/installer.slint
+msgid "Restart Windows before you play online: an installer asked for it."
+msgstr "Starte Windows neu, bevor du online spielst: Ein Installationsprogramm hat darum gebeten."
+
+#: ui/screens/installer.slint
+msgid "SETUP COULDN'T INSTALL"
+msgstr "EINRICHTUNG NICHT MÖGLICH"
+
+#: ui/screens/installer.slint
+msgid "Send crash reports"
+msgstr "Absturzberichte senden"
+
+#: ui/screens/installer.slint
+msgid "Set up"
+msgstr "Eingerichtet"
+
+#: ui/screens/installer.slint
 msgid "Set up this game"
 msgstr "Dieses Spiel einrichten"
+
+#: ui/screens/installer.slint
+msgid "Setup progress"
+msgstr "Fortschritt der Einrichtung"
+
+#: ui/screens/installer.slint
+msgid "Setup stops after the current item."
+msgstr "Die Einrichtung stoppt nach dem aktuellen Schritt."
+
+#: ui/screens/installer.slint
+msgid "Setup will set up Generals and Zero Hour."
+msgstr "Die Einrichtung richtet Generals und Zero Hour ein."
+
+#: ui/screens/installer.slint
+msgid "Setup will set up Generals."
+msgstr "Die Einrichtung richtet Generals ein."
+
+#: ui/screens/installer.slint
+msgid "Setup will set up Zero Hour."
+msgstr "Die Einrichtung richtet Zero Hour ein."
+
+#: ui/screens/installer.slint
+msgid "Show privacy policy"
+msgstr "Datenschutzerklärung anzeigen"
+
+#: ui/screens/installer.slint
+msgid "Show terms"
+msgstr "Bedingungen anzeigen"
 
 #: ui/screens/installer.slint
 msgid "Skipped"
 msgstr "Übersprungen"
 
 #: ui/screens/installer.slint
-msgid "This is my Zero Hour folder."
-msgstr "Das ist mein Zero-Hour-Ordner."
+msgid "Start menu shortcut"
+msgstr "Startmenü-Verknüpfung"
+
+#: ui/screens/installer.slint
+msgid "Try again"
+msgstr "Erneut versuchen"
 
 #: ui/screens/installer.slint
 msgid "Use the folder we found"
@@ -1120,16 +1264,12 @@ msgid "Welcome"
 msgstr "Willkommen"
 
 #: ui/screens/installer.slint
-msgid "What happens"
-msgstr "Was passiert"
+msgid "Windows asks for administrator permission once"
+msgstr "Windows fragt einmal nach Administratorrechten"
 
 #: ui/screens/installer.slint
-msgid "Your game files are only read, never changed."
-msgstr "Deine Spieldateien werden nur gelesen, nie verändert."
-
-#: ui/screens/installer.slint
-msgid "Your game folder and language are saved for this launcher."
-msgstr "Spielordner und Sprache werden für diesen Launcher gespeichert."
+msgid "YOU'RE READY TO PLAY"
+msgstr "DU KANNST LOSSPIELEN"
 
 #: ui/screens/installer.slint
 msgid "Zero Hour will be set up."
@@ -1220,6 +1360,10 @@ msgstr "Wird sofort übernommen und für diesen Launcher gespeichert"
 #: ui/screens/options.slint
 msgid "Apply"
 msgstr "Übernehmen"
+
+#: ui/screens/options.slint
+msgid "Community patch"
+msgstr "Community-Patch"
 
 #: ui/screens/options.slint
 msgid "Community patch: {}"

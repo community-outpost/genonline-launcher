@@ -302,3 +302,308 @@ fn nothing_found_asks_for_the_folders() {
     assert_eq!(labelled(&app, AccessibleRole::Button, "Browse…").len(), 2);
     assert!(!next_enabled(&app));
 }
+
+// --- Anti-cheat step --------------------------------------------------------------------------
+
+const EAC: &str = "Easy Anti-Cheat";
+const GO_AC: &str = "Generals Online Anti-Cheat";
+const ACCEPT: &str = "I accept the Easy Anti-Cheat terms";
+
+/// The anti-cheat step (stage 2) at the design size.
+fn anticheat() -> App {
+    platform();
+    let app = App::new().unwrap();
+    app.show().unwrap();
+    app.window().set_size(slint::LogicalSize::new(960., 600.));
+    app.set_stage(2);
+    slint::platform::update_timers_and_animations();
+    app
+}
+
+fn checked(app: &App, role: AccessibleRole, label: &str) -> Option<bool> {
+    one(app, role, label).accessible_checked()
+}
+
+#[test]
+fn the_anticheat_step_offers_two_cards_easy_anticheat_first_and_checked() {
+    let app = anticheat();
+    assert!(has_text(&app, "CHOOSE YOUR ANTI-CHEAT"));
+    assert!(has_text(
+        &app,
+        "Online games need one. You can change it later in Options."
+    ));
+    let eac = one(&app, AccessibleRole::RadioButton, EAC);
+    let go = one(&app, AccessibleRole::RadioButton, GO_AC);
+    assert!(eac.absolute_position().x < go.absolute_position().x);
+    assert_eq!(eac.accessible_checked(), Some(true));
+    assert_eq!(go.accessible_checked(), Some(false));
+    for text in [
+        "Recommended",
+        "Epic's anti-cheat service. Installs a small Windows service.",
+        "Proprietary license · needs administrator",
+        "Built into the game client. Nothing extra to install.",
+        "Open source · GPL v3",
+    ] {
+        assert!(has_text(&app, text), "{text}");
+    }
+}
+
+#[test]
+fn the_anticheat_cards_follow_the_reading_direction() {
+    let app = anticheat();
+    app.global::<Locale>().set_rtl(true);
+    slint::platform::update_timers_and_animations();
+    let eac = one(&app, AccessibleRole::RadioButton, EAC);
+    let go = one(&app, AccessibleRole::RadioButton, GO_AC);
+    assert!(eac.absolute_position().x > go.absolute_position().x);
+}
+
+#[test]
+fn easy_anticheat_needs_its_terms_accepted_before_next() {
+    let app = anticheat();
+    assert!(has_text(&app, "Easy Anti-Cheat terms"));
+    assert!(has_text(
+        &app,
+        "Easy Anti-Cheat is provided by Epic Games under its own terms."
+    ));
+    assert_eq!(checked(&app, AccessibleRole::Checkbox, ACCEPT), Some(false));
+    assert!(!next_enabled(&app));
+    one(&app, AccessibleRole::Checkbox, ACCEPT).invoke_accessible_default_action();
+    assert_eq!(checked(&app, AccessibleRole::Checkbox, ACCEPT), Some(true));
+    assert!(app.get_eac_terms_accepted());
+    assert!(next_enabled(&app));
+    let advanced = Rc::new(Cell::new(false));
+    let a = advanced.clone();
+    app.on_advance(move || a.set(true));
+    one(&app, AccessibleRole::Button, "Next").invoke_accessible_default_action();
+    assert!(advanced.get());
+}
+
+#[test]
+fn show_terms_reveals_the_terms_and_hide_terms_folds_them() {
+    let app = anticheat();
+    let terms = |app: &App| {
+        ElementHandle::find_by_accessible_label(app, "Easy Anti-Cheat terms text").count()
+    };
+    assert_eq!(terms(&app), 0);
+    one(&app, AccessibleRole::Button, "Show terms").invoke_accessible_default_action();
+    assert_eq!(terms(&app), 1);
+    one(&app, AccessibleRole::Button, "Hide terms").invoke_accessible_default_action();
+    assert_eq!(terms(&app), 0);
+    one(&app, AccessibleRole::Button, "Show terms");
+}
+
+#[test]
+fn generals_online_anticheat_needs_no_terms() {
+    let app = anticheat();
+    one(&app, AccessibleRole::RadioButton, GO_AC).invoke_accessible_default_action();
+    assert_eq!(
+        checked(&app, AccessibleRole::RadioButton, GO_AC),
+        Some(true)
+    );
+    assert_eq!(checked(&app, AccessibleRole::RadioButton, EAC), Some(false));
+    assert_eq!(app.get_setup_anticheat(), 1);
+    assert!(has_text(
+        &app,
+        "Generals Online Anti-Cheat needs no extra terms."
+    ));
+    assert!(labelled(&app, AccessibleRole::Checkbox, ACCEPT).is_empty());
+    assert!(next_enabled(&app));
+}
+
+// --- Ready step -------------------------------------------------------------------------------
+
+const CRASH_TEXT: &str = "For the launcher and the game: sends where it crashed and its state at that moment, to help fix bugs. Your account name is not attached. Turn this off any time in Options.";
+
+fn line(name: &str, note: &str, admin: bool, status: &str, done: bool) -> ReadyRow {
+    ReadyRow {
+        name: name.into(),
+        note: note.into(),
+        admin,
+        status: status.into(),
+        done,
+        state: 0,
+    }
+}
+
+/// Easy Anti-Cheat and both games, the Visual C++ runtime still to install.
+fn eac_both() -> Vec<ReadyRow> {
+    vec![
+        line("Visual C++ runtime", "", true, "", false),
+        line(EAC, "Installs a small Windows service.", true, "", false),
+        line("Generals Online launcher", "", false, "", false),
+        line(
+            "Generals Online for Generals",
+            GENERALS_PATH,
+            false,
+            "",
+            false,
+        ),
+        line(
+            "Generals Online for Zero Hour",
+            ZERO_HOUR_PATH,
+            false,
+            "",
+            false,
+        ),
+    ]
+}
+
+/// Generals Online Anti-Cheat and Zero Hour alone, the runtime already installed.
+fn go_zero_hour() -> Vec<ReadyRow> {
+    vec![
+        line("Visual C++ runtime", "", false, "Already installed", true),
+        line("Generals Online launcher", "", false, "", false),
+        line(
+            "Generals Online for Zero Hour",
+            ZERO_HOUR_PATH,
+            false,
+            "",
+            false,
+        ),
+    ]
+}
+
+/// The Ready step (stage 3) with the given games and lines, like the launcher sets it.
+fn ready(games: Vec<GameRow>, steps: Vec<ReadyRow>) -> App {
+    platform();
+    let app = App::new().unwrap();
+    app.show().unwrap();
+    app.window().set_size(slint::LogicalSize::new(960., 600.));
+    app.set_stage(3);
+    app.set_games(slint::ModelRc::new(slint::VecModel::from(games)));
+    app.set_needs_admin(steps.iter().any(|s| s.admin && !s.done));
+    app.set_ready_steps(slint::ModelRc::new(slint::VecModel::from(steps)));
+    slint::platform::update_timers_and_animations();
+    app
+}
+
+#[test]
+fn ready_shows_the_summary_and_every_line_with_its_admin_badge() {
+    let app = ready(both_found(), eac_both());
+    assert!(has_text(&app, "READY TO INSTALL"));
+    assert!(has_text(&app, "Nothing on your PC has changed yet."));
+    assert!(has_text(&app, "Setup will set up Generals and Zero Hour."));
+    for text in [
+        "Visual C++ runtime",
+        EAC,
+        "Installs a small Windows service.",
+        "Generals Online launcher",
+        "Generals Online for Generals",
+        "Generals Online for Zero Hour",
+        GENERALS_PATH,
+        ZERO_HOUR_PATH,
+    ] {
+        assert!(has_text(&app, text), "{text}");
+    }
+    // The runtime and Easy Anti-Cheat need administrator rights.
+    assert_eq!(labelled(&app, AccessibleRole::Text, "Admin").len(), 2);
+    // In install order, top to bottom.
+    let y = |text: &str| {
+        labelled(&app, AccessibleRole::Text, text)[0]
+            .absolute_position()
+            .y
+    };
+    assert!(y("Visual C++ runtime") < y(EAC));
+    assert!(y(EAC) < y("Generals Online launcher"));
+    assert!(y("Generals Online launcher") < y("Generals Online for Generals"));
+    assert!(y("Generals Online for Generals") < y("Generals Online for Zero Hour"));
+    // The list is always shown: no toggle.
+    for toggle in ["Hide details", "Show details"] {
+        assert!(labelled(&app, AccessibleRole::Button, toggle).is_empty());
+        assert!(!has_text(&app, toggle));
+    }
+}
+
+#[test]
+fn ready_without_easy_anticheat_lists_no_eac_line_and_no_admin() {
+    let app = ready(
+        vec![missing(), found(ZERO_HOUR_PATH, "Steam", "download")],
+        go_zero_hour(),
+    );
+    assert!(has_text(&app, "Setup will set up Zero Hour."));
+    assert!(!has_text(&app, EAC));
+    assert!(!has_text(&app, "Generals Online for Generals"));
+    assert!(has_text(&app, "Already installed"));
+    assert!(labelled(&app, AccessibleRole::Text, "Admin").is_empty());
+    assert!(!has_text(
+        &app,
+        "Windows asks for administrator permission once"
+    ));
+}
+
+#[test]
+fn ready_says_windows_asks_once_when_a_line_needs_admin() {
+    let app = ready(both_found(), eac_both());
+    assert!(has_text(
+        &app,
+        "Windows asks for administrator permission once"
+    ));
+}
+
+#[test]
+fn ready_has_the_shortcut_and_crash_report_switches_all_on() {
+    let app = ready(both_found(), eac_both());
+    for label in [
+        "Desktop shortcut",
+        "Start menu shortcut",
+        "Send crash reports",
+    ] {
+        assert_eq!(
+            checked(&app, AccessibleRole::Switch, label),
+            Some(true),
+            "{label}"
+        );
+    }
+    assert!(has_text(&app, CRASH_TEXT));
+    // Each switch keeps the player's choice.
+    one(&app, AccessibleRole::Switch, "Send crash reports").invoke_accessible_default_action();
+    assert!(!app.get_send_crash_reports());
+    assert_eq!(
+        checked(&app, AccessibleRole::Switch, "Send crash reports"),
+        Some(false)
+    );
+    one(&app, AccessibleRole::Switch, "Desktop shortcut").invoke_accessible_default_action();
+    assert!(!app.get_desktop_shortcut());
+    one(&app, AccessibleRole::Switch, "Start menu shortcut").invoke_accessible_default_action();
+    assert!(!app.get_start_menu_shortcut());
+}
+
+#[test]
+fn ready_offers_no_shortcut_switches_when_not_a_fresh_install() {
+    let app = ready(both_found(), eac_both());
+    app.set_offer_shortcuts(false);
+    slint::platform::update_timers_and_animations();
+    assert!(labelled(&app, AccessibleRole::Switch, "Desktop shortcut").is_empty());
+    assert!(labelled(&app, AccessibleRole::Switch, "Start menu shortcut").is_empty());
+    one(&app, AccessibleRole::Switch, "Send crash reports");
+}
+
+#[test]
+fn show_privacy_policy_reveals_it_and_hide_folds_it() {
+    let app = ready(both_found(), eac_both());
+    let policy =
+        |app: &App| ElementHandle::find_by_accessible_label(app, "Privacy policy text").count();
+    assert_eq!(policy(&app), 0);
+    one(&app, AccessibleRole::Button, "Show privacy policy").invoke_accessible_default_action();
+    assert_eq!(policy(&app), 1);
+    assert!(app.get_privacy_open());
+    one(&app, AccessibleRole::Button, "Hide privacy policy").invoke_accessible_default_action();
+    assert_eq!(policy(&app), 0);
+}
+
+#[test]
+fn install_finishes_setup_and_back_returns_to_the_anticheat_step() {
+    let app = ready(both_found(), eac_both());
+    let (finished, back) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(false)));
+    let (f, b) = (finished.clone(), back.clone());
+    app.on_create_profile(move || f.set(true));
+    app.on_go_back(move || b.set(true));
+    assert!(labelled(&app, AccessibleRole::Button, "Finish setup").is_empty());
+    let install = one(&app, AccessibleRole::Button, "Install");
+    assert_eq!(install.accessible_enabled(), Some(true));
+    install.invoke_accessible_default_action();
+    assert!(finished.get());
+    one(&app, AccessibleRole::Button, "Back").invoke_accessible_default_action();
+    assert!(back.get());
+}

@@ -13,6 +13,22 @@ export struct GameRow {
     can-use-found: bool,
 }
 
+// One line of the setup's Ready step: what setup will do, in install order.
+export struct ReadyRow {
+    name: string,
+    // A second line under the name (a game folder, what is installed); empty for none.
+    note: string,
+    // Needs administrator rights: an "Admin" badge with the shield.
+    admin: bool,
+    // The status at the end edge ("Already installed"); empty for none.
+    status: string,
+    // Nothing to do: a green check instead of the number.
+    done: bool,
+    // Installing: 0 the Ready list, 1 waiting, 2 working, 3 done, 4 failed, 5 continues in the
+    // launcher.
+    state: int,
+}
+
 // One row of the Troubleshooting diagnostics list. `header` is non-empty on the first row of a
 // group; `tone` is green | tan | danger | muted; `status` is the pill text (empty: no pill).
 export struct DiagItem {

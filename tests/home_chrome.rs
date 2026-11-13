@@ -46,7 +46,7 @@ fn home() -> App {
     let app = App::new().unwrap();
     app.show().unwrap();
     app.window().set_size(slint::LogicalSize::new(960., 600.));
-    app.set_stage(3);
+    app.set_stage(4);
     app.set_launcher_view(0);
     app.set_anticheat_value("Ready".into());
     app.set_patch_value("1.0.1".into());

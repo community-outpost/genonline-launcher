@@ -35,8 +35,18 @@ pub enum Stage {
     #[default]
     Welcome,
     Game,
-    Review,
+    /// The anti-cheat step: Easy Anti-Cheat (its terms accepted) or Generals Online Anti-Cheat.
+    AntiCheat,
+    /// "Ready to install": what setup will do, the shortcut and crash report switches.
+    Ready,
     Launcher,
+    /// After the Install click: the progress and a state per line (`install::run`).
+    Installing,
+    /// "You're ready to play": one button that opens the launcher home.
+    Finished,
+    /// "Setup couldn't install": the administrator prompt was declined (nothing changed) or an
+    /// item failed; Try again or Exit.
+    Declined,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,9 +60,8 @@ pub enum Validation {
     MissingGeneralsFiles,
     /// Games step: no game is set up (none found, or every found one switched off).
     NoGameSelected,
-    /// Review: Zero Hour is switched off, but finishing setup still needs its folder.
-    ZeroHourRequired,
-    AcknowledgementRequired,
+    /// Anti-cheat step: Easy Anti-Cheat is chosen, but its terms are not accepted.
+    EacTermsRequired,
     InvalidStage,
 }
 
@@ -132,11 +141,118 @@ impl GameSetup {
     }
 }
 
+/// The anti-cheat chosen in setup, in [`anticheat::PROVIDERS`] order (the order of its cards).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AntiCheat {
+    /// Easy Anti-Cheat, the recommended provider; its terms must be accepted.
+    #[default]
+    Easy,
+    /// Generals Online Anti-Cheat, built into the client.
+    GeneralsOnline,
+}
+
+impl AntiCheat {
+    /// The card index (0 Easy Anti-Cheat, 1 Generals Online Anti-Cheat).
+    pub fn index(self) -> i32 {
+        match self {
+            AntiCheat::Easy => 0,
+            AntiCheat::GeneralsOnline => 1,
+        }
+    }
+
+    /// The choice of a card index; any other index is Easy Anti-Cheat.
+    pub fn from_index(index: i32) -> Self {
+        if index == 1 {
+            AntiCheat::GeneralsOnline
+        } else {
+            AntiCheat::Easy
+        }
+    }
+
+    /// The provider identifier (`plugins.anticheat` of settings.json).
+    pub fn provider(self) -> &'static str {
+        anticheat::PROVIDERS[self.index() as usize]
+    }
+
+    /// The choice for a provider identifier (case-insensitive); `None` for an unknown one.
+    pub fn from_provider(provider: &str) -> Option<Self> {
+        [AntiCheat::Easy, AntiCheat::GeneralsOnline]
+            .into_iter()
+            .find(|choice| choice.provider().eq_ignore_ascii_case(provider.trim()))
+    }
+}
+
 /// What the user chose, ready to persist.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetupChoice {
     pub language: Language,
-    pub game_directory: PathBuf,
+    /// The Zero Hour folder; `None` when only Generals is set up (S13).
+    pub game_directory: Option<PathBuf>,
+    /// The Generals folder, when Generals is set up.
+    pub generals_directory: Option<PathBuf>,
+    /// "Send crash reports" (`send_crash_reports` of launcher.json).
+    pub send_crash_reports: bool,
+}
+
+impl SetupChoice {
+    /// The game the launcher opens on after setup: Generals when only Generals is set up;
+    /// otherwise `None` (the game chosen earlier is kept, Zero Hour by default).
+    pub fn start_game(&self) -> Option<Game> {
+        (self.game_directory.is_none() && self.generals_directory.is_some())
+            .then_some(Game::Generals)
+    }
+
+    /// The games set up, Generals first.
+    pub fn games(&self) -> Vec<Game> {
+        let mut games = Vec::new();
+        if self.generals_directory.is_some() {
+            games.push(Game::Generals);
+        }
+        if self.game_directory.is_some() {
+            games.push(Game::ZeroHour);
+        }
+        games
+    }
+}
+
+/// The switches of the Ready step: the shortcuts (a fresh install only) and crash reports. All on
+/// by default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadyChoices {
+    pub desktop_shortcut: bool,
+    pub start_menu_shortcut: bool,
+    pub send_crash_reports: bool,
+}
+
+impl Default for ReadyChoices {
+    fn default() -> Self {
+        Self {
+            desktop_shortcut: true,
+            start_menu_shortcut: true,
+            send_crash_reports: true,
+        }
+    }
+}
+
+/// One line of the Ready step's list of what setup will do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadyItem {
+    /// The Visual C++ runtime the game needs.
+    Runtime,
+    EasyAntiCheat,
+    /// The Generals Online launcher itself.
+    Launcher,
+    /// Generals Online for one game.
+    Game(Game),
+}
+
+/// A line of the Ready step's list: whether it needs administrator rights, and whether it is
+/// already done (nothing to install).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadyStep {
+    pub item: ReadyItem,
+    pub admin: bool,
+    pub done: bool,
 }
 
 #[derive(Default, Debug)]
@@ -146,13 +262,25 @@ pub struct Session {
     /// The game selected in the launcher's rail.
     pub game: Game,
     /// The Zero Hour folder (the one the launcher plays). The Games step keeps it in step with
-    /// `zero_hour`.
+    /// `zero_hour`. Empty after a Generals-only setup.
     pub game_directory: String,
-    pub acknowledged: bool,
-    /// The Games step: what was found and chosen for each game. Kept for this session only; only
-    /// the Zero Hour folder is persisted (`finish_setup`).
+    /// The Games step: what was found and chosen for each game. `finish_setup` persists the Zero
+    /// Hour folder (install store) and the Generals folder (launcher-ui.json).
     pub generals: GameSetup,
     pub zero_hour: GameSetup,
+    /// The anti-cheat step: the provider picked (`None` until picked or read from settings.json;
+    /// Easy Anti-Cheat then) and whether the Easy Anti-Cheat terms were accepted. Kept for this
+    /// session only; installing and saving the choice are part of the install step.
+    pub anticheat: Option<AntiCheat>,
+    pub eac_terms_accepted: bool,
+    /// The Ready step's switches. Kept for this session; `send_crash_reports` is saved by
+    /// `finish_setup`, the shortcuts are created by the install.
+    pub ready: ReadyChoices,
+    /// Setup replaces an older launcher: its shortcuts are kept, so none are offered.
+    pub upgrade: bool,
+    /// The Visual C++ runtime is installed (read when the Ready step opens; until then it counts
+    /// as missing).
+    pub runtime_installed: bool,
 }
 
 impl Session {
@@ -163,10 +291,72 @@ impl Session {
             language,
             game: Game::default(),
             game_directory,
-            acknowledged: false,
-            generals: GameSetup::default(),
-            zero_hour: GameSetup::default(),
+            ..Self::default()
         }
+    }
+
+    /// The shortcut switches are offered on a fresh install only.
+    pub fn offers_shortcuts(&self) -> bool {
+        !self.upgrade
+    }
+
+    /// What setup will do, in install order: the runtime first, Easy Anti-Cheat when chosen, the
+    /// launcher, then Generals Online for each game that is on (Generals first).
+    pub fn ready_steps(&self) -> Vec<ReadyStep> {
+        let runtime = self.runtime_installed;
+        let mut steps = vec![ReadyStep {
+            item: ReadyItem::Runtime,
+            admin: !runtime,
+            done: runtime,
+        }];
+        if self.anticheat() == AntiCheat::Easy {
+            steps.push(ReadyStep {
+                item: ReadyItem::EasyAntiCheat,
+                admin: true,
+                done: false,
+            });
+        }
+        steps.push(ReadyStep {
+            item: ReadyItem::Launcher,
+            admin: false,
+            done: false,
+        });
+        steps.extend(
+            SETUP_GAMES
+                .iter()
+                .filter(|&&game| self.is_on(game))
+                .map(|&game| ReadyStep {
+                    item: ReadyItem::Game(game),
+                    admin: false,
+                    done: false,
+                }),
+        );
+        steps
+    }
+
+    /// Some line of the list still needs administrator rights (Windows asks once).
+    pub fn needs_admin(&self) -> bool {
+        self.ready_steps()
+            .iter()
+            .any(|step| step.admin && !step.done)
+    }
+
+    /// The anti-cheat of the anti-cheat step: the one picked, else Easy Anti-Cheat.
+    pub fn anticheat(&self) -> AntiCheat {
+        self.anticheat.unwrap_or_default()
+    }
+
+    /// The provider already configured (settings.json of an earlier install) preselects its card,
+    /// unless the player picked one in this session. Unknown providers are ignored.
+    pub fn preselect_anticheat(&mut self, configured: Option<&str>) {
+        if self.anticheat.is_none() {
+            self.anticheat = configured.and_then(AntiCheat::from_provider);
+        }
+    }
+
+    /// A card of the anti-cheat step was picked.
+    pub fn set_anticheat(&mut self, choice: AntiCheat) {
+        self.anticheat = Some(choice);
     }
 
     pub fn setup(&self, game: Game) -> &GameSetup {
@@ -272,8 +462,13 @@ impl Session {
                         .to_string_lossy()
                         .into_owned();
                 }
-                self.acknowledged = false;
-                Stage::Review
+                Stage::AntiCheat
+            }
+            Stage::AntiCheat => {
+                if self.anticheat() == AntiCheat::Easy && !self.eac_terms_accepted {
+                    return Err(Validation::EacTermsRequired);
+                }
+                Stage::Ready
             }
             _ => return Err(Validation::InvalidStage),
         };
@@ -281,37 +476,58 @@ impl Session {
     }
 
     pub fn back(&mut self) {
-        self.acknowledged = false;
         self.stage = match self.stage {
-            Stage::Review => Stage::Game,
+            Stage::Ready => Stage::AntiCheat,
+            Stage::AntiCheat => Stage::Game,
             Stage::Game => Stage::Welcome,
             other => other,
         };
     }
 
-    /// The choice to persist. The folder is validated again here, so files removed after the
-    /// earlier check are caught, and the user must have confirmed.
+    /// The choice to persist. The folders are validated again here, so files removed after the
+    /// earlier check are caught. A setup with only Generals on finishes too (S13).
     pub fn choice(&self) -> Result<SetupChoice, Validation> {
-        if self.stage != Stage::Review {
+        if self.stage != Stage::Ready {
             return Err(Validation::InvalidStage);
         }
-        // Finishing persists the Zero Hour folder: a setup without Zero Hour cannot finish yet.
-        if self.zero_hour.skipped {
-            return Err(Validation::ZeroHourRequired);
-        }
-        let game_directory = validate_game(&self.game_directory)?;
-        if !self.acknowledged {
-            return Err(Validation::AcknowledgementRequired);
+        let generals_directory = match self.generals.folder() {
+            Some(folder) if self.is_on(Game::Generals) => Some(validate_setup_game(
+                Game::Generals,
+                &folder.to_string_lossy(),
+            )?),
+            _ => None,
+        };
+        // Zero Hour switched off, or Generals alone without any Zero Hour folder: none is saved.
+        let zero_hour_off = self.zero_hour.skipped
+            || (generals_directory.is_some() && self.game_directory.is_empty());
+        let game_directory = if zero_hour_off {
+            None
+        } else {
+            Some(validate_game(&self.game_directory)?)
+        };
+        if game_directory.is_none() && generals_directory.is_none() {
+            return Err(Validation::NoGameSelected);
         }
         Ok(SetupChoice {
             language: self.language,
             game_directory,
+            generals_directory,
+            send_crash_reports: self.ready.send_crash_reports,
         })
     }
 
     pub fn complete(&mut self) {
         self.stage = Stage::Launcher;
-        self.acknowledged = false;
+    }
+
+    /// "Open Generals Online" after setup: the launcher on `game`, with the Zero Hour folder
+    /// setup saved; none when Zero Hour was not set up (a switched-off game is never loaded).
+    pub fn open_launcher(&mut self, game: Game, zero_hour: Option<&Path>) {
+        self.game = game;
+        self.game_directory = zero_hour
+            .map(|folder| folder.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.complete();
     }
 }
 
@@ -341,9 +557,13 @@ impl Game {
     }
 }
 
-/// Launcher-owned UI preferences (`%LOCALAPPDATA%\GeneralsOnline\launcher-ui.json`): the language
-/// and the game selected in the rail. The C# launcher has neither; this file is new and ignored by
-/// it.
+/// Launcher-owned UI preferences (`%LOCALAPPDATA%\GeneralsOnline\launcher-ui.json`): the language,
+/// the game selected in the rail and the Generals folder setup confirmed. The C# launcher has none
+/// of them; this file is new and ignored by it.
+///
+/// Fields added later are optional and keep schema 1: a file without them is read as before, and
+/// one without a Generals folder is written in the older shape, so an older launcher still reads
+/// it. Unknown fields (a newer launcher's) still fail closed: the file is ignored, never rewritten.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UiState {
@@ -352,6 +572,10 @@ pub struct UiState {
     /// Added with the game rail, so optional (schema 1 files without it are Zero Hour).
     #[serde(default)]
     pub game: Game,
+    /// The Generals folder setup confirmed (S13; the Zero Hour folder lives in the install
+    /// store). Added with the installer, so optional.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generals_folder: Option<PathBuf>,
 }
 
 pub fn load_ui_state(path: &Path) -> io::Result<Option<UiState>> {
@@ -370,11 +594,27 @@ pub fn load_ui_state(path: &Path) -> io::Result<Option<UiState>> {
     Ok(Some(state))
 }
 
+/// Saves the language and the rail's game, keeping the Generals folder of a readable file.
 pub fn save_ui_state(path: &Path, language: Language, game: Game) -> io::Result<()> {
+    let generals_folder = load_ui_state(path)
+        .ok()
+        .flatten()
+        .and_then(|state| state.generals_folder);
+    save_setup_ui_state(path, language, game, generals_folder.as_deref())
+}
+
+/// Writes the whole UI state (setup: the Generals folder is replaced, `None` removes it).
+pub fn save_setup_ui_state(
+    path: &Path,
+    language: Language,
+    game: Game,
+    generals_folder: Option<&Path>,
+) -> io::Result<()> {
     let state = UiState {
         schema: UI_STATE_SCHEMA,
         language,
         game,
+        generals_folder: generals_folder.map(Path::to_path_buf),
     };
     let json = serde_json::to_vec_pretty(&state).map_err(io::Error::other)?;
     fsutil::atomic_write(path, &json)
@@ -398,13 +638,20 @@ pub fn initial_session_for(
 ) -> Session {
     // No UI state at all means this launcher never finished onboarding, even when an older
     // launcher already saved the game folder.
-    let (language, game, first_run) = match load_ui_state(&paths.ui_state()) {
-        Ok(Some(state)) => (state.language, state.game, false),
-        Ok(None) => (first_run_language, Game::default(), true),
+    let (language, game, first_run, generals_folder) = match load_ui_state(&paths.ui_state()) {
+        Ok(Some(state)) => (state.language, state.game, false, state.generals_folder),
+        Ok(None) => (first_run_language, Game::default(), true, None),
         Err(error) => {
             log::warning("Startup", &format!("Ignoring launcher UI state: {error}"));
-            (Language::default(), Game::default(), false)
+            (Language::default(), Game::default(), false, None)
         }
+    };
+    // The Generals folder setup confirmed, while it still holds Generals.
+    let generals = generals_folder
+        .filter(|folder| validate_setup_game(Game::Generals, &folder.to_string_lossy()).is_ok());
+    let with_generals = |mut session: Session| {
+        session.generals.picked = generals.clone();
+        session
     };
     let validation_file = &updater.installation_discovery.validation_file;
     if let Some(saved) = paths.install_store().get()
@@ -421,10 +668,17 @@ pub fn initial_session_for(
                 ..Session::default()
             };
         }
-        return Session {
+        return with_generals(Session {
             game,
             ..Session::launcher(language, directory)
-        };
+        });
+    }
+    // A Generals-only setup (S13): the launcher, on the Generals tab.
+    if !first_run && generals.is_some() {
+        return with_generals(Session {
+            game: Game::Generals,
+            ..Session::launcher(language, String::new())
+        });
     }
     Session {
         language,
@@ -433,23 +687,41 @@ pub fn initial_session_for(
     }
 }
 
-/// "Finish setup": persists the language and the game folder into the launcher's real state
-/// locations (`HKCU\Software\GeneralsOnline\InstallPath`, or the data-dir stand-in). Never
-/// touches the game folder.
+/// "Finish setup": persists "Send crash reports" (`send_crash_reports` of launcher.json), the
+/// language, the Generals folder and the game to open on (launcher-ui.json) and the Zero Hour
+/// folder into the launcher's real state locations (`HKCU\Software\GeneralsOnline\InstallPath`,
+/// or the data-dir stand-in). A Generals-only setup saves no Zero Hour folder and opens on
+/// Generals (S13). Never touches the game folders.
+///
+/// launcher.json comes first and is read again, so every other key survives; a malformed one is
+/// never overwritten and stops setup before anything else is saved (the player's crash report
+/// choice must not be lost). The game client's `client.json` gets the same key from the
+/// launcher's first-run import, which creates that file.
 pub fn finish_setup(
     paths: &AppPaths,
     updater: &UpdaterSettings,
     choice: &SetupChoice,
 ) -> io::Result<()> {
-    // A game chosen earlier (setup run again) is kept.
-    let game = load_ui_state(&paths.ui_state())
-        .ok()
-        .flatten()
-        .map_or(Game::default(), |state| state.game);
-    save_ui_state(&paths.ui_state(), choice.language, game)?;
+    save_send_crash_reports(paths, choice.send_crash_reports)?;
+    // A game chosen earlier (setup run again) is kept, unless only Generals is set up.
+    let game = choice.start_game().unwrap_or_else(|| {
+        load_ui_state(&paths.ui_state())
+            .ok()
+            .flatten()
+            .map_or(Game::default(), |state| state.game)
+    });
+    save_setup_ui_state(
+        &paths.ui_state(),
+        choice.language,
+        game,
+        choice.generals_directory.as_deref(),
+    )?;
+    let Some(game_directory) = &choice.game_directory else {
+        return Ok(());
+    };
     let saved = detect::persist_if_valid(
         paths.install_store().as_ref(),
-        &choice.game_directory,
+        game_directory,
         &updater.installation_discovery.validation_file,
     )?;
     if saved {
@@ -460,6 +732,15 @@ pub fn finish_setup(
             "The game files are no longer in the selected folder",
         ))
     }
+}
+
+/// Writes `send_crash_reports` at the top level of launcher.json (created with the defaults when
+/// missing), keeping every other key.
+fn save_send_crash_reports(paths: &AppPaths, on: bool) -> io::Result<()> {
+    let path = paths.launcher_json();
+    let mut file = LauncherSettingsFile::load_or_create(&path).map_err(io::Error::other)?;
+    file.set_send_crash_reports(on);
+    file.save(&path).map_err(io::Error::other)
 }
 
 /// Moves the old C# launcher's `launcher.json` (Documents) to LocalAppData, byte for byte, and
@@ -797,6 +1078,75 @@ mod tests {
         s
     }
 
+    /// The anti-cheat step with Easy Anti-Cheat (the default) and its terms accepted: on to Review.
+    fn past_anticheat(s: &mut Session) {
+        assert_eq!(s.stage, Stage::AntiCheat);
+        s.eac_terms_accepted = true;
+        s.advance().unwrap();
+        assert_eq!(s.stage, Stage::Ready);
+    }
+
+    #[test]
+    fn the_anticheat_step_sits_between_games_and_review() {
+        let zh = game();
+        let mut s = at_games();
+        s.set_game_directory(&zh.path().to_string_lossy());
+        s.advance().unwrap();
+        assert_eq!(s.stage, Stage::AntiCheat);
+        // Easy Anti-Cheat is the default and needs its terms.
+        assert_eq!(s.anticheat(), AntiCheat::Easy);
+        assert_eq!(s.advance(), Err(Validation::EacTermsRequired));
+        assert_eq!(s.stage, Stage::AntiCheat);
+        s.eac_terms_accepted = true;
+        s.advance().unwrap();
+        assert_eq!(s.stage, Stage::Ready);
+        // Back from Review returns to the anti-cheat step with the choice kept, then to Games.
+        s.back();
+        assert_eq!(s.stage, Stage::AntiCheat);
+        assert!(s.eac_terms_accepted);
+        s.back();
+        assert_eq!(s.stage, Stage::Game);
+    }
+
+    #[test]
+    fn generals_online_anticheat_needs_no_terms() {
+        let zh = game();
+        let mut s = at_games();
+        s.set_game_directory(&zh.path().to_string_lossy());
+        s.advance().unwrap();
+        s.set_anticheat(AntiCheat::GeneralsOnline);
+        assert!(!s.eac_terms_accepted);
+        s.advance().unwrap();
+        assert_eq!(s.stage, Stage::Ready);
+        assert_eq!(s.anticheat().provider(), "goanticheat");
+    }
+
+    #[test]
+    fn a_configured_provider_preselects_its_card_once() {
+        let mut s = Session::default();
+        s.preselect_anticheat(Some("GoAntiCheat"));
+        assert_eq!(s.anticheat(), AntiCheat::GeneralsOnline);
+        // A pick of this session wins over settings.json.
+        s.set_anticheat(AntiCheat::Easy);
+        s.preselect_anticheat(Some("goanticheat"));
+        assert_eq!(s.anticheat(), AntiCheat::Easy);
+        // Unknown or missing providers leave the default.
+        let mut t = Session::default();
+        t.preselect_anticheat(Some("vendor"));
+        t.preselect_anticheat(None);
+        assert_eq!(t.anticheat(), AntiCheat::Easy);
+        assert_eq!(t.anticheat().provider(), "easyanticheat");
+    }
+
+    #[test]
+    fn anticheat_cards_follow_the_provider_order() {
+        for (index, provider) in anticheat::PROVIDERS.iter().enumerate() {
+            let choice = AntiCheat::from_index(index as i32);
+            assert_eq!(choice.index(), index as i32);
+            assert_eq!(choice.provider(), *provider);
+        }
+    }
+
     #[test]
     fn found_games_are_on_and_missing_ones_are_not_set_up() {
         let zh = game();
@@ -814,7 +1164,7 @@ mod tests {
         );
         assert_eq!(s.game_directory, zh.path().to_string_lossy());
         s.advance().unwrap();
-        assert_eq!(s.stage, Stage::Review);
+        past_anticheat(&mut s);
     }
 
     #[test]
@@ -834,10 +1184,11 @@ mod tests {
         assert_eq!(s.advance(), Err(Validation::NoGameSelected));
         s.set_game_on(Game::Generals, true);
         s.advance().unwrap();
-        assert_eq!(s.stage, Stage::Review);
-        // Finishing still needs Zero Hour (its folder is what is persisted).
-        s.acknowledged = true;
-        assert_eq!(s.choice(), Err(Validation::ZeroHourRequired));
+        past_anticheat(&mut s);
+        // S13: Generals alone finishes (it is saved and the launcher opens on it).
+        let choice = s.choice().unwrap();
+        assert_eq!(choice.game_directory, None);
+        assert_eq!(choice.generals_directory.as_deref(), Some(gn.path()));
     }
 
     #[test]
@@ -957,14 +1308,89 @@ mod tests {
     }
 
     #[test]
-    fn review_never_installs_automatically() {
+    fn the_ready_step_finishes_with_the_crash_report_choice() {
         let dir = game();
         let mut s = Session::default();
         s.set_game_directory(&dir.path().to_string_lossy());
         s.advance().unwrap();
         s.advance().unwrap();
-        assert_eq!(s.stage, Stage::Review);
-        assert_eq!(s.choice(), Err(Validation::AcknowledgementRequired));
+        past_anticheat(&mut s);
+        // On by default; no confirmation is needed to finish.
+        assert!(s.choice().unwrap().send_crash_reports);
+        s.ready.send_crash_reports = false;
+        let choice = s.choice().unwrap();
+        assert!(!choice.send_crash_reports);
+        assert_eq!(choice.game_directory.as_deref(), Some(dir.path()));
+    }
+
+    #[test]
+    fn the_session_carries_the_ready_switches_all_on_by_default() {
+        let mut s = Session::default();
+        assert_eq!(
+            s.ready,
+            ReadyChoices {
+                desktop_shortcut: true,
+                start_menu_shortcut: true,
+                send_crash_reports: true,
+            }
+        );
+        // A fresh install offers the shortcut switches; an upgrade keeps the old shortcuts.
+        assert!(s.offers_shortcuts());
+        s.upgrade = true;
+        assert!(!s.offers_shortcuts());
+        // The launcher session starts with the same defaults.
+        let launcher = Session::launcher(Language::German, "x".into());
+        assert_eq!(launcher.ready, ReadyChoices::default());
+        assert!(launcher.offers_shortcuts());
+    }
+
+    fn step(item: ReadyItem, admin: bool, done: bool) -> ReadyStep {
+        ReadyStep { item, admin, done }
+    }
+
+    #[test]
+    fn the_ready_list_names_what_setup_will_do_in_install_order() {
+        let (zh, gn) = (game(), generals());
+        let mut s = at_games();
+        s.set_detected(
+            Game::ZeroHour,
+            &[candidate(zh.path(), Origin::Steam, Game::ZeroHour)],
+        );
+        s.set_detected(
+            Game::Generals,
+            &[candidate(gn.path(), Origin::FirstDecade, Game::Generals)],
+        );
+        s.advance().unwrap();
+        past_anticheat(&mut s);
+        // Easy Anti-Cheat, both games, no runtime yet: the runtime and EAC need administrator.
+        assert_eq!(
+            s.ready_steps(),
+            [
+                step(ReadyItem::Runtime, true, false),
+                step(ReadyItem::EasyAntiCheat, true, false),
+                step(ReadyItem::Launcher, false, false),
+                step(ReadyItem::Game(Game::Generals), false, false),
+                step(ReadyItem::Game(Game::ZeroHour), false, false),
+            ]
+        );
+        assert!(s.needs_admin());
+        // Generals Online Anti-Cheat, Generals switched off, the runtime already installed:
+        // nothing needs administrator.
+        s.set_anticheat(AntiCheat::GeneralsOnline);
+        s.set_game_on(Game::Generals, false);
+        s.runtime_installed = true;
+        assert_eq!(
+            s.ready_steps(),
+            [
+                step(ReadyItem::Runtime, false, true),
+                step(ReadyItem::Launcher, false, false),
+                step(ReadyItem::Game(Game::ZeroHour), false, false),
+            ]
+        );
+        assert!(!s.needs_admin());
+        // Easy Anti-Cheat alone still asks.
+        s.set_anticheat(AntiCheat::Easy);
+        assert!(s.needs_admin());
     }
 
     #[test]
@@ -975,32 +1401,33 @@ mod tests {
         assert_eq!(s.game_directory, dir.path().to_string_lossy());
         s.advance().unwrap();
         s.advance().unwrap();
+        past_anticheat(&mut s);
         assert_eq!(s.game_directory, dir.path().to_string_lossy());
     }
 
     #[test]
-    fn back_revokes_acknowledgement() {
+    fn back_from_ready_keeps_the_switches() {
         let mut s = Session {
-            stage: Stage::Review,
-            acknowledged: true,
+            stage: Stage::Ready,
             ..Default::default()
         };
+        s.ready.desktop_shortcut = false;
         s.back();
-        assert!(!s.acknowledged);
-        assert_eq!(s.stage, Stage::Game);
+        assert_eq!(s.stage, Stage::AntiCheat);
+        assert!(!s.ready.desktop_shortcut);
     }
 
     #[test]
     fn changing_language_preserves_state() {
         let mut s = Session {
-            stage: Stage::Review,
+            stage: Stage::Ready,
             game_directory: "example".into(),
-            acknowledged: true,
             ..Default::default()
         };
+        s.ready.send_crash_reports = false;
         s.language = Language::German;
-        assert_eq!(s.stage, Stage::Review);
-        assert!(s.acknowledged);
+        assert_eq!(s.stage, Stage::Ready);
+        assert!(!s.ready.send_crash_reports);
         assert_eq!(s.game_directory, "example");
     }
 
@@ -1008,15 +1435,14 @@ mod tests {
     fn files_rechecked_at_confirmation() {
         let dir = game();
         let mut s = Session {
-            stage: Stage::Review,
+            stage: Stage::Ready,
             game_directory: dir.path().to_string_lossy().into(),
-            acknowledged: true,
             ..Default::default()
         };
         fs::remove_file(dir.path().join("Generals.exe")).unwrap();
         assert_eq!(s.choice(), Err(Validation::MissingGameFiles));
         s.back();
-        assert!(!s.acknowledged);
+        assert_eq!(s.stage, Stage::AntiCheat);
     }
 
     #[test]
@@ -1032,9 +1458,8 @@ mod tests {
         );
 
         let s = Session {
-            stage: Stage::Review,
+            stage: Stage::Ready,
             game_directory: game.path().to_string_lossy().into(),
-            acknowledged: true,
             language: Language::German,
             game: Game::default(),
             ..Session::default()
@@ -1077,7 +1502,7 @@ mod tests {
         let mut s = session;
         s.advance().unwrap();
         s.advance().unwrap();
-        s.acknowledged = true;
+        past_anticheat(&mut s);
         finish_setup(&paths, &updater, &s.choice().unwrap()).unwrap();
         let reopened = initial_session_for(&paths, &updater, Language::English);
         assert_eq!(reopened.stage, Stage::Launcher);
@@ -1106,13 +1531,88 @@ mod tests {
         let updater = updater();
         let choice = SetupChoice {
             language: Language::German,
-            game_directory: game.path().to_path_buf(),
+            game_directory: Some(game.path().to_path_buf()),
+            generals_directory: None,
+            send_crash_reports: true,
         };
         finish_setup(&paths, &updater, &choice).unwrap();
         fs::remove_file(game.path().join("W3DZH.big")).unwrap();
         let session = initial_session_for(&paths, &updater, Language::English);
         assert_eq!(session.stage, Stage::Welcome);
         assert_eq!(session.language, Language::German);
+    }
+
+    fn launcher_json(paths: &AppPaths) -> serde_json::Value {
+        serde_json::from_str(&fs::read_to_string(paths.launcher_json()).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn finish_setup_saves_send_crash_reports_in_launcher_json() {
+        let game = game();
+        let (_dir, paths) = sandbox();
+        let mut choice = SetupChoice {
+            language: Language::English,
+            game_directory: Some(game.path().to_path_buf()),
+            generals_directory: None,
+            send_crash_reports: true,
+        };
+        // No launcher.json yet: created with the key on.
+        finish_setup(&paths, &updater(), &choice).unwrap();
+        assert_eq!(launcher_json(&paths)["send_crash_reports"], true);
+        // Switched off: written as false, at the top level.
+        choice.send_crash_reports = false;
+        finish_setup(&paths, &updater(), &choice).unwrap();
+        assert_eq!(launcher_json(&paths)["send_crash_reports"], false);
+        assert!(
+            !LauncherSettingsFile::load_or_create(&paths.launcher_json())
+                .unwrap()
+                .send_crash_reports()
+        );
+    }
+
+    #[test]
+    fn finish_setup_keeps_every_key_of_a_moved_launcher_json() {
+        let game = game();
+        let (_dir, paths) = sandbox();
+        // The old launcher's file, moved from Documents at startup.
+        put(
+            &paths.old_launcher_json(),
+            r#"{"channel":"test","windowed":true,"future_top":{"a":[1,2]}}"#,
+        );
+        assert!(move_launcher_json(&paths).unwrap());
+        let choice = SetupChoice {
+            language: Language::English,
+            game_directory: Some(game.path().to_path_buf()),
+            generals_directory: None,
+            send_crash_reports: false,
+        };
+        finish_setup(&paths, &updater(), &choice).unwrap();
+        let saved = launcher_json(&paths);
+        assert_eq!(saved["send_crash_reports"], false);
+        assert_eq!(saved["channel"], "test");
+        assert_eq!(saved["windowed"], true);
+        assert_eq!(saved["future_top"], serde_json::json!({"a": [1, 2]}));
+    }
+
+    #[test]
+    fn a_malformed_launcher_json_stops_setup_and_is_kept() {
+        let game = game();
+        let (_dir, paths) = sandbox();
+        put(&paths.launcher_json(), "{ broken");
+        let choice = SetupChoice {
+            language: Language::English,
+            game_directory: Some(game.path().to_path_buf()),
+            generals_directory: None,
+            send_crash_reports: false,
+        };
+        // The crash choice cannot be saved: setup does not finish, and nothing else is saved.
+        assert!(finish_setup(&paths, &updater(), &choice).is_err());
+        assert_eq!(
+            fs::read_to_string(paths.launcher_json()).unwrap(),
+            "{ broken"
+        );
+        assert!(!paths.ui_state().exists());
+        assert_eq!(paths.install_store().get(), None);
     }
 
     #[test]
@@ -1123,7 +1623,9 @@ mod tests {
         fs::remove_file(game.path().join("W3DZH.big")).unwrap();
         let choice = SetupChoice {
             language: Language::English,
-            game_directory: game.path().to_path_buf(),
+            game_directory: Some(game.path().to_path_buf()),
+            generals_directory: None,
+            send_crash_reports: true,
         };
         let error = finish_setup(&paths, &updater(), &choice).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
@@ -1429,7 +1931,9 @@ mod tests {
         fs::write(game.path().join("Generals.exe"), "x").unwrap();
         let choice = SetupChoice {
             language: Language::German,
-            game_directory: game.path().to_path_buf(),
+            game_directory: Some(game.path().to_path_buf()),
+            generals_directory: None,
+            send_crash_reports: true,
         };
         finish_setup(&paths, &updater(), &choice).unwrap();
         let state = load_ui_state(&paths.ui_state()).unwrap().unwrap();
@@ -1447,5 +1951,122 @@ mod tests {
             save_ui_state(&path, language, Game::ZeroHour).unwrap();
             assert_eq!(load_ui_state(&path).unwrap().unwrap().language, language);
         }
+    }
+
+    /// S13: a setup with only Generals switched on finishes: it saves Generals and the next start
+    /// opens the launcher on the Generals tab.
+    #[test]
+    fn a_generals_only_setup_finishes_and_opens_on_generals() {
+        let gn = generals();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let mut s = at_games();
+        s.set_detected(
+            Game::Generals,
+            &[candidate(gn.path(), Origin::FirstDecade, Game::Generals)],
+        );
+        s.advance().unwrap();
+        past_anticheat(&mut s);
+        let choice = s.choice().unwrap();
+        assert_eq!(choice.game_directory, None);
+        assert_eq!(choice.generals_directory.as_deref(), Some(gn.path()));
+        assert_eq!(choice.start_game(), Some(Game::Generals));
+        finish_setup(&paths, &updater(), &choice).unwrap();
+        let state = load_ui_state(&paths.ui_state()).unwrap().unwrap();
+        assert_eq!(state.game, Game::Generals);
+        assert_eq!(state.generals_folder.as_deref(), Some(gn.path()));
+        // No Zero Hour folder was saved.
+        assert_eq!(paths.install_store().get(), None);
+        let reopened = initial_session_for(&paths, &updater(), Language::English);
+        assert_eq!(reopened.stage, Stage::Launcher);
+        assert_eq!(reopened.game, Game::Generals);
+        assert_eq!(reopened.folder(Game::Generals).as_deref(), Some(gn.path()));
+        assert!(reopened.game_directory.is_empty());
+    }
+
+    #[test]
+    fn a_generals_folder_that_lost_its_files_returns_to_setup() {
+        let gn = generals();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        save_setup_ui_state(
+            &paths.ui_state(),
+            Language::German,
+            Game::Generals,
+            Some(gn.path()),
+        )
+        .unwrap();
+        fs::remove_file(gn.path().join("INI.big")).unwrap();
+        let reopened = initial_session_for(&paths, &updater(), Language::English);
+        assert_eq!(reopened.stage, Stage::Welcome);
+        assert_eq!(reopened.language, Language::German);
+    }
+
+    #[test]
+    fn both_games_save_both_folders_and_keep_the_chosen_tab() {
+        let (zh, gn) = (game(), generals());
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let mut s = at_games();
+        s.set_detected(
+            Game::ZeroHour,
+            &[candidate(zh.path(), Origin::Steam, Game::ZeroHour)],
+        );
+        s.set_detected(
+            Game::Generals,
+            &[candidate(gn.path(), Origin::Steam, Game::Generals)],
+        );
+        s.advance().unwrap();
+        past_anticheat(&mut s);
+        let choice = s.choice().unwrap();
+        assert_eq!(choice.start_game(), None);
+        finish_setup(&paths, &updater(), &choice).unwrap();
+        let state = load_ui_state(&paths.ui_state()).unwrap().unwrap();
+        assert_eq!(state.game, Game::ZeroHour);
+        assert_eq!(state.generals_folder.as_deref(), Some(gn.path()));
+        let reopened = initial_session_for(&paths, &updater(), Language::English);
+        assert_eq!(reopened.stage, Stage::Launcher);
+        assert_eq!(reopened.game, Game::ZeroHour);
+        assert_eq!(reopened.game_directory, zh.path().to_string_lossy());
+    }
+
+    #[test]
+    fn launcher_ui_json_of_older_versions_still_reads_and_new_fields_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("launcher-ui.json");
+        // An older file: no Generals folder.
+        fs::write(
+            &path,
+            r#"{"schema":1,"language":"German","game":"Generals"}"#,
+        )
+        .unwrap();
+        let state = load_ui_state(&path).unwrap().unwrap();
+        assert_eq!(state.generals_folder, None);
+        assert_eq!(state.game, Game::Generals);
+        // Without a Generals folder the file keeps the older shape (an older launcher reads it).
+        save_ui_state(&path, Language::German, Game::ZeroHour).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("generals_folder"), "{text}");
+        // The new field round-trips.
+        let folder = dir.path().join("Command and Conquer Generals");
+        save_setup_ui_state(&path, Language::Russian, Game::Generals, Some(&folder)).unwrap();
+        let state = load_ui_state(&path).unwrap().unwrap();
+        assert_eq!(
+            (state.language, state.game, state.generals_folder.as_deref()),
+            (Language::Russian, Game::Generals, Some(folder.as_path()))
+        );
+        // Saving the language or the rail's game (launcher home) keeps the Generals folder.
+        save_ui_state(&path, Language::English, Game::ZeroHour).unwrap();
+        let state = load_ui_state(&path).unwrap().unwrap();
+        assert_eq!(state.generals_folder.as_deref(), Some(folder.as_path()));
+        assert_eq!(state.game, Game::ZeroHour);
+        // A field from a future version still fails closed, as before (deny_unknown_fields); the
+        // launcher then ignores the file (see `unsupported_ui_state_fails_closed`).
+        fs::write(
+            &path,
+            r#"{"schema":1,"language":"English","generals_folder":"C:\\G","future":true}"#,
+        )
+        .unwrap();
+        assert!(load_ui_state(&path).is_err());
     }
 }

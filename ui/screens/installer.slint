@@ -3,10 +3,10 @@ import { Locale, StartBox } from "../locale.slint";
 import { Icon } from "../components/icon.slint";
 import { GoButton } from "../components/button.slint";
 import { Checkbox } from "../components/field.slint";
-import { Plate, StatusPill, KeyValue } from "../components/surface.slint";
 import { Switch } from "../components/switch.slint";
 import { IconLabel } from "../components/iconlabel.slint";
-import { GameRow } from "../types.slint";
+import { ProgressBar } from "../components/surface.slint";
+import { GameRow, ReadyRow } from "../types.slint";
 import { TitleBar, Chrome } from "../components/window.slint";
 
 // An icon beside a wrapping text, in reading order (the icon is a conditional child on either side
@@ -430,60 +430,6 @@ component GameMenu inherits Rectangle {
     }
 }
 
-// Review: the game folder, its version and the patch.
-component FolderPlate inherits Plate {
-    in property <string> game-path;
-    in property <string> exe-text;
-    in property <string> exe-tone: "tan";
-    in property <string> patch-text;
-    in property <string> patch-tone: "tan";
-    pad: 18px;
-    gap: 0px;
-    Text {
-        text: @tr("Game folder");
-        horizontal-alignment: Locale.start;
-        color: Theme.text;
-        font-size: 20px;
-        font-weight: 700;
-        height: 28px;
-    }
-    KeyValue { label: @tr("Folder"); value: root.game-path; }
-    KeyValue {
-        label: @tr("Executable version");
-        StatusPill { tone: root.exe-tone; icon: root.exe-tone == "green" ? "check" : "shield"; text: root.exe-text; y: (parent.height - self.height) / 2; }
-    }
-    KeyValue {
-        last: true;
-        label: @tr("Community patch");
-        StatusPill { tone: root.patch-tone; icon: root.patch-tone == "green" ? "check" : "shield"; text: root.patch-text; y: (parent.height - self.height) / 2; }
-    }
-}
-
-// Review: what Setup will and will not do.
-component WhatPlate inherits Plate {
-    pad: 18px;
-    gap: 8px;
-    accent: true;
-    Text {
-        text: @tr("What happens");
-        horizontal-alignment: Locale.start;
-        color: Theme.text;
-        font-size: 20px;
-        font-weight: 700;
-        height: 26px;
-    }
-    for line in [
-        @tr("Your game folder and language are saved for this launcher."),
-        @tr("Your game files are only read, never changed."),
-        @tr("Nothing is downloaded or installed yet."),
-    ]: IconLine {
-        icon: "check";
-        tint: Theme.green;
-        text: line;
-        text-color: Theme.nav;
-    }
-}
-
 // The sidebar step list: a 22 px dot (green check when done, tan number when current, an outlined
 // number when upcoming) and the step name.
 component StepRow inherits Rectangle {
@@ -616,6 +562,332 @@ component LanguageCard inherits Rectangle {
     }
 }
 
+// A small green chip ("Recommended").
+component Chip inherits Rectangle {
+    in property <string> text;
+    width: chip-text.preferred-width + 16px;
+    height: 20px;
+    border-radius: 10px;
+    background: Theme.green-14;
+    chip-text := Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: Theme.green;
+        font-size: 11px;
+        font-weight: 700;
+    }
+}
+
+// One card of the anti-cheat step: a radio dot, the provider's name with an optional chip, what it
+// is and its licence. Picked: a gold border and a faint gold tint. A radio button for assistive
+// technology; what it is is its description.
+component AntiCheatCard inherits Rectangle {
+    in property <string> name;
+    in property <string> chip;
+    in property <string> description;
+    in property <string> meta;
+    in property <bool> checked;
+    callback picked();
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: root.checked ? Theme.tan : (touch.has-hover ? #3A4C51 : #233033);
+    background: root.checked ? Theme.tan-08 : #121A1D;
+    preferred-height: body.preferred-height;
+    // As tall as the taller card's text, not stretched into the free space of the page.
+    vertical-stretch: 0;
+    accessible-role: radio-button;
+    accessible-checked: root.checked;
+    accessible-label: root.name;
+    accessible-description: root.description;
+    accessible-action-default => { root.picked(); }
+    // The radio dot, beside the name.
+    Rectangle {
+        x: Locale.start-x(16px, self.width, parent.width);
+        y: 18px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        border-width: root.checked ? 5px : 1.5px;
+        border-color: root.checked ? Theme.tan : Theme.muted;
+    }
+    body := VerticalLayout {
+        padding-top: 15px;
+        padding-bottom: 16px;
+        padding-left: Locale.left(44px, 16px);
+        padding-right: Locale.right(44px, 16px);
+        spacing: 6px;
+        // The name and the chip, in reading order.
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: Locale.pack-start;
+            if Locale.rtl && root.chip != "": Chip { text: root.chip; y: 1px; }
+            Text {
+                accessible-role: none;
+                text: root.name;
+                horizontal-alignment: Locale.start;
+                color: Theme.text;
+                font-size: 15px;
+                font-weight: 700;
+            }
+            if !Locale.rtl && root.chip != "": Chip { text: root.chip; y: 1px; }
+        }
+        Text {
+            text: root.description;
+            horizontal-alignment: Locale.start;
+            color: Theme.nav;
+            font-size: 13px;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.meta;
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
+// "Show terms" / "Hide terms" (or another pair): a text link with a chevron after it, a button for
+// assistive technology.
+component ExpandLink inherits Rectangle {
+    in property <bool> open;
+    in property <string> show-text;
+    in property <string> hide-text;
+    callback toggled();
+    width: link.preferred-width;
+    height: 22px;
+    accessible-role: button;
+    accessible-label: root.open ? root.hide-text : root.show-text;
+    accessible-action-default => { root.toggled(); }
+    link := IconLabel {
+        height: parent.height;
+        spacing: 4px;
+        pack: LayoutAlignment.start;
+        text: root.open ? root.hide-text : root.show-text;
+        text-color: touch.has-hover ? Theme.sand : Theme.tan;
+        font-size: 13px;
+        font-weight: 700;
+        after-icon: root.open ? "chevron-up" : "chevron";
+        after-size: 14px;
+        after-tint: touch.has-hover ? Theme.sand : Theme.tan;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
+// A long text (terms, a policy) in a scrollable box. `label` names it for assistive technology.
+component TextBox inherits Rectangle {
+    in property <string> text;
+    in property <string> label;
+    // Shrinks (it scrolls) when a longer translation leaves less room on the page.
+    min-height: 56px;
+    preferred-height: 104px;
+    max-height: 104px;
+    vertical-stretch: 1;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.line.with-alpha(0.7);
+    background: #0C1417;
+    clip: true;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.label;
+    flick := Flickable {
+        x: 12px;
+        y: 8px;
+        width: parent.width - 24px;
+        height: parent.height - 16px;
+        content-height: body.preferred-height;
+        body := Text {
+            accessible-role: none;
+            width: parent.width;
+            text: root.text;
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+    // Where the box is scrolled to, when the text is longer than the box.
+    if body.preferred-height > flick.height: Rectangle {
+        x: Locale.end-x(3px, self.width, parent.width);
+        y: 8px + (parent.height - 16px - self.height) * (-flick.content-y / max(1px, flick.content-height - flick.height));
+        width: 3px;
+        height: max(16px, (parent.height - 16px) * flick.height / max(1px, flick.content-height));
+        border-radius: 1.5px;
+        background: Theme.line;
+    }
+}
+
+// One line of the Ready step's list: a number dot (a green check when there is nothing to do), the
+// name with an optional note under it, an "Admin" badge with the shield where administrator rights
+// are needed and the status at the end edge. While installing, the dot and the status follow the
+// line's state: tan while it runs, a red cross when it failed.
+component ReadyLine inherits Rectangle {
+    in property <ReadyRow> data;
+    in property <int> number;
+    in property <bool> last;
+    private property <length> status-w: root.data.status != "" ? status.preferred-width + 12px : 0px;
+    private property <length> badge-w: root.data.admin ? badge.width + 10px : 0px;
+    private property <length> text-w: root.width - 48px - 14px - root.status-w - root.badge-w;
+    height: 34px;
+    // The number dot.
+    Rectangle {
+        x: Locale.start-x(14px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
+        background: root.data.state == 4 ? Theme.danger : root.data.done ? Theme.green : root.data.state == 2 ? Theme.tan : Theme.topbar.with-alpha(0.6);
+        border-width: root.data.done || root.data.state == 2 || root.data.state == 4 ? 0px : 1px;
+        border-color: Theme.line;
+        if root.data.done || root.data.state == 4: Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            name: root.data.state == 4 ? "x" : "check";
+            size: 12px;
+            tint: Theme.ink;
+        }
+        if !root.data.done && root.data.state != 4: Text {
+            accessible-role: none;
+            width: parent.width;
+            height: parent.height;
+            text: root.number;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-size: 11px;
+            font-weight: 700;
+            color: root.data.state == 2 ? Theme.ink : Theme.nav;
+        }
+    }
+    Text {
+        x: Locale.start-x(48px, self.width, parent.width);
+        y: root.data.note != "" ? 1px : 0px;
+        width: root.text-w;
+        height: root.data.note != "" ? 18px : parent.height;
+        text: root.data.name;
+        horizontal-alignment: Locale.start;
+        vertical-alignment: center;
+        color: root.data.done ? Theme.muted : Theme.text;
+        font-size: 13px;
+        font-weight: 700;
+    }
+    if root.data.note != "": Text {
+        x: Locale.start-x(48px, self.width, parent.width);
+        y: 18px;
+        width: root.text-w;
+        text: root.data.note;
+        horizontal-alignment: Locale.start;
+        color: Theme.muted;
+        font-size: 11px;
+        // value: a folder path
+        overflow: elide;
+    }
+    badge := Rectangle {
+        visible: root.data.admin;
+        x: Locale.end-x(14px + root.status-w, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: badge-row.preferred-width + 14px;
+        height: 20px;
+        border-radius: 10px;
+        background: Theme.tan-10;
+        badge-row := IconLabel {
+            width: parent.width;
+            height: parent.height;
+            spacing: 4px;
+            icon: "shield";
+            icon-size: 12px;
+            tint: Theme.tan;
+            text: @tr("Admin");
+            text-color: Theme.tan;
+            font-size: 11px;
+            font-weight: 700;
+        }
+    }
+    status := Text {
+        visible: root.data.status != "";
+        x: Locale.end-x(14px, self.width, parent.width);
+        width: self.preferred-width;
+        height: parent.height;
+        text: root.data.status;
+        vertical-alignment: center;
+        color: root.data.state == 4 ? Theme.danger-text : root.data.state == 5 ? Theme.muted : root.data.state == 2 ? Theme.tan : Theme.green;
+        font-size: 12px;
+        font-weight: 700;
+    }
+    if !root.last: Rectangle {
+        x: 14px;
+        y: parent.height - 1px;
+        width: parent.width - 28px;
+        height: 1px;
+        background: Theme.topbar-line;
+    }
+}
+
+// A switch with its label (and an optional description under it) after it, in reading order. A
+// click on the label flips the switch too.
+component SwitchRow inherits HorizontalLayout {
+    in property <bool> checked;
+    in property <string> text;
+    in property <string> description;
+    // Room kept free at the end of the label line (for a link placed there).
+    in property <length> end-room;
+    callback toggled(bool);
+    spacing: 12px;
+    if !Locale.rtl: Switch {
+        y: 1px;
+        checked: root.checked;
+        label: root.text;
+        toggled(on) => { root.toggled(on); }
+    }
+    VerticalLayout {
+        spacing: 3px;
+        Rectangle {
+            height: label.preferred-height;
+            label := Text {
+                accessible-role: none;
+                x: Locale.start-x(0px, self.width, parent.width);
+                width: parent.width - root.end-room;
+                text: root.text;
+                horizontal-alignment: Locale.start;
+                color: Theme.text;
+                font-size: 13px;
+                font-weight: 700;
+                wrap: word-wrap;
+            }
+            TouchArea {
+                x: label.x;
+                width: label.width;
+                mouse-cursor: pointer;
+                clicked => { root.toggled(!root.checked); }
+            }
+        }
+        if root.description != "": Text {
+            text: root.description;
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+    if Locale.rtl: Switch {
+        y: 1px;
+        checked: root.checked;
+        label: root.text;
+        toggled(on) => { root.toggled(on); }
+    }
+}
+
 // The 56 px footer of every step: a status note at the start edge, the buttons at the end edge.
 component Footer inherits Rectangle {
     in property <string> note;
@@ -645,8 +917,6 @@ component Footer inherits Rectangle {
 export component InstallerScreen inherits Rectangle {
     in-out property <int> stage;
     in-out property <int> language;
-    in-out property <string> game-path;
-    in-out property <bool> acknowledged;
     in property <string> error-message;
     in property <string> storage-note;
     // The Windows display language (a `Language` index): its card carries the "Detected" chip.
@@ -664,18 +934,49 @@ export component InstallerScreen inherits Rectangle {
     callback browse-game(int);
     callback game-toggled(int, bool);
     callback use-found-game(int);
-    in property <string> exe-text;
-    in property <string> exe-tone: "tan";
-    in property <string> patch-text;
-    in property <string> patch-tone: "tan";
+    // Anti-cheat step: the card picked (0 Easy Anti-Cheat, 1 Generals Online Anti-Cheat), the
+    // acceptance of the Easy Anti-Cheat terms and whether the terms are unfolded.
+    in-out property <int> setup-anticheat: 0;
+    in-out property <bool> eac-terms-accepted;
+    in-out property <bool> eac-terms-open;
+    // Ready step: what setup will do (in install order), whether any of it needs administrator
+    // rights, the switches (the shortcut switches only on a fresh install) and whether the privacy
+    // policy is unfolded.
+    in property <[ReadyRow]> ready-steps;
+    in property <bool> needs-admin;
+    in property <bool> offer-shortcuts: true;
+    in-out property <bool> desktop-shortcut: true;
+    in-out property <bool> start-menu-shortcut: true;
+    in-out property <bool> send-crash-reports: true;
+    in-out property <bool> privacy-open;
+    // Installing (stage 5): the overall progress (0 to 1), the item being worked on and whether
+    // Cancel was clicked (setup stops after the current item).
+    in property <float> install-fraction;
+    in property <string> install-item;
+    in property <bool> install-cancelling;
+    // Finished (stage 6): the lead, the summary chips (games, anti-cheat) and whether an installer
+    // asked for a Windows restart.
+    in property <string> finished-lead;
+    in property <[string]> finished-chips;
+    in property <bool> finished-restart;
+    // Couldn't install (stage 7): empty when the administrator prompt was declined, else what failed.
+    in property <string> install-error;
+    callback cancel-install();
+    callback retry-install();
+    // "Open Generals Online": the launcher home.
+    callback open-launcher();
 
-    private property <bool> on-review: root.stage == 2;
+    private property <bool> on-ready: root.stage == 3;
+    // Installing, Finished and Couldn't install follow the Ready step.
+    private property <bool> installing: root.stage == 5;
+    private property <bool> finished: root.stage == 6;
+    private property <bool> failed: root.stage == 7;
     // Games step: which games will be set up (a folder and switched on), and whether any was found.
     private property <bool> generals-on: root.games.length > 0 && root.games[0].found && root.games[0].enabled;
     private property <bool> zero-hour-on: root.games.length > 1 && root.games[1].found && root.games[1].enabled;
     private property <bool> any-found: (root.games.length > 0 && root.games[0].found) || (root.games.length > 1 && root.games[1].found);
     // The sidebar step: Welcome, Games, Anti-cheat, Install (the review is the Install step).
-    private property <int> step: root.stage == 0 ? 0 : (root.stage == 1 ? 1 : 3);
+    private property <int> step: root.stage;
     private property <length> sidebar: 260px;
 
     background: Theme.ground;
@@ -742,7 +1043,7 @@ export component InstallerScreen inherits Rectangle {
                     StepRow { number: 1; text: @tr("Welcome"); state: root.step == 0 ? 1 : 2; }
                     StepRow { number: 2; text: @tr("Games"); state: root.step == 1 ? 1 : (root.step > 1 ? 2 : 0); }
                     StepRow { number: 3; text: @tr("Anti-cheat"); state: root.step == 2 ? 1 : (root.step > 2 ? 2 : 0); }
-                    StepRow { number: 4; text: @tr("Install"); state: root.step == 3 ? 1 : 0; }
+                    StepRow { number: 4; text: @tr("Install"); state: root.finished ? 2 : (root.step >= 3 ? 1 : 0); }
                     Rectangle { vertical-stretch: 1; }
                     Text {
                         text: @tr("Launcher {}", root.launcher-version);
@@ -905,87 +1206,382 @@ export component InstallerScreen inherits Rectangle {
                                 }
                             }
                         }
-                if root.stage == 2: VerticalLayout {
-                    padding-left: Locale.left(32px, 28px);
-                    padding-right: Locale.right(32px, 28px);
-                    padding-top: 18px;
-                    padding-bottom: 10px;
-                    spacing: 10px;
-                    VerticalLayout {
-                        spacing: 6px;
-                        Text {
-                            text: @tr("REVIEW YOUR SETUP.");
-                            horizontal-alignment: Locale.start;
-                            color: Theme.text;
-                            font-size: 30px;
-                            font-weight: 700;
+                        // Anti-cheat: the two providers as cards and, for Easy Anti-Cheat, its terms.
+                        if root.stage == 2: VerticalLayout {
+                            padding-left: 36px;
+                            padding-right: 36px;
+                            padding-top: 22px;
+                            padding-bottom: 16px;
+                            spacing: 16px;
+                            alignment: start;
+                            VerticalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: @tr("CHOOSE YOUR ANTI-CHEAT");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.text;
+                                    font-size: 24px;
+                                    font-weight: 700;
+                                    letter-spacing: Theme.tracking(0.3px);
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: @tr("Online games need one. You can change it later in Options.");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.muted;
+                                    font-size: 14px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                accessible-role: radio-group;
+                                accessible-label: @tr("Anti-cheat");
+                                // In reading order: Easy Anti-Cheat at the start edge.
+                                for pos in 2: AntiCheatCard {
+                                    property <int> i: Locale.rtl ? 1 - pos : pos;
+                                    horizontal-stretch: 1;
+                                    preferred-width: 100px;
+                                    name: self.i == 0 ? "Easy Anti-Cheat" : "Generals Online Anti-Cheat";
+                                    chip: self.i == 0 ? @tr("Recommended") : "";
+                                    description: self.i == 0 ? @tr("Epic's anti-cheat service. Installs a small Windows service.") : @tr("Built into the game client. Nothing extra to install.");
+                                    meta: self.i == 0 ? @tr("Proprietary license · needs administrator") : @tr("Open source · GPL v3");
+                                    checked: root.setup-anticheat == self.i;
+                                    picked => { root.setup-anticheat = self.i; }
+                                }
+                            }
+                            if root.setup-anticheat == 0: VerticalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: @tr("Easy Anti-Cheat terms");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.text;
+                                    font-size: 14px;
+                                    font-weight: 700;
+                                }
+                                Text {
+                                    text: @tr("Easy Anti-Cheat is provided by Epic Games under its own terms.");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.muted;
+                                    font-size: 13px;
+                                    wrap: word-wrap;
+                                }
+                                HorizontalLayout {
+                                    alignment: Locale.pack-start;
+                                    ExpandLink {
+                                        open: root.eac-terms-open;
+                                        show-text: @tr("Show terms");
+                                        hide-text: @tr("Hide terms");
+                                        toggled => { root.eac-terms-open = !root.eac-terms-open; }
+                                    }
+                                }
+                                // PLACEHOLDER TEXT: the repository has no copy of the Easy Anti-Cheat
+                                // terms yet. Replace it with the terms Epic Games publishes for Easy
+                                // Anti-Cheat before release (shown as published, not translated).
+                                if root.eac-terms-open: TextBox {
+                                    label: "Easy Anti-Cheat terms text";
+                                    text: "Placeholder: the Easy Anti-Cheat terms of Epic Games will be shown here. Easy Anti-Cheat is a service of Epic Games, Inc. that runs on your computer while you play online to detect cheats. It installs a Windows service that starts with the game. Epic Games processes data about your system and the game as described in its own terms and privacy policy. You can switch to Generals Online Anti-Cheat at any time in Options.";
+                                }
+                                Checkbox {
+                                    checked <=> root.eac-terms-accepted;
+                                    text: @tr("I accept the Easy Anti-Cheat terms");
+                                }
+                            }
+                            if root.setup-anticheat == 1: IconLine {
+                                icon: "check";
+                                tint: Theme.green;
+                                text: @tr("Generals Online Anti-Cheat needs no extra terms.");
+                                text-color: Theme.nav;
+                            }
+                            // Only when shown: its spacing would take room from the terms box.
+                            if root.error-message != "": ErrorPlate { message: root.error-message; }
                         }
-                        Text {
-                            text: @tr("Check the details before your setup is saved.");
-                            horizontal-alignment: Locale.start;
-                            color: Theme.muted;
-                            font-size: 15px;
+                        // Ready: what setup will do (always shown, in install order), the shortcut
+                        // and crash report switches and the privacy policy.
+                        if root.stage == 3: VerticalLayout {
+                            padding-left: 36px;
+                            padding-right: 36px;
+                            padding-top: 20px;
+                            padding-bottom: 10px;
+                            spacing: 10px;
+                            alignment: start;
+                            VerticalLayout {
+                                spacing: 4px;
+                                Text {
+                                    text: @tr("READY TO INSTALL");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.text;
+                                    font-size: 24px;
+                                    font-weight: 700;
+                                    letter-spacing: Theme.tracking(0.3px);
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: @tr("Nothing on your PC has changed yet.");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.muted;
+                                    font-size: 14px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            IconLine {
+                                icon: "check";
+                                tint: Theme.green;
+                                text: root.generals-on && root.zero-hour-on ? @tr("Setup will set up Generals and Zero Hour.")
+                                    : root.generals-on ? @tr("Setup will set up Generals.")
+                                    : @tr("Setup will set up Zero Hour.");
+                                text-color: Theme.nav;
+                            }
+                            Rectangle {
+                                vertical-stretch: 0;
+                                border-radius: 8px;
+                                border-width: 1px;
+                                border-color: Theme.plate-ring;
+                                background: @linear-gradient(180deg, Theme.surface 0%, Theme.panel 100%);
+                                accessible-role: list;
+                                VerticalLayout {
+                                    for step[i] in root.ready-steps: ReadyLine {
+                                        data: step;
+                                        number: i + 1;
+                                        last: i == root.ready-steps.length - 1;
+                                    }
+                                }
+                            }
+                            if root.offer-shortcuts: HorizontalLayout {
+                                spacing: 24px;
+                                // In reading order: the desktop shortcut at the start edge.
+                                for pos in 2: SwitchRow {
+                                    property <int> i: Locale.rtl ? 1 - pos : pos;
+                                    horizontal-stretch: 1;
+                                    text: self.i == 0 ? @tr("Desktop shortcut") : @tr("Start menu shortcut");
+                                    checked: self.i == 0 ? root.desktop-shortcut : root.start-menu-shortcut;
+                                    toggled(on) => {
+                                        if (self.i == 0) {
+                                            root.desktop-shortcut = on;
+                                        } else {
+                                            root.start-menu-shortcut = on;
+                                        }
+                                    }
+                                }
+                            }
+                            // The privacy policy link next to the crash report switch, at the end
+                            // edge of its label line.
+                            Rectangle {
+                                vertical-stretch: 0;
+                                height: crash.preferred-height;
+                                crash := SwitchRow {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    end-room: privacy.width + 16px;
+                                    text: @tr("Send crash reports");
+                                    description: @tr("For the launcher and the game: sends where it crashed and its state at that moment, to help fix bugs. Your account name is not attached. Turn this off any time in Options.");
+                                    checked: root.send-crash-reports;
+                                    toggled(on) => { root.send-crash-reports = on; }
+                                }
+                                privacy := ExpandLink {
+                                    x: Locale.end-x(0px, self.width, parent.width);
+                                    y: -2px;
+                                    open: root.privacy-open;
+                                    show-text: @tr("Show privacy policy");
+                                    hide-text: @tr("Hide privacy policy");
+                                    toggled => { root.privacy-open = !root.privacy-open; }
+                                }
+                            }
+                            // PLACEHOLDER TEXT: the repository has no privacy policy yet. Replace it
+                            // with the Generals Online privacy policy before release.
+                            if root.privacy-open: TextBox {
+                                label: "Privacy policy text";
+                                text: "Placeholder: the Generals Online privacy policy will be shown here. It will say which data the launcher and the game send (crash reports: where the program crashed and its state at that moment; no account name), why, where it is kept, for how long, and how to turn it off or ask for its deletion.";
+                            }
+                            // Only when shown: its spacing would take room from the privacy box.
+                            if root.error-message != "": ErrorPlate { message: root.error-message; }
                         }
-                    }
-                    // The folder plate at the start edge, the "what happens" plate beside it (3 : 2).
-                    if !Locale.rtl: HorizontalLayout {
-                        spacing: 12px;
-                        FolderPlate {
-                            preferred-width: 100px;
-                            horizontal-stretch: 3;
-                            game-path: root.game-path;
-                            exe-text: root.exe-text;
-                            exe-tone: root.exe-tone;
-                            patch-text: root.patch-text;
-                            patch-tone: root.patch-tone;
+                        // Installing: one progress bar with the item being worked on, and the Ready
+                        // list with a state per line.
+                        if root.installing: VerticalLayout {
+                            padding-left: 36px;
+                            padding-right: 36px;
+                            padding-top: 20px;
+                            padding-bottom: 10px;
+                            spacing: 12px;
+                            alignment: start;
+                            VerticalLayout {
+                                spacing: 4px;
+                                Text {
+                                    text: @tr("INSTALLING…");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.text;
+                                    font-size: 24px;
+                                    font-weight: 700;
+                                    letter-spacing: Theme.tracking(0.3px);
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: root.install-item;
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.muted;
+                                    font-size: 14px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            ProgressBar {
+                                accessible-role: progress-indicator;
+                                accessible-label: @tr("Setup progress");
+                                accessible-value: Math.round(root.install-fraction * 100) + "%";
+                                value: root.install-fraction;
+                                fill: Theme.tan;
+                            }
+                            Rectangle {
+                                vertical-stretch: 0;
+                                border-radius: 8px;
+                                border-width: 1px;
+                                border-color: Theme.plate-ring;
+                                background: @linear-gradient(180deg, Theme.surface 0%, Theme.panel 100%);
+                                accessible-role: list;
+                                VerticalLayout {
+                                    for step[i] in root.ready-steps: ReadyLine {
+                                        data: step;
+                                        number: i + 1;
+                                        last: i == root.ready-steps.length - 1;
+                                    }
+                                }
+                            }
                         }
-                        WhatPlate {
-                            preferred-width: 100px;
-                            horizontal-stretch: 2;
+                        // Finished: what was set up and one way on, the launcher home.
+                        if root.finished: VerticalLayout {
+                            padding-left: 36px;
+                            padding-right: 36px;
+                            padding-top: 20px;
+                            padding-bottom: 24px;
+                            spacing: 16px;
+                            alignment: center;
+                            HorizontalLayout {
+                                alignment: Locale.pack-start;
+                                Rectangle {
+                                    width: 56px;
+                                    height: 56px;
+                                    border-radius: 28px;
+                                    background: Theme.green-14;
+                                    Icon {
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        name: "check";
+                                        size: 28px;
+                                        tint: Theme.green;
+                                    }
+                                }
+                            }
+                            VerticalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: @tr("YOU'RE READY TO PLAY");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.text;
+                                    font-size: 32px;
+                                    font-weight: 700;
+                                    letter-spacing: Theme.tracking(0.3px);
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: root.finished-lead;
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.muted;
+                                    font-size: 14px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: Locale.pack-start;
+                                accessible-role: list;
+                                accessible-label: @tr("Set up");
+                                for chip in root.finished-chips: Chip {
+                                    text: chip;
+                                }
+                            }
+                            if root.finished-restart: IconLine {
+                                icon: "alert";
+                                tint: Theme.tan;
+                                text: @tr("Restart Windows before you play online: an installer asked for it.");
+                                text-color: Theme.nav;
+                            }
                         }
-                    }
-                    if Locale.rtl: HorizontalLayout {
-                        spacing: 12px;
-                        WhatPlate {
-                            preferred-width: 100px;
-                            horizontal-stretch: 2;
+                        // Couldn't install: the prompt was declined (nothing changed) or an item
+                        // failed; Try again or Exit.
+                        if root.failed: VerticalLayout {
+                            padding-left: 36px;
+                            padding-right: 36px;
+                            padding-top: 20px;
+                            padding-bottom: 24px;
+                            spacing: 16px;
+                            alignment: center;
+                            HorizontalLayout {
+                                alignment: Locale.pack-start;
+                                Rectangle {
+                                    width: 56px;
+                                    height: 56px;
+                                    border-radius: 28px;
+                                    background: Theme.danger.with-alpha(0.16);
+                                    Icon {
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        name: "alert";
+                                        size: 26px;
+                                        tint: Theme.danger-text;
+                                    }
+                                }
+                            }
+                            VerticalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: @tr("SETUP COULDN'T INSTALL");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.text;
+                                    font-size: 32px;
+                                    font-weight: 700;
+                                    letter-spacing: Theme.tracking(0.3px);
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: root.install-error == "" ? @tr("Administrator permission was declined. Nothing was installed or changed.") : root.install-error;
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.muted;
+                                    font-size: 14px;
+                                    wrap: word-wrap;
+                                }
+                            }
                         }
-                        FolderPlate {
-                            preferred-width: 100px;
-                            horizontal-stretch: 3;
-                            game-path: root.game-path;
-                            exe-text: root.exe-text;
-                            exe-tone: root.exe-tone;
-                            patch-text: root.patch-text;
-                            patch-tone: root.patch-tone;
-                        }
-                    }
-                    Plate {
-                        pad: 16px;
-                        Checkbox {
-                            checked <=> root.acknowledged;
-                            text: @tr("This is my Zero Hour folder.");
-                        }
-                    }
-                    ErrorPlate { message: root.error-message; }
-                    Rectangle { vertical-stretch: 1; }
-                }
                     }
                     footer := Footer {
-                        note: root.stage == 0 ? "" : root.storage-note;
-                        buttons: next.width + (back.visible || cancel.visible ? back.width + 10px : 0px);
+                        note: root.stage == 0 || root.finished ? ""
+                            : root.installing ? (root.install-cancelling ? @tr("Setup stops after the current item.") : "")
+                            : (root.on-ready || root.failed) && root.needs-admin ? @tr("Windows asks for administrator permission once")
+                            : root.failed ? ""
+                            : root.storage-note;
+                        buttons: (next.visible ? next.width : 0px)
+                            + (back.visible ? back.width + 10px : 0px)
+                            + (cancel.visible ? cancel.width + 10px : 0px);
+                        // Welcome: Cancel closes setup. Installing: Cancel stops after the current
+                        // item. Couldn't install: Exit.
                         cancel := GoButton {
-                            visible: root.stage == 0;
-                            x: Locale.end-x(36px + next.width + 10px, self.width, parent.width);
+                            visible: root.stage == 0 || root.installing || root.failed;
+                            enabled: !(root.installing && root.install-cancelling);
+                            x: Locale.end-x(36px + (next.visible ? next.width + 10px : 0px), self.width, parent.width);
                             y: (parent.height - self.height) / 2;
                             width: self.preferred-width;
                             compact: true;
                             kind: "outline";
-                            text: @tr("Cancel");
-                            clicked => { Chrome.close(); }
+                            text: root.failed ? @tr("Exit") : @tr("Cancel");
+                            clicked => {
+                                if (root.installing) {
+                                    root.cancel-install();
+                                } else {
+                                    Chrome.close();
+                                }
+                            }
                         }
                         back := GoButton {
-                            visible: root.stage > 0;
+                            visible: root.stage > 0 && root.stage <= 3;
                             x: Locale.end-x(36px + next.width + 10px, self.width, parent.width);
                             y: (parent.height - self.height) / 2;
                             width: self.preferred-width;
@@ -995,15 +1591,28 @@ export component InstallerScreen inherits Rectangle {
                             clicked => { root.go-back(); }
                         }
                         next := GoButton {
+                            visible: !root.installing;
                             x: Locale.end-x(36px, self.width, parent.width);
                             y: (parent.height - self.height) / 2;
                             width: self.preferred-width;
                             compact: true;
-                            text: root.stage == 0 ? @tr("Get started") : (root.on-review ? @tr("Finish setup") : @tr("Next"));
-                            enabled: root.stage == 1 ? root.generals-on || root.zero-hour-on : (!root.on-review || root.acknowledged);
+                            text: root.stage == 0 ? @tr("Get started")
+                                : root.on-ready ? @tr("Install")
+                                : root.finished ? @tr("Open Generals Online")
+                                : root.failed ? @tr("Try again")
+                                : @tr("Next");
+                            // The Windows shield: an administrator prompt follows.
+                            icon: (root.on-ready || root.failed) && root.needs-admin ? "shield" : "";
+                            enabled: root.stage == 1 ? root.generals-on || root.zero-hour-on
+                                : root.stage == 2 ? root.setup-anticheat == 1 || root.eac-terms-accepted
+                                : true;
                             clicked => {
-                                if (root.on-review) {
+                                if (root.on-ready) {
                                     root.create-profile();
+                                } else if (root.finished) {
+                                    root.open-launcher();
+                                } else if (root.failed) {
+                                    root.retry-install();
                                 } else {
                                     root.advance();
                                 }

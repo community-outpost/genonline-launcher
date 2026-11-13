@@ -10,6 +10,7 @@
 //! --recover-update --target T --documents D [--restart-executable E] [--data-dir X]
 //! --install-runtime --staging S --action install|repair --restart-executable E --parent-pid P
 //!                   [--data-dir X]
+//! --apply-jobs --staging S [--data-dir X]
 //! ```
 //!
 //! `--apply-update` options are read in pairs with case-insensitive names, the last value wins
@@ -23,6 +24,15 @@
 //! C++ redistributable from `<staging>\runtime\` (`runtime`): inside an update after the files
 //! committed, or alone. The installer path and its hashes are never arguments: the helper takes
 //! them from its own embedded configuration.
+//!
+//! `--apply-jobs` (setup's one administrator prompt, LAUNCHER_LIFECYCLE §1.1 and §4) runs every
+//! administrator job of the install in one elevated run: the job list is read from
+//! `<staging>\jobs.json` (never from the command line), checked (known jobs, each once, in the
+//! fixed order) and applied in that order; one job failing never undoes another. The result goes
+//! to `<staging>\jobs-result.json`. It neither waits for nor relaunches the launcher: setup stays
+//! open and waits for the helper to exit. Only verified staged files run: the runtime is checked
+//! against the embedded pin, and Easy Anti-Cheat runs from its installed service or from the
+//! setup staged in `<staging>\eac\`, never from a game folder.
 
 use super::{
     AREA, UpdateError,
@@ -39,6 +49,7 @@ use crate::{
     restart, unelevated,
     vcruntime::{self, RuntimeAction, RuntimeOutcome, RuntimeReport},
 };
+use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     ffi::{OsStr, OsString},
@@ -51,6 +62,15 @@ pub const APPLY_INITIAL_SETUP: &str = "--apply-initial-game-setup";
 pub const RECOVER_UPDATE: &str = "--recover-update";
 /// Installs only the Visual C++ runtime (no game update pending).
 pub const INSTALL_RUNTIME: &str = "--install-runtime";
+/// Every administrator job of setup in one elevated run (`<staging>\jobs.json`).
+pub const APPLY_JOBS: &str = "--apply-jobs";
+/// The job list and its result, inside the staging folder.
+pub const JOBS_FILE: &str = "jobs.json";
+pub const JOBS_RESULT_FILE: &str = "jobs-result.json";
+/// The staged Easy Anti-Cheat setup: `<staging>\eac\EasyAntiCheat_EOS_Setup.exe`.
+pub const EAC_DIR: &str = "eac";
+pub const EAC_SETUP: &str = "EasyAntiCheat_EOS_Setup.exe";
+const JOBS_LIMIT: u64 = 4 * 1024;
 /// The helper copy must have exactly this name (`ValidateTrackedSetupPaths`).
 pub const HELPER_EXE: &str = "GenOnlineLauncher.exe";
 /// Exit codes: success, failure, restart required (tracked), tracked failure (`ERROR_INSTALL_FAILURE`).
@@ -86,6 +106,123 @@ pub enum HelperCommand {
         restart_executable: Option<PathBuf>,
         data_dir: Option<PathBuf>,
     },
+    /// Setup's administrator jobs, listed in `<staging>\jobs.json`.
+    ApplyJobs {
+        staging: PathBuf,
+        data_dir: Option<PathBuf>,
+    },
+}
+
+/// One administrator job of setup, in the order they run (LAUNCHER_LIFECYCLE §1.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Job {
+    /// The pinned Visual C++ runtime from `<staging>\runtime\` (verified again); always first.
+    InstallRuntime,
+    /// Easy Anti-Cheat: its installed service, else the setup staged in `<staging>\eac\`.
+    InstallEac,
+    /// The old launcher's per-machine install (`legacy::retire_machine_installs`).
+    RetireOldLauncherMachine,
+}
+
+/// `jobs.json`: the job names as plain strings (no other shape of a job is accepted).
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct JobList {
+    jobs: Vec<String>,
+}
+
+impl Job {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Job::InstallRuntime => "install_runtime",
+            Job::InstallEac => "install_eac",
+            Job::RetireOldLauncherMachine => "retire_old_launcher_machine",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        [
+            Job::InstallRuntime,
+            Job::InstallEac,
+            Job::RetireOldLauncherMachine,
+        ]
+        .into_iter()
+        .find(|job| job.as_str() == name)
+    }
+}
+
+/// The result of one job.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobResult {
+    pub job: Job,
+    pub ok: bool,
+    #[serde(default)]
+    pub restart_required: bool,
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
+/// `<staging>\jobs-result.json`: one result per job that ran, or why none ran.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobsReport {
+    pub jobs: Vec<JobResult>,
+    /// Set when the list was refused or the helper may not run here; no job ran then.
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+impl JobsReport {
+    /// Every listed job ran and succeeded.
+    pub fn succeeded(&self) -> bool {
+        self.error.is_none() && self.jobs.iter().all(|job| job.ok)
+    }
+
+    pub fn restart_required(&self) -> bool {
+        self.jobs.iter().any(|job| job.restart_required)
+    }
+}
+
+/// A job list is not empty, and holds known jobs, each once, in the fixed order.
+pub fn validate_jobs(jobs: &[Job]) -> Result<(), UpdateError> {
+    if jobs.is_empty() {
+        return Err(invalid("The job list is empty."));
+    }
+    if !jobs.windows(2).all(|pair| pair[0] < pair[1]) {
+        return Err(invalid(
+            "The job list must name each job once, in the fixed order.",
+        ));
+    }
+    Ok(())
+}
+
+/// Writes `<staging>\jobs.json` (setup, before the prompt).
+pub fn write_jobs(staging: &Path, jobs: &[Job]) -> io::Result<()> {
+    validate_jobs(jobs).map_err(io::Error::other)?;
+    let json = serde_json::to_vec_pretty(&JobList {
+        jobs: jobs.iter().map(|job| job.as_str().to_owned()).collect(),
+    })
+    .map_err(io::Error::other)?;
+    fsutil::atomic_write(&staging.join(JOBS_FILE), &json)
+}
+
+fn read_jobs(staging: &Path) -> Result<Vec<Job>, UpdateError> {
+    let bytes = fsutil::read_limited(&staging.join(JOBS_FILE), JOBS_LIMIT)?;
+    let list: JobList = serde_json::from_slice(&bytes)
+        .map_err(|error| invalid(format!("The job list is invalid: {error}")))?;
+    let jobs = list
+        .jobs
+        .iter()
+        .map(|name| Job::parse(name).ok_or_else(|| invalid(format!("Unknown setup job {name:?}"))))
+        .collect::<Result<Vec<_>, _>>()?;
+    validate_jobs(&jobs)?;
+    Ok(jobs)
+}
+
+/// Reads `<staging>\jobs-result.json` (setup, after the helper exited).
+pub fn read_jobs_report(staging: &Path) -> Option<JobsReport> {
+    let bytes = fsutil::read_limited(&staging.join(JOBS_RESULT_FILE), 64 * 1024).ok()?;
+    serde_json::from_slice(&bytes).ok()
 }
 
 /// True when the first argument selects a helper mode (case-insensitive, as
@@ -98,6 +235,7 @@ pub fn is_helper_invocation(args: &[OsString]) -> bool {
             APPLY_INITIAL_SETUP,
             RECOVER_UPDATE,
             INSTALL_RUNTIME,
+            APPLY_JOBS,
         ]
         .iter()
         .any(|mode| first.eq_ignore_ascii_case(mode))
@@ -238,6 +376,12 @@ pub fn parse(args: &[OsString]) -> Result<HelperCommand, UpdateError> {
             data_dir: optional_path(&options, "--data-dir"),
         });
     }
+    if first.eq_ignore_ascii_case(APPLY_JOBS) {
+        return Ok(HelperCommand::ApplyJobs {
+            staging: required(&options, "--staging")?.into(),
+            data_dir: optional_path(&options, "--data-dir"),
+        });
+    }
     if first.eq_ignore_ascii_case(RECOVER_UPDATE) {
         return Ok(HelperCommand::Recover {
             target: required(&options, "--target")?.into(),
@@ -323,6 +467,16 @@ pub fn install_runtime_arguments(
     args
 }
 
+/// `--apply-jobs` arguments: only the staging folder (the jobs are in its `jobs.json`).
+pub fn apply_jobs_arguments(staging: &Path, data_dir: Option<&Path>) -> Vec<OsString> {
+    let mut args: Vec<OsString> = vec![APPLY_JOBS.into()];
+    args.extend(["--staging".into(), staging.into()]);
+    if let Some(dir) = data_dir {
+        args.extend(["--data-dir".into(), dir.into()]);
+    }
+    args
+}
+
 /// `--recover-update` arguments.
 pub fn recover_arguments(
     target: &Path,
@@ -346,6 +500,21 @@ pub fn recover_arguments(
 /// an `io::Error` with `raw_os_error() == Some(1223)`. Tests run the helper in-process instead.
 pub trait Elevator: Send + Sync {
     fn launch(&self, program: &Path, args: &[OsString], working_dir: &Path) -> io::Result<()>;
+
+    /// Like `launch`, then waits for the process to exit and returns its exit code (setup's
+    /// `--apply-jobs`). Elevators that cannot wait refuse.
+    fn launch_and_wait(
+        &self,
+        program: &Path,
+        args: &[OsString],
+        working_dir: &Path,
+    ) -> io::Result<i32> {
+        let _ = (program, args, working_dir);
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "This elevator cannot wait for the helper",
+        ))
+    }
 }
 
 /// `Process.Start` with `UseShellExecute=true` and `Verb="runas"`: always asks for elevation,
@@ -383,9 +552,37 @@ pub fn quote_argument(arg: &OsStr) -> String {
 impl Elevator for RunasElevator {
     #[cfg(windows)]
     fn launch(&self, program: &Path, args: &[OsString], working_dir: &Path) -> io::Result<()> {
+        runas(program, args, working_dir, false).map(drop)
+    }
+
+    #[cfg(windows)]
+    fn launch_and_wait(
+        &self,
+        program: &Path,
+        args: &[OsString],
+        working_dir: &Path,
+    ) -> io::Result<i32> {
+        runas(program, args, working_dir, true)
+    }
+
+    #[cfg(not(windows))]
+    fn launch(&self, _program: &Path, _args: &[OsString], _working_dir: &Path) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Elevation is only available on Windows",
+        ))
+    }
+}
+
+/// `ShellExecuteExW` with the `runas` verb; with `wait`, waits for the process and returns its
+/// exit code (0 otherwise).
+#[cfg(windows)]
+fn runas(program: &Path, args: &[OsString], working_dir: &Path, wait: bool) -> io::Result<i32> {
+    {
         use std::os::windows::ffi::OsStrExt;
         use windows_sys::Win32::{
             Foundation::{CloseHandle, GetLastError},
+            System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
             UI::{
                 Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
                 WindowsAndMessaging::SW_SHOWNORMAL,
@@ -399,9 +596,10 @@ impl Elevator for RunasElevator {
         let file = wide(program.as_os_str());
         let directory = wide(working_dir.as_os_str());
         let parameters = wide(parameters.join(" ").as_ref());
+        let mut exit_code: u32 = 0;
         // SAFETY: a zeroed SHELLEXECUTEINFOW is valid once `cbSize` and the fields below are
         // set; every pointer refers to a NUL-terminated buffer that outlives the call, and the
-        // returned process handle is closed exactly once.
+        // returned process handle is waited on (optionally) and closed exactly once.
         unsafe {
             let mut info: SHELLEXECUTEINFOW = std::mem::zeroed();
             info.cbSize = u32::try_from(std::mem::size_of::<SHELLEXECUTEINFOW>()).unwrap_or(0);
@@ -417,18 +615,21 @@ impl Elevator for RunasElevator {
                 ));
             }
             if !info.hProcess.is_null() {
+                if wait {
+                    WaitForSingleObject(info.hProcess, INFINITE);
+                    if GetExitCodeProcess(info.hProcess, &mut exit_code) == 0 {
+                        let error = io::Error::last_os_error();
+                        CloseHandle(info.hProcess);
+                        return Err(error);
+                    }
+                }
                 CloseHandle(info.hProcess);
+            } else if wait {
+                return Err(io::Error::other("The helper process cannot be waited for"));
             }
         }
-        Ok(())
-    }
-
-    #[cfg(not(windows))]
-    fn launch(&self, _program: &Path, _args: &[OsString], _working_dir: &Path) -> io::Result<()> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "Elevation is only available on Windows",
-        ))
+        // Exit codes are DWORDs; the helper's are small, a crash code wraps like .NET's.
+        Ok(exit_code as i32)
     }
 }
 
@@ -454,6 +655,16 @@ pub trait HelperSystem {
     fn show_error(&self, message: &str);
     /// Removes the per-machine installs this launcher replaces (`legacy::retire_machine_installs`).
     fn retire_legacy_installs(&self);
+    /// The installed Easy Anti-Cheat service executable (under Program Files, which only
+    /// administrators can change), when present. It takes the setup's arguments.
+    fn eac_service_setup(&self) -> Option<PathBuf> {
+        crate::eac::EacLocations::service_setup()
+    }
+    /// Verifies the opened Easy Anti-Cheat setup (Authenticode, signed by Epic Games) before it
+    /// runs elevated.
+    fn verify_eac_setup(&self, setup: &std::fs::File, path: &Path) -> Result<(), String> {
+        crate::eac::verify_setup_signature(setup, path)
+    }
 }
 
 /// The real machine.
@@ -660,6 +871,174 @@ pub fn execute(command: HelperCommand, system: &dyn HelperSystem) -> i32 {
             }
             code
         }
+        HelperCommand::ApplyJobs { staging, data_dir } => {
+            execute_jobs(&staging, data_dir.as_deref(), system)
+        }
+    }
+}
+
+/// `--apply-jobs`: checks the helper location and the job list, runs every job in order (a
+/// failure never stops or undoes the others) and writes `<staging>\jobs-result.json`.
+fn execute_jobs(staging: &Path, data_dir: Option<&Path>, system: &dyn HelperSystem) -> i32 {
+    let paths = data_dir.map_or_else(AppPaths::system, AppPaths::with_data_dir);
+    let jobs = validate_helper_location(staging, system.current_exe().as_deref(), false)
+        .and_then(|()| read_jobs(staging));
+    let report = match jobs {
+        Ok(jobs) => JobsReport {
+            jobs: jobs
+                .into_iter()
+                .map(|job| {
+                    log::info(AREA, &format!("Setup job {job:?}"));
+                    let result = run_job(job, staging, data_dir, &paths, system);
+                    if let Some(message) = &result.message {
+                        log::warning(AREA, &format!("Setup job {job:?} failed: {message}"));
+                    }
+                    result
+                })
+                .collect(),
+            error: None,
+        },
+        Err(error) => {
+            log::error(AREA, "Setup jobs refused", &error);
+            JobsReport {
+                jobs: Vec::new(),
+                error: Some(error.to_string()),
+            }
+        }
+    };
+    let written = serde_json::to_vec_pretty(&report)
+        .map_err(io::Error::other)
+        .and_then(|json| fsutil::atomic_write(&staging.join(JOBS_RESULT_FILE), &json));
+    if let Err(error) = written {
+        log::error(AREA, "Could not record the setup job results", &error);
+    }
+    if !report.succeeded() {
+        EXIT_FAILED
+    } else if report.restart_required() {
+        EXIT_RESTART_REQUIRED
+    } else {
+        EXIT_OK
+    }
+}
+
+fn run_job(
+    job: Job,
+    staging: &Path,
+    data_dir: Option<&Path>,
+    paths: &AppPaths,
+    system: &dyn HelperSystem,
+) -> JobResult {
+    match job {
+        Job::InstallRuntime => {
+            let report = run_runtime(staging, RuntimeAction::Install, paths, system);
+            JobResult {
+                job,
+                ok: report.outcome.succeeded(),
+                restart_required: report.outcome == RuntimeOutcome::RestartRequired,
+                message: (!report.outcome.succeeded()).then(|| {
+                    report
+                        .failure_message()
+                        .unwrap_or_else(|| "The runtime setup was cancelled.".to_owned())
+                }),
+            }
+        }
+        Job::InstallEac => install_eac_job(staging, paths, system),
+        Job::RetireOldLauncherMachine => {
+            // A `--data-dir` sandbox never touches the real machine.
+            if data_dir.is_none() {
+                system.retire_legacy_installs();
+            }
+            JobResult {
+                job,
+                ok: true,
+                restart_required: false,
+                message: None,
+            }
+        }
+    }
+}
+
+/// The staged Easy Anti-Cheat setup, when it is a plain file below the staging folder.
+fn staged_eac_setup(staging: &Path) -> Option<PathBuf> {
+    let folder = staging.join(EAC_DIR);
+    let setup = folder.join(EAC_SETUP);
+    let plain = |path: &Path| !fsutil::is_reparse_point(path).unwrap_or(true);
+    (fsutil::is_strictly_within(staging, &setup)
+        && plain(&folder)
+        && plain(&setup)
+        && setup.is_file())
+    .then_some(setup)
+}
+
+/// Installs Easy Anti-Cheat from its installed service or the staged setup; never from a game
+/// folder (LAUNCHER_LIFECYCLE §4.1 rule 2). A restart exit code writes the restart marker.
+fn install_eac_job(staging: &Path, paths: &AppPaths, system: &dyn HelperSystem) -> JobResult {
+    let failed = |message: String| JobResult {
+        job: Job::InstallEac,
+        ok: false,
+        restart_required: false,
+        message: Some(message),
+    };
+    if system.game_running() {
+        return failed(UpdateError::GameRunning.to_string());
+    }
+    let product_id = match UpdaterSettings::load_validated() {
+        Ok(settings) => settings.easy_anticheat.product_id,
+        Err(error) => return failed(error.to_string()),
+    };
+    let Some(setup) = system
+        .eac_service_setup()
+        .or_else(|| staged_eac_setup(staging))
+    else {
+        return failed("The Easy Anti-Cheat setup was not staged.".to_owned());
+    };
+    // Held until the setup exited: nobody can change, rename or delete the verified bytes.
+    let locked = match crate::eac::open_locked(&setup) {
+        Ok(file) => file,
+        Err(error) => {
+            return failed(format!(
+                "The Easy Anti-Cheat setup could not be opened: {error}"
+            ));
+        }
+    };
+    if fsutil::is_reparse_point(&setup).unwrap_or(true) {
+        return failed(crate::eac::SETUP_NOT_VERIFIED.to_owned());
+    }
+    if let Err(message) = system.verify_eac_setup(&locked, &setup) {
+        return failed(message);
+    }
+    let working_dir = setup.parent().map(Path::to_path_buf).unwrap_or_default();
+    let outcome = system.eac().install(&setup, &product_id, &working_dir);
+    drop(locked);
+    match outcome {
+        Ok(0) => JobResult {
+            job: Job::InstallEac,
+            ok: true,
+            restart_required: false,
+            message: None,
+        },
+        Ok(code) if crate::eac::requires_restart(code) => {
+            if let Err(error) = restart::mark_required(
+                &paths.pending_restart(),
+                crate::eac::COMPONENT,
+                chrono::Utc::now(),
+                restart::uptime_millis(),
+            ) {
+                log::error("Restart", "Could not write the restart marker", &error);
+            }
+            JobResult {
+                job: Job::InstallEac,
+                ok: true,
+                restart_required: true,
+                message: None,
+            }
+        }
+        Ok(code) => failed(format!(
+            "The Easy Anti-Cheat setup exited with code {code}."
+        )),
+        Err(error) => failed(format!(
+            "The Easy Anti-Cheat setup could not be started: {error}"
+        )),
     }
 }
 
@@ -1212,5 +1591,441 @@ mod tests {
             .is_err()
         );
         assert!(validate_helper_location(&staging, None, true).is_err());
+    }
+
+    // ---- --apply-jobs: one elevated run for every administrator job of setup (§1.1) ---------
+
+    use crate::{
+        config::GameRuntime,
+        updater::{
+            apply::EacInstaller,
+            runtime::{self as vc, RuntimeRunner},
+            testkit::fake_runtime_pin,
+        },
+    };
+    use std::sync::Mutex;
+
+    const RUNTIME_BYTES: &[u8] = b"fake VC runtime installer for the job list";
+
+    #[derive(Default)]
+    struct Calls(Mutex<Vec<String>>);
+
+    impl Calls {
+        fn push(&self, call: String) {
+            self.0.lock().unwrap().push(call);
+        }
+        fn list(&self) -> Vec<String> {
+            self.0.lock().unwrap().clone()
+        }
+    }
+
+    /// Records every runtime, Easy Anti-Cheat and legacy call in one ordered list; runs nothing.
+    #[derive(Default)]
+    struct JobSystem {
+        exe: Option<PathBuf>,
+        runtime_code: i32,
+        eac_code: i32,
+        game_running: bool,
+        service_setup: Option<PathBuf>,
+        /// Check the Easy Anti-Cheat setup's signature for real (otherwise it counts as signed).
+        real_verify: bool,
+        calls: Arc<Calls>,
+        runner: JobRunner,
+        eac: JobEac,
+    }
+
+    #[derive(Default)]
+    struct JobRunner {
+        code: i32,
+        calls: Arc<Calls>,
+    }
+
+    impl RuntimeRunner for JobRunner {
+        fn run(&self, _installer: &Path, args: &[&str], _working_dir: &Path) -> io::Result<i32> {
+            self.calls.push(format!("runtime {}", args.join(" ")));
+            Ok(self.code)
+        }
+    }
+
+    #[derive(Default)]
+    struct JobEac {
+        code: i32,
+        calls: Arc<Calls>,
+    }
+
+    impl EacInstaller for JobEac {
+        fn install(&self, setup: &Path, product_id: &str, _working_dir: &Path) -> io::Result<i32> {
+            // While the setup runs, nobody may change or replace it.
+            if std::fs::OpenOptions::new().write(true).open(setup).is_ok() {
+                self.calls.push("setup writable while running".into());
+            }
+            self.calls
+                .push(format!("eac {} {product_id}", setup.display()));
+            Ok(self.code)
+        }
+    }
+
+    use std::sync::Arc;
+
+    impl JobSystem {
+        fn new(staging: &Path) -> Self {
+            Self {
+                exe: Some(staging.join("helper").join(HELPER_EXE)),
+                ..Self::default()
+            }
+            .wired()
+        }
+
+        /// Shares the call list with the runner and the installer, with their exit codes.
+        fn wired(mut self) -> Self {
+            self.runner = JobRunner {
+                code: self.runtime_code,
+                calls: self.calls.clone(),
+            };
+            self.eac = JobEac {
+                code: self.eac_code,
+                calls: self.calls.clone(),
+            };
+            self
+        }
+    }
+
+    impl HelperSystem for JobSystem {
+        fn wait_for_exit(&self, pid: u32) {
+            self.calls.push(format!("wait {pid}"));
+        }
+        fn current_exe(&self) -> Option<PathBuf> {
+            self.exe.clone()
+        }
+        fn game_running(&self) -> bool {
+            self.game_running
+        }
+        fn eac(&self) -> &dyn EacInstaller {
+            &self.eac
+        }
+        fn runtime_runner(&self) -> &dyn RuntimeRunner {
+            &self.runner
+        }
+        fn game_runtime(&self) -> Result<GameRuntime, UpdateError> {
+            Ok(fake_runtime_pin(RUNTIME_BYTES))
+        }
+        fn eac_service_setup(&self) -> Option<PathBuf> {
+            self.service_setup.clone()
+        }
+        fn verify_eac_setup(&self, setup: &std::fs::File, path: &Path) -> Result<(), String> {
+            if self.real_verify {
+                crate::eac::verify_setup_signature(setup, path)
+            } else {
+                Ok(())
+            }
+        }
+        fn relaunch(&self, executable: &Path, _data_dir: Option<&Path>) -> io::Result<()> {
+            self.calls
+                .push(format!("relaunch {}", executable.display()));
+            Ok(())
+        }
+        fn show_error(&self, message: &str) {
+            panic!("unexpected error dialog: {message}");
+        }
+        fn retire_legacy_installs(&self) {
+            self.calls.push("retire".into());
+        }
+    }
+
+    /// A staging folder as setup prepares it: the helper copy, the verified runtime, the Easy
+    /// Anti-Cheat setup and the job list.
+    fn job_staging(dir: &Path, jobs: &[Job]) -> PathBuf {
+        let staging = dir.join("Updates").join("setup-test");
+        std::fs::create_dir_all(staging.join("helper")).unwrap();
+        std::fs::write(staging.join("helper").join(HELPER_EXE), "exe").unwrap();
+        let runtime = vc::staged_path(&staging, "VC_redist.x86.exe");
+        std::fs::create_dir_all(runtime.parent().unwrap()).unwrap();
+        std::fs::write(runtime, RUNTIME_BYTES).unwrap();
+        std::fs::create_dir_all(staging.join(EAC_DIR)).unwrap();
+        std::fs::write(staging.join(EAC_DIR).join(EAC_SETUP), "eac setup").unwrap();
+        write_jobs(&staging, jobs).unwrap();
+        staging
+    }
+
+    fn run_jobs(staging: &Path, data_dir: Option<&Path>, system: &JobSystem) -> i32 {
+        let args = apply_jobs_arguments(staging, data_dir);
+        execute(parse(&args).unwrap(), system)
+    }
+
+    #[test]
+    fn apply_jobs_arguments_round_trip() {
+        let staging = Path::new(r"C:\L\Updates\setup-ab");
+        let args = apply_jobs_arguments(staging, Some(Path::new(r"C:\Sand box")));
+        assert_eq!(
+            args,
+            os(&[
+                "--apply-jobs",
+                "--staging",
+                r"C:\L\Updates\setup-ab",
+                "--data-dir",
+                r"C:\Sand box"
+            ])
+        );
+        assert!(is_helper_invocation(&args));
+        assert_eq!(
+            parse(&args).unwrap(),
+            HelperCommand::ApplyJobs {
+                staging: staging.into(),
+                data_dir: Some(r"C:\Sand box".into()),
+            }
+        );
+        // The staging folder is required; nothing else is taken from the command line.
+        assert!(parse(&os(&["--apply-jobs"])).is_err());
+        assert_eq!(
+            parse(&apply_jobs_arguments(staging, None)).unwrap(),
+            HelperCommand::ApplyJobs {
+                staging: staging.into(),
+                data_dir: None,
+            }
+        );
+    }
+
+    #[test]
+    fn every_job_runs_once_in_order_in_one_helper_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(
+            dir.path(),
+            &[
+                Job::InstallRuntime,
+                Job::InstallEac,
+                Job::RetireOldLauncherMachine,
+            ],
+        );
+        let system = JobSystem::new(&staging);
+        // Outside a sandbox the old per-machine install is retired too.
+        let code = run_jobs(&staging, None, &system);
+        assert_eq!(code, EXIT_OK);
+        let product = UpdaterSettings::load_validated()
+            .unwrap()
+            .easy_anticheat
+            .product_id;
+        assert_eq!(
+            system.calls.list(),
+            [
+                "runtime /install /quiet /norestart".to_owned(),
+                format!(
+                    "eac {} {product}",
+                    staging.join(EAC_DIR).join(EAC_SETUP).display()
+                ),
+                "retire".to_owned(),
+            ]
+        );
+        let report = read_jobs_report(&staging).unwrap();
+        assert_eq!(
+            report
+                .jobs
+                .iter()
+                .map(|r| (r.job, r.ok))
+                .collect::<Vec<_>>(),
+            [
+                (Job::InstallRuntime, true),
+                (Job::InstallEac, true),
+                (Job::RetireOldLauncherMachine, true)
+            ]
+        );
+        assert_eq!(report.error, None);
+    }
+
+    #[test]
+    fn a_sandbox_never_retires_the_machine_install() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let staging = job_staging(dir.path(), &[Job::RetireOldLauncherMachine]);
+        let system = JobSystem::new(&staging);
+        assert_eq!(run_jobs(&staging, Some(&data), &system), EXIT_OK);
+        assert!(system.calls.list().is_empty());
+        assert!(read_jobs_report(&staging).unwrap().jobs[0].ok);
+    }
+
+    #[test]
+    fn the_installed_easy_anticheat_service_is_preferred_and_nothing_runs_from_a_game_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(dir.path(), &[Job::InstallEac]);
+        let service = dir.path().join("EasyAntiCheat_EOS.exe");
+        std::fs::write(&service, "service").unwrap();
+        let system = JobSystem {
+            service_setup: Some(service.clone()),
+            ..JobSystem::new(&staging)
+        }
+        .wired();
+        assert_eq!(run_jobs(&staging, None, &system), EXIT_OK);
+        assert_eq!(system.calls.list().len(), 1);
+        assert!(system.calls.list()[0].contains(&service.display().to_string()));
+        // Without a service and without a staged setup the job fails; no other file is tried.
+        let bare = dir.path().join("bare");
+        let staging = job_staging(&bare, &[Job::InstallEac]);
+        std::fs::remove_file(staging.join(EAC_DIR).join(EAC_SETUP)).unwrap();
+        let system = JobSystem::new(&staging);
+        assert_eq!(run_jobs(&staging, None, &system), EXIT_FAILED);
+        assert!(system.calls.list().is_empty());
+        let report = read_jobs_report(&staging).unwrap();
+        assert!(!report.jobs[0].ok && report.jobs[0].message.is_some());
+    }
+
+    #[test]
+    fn one_failed_job_does_not_stop_or_undo_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(dir.path(), &[Job::InstallRuntime, Job::InstallEac]);
+        let system = JobSystem {
+            runtime_code: 1603,
+            ..JobSystem::new(&staging)
+        }
+        .wired();
+        assert_eq!(run_jobs(&staging, None, &system), EXIT_FAILED);
+        assert_eq!(system.calls.list().len(), 2);
+        let report = read_jobs_report(&staging).unwrap();
+        assert!(!report.jobs[0].ok && report.jobs[0].message.as_ref().unwrap().contains("1603"));
+        assert!(report.jobs[1].ok);
+    }
+
+    #[test]
+    fn restart_codes_are_reported_and_marked() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let staging = job_staging(dir.path(), &[Job::InstallEac]);
+        let system = JobSystem {
+            eac_code: 3010,
+            ..JobSystem::new(&staging)
+        }
+        .wired();
+        assert_eq!(
+            run_jobs(&staging, Some(&data), &system),
+            EXIT_RESTART_REQUIRED
+        );
+        let report = read_jobs_report(&staging).unwrap();
+        assert!(report.jobs[0].ok && report.jobs[0].restart_required);
+        let marker = crate::restart::pending_now(&AppPaths::with_data_dir(&data).pending_restart());
+        assert_eq!(marker.unwrap().component, crate::eac::COMPONENT);
+    }
+
+    #[test]
+    fn the_easy_anticheat_job_waits_for_the_game_to_close() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(dir.path(), &[Job::InstallEac]);
+        let system = JobSystem {
+            game_running: true,
+            ..JobSystem::new(&staging)
+        }
+        .wired();
+        assert_eq!(run_jobs(&staging, None, &system), EXIT_FAILED);
+        assert!(system.calls.list().is_empty());
+    }
+
+    #[test]
+    fn a_job_list_must_be_known_unique_and_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(dir.path(), &[Job::InstallRuntime]);
+        let system = JobSystem::new(&staging);
+        for bad in [
+            r#"{"jobs":[]}"#,
+            r#"{"jobs":["install_runtime","install_runtime"]}"#,
+            r#"{"jobs":["install_eac","install_runtime"]}"#,
+            r#"{"jobs":["apply_update"]}"#,
+            r#"{"jobs":["install_runtime"],"path":"C:\\evil.exe"}"#,
+            r#"{"jobs":[{"install_runtime":null}]}"#,
+            r#"{"jobs":[{"install_runtime":{}}]}"#,
+            "not json",
+        ] {
+            std::fs::write(staging.join(JOBS_FILE), bad).unwrap();
+            assert_eq!(run_jobs(&staging, None, &system), EXIT_FAILED, "{bad}");
+            let report = read_jobs_report(&staging).unwrap();
+            assert!(report.jobs.is_empty() && report.error.is_some(), "{bad}");
+        }
+        assert!(system.calls.list().is_empty());
+        assert!(validate_jobs(&[Job::InstallRuntime, Job::RetireOldLauncherMachine]).is_ok());
+    }
+
+    #[test]
+    fn the_job_list_runs_only_from_its_staging_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(dir.path(), &[Job::InstallRuntime]);
+        let system = JobSystem {
+            exe: Some(dir.path().join("GenOnlineLauncher.exe")),
+            ..JobSystem::default()
+        }
+        .wired();
+        assert_eq!(run_jobs(&staging, None, &system), EXIT_FAILED);
+        assert!(system.calls.list().is_empty());
+        assert!(read_jobs_report(&staging).unwrap().error.is_some());
+    }
+
+    /// S1: an Easy Anti-Cheat setup that is not signed (or was swapped) never runs elevated.
+    #[test]
+    fn an_unverified_easy_anticheat_setup_never_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(dir.path(), &[Job::InstallEac]);
+        let system = JobSystem {
+            real_verify: true,
+            ..JobSystem::new(&staging)
+        }
+        .wired();
+        assert_eq!(run_jobs(&staging, None, &system), EXIT_FAILED);
+        assert!(system.calls.list().is_empty(), "{:?}", system.calls.list());
+        let report = read_jobs_report(&staging).unwrap();
+        assert_eq!(
+            report.jobs[0].message.as_deref(),
+            Some("The Easy Anti-Cheat setup failed verification.")
+        );
+        // The installed service is verified the same way.
+        let service = dir.path().join("EasyAntiCheat_EOS.exe");
+        std::fs::write(&service, "not signed").unwrap();
+        let system = JobSystem {
+            real_verify: true,
+            service_setup: Some(service),
+            ..JobSystem::new(&staging)
+        }
+        .wired();
+        assert_eq!(run_jobs(&staging, None, &system), EXIT_FAILED);
+        assert!(system.calls.list().is_empty());
+    }
+
+    #[test]
+    fn the_easy_anticheat_setup_is_locked_while_it_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(dir.path(), &[Job::InstallEac]);
+        let system = JobSystem::new(&staging);
+        assert_eq!(run_jobs(&staging, None, &system), EXIT_OK);
+        let calls = system.calls.list();
+        assert_eq!(calls.len(), 1, "{calls:?}");
+        assert!(calls[0].starts_with("eac "));
+        // Released afterwards.
+        assert!(
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(staging.join(EAC_DIR).join(EAC_SETUP))
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn the_existing_modes_parse_as_before() {
+        // --install-runtime keeps its shape (used by the home and Troubleshooting).
+        let args = install_runtime_arguments(
+            Path::new(r"C:\U\runtime-1"),
+            RuntimeAction::Install,
+            Path::new(r"C:\L\GenOnlineLauncher.exe"),
+            5,
+            None,
+        );
+        assert!(matches!(
+            parse(&args).unwrap(),
+            HelperCommand::InstallRuntime { parent_pid: 5, .. }
+        ));
+        assert!(matches!(
+            parse(&recover_arguments(
+                Path::new(r"C:\G"),
+                Path::new(r"C:\D"),
+                None,
+                None
+            ))
+            .unwrap(),
+            HelperCommand::Recover { .. }
+        ));
+        assert!(parse(&os(&["--apply-everything"])).is_err());
     }
 }

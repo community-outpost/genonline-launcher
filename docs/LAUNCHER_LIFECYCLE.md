@@ -61,6 +61,14 @@ next to the helper copy, applied in order:
   back. A declined prompt (error 1223) stops before any of that.
 - **After onboarding (Steam model, 4):** a batch is only built from jobs whose downloads are complete
   and verified, so the prompt never appears before the work is ready.
+- **Implemented so far (onboarding):** `--apply-jobs --staging S [--data-dir X]` with the jobs
+  `install_runtime`, `install_eac` and `retire_old_launcher_machine`. The list is read from
+  `<staging>\jobs.json` (never from the command line) and must name known jobs, each once, in the
+  order above; the results go to `<staging>\jobs-result.json` (not `last-update-result.json`).
+  Setup stages the verified runtime and, when the Easy Anti-Cheat service is not installed yet, the
+  setup from the verified release package (`<staging>\eac\`) before the prompt, then waits for the
+  helper; the staging folder is always deleted. `--serve-jobs` and `apply_update` as a job are not
+  built yet, so today the downloads come before the prompt.
 
 ## 2. Install and onboarding
 
@@ -177,9 +185,12 @@ part of the upgrade. An installed new launcher never sees onboarding again (2.1)
    "CrashReport" or declared in the EAC config). Agreed with the client session; tracked there as T3.
 5. **Installing.** The UAC prompt first (when needed), then one progress bar with the current item;
    "Show each step" opens the same list with a state per line. Cancel stops before the next item.
+   (Implemented: the list is always shown with a state per line; the game lines say "Continues in
+   the launcher", whose home installs Generals Online for the game.)
 6. **Finished.** "You're ready to play", a summary (games, anti-cheat) and one button, **Open
    Generals Online**, which opens the launcher home (setup and launcher are the same program). No
-   "Play" and no "start now" switch: the game itself is started from the launcher.
+   "Play" and no "start now" switch: the game itself is started from the launcher. (Implemented; a
+   Generals-only setup opens on the Generals tab.)
 
 **Declined prompt:** "Setup couldn't install Generals Online. Administrator permission was declined.
 Nothing was installed or changed." Buttons: Exit, Try again (with the shield). No partial install:
@@ -312,7 +323,8 @@ change, so it survives a restart, and `ready` items are applied after one.
 ## 4. Elevation
 
 - **Onboarding:** one prompt right after the Install click, before anything changes, for every item
-  that needs it (2.2). Declining it ends setup with nothing changed.
+  that needs it (2.2). Declining it ends setup with nothing changed. (Implemented through
+  `--apply-jobs`, 1.1.)
 - **Afterwards (Steam model):** an item that needs administrator rights is downloaded in the
   background and then waits as `waiting_for_administrator`. At the next launcher start, every
   waiting item goes into one prompt, shown before Play ("2 items need administrator rights" with

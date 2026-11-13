@@ -2,12 +2,12 @@ import { Theme } from "theme.slint";
 import { Locale } from "locale.slint";
 import { InstallerScreen } from "screens/installer.slint";
 import { LauncherScreen } from "screens/launcher.slint";
-import { GameRow, DiagItem, PrefValues } from "types.slint";
+import { GameRow, ReadyRow, DiagItem, PrefValues } from "types.slint";
 import { Render } from "components/radar.slint";
 import { Diagnostics, ContentInfo, Prefs } from "state.slint";
 import { Chrome } from "components/window.slint";
 
-export { Theme, Locale, Render, Chrome, GameRow, DiagItem, PrefValues, Diagnostics, ContentInfo, Prefs }
+export { Theme, Locale, Render, Chrome, GameRow, ReadyRow, DiagItem, PrefValues, Diagnostics, ContentInfo, Prefs }
 
 export component App inherits Window {
     title: "Generals Online";
@@ -35,7 +35,6 @@ export component App inherits Window {
     in-out property <int> stage: 0;
     in-out property <int> language: 0;
     in-out property <string> game-path;
-    in-out property <bool> acknowledged;
     in property <string> error-message;
     in property <string> storage-note;
     // Setup: the Windows display language (its Welcome card is marked "Detected") and the launcher version.
@@ -44,7 +43,32 @@ export component App inherits Window {
     // Setup, Games step: one row per game (Generals, Zero Hour) and the row whose cog menu is open.
     in property <[GameRow]> games;
     in-out property <int> game-menu: -1;
-    // Review and Options: the installed executable and Community Patch, with a tone (green | tan | danger).
+    // Setup, anti-cheat step: the card picked (0 Easy Anti-Cheat, 1 Generals Online Anti-Cheat),
+    // whether the Easy Anti-Cheat terms are accepted and whether they are unfolded.
+    in-out property <int> setup-anticheat: 0;
+    in-out property <bool> eac-terms-accepted;
+    in-out property <bool> eac-terms-open;
+    // Setup, Ready step: what setup will do (in install order), whether any of it needs
+    // administrator rights, the switches (the shortcut switches only on a fresh install) and
+    // whether the privacy policy is unfolded.
+    in property <[ReadyRow]> ready-steps;
+    in property <bool> needs-admin;
+    in property <bool> offer-shortcuts: true;
+    in-out property <bool> desktop-shortcut: true;
+    in-out property <bool> start-menu-shortcut: true;
+    in-out property <bool> send-crash-reports: true;
+    in-out property <bool> privacy-open;
+    // Setup, Installing (stage 5), Finished (6) and Couldn't install (7): the progress, the item
+    // being worked on, Cancel clicked; the Finished lead, chips and restart notice; what failed
+    // (empty: the administrator prompt was declined).
+    in property <float> install-fraction;
+    in property <string> install-item;
+    in property <bool> install-cancelling;
+    in property <string> finished-lead;
+    in property <[string]> finished-chips;
+    in property <bool> finished-restart;
+    in property <string> install-error;
+    // Home and Options: the installed executable and Community Patch, with a tone (green | tan | danger).
     in property <string> exe-text;
     in property <string> exe-tone: "tan";
     in property <string> patch-text;
@@ -123,6 +147,11 @@ export component App inherits Window {
     callback go-back();
     // Setup "Finish setup": validates, persists the game folder and language, opens the launcher.
     callback create-profile();
+    // Installing: Cancel (stops after the current item); Couldn't install: Try again; Finished:
+    // "Open Generals Online" (the launcher home).
+    callback cancel-install();
+    callback retry-install();
+    callback open-launcher();
     callback language-changed(int);
     // The game of the launcher's rail changed (saved in launcher-ui.json).
     callback game-changed(int);
@@ -159,21 +188,35 @@ export component App inherits Window {
         }
     }
 
-    if root.stage < 3: InstallerScreen {
+    if root.stage != 4: InstallerScreen {
         stage <=> root.stage;
         language <=> root.language;
-        game-path <=> root.game-path;
-        acknowledged <=> root.acknowledged;
         error-message: root.error-message;
         storage-note: root.storage-note;
         detected-language: root.detected-language;
         launcher-version: root.launcher-version;
         games: root.games;
         game-menu <=> root.game-menu;
-        exe-text: root.exe-text;
-        exe-tone: root.exe-tone;
-        patch-text: root.patch-text;
-        patch-tone: root.patch-tone;
+        setup-anticheat <=> root.setup-anticheat;
+        eac-terms-accepted <=> root.eac-terms-accepted;
+        eac-terms-open <=> root.eac-terms-open;
+        ready-steps: root.ready-steps;
+        needs-admin: root.needs-admin;
+        offer-shortcuts: root.offer-shortcuts;
+        desktop-shortcut <=> root.desktop-shortcut;
+        start-menu-shortcut <=> root.start-menu-shortcut;
+        send-crash-reports <=> root.send-crash-reports;
+        privacy-open <=> root.privacy-open;
+        install-fraction: root.install-fraction;
+        install-item: root.install-item;
+        install-cancelling: root.install-cancelling;
+        finished-lead: root.finished-lead;
+        finished-chips: root.finished-chips;
+        finished-restart: root.finished-restart;
+        install-error: root.install-error;
+        cancel-install => { root.cancel-install(); }
+        retry-install => { root.retry-install(); }
+        open-launcher => { root.open-launcher(); }
         advance => { root.advance(); }
         go-back => { root.go-back(); }
         create-profile => { root.create-profile(); }
@@ -182,7 +225,7 @@ export component App inherits Window {
         game-toggled(index, on) => { root.game-toggled(index, on); }
         use-found-game(index) => { root.use-found-game(index); }
     }
-    if root.stage == 3: LauncherScreen {
+    if root.stage == 4: LauncherScreen {
         game-path: root.game-path;
         language <=> root.language;
         language-changed(index) => { root.language-changed(index); }

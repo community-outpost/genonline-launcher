@@ -80,7 +80,7 @@ msgstr "Драйвер"
 msgid "External IP"
 msgstr "Внешний IP"
 
-#: src/diagnostics/view.rs
+#: src/diagnostics/view.rs src/text.rs
 msgid "Failed"
 msgstr "Ошибка"
 
@@ -88,7 +88,7 @@ msgstr "Ошибка"
 msgid "GAME SERVER"
 msgstr "ИГРОВОЙ СЕРВЕР"
 
-#: src/diagnostics/view.rs ui/screens/installer.slint ui/screens/options.slint
+#: src/diagnostics/view.rs ui/screens/options.slint
 msgid "Game folder"
 msgstr "Папка игры"
 
@@ -216,7 +216,7 @@ msgstr "Настройки обновления"
 msgid "Upload speed"
 msgstr "Скорость отдачи"
 
-#: src/diagnostics/view.rs
+#: src/diagnostics/view.rs src/text.rs
 msgid "Visual C++ runtime"
 msgstr "Среда выполнения Visual C++"
 
@@ -391,6 +391,10 @@ msgid "\"{name}\" in launcher.json is not a valid client executable. Use a plain
 msgstr "«{name}» в launcher.json не является допустимым файлом клиента. Укажите обычное имя файла с расширением .exe."
 
 #: src/text.rs
+msgid "Accept the Easy Anti-Cheat terms to continue, or choose Generals Online Anti-Cheat."
+msgstr "Примите условия Easy Anti-Cheat, чтобы продолжить, или выберите Generals Online Anti-Cheat."
+
+#: src/text.rs
 msgid "Administrator permission installs the runtime"
 msgstr "Нужны права администратора для установки"
 
@@ -405,6 +409,10 @@ msgstr "Права администратора не предоставлены.
 #: src/text.rs
 msgid "Administrator permission was declined. The update was not installed."
 msgstr "Права администратора не предоставлены. Обновление не установлено."
+
+#: src/text.rs
+msgid "Already installed"
+msgstr "Уже установлено"
 
 #: src/text.rs
 msgid "Also installs the Microsoft Visual C++ runtime"
@@ -491,12 +499,12 @@ msgid "Confirm the Windows prompt"
 msgstr "Подтвердите запрос Windows"
 
 #: src/text.rs
-msgid "Confirm your game folder before continuing."
-msgstr "Подтвердите папку игры, чтобы продолжить."
-
-#: src/text.rs
 msgid "Connected"
 msgstr "Подключено"
+
+#: src/text.rs
+msgid "Continues in the launcher"
+msgstr "Продолжится в лаунчере"
 
 #: src/text.rs
 msgid "Could not save the client channel"
@@ -513,6 +521,10 @@ msgstr "Не удалось запустить игру"
 #: src/text.rs
 msgid "Could not verify"
 msgstr "Не проверено"
+
+#: src/text.rs
+msgid "Done"
+msgstr "Готово"
 
 #: src/text.rs
 msgid "Downloading launcher update {version} · {percent}%"
@@ -566,6 +578,22 @@ msgstr "Игровая среда отсутствует"
 msgid "Game runtime outdated"
 msgstr "Игровая среда устарела"
 
+#: src/text.rs
+msgid "Generals Online for Generals"
+msgstr "Generals Online для Generals"
+
+#: src/text.rs
+msgid "Generals Online for Zero Hour"
+msgstr "Generals Online для Zero Hour"
+
+#: src/text.rs
+msgid "Generals Online is in your Start menu."
+msgstr "Generals Online есть в меню «Пуск»."
+
+#: src/text.rs
+msgid "Generals Online launcher"
+msgstr "Лаунчер Generals Online"
+
 #: src/text.rs ui/screens/installer.slint
 msgid "Install"
 msgstr "Установить"
@@ -601,6 +629,10 @@ msgstr "Установка обновления"
 #: src/text.rs
 msgid "Installing…"
 msgstr "Установка…"
+
+#: src/text.rs
+msgid "Installs a small Windows service."
+msgstr "Устанавливает небольшую службу Windows."
 
 #: src/text.rs
 msgid "Launch failed"
@@ -767,12 +799,12 @@ msgid "Server unavailable"
 msgstr "Сервер недоступен"
 
 #: src/text.rs
-msgid "Setup can only finish with Zero Hour for now. Go back and switch Zero Hour on."
-msgstr "Пока завершить установку можно только с Zero Hour. Вернитесь назад и включите Zero Hour."
-
-#: src/text.rs
 msgid "Setup finished, but the service state could not be verified. Reopen Options to check again."
 msgstr "Установка завершена, но состояние службы проверить не удалось. Откройте настройки снова."
+
+#: src/text.rs
+msgid "Setup is complete. The launcher installs the game files when you open it."
+msgstr "Установка завершена. Лаунчер установит файлы игры, когда вы его откроете."
 
 #: src/text.rs
 msgid "Starting the download…"
@@ -955,6 +987,10 @@ msgid "Zero Hour needs the Microsoft Visual C++ runtime (x86)."
 msgstr "Zero Hour требуется среда Microsoft Visual C++ (x86)."
 
 #: src/text.rs
+msgid "{item} could not be installed: {message}"
+msgstr "Не удалось установить {item}: {message}"
+
+#: src/text.rs
 msgid "{name} was not found in the game folder. Game updates are not part of this build yet."
 msgstr "{name} не найден в папке игры. Обновления игры в эту сборку пока не входят."
 
@@ -975,6 +1011,14 @@ msgstr "Закрыть"
 msgid "Minimise"
 msgstr "Свернуть"
 
+#: ui/screens/installer.slint
+msgid "Admin"
+msgstr "Админ"
+
+#: ui/screens/installer.slint
+msgid "Administrator permission was declined. Nothing was installed or changed."
+msgstr "В правах администратора отказано. Ничего не было установлено или изменено."
+
 #: ui/screens/installer.slint ui/screens/options.slint
 msgid "Anti-cheat"
 msgstr "Античит"
@@ -991,6 +1035,14 @@ msgstr "Будут настроены обе игры."
 msgid "Browse…"
 msgstr "Обзор…"
 
+#: ui/screens/installer.slint
+msgid "Built into the game client. Nothing extra to install."
+msgstr "Встроен в игровой клиент. Ничего дополнительно устанавливать не нужно."
+
+#: ui/screens/installer.slint
+msgid "CHOOSE YOUR ANTI-CHEAT"
+msgstr "ВЫБЕРИТЕ АНТИЧИТ"
+
 #: ui/screens/installer.slint ui/screens/options.slint
 msgid "Cancel"
 msgstr "Отмена"
@@ -1000,32 +1052,36 @@ msgid "Change folder…"
 msgstr "Сменить папку…"
 
 #: ui/screens/installer.slint
-msgid "Check the details before your setup is saved."
-msgstr "Проверьте данные, прежде чем настройка будет сохранена."
-
-#: ui/screens/installer.slint ui/screens/options.slint
-msgid "Community patch"
-msgstr "Community patch"
+msgid "Desktop shortcut"
+msgstr "Ярлык на рабочем столе"
 
 #: ui/screens/installer.slint
 msgid "Detected"
 msgstr "Определён"
 
 #: ui/screens/installer.slint
-msgid "Executable version"
-msgstr "Версия exe"
+msgid "Easy Anti-Cheat is provided by Epic Games under its own terms."
+msgstr "Easy Anti-Cheat предоставляется Epic Games на её собственных условиях."
+
+#: ui/screens/installer.slint
+msgid "Easy Anti-Cheat terms"
+msgstr "Условия Easy Anti-Cheat"
+
+#: ui/screens/installer.slint
+msgid "Epic's anti-cheat service. Installs a small Windows service."
+msgstr "Античит-сервис Epic. Устанавливает небольшую службу Windows."
+
+#: ui/screens/installer.slint
+msgid "Exit"
+msgstr "Выйти"
 
 #: ui/screens/installer.slint
 msgid "FIND YOUR GAMES"
 msgstr "НАЙДИТЕ СВОИ ИГРЫ"
 
 #: ui/screens/installer.slint
-msgid "Finish setup"
-msgstr "Завершить настройку"
-
-#: ui/screens/installer.slint
-msgid "Folder"
-msgstr "Папка"
+msgid "For the launcher and the game: sends where it crashed and its state at that moment, to help fix bugs. Your account name is not attached. Turn this off any time in Options."
+msgstr "Для лаунчера и игры: отправляет, где произошёл сбой и каким было состояние в тот момент, чтобы помочь исправить ошибки. Имя учётной записи не прикрепляется. Это можно отключить в любое время в настройках."
 
 #: ui/screens/installer.slint
 msgid "Game settings"
@@ -1034,6 +1090,10 @@ msgstr "Настройки игры"
 #: ui/screens/installer.slint ui/screens/launcher.slint
 msgid "Games"
 msgstr "Игры"
+
+#: ui/screens/installer.slint
+msgid "Generals Online Anti-Cheat needs no extra terms."
+msgstr "Generals Online Anti-Cheat не требует дополнительных условий."
 
 #: ui/screens/installer.slint
 msgid "Generals Online Setup"
@@ -1059,6 +1119,22 @@ msgstr "Generals будет настроена."
 msgid "Get started"
 msgstr "Начать"
 
+#: ui/screens/installer.slint
+msgid "Hide privacy policy"
+msgstr "Скрыть политику конфиденциальности"
+
+#: ui/screens/installer.slint
+msgid "Hide terms"
+msgstr "Скрыть условия"
+
+#: ui/screens/installer.slint
+msgid "I accept the Easy Anti-Cheat terms"
+msgstr "Я принимаю условия Easy Anti-Cheat"
+
+#: ui/screens/installer.slint
+msgid "INSTALLING…"
+msgstr "УСТАНОВКА…"
+
 #: ui/screens/installer.slint ui/screens/options.slint
 msgid "Language"
 msgstr "Язык"
@@ -1076,8 +1152,20 @@ msgid "Not found"
 msgstr "Не найдено"
 
 #: ui/screens/installer.slint
-msgid "Nothing is downloaded or installed yet."
-msgstr "Пока ничего не загружается и не устанавливается."
+msgid "Nothing on your PC has changed yet."
+msgstr "На вашем ПК пока ничего не изменилось."
+
+#: ui/screens/installer.slint
+msgid "Online games need one. You can change it later in Options."
+msgstr "Он нужен для онлайн-игр. Его можно сменить позже в настройках."
+
+#: ui/screens/installer.slint
+msgid "Open Generals Online"
+msgstr "Открыть Generals Online"
+
+#: ui/screens/installer.slint
+msgid "Open source · GPL v3"
+msgstr "Открытый исходный код · GPL v3"
 
 #: ui/screens/installer.slint
 msgid "Pick at least one game folder to continue."
@@ -1088,24 +1176,80 @@ msgid "Pick the folder that contains generals.exe."
 msgstr "Выберите папку, где лежит generals.exe."
 
 #: ui/screens/installer.slint
-msgid "REVIEW YOUR SETUP."
-msgstr "ПРОВЕРЬТЕ НАСТРОЙКУ."
+msgid "Proprietary license · needs administrator"
+msgstr "Проприетарная лицензия · нужны права администратора"
+
+#: ui/screens/installer.slint
+msgid "READY TO INSTALL"
+msgstr "ГОТОВО К УСТАНОВКЕ"
 
 #: ui/screens/installer.slint
 msgid "Ranked matchmaking, lobbies and a maintained game client for Generals and Zero Hour. Setup takes about a minute."
 msgstr "Рейтинговые матчи, лобби и поддерживаемый игровой клиент для Generals и Zero Hour. Установка займёт около минуты."
 
 #: ui/screens/installer.slint
+msgid "Recommended"
+msgstr "Рекомендуется"
+
+#: ui/screens/installer.slint
+msgid "Restart Windows before you play online: an installer asked for it."
+msgstr "Перезагрузите Windows перед игрой по сети: этого потребовал установщик."
+
+#: ui/screens/installer.slint
+msgid "SETUP COULDN'T INSTALL"
+msgstr "УСТАНОВКА НЕ УДАЛАСЬ"
+
+#: ui/screens/installer.slint
+msgid "Send crash reports"
+msgstr "Отправлять отчёты о сбоях"
+
+#: ui/screens/installer.slint
+msgid "Set up"
+msgstr "Настроено"
+
+#: ui/screens/installer.slint
 msgid "Set up this game"
 msgstr "Настроить эту игру"
+
+#: ui/screens/installer.slint
+msgid "Setup progress"
+msgstr "Ход установки"
+
+#: ui/screens/installer.slint
+msgid "Setup stops after the current item."
+msgstr "Установка остановится после текущего шага."
+
+#: ui/screens/installer.slint
+msgid "Setup will set up Generals and Zero Hour."
+msgstr "Установщик настроит Generals и Zero Hour."
+
+#: ui/screens/installer.slint
+msgid "Setup will set up Generals."
+msgstr "Установщик настроит Generals."
+
+#: ui/screens/installer.slint
+msgid "Setup will set up Zero Hour."
+msgstr "Установщик настроит Zero Hour."
+
+#: ui/screens/installer.slint
+msgid "Show privacy policy"
+msgstr "Показать политику конфиденциальности"
+
+#: ui/screens/installer.slint
+msgid "Show terms"
+msgstr "Показать условия"
 
 #: ui/screens/installer.slint
 msgid "Skipped"
 msgstr "Пропущено"
 
 #: ui/screens/installer.slint
-msgid "This is my Zero Hour folder."
-msgstr "Это моя папка Zero Hour."
+msgid "Start menu shortcut"
+msgstr "Ярлык в меню «Пуск»"
+
+#: ui/screens/installer.slint
+msgid "Try again"
+msgstr "Повторить"
 
 #: ui/screens/installer.slint
 msgid "Use the folder we found"
@@ -1124,16 +1268,12 @@ msgid "Welcome"
 msgstr "Начало"
 
 #: ui/screens/installer.slint
-msgid "What happens"
-msgstr "Что произойдёт"
+msgid "Windows asks for administrator permission once"
+msgstr "Windows один раз запросит права администратора"
 
 #: ui/screens/installer.slint
-msgid "Your game files are only read, never changed."
-msgstr "Файлы игры только читаются, но не изменяются."
-
-#: ui/screens/installer.slint
-msgid "Your game folder and language are saved for this launcher."
-msgstr "Папка игры и язык сохраняются для этого лаунчера."
+msgid "YOU'RE READY TO PLAY"
+msgstr "ВСЁ ГОТОВО К ИГРЕ"
 
 #: ui/screens/installer.slint
 msgid "Zero Hour will be set up."
@@ -1225,6 +1365,10 @@ msgstr "Применяется сразу и сохраняется для эт�
 #: ui/screens/options.slint
 msgid "Apply"
 msgstr "Применить"
+
+#: ui/screens/options.slint
+msgid "Community patch"
+msgstr "Community patch"
 
 #: ui/screens/options.slint
 msgid "Community patch: {}"

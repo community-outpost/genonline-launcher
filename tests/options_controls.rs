@@ -54,7 +54,7 @@ fn press(app: &App, key: Key) {
 /// Sets the globals the way the app does and opens Options on `tab`.
 fn open(app: &App, tab: i32, model: &OptionsModel) {
     app.window().set_size(slint::LogicalSize::new(1280., 800.));
-    app.set_stage(3);
+    app.set_stage(4);
     app.set_launcher_view(1);
     app.set_options_tab(tab);
     app.set_game_path(r"C:\Demo\Zero Hour (test)".into());

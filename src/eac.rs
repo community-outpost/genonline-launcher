@@ -18,6 +18,128 @@ use std::{
     time::Duration,
 };
 
+/// The Authenticode signer (the leaf certificate's simple display name) an Easy Anti-Cheat setup
+/// must carry before the elevated setup helper runs it. ASSUMPTION: no signed Easy Anti-Cheat setup
+/// is in the repository to read the exact name from; check this against a real
+/// `EasyAntiCheat_EOS_Setup.exe` (Properties > Digital Signatures) before release.
+pub const SIGNER: &str = "Epic Games Inc.";
+/// Why an Easy Anti-Cheat setup is not run elevated.
+pub const SETUP_NOT_VERIFIED: &str = "The Easy Anti-Cheat setup failed verification.";
+
+/// Opens `path` for reading so that others can read it but not write to, rename or delete it while
+/// the handle lives (the same lock as the staged Visual C++ runtime).
+pub fn open_locked(path: &Path) -> io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_SHARE_READ only.
+        options.share_mode(1);
+    }
+    options.open(path)
+}
+
+/// Checks the Authenticode signature of the opened setup (`WinVerifyTrust`, no UI) and that its
+/// signer is [`SIGNER`]. The file is verified through the locked handle, so the bytes checked are
+/// the bytes that run. Revocation is not checked (no other launcher code checks it; a machine
+/// without a network connection would fail).
+#[cfg(windows)]
+pub fn verify_setup_signature(setup: &std::fs::File, path: &Path) -> Result<(), String> {
+    use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
+    use windows_sys::Win32::Security::{
+        Cryptography::{CERT_NAME_SIMPLE_DISPLAY_TYPE, CertGetNameStringW},
+        WinTrust::{
+            WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_FILE_INFO, WTD_CHOICE_FILE,
+            WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY, WTD_UI_NONE,
+            WTHelperGetProvSignerFromChain, WTHelperProvDataFromStateData, WinVerifyTrust,
+        },
+    };
+    let refused = |detail: String| {
+        log::warning(
+            "Anti-cheat",
+            &format!("Setup refused ({}): {detail}", path.display()),
+        );
+        Err(SETUP_NOT_VERIFIED.to_owned())
+    };
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: the structures are zero-initialised and filled as WinVerifyTrust documents; the
+    // path buffer and the file handle outlive both calls; the state is always closed with
+    // WTD_STATEACTION_CLOSE; the signer pointers are read only while that state is open.
+    unsafe {
+        let mut file = WINTRUST_FILE_INFO {
+            cbStruct: std::mem::size_of::<WINTRUST_FILE_INFO>() as u32,
+            pcwszFilePath: wide.as_ptr(),
+            hFile: setup.as_raw_handle(),
+            ..Default::default()
+        };
+        let mut data = WINTRUST_DATA {
+            cbStruct: std::mem::size_of::<WINTRUST_DATA>() as u32,
+            dwUIChoice: WTD_UI_NONE,
+            fdwRevocationChecks: WTD_REVOKE_NONE,
+            dwUnionChoice: WTD_CHOICE_FILE,
+            dwStateAction: WTD_STATEACTION_VERIFY,
+            ..Default::default()
+        };
+        data.Anonymous.pFile = &mut file;
+        let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+        let status = WinVerifyTrust(
+            std::ptr::null_mut(),
+            &mut action,
+            (&mut data as *mut WINTRUST_DATA).cast(),
+        );
+        let mut signer_name = None;
+        if status == 0 {
+            let provider = WTHelperProvDataFromStateData(data.hWVTStateData);
+            let signer = if provider.is_null() {
+                std::ptr::null_mut()
+            } else {
+                WTHelperGetProvSignerFromChain(provider, 0, 0, 0)
+            };
+            if !signer.is_null() && (*signer).csCertChain > 0 && !(*signer).pasCertChain.is_null() {
+                let cert = (*(*signer).pasCertChain).pCert;
+                if !cert.is_null() {
+                    let mut buffer = [0u16; 256];
+                    let len = CertGetNameStringW(
+                        cert,
+                        CERT_NAME_SIMPLE_DISPLAY_TYPE,
+                        0,
+                        std::ptr::null(),
+                        buffer.as_mut_ptr(),
+                        buffer.len() as u32,
+                    );
+                    if len > 1 {
+                        signer_name = Some(String::from_utf16_lossy(&buffer[..len as usize - 1]));
+                    }
+                }
+            }
+        }
+        data.dwStateAction = WTD_STATEACTION_CLOSE;
+        WinVerifyTrust(
+            std::ptr::null_mut(),
+            &mut action,
+            (&mut data as *mut WINTRUST_DATA).cast(),
+        );
+        if status != 0 {
+            return refused(format!("WinVerifyTrust returned {status:#010x}"));
+        }
+        match signer_name {
+            Some(name) if name == SIGNER => Ok(()),
+            Some(name) => refused(format!("signed by {name:?}, not {SIGNER:?}")),
+            None => refused("the signer is unknown".to_owned()),
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn verify_setup_signature(_setup: &std::fs::File, _path: &Path) -> Result<(), String> {
+    Err(SETUP_NOT_VERIFIED.to_owned())
+}
+
 /// Component name stored in the pending-restart marker.
 pub const COMPONENT: &str = "Easy Anti-Cheat";
 pub const RESTART_REQUIRED_EXIT_CODE: i32 = 3010;
@@ -103,6 +225,15 @@ impl EacLocations {
                 .join("EasyAntiCheat")
                 .join("EasyAntiCheat_EOS_Setup.exe"),
         }
+    }
+
+    /// The installed Easy Anti-Cheat service executable (`%ProgramFiles(x86)%\EasyAntiCheat_EOS\
+    /// EasyAntiCheat_EOS.exe`), when present. Only administrators can change it, so the elevated
+    /// setup helper may run it; it takes the setup's arguments.
+    pub fn service_setup() -> Option<PathBuf> {
+        crate::paths::program_files_x86()
+            .map(|pf| pf.join("EasyAntiCheat_EOS").join("EasyAntiCheat_EOS.exe"))
+            .filter(|path| path.is_file())
     }
 
     /// First existing candidate, in the C# order. The first one is the service executable
@@ -852,5 +983,31 @@ mod tests {
             failing.change(&fx.game, true, &never_running),
             Err(EacError::SetupDownload(_))
         ));
+    }
+
+    /// S1: the setup the elevated helper runs is held open so it cannot be changed, renamed or
+    /// deleted, and an unsigned file fails verification.
+    #[cfg(windows)]
+    #[test]
+    fn a_locked_setup_denies_writes_and_an_unsigned_one_fails_verification() {
+        let dir = tempfile::tempdir().unwrap();
+        let setup = dir.path().join("EasyAntiCheat_EOS_Setup.exe");
+        std::fs::write(&setup, b"MZ inert test fixture, not signed").unwrap();
+        let locked = open_locked(&setup).unwrap();
+        let write = std::fs::OpenOptions::new().write(true).open(&setup);
+        // ERROR_SHARING_VIOLATION.
+        assert_eq!(write.unwrap_err().raw_os_error(), Some(32));
+        assert!(std::fs::remove_file(&setup).is_err());
+        assert_eq!(
+            verify_setup_signature(&locked, &setup),
+            Err(SETUP_NOT_VERIFIED.to_owned())
+        );
+        drop(locked);
+        assert!(std::fs::OpenOptions::new().write(true).open(&setup).is_ok());
+    }
+
+    #[test]
+    fn the_expected_signer_is_epic_games() {
+        assert!(SIGNER.starts_with("Epic Games"));
     }
 }

@@ -229,6 +229,10 @@ pub struct LauncherSettingsFile {
     /// Per-client launch configuration (`launcher.json` `clients`).
     #[serde(deserialize_with = "nullable")]
     pub clients: ClientsConfig,
+    /// "Send crash reports" (setup's Ready step, later Options). Use
+    /// [`Self::send_crash_reports`]: a file without the key means on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    send_crash_reports: Option<bool>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -339,12 +343,23 @@ impl Default for LauncherSettingsFile {
             old_width: 0,
             old_height: 0,
             clients: ClientsConfig::default(),
+            send_crash_reports: None,
             extra: Map::new(),
         }
     }
 }
 
 impl LauncherSettingsFile {
+    /// Crash reports are sent unless switched off; a missing key means on.
+    pub fn send_crash_reports(&self) -> bool {
+        self.send_crash_reports.unwrap_or(true)
+    }
+
+    /// Written as `true` or `false`, never left out once chosen.
+    pub fn set_send_crash_reports(&mut self, on: bool) {
+        self.send_crash_reports = Some(on);
+    }
+
     /// The selected client; live when nothing was chosen.
     pub fn channel(&self) -> Channel {
         self.channel.unwrap_or(Channel::Live)
@@ -585,6 +600,39 @@ mod tests {
         assert_eq!(loaded.plugins.anticheat, "goanticheat");
         assert_eq!(loaded.render.fps_limit, 30);
         assert_eq!(loaded.extra["keep"], 1);
+    }
+
+    #[test]
+    fn send_crash_reports_is_on_when_missing_and_saved_at_the_top_level() {
+        // A file without the key (every file before setup v2) means on.
+        assert!(
+            LauncherSettingsFile::parse("{}")
+                .unwrap()
+                .send_crash_reports()
+        );
+        assert!(LauncherSettingsFile::default().send_crash_reports());
+        assert!(
+            !LauncherSettingsFile::parse(r#"{"send_crash_reports":false}"#)
+                .unwrap()
+                .send_crash_reports()
+        );
+        // Switched off: written as `false` at the top level, every other key kept.
+        let mut file =
+            LauncherSettingsFile::parse(r#"{"channel":"test","future_top":{"a":[1,2]}}"#).unwrap();
+        file.set_send_crash_reports(false);
+        let saved: Value = serde_json::from_str(&file.to_pretty_json()).unwrap();
+        assert_eq!(saved["send_crash_reports"], Value::Bool(false));
+        assert_eq!(saved["channel"], "test");
+        assert_eq!(saved["future_top"], serde_json::json!({"a": [1, 2]}));
+        // Switched on: written as `true`, not left out.
+        file.set_send_crash_reports(true);
+        let saved: Value = serde_json::from_str(&file.to_pretty_json()).unwrap();
+        assert_eq!(saved["send_crash_reports"], Value::Bool(true));
+        assert!(
+            LauncherSettingsFile::parse(&file.to_pretty_json())
+                .unwrap()
+                .send_crash_reports()
+        );
     }
 
     #[test]

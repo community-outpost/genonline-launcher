@@ -1,8 +1,9 @@
 use generals_online_prototype::{
     Language,
-    app_state::FolderSource,
+    app_state::{AntiCheat, FolderSource, Game, ReadyItem, ReadyStep},
     detect::Origin,
     diagnostics::{CheckResult, DiagnosticsResult, GraphicsAdapter, NatType, view},
+    install::{Finished, LineState},
     integrity::IntegrityResult,
     mapcache,
     options_text::{self, Latest},
@@ -23,6 +24,99 @@ slint::include_modules!();
 mod home_fixture;
 use home_fixture::{Eac, Fail, HomeFixture, NEXT_LAUNCHER, Net, PatchFix, Rt, Upd};
 
+/// Setup after the Install click (stages 5 to 7).
+#[derive(Clone, Copy, PartialEq)]
+enum InstallFix {
+    None,
+    /// Installing, mid-way: the runtime done, Easy Anti-Cheat running.
+    Midway,
+    /// Couldn't install: Easy Anti-Cheat failed.
+    Failed,
+    /// Finished: both games, Easy Anti-Cheat, the Start menu shortcut created.
+    Both,
+    /// Finished: Generals only, Generals Online Anti-Cheat, no Start menu shortcut, a restart.
+    GeneralsOnly,
+}
+
+/// Sets the Installing, Couldn't install or Finished properties of a fixture, as the launcher
+/// does (`apply_install`, `install_row`).
+fn apply_install_fixture(app: &App, fix: InstallFix, language: Language) {
+    let midway = [
+        LineState::Done,
+        LineState::Working,
+        LineState::Waiting,
+        LineState::Waiting,
+        LineState::Waiting,
+    ];
+    if fix == InstallFix::Midway {
+        let rows: Vec<ReadyRow> = ready_fixture(ReadyFix::EacBoth, language)
+            .into_iter()
+            .zip(midway)
+            .map(|(row, state)| ReadyRow {
+                status: text::install_status(state, false, language).into(),
+                done: state == LineState::Done,
+                state: match state {
+                    LineState::Waiting => 1,
+                    LineState::Working => 2,
+                    LineState::Done => 3,
+                    LineState::Failed => 4,
+                    LineState::Later => 5,
+                },
+                ..row
+            })
+            .collect();
+        app.set_ready_steps(ModelRc::new(VecModel::from(rows)));
+        app.set_install_item("Easy Anti-Cheat".into());
+        app.set_install_fraction(0.3);
+    }
+    app.set_install_cancelling(false);
+    app.set_install_error(if fix == InstallFix::Failed {
+        text::install_failure(
+            "Easy Anti-Cheat",
+            "The Easy Anti-Cheat setup exited with code 1603.",
+            language,
+        )
+        .into()
+    } else {
+        "".into()
+    });
+    let finished = match fix {
+        InstallFix::Both => Some(Finished {
+            start_game: Game::ZeroHour,
+            start_menu_shortcut: true,
+            games: vec![Game::Generals, Game::ZeroHour],
+            anticheat: AntiCheat::Easy,
+            restart_required: false,
+            zero_hour: None,
+        }),
+        InstallFix::GeneralsOnly => Some(Finished {
+            start_game: Game::Generals,
+            start_menu_shortcut: false,
+            games: vec![Game::Generals],
+            anticheat: AntiCheat::GeneralsOnline,
+            restart_required: true,
+            zero_hour: None,
+        }),
+        _ => None,
+    };
+    app.set_finished_lead(
+        finished
+            .as_ref()
+            .map(|f| text::finished_lead(f.start_menu_shortcut, language))
+            .unwrap_or_default()
+            .into(),
+    );
+    let chips: Vec<slint::SharedString> = finished
+        .as_ref()
+        .map(|f| text::finished_chips(f, language))
+        .unwrap_or_default()
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    app.set_finished_chips(ModelRc::new(VecModel::from(chips)));
+    app.set_finished_restart(finished.as_ref().is_some_and(|f| f.restart_required));
+}
+
 /// The games of the setup's Games step.
 #[derive(Clone, Copy, PartialEq)]
 enum GamesFix {
@@ -36,6 +130,57 @@ enum GamesFix {
     Skipped,
     /// Zero Hour picked by hand, its cog menu open (with "Use the folder we found").
     Menu,
+}
+
+/// What the setup's Ready step lists.
+#[derive(Clone, Copy, PartialEq)]
+enum ReadyFix {
+    /// Easy Anti-Cheat and both games; the Visual C++ runtime still to install (administrator).
+    EacBoth,
+    /// Generals Online Anti-Cheat and Zero Hour alone; the runtime already installed.
+    GoOne,
+}
+
+const ZERO_HOUR_FOLDER: &str =
+    r"C:\Demo\Steam\steamapps\common\Command & Conquer Generals - Zero Hour (screenshot fixture)";
+const GENERALS_FOLDER: &str = r"C:\Demo\EA Games\Command and Conquer Generals (screenshot fixture)";
+
+/// The lines of the Ready step for a fixture, as the launcher builds them.
+fn ready_fixture(fix: ReadyFix, language: Language) -> Vec<ReadyRow> {
+    let step = |item, admin, done| ReadyStep { item, admin, done };
+    let steps = match fix {
+        ReadyFix::EacBoth => vec![
+            step(ReadyItem::Runtime, true, false),
+            step(ReadyItem::EasyAntiCheat, true, false),
+            step(ReadyItem::Launcher, false, false),
+            step(ReadyItem::Game(Game::Generals), false, false),
+            step(ReadyItem::Game(Game::ZeroHour), false, false),
+        ],
+        ReadyFix::GoOne => vec![
+            step(ReadyItem::Runtime, false, true),
+            step(ReadyItem::Launcher, false, false),
+            step(ReadyItem::Game(Game::ZeroHour), false, false),
+        ],
+    };
+    steps
+        .into_iter()
+        .map(|step| {
+            let folder = match step.item {
+                ReadyItem::Game(Game::Generals) => Some(std::path::Path::new(GENERALS_FOLDER)),
+                ReadyItem::Game(Game::ZeroHour) => Some(std::path::Path::new(ZERO_HOUR_FOLDER)),
+                _ => None,
+            };
+            let (name, note, status) = text::ready_line(step, folder, language);
+            ReadyRow {
+                name: name.into(),
+                note: note.into(),
+                admin: step.admin,
+                status: status.into(),
+                done: step.done,
+                state: 0,
+            }
+        })
+        .collect()
 }
 
 /// The rows of the Games step (Generals, Zero Hour) for a fixture.
@@ -61,14 +206,14 @@ fn games_fixture(fix: GamesFix, language: Language) -> Vec<GameRow> {
     };
     let generals = |enabled| {
         row(
-            r"C:\Demo\EA Games\Command and Conquer Generals (screenshot fixture)",
+            GENERALS_FOLDER,
             FolderSource::Detected(Origin::EaRegistry),
             enabled,
             false,
         )
     };
     let steam = row(
-        r"C:\Demo\Steam\steamapps\common\Command & Conquer Generals - Zero Hour (screenshot fixture)",
+        ZERO_HOUR_FOLDER,
         FolderSource::Detected(Origin::Steam),
         true,
         false,
@@ -127,7 +272,17 @@ const LOCALIZED: &[&str] = &[
     "game-location",
     "game-location-both",
     "game-location-menu",
-    "review",
+    "anticheat",
+    "anticheat-terms",
+    "anticheat-go",
+    "ready",
+    "ready-go",
+    "ready-privacy",
+    "installing",
+    "declined",
+    "declined-failed",
+    "finished",
+    "finished-generals",
     "launcher-home",
     "launcher-home-generals",
     "launcher-home-offline",
@@ -184,7 +339,11 @@ struct Shot {
     name: &'static str,
     stage: i32,
     language: i32,
-    acknowledged: bool,
+    /// The Ready step's list and whether its privacy policy is unfolded.
+    ready: ReadyFix,
+    /// Installing, Couldn't install or Finished.
+    install: InstallFix,
+    privacy_open: bool,
     error: &'static str,
     launcher_view: i32,
     options_tab: i32,
@@ -198,6 +357,11 @@ struct Shot {
     prefs: PrefFix,
     /// The games of the game-location page (the Games step).
     games: GamesFix,
+    /// The anti-cheat step: the card picked (0 Easy Anti-Cheat, 1 Generals Online Anti-Cheat),
+    /// the Easy Anti-Cheat terms accepted and unfolded.
+    anticheat: i32,
+    eac_accepted: bool,
+    eac_terms_open: bool,
     /// The update state of the launcher home.
     update: Upd,
     /// Network and game state of the launcher home.
@@ -234,7 +398,9 @@ const BASE: Shot = Shot {
     name: "",
     stage: 0,
     language: 0,
-    acknowledged: false,
+    ready: ReadyFix::EacBoth,
+    install: InstallFix::None,
+    privacy_open: false,
     error: "",
     launcher_view: 0,
     options_tab: 1,
@@ -243,6 +409,9 @@ const BASE: Shot = Shot {
     game: 0,
     prefs: PrefFix::Clean,
     games: GamesFix::OneMissing,
+    anticheat: 0,
+    eac_accepted: false,
+    eac_terms_open: false,
     update: Upd::UpToDate,
     net: Net::Online,
     eac: Eac::Installed,
@@ -612,228 +781,368 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
-            name: "review",
+            name: "anticheat",
             stage: 2,
             ..BASE
         },
         Shot {
-            name: "review-acknowledged",
+            name: "anticheat-terms",
             stage: 2,
-            acknowledged: true,
+            eac_accepted: true,
+            eac_terms_open: true,
             ..BASE
         },
         Shot {
-            name: "review-error",
+            name: "anticheat-go",
             stage: 2,
-            error: "Confirm your game folder before continuing.",
+            anticheat: 1,
+            ..BASE
+        },
+        Shot {
+            name: "anticheat-de",
+            stage: 2,
+            language: 1,
+            ..BASE
+        },
+        Shot {
+            name: "anticheat-terms-de",
+            stage: 2,
+            language: 1,
+            eac_accepted: true,
+            eac_terms_open: true,
+            ..BASE
+        },
+        Shot {
+            name: "anticheat-go-de",
+            stage: 2,
+            language: 1,
+            anticheat: 1,
+            ..BASE
+        },
+        Shot {
+            name: "ready",
+            stage: 3,
+            games: GamesFix::Both,
+            eac_accepted: true,
+            ..BASE
+        },
+        Shot {
+            name: "ready-go",
+            stage: 3,
+            anticheat: 1,
+            ready: ReadyFix::GoOne,
+            ..BASE
+        },
+        Shot {
+            name: "ready-privacy",
+            stage: 3,
+            games: GamesFix::Both,
+            eac_accepted: true,
+            privacy_open: true,
+            ..BASE
+        },
+        Shot {
+            name: "ready-error",
+            stage: 3,
+            anticheat: 1,
+            ready: ReadyFix::GoOne,
+            error: "The Generals folder must contain generals.exe and INI.big.",
+            ..BASE
+        },
+        Shot {
+            name: "installing",
+            stage: 5,
+            install: InstallFix::Midway,
+            ..BASE
+        },
+        Shot {
+            name: "installing-de",
+            stage: 5,
+            language: 1,
+            install: InstallFix::Midway,
+            ..BASE
+        },
+        Shot {
+            name: "declined",
+            stage: 7,
+            ..BASE
+        },
+        Shot {
+            name: "declined-de",
+            stage: 7,
+            language: 1,
+            ..BASE
+        },
+        Shot {
+            name: "declined-failed",
+            stage: 7,
+            install: InstallFix::Failed,
+            ..BASE
+        },
+        Shot {
+            name: "declined-failed-de",
+            stage: 7,
+            language: 1,
+            install: InstallFix::Failed,
+            ..BASE
+        },
+        Shot {
+            name: "finished",
+            stage: 6,
+            install: InstallFix::Both,
+            ..BASE
+        },
+        Shot {
+            name: "finished-de",
+            stage: 6,
+            language: 1,
+            install: InstallFix::Both,
+            ..BASE
+        },
+        Shot {
+            name: "finished-generals",
+            stage: 6,
+            install: InstallFix::GeneralsOnly,
+            ..BASE
+        },
+        Shot {
+            name: "finished-generals-de",
+            stage: 6,
+            language: 1,
+            install: InstallFix::GeneralsOnly,
+            ..BASE
+        },
+        Shot {
+            name: "ready-de",
+            stage: 3,
+            language: 1,
+            games: GamesFix::Both,
+            eac_accepted: true,
+            ..BASE
+        },
+        Shot {
+            name: "ready-go-de",
+            stage: 3,
+            language: 1,
+            anticheat: 1,
+            ready: ReadyFix::GoOne,
+            ..BASE
+        },
+        Shot {
+            name: "ready-privacy-de",
+            stage: 3,
+            language: 1,
+            games: GamesFix::Both,
+            eac_accepted: true,
+            privacy_open: true,
             ..BASE
         },
         Shot {
             name: "launcher-home",
-            stage: 3,
+            stage: 4,
             update: Upd::Available,
             ..BASE
         },
         Shot {
             name: "launcher-home-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             update: Upd::Available,
             ..BASE
         },
         Shot {
             name: "launcher-home-test",
-            stage: 3,
+            stage: 4,
             channel: 1,
             update: Upd::Available,
             ..BASE
         },
         Shot {
             name: "launcher-home-large",
-            stage: 3,
+            stage: 4,
             update: Upd::Available,
             size: (1280., 800.),
             ..BASE
         },
         Shot {
             name: "launcher-home-ready",
-            stage: 3,
+            stage: 4,
             ..BASE
         },
         Shot {
             name: "launcher-home-generals",
-            stage: 3,
+            stage: 4,
             game: 1,
             ..BASE
         },
         Shot {
             name: "launcher-home-test-channel",
-            stage: 3,
+            stage: 4,
             channel: 1,
             ..BASE
         },
         Shot {
             name: "launcher-home-running",
-            stage: 3,
+            stage: 4,
             net: Net::Running,
             ..BASE
         },
         Shot {
             name: "launcher-home-checking",
-            stage: 3,
+            stage: 4,
             net: Net::Checking,
             ..BASE
         },
         Shot {
             name: "launcher-home-offline",
-            stage: 3,
+            stage: 4,
             net: Net::Unavailable,
             ..BASE
         },
         Shot {
             name: "launcher-home-offline-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             net: Net::Unavailable,
             ..BASE
         },
         Shot {
             name: "launcher-home-running-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             net: Net::Running,
             ..BASE
         },
         Shot {
             name: "launcher-home-ready-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             ..BASE
         },
         Shot {
             name: "update-checking",
-            stage: 3,
+            stage: 4,
             update: Upd::Checking,
             ..BASE
         },
         Shot {
             name: "update-available",
-            stage: 3,
+            stage: 4,
             update: Upd::Available,
             ..BASE
         },
         Shot {
             name: "update-available-de",
-            stage: 3,
+            stage: 4,
             update: Upd::Available,
             language: 1,
             ..BASE
         },
         Shot {
             name: "update-downloading",
-            stage: 3,
+            stage: 4,
             update: Upd::Downloading,
             ..BASE
         },
         Shot {
             name: "update-downloading-de",
-            stage: 3,
+            stage: 4,
             update: Upd::Downloading,
             language: 1,
             ..BASE
         },
         Shot {
             name: "update-downloading-large",
-            stage: 3,
+            stage: 4,
             update: Upd::Downloading,
             size: (1280., 800.),
             ..BASE
         },
         Shot {
             name: "update-verifying",
-            stage: 3,
+            stage: 4,
             update: Upd::Verifying,
             ..BASE
         },
         Shot {
             name: "update-permission",
-            stage: 3,
+            stage: 4,
             update: Upd::Permission,
             ..BASE
         },
         Shot {
             name: "update-applying",
-            stage: 3,
+            stage: 4,
             update: Upd::Applying,
             ..BASE
         },
         Shot {
             name: "update-applying-de",
-            stage: 3,
+            stage: 4,
             update: Upd::Applying,
             language: 1,
             ..BASE
         },
         Shot {
             name: "update-rolled-back",
-            stage: 3,
+            stage: 4,
             update: Upd::RolledBack,
             ..BASE
         },
         Shot {
             name: "update-rolled-back-de",
-            stage: 3,
+            stage: 4,
             update: Upd::RolledBack,
             language: 1,
             ..BASE
         },
         Shot {
             name: "update-download-failed",
-            stage: 3,
+            stage: 4,
             update: Upd::DownloadFailed,
             ..BASE
         },
         Shot {
             name: "update-recovery",
-            stage: 3,
+            stage: 4,
             update: Upd::Recovery,
             ..BASE
         },
         Shot {
             name: "update-recovery-de",
-            stage: 3,
+            stage: 4,
             update: Upd::Recovery,
             language: 1,
             ..BASE
         },
         Shot {
             name: "update-service-down",
-            stage: 3,
+            stage: 4,
             update: Upd::ServiceDown,
             ..BASE
         },
         Shot {
             name: "update-up-to-date",
-            stage: 3,
+            stage: 4,
             update: Upd::UpToDate,
             ..BASE
         },
         Shot {
             name: "launcher-options-display",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             ..BASE
         },
         Shot {
             name: "launcher-options-content",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 4,
             ..BASE
         },
         Shot {
             name: "content-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_view: 1,
             options_tab: 4,
@@ -841,20 +1150,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "home-launcher-update",
-            stage: 3,
+            stage: 4,
             launcher_update: Notice::Available(NEXT_LAUNCHER),
             ..BASE
         },
         Shot {
             name: "home-launcher-update-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_update: Notice::Available(NEXT_LAUNCHER),
             ..BASE
         },
         Shot {
             name: "home-launcher-update-downloading",
-            stage: 3,
+            stage: 4,
             launcher_update: Notice::Downloading {
                 version: NEXT_LAUNCHER,
                 percent: 42,
@@ -863,20 +1172,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "home-patch-repair",
-            stage: 3,
+            stage: 4,
             patch: PatchFix::Missing,
             ..BASE
         },
         Shot {
             name: "home-patch-repair-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             patch: PatchFix::Unrecognized,
             ..BASE
         },
         Shot {
             name: "home-patch-repair-update-available",
-            stage: 3,
+            stage: 4,
             patch: PatchFix::Missing,
             update: Upd::Available,
             ..BASE
@@ -885,7 +1194,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // no test client. The facts of the bar's right column used to run off the window.
         Shot {
             name: "home-bar-warnings",
-            stage: 3,
+            stage: 4,
             update: Upd::Available,
             patch: PatchFix::Missing,
             eac: Eac::NotInstalled,
@@ -895,7 +1204,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "home-bar-warnings-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             update: Upd::Available,
             patch: PatchFix::Unrecognized,
@@ -907,7 +1216,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Anti-cheat service missing only: one amber row and a notice with the install button.
         Shot {
             name: "home-eac-missing",
-            stage: 3,
+            stage: 4,
             eac: Eac::NotInstalled,
             ..BASE
         },
@@ -915,46 +1224,46 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // fail with "was not found", so the row and the notice say so before it does.
         Shot {
             name: "home-eac-launcher-missing",
-            stage: 3,
+            stage: 4,
             eac_launcher_missing: true,
             ..BASE
         },
         Shot {
             name: "home-eac-restart",
-            stage: 3,
+            stage: 4,
             eac: Eac::Restart,
             ..BASE
         },
         // The launch failed with a long operating system message: the notice wraps it.
         Shot {
             name: "home-launch-error",
-            stage: 3,
+            stage: 4,
             fail: Fail::Launch,
             ..BASE
         },
         // A message longer than the panel: the notice area scrolls.
         Shot {
             name: "home-launch-error-long",
-            stage: 3,
+            stage: 4,
             fail: Fail::LaunchLong,
             ..BASE
         },
         Shot {
             name: "home-channel-error",
-            stage: 3,
+            stage: 4,
             fail: Fail::Channel,
             ..BASE
         },
         // The patch notes switch forced on: the tab bar appears under the title bar.
         Shot {
             name: "home-patch-notes",
-            stage: 3,
+            stage: 4,
             patch_notes: true,
             ..BASE
         },
         Shot {
             name: "home-patch-notes-warnings",
-            stage: 3,
+            stage: 4,
             patch_notes: true,
             update: Upd::Available,
             patch: PatchFix::Missing,
@@ -963,7 +1272,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-patch-notes",
-            stage: 3,
+            stage: 4,
             patch_notes: true,
             launcher_view: 1,
             options_tab: 0,
@@ -972,13 +1281,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // The window controls with the pointer over them (top-right corner).
         Shot {
             name: "caption-close-hover",
-            stage: 3,
+            stage: 4,
             pointer: Some((940., 16.)),
             ..BASE
         },
         Shot {
             name: "caption-minimize-hover",
-            stage: 3,
+            stage: 4,
             pointer: Some((894., 16.)),
             ..BASE
         },
@@ -990,7 +1299,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "content-patch-repair",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 4,
             patch: PatchFix::Missing,
@@ -998,7 +1307,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "content-patch-repair-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_view: 1,
             options_tab: 4,
@@ -1007,7 +1316,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "content-large",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 4,
             size: (1280., 800.),
@@ -1015,7 +1324,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "troubleshooting-running",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 5,
             diag: Diag::Running,
@@ -1023,7 +1332,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "troubleshooting-results",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 5,
             diag: Diag::Done,
@@ -1031,7 +1340,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "troubleshooting-results-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_view: 1,
             options_tab: 5,
@@ -1040,7 +1349,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "troubleshooting-results-large",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 5,
             diag: Diag::Done,
@@ -1049,21 +1358,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "launcher-options-large",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             size: (1280., 800.),
             ..BASE
         },
         Shot {
             name: "launcher-options-troubleshooting",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 5,
             ..BASE
         },
         Shot {
             name: "launcher-options-troubleshooting-eac-missing",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 5,
             net: Net::Unavailable,
@@ -1072,7 +1381,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "launcher-options-troubleshooting-eac-busy",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 5,
             eac: Eac::Busy,
@@ -1080,7 +1389,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "launcher-options-troubleshooting-eac-restart",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 5,
             eac: Eac::Restart,
@@ -1088,7 +1397,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "launcher-options-troubleshooting-eac-error-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_view: 1,
             options_tab: 5,
@@ -1098,65 +1407,65 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "home-runtime-missing",
-            stage: 3,
+            stage: 4,
             rt: Rt::Missing,
             ..BASE
         },
         Shot {
             name: "home-runtime-missing-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             rt: Rt::Missing,
             ..BASE
         },
         Shot {
             name: "home-runtime-outdated",
-            stage: 3,
+            stage: 4,
             rt: Rt::Outdated,
             ..BASE
         },
         Shot {
             name: "home-runtime-failed",
-            stage: 3,
+            stage: 4,
             rt: Rt::MissingFailed,
             ..BASE
         },
         Shot {
             name: "home-runtime-failed-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             rt: Rt::MissingFailed,
             ..BASE
         },
         Shot {
             name: "home-runtime-downloading",
-            stage: 3,
+            stage: 4,
             rt: Rt::Downloading,
             ..BASE
         },
         Shot {
             name: "home-runtime-permission-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             rt: Rt::Permission,
             ..BASE
         },
         Shot {
             name: "home-runtime-applying",
-            stage: 3,
+            stage: 4,
             rt: Rt::Applying,
             ..BASE
         },
         Shot {
             name: "home-runtime-update-available",
-            stage: 3,
+            stage: 4,
             rt: Rt::Missing,
             update: Upd::Available,
             ..BASE
         },
         Shot {
             name: "home-runtime-update-available-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             rt: Rt::Missing,
             update: Upd::Available,
@@ -1164,7 +1473,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "launcher-options-troubleshooting-runtime-missing",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 5,
             rt: Rt::Missing,
@@ -1172,7 +1481,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "launcher-options-troubleshooting-runtime-outdated-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_view: 1,
             options_tab: 5,
@@ -1181,7 +1490,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "launcher-options-troubleshooting-runtime-failed",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 5,
             rt: Rt::MissingFailed,
@@ -1189,7 +1498,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "launcher-options-troubleshooting-runtime-cancelled-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_view: 1,
             options_tab: 5,
@@ -1198,7 +1507,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "launcher-options-troubleshooting-runtime-restart",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 5,
             rt: Rt::RestartNote,
@@ -1206,7 +1515,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "launcher-options-troubleshooting-runtime-present-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_view: 1,
             options_tab: 5,
@@ -1214,14 +1523,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-gameplay",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 0,
             ..BASE
         },
         Shot {
             name: "options-gameplay-large",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 0,
             size: (1280., 800.),
@@ -1229,7 +1538,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-gameplay-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_view: 1,
             options_tab: 0,
@@ -1237,7 +1546,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-gameplay-de-large",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_view: 1,
             options_tab: 0,
@@ -1246,14 +1555,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-display",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 1,
             ..BASE
         },
         Shot {
             name: "options-display-large",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 1,
             size: (1280., 800.),
@@ -1261,7 +1570,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-display-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_view: 1,
             options_tab: 1,
@@ -1269,7 +1578,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-display-de-large",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_view: 1,
             options_tab: 1,
@@ -1278,14 +1587,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-audio",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 2,
             ..BASE
         },
         Shot {
             name: "options-audio-large",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 2,
             size: (1280., 800.),
@@ -1293,7 +1602,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-audio-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_view: 1,
             options_tab: 2,
@@ -1301,7 +1610,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-audio-de-large",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_view: 1,
             options_tab: 2,
@@ -1310,14 +1619,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-social",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 3,
             ..BASE
         },
         Shot {
             name: "options-social-large",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 3,
             size: (1280., 800.),
@@ -1325,7 +1634,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-social-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_view: 1,
             options_tab: 3,
@@ -1333,7 +1642,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-social-de-large",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_view: 1,
             options_tab: 3,
@@ -1343,7 +1652,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // The whole page at the design width (960): where long translations elide.
         Shot {
             name: "options-gameplay-long",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 0,
             size: (960., 1500.),
@@ -1351,7 +1660,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-display-long",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 1,
             size: (960., 1700.),
@@ -1359,7 +1668,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-social-long",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 3,
             size: (960., 900.),
@@ -1367,7 +1676,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-gameplay-tall",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 0,
             size: (1280., 1500.),
@@ -1375,7 +1684,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-display-tall",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 1,
             size: (1280., 1700.),
@@ -1383,7 +1692,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-display-tall-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_view: 1,
             options_tab: 1,
@@ -1392,7 +1701,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-social-tall",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 3,
             size: (1280., 900.),
@@ -1400,7 +1709,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-dirty",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 1,
             prefs: PrefFix::Dirty,
@@ -1408,7 +1717,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-dirty-large",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 0,
             prefs: PrefFix::Dirty,
@@ -1417,7 +1726,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-dirty-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_view: 1,
             options_tab: 2,
@@ -1426,7 +1735,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-dirty-de-large",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_view: 1,
             options_tab: 1,
@@ -1436,7 +1745,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-dirty-troubleshooting",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 5,
             prefs: PrefFix::Dirty,
@@ -1444,7 +1753,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-prompt-leave",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 1,
             prompt: 1,
@@ -1453,7 +1762,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-prompt-leave-de-large",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_view: 1,
             options_tab: 1,
@@ -1464,7 +1773,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-prompt-close",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 1,
             prompt: 5,
@@ -1473,7 +1782,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-prompt-close-de-large",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_view: 1,
             options_tab: 2,
@@ -1484,7 +1793,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-prompt-discard",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 0,
             prompt: 2,
@@ -1493,7 +1802,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-prompt-reset",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 2,
             prompt: 3,
@@ -1501,7 +1810,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-prompt-reset-all-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_view: 1,
             options_tab: 2,
@@ -1510,7 +1819,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-reset-staged",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 0,
             prefs: PrefFix::Reset,
@@ -1518,7 +1827,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-dependents-gameplay",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 0,
             size: (960., 1500.),
@@ -1527,7 +1836,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-dependents-display",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 1,
             size: (960., 1700.),
@@ -1536,7 +1845,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-game-running",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 1,
             prefs: PrefFix::Running,
@@ -1545,7 +1854,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-game-running-de-large",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_view: 1,
             options_tab: 3,
@@ -1556,7 +1865,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-settings-unreadable",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 2,
             prefs: PrefFix::Unreadable,
@@ -1564,7 +1873,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-save-failed-de",
-            stage: 3,
+            stage: 4,
             language: 1,
             launcher_view: 1,
             options_tab: 1,
@@ -1573,7 +1882,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Shot {
             name: "options-saved",
-            stage: 3,
+            stage: 4,
             launcher_view: 1,
             options_tab: 1,
             prefs: PrefFix::Saved,
@@ -1617,7 +1926,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             "".into()
         });
-        app.set_acknowledged(shot.acknowledged);
+        let rows = ready_fixture(shot.ready, Language::from_index(shot.language));
+        app.set_needs_admin(rows.iter().any(|row| row.admin && !row.done));
+        app.set_ready_steps(ModelRc::new(VecModel::from(rows)));
+        apply_install_fixture(&app, shot.install, Language::from_index(shot.language));
+        app.set_privacy_open(shot.privacy_open);
         app.set_error_message(shot.error.into());
         app.set_launcher_view(shot.launcher_view);
         app.set_options_tab(shot.options_tab);
@@ -1631,6 +1944,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Language::from_index(shot.language),
         ))));
         app.set_game_menu(if shot.games == GamesFix::Menu { 1 } else { -1 });
+        app.set_setup_anticheat(shot.anticheat);
+        app.set_eac_terms_accepted(shot.eac_accepted);
+        app.set_eac_terms_open(shot.eac_terms_open);
         app.set_exe_text("240117".into());
         app.set_exe_tone("green".into());
         let language = Language::from_index(shot.language);
