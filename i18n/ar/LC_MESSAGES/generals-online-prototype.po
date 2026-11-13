@@ -1015,6 +1015,38 @@ msgctxt "service"
 msgid "Unavailable"
 msgstr "غير متاحة"
 
+#: src/uninstall.rs
+msgid "Also delete downloaded game content, settings and logs ({size})"
+msgstr "احذف أيضًا محتوى اللعبة الذي تم تنزيله والإعدادات والسجلات ({size})"
+
+#: src/uninstall.rs
+msgid "Close the game before uninstalling Generals Online. Still running: {games}"
+msgstr "أغلق اللعبة قبل إلغاء تثبيت Generals Online. لا يزال قيد التشغيل: {games}"
+
+#: src/uninstall.rs
+msgid "Generals Online could not be uninstalled completely: {message}"
+msgstr "تعذر إلغاء تثبيت Generals Online بالكامل: {message}"
+
+#: src/uninstall.rs
+msgid "Generals Online was uninstalled."
+msgstr "تم إلغاء تثبيت Generals Online."
+
+#: src/uninstall.rs
+msgid "This removes the launcher, its shortcuts and its entry in Apps & features. Your games stay as they are."
+msgstr "سيؤدي هذا إلى إزالة المشغل واختصاراته وإدخاله في التطبيقات والميزات. تبقى ألعابك كما هي."
+
+#: src/uninstall.rs
+msgid "Uninstall"
+msgstr "إلغاء التثبيت"
+
+#: src/uninstall.rs
+msgid "Uninstall Generals Online?"
+msgstr "هل تريد إلغاء تثبيت Generals Online؟"
+
+#: src/uninstall.rs
+msgid "{value} GB"
+msgstr "{value} غيغابايت"
+
 #: ui/components/window.slint
 msgid "Close"
 msgstr "إغلاق"

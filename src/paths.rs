@@ -11,6 +11,8 @@ use std::{
 const DOCUMENTS_DATA_NAME: &str = "Command and Conquer Generals Zero Hour Data";
 const REGISTRY_KEY: &str = r"Software\GeneralsOnline";
 const REGISTRY_VALUE: &str = "InstallPath";
+/// The file name of the installed launcher (`updater::helper::HELPER_EXE` names the same file).
+pub const INSTALLED_EXE: &str = "GenOnlineLauncher.exe";
 
 /// Source of the redirected Documents and Local AppData folders.
 pub trait FolderProvider {
@@ -171,6 +173,17 @@ impl AppPaths {
         &self.local_root
     }
 
+    /// `%LOCALAPPDATA%\GeneralsOnline\GenOnlineLauncher.exe`: the installed launcher, in the same
+    /// folder as its data (LAUNCHER_LIFECYCLE §2.1 step 3, §5). Below the sandbox with `--data-dir`.
+    pub fn installed_exe(&self) -> PathBuf {
+        self.local_root.join(INSTALLED_EXE)
+    }
+
+    /// `GenOnlineLauncher.exe.old`: the replaced copy, kept until the next start (§6).
+    pub fn replaced_exe(&self) -> PathBuf {
+        self.local_root.join(format!("{INSTALLED_EXE}.old"))
+    }
+
     pub fn logs_dir(&self) -> PathBuf {
         self.local_root.join("Logs")
     }
@@ -304,6 +317,14 @@ mod tests {
             p.logs_dir(),
             PathBuf::from(r"C:\Users\x\AppData\Local\GeneralsOnline\Logs")
         );
+        assert_eq!(
+            p.installed_exe(),
+            PathBuf::from(r"C:\Users\x\AppData\Local\GeneralsOnline\GenOnlineLauncher.exe")
+        );
+        assert_eq!(
+            p.replaced_exe(),
+            PathBuf::from(r"C:\Users\x\AppData\Local\GeneralsOnline\GenOnlineLauncher.exe.old")
+        );
         assert!(p.override_root().is_none());
     }
 
@@ -321,6 +342,8 @@ mod tests {
             p.community_patch_cache(),
             p.pending_restart(),
             p.control_bar_state(),
+            p.installed_exe(),
+            p.replaced_exe(),
         ] {
             assert!(
                 crate::fsutil::is_strictly_within(dir.path(), &path),

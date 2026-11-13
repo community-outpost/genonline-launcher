@@ -57,6 +57,67 @@ pub fn write_current_user_string(_key: &str, _value: &str, _data: &str) -> std::
     ))
 }
 
+/// A registry value of a type the launcher writes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Value {
+    /// `REG_SZ`.
+    String(String),
+    /// `REG_DWORD`.
+    Dword(u32),
+}
+
+/// Every `REG_SZ`, `REG_EXPAND_SZ` and `REG_DWORD` value of the HKCU key `key`, in the order
+/// Windows lists them; other types are skipped. `None` when the key does not exist.
+#[cfg(windows)]
+pub fn read_current_user_values(key: &str) -> std::io::Result<Option<Vec<(String, Value)>>> {
+    use winreg::{RegKey, enums::*};
+    let subkey = match RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(key, KEY_READ) {
+        Ok(subkey) => subkey,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let mut values = Vec::new();
+    for entry in subkey.enum_values() {
+        let (name, raw) = entry?;
+        let value = match raw.vtype {
+            REG_SZ | REG_EXPAND_SZ => subkey.get_value::<String, _>(&name).map(Value::String),
+            REG_DWORD => subkey.get_value::<u32, _>(&name).map(Value::Dword),
+            _ => continue,
+        }?;
+        values.push((name, value));
+    }
+    Ok(Some(values))
+}
+
+#[cfg(not(windows))]
+pub fn read_current_user_values(_key: &str) -> std::io::Result<Option<Vec<(String, Value)>>> {
+    Ok(None)
+}
+
+/// Replaces the HKCU key `key` with exactly `values`: the key and everything below it is deleted
+/// first ([`delete_tree`]), then created again with the values.
+#[cfg(windows)]
+pub fn replace_current_user_values(key: &str, values: &[(String, Value)]) -> std::io::Result<()> {
+    use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+    delete_tree(Hive::CurrentUser, View::Default, key)?;
+    let (subkey, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(key)?;
+    for (name, value) in values {
+        match value {
+            Value::String(data) => subkey.set_value(name, data)?,
+            Value::Dword(data) => subkey.set_value(name, data)?,
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn replace_current_user_values(_key: &str, _values: &[(String, Value)]) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "The registry is only available on Windows",
+    ))
+}
+
 /// Reads a `REG_DWORD` value (`None` for any failure or another type).
 #[cfg(windows)]
 pub fn read_u32(hive: Hive, view: View, key: &str, value: &str) -> Option<u32> {
@@ -195,6 +256,32 @@ mod tests {
             delete_tree(Hive::CurrentUser, view, &unique).unwrap();
         }
         let _ = delete_tree(Hive::CurrentUser, View::Default, parent);
+    }
+
+    /// Uses a throwaway HKCU key of its own, never one the launcher or the game owns.
+    #[test]
+    fn replaced_values_read_back_and_replace_every_earlier_value() {
+        let key = format!(
+            r"Software\GeneralsOnline.LauncherTests\values-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        assert_eq!(read_current_user_values(&key).unwrap(), None);
+        write_current_user_string(&key, "Stale", "left over").unwrap();
+        let values = vec![
+            (
+                "DisplayName".to_owned(),
+                Value::String("Generals Online".into()),
+            ),
+            ("NoModify".to_owned(), Value::Dword(1)),
+        ];
+        replace_current_user_values(&key, &values).unwrap();
+        assert_eq!(read_current_user_values(&key).unwrap(), Some(values));
+        delete_tree(Hive::CurrentUser, View::Default, &key).unwrap();
+        assert_eq!(read_current_user_values(&key).unwrap(), None);
     }
 
     #[test]

@@ -38,6 +38,12 @@ fn main() {
             println!("cargo:rustc-link-arg-{kind}=/MANIFESTUAC:level='asInvoker'");
         }
     }
+    // The exe's own imports come from System32 only (Windows 10 1607 and later), never from the
+    // folder it runs from: the elevated helper copy runs from a user-writable staging folder
+    // (src/dll_search.rs). 0x800 = LOAD_LIBRARY_SEARCH_SYSTEM32.
+    if std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc") {
+        println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
+    }
     // The Windows 7 build delay-loads the DLLs whose functions Windows 7 lacks; src/win7_compat.rs
     // supplies replacements when they are missing (the shipped executable only).
     if std::env::var("CARGO_CFG_TARGET_VENDOR").is_ok_and(|vendor| vendor == "win7") {

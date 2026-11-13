@@ -7,6 +7,7 @@ use generals_online_prototype::{
     app_state::{self, GameMonitor, Home, LauncherState},
     config::UpdaterSettings,
     detect::{self, SystemSources},
+    dll_search,
     eac::{EacError, EacLocations, EacService, EacStatus, SystemEacRunner},
     install::{self, LineState},
     legacy, log,
@@ -21,7 +22,7 @@ use generals_online_prototype::{
     process::{self, ProcessTable, SystemProcessTable, SystemSpawner},
     restart,
     settings::json::GameSettingsFile,
-    shell, shortcut, text,
+    shell, shortcut, text, unelevated, uninstall,
     updater::{
         self, Cancel, ManifestCheck, Progress, Sources, UpdateClient, UpdateError,
         helper::{self, RunasElevator},
@@ -1551,11 +1552,37 @@ fn report_startup_error(message: &str) {
         .show();
 }
 
+/// What a start of the exe is, by its arguments.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    /// The elevated update or setup helper (spec 4.5): no window.
+    Helper,
+    /// `--uninstall` (LAUNCHER_LIFECYCLE §7): unelevated, no launcher window.
+    Uninstall,
+    /// The launcher.
+    Launcher,
+}
+
+fn mode(args: &[OsString]) -> Mode {
+    if helper::is_helper_invocation(args) {
+        Mode::Helper
+    } else if uninstall::is_invocation(args) {
+        Mode::Uninstall
+    } else {
+        Mode::Launcher
+    }
+}
+
 fn main() {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
-    // The elevated update helper (spec 4.5): same executable, no window.
-    if helper::is_helper_invocation(&args) {
-        std::process::exit(run_helper(&args));
+    match mode(&args) {
+        Mode::Helper => {
+            // Elevated: never load a DLL from the user-writable folder the helper runs from.
+            let dll_search = dll_search::restrict_to_system32();
+            std::process::exit(run_helper(&args, dll_search));
+        }
+        Mode::Uninstall => std::process::exit(run_uninstall(&args)),
+        Mode::Launcher => {}
     }
     if let Err(message) = run() {
         report_startup_error(&message);
@@ -1563,16 +1590,28 @@ fn main() {
     }
 }
 
-/// `--apply-update`, `--apply-initial-game-setup`, `--recover-update`, `--install-runtime` or
-/// `--apply-jobs`.
-fn run_helper(args: &[OsString]) -> i32 {
+#[cfg(windows)]
+fn run_uninstall(args: &[OsString]) -> i32 {
+    uninstall::run(args)
+}
+
+#[cfg(not(windows))]
+fn run_uninstall(_args: &[OsString]) -> i32 {
+    eprintln!("--uninstall is only available on Windows");
+    1
+}
+
+/// `--apply-update`, `--apply-initial-game-setup`, `--recover-update`, `--install-runtime`,
+/// `--apply-jobs` or `--serve-jobs`.
+fn run_helper(args: &[OsString], dll_search: std::io::Result<bool>) -> i32 {
     let command = helper::parse(args);
     let data_dir = match &command {
         Ok(
             helper::HelperCommand::Apply { data_dir, .. }
             | helper::HelperCommand::InstallRuntime { data_dir, .. }
             | helper::HelperCommand::Recover { data_dir, .. }
-            | helper::HelperCommand::ApplyJobs { data_dir, .. },
+            | helper::HelperCommand::ApplyJobs { data_dir, .. }
+            | helper::HelperCommand::ServeJobs { data_dir, .. },
         ) => data_dir.clone(),
         Err(_) => None,
     };
@@ -1584,6 +1623,17 @@ fn run_helper(args: &[OsString]) -> i32 {
         log::global().write(log::Level::Error, "Panic", &info.to_string(), None);
     }));
     log::info(updater::AREA, "Starting the update helper");
+    match dll_search {
+        Ok(true) => {}
+        Ok(false) => log::warning(
+            updater::AREA,
+            "DLL search not restricted: SetDefaultDllDirectories is missing (Windows 7 without KB2533623)",
+        ),
+        Err(error) => log::warning(
+            updater::AREA,
+            &format!("DLL search not restricted: {error}"),
+        ),
+    }
     match command {
         Ok(command) => helper::execute(command, &helper::SystemHelper::new()),
         Err(error) => {
@@ -2091,10 +2141,27 @@ fn wire_setup(ui: &App, state: &State) {
 
     // Finished: "Open Generals Online" opens the launcher home on the game setup chose.
     let (weak, shared) = (ui.as_weak(), state.clone());
+    // A downloaded copy that ran setup starts the installed copy instead and closes.
     ui.on_open_launcher(move || {
         let Some(ui) = weak.upgrade() else { return };
         {
             let mut s = shared.borrow_mut();
+            if s.install_finished.is_none() {
+                return;
+            }
+            let opening = match std::env::current_exe() {
+                Ok(exe) => install::open_installed(&s.paths, &exe, &unelevated::SystemPlatform),
+                Err(error) => {
+                    log::error("Setup", "The launcher's own path is unknown", &error);
+                    install::Opening::InProcess
+                }
+            };
+            if opening == install::Opening::Started {
+                s.install_finished = None;
+                let _ = ui.hide();
+                let _ = slint::quit_event_loop();
+                return;
+            }
             let Some(finished) = s.install_finished.take() else {
                 return;
             };
@@ -2138,6 +2205,7 @@ fn start_install(ui: &App, state: &State) {
             elevator: Arc::new(RunasElevator),
             current_exe,
             shortcuts,
+            uninstall_entry: generals_online_prototype::uninstall::entry_store(&s.paths),
         };
         s.install = Some(install::Tracker::new(&plan));
         s.install_cancel = Some(cancel.clone());
@@ -2505,6 +2573,37 @@ mod tests {
         assert_eq!(cli.data_dir, Some(PathBuf::from("C:\\scratch")));
         assert_eq!(cli.game_args, args(&["-win", "-xres", "800"]));
         assert!(parse_cli(args(&[])).unwrap().data_dir.is_none());
+    }
+
+    /// The helper modes stay first; `--uninstall` is its own mode; everything else (game
+    /// arguments, `--data-dir`) starts the launcher as before.
+    #[test]
+    fn the_arguments_choose_the_mode() {
+        assert_eq!(
+            mode(&args(&["--serve-jobs", "--staging", r"C:\s"])),
+            Mode::Helper
+        );
+        assert_eq!(mode(&args(&["--uninstall"])), Mode::Uninstall);
+        assert_eq!(
+            mode(&args(&[
+                "--data-dir",
+                r"C:\scratch",
+                "--uninstall",
+                "--silent"
+            ])),
+            Mode::Uninstall
+        );
+        assert_eq!(mode(&args(&[])), Mode::Launcher);
+        assert_eq!(
+            mode(&args(&[
+                "-win",
+                "--data-dir",
+                r"C:\scratch",
+                "-xres",
+                "800"
+            ])),
+            Mode::Launcher
+        );
     }
 
     #[test]

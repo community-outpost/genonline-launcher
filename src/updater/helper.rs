@@ -11,6 +11,7 @@
 //! --install-runtime --staging S --action install|repair --restart-executable E --parent-pid P
 //!                   [--data-dir X]
 //! --apply-jobs --staging S [--data-dir X]
+//! --serve-jobs --staging S --pipe \\.\pipe\GeneralsOnline-setup-<hex> --parent-pid P [--data-dir X]
 //! ```
 //!
 //! `--apply-update` options are read in pairs with case-insensitive names, the last value wins
@@ -33,6 +34,13 @@
 //! open and waits for the helper to exit. Only verified staged files run: the runtime is checked
 //! against the embedded pin, and Easy Anti-Cheat runs from its installed service or from the
 //! setup staged in `<staging>\eac\`, never from a game folder.
+//!
+//! `--serve-jobs` (onboarding's prompt first, LAUNCHER_LIFECYCLE §1.1) is started right after the
+//! Install click, before anything is downloaded. It runs the same jobs from the same fixed staged
+//! places with the same checks, but takes them one at a time over a named pipe (`jobpipe`) while
+//! setup downloads: only from the launcher process that started it (`--parent-pid`), never a
+//! path, and replies with each job's result. It ends on `done`, a disconnect, the launcher
+//! exiting or 30 minutes without a message, and writes no result file.
 
 use super::{
     AREA, UpdateError,
@@ -64,6 +72,8 @@ pub const RECOVER_UPDATE: &str = "--recover-update";
 pub const INSTALL_RUNTIME: &str = "--install-runtime";
 /// Every administrator job of setup in one elevated run (`<staging>\jobs.json`).
 pub const APPLY_JOBS: &str = "--apply-jobs";
+/// The same jobs, sent one at a time over setup's pipe (`jobpipe`).
+pub const SERVE_JOBS: &str = "--serve-jobs";
 /// The job list and its result, inside the staging folder.
 pub const JOBS_FILE: &str = "jobs.json";
 pub const JOBS_RESULT_FILE: &str = "jobs-result.json";
@@ -109,6 +119,13 @@ pub enum HelperCommand {
     /// Setup's administrator jobs, listed in `<staging>\jobs.json`.
     ApplyJobs {
         staging: PathBuf,
+        data_dir: Option<PathBuf>,
+    },
+    /// Setup's administrator jobs, sent over the pipe `pipe` by the launcher `parent_pid`.
+    ServeJobs {
+        staging: PathBuf,
+        pipe: String,
+        parent_pid: u32,
         data_dir: Option<PathBuf>,
     },
 }
@@ -236,6 +253,7 @@ pub fn is_helper_invocation(args: &[OsString]) -> bool {
             RECOVER_UPDATE,
             INSTALL_RUNTIME,
             APPLY_JOBS,
+            SERVE_JOBS,
         ]
         .iter()
         .any(|mode| first.eq_ignore_ascii_case(mode))
@@ -382,6 +400,22 @@ pub fn parse(args: &[OsString]) -> Result<HelperCommand, UpdateError> {
             data_dir: optional_path(&options, "--data-dir"),
         });
     }
+    if first.eq_ignore_ascii_case(SERVE_JOBS) {
+        let pipe = required(&options, "--pipe")?.to_string_lossy().into_owned();
+        if !crate::jobpipe::is_pipe_name(&pipe) {
+            return Err(invalid("The setup pipe name is invalid."));
+        }
+        return Ok(HelperCommand::ServeJobs {
+            staging: required(&options, "--staging")?.into(),
+            pipe,
+            parent_pid: required(&options, "--parent-pid")?
+                .to_string_lossy()
+                .trim()
+                .parse::<u32>()
+                .map_err(|_| invalid("The parent process id is invalid."))?,
+            data_dir: optional_path(&options, "--data-dir"),
+        });
+    }
     if first.eq_ignore_ascii_case(RECOVER_UPDATE) {
         return Ok(HelperCommand::Recover {
             target: required(&options, "--target")?.into(),
@@ -477,6 +511,23 @@ pub fn apply_jobs_arguments(staging: &Path, data_dir: Option<&Path>) -> Vec<OsSt
     args
 }
 
+/// `--serve-jobs` arguments: the staging folder, the pipe and the launcher's process id.
+pub fn serve_jobs_arguments(
+    staging: &Path,
+    pipe: &str,
+    parent_pid: u32,
+    data_dir: Option<&Path>,
+) -> Vec<OsString> {
+    let mut args: Vec<OsString> = vec![SERVE_JOBS.into()];
+    args.extend(["--staging".into(), staging.into()]);
+    args.extend(["--pipe".into(), pipe.into()]);
+    args.extend(["--parent-pid".into(), parent_pid.to_string().into()]);
+    if let Some(dir) = data_dir {
+        args.extend(["--data-dir".into(), dir.into()]);
+    }
+    args
+}
+
 /// `--recover-update` arguments.
 pub fn recover_arguments(
     target: &Path,
@@ -515,6 +566,30 @@ pub trait Elevator: Send + Sync {
             "This elevator cannot wait for the helper",
         ))
     }
+
+    /// Like `launch`, keeping the process to watch it (setup's `--serve-jobs`: its pipe must be
+    /// served by exactly this process). Elevators that cannot keep it refuse.
+    fn launch_held(
+        &self,
+        program: &Path,
+        args: &[OsString],
+        working_dir: &Path,
+    ) -> io::Result<Box<dyn ElevatedProcess>> {
+        let _ = (program, args, working_dir);
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "This elevator cannot keep the helper process",
+        ))
+    }
+}
+
+/// An elevated process started by [`Elevator::launch_held`].
+pub trait ElevatedProcess: Send + Sync {
+    fn pid(&self) -> u32;
+    /// The exit code once the process has exited.
+    fn exit_code(&self) -> Option<i32>;
+    /// Waits up to `timeout` (forever with `None`) and returns the exit code if it exited.
+    fn wait(&self, timeout: Option<std::time::Duration>) -> Option<i32>;
 }
 
 /// `Process.Start` with `UseShellExecute=true` and `Verb="runas"`: always asks for elevation,
@@ -565,6 +640,19 @@ impl Elevator for RunasElevator {
         runas(program, args, working_dir, true)
     }
 
+    #[cfg(windows)]
+    fn launch_held(
+        &self,
+        program: &Path,
+        args: &[OsString],
+        working_dir: &Path,
+    ) -> io::Result<Box<dyn ElevatedProcess>> {
+        match runas_process(program, args, working_dir)? {
+            Some(process) => Ok(Box::new(process)),
+            None => Err(io::Error::other("The helper process cannot be watched")),
+        }
+    }
+
     #[cfg(not(windows))]
     fn launch(&self, _program: &Path, _args: &[OsString], _working_dir: &Path) -> io::Result<()> {
         Err(io::Error::new(
@@ -578,58 +666,97 @@ impl Elevator for RunasElevator {
 /// exit code (0 otherwise).
 #[cfg(windows)]
 fn runas(program: &Path, args: &[OsString], working_dir: &Path, wait: bool) -> io::Result<i32> {
-    {
-        use std::os::windows::ffi::OsStrExt;
+    match runas_process(program, args, working_dir)? {
+        Some(process) if wait => process.wait(None).ok_or_else(io::Error::last_os_error),
+        None if wait => Err(io::Error::other("The helper process cannot be waited for")),
+        _ => Ok(0),
+    }
+}
+
+/// An elevated process started through `runas`; the handle is closed once, when dropped.
+#[cfg(windows)]
+struct RunasProcess(std::os::windows::io::OwnedHandle);
+
+#[cfg(windows)]
+impl ElevatedProcess for RunasProcess {
+    fn pid(&self) -> u32 {
+        use std::os::windows::io::AsRawHandle;
+        // SAFETY: a valid process handle.
+        unsafe { windows_sys::Win32::System::Threading::GetProcessId(self.0.as_raw_handle()) }
+    }
+
+    fn exit_code(&self) -> Option<i32> {
+        self.wait(Some(std::time::Duration::ZERO))
+    }
+
+    fn wait(&self, timeout: Option<std::time::Duration>) -> Option<i32> {
+        use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::{
-            Foundation::{CloseHandle, GetLastError},
+            Foundation::WAIT_OBJECT_0,
             System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
-            UI::{
-                Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
-                WindowsAndMessaging::SW_SHOWNORMAL,
-            },
         };
-        fn wide(value: &OsStr) -> Vec<u16> {
-            value.encode_wide().chain(std::iter::once(0)).collect()
-        }
-        let parameters: Vec<String> = args.iter().map(|a| quote_argument(a)).collect();
-        let verb = wide("runas".as_ref());
-        let file = wide(program.as_os_str());
-        let directory = wide(working_dir.as_os_str());
-        let parameters = wide(parameters.join(" ").as_ref());
+        let millis = timeout.map_or(INFINITE, |timeout| {
+            u32::try_from(timeout.as_millis()).map_or(INFINITE - 1, |ms| ms.min(INFINITE - 1))
+        });
         let mut exit_code: u32 = 0;
-        // SAFETY: a zeroed SHELLEXECUTEINFOW is valid once `cbSize` and the fields below are
-        // set; every pointer refers to a NUL-terminated buffer that outlives the call, and the
-        // returned process handle is waited on (optionally) and closed exactly once.
+        // SAFETY: a valid process handle owned by `self`.
         unsafe {
-            let mut info: SHELLEXECUTEINFOW = std::mem::zeroed();
-            info.cbSize = u32::try_from(std::mem::size_of::<SHELLEXECUTEINFOW>()).unwrap_or(0);
-            info.fMask = SEE_MASK_NOCLOSEPROCESS;
-            info.lpVerb = verb.as_ptr();
-            info.lpFile = file.as_ptr();
-            info.lpParameters = parameters.as_ptr();
-            info.lpDirectory = directory.as_ptr();
-            info.nShow = SW_SHOWNORMAL;
-            if ShellExecuteExW(&mut info) == 0 {
-                return Err(io::Error::from_raw_os_error(
-                    i32::try_from(GetLastError()).unwrap_or(i32::MAX),
-                ));
-            }
-            if !info.hProcess.is_null() {
-                if wait {
-                    WaitForSingleObject(info.hProcess, INFINITE);
-                    if GetExitCodeProcess(info.hProcess, &mut exit_code) == 0 {
-                        let error = io::Error::last_os_error();
-                        CloseHandle(info.hProcess);
-                        return Err(error);
-                    }
-                }
-                CloseHandle(info.hProcess);
-            } else if wait {
-                return Err(io::Error::other("The helper process cannot be waited for"));
+            if WaitForSingleObject(self.0.as_raw_handle(), millis) != WAIT_OBJECT_0
+                || GetExitCodeProcess(self.0.as_raw_handle(), &mut exit_code) == 0
+            {
+                return None;
             }
         }
         // Exit codes are DWORDs; the helper's are small, a crash code wraps like .NET's.
-        Ok(exit_code as i32)
+        Some(exit_code as i32)
+    }
+}
+
+/// Starts `program` elevated and returns its process (`None` when Windows gave no handle).
+#[cfg(windows)]
+fn runas_process(
+    program: &Path,
+    args: &[OsString],
+    working_dir: &Path,
+) -> io::Result<Option<RunasProcess>> {
+    use std::os::windows::{ffi::OsStrExt, io::FromRawHandle};
+    use windows_sys::Win32::{
+        Foundation::GetLastError,
+        UI::{
+            Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
+            WindowsAndMessaging::SW_SHOWNORMAL,
+        },
+    };
+    fn wide(value: &OsStr) -> Vec<u16> {
+        value.encode_wide().chain(std::iter::once(0)).collect()
+    }
+    let parameters: Vec<String> = args.iter().map(|a| quote_argument(a)).collect();
+    let verb = wide("runas".as_ref());
+    let file = wide(program.as_os_str());
+    let directory = wide(working_dir.as_os_str());
+    let parameters = wide(parameters.join(" ").as_ref());
+    // SAFETY: a zeroed SHELLEXECUTEINFOW is valid once `cbSize` and the fields below are set;
+    // every pointer refers to a NUL-terminated buffer that outlives the call, and the returned
+    // process handle is owned exactly once.
+    unsafe {
+        let mut info: SHELLEXECUTEINFOW = std::mem::zeroed();
+        info.cbSize = u32::try_from(std::mem::size_of::<SHELLEXECUTEINFOW>()).unwrap_or(0);
+        info.fMask = SEE_MASK_NOCLOSEPROCESS;
+        info.lpVerb = verb.as_ptr();
+        info.lpFile = file.as_ptr();
+        info.lpParameters = parameters.as_ptr();
+        info.lpDirectory = directory.as_ptr();
+        info.nShow = SW_SHOWNORMAL;
+        if ShellExecuteExW(&mut info) == 0 {
+            return Err(io::Error::from_raw_os_error(
+                i32::try_from(GetLastError()).unwrap_or(i32::MAX),
+            ));
+        }
+        Ok((!info.hProcess.is_null()).then(|| {
+            RunasProcess(std::os::windows::io::OwnedHandle::from_raw_handle(
+                info.hProcess,
+            ))
+        }))
     }
 }
 
@@ -664,6 +791,19 @@ pub trait HelperSystem {
     /// runs elevated.
     fn verify_eac_setup(&self, setup: &std::fs::File, path: &Path) -> Result<(), String> {
         crate::eac::verify_setup_signature(setup, path)
+    }
+    /// `--serve-jobs`: the exe of the process that connected is the launcher this helper was
+    /// copied from (the same bytes as the helper's own exe).
+    fn is_launcher_image(&self, image: &Path) -> bool {
+        self.current_exe()
+            .is_some_and(|own| crate::jobpipe::same_contents(&own, image))
+    }
+    /// `--serve-jobs`: how long to wait for setup to connect, and for each message.
+    fn serve_timeouts(&self) -> (std::time::Duration, std::time::Duration) {
+        (
+            crate::jobpipe::CONNECT_TIMEOUT,
+            crate::jobpipe::IDLE_TIMEOUT,
+        )
     }
 }
 
@@ -874,7 +1014,132 @@ pub fn execute(command: HelperCommand, system: &dyn HelperSystem) -> i32 {
         HelperCommand::ApplyJobs { staging, data_dir } => {
             execute_jobs(&staging, data_dir.as_deref(), system)
         }
+        HelperCommand::ServeJobs {
+            staging,
+            pipe,
+            parent_pid,
+            data_dir,
+        } => execute_serve(&staging, &pipe, parent_pid, data_dir.as_deref(), system),
     }
+}
+
+/// The exit code of a job run: failed, restart required or ok.
+fn jobs_exit_code(report: &JobsReport) -> i32 {
+    if !report.succeeded() {
+        EXIT_FAILED
+    } else if report.restart_required() {
+        EXIT_RESTART_REQUIRED
+    } else {
+        EXIT_OK
+    }
+}
+
+/// `--serve-jobs`: serves setup's pipe (see `jobpipe` for the rules) and runs each job it names,
+/// in order, from its fixed staged place with the checks of `--apply-jobs`.
+fn execute_serve(
+    staging: &Path,
+    pipe: &str,
+    parent_pid: u32,
+    data_dir: Option<&Path>,
+    system: &dyn HelperSystem,
+) -> i32 {
+    match serve_jobs(staging, pipe, parent_pid, data_dir, system) {
+        Ok(report) => {
+            if let Some(error) = &report.error {
+                log::warning(AREA, &format!("The setup session ended early: {error}"));
+            }
+            jobs_exit_code(&report)
+        }
+        Err(error) => {
+            log::error(AREA, "Setup jobs refused", &error);
+            EXIT_FAILED
+        }
+    }
+}
+
+fn serve_jobs(
+    staging: &Path,
+    pipe: &str,
+    parent_pid: u32,
+    data_dir: Option<&Path>,
+    system: &dyn HelperSystem,
+) -> Result<JobsReport, UpdateError> {
+    use crate::jobpipe::{self, Order, Reply, Request};
+    validate_helper_location(staging, system.current_exe().as_deref(), false)?;
+    if !jobpipe::is_pipe_name(pipe) {
+        return Err(invalid("The setup pipe name is invalid."));
+    }
+    let paths = data_dir.map_or_else(AppPaths::system, AppPaths::with_data_dir);
+    // Held for the whole session: the launcher's process id cannot be reused meanwhile.
+    let parent = jobpipe::Process::open(parent_pid)
+        .map_err(|error| invalid(format!("The launcher process cannot be opened: {error}")))?;
+    let server = jobpipe::Server::create(pipe, &parent.user_sid()?).map_err(|error| {
+        invalid(format!(
+            "The setup pipe could not be created (another process may hold its name): {error}"
+        ))
+    })?;
+    let (connect, idle) = system.serve_timeouts();
+    server.accept(connect, &parent)?;
+    let client = server.client_pid()?;
+    if client != parent_pid {
+        return Err(invalid(format!(
+            "The setup pipe was opened by process {client}, not by the launcher {parent_pid}."
+        )));
+    }
+    if !system.is_launcher_image(&parent.image()?) {
+        return Err(invalid(
+            "The launcher that connected is not the one this helper was copied from.",
+        ));
+    }
+    log::info(AREA, "Setup connected; waiting for its jobs");
+    let mut order = Order::default();
+    let mut report = JobsReport::default();
+    loop {
+        let line = match server.read_line(idle, &parent) {
+            Ok(Some(line)) => line,
+            Ok(None) => {
+                report.error = Some("The launcher disconnected.".to_owned());
+                break;
+            }
+            Err(error) => {
+                report.error = Some(error.to_string());
+                if error.kind() == io::ErrorKind::InvalidData {
+                    let _ = server.write_line(&Reply::error(error.to_string()).to_line());
+                }
+                break;
+            }
+        };
+        let request = jobpipe::parse_request(&line).and_then(|request| match request {
+            Request::Job(job) => order.admit(job).map(|()| request),
+            Request::Done => Ok(request),
+        });
+        let job = match request {
+            Ok(Request::Done) => break,
+            Ok(Request::Job(job)) => job,
+            Err(message) => {
+                log::warning(AREA, &format!("Setup message refused: {message}"));
+                let _ = server.write_line(&Reply::error(message.clone()).to_line());
+                report.error = Some(message);
+                break;
+            }
+        };
+        // A job whose launcher is gone never runs.
+        if !server.is_connected() {
+            report.error = Some("The launcher disconnected before the job ran.".to_owned());
+            break;
+        }
+        log::info(AREA, &format!("Setup job {job:?}"));
+        let result = run_job(job, staging, data_dir, &paths, system);
+        if let Some(message) = &result.message {
+            log::warning(AREA, &format!("Setup job {job:?} failed: {message}"));
+        }
+        report.jobs.push(result.clone());
+        if let Err(error) = server.write_line(&Reply::result(result).to_line()) {
+            report.error = Some(format!("The result could not be sent: {error}"));
+            break;
+        }
+    }
+    Ok(report)
 }
 
 /// `--apply-jobs`: checks the helper location and the job list, runs every job in order (a
@@ -912,13 +1177,7 @@ fn execute_jobs(staging: &Path, data_dir: Option<&Path>, system: &dyn HelperSyst
     if let Err(error) = written {
         log::error(AREA, "Could not record the setup job results", &error);
     }
-    if !report.succeeded() {
-        EXIT_FAILED
-    } else if report.restart_required() {
-        EXIT_RESTART_REQUIRED
-    } else {
-        EXIT_OK
-    }
+    jobs_exit_code(&report)
 }
 
 fn run_job(
@@ -1629,6 +1888,13 @@ mod tests {
         service_setup: Option<PathBuf>,
         /// Check the Easy Anti-Cheat setup's signature for real (otherwise it counts as signed).
         real_verify: bool,
+        /// `--serve-jobs`: the connected launcher's exe is not the helper's original.
+        foreign_image: bool,
+        /// `--serve-jobs`: the image check waits for this signal (to act between connect and the
+        /// first message).
+        gate: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+        /// `--serve-jobs`: connect and idle timeouts (20 s each by default).
+        timeouts: Option<(std::time::Duration, std::time::Duration)>,
         calls: Arc<Calls>,
         runner: JobRunner,
         eac: JobEac,
@@ -1729,6 +1995,18 @@ mod tests {
         }
         fn retire_legacy_installs(&self) {
             self.calls.push("retire".into());
+        }
+        fn is_launcher_image(&self, _image: &Path) -> bool {
+            if let Some(gate) = self.gate.lock().unwrap().take() {
+                let _ = gate.recv();
+            }
+            !self.foreign_image
+        }
+        fn serve_timeouts(&self) -> (std::time::Duration, std::time::Duration) {
+            self.timeouts.unwrap_or((
+                std::time::Duration::from_secs(20),
+                std::time::Duration::from_secs(20),
+            ))
         }
     }
 
@@ -2027,5 +2305,347 @@ mod tests {
             HelperCommand::Recover { .. }
         ));
         assert!(parse(&os(&["--apply-everything"])).is_err());
+    }
+
+    // ---- --serve-jobs: the prompt first, the jobs over setup's pipe (§1.1) -------------------
+
+    use crate::jobpipe;
+    use std::time::{Duration, Instant};
+
+    const PIPE: &str = r"\\.\pipe\GeneralsOnline-setup-0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn serve_jobs_arguments_round_trip() {
+        let staging = Path::new(r"C:\L\Updates\setup-ab");
+        let args = serve_jobs_arguments(staging, PIPE, 4242, Some(Path::new(r"C:\Sand box")));
+        assert_eq!(
+            args,
+            os(&[
+                "--serve-jobs",
+                "--staging",
+                r"C:\L\Updates\setup-ab",
+                "--pipe",
+                PIPE,
+                "--parent-pid",
+                "4242",
+                "--data-dir",
+                r"C:\Sand box"
+            ])
+        );
+        assert!(is_helper_invocation(&args));
+        assert_eq!(
+            parse(&args).unwrap(),
+            HelperCommand::ServeJobs {
+                staging: staging.into(),
+                pipe: PIPE.into(),
+                parent_pid: 4242,
+                data_dir: Some(r"C:\Sand box".into()),
+            }
+        );
+        // Every option is required; the pipe must be a setup pipe name, never another path.
+        for bad in [
+            os(&["--serve-jobs", "--staging", r"C:\S", "--pipe", PIPE]),
+            os(&["--serve-jobs", "--pipe", PIPE, "--parent-pid", "1"]),
+            os(&["--serve-jobs", "--staging", r"C:\S", "--parent-pid", "1"]),
+            os(&[
+                "--serve-jobs",
+                "--staging",
+                r"C:\S",
+                "--pipe",
+                PIPE,
+                "--parent-pid",
+                "x",
+            ]),
+            os(&[
+                "--serve-jobs",
+                "--staging",
+                r"C:\S",
+                "--pipe",
+                r"\\.\pipe\anything",
+                "--parent-pid",
+                "1",
+            ]),
+            os(&[
+                "--serve-jobs",
+                "--staging",
+                r"C:\S",
+                "--pipe",
+                r"C:\Games\Zero Hour\evil.exe",
+                "--parent-pid",
+                "1",
+            ]),
+        ] {
+            assert!(parse(&bad).is_err(), "{bad:?}");
+        }
+    }
+
+    /// Runs `--serve-jobs` in a thread while `talk` plays setup (with this process as the
+    /// launcher unless `parent` says otherwise).
+    fn serving(
+        staging: &Path,
+        parent: Option<u32>,
+        system: &JobSystem,
+        talk: impl FnOnce(&str),
+    ) -> i32 {
+        let pipe = jobpipe::new_pipe_name().unwrap();
+        let data = staging.join("data");
+        let args = serve_jobs_arguments(
+            staging,
+            &pipe,
+            parent.unwrap_or_else(std::process::id),
+            Some(&data),
+        );
+        let command = parse(&args).unwrap();
+        std::thread::scope(|scope| {
+            let helper = scope.spawn(|| execute(command, system));
+            talk(&pipe);
+            helper.join().unwrap()
+        })
+    }
+
+    /// Setup's end: the helper runs in this process.
+    fn connect(pipe: &str) -> io::Result<jobpipe::Client> {
+        jobpipe::Client::connect(pipe, std::process::id(), Duration::from_secs(20), &|| true)
+    }
+
+    #[test]
+    fn serve_runs_each_job_it_is_sent_in_order_and_answers() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(dir.path(), &[Job::InstallRuntime]);
+        let system = JobSystem::new(&staging);
+        let code = serving(&staging, None, &system, |pipe| {
+            let mut setup = connect(pipe).unwrap();
+            // Nothing runs before it is asked for.
+            assert!(system.calls.list().is_empty());
+            let runtime = setup.run(Job::InstallRuntime).unwrap();
+            assert!(runtime.ok, "{runtime:?}");
+            assert_eq!(system.calls.list().len(), 1);
+            let eac = setup.run(Job::InstallEac).unwrap();
+            assert!(eac.ok && !eac.restart_required, "{eac:?}");
+            setup.done().unwrap();
+        });
+        assert_eq!(code, EXIT_OK);
+        let product = UpdaterSettings::load_validated()
+            .unwrap()
+            .easy_anticheat
+            .product_id;
+        // The fixed staged places, verified as by --apply-jobs; no result file.
+        assert_eq!(
+            system.calls.list(),
+            [
+                "runtime /install /quiet /norestart".to_owned(),
+                format!(
+                    "eac {} {product}",
+                    staging.join(EAC_DIR).join(EAC_SETUP).display()
+                ),
+            ]
+        );
+        assert!(!staging.join(JOBS_RESULT_FILE).exists());
+    }
+
+    #[test]
+    fn serve_refuses_a_client_that_is_not_the_launcher_that_started_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(dir.path(), &[Job::InstallRuntime]);
+        let system = JobSystem::new(&staging);
+        // The helper was started by another process (a harmless stand-in for the launcher).
+        let mut other = std::process::Command::new("ping")
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let code = serving(&staging, Some(other.id()), &system, |pipe| {
+            let mut setup = connect(pipe).unwrap();
+            assert!(setup.run(Job::InstallRuntime).is_err());
+        });
+        let _ = other.kill();
+        let _ = other.wait();
+        assert_eq!(code, EXIT_FAILED);
+        assert!(system.calls.list().is_empty(), "{:?}", system.calls.list());
+    }
+
+    #[test]
+    fn serve_refuses_a_launcher_whose_exe_is_not_the_helpers_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(dir.path(), &[Job::InstallRuntime]);
+        let system = JobSystem {
+            foreign_image: true,
+            ..JobSystem::new(&staging)
+        }
+        .wired();
+        let code = serving(&staging, None, &system, |pipe| {
+            let mut setup = connect(pipe).unwrap();
+            assert!(setup.run(Job::InstallRuntime).is_err());
+        });
+        assert_eq!(code, EXIT_FAILED);
+        assert!(system.calls.list().is_empty());
+        // The real check compares the bytes of both exes.
+        let own = std::env::current_exe().unwrap();
+        assert!(SystemHelper::new().is_launcher_image(&own));
+        assert!(!SystemHelper::new().is_launcher_image(&staging.join("helper").join(HELPER_EXE)));
+    }
+
+    #[test]
+    fn serve_fails_closed_when_its_pipe_name_is_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(dir.path(), &[Job::InstallRuntime]);
+        let system = JobSystem::new(&staging);
+        let pipe = jobpipe::new_pipe_name().unwrap();
+        let me = jobpipe::Process::open(std::process::id()).unwrap();
+        let _squatter = jobpipe::Server::create(&pipe, &me.user_sid().unwrap()).unwrap();
+        let started = Instant::now();
+        let args = serve_jobs_arguments(&staging, &pipe, std::process::id(), None);
+        assert_eq!(execute(parse(&args).unwrap(), &system), EXIT_FAILED);
+        // At once, not after waiting for a client.
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(system.calls.list().is_empty());
+    }
+
+    #[test]
+    fn serve_refuses_bad_messages_and_runs_nothing_after_them() {
+        let oversize = format!("{{\"job\":\"install_eac\"{}}}\n", " ".repeat(200));
+        let cases: [(&[Job], &str); 8] = [
+            (&[], "not json\n"),
+            (&[], &oversize),
+            (&[], "{\"job\":\"apply_update\"}\n"),
+            (
+                &[],
+                "{\"job\":\"install_eac\",\"path\":\"C:\\\\evil.exe\"}\n",
+            ),
+            (&[], "{\"path\":\"C:\\\\Games\\\\Zero Hour\\\\game.exe\"}\n"),
+            (&[Job::InstallRuntime], "{\"job\":\"install_runtime\"}\n"),
+            (&[Job::InstallEac], "{\"job\":\"install_runtime\"}\n"),
+            (
+                &[],
+                "{\"job\":\"install_runtime\"}\n{\"job\":\"install_eac\"}\n",
+            ),
+        ];
+        for (before, bad) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let staging = job_staging(dir.path(), &[Job::InstallRuntime]);
+            let system = JobSystem::new(&staging);
+            let code = serving(&staging, None, &system, |pipe| {
+                let mut setup = connect(pipe).unwrap();
+                for &job in before {
+                    assert!(setup.run(job).unwrap().ok);
+                }
+                setup.send(bad.as_bytes()).unwrap();
+                let reply = setup.reply().unwrap().unwrap();
+                assert!(reply.result.is_none() && reply.error.is_some(), "{bad}");
+                // The session is over: nothing more is read or run.
+                let _ = setup.send(b"{\"job\":\"retire_old_launcher_machine\"}\n");
+                assert_eq!(setup.reply().unwrap(), None, "{bad}");
+            });
+            assert_eq!(code, EXIT_FAILED, "{bad}");
+            assert_eq!(system.calls.list().len(), before.len(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn serve_never_runs_a_job_after_a_disconnect() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(dir.path(), &[Job::InstallRuntime]);
+        let (open, gate) = std::sync::mpsc::channel();
+        let system = JobSystem {
+            gate: Mutex::new(Some(gate)),
+            ..JobSystem::new(&staging)
+        }
+        .wired();
+        let code = serving(&staging, None, &system, |pipe| {
+            let mut setup = connect(pipe).unwrap();
+            // The job arrives, but setup is gone before the helper gets to it.
+            setup
+                .send(&jobpipe::Request::Job(Job::InstallRuntime).to_line())
+                .unwrap();
+            drop(setup);
+            open.send(()).unwrap();
+        });
+        assert_eq!(code, EXIT_FAILED);
+        assert!(system.calls.list().is_empty(), "{:?}", system.calls.list());
+    }
+
+    #[test]
+    fn serve_ends_after_its_timeouts() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(dir.path(), &[Job::InstallRuntime]);
+        let short = Duration::from_millis(300);
+        // Nobody connects.
+        let system = JobSystem {
+            timeouts: Some((short, Duration::from_secs(20))),
+            ..JobSystem::new(&staging)
+        }
+        .wired();
+        let started = Instant::now();
+        assert_eq!(serving(&staging, None, &system, |_| {}), EXIT_FAILED);
+        assert!(started.elapsed() < Duration::from_secs(10));
+        // Setup connects and then says nothing.
+        let system = JobSystem {
+            timeouts: Some((Duration::from_secs(20), short)),
+            ..JobSystem::new(&staging)
+        }
+        .wired();
+        let code = serving(&staging, None, &system, |pipe| {
+            let mut setup = connect(pipe).unwrap();
+            assert_eq!(setup.reply().unwrap(), None);
+        });
+        assert_eq!(code, EXIT_FAILED);
+        assert!(system.calls.list().is_empty());
+    }
+
+    #[test]
+    fn serve_runs_only_from_its_staging_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(dir.path(), &[Job::InstallRuntime]);
+        let system = JobSystem {
+            exe: Some(dir.path().join("GenOnlineLauncher.exe")),
+            timeouts: Some((Duration::from_millis(300), Duration::from_millis(300))),
+            ..JobSystem::default()
+        }
+        .wired();
+        let code = serving(&staging, None, &system, |pipe| {
+            // No pipe is ever created.
+            let error = jobpipe::Client::connect(
+                pipe,
+                std::process::id(),
+                Duration::from_millis(500),
+                &|| true,
+            )
+            .err()
+            .unwrap();
+            assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        });
+        assert_eq!(code, EXIT_FAILED);
+        assert!(system.calls.list().is_empty());
+    }
+
+    /// The staged files are verified again exactly as --apply-jobs does: a runtime that does not
+    /// match its pin and an unsigned Easy Anti-Cheat setup never run.
+    #[test]
+    fn serve_verifies_the_staged_files_like_apply_jobs() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(dir.path(), &[Job::InstallRuntime]);
+        std::fs::write(
+            vc::staged_path(&staging, "VC_redist.x86.exe"),
+            b"swapped after the download",
+        )
+        .unwrap();
+        let system = JobSystem {
+            real_verify: true,
+            ..JobSystem::new(&staging)
+        }
+        .wired();
+        let code = serving(&staging, None, &system, |pipe| {
+            let mut setup = connect(pipe).unwrap();
+            let runtime = setup.run(Job::InstallRuntime).unwrap();
+            assert!(!runtime.ok && runtime.message.is_some(), "{runtime:?}");
+            let eac = setup.run(Job::InstallEac).unwrap();
+            assert_eq!(
+                eac.message.as_deref(),
+                Some("The Easy Anti-Cheat setup failed verification.")
+            );
+            setup.done().unwrap();
+        });
+        assert_eq!(code, EXIT_FAILED);
+        assert!(system.calls.list().is_empty(), "{:?}", system.calls.list());
     }
 }

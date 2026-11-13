@@ -1,7 +1,7 @@
 # Launcher lifecycle: install, onboarding, task queue, elevation, update, uninstall (proposal)
 
 **Status: Draft (2026-11-13; installer steps, common fixes and game folder access revised), for review.** Nothing here is implemented yet except where marked.
-It replaces the NSIS Setup described in [`installer/README.md`](../installer/README.md) and applies
+It replaces the in-repo NSIS packaging ([`installer/README.md`](../installer/README.md), never shipped to players) and applies
 to both the legacy content format and [`PATCH_FORMAT.md`](PATCH_FORMAT.md) revision 3.
 
 ## Summary
@@ -27,7 +27,7 @@ to both the legacy content format and [`PATCH_FORMAT.md`](PATCH_FORMAT.md) revis
 | Role | Started as | Runs from |
 |---|---|---|
 | Install and onboarding | the downloaded file, double-clicked | wherever it was saved |
-| Launcher | the installed exe (shortcut, Apps & features, Setup relaunch) | `%LOCALAPPDATA%\Generals Online\` |
+| Launcher | the installed exe (shortcut, Apps & features, Setup relaunch) | `%LOCALAPPDATA%\GeneralsOnline\` |
 | Elevated batch (1.1) | `--apply-jobs <jobs.json> …` through `runas` | `<LocalAppData>\GeneralsOnline\Updates\<id>\helper\` |
 | Self-update (6) | `--replace-launcher …` | `<LocalAppData>\GeneralsOnline\Updates\launcher-<version>\` |
 | Uninstall (7) | `--uninstall` from Apps & features | a copy in `%TEMP%` |
@@ -64,36 +64,60 @@ next to the helper copy, applied in order:
 - **Implemented so far (onboarding):** `--apply-jobs --staging S [--data-dir X]` with the jobs
   `install_runtime`, `install_eac` and `retire_old_launcher_machine`. The list is read from
   `<staging>\jobs.json` (never from the command line) and must name known jobs, each once, in the
-  order above; the results go to `<staging>\jobs-result.json` (not `last-update-result.json`).
-  Setup stages the verified runtime and, when the Easy Anti-Cheat service is not installed yet, the
-  setup from the verified release package (`<staging>\eac\`) before the prompt, then waits for the
-  helper; the staging folder is always deleted. `--serve-jobs` and `apply_update` as a job are not
-  built yet, so today the downloads come before the prompt.
+  order above; the results go to `<staging>\jobs-result.json` (not `last-update-result.json`). It
+  stays for the batch after onboarding. Onboarding uses `--serve-jobs --staging S --pipe P
+  --parent-pid L [--data-dir X]`: setup copies itself into a fresh staging folder and starts that
+  copy elevated right after the Install click, before any download. The helper creates the pipe
+  `\\.\pipe\GeneralsOnline-setup-<128 random bits>` (first instance only, so a name taken by
+  another process makes it fail closed; local clients only; one instance; access for SYSTEM,
+  Administrators and the launching user's SID only, never Everyone) and serves only the process
+  `L` that started it (held open, its exe the same bytes as the helper); setup in turn checks that
+  the pipe is served by the helper process it started. Setup then downloads and verifies each
+  job's files into their fixed places (`<staging>\runtime\`, `<staging>\eac\`) and sends
+  `{"job":"…"}`, one line at a time; the helper re-verifies and runs the job exactly as
+  `--apply-jobs` does and replies with its result, which is the line's state on the Installing
+  screen. Messages are at most 128 bytes and carry no path; an unknown, repeated, out-of-order or
+  malformed message gets an error reply and ends the session. The helper exits on
+  `{"done":true}`, a disconnect, the launcher exiting or 30 minutes without a message, and never
+  runs a job whose launcher is gone. Cancel sends `done`; a helper that exits or a broken pipe
+  fails the remaining administrator lines and setup writes nothing for the launcher. The staging
+  folder is deleted when the session ends. `apply_update` as a job is not built yet.
+- **DLLs come from System32 only.** Every helper mode runs from a staging folder the user can
+  write to, so a DLL planted beside the helper copy must never load elevated. The exe is linked
+  with `/DEPENDENTLOADFLAG:0x800`, so Windows 10 1607 and later resolve its own imports from
+  System32. Helper mode also calls `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)`
+  first, before anything else runs, for every DLL loaded later. Windows 7 and 8 lack the first
+  layer, and the second needs update KB2533623 there; without it the helper logs a warning and
+  runs (`src/dll_search.rs`).
 
 ## 2. Install and onboarding
 
 ### 2.1 First start of a downloaded copy
 
-1. If an installed launcher exists (the uninstall entry `HKCU\…\Uninstall\Generals Online` and its
+1. If an installed launcher exists (the uninstall entry `HKCU\…\Uninstall\GeneralsOnline` and its
    exe), never show onboarding: when it is the same version or newer, start it with the same
    arguments and exit; when it is older, replace its exe exactly the way self-update does (6), then
    start it. The new launcher is only ever updated by itself; running setup again is not a way to
    update or repair it. Repair lives in the launcher (Options › Troubleshooting).
 2. Otherwise show onboarding (2.2) from the downloaded copy. Nothing is written, moved, downloaded
    or removed until the player clicks **Install** and accepts the UAC prompt when one is needed.
-3. Install copies the exe to `%LOCALAPPDATA%\Generals Online\GenOnlineLauncher.exe` (through a
-   temporary file and a rename; an older installed copy is replaced the way self-update does, 6),
-   creates the Start menu shortcut "Generals Online" (desktop shortcut optional, on the Review
-   page), and writes the uninstall entry: `DisplayName`, `DisplayVersion`, `Publisher`,
-   `DisplayIcon`, `InstallLocation`, `EstimatedSize`, `UninstallString` =
-   `"…\GenOnlineLauncher.exe" --uninstall`, `NoModify` and `NoRepair` = 1.
-4. Then the remaining Install items run (2.2) and Finish offers "Start Generals Online"; the
-   installed copy starts on the home screen and the downloaded copy exits. The player may delete
-   the download.
-
-**Taking over an NSIS install.** The folder and the uninstall key are the ones the NSIS Setup used,
-so a self-install over it replaces its exe in place, rewrites the same uninstall entry, and removes
-`uninstall.exe` and `HKCU\Software\Generals Online\Generals Online`.
+3. Install copies the exe to `%LOCALAPPDATA%\GeneralsOnline\GenOnlineLauncher.exe` (through a
+   temporary file and a rename; an older installed copy is replaced the way self-update does, 6;
+   nothing is copied when the running exe already is the installed one), creates the Start menu
+   shortcut "Generals Online" (desktop shortcut optional, on the Review page), both pointing at the
+   installed exe, and writes the uninstall entry `HKCU\…\Uninstall\GeneralsOnline`:
+   `DisplayName` "Generals Online", `DisplayVersion`, `Publisher` "Generals Online",
+   `DisplayIcon`, `InstallLocation`, `EstimatedSize` (KB), `UninstallString` =
+   `"…\GenOnlineLauncher.exe" --uninstall`, `QuietUninstallString` =
+   `"…\GenOnlineLauncher.exe" --uninstall --silent`, `NoModify` and `NoRepair` = 1. All of it is
+   one step with the rest of the launcher line: when a later write fails, the copied exe and a new
+   entry are removed again, and an exe and an entry from before are put back. A `--data-dir`
+   sandbox writes no uninstall entry (it logs the skip) and only the sandbox's stand-in shortcuts.
+4. Then the remaining Install items run (2.2) and Finished offers "Open Generals Online": in the
+   downloaded copy it starts the installed copy (unelevated, with the same `--data-dir`, if any),
+   which opens on the home screen, and the downloaded copy exits; the installed copy itself (or a
+   start that fails) switches to the home in the same process. The player may delete the
+   download.
 
 ### 2.2 Onboarding steps
 
@@ -108,7 +132,7 @@ or declined prompt, which games were found and whether common problems are found
 
 **Install or upgrade from the old launcher.** Onboarding has two framings. A fresh install runs
 Welcome › Games › Anti-cheat › Install. When an old Generals Online install is found (the Velopack,
-Inno or NSIS launcher, or Generals Online files in the game folder), setup offers a one-time
+or Inno launcher, or Generals Online files in the game folder), setup offers a one-time
 **upgrade** that only replaces the launcher: Welcome › Upgrade. Welcome reads "Upgrade Generals
 Online" and "The new launcher replaces the
 old one. Your games, settings and anti-cheat choice stay as they are."; Ready says "Setup will
@@ -324,7 +348,7 @@ change, so it survives a restart, and `ready` items are applied after one.
 
 - **Onboarding:** one prompt right after the Install click, before anything changes, for every item
   that needs it (2.2). Declining it ends setup with nothing changed. (Implemented through
-  `--apply-jobs`, 1.1.)
+  `--serve-jobs`, 1.1: the prompt comes before any download.)
 - **Afterwards (Steam model):** an item that needs administrator rights is downloaded in the
   background and then waits as `waiting_for_administrator`. At the next launcher start, every
   waiting item goes into one prompt, shown before Play ("2 items need administrator rights" with
@@ -352,11 +376,20 @@ game-folder fixes then need no prompt, for any account on the PC. The rules that
 
 ## 5. Where things live
 
+**Naming rule** (decided 2026-11-13). "Generals Online", two words, wherever people read it: window
+titles, the launcher UI, shortcut names ("Generals Online.lnk"), the Apps & features `DisplayName`,
+the website, store pages and legal text. `GeneralsOnline`, one word, for identifiers: folders
+(`%LOCALAPPDATA%\GeneralsOnline\`, the Documents `GeneralsOnlineData\`), the registry key
+`HKCU\Software\GeneralsOnline`, file, package and release ids, and config keys. No spaces in paths,
+so command lines, scripts and `-packs "<path>"` never need extra quoting. `GenOnline` stays an
+internal code name (sources, the exe file name) and is never shown to players. There is one
+LocalAppData folder. (The in-repo NSIS packaging used `%LOCALAPPDATA%\Generals Online\`; it never
+shipped, so nothing is migrated from it.)
+
 | Path | Owner |
 |---|---|
-| `%LOCALAPPDATA%\Generals Online\` | the launcher exe (install folder) |
-| `%LOCALAPPDATA%\GeneralsOnline\` | launcher data: `launcher.json` (implemented), `launcher-ui.json`, `queue.json`, `Logs\`, `Updates\`, and rev. 3 `client\`, `packs\`, `store\` |
-| `HKCU\…\Uninstall\Generals Online` | the uninstall entry |
+| `%LOCALAPPDATA%\GeneralsOnline\` | one folder for the launcher exe (`GenOnlineLauncher.exe`) and its data: `launcher.json` (implemented), `launcher-ui.json`, `queue.json`, `Logs\`, `Updates\`, and rev. 3 `client\`, `packs\`, `store\` |
+| `HKCU\…\Uninstall\GeneralsOnline` | the uninstall entry |
 | `launcher.json` `game_folder` | the game folder the player confirmed (planned; `HKCU\Software\GeneralsOnline\InstallPath` is no longer read) |
 | Retail game folder, Documents data folder | the game and the player; the launcher writes there only as today |
 
@@ -376,21 +409,42 @@ game-folder fixes then need no prompt, for any account on the PC. The rules that
 
 ## 7. Uninstall
 
-`--uninstall` (Apps & features):
+`--uninstall` (Apps & features) runs unelevated: everything it removes lives in HKCU and
+LocalAppData.
 
-1. Copy itself to `%TEMP%` and continue from there, so the installed exe can be deleted.
+1. The installed exe copies itself to a fresh `%TEMP%\GenOnlineUninstall-…` folder and runs the
+   copy with the same arguments, so the installed exe can be deleted; it waits for the copy and
+   returns its exit code.
 2. Ask once: "Uninstall Generals Online?" with the unchecked option "Also delete downloaded game
-   content, settings and logs (N GB)". A running launcher of this install is closed by its path, not
-   its name; a running game blocks the uninstall with a message.
-3. Remove the shortcuts, the install folder and the uninstall entry; with the option ticked, also
-   `%LOCALAPPDATA%\GeneralsOnline\`.
+   content, settings and logs (N GB)", N being the size of the data folder (a task dialog with a
+   verification check box). A running game (`generals.exe` or `game.dat` of either game, or a
+   Generals Online client) blocks the uninstall with a message, before anything is asked or
+   removed. A running launcher of this install is closed by its path, not its name.
+3. Remove the shortcuts (the places setup writes), the uninstall entry and the program files:
+   `GenOnlineLauncher.exe`, `GenOnlineLauncher.exe.old` and `Updates\`. The data stays:
+   `launcher.json`, `launcher-ui.json`, `queue.json`, `Logs\` and rev. 3 content. With the option
+   ticked, the whole `%LOCALAPPDATA%\GeneralsOnline\` folder goes as well (the exe and its data
+   share it, 5).
 4. Never touched: the retail game folder (including legacy Generals Online files there, and its
    write access from 4.1, which stays), the Documents data folder, `HKCU\Software\GeneralsOnline`.
-5. The `%TEMP%` copy deletes itself through a delayed delete (`MoveFileExW` with
-   `MOVEFILE_DELAY_UNTIL_REBOOT` when it cannot delete itself on exit).
+5. The deletion guard: only paths below the data root that the launcher derives itself
+   (`%LOCALAPPDATA%\GeneralsOnline\`, or the sandbox's) are deleted, never a path read from the
+   registry. The uninstall refuses, and removes nothing, when that folder does not look like ours:
+   not named `GeneralsOnline`, directly below a drive root, not a plain absolute path, or itself a
+   junction or symbolic link. Junctions and symbolic links inside it are removed as links; what
+   they point to is never entered.
+6. The `%TEMP%` copy is removed after it exited: a hidden `cmd` retries for about half a minute
+   (it runs in `%TEMP%` and names the folder relatively). When that cannot be started, the files
+   are deleted at the next restart (`MoveFileExW` with `MOVEFILE_DELAY_UNTIL_REBOOT`, which needs
+   administrator rights; a failure is logged). The installed exe, still running while it waits for
+   the copy, is moved into that folder instead of being deleted.
 
-Switches for scripted use: `--install --silent [--no-desktop-shortcut]` and `--uninstall --silent`
-(keeps data unless `--delete-data`).
+Switches for scripted use: `--uninstall --silent` asks and shows nothing and keeps the data unless
+`--delete-data` is passed (`--delete-data` without `--silent` ticks the option in the question).
+`--data-dir <dir>` works with `--uninstall` and then touches only that sandbox: its stand-in
+shortcuts and files, no registry. Exit codes: 0 uninstalled, 1 failed, 2 cancelled, 3 blocked by a
+running game, 4 refused by the guard. `--install --silent [--no-desktop-shortcut]` is planned and
+not built yet.
 
 ## 8. Security
 
@@ -411,15 +465,15 @@ Switches for scripted use: `--install --silent [--no-desktop-shortcut]` and `--u
 | 2 | Onboarding on this launcher's first run, game folder pre-filled (2.2) |
 | 3 | Helper `--apply-jobs` with per-job results (1.1) |
 | 4 | Onboarding Install step: downloads, then one batch (runtime, old launcher removal, first install) |
-| 5 | Self-install and uninstall (2.1, 7), taking over an NSIS install |
-| 6 | Self-update without NSIS (6) |
+| 5 | Self-install and uninstall (2.1, 7) |
+| 6 | Self-update of the exe (6) |
 | 7 | The queue on the home screen: pause and throttle while playing, deferred administrator items (3, 4) |
 | 8 | Drop the NSIS packaging |
 
 ## 10. Open questions
 
 1. Default for **Downloads while playing**: Pause, or a limit?
-2. Did an NSIS build of this launcher reach players? If not, 2.1's takeover only matters for testers.
+2. ~~Did an NSIS build of this launcher reach players?~~ No (2026-11-13): nothing is taken over from it.
 3. Desktop shortcut: on or off by default on the Review page?
 4. Linux and macOS: install locations and shortcuts (`~/.local/share/applications`,
    `/Applications`), with the game under Wine or Proton.

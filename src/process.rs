@@ -116,6 +116,144 @@ impl ProcessTable for SystemProcessTable {
     }
 }
 
+/// A running process with its file name (`generals.exe`) and, when this process may query it,
+/// the full path of its image (the uninstall closes a launcher by its path, not its name).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunningImage {
+    pub pid: u32,
+    pub file_name: String,
+    pub path: Option<PathBuf>,
+}
+
+/// Whether a process file name is a game: `generals.exe` or `game.dat` of either game, or a
+/// Generals Online client ([`is_game_process_name`]). Case-insensitive.
+pub fn is_game_image(file_name: &str) -> bool {
+    let lower = file_name.to_ascii_lowercase();
+    let stem = lower.strip_suffix(".exe").unwrap_or(&lower);
+    lower == "generals.exe" || lower == "game.dat" || is_game_process_name(stem)
+}
+
+/// Every running process with its image path where it can be read (Toolhelp snapshot, then
+/// `QueryFullProcessImageNameW` with `PROCESS_QUERY_LIMITED_INFORMATION`, Windows Vista and later).
+#[cfg(windows)]
+pub fn running_images() -> io::Result<Vec<RunningImage>> {
+    use std::{ffi::OsString, os::windows::ffi::OsStringExt};
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
+        System::{
+            Diagnostics::ToolHelp::{
+                CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+                TH32CS_SNAPPROCESS,
+            },
+            Threading::{
+                OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+                QueryFullProcessImageNameW,
+            },
+        },
+    };
+    let mut out = Vec::new();
+    // SAFETY: the snapshot and process handles are checked and closed; `entry` is a plain-old-data
+    // struct whose `dwSize` is set before use; `buffer` outlives the call that fills it and `len`
+    // holds its capacity on entry and the written length on success.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+        while more {
+            let len = entry
+                .szExeFile
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(entry.szExeFile.len());
+            let file_name = String::from_utf16_lossy(&entry.szExeFile[..len]);
+            let mut path = None;
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, entry.th32ProcessID);
+            if !process.is_null() {
+                let mut buffer = [0u16; 1024];
+                let mut written = buffer.len() as u32;
+                if QueryFullProcessImageNameW(
+                    process,
+                    PROCESS_NAME_WIN32,
+                    buffer.as_mut_ptr(),
+                    &mut written,
+                ) != 0
+                {
+                    path = Some(PathBuf::from(OsString::from_wide(
+                        &buffer[..written as usize],
+                    )));
+                }
+                CloseHandle(process);
+            }
+            out.push(RunningImage {
+                pid: entry.th32ProcessID,
+                file_name,
+                path,
+            });
+            more = Process32NextW(snapshot, &mut entry) != 0;
+        }
+        CloseHandle(snapshot);
+    }
+    Ok(out)
+}
+
+#[cfg(not(windows))]
+pub fn running_images() -> io::Result<Vec<RunningImage>> {
+    Ok(Vec::new())
+}
+
+/// Ends the process `pid` (`TerminateProcess`) and waits up to `timeout` for it to be gone. A
+/// process that is already gone is not an error.
+#[cfg(windows)]
+pub fn terminate(pid: u32, timeout: Duration) -> io::Result<()> {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, WAIT_OBJECT_0},
+        System::Threading::{
+            OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess,
+            WaitForSingleObject,
+        },
+    };
+    // SAFETY: the handle is checked before use and closed exactly once.
+    unsafe {
+        let process = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, 0, pid);
+        if process.is_null() {
+            let error = io::Error::last_os_error();
+            // ERROR_INVALID_PARAMETER: no such process (it already exited).
+            return if error.raw_os_error() == Some(87) {
+                Ok(())
+            } else {
+                Err(error)
+            };
+        }
+        let result = if TerminateProcess(process, 1) == 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            let millis = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
+            if WaitForSingleObject(process, millis) == WAIT_OBJECT_0 {
+                Ok(())
+            } else {
+                Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!("process {pid} did not exit"),
+                ))
+            }
+        };
+        CloseHandle(process);
+        result
+    }
+}
+
+#[cfg(not(windows))]
+pub fn terminate(_pid: u32, _timeout: Duration) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "Processes can only be ended on Windows",
+    ))
+}
+
 /// Resolution and windowing passed to the game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LaunchOptions {
@@ -567,6 +705,45 @@ mod tests {
         ] {
             assert!(!is_game_process_name(no), "{no}");
         }
+    }
+
+    /// The uninstall's game check (LAUNCHER_LIFECYCLE §7): the retail executables of both games
+    /// and the Generals Online clients, but not the launcher.
+    #[test]
+    fn game_images_are_the_retail_games_and_the_clients() {
+        for yes in [
+            "generals.exe",
+            "Generals.exe",
+            "game.dat",
+            "GAME.DAT",
+            "GeneralsOnlineZH_60.exe",
+            "EAC_LaunchGeneralsOnline.exe",
+        ] {
+            assert!(is_game_image(yes), "{yes}");
+        }
+        for no in [
+            "GenOnlineLauncher.exe",
+            "explorer.exe",
+            "generals.dat",
+            "game.exe",
+        ] {
+            assert!(!is_game_image(no), "{no}");
+        }
+    }
+
+    /// The image of this test process is found by its pid, with its full path.
+    #[cfg(windows)]
+    #[test]
+    fn running_images_include_this_process_with_its_path() {
+        let own = running_images()
+            .unwrap()
+            .into_iter()
+            .find(|image| image.pid == std::process::id())
+            .unwrap();
+        assert_eq!(
+            own.path.unwrap().canonicalize().unwrap(),
+            std::env::current_exe().unwrap().canonicalize().unwrap()
+        );
     }
 
     #[test]
