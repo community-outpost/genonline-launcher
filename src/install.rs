@@ -2151,8 +2151,14 @@ mod tests {
         assert!(session.game_directory.is_empty());
         assert_eq!(fx.paths.install_store().get(), None);
         let reopened = app_state::initial_session_for(&fx.paths, &updater(), Language::English);
-        assert_eq!(reopened.stage, Stage::Launcher);
-        assert_eq!(reopened.game, Game::Generals);
+        if app_state::GENERALS_ENABLED {
+            assert_eq!(reopened.stage, Stage::Launcher);
+            assert_eq!(reopened.game, Game::Generals);
+        } else {
+            // Without Generals the Generals-only install is not restored: setup again.
+            assert_ne!(reopened.stage, Stage::Launcher);
+            assert_eq!(reopened.game, Game::ZeroHour);
+        }
         assert!(reopened.game_directory.is_empty());
         // With Zero Hour on, it opens with its folder.
         let mut session = ready(&fx, AntiCheat::GeneralsOnline, true);

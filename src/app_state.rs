@@ -98,6 +98,11 @@ pub fn validate_setup_game(game: Game, path: &str) -> Result<PathBuf, Validation
     }
 }
 
+/// Whether the launcher offers Generals. Off for now: setup neither detects, restores nor shows
+/// Generals, so only Zero Hour is set up (the home already shows Generals as coming soon). The
+/// code stays; flip it to bring Generals back (`App.generals-offered` follows it).
+pub const GENERALS_ENABLED: bool = false;
+
 /// The games of the setup's Games step, in row order (Generals first).
 pub const SETUP_GAMES: [Game; 2] = [Game::Generals, Game::ZeroHour];
 
@@ -923,8 +928,15 @@ pub fn initial_session_for(
             (Language::default(), Game::default(), false, None)
         }
     };
+    // Without Generals, a saved Generals tab opens on Zero Hour.
+    let game = if GENERALS_ENABLED {
+        game
+    } else {
+        Game::ZeroHour
+    };
     // The Generals folder setup confirmed, while it still holds Generals.
     let generals = generals_folder
+        .filter(|_| GENERALS_ENABLED)
         .filter(|folder| validate_setup_game(Game::Generals, &folder.to_string_lossy()).is_ok());
     let with_generals = |mut session: Session| {
         session.generals.picked = generals.clone();
@@ -2581,9 +2593,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let paths = AppPaths::with_data_dir(dir.path());
         save_ui_state(&paths.ui_state(), Language::English, Game::Generals).unwrap();
+        // Without Generals a saved Generals tab opens on Zero Hour.
+        let expected = if GENERALS_ENABLED {
+            Game::Generals
+        } else {
+            Game::ZeroHour
+        };
         assert_eq!(
             initial_session_for(&paths, &updater(), Language::English).game,
-            Game::Generals
+            expected
         );
         let game = tempfile::tempdir().unwrap();
         fs::write(game.path().join("W3DZH.big"), "x").unwrap();
@@ -2637,9 +2655,17 @@ mod tests {
         // No Zero Hour folder was saved.
         assert_eq!(paths.install_store().get(), None);
         let reopened = initial_session_for(&paths, &updater(), Language::English);
-        assert_eq!(reopened.stage, Stage::Launcher);
-        assert_eq!(reopened.game, Game::Generals);
-        assert_eq!(reopened.folder(Game::Generals).as_deref(), Some(gn.path()));
+        if GENERALS_ENABLED {
+            assert_eq!(reopened.stage, Stage::Launcher);
+            assert_eq!(reopened.game, Game::Generals);
+            assert_eq!(reopened.folder(Game::Generals).as_deref(), Some(gn.path()));
+        } else {
+            // Without Generals the saved Generals-only setup is not restored: setup again, on
+            // Zero Hour.
+            assert_ne!(reopened.stage, Stage::Launcher);
+            assert_eq!(reopened.game, Game::ZeroHour);
+            assert_eq!(reopened.folder(Game::Generals), None);
+        }
         assert!(reopened.game_directory.is_empty());
     }
 

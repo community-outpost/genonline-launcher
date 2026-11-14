@@ -42,6 +42,8 @@ export component App inherits Window {
     in property <string> launcher-version;
     // Setup, Games step: one row per game (Generals, Zero Hour) and the row whose cog menu is open.
     in property <[GameRow]> games;
+    // Whether the Games step offers Generals (`app_state::GENERALS_ENABLED`).
+    in property <bool> generals-offered: true;
     in-out property <int> game-menu: -1;
     // Setup, anti-cheat step: the card picked (0 Easy Anti-Cheat, 1 Generals Online Anti-Cheat),
     // whether the Easy Anti-Cheat terms are accepted and whether they are unfolded.
@@ -200,6 +202,7 @@ export component App inherits Window {
         detected-language: root.detected-language;
         launcher-version: root.launcher-version;
         games: root.games;
+        generals-offered: root.generals-offered;
         game-menu <=> root.game-menu;
         setup-anticheat <=> root.setup-anticheat;
         eac-terms-accepted <=> root.eac-terms-accepted;

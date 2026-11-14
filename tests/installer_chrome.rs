@@ -222,6 +222,25 @@ fn one_row_per_game_generals_first() {
     assert!(next_enabled(&app));
 }
 
+/// Generals switched off (`app_state::GENERALS_ENABLED`): only Zero Hour is offered, even when
+/// a Generals row is in the model, and a found Generals never counts.
+#[test]
+fn without_generals_only_zero_hour_is_offered() {
+    let (app, _) = games(both_found());
+    app.set_generals_offered(false);
+    assert!(labelled(&app, AccessibleRole::Groupbox, "Generals").is_empty());
+    one(&app, AccessibleRole::Groupbox, "Zero Hour");
+    assert!(!has_text(&app, "GENERALS"));
+    assert!(!has_text(&app, GENERALS_PATH));
+    assert!(has_text(&app, "Zero Hour will be set up."));
+    assert!(next_enabled(&app));
+
+    let (app, _) = games(vec![found(GENERALS_PATH, "Retail disc", "disc"), missing()]);
+    app.set_generals_offered(false);
+    assert!(has_text(&app, "Pick at least one game folder to continue."));
+    assert!(!next_enabled(&app));
+}
+
 #[test]
 fn a_found_game_shows_its_source_and_full_path() {
     let (app, _) = games(both_found());

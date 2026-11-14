@@ -196,6 +196,7 @@ fn refresh(ui: &App, shared: &Shared) {
         .map(|&game| game_row(session, game))
         .collect();
     ui.set_games(ModelRc::new(VecModel::from(rows)));
+    ui.set_generals_offered(app_state::GENERALS_ENABLED);
     // The Installing screen shows the plan's lines with their states; the Ready step the list.
     let steps: Vec<ReadyRow> = match (&shared.install_plan, &shared.install) {
         (Some(plan), Some(tracker)) if session.stage == Stage::Installing => plan
@@ -344,6 +345,7 @@ fn setup_game(index: i32) -> Option<app_state::Game> {
     usize::try_from(index)
         .ok()
         .and_then(|i| app_state::SETUP_GAMES.get(i).copied())
+        .filter(|&game| app_state::GENERALS_ENABLED || game != app_state::Game::Generals)
 }
 
 fn apply_pills(ui: &App, release: Option<&str>, patch: &PatchStatus, language: Language) {
@@ -1529,7 +1531,11 @@ fn enter_game_stage(shared: &mut Shared) {
     let info = &shared.updater.installation_discovery;
     let zero_hour =
         detect::find_candidates(&sources, &info.validation_file, &info.steam_game_directory);
-    let generals = detect::find_generals_candidates(&sources, &info.steam_game_directory);
+    let generals = if app_state::GENERALS_ENABLED {
+        detect::find_generals_candidates(&sources, &info.steam_game_directory)
+    } else {
+        Vec::new()
+    };
     shared
         .session
         .set_detected(app_state::Game::ZeroHour, &zero_hour);

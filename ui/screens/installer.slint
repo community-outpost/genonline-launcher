@@ -937,6 +937,8 @@ export component InstallerScreen inherits Rectangle {
     // Games step: the rows (Generals, Zero Hour), the row whose cog menu is open (-1: none) and
     // what the player does with a row (by its index).
     in property <[GameRow]> games;
+    // Whether the Games step offers Generals (`app_state::GENERALS_ENABLED`).
+    in property <bool> generals-offered: true;
     in-out property <int> game-menu: -1;
     callback browse-game(int);
     callback game-toggled(int, bool);
@@ -987,9 +989,9 @@ export component InstallerScreen inherits Rectangle {
     private property <bool> finished: root.stage == 6;
     private property <bool> failed: root.stage == 7;
     // Games step: which games will be set up (a folder and switched on), and whether any was found.
-    private property <bool> generals-on: root.games.length > 0 && root.games[0].found && root.games[0].enabled;
+    private property <bool> generals-on: root.generals-offered && root.games.length > 0 && root.games[0].found && root.games[0].enabled;
     private property <bool> zero-hour-on: root.games.length > 1 && root.games[1].found && root.games[1].enabled;
-    private property <bool> any-found: (root.games.length > 0 && root.games[0].found) || (root.games.length > 1 && root.games[1].found);
+    private property <bool> any-found: (root.generals-offered && root.games.length > 0 && root.games[0].found) || (root.games.length > 1 && root.games[1].found);
     private property <length> sidebar: 260px;
 
     background: Theme.ground;
@@ -1174,17 +1176,30 @@ export component InstallerScreen inherits Rectangle {
                                 }
                                 rows := VerticalLayout {
                                     spacing: 12px;
-                                    for i in root.games.length: GameCard {
-                                        data: root.games[i];
-                                        title: i == 0 ? "GENERALS" : "GENERALS – ZERO HOUR";
-                                        name: i == 0 ? "Generals" : "Zero Hour";
-                                        emblem: i == 0 ? @image-url("../assets/games/generals.png") : @image-url("../assets/games/zero-hour.png");
-                                        menu-open: root.game-menu == i;
+                                    // Row 0 is Generals, row 1 Zero Hour; Generals only while offered.
+                                    if root.generals-offered && root.games.length > 0: GameCard {
+                                        data: root.games[0];
+                                        title: "GENERALS";
+                                        name: "Generals";
+                                        emblem: @image-url("../assets/games/generals.png");
+                                        menu-open: root.game-menu == 0;
                                         browse => {
                                             root.game-menu = -1;
-                                            root.browse-game(i);
+                                            root.browse-game(0);
                                         }
-                                        menu => { root.game-menu = root.game-menu == i ? -1 : i; }
+                                        menu => { root.game-menu = root.game-menu == 0 ? -1 : 0; }
+                                    }
+                                    if root.games.length > 1: GameCard {
+                                        data: root.games[1];
+                                        title: "GENERALS – ZERO HOUR";
+                                        name: "Zero Hour";
+                                        emblem: @image-url("../assets/games/zero-hour.png");
+                                        menu-open: root.game-menu == 1;
+                                        browse => {
+                                            root.game-menu = -1;
+                                            root.browse-game(1);
+                                        }
+                                        menu => { root.game-menu = root.game-menu == 1 ? -1 : 1; }
                                     }
                                 }
                                 IconLine {
