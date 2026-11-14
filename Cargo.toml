@@ -81,7 +81,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 # Reads and writes the gettext catalogs (examples/i18n_extract.rs, tests/i18n_catalog.rs).
 rspolib = "0.1.2"
 # Self-update tests sign a throwaway release with a generated key pair.
-minisign = "0.7"
+minisign = "0.10"
 
 # ---- Installer: cargo-packager (NSIS) -------------------------------------------------------
 # Build it with installer/package.ps1 (it verifies the pinned VC++ runtime, sets the environment
