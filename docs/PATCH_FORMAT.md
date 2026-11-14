@@ -115,7 +115,7 @@ Non-goals (v1):
 | **pointer** | The signed `channels/<channel>.json` naming one client release and the official pack releases. |
 | **release folder** | `packs\<name>\<id>\` or `client\releases\<id>\`, a complete, read-only copy of one release. |
 | **object** | A file body stored by the sha256 of its uncompressed bytes, zstd-compressed on the CDN. |
-| **exe file CRC-32** | IEEE CRC-32 of `GeneralsOnlineZH_60.exe`; what the server gate `execrc_60` compares. |
+| **exe file CRC-32** | IEEE CRC-32 of the client exe (`genonline_zerohour.exe`, `GeneralsOnlineZH_60.exe` before the rename); what the server gate `execrc_60` compares. |
 | **game exe CRC** | `GlobalData::generateExeCRC`: the game's own CRC over the exe bytes, `TheVersion` number and the two `.scb` scripts as resolved through the data layer. Recorded in replays and compared by the lobby. |
 | **INI CRC** | The `XferCRC` the engine accumulates while loading the INI directories in `GameEngine::init`. Recorded in replays and compared by the lobby. |
 
@@ -128,7 +128,7 @@ Scope (logical paths, case-insensitive, normalized `/`):
 | Paths | Why |
 |---|---|
 | `*.exe`, `*.dll` in the install root | The executable and what it loads. |
-| `EasyAntiCheat/**`, `plugins/easyanticheat/**`, `plugins/goanticheat/**`, `EasyAntiCheat_EOS_Setup.exe` | Tied to the exe build; the existing `easyanticheat` conditional group and `ignore_archive_paths` keep applying. |
+| `EasyAntiCheat/**`, `plugins/genonline_eos/**` (with `EOSSDK-Win32-Shipping.dll`), `plugins/easyanticheat/**` and `plugins/goanticheat/**` (before the rename), `EasyAntiCheat_EOS_Setup.exe` | Tied to the exe build; the existing `easyanticheat` conditional group (either plugin folder) and `ignore_archive_paths` keep applying. Zero Hour, Generals and the shared files (such as `plugins/genonline_eos/`) ship as separate packages (decided by the user, 2026-11-14). |
 
 The client lives outside the retail game folder, one fixed folder per channel:
 
@@ -211,8 +211,10 @@ classified.
 - Tier order, lowest to highest: retail, `community_patch`, `generals_online`, global user packs
   (maps and interface, in the order shown in Content & plugins), then the gameplay packs of the
   active profile in their profile order. A higher tier wins each file.
-- `exclude` (5.2) hides paths of **lower** tiers while the pack is active, like an overlay
-  "whiteout". The files stay on disk; turning the pack off brings them back. Mods that cannot run
+- `exclude` (5.2) hides paths from everything below the pack in the stack (lower tiers and
+  earlier packs of its own tier, 9.2) while the pack is active, like an overlay "whiteout". The
+  files stay on disk; turning the pack off brings them back. Only `generals_online` and `user`
+  packs may exclude (decided by the user, 2026-11-14). Mods that cannot run
   with the retail `.scb` scripts exclude them, or ship their own, which win by tier.
 - `exclude` never applies to the client scope: a pack cannot disable the executable, a DLL or the
   anti-cheat.
@@ -309,7 +311,7 @@ file's exact bytes; there is no JSON canonicalization.
   "data_formats": [6, 7],
   "notes": { "...": "5.3" },
   "files": [
-    { "path": "GeneralsOnlineZH_60.exe", "size": 9437184, "zsize": 3801233, "sha256": "9f2c...e1" },
+    { "path": "genonline_zerohour.exe", "size": 9437184, "zsize": 3801233, "sha256": "9f2c...e1" },
     { "path": "GameNetworkingSockets.dll", "size": 1843200, "zsize": 702113, "sha256": "41aa...07" }
   ]
 }
@@ -557,7 +559,7 @@ then, since key rotation (11.1) ships through it.
 
 Starting the game:
 
-- The launcher starts `client\<channel>\GeneralsOnlineZH_60.exe` with
+- The launcher starts `client\<channel>\genonline_zerohour.exe` with
   `-setCwd "<retail game folder>"`, plus the launch token (`-launcher-token`, named event
   `Local\GeneralsOnline.Launch.<hex>`) as agreed with the client team. It also sets the working
   directory to the retail game folder.
@@ -603,17 +605,27 @@ still needs the client team's agreement). Each file has one job:
   game: it logs one line and uses its built-in defaults. `client.json` carries no `data_packs`.
 - Without `-packs` the client uses built-in defaults per game: Zero Hour keeps today's
   Generals Online and community patch packs; Generals gets nothing above retail until there is
-  Generals content. A legacy `settings.json` `data_packs` block keeps working until
-  `client.json` exists.
+  Generals content. The new client never reads a `settings.json` `data_packs` block; that block
+  is for the legacy client only. The client implements `-packs` now, so `data_packs` never
+  goes into `client.json` (decided by the user in the client session, 2026-11-14).
 - `client.json` changes go through `schema_version`: a client or launcher that finds an older
   version migrates the file on purpose, and one that finds a newer version does not write it.
 - An unusable `client.json` (bad JSON, a top level that is not an object, a key with the wrong
   type) logs one line; the client uses defaults for that session and leaves the file
   byte-identical. Unknown keys round-trip untouched. Saves go through a temporary file and
-  `MoveFileExW`, and only when something changed.
-- When `client.json` does not exist, a new client reads and writes `settings.json` exactly like
-  the current Generals Online client. The client never creates `client.json`; the launcher's
-  first-run import does (13.1).
+  `MoveFileExW`, and only when something changed. A client save re-reads the file and writes only
+  the keys the game changed, so what the launcher wrote while the game runs is kept.
+- The new client reads and writes all of its Generals Online settings (network, proxy, plugins,
+  social, maps and the rest) only in `client.json`, and never opens `settings.json`, which is
+  for the legacy client only (decided by the user in the client session, 2026-11-14). When
+  `client.json` does not exist, the client creates it with its built-in defaults ("client.json
+  should be created with defaults", the user, 2026-11-14), opening it with `CREATE_NEW` so it
+  never replaces a file the launcher just wrote. It never writes an unusable file or one with a
+  newer `schema_version`. The launcher's first-run import (13.1) may still come first.
+- `plugins.anticheat` in `client.json` takes only `"genonline_eos"` (Easy Anti-Cheat through the
+  EOS plugin in `plugins\genonline_eos\`) and `"genonline_anticheat"` (the built-in anti-cheat,
+  no plugin folder). The legacy names `"easyanticheat"` and `"goanticheat"` stay in
+  `settings.json` for the legacy client; the settings import (13.1 step 4) maps them.
 - Which `settings.json` keys move to `Options.ini` and which to `client.json`, and how new
   Generals Online keys in `Options.ini` avoid colliding with future upstream keys, are open
   (question 13).
@@ -634,7 +646,7 @@ Starting through the launcher (proposed 2026-11-11):
 
 Describing a client (`-describe`):
 
-- The launcher runs `GeneralsOnlineZH_60.exe -describe` with stdout piped and reads it until the
+- The launcher runs `genonline_zerohour.exe -describe` with stdout piped and reads it until the
   process exits. Exit code 0 means stdout is valid JSON; any other result means a client older
   than this contract.
 - Included from the first version: `plugins.anticheat_interface` (an integer),
@@ -696,7 +708,7 @@ anyway and repairs it from the CDN.
    - no match: "This replay was recorded with a version or mods the launcher doesn't know."
 2. Fetch any missing release: build `client\releases\<id>\` and the pack release folders as in
    6.3 and 6.4, without swapping anything.
-3. Start `client\releases\<id>\GeneralsOnlineZH_60.exe` (or the live folder, if it is that
+3. Start `client\releases\<id>\genonline_zerohour.exe` (or the live folder, if it is that
    release) with `-setCwd`, the replay, and a temporary pack list file of the profile format
    passed with `-packs` that points at the recorded pack folders. The replay uses the player's
    own `Options.ini` and `client.json`. A client release
@@ -770,6 +782,44 @@ Options > Content & plugins holds everything global and online-safe:
   game's list shows only its own profiles. Picking one only changes `active_profile`, so the next start passes that
   profile's file with `-packs` and uses its channel; nothing is downloaded or deleted, so switching is instant when everything is
   installed.
+
+Profile file (`profiles\<id>.json`, read by the client through `-packs`; proposed to the client
+session 2026-11-14):
+
+```json
+{
+  "schema_version": 1,
+  "game": "generalsmd",
+  "name": "Generals Online (official)",
+  "channel": "live",
+  "builtin": true,
+  "packs": [
+    { "id": "community_patch", "folder": "C:\\Users\\...\\GeneralsOnline\\packs\\community_patch\\1.0.2",
+      "tier": "community_patch", "order": 0, "enabled": true, "exclude": [] },
+    { "id": "generals_online", "folder": "...\\packs\\generals_online\\250103",
+      "tier": "generals_online", "order": 0, "enabled": true, "exclude": [] },
+    { "id": "<source id>/<pack>", "folder": "...\\packs\\user\\<source id>\\<release id>",
+      "tier": "user", "order": 0, "enabled": true, "exclude": ["Data/Scripts/SkirmishScripts.scb", "Data/INI/**"] }
+  ]
+}
+```
+
+- `id` is the pack's component name without `pack/` (5.2); a user pack's id carries its source
+  id. `folder` is the absolute path of the release folder `current.json` points to.
+- `folder` is a tree, laid out like the game folder: archives at its top level and under
+  `GeneralsOnlineGameData/`, loose files at their logical paths (`Data/INI/...`, `Data/Scripts/...`,
+  `Maps/...`). The chosen variant's and the enabled options' files are already in it (6.4); the
+  client mounts what it finds.
+- The stack is one order: retail, then the tiers `community_patch`, `generals_online`, `user`,
+  and within a tier by `order`, lowest first. Global map and interface packs come first in the
+  `user` tier, then the profile's gameplay packs in profile order (3.4). Each pack wins each file
+  over everything below it, and its `exclude` (case-insensitive, forward slashes, exact or
+  `dir/**`) hides those paths from everything below it.
+- Only `generals_online` and `user` packs may exclude. A `community_patch` pack with a non-empty
+  `exclude` keeps loading; the client ignores that list and logs one line. The launcher writes
+  an empty `exclude` for `community_patch` packs.
+- The client reads `game`, `packs` and `schema_version` and ignores every other key (`name`,
+  `channel`, `builtin`, and keys added later). It never writes the file.
 
 ### 9.3 Patch notes tab
 
@@ -923,7 +973,9 @@ need administrator rights into one prompt is in [`LAUNCHER_LIFECYCLE.md`](LAUNCH
 3. Build the client folder (6.3) and the official pack release folders (6.4); download what is
    missing.
 4. **Settings import:** split `settings.json` (6.8): keys that move to `Options.ini` are written
-   there, the rest into a new `client.json`; write the built-in profiles and make
+   there, the rest into `client.json`. If the client already created `client.json` with its
+   defaults (6.8), the import re-reads it and writes the imported keys into it, keeping every
+   other key; write the built-in profiles and make
    "Generals Online (official)" active. This is the step that switches the player to
    `client.json`. `settings.json` is left in place for the C# launcher (13.2).
 5. **Cleanup, once:** remove the legacy Generals Online files from the retail game folder (the
@@ -945,12 +997,12 @@ need administrator rights into one prompt is in [`LAUNCHER_LIFECYCLE.md`](LAUNCH
   output, 6.8); the legacy code path stays until cutover, behind that switch.
 - The C# launcher only knows the retail game folder. A player who goes back to it gets a full
   legacy reinstall there, which is safe: old clients ignore the folders under `%LOCALAPPDATA%`,
-  and without the launcher a new client falls back to `settings.json` only when `client.json`
-  is missing (6.8).
+  and a new client never reads `settings.json`: without `client.json` it uses its built-in
+  defaults (6.8).
 
 ### 13.3 The `execrc_60` server gate
 
-The pointer decides what to install. The gate (IEEE CRC-32 of `GeneralsOnlineZH_60.exe`) becomes a
+The pointer decides what to install. The gate (IEEE CRC-32 of `genonline_zerohour.exe`) becomes a
 consistency check: if it differs from the live client release's `exe_file_crc32`, the launcher
 re-fetches the pointer once (bypassing caches) and then shows "the server expects a different
 version, try again shortly". See open question 3.

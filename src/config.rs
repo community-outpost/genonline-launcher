@@ -82,10 +82,28 @@ pub struct PresenceRule {
     pub path: String,
 }
 
+/// One presence rule, or a list of them (any one present enables the group).
+fn one_or_many<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<PresenceRule>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany {
+        One(PresenceRule),
+        Many(Vec<PresenceRule>),
+    }
+    Ok(match OneOrMany::deserialize(deserializer)? {
+        OneOrMany::One(rule) => vec![rule],
+        OneOrMany::Many(rules) => rules,
+    })
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct ConditionalGroup {
     pub name: String,
-    pub enabled_if_present: PresenceRule,
+    /// The group is installed when any of these paths exists (a single rule is accepted too).
+    #[serde(deserialize_with = "one_or_many")]
+    pub enabled_if_present: Vec<PresenceRule>,
     pub archive_paths: Vec<String>,
 }
 
@@ -313,12 +331,16 @@ impl UpdaterSettings {
             validate_relative_path(path, "ignored archive path", false)?;
         }
         for group in &self.conditional_groups {
-            validate_root(&group.enabled_if_present.root)?;
-            validate_relative_path(
-                &group.enabled_if_present.path,
-                "conditional presence path",
-                false,
-            )?;
+            if group.enabled_if_present.is_empty() {
+                return invalid(format!(
+                    "conditional group {} has no presence path",
+                    group.name
+                ));
+            }
+            for rule in &group.enabled_if_present {
+                validate_root(&rule.root)?;
+                validate_relative_path(&rule.path, "conditional presence path", false)?;
+            }
             for path in &group.archive_paths {
                 validate_relative_path(path, "conditional archive path", false)?;
             }
@@ -598,6 +620,70 @@ mod tests {
         UpdaterSettings::from_json(&value.to_string()).unwrap()
     }
 
+    /// An update first removes both names of every client file, so only the names the installed
+    /// release ships remain (a rollback to an old release must not leave a renamed exe that the
+    /// launcher would start first), and uninstall removes both (odd/tasks/client-rename.md S2).
+    #[test]
+    fn updates_and_uninstall_cover_old_and_new_client_names() {
+        use crate::settings::json::RENAMED_CLIENT_FILES;
+        let s = settings();
+        let deleted: Vec<String> = s
+            .delete_before_update
+            .iter()
+            .filter(|rule| rule.root == "install")
+            .map(|rule| rule.path.to_ascii_lowercase())
+            .collect();
+        let uninstalled: Vec<String> = s
+            .uninstall_cleanup
+            .install_files
+            .iter()
+            .map(|file| file.to_ascii_lowercase())
+            .collect();
+        for (legacy, new) in RENAMED_CLIENT_FILES {
+            for name in [legacy, new] {
+                let name = name.to_ascii_lowercase();
+                assert!(deleted.contains(&name), "delete_before_update lists {name}");
+                assert!(
+                    uninstalled.contains(&name),
+                    "uninstall_cleanup lists {name}"
+                );
+            }
+        }
+        // The old Inno launcher keeps its own rules: never installed, always removed.
+        assert!(deleted.contains(&"generalsonlinezh.exe".to_owned()));
+        assert!(
+            s.ignore_archive_paths
+                .iter()
+                .any(|p| p == "GeneralsOnlineZH.exe")
+        );
+    }
+
+    #[test]
+    fn a_conditional_group_takes_one_presence_rule_or_a_list() {
+        let s = settings();
+        let paths: Vec<&str> = s.conditional_groups[0]
+            .enabled_if_present
+            .iter()
+            .map(|rule| rule.path.as_str())
+            .collect();
+        assert_eq!(paths, ["plugins/genonline_eos", "plugins/easyanticheat"]);
+        // The earlier single-object form still loads.
+        let single = mutated(|v| {
+            v["conditional_groups"][0]["enabled_if_present"] =
+                serde_json::json!({ "root": "install", "path": "plugins/easyanticheat" });
+        });
+        assert_eq!(single.conditional_groups[0].enabled_if_present.len(), 1);
+        // An empty list would never install the group; it is refused.
+        let mut value: serde_json::Value = serde_json::from_str(EMBEDDED).unwrap();
+        value["conditional_groups"][0]["enabled_if_present"] = serde_json::json!([]);
+        assert!(
+            UpdaterSettings::from_json(&value.to_string())
+                .unwrap()
+                .validate()
+                .is_err()
+        );
+    }
+
     #[test]
     fn embedded_configuration_parses_and_validates() {
         let s = UpdaterSettings::load_validated().unwrap();
@@ -616,8 +702,12 @@ mod tests {
         assert!(!s.launcher_updates.enabled);
         assert_eq!(s.community_patch.hash_versions.len(), 2);
         assert_eq!(s.path_overrides.len(), 2);
-        assert_eq!(s.delete_before_update.len(), 9);
-        assert!(s.delete_before_update[3].recursive);
+        assert_eq!(s.delete_before_update.len(), 14);
+        assert!(
+            s.delete_before_update
+                .iter()
+                .any(|r| r.path == "GeneralsOnlineGameData" && r.recursive)
+        );
         // The old in-folder launcher goes with the next update.
         assert!(
             s.delete_before_update

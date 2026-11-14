@@ -304,6 +304,17 @@ fn missing_generals_online_is_reported_instead_of_retail_rules() {
     // the same folder with a GeneralsOnline client present is checked
     std::fs::write(g.join("GeneralsOnlineZH.exe"), b"MZ").unwrap();
     assert!(run_check(&req).is_ok());
+    // ... and so is a folder with only the renamed client (odd/tasks/client-rename.md S1)
+    std::fs::remove_file(g.join("GeneralsOnlineZH.exe")).unwrap();
+    std::fs::write(g.join("genonline_zerohour.exe"), b"MZ").unwrap();
+    assert!(run_check(&req).is_ok());
+    std::fs::write(g.join("GeneralsOnlineZH_60.exe"), b"MZ").unwrap();
+    let info = generals_online_prototype::inicheck::install::generals_online_info(&g, &root);
+    assert_eq!(
+        info.client_exes,
+        ["genonline_zerohour.exe", "GeneralsOnlineZH_60.exe"],
+        "the renamed client is listed first"
+    );
     // a folder without INIZH.big is not a Zero Hour folder
     let empty = root.join("empty");
     std::fs::create_dir_all(&empty).unwrap();

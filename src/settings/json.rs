@@ -7,12 +7,41 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 use std::{fmt, fs, io, path::Path};
 
+/// The anti-cheat values of the legacy client's `settings.json`; the launcher keeps writing these.
 pub const ANTICHEAT_GENERALS_ONLINE: &str = "goanticheat";
 pub const ANTICHEAT_EASY: &str = "easyanticheat";
+/// The same providers as the renamed client names them in `client.json` (PATCH_FORMAT 6.8):
+/// Easy Anti-Cheat through the EOS plugin, and the built-in anti-cheat.
+pub const ANTICHEAT_EOS: &str = "genonline_eos";
+pub const ANTICHEAT_BUILT_IN: &str = "genonline_anticheat";
 
-pub const DEFAULT_LIVE_EXE: &str = "GeneralsOnlineZH_60.exe";
-pub const DEFAULT_TEST_EXE: &str = "GeneralsOnlineZH_TestEnvironment.exe";
-pub const DEFAULT_LIVE_EAC_LAUNCHER: &str = "EAC_LaunchGeneralsOnline.exe";
+/// `value` names Easy Anti-Cheat, under its legacy or its new name (case-insensitive).
+pub fn is_easy_anticheat_value(value: &str) -> bool {
+    value.eq_ignore_ascii_case(ANTICHEAT_EASY) || value.eq_ignore_ascii_case(ANTICHEAT_EOS)
+}
+
+/// `value` names the built-in Generals Online anti-cheat, under its legacy or its new name.
+pub fn is_built_in_anticheat_value(value: &str) -> bool {
+    value.eq_ignore_ascii_case(ANTICHEAT_GENERALS_ONLINE)
+        || value.eq_ignore_ascii_case(ANTICHEAT_BUILT_IN)
+}
+
+/// The client names (client commit da5e7ecd0f, confirmed by the user 2026-11-14): the live and
+/// test Zero Hour clients and the Easy Anti-Cheat bootstrapper. Releases before the rename use the
+/// `LEGACY_` names; the launcher starts whichever of a pair is installed, the new one first
+/// (`process::installed_name`, odd/tasks/client-rename.md S2).
+pub const DEFAULT_LIVE_EXE: &str = "genonline_zerohour.exe";
+pub const DEFAULT_TEST_EXE: &str = "genonline_zerohour_test.exe";
+pub const DEFAULT_LIVE_EAC_LAUNCHER: &str = "eac_launch_genonline.exe";
+pub const LEGACY_LIVE_EXE: &str = "GeneralsOnlineZH_60.exe";
+pub const LEGACY_TEST_EXE: &str = "GeneralsOnlineZH_TestEnvironment.exe";
+pub const LEGACY_LIVE_EAC_LAUNCHER: &str = "EAC_LaunchGeneralsOnline.exe";
+/// Each client name before and after the rename, as (legacy, new).
+pub const RENAMED_CLIENT_FILES: [(&str, &str); 3] = [
+    (LEGACY_LIVE_EXE, DEFAULT_LIVE_EXE),
+    (LEGACY_TEST_EXE, DEFAULT_TEST_EXE),
+    (LEGACY_LIVE_EAC_LAUNCHER, DEFAULT_LIVE_EAC_LAUNCHER),
+];
 
 #[derive(Debug)]
 pub enum SettingsError {
@@ -164,9 +193,10 @@ impl GameSettingsFile {
         pretty(self)
     }
 
-    /// `plugins.anticheat == "easyanticheat"`, case-insensitive.
+    /// `plugins.anticheat` is Easy Anti-Cheat (`"easyanticheat"` or `"genonline_eos"`),
+    /// case-insensitive.
     pub fn is_easy_anticheat(&self) -> bool {
-        self.plugins.anticheat.eq_ignore_ascii_case(ANTICHEAT_EASY)
+        is_easy_anticheat_value(&self.plugins.anticheat)
     }
 
     /// `GameSettingsStorage.TryLoad`: `None` when the file does not exist.
@@ -577,6 +607,12 @@ mod tests {
         assert!(s.is_easy_anticheat());
         let s = GameSettingsFile::parse(r#"{"plugins":{"anticheat":"goanticheat"}}"#).unwrap();
         assert!(!s.is_easy_anticheat());
+        // The new client's names (client.json) mean the same providers.
+        let s = GameSettingsFile::parse(r#"{"plugins":{"anticheat":"genonline_eos"}}"#).unwrap();
+        assert!(s.is_easy_anticheat());
+        let s =
+            GameSettingsFile::parse(r#"{"plugins":{"anticheat":"genonline_anticheat"}}"#).unwrap();
+        assert!(!s.is_easy_anticheat());
     }
 
     #[test]
@@ -701,15 +737,12 @@ mod tests {
     #[test]
     fn clients_block_defaults_and_round_trips() {
         let defaults = LauncherSettingsFile::default();
-        assert_eq!(defaults.clients.live.exe, "GeneralsOnlineZH_60.exe");
+        assert_eq!(defaults.clients.live.exe, "genonline_zerohour.exe");
         assert_eq!(
             defaults.clients.live.eac_launcher.as_deref(),
-            Some("EAC_LaunchGeneralsOnline.exe")
+            Some("eac_launch_genonline.exe")
         );
-        assert_eq!(
-            defaults.clients.test.exe,
-            "GeneralsOnlineZH_TestEnvironment.exe"
-        );
+        assert_eq!(defaults.clients.test.exe, "genonline_zerohour_test.exe");
         assert_eq!(defaults.clients.test.eac_launcher, None);
         // Without a block the defaults apply, and they round-trip.
         let without = LauncherSettingsFile::parse(r#"{"windowed":true}"#).unwrap();

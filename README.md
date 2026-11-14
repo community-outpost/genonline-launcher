@@ -62,11 +62,11 @@ Do **not** point `--data-dir` at your game folder. Pressing Play in a `--data-di
   "channel": "live",
   "clients": {
     "live": {
-      "exe": "GeneralsOnlineZH_60.exe",
-      "eac_launcher": "EAC_LaunchGeneralsOnline.exe"
+      "exe": "genonline_zerohour.exe",
+      "eac_launcher": "eac_launch_genonline.exe"
     },
     "test": {
-      "exe": "GeneralsOnlineZH_TestEnvironment.exe",
+      "exe": "genonline_zerohour_test.exe",
       "eac_launcher": null
     }
   }
@@ -77,6 +77,7 @@ Do **not** point `--data-dir` at your game folder. Pressing Play in a `--data-di
 - `eac_launcher` is the Easy Anti-Cheat launcher of that client. It starts instead of `exe` when `settings.json` selects Easy Anti-Cheat and the game is not played offline. `null` or omitted means the client never uses Easy Anti-Cheat, so the live client can have its own launcher and the test client another (or none).
 - The pending-restart gate only applies when an EAC launcher would start.
 - Names must be plain file names ending in `.exe` (no folders, drive letters or `..`). An invalid live name makes Play fail with a message; an invalid test name hides the test client.
+- Client releases before the rename ship `GeneralsOnlineZH_60.exe`, `GeneralsOnlineZH_TestEnvironment.exe` and `EAC_LaunchGeneralsOnline.exe`, and older `launcher.json` files saved those names. A known name, old or new, starts whichever of its pair is installed, the new one first (`process::installed_name`); any other name is used as it is. Each update first removes both names, so only the installed release's names remain.
 
 ## Architecture
 

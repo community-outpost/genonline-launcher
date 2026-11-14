@@ -86,9 +86,13 @@ pub fn should_skip(
         if install_eac && group.name.eq_ignore_ascii_case("easyanticheat") {
             continue;
         }
-        let root = configured_root(&group.enabled_if_present.root, target, documents);
-        let condition = join_inside(root, &[&group.enabled_if_present.path])?;
-        if fs::symlink_metadata(&condition).is_err() {
+        let mut present = false;
+        for rule in &group.enabled_if_present {
+            let root = configured_root(&rule.root, target, documents);
+            let condition = join_inside(root, &[&rule.path])?;
+            present |= fs::symlink_metadata(&condition).is_ok();
+        }
+        if !present {
             return Ok(true);
         }
     }
@@ -224,6 +228,40 @@ mod tests {
         fs::create_dir_all(game.path().join("plugins/easyanticheat")).unwrap();
         assert!(!skip("EasyAntiCheat/Settings.json", false));
         assert!(!skip("plugins/easyanticheat/x.dll", false));
+    }
+
+    #[test]
+    fn the_eac_group_follows_either_plugin_folder() {
+        let s = settings();
+        let docs = tempfile::tempdir().unwrap();
+        let sdk = "plugins/genonline_eos/EOSSDK-Win32-Shipping.dll";
+        // Neither folder: the renamed plugin and its SDK are skipped like the old ones.
+        let none = tempfile::tempdir().unwrap();
+        assert!(should_skip(sdk, &s, none.path(), docs.path(), false).unwrap());
+        assert!(!should_skip(sdk, &s, none.path(), docs.path(), true).unwrap());
+        // The old folder (an install before the rename) brings in the renamed plugin.
+        let old = tempfile::tempdir().unwrap();
+        fs::create_dir_all(old.path().join("plugins/easyanticheat")).unwrap();
+        assert!(!should_skip(sdk, &s, old.path(), docs.path(), false).unwrap());
+        // The new folder keeps it, and keeps the shared EAC files too.
+        let new = tempfile::tempdir().unwrap();
+        fs::create_dir_all(new.path().join("plugins/genonline_eos")).unwrap();
+        assert!(!should_skip(sdk, &s, new.path(), docs.path(), false).unwrap());
+        assert!(
+            !should_skip(
+                "EasyAntiCheat/Settings.json",
+                &s,
+                new.path(),
+                docs.path(),
+                false
+            )
+            .unwrap()
+        );
+        // Both names of the bootstrapper belong to the group: neither installs without a plugin.
+        for bootstrapper in ["EAC_LaunchGeneralsOnline.exe", "eac_launch_genonline.exe"] {
+            assert!(should_skip(bootstrapper, &s, none.path(), docs.path(), false).unwrap());
+            assert!(!should_skip(bootstrapper, &s, new.path(), docs.path(), false).unwrap());
+        }
     }
 
     #[test]

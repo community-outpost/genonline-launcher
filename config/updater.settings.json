@@ -31,7 +31,12 @@
   "delete_before_update": [
     { "root": "install", "path": "dbghelp.dll", "recursive": false },
     { "root": "install", "path": "GeneralsOnlineZH_30.exe", "recursive": false },
+    { "root": "install", "path": "GeneralsOnlineZH_60.exe", "recursive": false },
     { "root": "install", "path": "GeneralsOnlineZH_TestEnvironment.exe", "recursive": false },
+    { "root": "install", "path": "EAC_LaunchGeneralsOnline.exe", "recursive": false },
+    { "root": "install", "path": "genonline_zerohour.exe", "recursive": false },
+    { "root": "install", "path": "genonline_zerohour_test.exe", "recursive": false },
+    { "root": "install", "path": "eac_launch_genonline.exe", "recursive": false },
     { "root": "install", "path": "GeneralsOnlineGameData", "recursive": true },
     { "root": "install", "path": "MapCacheGO.ini", "recursive": false },
     { "root": "documents", "path": "GeneralsOnlineGameData/MapCacheGO.ini", "recursive": false },
@@ -46,16 +51,18 @@
   "conditional_groups": [
     {
       "name": "easyanticheat",
-      "enabled_if_present": {
-        "root": "install",
-        "path": "plugins/easyanticheat"
-      },
+      "enabled_if_present": [
+        { "root": "install", "path": "plugins/genonline_eos" },
+        { "root": "install", "path": "plugins/easyanticheat" }
+      ],
       "archive_paths": [
         "EAC_LaunchGeneralsOnline.exe",
+        "eac_launch_genonline.exe",
         "EOSSDK-Win32-Shipping.dll",
         "xaudio2_9redist.dll",
         "EasyAntiCheat",
-        "plugins/easyanticheat"
+        "plugins/easyanticheat",
+        "plugins/genonline_eos"
       ]
     }
   ],
@@ -108,6 +115,9 @@
       "GeneralsOnlineZH_60.exe",
       "GeneralsOnlineZH_TestEnvironment.exe",
       "EAC_LaunchGeneralsOnline.exe",
+      "genonline_zerohour.exe",
+      "genonline_zerohour_test.exe",
+      "eac_launch_genonline.exe",
       ".generalsonline-version",
       ".generalsonline-files.json"
     ],

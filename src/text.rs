@@ -481,10 +481,7 @@ pub fn anticheat_health<'a>(facts: &HomeFacts<'a>) -> Anticheat<'a> {
         return Anticheat::LauncherMissing(file.name.as_str());
     }
     // The built-in provider has no service to check.
-    if !home
-        .anticheat_provider
-        .eq_ignore_ascii_case(crate::settings::json::ANTICHEAT_EASY)
-    {
+    if !crate::settings::json::is_easy_anticheat_value(&home.anticheat_provider) {
         return Anticheat::Ready;
     }
     match facts.eac_service {
@@ -2039,7 +2036,7 @@ mod tests {
         };
         assert_eq!(
             check(no_launcher, Some(EacStatus::Installed)),
-            "LauncherMissing(\"EAC_LaunchGeneralsOnline.exe\")"
+            "LauncherMissing(\"eac_launch_genonline.exe\")"
         );
         let no_files: &dyn Fn(&mut Home) = &|home| home.anticheat_available = false;
         assert_eq!(check(no_files, Some(EacStatus::Installed)), "FilesMissing");

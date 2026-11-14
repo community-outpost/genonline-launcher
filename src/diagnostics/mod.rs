@@ -495,7 +495,10 @@ pub fn run_local_checks(context: &Context, result: &mut DiagnosticsResult) {
     result.ram_amount = context.system.ram_amount();
     result.graphics_adapters = context.system.graphics_adapters();
 
-    let online_executable = game_dir.join("GeneralsOnlineZH_60.exe");
+    let online_executable = game_dir.join(crate::process::installed_name(
+        game_dir,
+        crate::settings::json::DEFAULT_LIVE_EXE,
+    ));
     if online_executable.is_file() {
         result.game_installation = CheckResult::passed(result.game_install_directory.clone());
         let identity = version::installed_release_identity(game_dir, &context.updater)

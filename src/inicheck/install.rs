@@ -218,18 +218,24 @@ pub fn generals_online_info(game_dir: &Path, user_data: &Path) -> GeneralsOnline
                 .map(|e| e.file_name().to_string_lossy().into_owned())
                 .filter(|n| {
                     let l = n.to_ascii_lowercase();
-                    l.starts_with("generalsonline") && l.ends_with(".exe")
+                    (l.starts_with("generalsonline") || l.starts_with("genonline_"))
+                        && l.ends_with(".exe")
                 })
                 .collect()
         })
         .unwrap_or_default();
     let mut client_exes = client_exes;
-    // Show the main client first (GeneralsOnlineZH.exe), then the rest by name.
+    // Show the main client first (the renamed genonline_zerohour.exe, then the legacy
+    // GeneralsOnlineZH.exe), then the rest by name.
     client_exes.sort_by_key(|n| {
-        (
-            !n.eq_ignore_ascii_case("GeneralsOnlineZH.exe"),
-            n.to_ascii_lowercase(),
-        )
+        let rank = if n.eq_ignore_ascii_case(crate::settings::json::DEFAULT_LIVE_EXE) {
+            0
+        } else if n.eq_ignore_ascii_case("GeneralsOnlineZH.exe") {
+            1
+        } else {
+            2
+        };
+        (rank, n.to_ascii_lowercase())
     });
     let legacy = game_dir.join("GeneralsOnline_settings.json");
     let modern = user_data.join("GeneralsOnlineData").join("settings.json");
@@ -311,6 +317,8 @@ pub fn game_running(dirs: &[&Path]) -> Vec<String> {
         if (l == "game.dat"
             || l == "generals.exe"
             || l.starts_with("generalsonline")
+            || l.starts_with("genonline_")
+            || l == "eac_launch_genonline.exe"
             || l == "generalsv.exe"
             || l == "generalszh.exe")
             && !out.contains(&name)
