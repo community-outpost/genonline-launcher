@@ -109,7 +109,8 @@ country where you live and may also go to its courts.
    Anti-Cheat does not. Direct connections use Valve's GameNetworkingSockets and the other relay is
    Cloudflare TURN; neither needs Epic code. Section 2 has to be in the agreement everyone accepts,
    because Epic's parts can come into use without Setup running again (turning EOS P2P on in
-   Options). The EOS P2P option and its Setup step (section 3.1) are not built yet.
+   Options). The launcher has the EOS P2P switch in Setup and Options; the game client does not
+   act on it yet (client task P9).
 3. **Still an EULA for Epic.** EOS Developer Agreement (15 Feb 2024) §3.1(c) requires an end user
    license agreement that "explicitly disclaims any representations, warranties, conditions, and
    liabilities related to the Epic Materials". Section 2.2 is that clause; keep its meaning. The

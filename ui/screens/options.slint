@@ -10,6 +10,7 @@ import { ListView } from "std-widgets.slint";
 import { Chrome } from "../components/window.slint";
 import { Section, SettingRow } from "../components/settings.slint";
 import { Select } from "../components/field.slint";
+import { Switch } from "../components/switch.slint";
 import { GameplayTab, DisplayTab, AudioTab, SocialTab } from "settings-tabs.slint";
 
 // One diagnostics line: tone dot, title, detail and an optional status pill. Title and detail wrap
@@ -728,7 +729,7 @@ export component OptionsView inherits Rectangle {
                             label: @tr("Provider");
                             hint: @tr("Used when the game starts online; applies at the next launch");
                             control-width: 240px;
-                            last: true;
+                            last: !ContentInfo.eos-p2p-shown;
                             Select {
                                 compact: true;
                                 controlled: true;
@@ -737,6 +738,24 @@ export component OptionsView inherits Rectangle {
                                 index: ContentInfo.anticheat-index;
                                 selected(index) => { ContentInfo.anticheat-selected(index); }
                             }
+                        }
+                        // EOS P2P, its own choice; Easy Anti-Cheat needs it, so it is locked on there.
+                        if ContentInfo.eos-p2p-shown: SettingRow {
+                            label: "EOS P2P";
+                            hint: ContentInfo.eos-p2p-locked ? @tr("Always on with Easy Anti-Cheat.") : @tr("Connects you through Epic's relay when a direct connection to another player fails.");
+                            control-width: 36px;
+                            last: true;
+                            Switch {
+                                label: "EOS P2P";
+                                checked: ContentInfo.eos-p2p;
+                                enabled: !ContentInfo.eos-p2p-locked;
+                                toggled(on) => { ContentInfo.eos-p2p-toggled(on); }
+                            }
+                        }
+                        if ContentInfo.anticheat-message != "": Note {
+                            text: ContentInfo.anticheat-message;
+                            color: Theme.danger-text;
+                            strong: true;
                         }
                     }
                     Section {

@@ -622,10 +622,31 @@ still needs the client team's agreement). Each file has one job:
   should be created with defaults", the user, 2026-11-14), opening it with `CREATE_NEW` so it
   never replaces a file the launcher just wrote. It never writes an unusable file or one with a
   newer `schema_version`. The launcher's first-run import (13.1) may still come first.
-- `plugins.anticheat` in `client.json` takes only `"genonline_eos"` (Easy Anti-Cheat through the
-  EOS plugin in `plugins\genonline_eos\`) and `"genonline_anticheat"` (the built-in anti-cheat,
-  no plugin folder). The legacy names `"easyanticheat"` and `"goanticheat"` stay in
-  `settings.json` for the legacy client; the settings import (13.1 step 4) maps them.
+- `plugins` in `client.json` (confirmed by the user, 2026-11-14):
+
+  ```json
+  { "schema_version": 1,
+    "plugins": { "anticheat": ["genonline_anticheat"], "transport": ["genonline_eos"],
+                 "settings": { "genonline_eos": {} } } }
+  ```
+
+  - `anticheat`: the providers whose anti-cheat part runs, `"genonline_eos"` (Easy Anti-Cheat
+    through the EOS plugin in `plugins\genonline_eos\`) or `"genonline_anticheat"` (built in, no
+    plugin folder). The client uses the first entry and logs one line for more; `[]` means
+    `genonline_anticheat`.
+  - `transport`: the plugin transports tried after a direct connection fails and before
+    Cloudflare TURN, in order. `["genonline_eos"]` is EOS P2P on, `[]` off. `"genonline_eos"` in
+    `anticheat` always puts it in `transport` too (the launcher shows the switch on and locked).
+  - `settings.<plugin>`: settings that concern only that plugin; empty for now.
+  - A plugin loads when `anticheat` or `transport` names it. Defaults when a key is absent:
+    `anticheat` `["genonline_anticheat"]`; `transport` `["genonline_eos"]` when the plugin is
+    installed, else `[]`. The launcher reads an absent `transport` as EOS P2P on and installs the
+    plugin, so the two meet.
+  - The legacy names `"easyanticheat"` and `"goanticheat"` stay in `settings.json` for the legacy
+    client, which has no EOS P2P switch. The launcher writes the choice to both files; the
+    settings import (13.1 step 4) maps the legacy names.
+  - Updates install `plugins\genonline_eos\` whenever EOS P2P is on (`--install-eos`), and the
+    Easy Anti-Cheat-only files (`EasyAntiCheat\`, the bootstrapper) only for Easy Anti-Cheat.
 - Which `settings.json` keys move to `Options.ini` and which to `client.json`, and how new
   Generals Online keys in `Options.ini` avoid colliding with future upstream keys, are open
   (question 13).
@@ -820,6 +841,11 @@ session 2026-11-14):
   an empty `exclude` for `community_patch` packs.
 - The client reads `game`, `packs` and `schema_version` and ignores every other key (`name`,
   `channel`, `builtin`, and keys added later). It never writes the file.
+- The client refuses the whole list (one log line, then its built-in packs) for any invalid
+  entry or exclude, a missing `folder`, or a `folder` with a `.` or `..` part. A disabled pack is
+  skipped but must still be a valid entry. An empty `packs` list, or one with no enabled pack, is
+  valid: retail with nothing above it. Excludes and pack files take effect together when the
+  packs mount, after the engine's early GameData reads. (Client e1fb276dae, 2026-11-14.)
 
 ### 9.3 Patch notes tab
 

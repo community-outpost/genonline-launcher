@@ -661,12 +661,18 @@ mod tests {
     #[test]
     fn a_conditional_group_takes_one_presence_rule_or_a_list() {
         let s = settings();
-        let paths: Vec<&str> = s.conditional_groups[0]
-            .enabled_if_present
-            .iter()
-            .map(|rule| rule.path.as_str())
-            .collect();
-        assert_eq!(paths, ["plugins/genonline_eos", "plugins/easyanticheat"]);
+        let presence = |index: usize| -> Vec<&str> {
+            s.conditional_groups[index]
+                .enabled_if_present
+                .iter()
+                .map(|rule| rule.path.as_str())
+                .collect()
+        };
+        assert_eq!(
+            presence(0),
+            ["plugins/genonline_eos", "plugins/easyanticheat"]
+        );
+        assert_eq!(presence(1), ["plugins/easyanticheat", "EasyAntiCheat"]);
         // The earlier single-object form still loads.
         let single = mutated(|v| {
             v["conditional_groups"][0]["enabled_if_present"] =
@@ -714,7 +720,33 @@ mod tests {
                 .iter()
                 .any(|r| r.root == "install" && r.path == "GeneralsOnlineZH.exe" && !r.recursive)
         );
-        assert_eq!(s.conditional_groups[0].name, "easyanticheat");
+        // The EOS plugin (EOS P2P and Easy Anti-Cheat) and the Easy Anti-Cheat-only files are
+        // separate groups.
+        let groups: Vec<(&str, Vec<&str>)> = s
+            .conditional_groups
+            .iter()
+            .map(|g| {
+                let paths = g.archive_paths.iter().map(String::as_str).collect();
+                (g.name.as_str(), paths)
+            })
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                ("eos", vec!["plugins/genonline_eos"]),
+                (
+                    "easyanticheat",
+                    vec![
+                        "EAC_LaunchGeneralsOnline.exe",
+                        "eac_launch_genonline.exe",
+                        "EOSSDK-Win32-Shipping.dll",
+                        "xaudio2_9redist.dll",
+                        "EasyAntiCheat",
+                        "plugins/easyanticheat",
+                    ]
+                ),
+            ]
+        );
     }
 
     #[test]

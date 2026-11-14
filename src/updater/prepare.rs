@@ -211,6 +211,7 @@ pub fn start_helper(
         target,
         documents,
         install_eac,
+        false,
         play_after,
         None,
         restart_executable,
@@ -222,13 +223,15 @@ pub fn start_helper(
 }
 
 /// `start_helper` for an update whose staging folder also holds the verified runtime
-/// (`runtime`): the helper runs it after the game files committed.
+/// (`runtime`): the helper runs it after the game files committed. `install_eos` (EOS P2P on)
+/// installs the EOS plugin even when its folder is missing.
 #[allow(clippy::too_many_arguments)]
 pub fn start_helper_with_runtime(
     prepared: &Prepared,
     target: &Path,
     documents: &Path,
     install_eac: bool,
+    install_eos: bool,
     play_after: bool,
     runtime: Option<RuntimeAction>,
     restart_executable: &Path,
@@ -243,6 +246,7 @@ pub fn start_helper_with_runtime(
         documents: documents.to_path_buf(),
         version: prepared.identity.clone(),
         install_eac,
+        install_eos,
         mode: Mode::Interactive,
     };
     let args = helper::apply_arguments_with_runtime(

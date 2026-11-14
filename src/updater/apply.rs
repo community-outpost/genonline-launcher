@@ -62,6 +62,9 @@ pub struct ApplyRequest {
     pub documents: PathBuf,
     pub version: String,
     pub install_eac: bool,
+    /// EOS P2P is on: the EOS plugin (`plugins/genonline_eos`) is installed even when its folder
+    /// is missing. Never implies `install_eac`.
+    pub install_eos: bool,
     pub mode: Mode,
 }
 
@@ -212,12 +215,13 @@ pub fn apply_staged(
         changed: true,
         restored: false,
     })?;
-    let planned = plan::plan_files(
+    let planned = plan::plan_files_with_eos(
         &payload,
         &target,
         &documents,
         env.settings,
         request.install_eac,
+        request.install_eos,
     )
     .map_err(ApplyFailure::untouched)?;
     let eac_setup = if request.install_eac {

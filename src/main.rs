@@ -21,8 +21,11 @@ use generals_online_prototype::{
     paths::AppPaths,
     process::{self, ProcessTable, SystemProcessTable, SystemSpawner},
     restart,
-    settings::json::GameSettingsFile,
-    shell, shortcut, text, unelevated, uninstall,
+    settings::{
+        self,
+        json::{GameSettingsFile, SettingsError},
+    },
+    shell, shortcut, text, tr, unelevated, uninstall,
     updater::{
         self, Cancel, ManifestCheck, Progress, Sources, UpdateClient, UpdateError,
         helper::{self, RunasElevator},
@@ -192,6 +195,7 @@ fn refresh(ui: &App, shared: &Shared) {
     ui.set_game_path(set_text(session.game_directory.clone()));
     ui.set_setup_anticheat(session.anticheat().index());
     ui.set_eac_terms_accepted(session.eac_terms_accepted);
+    ui.set_setup_eos_p2p(session.eos_p2p);
     ui.set_storage_note(set_text(text::storage_note(
         shared.paths.override_root(),
         session.language,
@@ -390,6 +394,12 @@ fn apply_anticheat_choice(ui: &App, home: &Home) {
     let content = ui.global::<ContentInfo>();
     content.set_anticheat_options(slint::ModelRc::new(slint::VecModel::from(options)));
     content.set_anticheat_index(index);
+    // EOS P2P: the renamed client only; Easy Anti-Cheat keeps it on and locked.
+    content.set_eos_p2p_shown(home.new_client);
+    content.set_eos_p2p(home.eos_p2p);
+    content.set_eos_p2p_locked(settings::json::is_easy_anticheat_value(
+        &home.anticheat_provider,
+    ));
 }
 
 /// The home view of the current state: the status list, the play bar's end column and the notice.
@@ -925,6 +935,20 @@ fn spawn_update_check(ui: &App, state: &State) {
     });
 }
 
+/// EOS P2P in effect (Easy Anti-Cheat chosen, or on in client.json): updates install its plugin.
+fn eos_p2p_on(paths: &AppPaths) -> bool {
+    // A missing or unreadable settings.json names no provider.
+    let anticheat = GameSettingsFile::try_load(&paths.settings_json())
+        .ok()
+        .flatten()
+        .map(|settings| settings.plugins.anticheat)
+        .unwrap_or_default();
+    settings::client::eos_p2p_effective(
+        &anticheat,
+        settings::client::read_eos_p2p(&paths.client_json()),
+    )
+}
+
 /// `InstallAvailableUpdateAsync` / repair: download, verify, extract, copy the helper, then start
 /// it elevated. Progress arrives through a watch channel; the result ends the attempt.
 fn spawn_update(ui: &App, state: &State, repair: bool) {
@@ -940,6 +964,7 @@ fn spawn_update(ui: &App, state: &State, repair: bool) {
         table,
         runtime,
         with_runtime,
+        install_eos,
     ) = {
         let mut s = state.borrow_mut();
         s.update_cancel = Some(cancel.clone());
@@ -956,6 +981,7 @@ fn spawn_update(ui: &App, state: &State, repair: bool) {
             s.runtime.clone(),
             // A missing runtime is staged with the update: one UAC prompt covers both.
             s.page.runtime_needed(),
+            eos_p2p_on(&s.paths),
         )
     };
     let (sender, mut receiver) = tokio::sync::watch::channel(None::<Progress>);
@@ -1036,6 +1062,7 @@ fn spawn_update(ui: &App, state: &State, repair: bool) {
                 &game_dir,
                 &documents,
                 false,
+                install_eos,
                 // "Update and play": a repair is started from Options and never plays.
                 !repair,
                 runtime_action,
@@ -1586,6 +1613,79 @@ fn spawn_fix_check(ui: &App, state: &State) {
     });
 }
 
+/// The anti-cheat picked in Options: settings.json `plugins.anticheat` (the legacy client, and
+/// what the launcher reads back), whose failure is the error, then client.json
+/// `plugins.anticheat` (the renamed client), whose outcome is the result (S7).
+fn save_anticheat_provider(paths: &AppPaths, provider: &str) -> Result<ClientSave, SettingsError> {
+    GameSettingsFile::update(&paths.settings_json(), |settings| {
+        settings.plugins.anticheat = provider.to_owned();
+    })?;
+    Ok(save_client_json(&paths.client_json(), |path| {
+        settings::client::save_client_anticheat(path, provider)
+    }))
+}
+
+/// How an Options save to client.json ended (S7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ClientSave {
+    Saved,
+    /// A newer game version's file, left alone.
+    Newer,
+    Failed,
+}
+
+/// Runs an Options save on client.json: a damaged file is kept as client.json.bak first and a
+/// fresh one written, a newer game's file is left alone (S7). Problems are logged.
+fn save_client_json(
+    path: &std::path::Path,
+    save: impl FnOnce(&std::path::Path) -> std::io::Result<()>,
+) -> ClientSave {
+    use settings::client::ClientJsonState;
+    match settings::client::prepare_for_edit(path) {
+        Ok(ClientJsonState::Ready) => {}
+        Ok(ClientJsonState::BackedUp(backup)) => log::info(
+            "Settings",
+            &format!(
+                "client.json could not be read; kept it as {} and wrote a new one",
+                backup.display()
+            ),
+        ),
+        Ok(ClientJsonState::Newer) => {
+            log::info(
+                "Settings",
+                "client.json belongs to a newer game version; left it unchanged",
+            );
+            return ClientSave::Newer;
+        }
+        Err(error) => {
+            log::error("Settings", "Could not check client.json", &error);
+            return ClientSave::Failed;
+        }
+    }
+    match save(path) {
+        Ok(()) => ClientSave::Saved,
+        Err(error) => {
+            log::error("Settings", "Could not save to client.json", &error);
+            ClientSave::Failed
+        }
+    }
+}
+
+/// The line under Options › Anti-cheat after a client.json save; empty once it saved.
+fn client_save_message(outcome: ClientSave, language: Language) -> &'static str {
+    match outcome {
+        ClientSave::Saved => "",
+        ClientSave::Newer => tr!(
+            language,
+            "A newer game version manages these settings. Update the launcher to change them here."
+        ),
+        ClientSave::Failed => tr!(
+            language,
+            "Couldn't save this setting. Check the launcher log for details."
+        ),
+    }
+}
+
 /// The anti-cheat step: the provider of an earlier install's settings.json preselects its card.
 fn enter_anticheat_stage(shared: &mut Shared) {
     preselect_anticheat(&mut shared.session, &shared.paths);
@@ -1637,6 +1737,7 @@ fn read_setup_ui(ui: &App, session: &mut Session) {
     if session.stage == Stage::AntiCheat {
         session.set_anticheat(app_state::AntiCheat::from_index(ui.get_setup_anticheat()));
         session.eac_terms_accepted = ui.get_eac_terms_accepted();
+        session.eos_p2p = ui.get_setup_eos_p2p();
     }
     if session.stage == Stage::Ready {
         session.ready.desktop_shortcut = ui.get_desktop_shortcut();
@@ -2522,6 +2623,9 @@ fn wire_launcher(ui: &App, state: &State) {
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.on_options_opened(move || {
         if let Some(ui) = weak.upgrade() {
+            // The client.json message of an earlier visit (S7) does not carry over.
+            ui.global::<ContentInfo>()
+                .set_anticheat_message(SharedString::default());
             spawn_eac_inspect(&ui, &shared);
             spawn_runtime_check(&ui, &shared);
             options_ui::opened(&ui, &shared);
@@ -2563,7 +2667,7 @@ fn wire_launcher(ui: &App, state: &State) {
     ui.global::<ContentInfo>()
         .on_anticheat_selected(move |index| {
             let Some(ui) = weak.upgrade() else { return };
-            let (provider, settings_json) = {
+            let (provider, paths, language) = {
                 let s = shared.borrow();
                 let Some(home) = &s.home else { return };
                 let Some(provider) = usize::try_from(index)
@@ -2575,12 +2679,14 @@ fn wire_launcher(ui: &App, state: &State) {
                 if provider.eq_ignore_ascii_case(&home.anticheat_provider) {
                     return;
                 }
-                (provider, s.paths.settings_json())
+                (provider, s.paths.clone(), s.session.language)
             };
-            match GameSettingsFile::update(&settings_json, |settings| {
-                settings.plugins.anticheat = provider.to_owned();
-            }) {
-                Ok(()) => log::info("Settings", &format!("Anti-cheat provider: {provider}")),
+            match save_anticheat_provider(&paths, provider) {
+                Ok(outcome) => {
+                    log::info("Settings", &format!("Anti-cheat provider: {provider}"));
+                    ui.global::<ContentInfo>()
+                        .set_anticheat_message(client_save_message(outcome, language).into());
+                }
                 Err(error) => {
                     log::error("Settings", "Could not save the anti-cheat provider", &error)
                 }
@@ -2588,6 +2694,48 @@ fn wire_launcher(ui: &App, state: &State) {
             // Re-read what is saved: the picker and the home follow the file.
             spawn_home_refresh(&ui, &shared);
         });
+
+    // Options > Content & plugins: EOS P2P, written to client.json at once. Turning it on without
+    // the EOS plugin installs it through Repair, like the Repair installation button (S5).
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    ui.global::<ContentInfo>().on_eos_p2p_toggled(move |on| {
+        let Some(ui) = weak.upgrade() else { return };
+        let (client_json, plugin_installed, options_enabled, language) = {
+            let s = shared.borrow();
+            let Some(home) = &s.home else { return };
+            (
+                s.paths.client_json(),
+                home.eos_plugin_installed,
+                s.page.options_enabled(),
+                s.session.language,
+            )
+        };
+        let outcome = save_client_json(&client_json, |path| {
+            settings::client::save_eos_p2p(path, on)
+        });
+        ui.global::<ContentInfo>()
+            .set_anticheat_message(client_save_message(outcome, language).into());
+        if outcome != ClientSave::Saved {
+            // Show what is actually saved.
+            spawn_home_refresh(&ui, &shared);
+            return;
+        }
+        log::info("Settings", &format!("EOS P2P: {on}"));
+        // The switch follows the file at once (a Repair refreshes the home only when it ends).
+        if let Some(home) = shared.borrow_mut().home.as_mut() {
+            home.eos_p2p = on;
+        }
+        ui.global::<ContentInfo>().set_eos_p2p(on);
+        if anticheat::eos_p2p_needs_repair(on, plugin_installed, options_enabled) {
+            log::info("Settings", "EOS P2P is on without its plugin: repairing");
+            ui.global::<Diagnostics>()
+                .set_install_repair_message(SharedString::default());
+            ui.set_launcher_view(0);
+            dispatch(&ui, &shared, Event::RepairRequested);
+        } else {
+            spawn_home_refresh(&ui, &shared);
+        }
+    });
 
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.on_channel_changed(move |index| {
@@ -2675,6 +2823,156 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<OsString> {
         list.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn updates_install_the_eos_plugin_while_eos_p2p_is_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(dir.path());
+        let write = |path: PathBuf, text: &str| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        // No files: EOS P2P defaults to on.
+        assert!(eos_p2p_on(&paths));
+        // Turned off in client.json, with the built-in anti-cheat: off.
+        write(paths.client_json(), r#"{"plugins":{"transport":[]}}"#);
+        write(
+            paths.settings_json(),
+            r#"{"plugins":{"anticheat":"goanticheat"}}"#,
+        );
+        assert!(!eos_p2p_on(&paths));
+        // Easy Anti-Cheat forces it on whatever client.json says.
+        write(
+            paths.settings_json(),
+            r#"{"plugins":{"anticheat":"easyanticheat"}}"#,
+        );
+        assert!(eos_p2p_on(&paths));
+        // An unreadable settings.json counts as no provider.
+        write(paths.settings_json(), "{not json");
+        assert!(!eos_p2p_on(&paths));
+    }
+
+    /// Options' provider pick reaches both clients: settings.json `plugins.anticheat` (legacy) and
+    /// client.json `plugins.anticheat` (renamed client), whose transport stays as it is.
+    #[test]
+    fn the_options_provider_is_saved_for_both_clients() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(dir.path());
+        std::fs::create_dir_all(paths.client_json().parent().unwrap()).unwrap();
+        std::fs::write(paths.client_json(), r#"{"plugins":{"transport":[]}}"#).unwrap();
+        let client = |paths: &AppPaths| -> serde_json::Value {
+            serde_json::from_slice(&std::fs::read(paths.client_json()).unwrap()).unwrap()
+        };
+
+        save_anticheat_provider(&paths, "goanticheat").unwrap();
+        let settings = GameSettingsFile::try_load(&paths.settings_json())
+            .unwrap()
+            .unwrap();
+        assert_eq!(settings.plugins.anticheat, "goanticheat");
+        assert_eq!(
+            client(&paths)["plugins"]["anticheat"],
+            serde_json::json!(["genonline_anticheat"])
+        );
+        assert_eq!(
+            client(&paths)["plugins"]["transport"],
+            serde_json::json!([])
+        );
+
+        save_anticheat_provider(&paths, "easyanticheat").unwrap();
+        assert!(
+            GameSettingsFile::try_load(&paths.settings_json())
+                .unwrap()
+                .unwrap()
+                .is_easy_anticheat()
+        );
+        assert_eq!(
+            client(&paths)["plugins"]["anticheat"],
+            serde_json::json!(["genonline_eos"])
+        );
+
+        // S7: a damaged client.json is kept as client.json.bak and a fresh one is written.
+        std::fs::write(paths.client_json(), "{not json").unwrap();
+        assert_eq!(
+            save_anticheat_provider(&paths, "goanticheat").unwrap(),
+            ClientSave::Saved
+        );
+        let backup = settings::client::backup_path(&paths.client_json());
+        assert_eq!(std::fs::read(&backup).unwrap(), b"{not json");
+        assert_eq!(
+            client(&paths)["plugins"]["anticheat"],
+            serde_json::json!(["genonline_anticheat"])
+        );
+
+        // A newer game's client.json is left alone; settings.json still counts.
+        let newer = r#"{"schema_version":2,"plugins":{"anticheat":["genonline_anticheat"]}}"#;
+        std::fs::write(paths.client_json(), newer).unwrap();
+        assert_eq!(
+            save_anticheat_provider(&paths, "easyanticheat").unwrap(),
+            ClientSave::Newer
+        );
+        assert_eq!(std::fs::read_to_string(paths.client_json()).unwrap(), newer);
+        assert!(
+            GameSettingsFile::try_load(&paths.settings_json())
+                .unwrap()
+                .unwrap()
+                .is_easy_anticheat()
+        );
+    }
+
+    /// S7: Options' EOS P2P save backs up a damaged client.json and saves, leaves a newer one
+    /// alone, and reports a save that still fails.
+    #[test]
+    fn the_options_eos_p2p_save_handles_an_unusable_client_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("client.json");
+        let save =
+            |on: bool| save_client_json(&path, |path| settings::client::save_eos_p2p(path, on));
+        assert_eq!(save(false), ClientSave::Saved);
+        assert!(!settings::client::read_eos_p2p(&path));
+
+        std::fs::write(&path, r#"{"plugins":[]}"#).unwrap();
+        assert_eq!(save(false), ClientSave::Saved);
+        assert!(!settings::client::read_eos_p2p(&path));
+        assert_eq!(
+            std::fs::read_to_string(settings::client::backup_path(&path)).unwrap(),
+            r#"{"plugins":[]}"#
+        );
+
+        let newer = r#"{"schema_version":2,"plugins":{"transport":["genonline_eos"]}}"#;
+        std::fs::write(&path, newer).unwrap();
+        assert_eq!(save(false), ClientSave::Newer);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), newer);
+
+        // A save that fails after the check (here: the folder is a file) is reported.
+        let blocked = dir.path().join("file");
+        std::fs::write(&blocked, "").unwrap();
+        let inside = blocked.join("client.json");
+        assert_eq!(
+            save_client_json(&inside, |path| settings::client::save_eos_p2p(path, true)),
+            ClientSave::Failed
+        );
+    }
+
+    /// S7: the line under Options › Anti-cheat after a client.json save.
+    #[test]
+    fn the_anticheat_message_follows_the_client_json_save() {
+        assert_eq!(
+            client_save_message(ClientSave::Saved, Language::English),
+            ""
+        );
+        assert_eq!(
+            client_save_message(ClientSave::Newer, Language::English),
+            "A newer game version manages these settings. Update the launcher to change them here."
+        );
+        assert_eq!(
+            client_save_message(ClientSave::Failed, Language::English),
+            "Couldn't save this setting. Check the launcher log for details."
+        );
+        assert_ne!(
+            client_save_message(ClientSave::Failed, Language::German),
+            client_save_message(ClientSave::Failed, Language::English)
+        );
     }
 
     #[test]

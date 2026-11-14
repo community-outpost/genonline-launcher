@@ -48,6 +48,8 @@ export component App inherits Window {
     in-out property <int> setup-anticheat: 0;
     in-out property <bool> eac-terms-accepted;
     in-out property <bool> eac-terms-open;
+    // Setup, anti-cheat step: the "EOS P2P" switch (Easy Anti-Cheat keeps it on).
+    in-out property <bool> setup-eos-p2p: true;
     // Setup, Ready step: what setup will do (in install order), whether any of it needs
     // administrator rights, the switches (the shortcut switches only on a fresh install) and
     // whether the privacy policy is unfolded.
@@ -202,6 +204,7 @@ export component App inherits Window {
         setup-anticheat <=> root.setup-anticheat;
         eac-terms-accepted <=> root.eac-terms-accepted;
         eac-terms-open <=> root.eac-terms-open;
+        setup-eos-p2p <=> root.setup-eos-p2p;
         ready-steps: root.ready-steps;
         needs-admin: root.needs-admin;
         offer-shortcuts: root.offer-shortcuts;

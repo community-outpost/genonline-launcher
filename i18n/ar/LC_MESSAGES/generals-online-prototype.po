@@ -232,6 +232,14 @@ msgctxt "diagnostics"
 msgid "Checking"
 msgstr "فحص"
 
+#: src/main.rs
+msgid "A newer game version manages these settings. Update the launcher to change them here."
+msgstr "يدير إصدار أحدث من اللعبة هذه الإعدادات. حدِّث المشغّل لتغييرها من هنا."
+
+#: src/main.rs
+msgid "Couldn't save this setting. Check the launcher log for details."
+msgstr "تعذّر حفظ هذا الإعداد. راجع سجل المشغّل لمعرفة التفاصيل."
+
 #: src/options_text.rs
 msgid "All present"
 msgstr "كل الملفات موجودة"
@@ -1104,6 +1112,10 @@ msgid "Administrator permission was declined. Nothing was installed or changed."
 msgstr "رُفض إذن المسؤول. لم يُثبَّت أو يُغيَّر أي شيء."
 
 #: ui/screens/installer.slint ui/screens/options.slint
+msgid "Always on with Easy Anti-Cheat."
+msgstr "مُفعّل دائمًا مع Easy Anti-Cheat."
+
+#: ui/screens/installer.slint ui/screens/options.slint
 msgid "Anti-cheat"
 msgstr "مكافحة الغش"
 
@@ -1134,6 +1146,10 @@ msgstr "إلغاء"
 #: ui/screens/installer.slint
 msgid "Change folder…"
 msgstr "تغيير المجلد…"
+
+#: ui/screens/installer.slint ui/screens/options.slint
+msgid "Connects you through Epic's relay when a direct connection to another player fails."
+msgstr "يوصلك عبر خادم الترحيل من Epic عندما يتعذّر الاتصال المباشر بلاعب آخر."
 
 #: ui/screens/installer.slint
 msgid "Continue"

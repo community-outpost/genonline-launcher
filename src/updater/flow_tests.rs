@@ -142,6 +142,7 @@ fn request(fx: &Fixture, staging: &Path, install_eac: bool) -> ApplyRequest {
         documents: fx.docs.clone(),
         version: " 240117 ".into(),
         install_eac,
+        install_eos: false,
         mode: Mode::Interactive,
     }
 }
@@ -336,6 +337,50 @@ fn conditional_group_follows_the_plugin_folder_and_the_eac_choice() {
         fs::read_to_string(fx.docs.join("GeneralsOnlineData/settings.json")).unwrap();
     assert!(settings_json.contains("\"anticheat\": \"easyanticheat\""));
     assert!(settings_json.contains("\"custom\": 1"));
+}
+
+#[test]
+fn eos_p2p_installs_only_the_eos_plugin() {
+    let package = zip_bytes(&[
+        ("GeneralsOnlineZH_60.exe", NEW_EXE),
+        ("EasyAntiCheat_EOS_Setup.exe", b"MZ setup"),
+        ("EasyAntiCheat/Settings.json", b"eac"),
+        ("eac_launch_genonline.exe", b"eac launcher"),
+        ("plugins/genonline_eos/genonline_eos.dll", b"eos plugin"),
+        ("plugins/genonline_eos/plugin.manifest", b"manifest"),
+    ]);
+    let s = settings();
+    let eac = FakeEac::default();
+    // Without a plugin folder and with EOS P2P off, the plugin is skipped as before.
+    let fx = fixture();
+    let staging = stage(&fx, &package);
+    apply::apply_staged(&request(&fx, &staging, false), &env(&s, &eac, None)).unwrap();
+    assert!(!fx.game.join("plugins/genonline_eos").exists());
+    // EOS P2P on: the plugin is installed, the Easy Anti-Cheat-only files are not, and Easy
+    // Anti-Cheat is neither set up nor chosen.
+    let fx = fixture();
+    let staging = stage(&fx, &package);
+    let settings_json = fx.docs.join("GeneralsOnlineData/settings.json");
+    let chosen = fs::read(&settings_json).unwrap();
+    let request = ApplyRequest {
+        install_eos: true,
+        ..request(&fx, &staging, false)
+    };
+    apply::apply_staged(&request, &env(&s, &eac, None)).unwrap();
+    assert!(
+        fx.game
+            .join("plugins/genonline_eos/genonline_eos.dll")
+            .is_file()
+    );
+    assert!(
+        fx.game
+            .join("plugins/genonline_eos/plugin.manifest")
+            .is_file()
+    );
+    assert!(!fx.game.join("EasyAntiCheat").exists());
+    assert!(!fx.game.join("eac_launch_genonline.exe").exists());
+    assert!(eac.calls.lock().unwrap().is_empty());
+    assert_eq!(fs::read(&settings_json).unwrap(), chosen);
 }
 
 #[test]

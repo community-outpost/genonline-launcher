@@ -55,6 +55,23 @@ pub fn is_available(game_dir: &Path, provider: &str) -> bool {
     has_plugin(game_dir, provider)
 }
 
+/// The renamed client's EOS plugin (`plugins/genonline_eos` with a `.dll` and `plugin.manifest`),
+/// which EOS P2P needs, is installed in `game_dir`.
+pub fn eos_plugin_installed(game_dir: &Path) -> bool {
+    has_plugin(game_dir, EOS_PLUGIN_FOLDERS[0])
+}
+
+/// The renamed client (`genonline_zerohour.exe`), the one with EOS P2P, is in `game_dir`.
+pub fn new_client_installed(game_dir: &Path) -> bool {
+    game_dir.join(DEFAULT_LIVE_EXE).is_file()
+}
+
+/// Options' EOS P2P switch was turned `on`: the plugin it needs comes through Repair right away
+/// when it is missing and Options can start one. Turning it off leaves the files.
+pub fn eos_p2p_needs_repair(on: bool, plugin_installed: bool, options_enabled: bool) -> bool {
+    on && !plugin_installed && options_enabled
+}
+
 /// The providers the launcher knows, in the order they are offered.
 pub const PROVIDERS: [&str; 2] = [ANTICHEAT_EASY, ANTICHEAT_GENERALS_ONLINE];
 
@@ -102,6 +119,33 @@ mod tests {
         for f in files {
             fs::write(p.join(f), "x").unwrap();
         }
+    }
+
+    #[test]
+    fn the_eos_plugin_and_the_renamed_client_are_found() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!eos_plugin_installed(dir.path()));
+        assert!(!new_client_installed(dir.path()));
+        // The legacy plugin folder is not the renamed client's EOS plugin.
+        provider(dir.path(), "easyanticheat", &["a.dll", "a.json"]);
+        assert!(!eos_plugin_installed(dir.path()));
+        provider(dir.path(), "genonline_eos", &["genonline_eos.dll"]);
+        assert!(!eos_plugin_installed(dir.path()));
+        provider(dir.path(), "genonline_eos", &["plugin.manifest"]);
+        assert!(eos_plugin_installed(dir.path()));
+        fs::write(dir.path().join(DEFAULT_LIVE_EXE), "inert test fixture").unwrap();
+        assert!(new_client_installed(dir.path()));
+    }
+
+    /// S5: turning EOS P2P on without the plugin installs it through Repair, when Options may.
+    #[test]
+    fn turning_eos_p2p_on_without_the_plugin_needs_a_repair() {
+        assert!(eos_p2p_needs_repair(true, false, true));
+        assert!(!eos_p2p_needs_repair(true, true, true));
+        assert!(!eos_p2p_needs_repair(true, false, false));
+        // Off only stops the client loading the files.
+        assert!(!eos_p2p_needs_repair(false, false, true));
+        assert!(!eos_p2p_needs_repair(false, true, true));
     }
 
     #[test]

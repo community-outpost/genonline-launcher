@@ -64,6 +64,16 @@ export global ContentInfo {
     in property <[string]> anticheat-options;
     in property <int> anticheat-index;
     callback anticheat-selected(int);
+    // The "EOS P2P" switch under the provider: shown for the renamed client only (the legacy
+    // client has no EOS P2P), its value (client.json `plugins.transport`) and locked on while Easy
+    // Anti-Cheat is the provider. A toggle is reported; Rust saves it and sets `eos-p2p` back.
+    in property <bool> eos-p2p-shown;
+    in property <bool> eos-p2p: true;
+    in property <bool> eos-p2p-locked;
+    callback eos-p2p-toggled(bool);
+    // Why the last provider or EOS P2P change could not reach client.json (a newer game version
+    // manages it, or the save failed); empty hides the line. Cleared when Options opens.
+    in property <string> anticheat-message;
 }
 
 // The Gameplay, Display, Audio and Social pages: values, resolution list, dirty state and the

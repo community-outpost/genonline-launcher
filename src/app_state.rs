@@ -263,7 +263,7 @@ pub struct ReadyStep {
     pub done: bool,
 }
 
-#[derive(Default, Debug)]
+#[derive(Debug)]
 pub struct Session {
     pub stage: Stage,
     pub language: Language,
@@ -281,6 +281,9 @@ pub struct Session {
     /// session only; installing and saving the choice are part of the install step.
     pub anticheat: Option<AntiCheat>,
     pub eac_terms_accepted: bool,
+    /// The anti-cheat step's "EOS P2P" switch (on by default). Easy Anti-Cheat keeps EOS P2P on
+    /// whatever it says ([`Session::eos_p2p`]). Saved to client.json by the install step.
+    pub eos_p2p: bool,
     /// The Ready step's switches. Kept for this session; `send_crash_reports` is saved by
     /// `finish_setup`, the shortcuts are created by the install.
     pub ready: ReadyChoices,
@@ -446,6 +449,27 @@ pub fn find_common_fixes(
     fixes
 }
 
+impl Default for Session {
+    fn default() -> Self {
+        Self {
+            stage: Stage::default(),
+            language: Language::default(),
+            game: Game::default(),
+            game_directory: String::new(),
+            generals: GameSetup::default(),
+            zero_hour: GameSetup::default(),
+            anticheat: None,
+            eac_terms_accepted: false,
+            eos_p2p: true,
+            ready: ReadyChoices::default(),
+            upgrade: false,
+            retire_machine: false,
+            runtime_installed: false,
+            fixes: CommonFixes::default(),
+        }
+    }
+}
+
 impl Session {
     /// Straight into the launcher for a folder that was validated earlier.
     pub fn launcher(language: Language, game_directory: String) -> Self {
@@ -599,6 +623,11 @@ impl Session {
         if self.anticheat.is_none() {
             self.anticheat = configured.and_then(AntiCheat::from_provider);
         }
+    }
+
+    /// EOS P2P after setup: always on with Easy Anti-Cheat, else the switch.
+    pub fn eos_p2p(&self) -> bool {
+        self.anticheat() == AntiCheat::Easy || self.eos_p2p
     }
 
     /// A card of the anti-cheat step was picked.
@@ -1187,6 +1216,12 @@ pub struct Home {
     pub anticheat_available: bool,
     /// The known providers installed in the game folder (the Options picker offers these).
     pub anticheat_installed: Vec<&'static str>,
+    /// The renamed client is in the game folder (only it has EOS P2P, so Options shows the switch).
+    pub new_client: bool,
+    /// EOS P2P in effect: client.json `plugins.transport`, always on with Easy Anti-Cheat.
+    pub eos_p2p: bool,
+    /// The EOS plugin EOS P2P needs (`plugins/genonline_eos`) is installed.
+    pub eos_plugin_installed: bool,
     /// The Easy Anti-Cheat launcher the selected client starts online and whether it is in the
     /// game folder (`None`: Easy Anti-Cheat is not used for it). A missing file makes Play fail.
     pub eac_launcher: Option<process::EacLauncherFile>,
@@ -1218,6 +1253,10 @@ pub fn gather_home(
     let configured = settings.as_ref().map(|s| s.plugins.anticheat.clone());
     let provider = anticheat::resolve(game_dir, configured.as_deref());
     let available = anticheat::is_available(game_dir, &provider);
+    let eos_p2p = crate::settings::client::eos_p2p_effective(
+        &provider,
+        crate::settings::client::read_eos_p2p(&paths.client_json()),
+    );
     Home {
         release: facts.release,
         patch: facts.patch,
@@ -1225,6 +1264,9 @@ pub fn gather_home(
         anticheat_provider: provider,
         anticheat_available: available,
         anticheat_installed: anticheat::installed(game_dir),
+        new_client: anticheat::new_client_installed(game_dir),
+        eos_p2p,
+        eos_plugin_installed: anticheat::eos_plugin_installed(game_dir),
         eac_launcher: process::eac_launcher_file(
             game_dir,
             clients,
@@ -1396,6 +1438,20 @@ mod tests {
         s.advance().unwrap();
         assert_eq!(s.stage, Stage::Ready);
         assert_eq!(s.anticheat().provider(), "goanticheat");
+    }
+
+    /// EOS P2P (S1, S3): on by default; Generals Online Anti-Cheat follows the switch, Easy
+    /// Anti-Cheat keeps it on.
+    #[test]
+    fn eos_p2p_is_on_by_default_and_always_on_with_easy_anticheat() {
+        let mut s = Session::default();
+        assert!(s.eos_p2p);
+        s.set_anticheat(AntiCheat::GeneralsOnline);
+        assert!(s.eos_p2p());
+        s.eos_p2p = false;
+        assert!(!s.eos_p2p());
+        s.set_anticheat(AntiCheat::Easy);
+        assert!(s.eos_p2p());
     }
 
     #[test]
@@ -2422,6 +2478,47 @@ mod tests {
         fs::write(game.path().join(process::EAC_EXE), "inert test fixture").unwrap();
         let home = gather_home(&paths, &updater(), game.path(), &clients, false);
         assert!(home.eac_launcher.is_some_and(|file| file.present));
+    }
+
+    /// Options' EOS P2P switch (S1, S3): shown for the renamed client, the client.json value,
+    /// always on with Easy Anti-Cheat, and whether the plugin it needs is there.
+    #[test]
+    fn home_facts_report_eos_p2p() {
+        let game = game();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let clients = ClientsConfig::default();
+        let home = gather_home(&paths, &updater(), game.path(), &clients, false);
+        assert!(!home.new_client);
+        assert!(home.eos_p2p, "no client.json: on");
+        assert!(!home.eos_plugin_installed);
+
+        fs::write(
+            game.path().join(crate::settings::json::DEFAULT_LIVE_EXE),
+            "inert test fixture",
+        )
+        .unwrap();
+        crate::settings::client::save_eos_p2p(&paths.client_json(), false).unwrap();
+        let plugin = game.path().join("plugins").join("genonline_eos");
+        fs::create_dir_all(&plugin).unwrap();
+        fs::write(plugin.join("genonline_eos.dll"), "inert test fixture").unwrap();
+        fs::write(plugin.join("plugin.manifest"), "inert test fixture").unwrap();
+        let mut settings = GameSettingsFile::default();
+        settings.plugins.anticheat = "goanticheat".into();
+        fs::create_dir_all(paths.settings_json().parent().unwrap()).unwrap();
+        fs::write(paths.settings_json(), settings.to_pretty_json()).unwrap();
+        let home = gather_home(&paths, &updater(), game.path(), &clients, false);
+        assert!(home.new_client);
+        assert_eq!(home.anticheat_provider, "goanticheat");
+        assert!(!home.eos_p2p);
+        assert!(home.eos_plugin_installed);
+
+        // Easy Anti-Cheat keeps it on whatever client.json says.
+        settings.plugins.anticheat = "easyanticheat".into();
+        fs::write(paths.settings_json(), settings.to_pretty_json()).unwrap();
+        let home = gather_home(&paths, &updater(), game.path(), &clients, false);
+        assert_eq!(home.anticheat_provider, "easyanticheat");
+        assert!(home.eos_p2p);
     }
 
     #[test]

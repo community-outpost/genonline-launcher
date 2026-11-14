@@ -5,7 +5,7 @@
 //!
 //! ```text
 //! --apply-update --staging S --target T --documents D --version V --install-eac True|False
-//!                --restart-executable E --parent-pid P [--data-dir X] [--play-after True|False]
+//!                [--install-eos True|False] --restart-executable E --parent-pid P [--data-dir X] [--play-after True|False]
 //! --apply-initial-game-setup --staging S --target T --documents D --version V --install-eac B
 //! --recover-update --target T --documents D [--restart-executable E] [--data-dir X]
 //! --install-runtime --staging S --action install|repair --restart-executable E --parent-pid P
@@ -24,7 +24,9 @@
 //! install|repair` (optional, `--apply-update` only) and `--install-runtime` run the pinned Visual
 //! C++ redistributable from `<staging>\runtime\` (`runtime`): inside an update after the files
 //! committed, or alone. The installer path and its hashes are never arguments: the helper takes
-//! them from its own embedded configuration.
+//! them from its own embedded configuration. `--install-eos` (EOS P2P on, `--apply-update` only)
+//! installs the EOS plugin even when its folder is missing; the launcher always writes it, and a
+//! command line without it (a launcher from before EOS P2P) means false.
 //!
 //! `--apply-jobs` (setup's one administrator prompt, LAUNCHER_LIFECYCLE §1.1 and §4) runs every
 //! administrator job of the install in one elevated run: the job list is read from
@@ -367,6 +369,9 @@ pub fn parse(args: &[OsString]) -> Result<HelperCommand, UpdateError> {
                     .to_string_lossy()
                     .into_owned(),
                 install_eac,
+                // The tracked setup has no EOS P2P argument; Setup's choice reaches the client
+                // through client.json, and Easy Anti-Cheat keeps the plugin anyway.
+                install_eos: false,
                 mode: Mode::Tracked,
             },
             restart_executable: None,
@@ -394,6 +399,11 @@ pub fn parse(args: &[OsString]) -> Result<HelperCommand, UpdateError> {
                     .into_owned(),
                 // Interactive: anything but "true" is false.
                 install_eac: parse_bool(&required(&options, "--install-eac")?).unwrap_or(false),
+                // Absent (a launcher from before EOS P2P) or not a boolean true: false.
+                install_eos: options
+                    .get("--install-eos")
+                    .and_then(|value| parse_bool(value))
+                    .unwrap_or(false),
                 mode: Mode::Interactive,
             },
             restart_executable: Some(required(&options, "--restart-executable")?.into()),
@@ -498,6 +508,10 @@ pub fn apply_arguments_with_runtime(
     add(
         "--install-eac",
         if request.install_eac { "True" } else { "False" }.into(),
+    );
+    add(
+        "--install-eos",
+        if request.install_eos { "True" } else { "False" }.into(),
     );
     add("--restart-executable", restart_executable.into());
     add("--parent-pid", parent_pid.to_string().into());
@@ -1663,6 +1677,7 @@ mod tests {
             ),
             version: "240117".into(),
             install_eac: false,
+            install_eos: false,
             mode: Mode::Interactive,
         }
     }
@@ -1676,7 +1691,7 @@ mod tests {
             None,
             false,
         );
-        assert_eq!(args.len(), 15);
+        assert_eq!(args.len(), 17);
         assert!(is_helper_invocation(&args));
         assert_eq!(
             parse(&args).unwrap(),
@@ -1696,11 +1711,56 @@ mod tests {
             Some(Path::new(r"D:\s")),
             false,
         );
-        assert_eq!(with_dir.len(), 17);
+        assert_eq!(with_dir.len(), 19);
         let HelperCommand::Apply { data_dir, .. } = parse(&with_dir).unwrap() else {
             panic!()
         };
         assert_eq!(data_dir, Some(PathBuf::from(r"D:\s")));
+    }
+
+    #[test]
+    fn the_eos_p2p_choice_round_trips_and_defaults_to_off() {
+        let exe = Path::new(r"C:\L\GenOnlineLauncher.exe");
+        for install_eos in [true, false] {
+            let request = ApplyRequest {
+                install_eos,
+                ..request()
+            };
+            let args = apply_arguments(&request, exe, 42, None, false);
+            let at = args.iter().position(|a| a == "--install-eos").unwrap();
+            assert_eq!(args[at + 1], if install_eos { "True" } else { "False" });
+            let HelperCommand::Apply {
+                request: parsed, ..
+            } = parse(&args).unwrap()
+            else {
+                panic!()
+            };
+            assert_eq!(parsed, request);
+            assert!(!parsed.install_eac);
+        }
+        // A launcher from before the switch omits the argument: EOS P2P is not forced on.
+        let old = os(&[
+            APPLY_UPDATE,
+            "--staging",
+            "S",
+            "--target",
+            "T",
+            "--documents",
+            "D",
+            "--version",
+            "V",
+            "--install-eac",
+            "True",
+            "--restart-executable",
+            "E",
+            "--parent-pid",
+            "7",
+        ]);
+        let HelperCommand::Apply { request, .. } = parse(&old).unwrap() else {
+            panic!()
+        };
+        assert!(request.install_eac);
+        assert!(!request.install_eos);
     }
 
     #[test]
@@ -1715,7 +1775,7 @@ mod tests {
         assert!(!play_after);
         // Asked for: the pair is appended, so the C# argument list keeps its shape.
         let play = apply_arguments(&request(), exe, 42, Some(Path::new(r"D:\s")), true);
-        assert_eq!(play.len(), 19);
+        assert_eq!(play.len(), 21);
         assert_eq!(&play[play.len() - 2..], ["--play-after", "True"]);
         let HelperCommand::Apply {
             play_after,

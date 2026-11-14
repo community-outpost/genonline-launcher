@@ -58,14 +58,22 @@ fn join_inside(root: &Path, parts: &[&str]) -> Result<PathBuf, UpdateError> {
     Ok(path)
 }
 
+/// The conditional group of the EOS plugin (`plugins/genonline_eos`), which EOS P2P and Easy
+/// Anti-Cheat both need.
+pub const EOS_GROUP: &str = "eos";
+/// The conditional group of the files only Easy Anti-Cheat needs.
+pub const EASY_ANTICHEAT_GROUP: &str = "easyanticheat";
+
 /// `ShouldSkipArchivePath`: ignored paths, and conditional groups whose `enabled_if_present`
-/// path does not exist (the `easyanticheat` group is kept when Easy Anti-Cheat is installed).
+/// paths all do not exist. `install_eac` keeps the `easyanticheat` and `eos` groups (Easy
+/// Anti-Cheat needs the plugin); `install_eos` (EOS P2P on) keeps only the `eos` group.
 pub fn should_skip(
     relative: &str,
     settings: &UpdaterSettings,
     target: &Path,
     documents: &Path,
     install_eac: bool,
+    install_eos: bool,
 ) -> Result<bool, UpdateError> {
     let normalized = normalize_archive_path(relative);
     if settings
@@ -83,7 +91,10 @@ pub fn should_skip(
         {
             continue;
         }
-        if install_eac && group.name.eq_ignore_ascii_case("easyanticheat") {
+        let is = |name: &str| group.name.eq_ignore_ascii_case(name);
+        if (install_eac && (is(EASY_ANTICHEAT_GROUP) || is(EOS_GROUP)))
+            || (install_eos && is(EOS_GROUP))
+        {
             continue;
         }
         let mut present = false;
@@ -164,7 +175,8 @@ pub fn payload_files(payload: &Path) -> Result<Vec<(String, PathBuf)>, UpdateErr
     Ok(out)
 }
 
-/// Steps 2 to 4 of the apply sequence. Nothing is changed on disk.
+/// Steps 2 to 4 of the apply sequence without the EOS P2P choice (Easy Anti-Cheat installs keep
+/// the EOS plugin anyway). Nothing is changed on disk.
 pub fn plan_files(
     payload: &Path,
     target: &Path,
@@ -172,9 +184,29 @@ pub fn plan_files(
     settings: &UpdaterSettings,
     install_eac: bool,
 ) -> Result<Vec<PlannedFile>, UpdateError> {
+    plan_files_with_eos(payload, target, documents, settings, install_eac, false)
+}
+
+/// Steps 2 to 4 of the apply sequence; `install_eos` keeps the EOS plugin (EOS P2P on).
+/// Nothing is changed on disk.
+pub fn plan_files_with_eos(
+    payload: &Path,
+    target: &Path,
+    documents: &Path,
+    settings: &UpdaterSettings,
+    install_eac: bool,
+    install_eos: bool,
+) -> Result<Vec<PlannedFile>, UpdateError> {
     let mut planned = Vec::new();
     for (relative, source) in payload_files(payload)? {
-        if should_skip(&relative, settings, target, documents, install_eac)? {
+        if should_skip(
+            &relative,
+            settings,
+            target,
+            documents,
+            install_eac,
+            install_eos,
+        )? {
             continue;
         }
         let destination = resolve_destination(&relative, target, documents, settings)?;
@@ -217,7 +249,8 @@ mod tests {
         let s = settings();
         let game = tempfile::tempdir().unwrap();
         let docs = tempfile::tempdir().unwrap();
-        let skip = |p: &str, eac: bool| should_skip(p, &s, game.path(), docs.path(), eac).unwrap();
+        let skip =
+            |p: &str, eac: bool| should_skip(p, &s, game.path(), docs.path(), eac, false).unwrap();
         assert!(skip("EasyAntiCheat_EOS_Setup.exe", false));
         assert!(skip("generalsonlinezh.exe", true));
         assert!(!skip("GeneralsOnlineZH_60.exe", false));
@@ -231,36 +264,59 @@ mod tests {
     }
 
     #[test]
-    fn the_eac_group_follows_either_plugin_folder() {
+    fn the_eos_group_follows_either_plugin_folder() {
         let s = settings();
         let docs = tempfile::tempdir().unwrap();
         let sdk = "plugins/genonline_eos/EOSSDK-Win32-Shipping.dll";
+        let skip = |p: &str, game: &Path| should_skip(p, &s, game, docs.path(), false, false);
         // Neither folder: the renamed plugin and its SDK are skipped like the old ones.
         let none = tempfile::tempdir().unwrap();
-        assert!(should_skip(sdk, &s, none.path(), docs.path(), false).unwrap());
-        assert!(!should_skip(sdk, &s, none.path(), docs.path(), true).unwrap());
+        assert!(skip(sdk, none.path()).unwrap());
         // The old folder (an install before the rename) brings in the renamed plugin.
         let old = tempfile::tempdir().unwrap();
         fs::create_dir_all(old.path().join("plugins/easyanticheat")).unwrap();
-        assert!(!should_skip(sdk, &s, old.path(), docs.path(), false).unwrap());
-        // The new folder keeps it, and keeps the shared EAC files too.
+        assert!(!skip(sdk, old.path()).unwrap());
+        // The new folder keeps the plugin, but not the Easy Anti-Cheat-only files.
         let new = tempfile::tempdir().unwrap();
         fs::create_dir_all(new.path().join("plugins/genonline_eos")).unwrap();
-        assert!(!should_skip(sdk, &s, new.path(), docs.path(), false).unwrap());
-        assert!(
-            !should_skip(
-                "EasyAntiCheat/Settings.json",
-                &s,
-                new.path(),
-                docs.path(),
-                false
-            )
-            .unwrap()
-        );
-        // Both names of the bootstrapper belong to the group: neither installs without a plugin.
+        assert!(!skip(sdk, new.path()).unwrap());
+        assert!(skip("EasyAntiCheat/Settings.json", new.path()).unwrap());
+        // Both names of the bootstrapper belong to the EAC group: neither installs without
+        // Easy Anti-Cheat on disk.
+        let eac = tempfile::tempdir().unwrap();
+        fs::create_dir_all(eac.path().join("EasyAntiCheat")).unwrap();
         for bootstrapper in ["EAC_LaunchGeneralsOnline.exe", "eac_launch_genonline.exe"] {
-            assert!(should_skip(bootstrapper, &s, none.path(), docs.path(), false).unwrap());
-            assert!(!should_skip(bootstrapper, &s, new.path(), docs.path(), false).unwrap());
+            assert!(skip(bootstrapper, none.path()).unwrap());
+            assert!(skip(bootstrapper, new.path()).unwrap());
+            assert!(!skip(bootstrapper, old.path()).unwrap());
+            assert!(!skip(bootstrapper, eac.path()).unwrap());
+        }
+    }
+
+    #[test]
+    fn eos_p2p_installs_only_the_eos_plugin() {
+        let s = settings();
+        let game = tempfile::tempdir().unwrap();
+        let docs = tempfile::tempdir().unwrap();
+        let skip =
+            |p: &str, eac: bool, eos: bool| should_skip(p, &s, game.path(), docs.path(), eac, eos);
+        assert!(!skip("plugins/genonline_eos/x.dll", false, true).unwrap());
+        assert!(skip("plugins/genonline_eos/x.dll", false, false).unwrap());
+        for eac_only in [
+            "EasyAntiCheat/x",
+            "eac_launch_genonline.exe",
+            "EOSSDK-Win32-Shipping.dll",
+            "plugins/easyanticheat/x.dll",
+        ] {
+            assert!(skip(eac_only, false, true).unwrap(), "{eac_only}");
+        }
+        // Easy Anti-Cheat needs the plugin: install_eac keeps both groups.
+        for path in [
+            "plugins/genonline_eos/x.dll",
+            "EasyAntiCheat/x",
+            "eac_launch_genonline.exe",
+        ] {
+            assert!(!skip(path, true, false).unwrap(), "{path}");
         }
     }
 

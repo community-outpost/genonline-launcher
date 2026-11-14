@@ -139,6 +139,7 @@ fn main() {
         documents: documents.clone(),
         version: release.clone(),
         install_eac: true,
+        install_eos: false,
         mode: Mode::Interactive,
     };
     match apply::apply_staged(&request, &env) {

@@ -50,10 +50,20 @@
   ],
   "conditional_groups": [
     {
-      "name": "easyanticheat",
+      "name": "eos",
       "enabled_if_present": [
         { "root": "install", "path": "plugins/genonline_eos" },
         { "root": "install", "path": "plugins/easyanticheat" }
+      ],
+      "archive_paths": [
+        "plugins/genonline_eos"
+      ]
+    },
+    {
+      "name": "easyanticheat",
+      "enabled_if_present": [
+        { "root": "install", "path": "plugins/easyanticheat" },
+        { "root": "install", "path": "EasyAntiCheat" }
       ],
       "archive_paths": [
         "EAC_LaunchGeneralsOnline.exe",
@@ -61,8 +71,7 @@
         "EOSSDK-Win32-Shipping.dll",
         "xaudio2_9redist.dll",
         "EasyAntiCheat",
-        "plugins/easyanticheat",
-        "plugins/genonline_eos"
+        "plugins/easyanticheat"
       ]
     }
   ],

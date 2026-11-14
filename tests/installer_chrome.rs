@@ -411,6 +411,53 @@ fn generals_online_anticheat_needs_no_terms() {
     assert!(next_enabled(&app));
 }
 
+const EOS_P2P: &str = "EOS P2P";
+const EOS_P2P_HINT: &str =
+    "Connects you through Epic's relay when a direct connection to another player fails.";
+const EOS_P2P_LOCKED: &str = "Always on with Easy Anti-Cheat.";
+
+#[test]
+fn the_anticheat_step_offers_the_eos_p2p_switch() {
+    let app = anticheat();
+    one(&app, AccessibleRole::Switch, EOS_P2P);
+    one(&app, AccessibleRole::RadioButton, GO_AC).invoke_accessible_default_action();
+    one(&app, AccessibleRole::Switch, EOS_P2P);
+    assert!(has_text(&app, EOS_P2P_HINT));
+}
+
+#[test]
+fn easy_anticheat_keeps_eos_p2p_on_and_locked() {
+    let app = anticheat();
+    app.set_setup_eos_p2p(false);
+    slint::platform::update_timers_and_animations();
+    let switch = one(&app, AccessibleRole::Switch, EOS_P2P);
+    assert_eq!(switch.accessible_checked(), Some(true));
+    assert_eq!(switch.accessible_enabled(), Some(false));
+    assert!(has_text(&app, EOS_P2P_LOCKED));
+    switch.invoke_accessible_default_action();
+    assert!(!app.get_setup_eos_p2p());
+    assert_eq!(checked(&app, AccessibleRole::Switch, EOS_P2P), Some(true));
+}
+
+#[test]
+fn generals_online_anticheat_lets_eos_p2p_be_turned_off() {
+    let app = anticheat();
+    one(&app, AccessibleRole::RadioButton, GO_AC).invoke_accessible_default_action();
+    // On by default.
+    assert!(app.get_setup_eos_p2p());
+    let switch = one(&app, AccessibleRole::Switch, EOS_P2P);
+    assert_eq!(switch.accessible_checked(), Some(true));
+    assert_eq!(switch.accessible_enabled(), Some(true));
+    assert!(!has_text(&app, EOS_P2P_LOCKED));
+    switch.invoke_accessible_default_action();
+    assert!(!app.get_setup_eos_p2p());
+    assert_eq!(checked(&app, AccessibleRole::Switch, EOS_P2P), Some(false));
+    // Next still needs no terms.
+    assert!(next_enabled(&app));
+    one(&app, AccessibleRole::Switch, EOS_P2P).invoke_accessible_default_action();
+    assert!(app.get_setup_eos_p2p());
+}
+
 // --- Ready step -------------------------------------------------------------------------------
 
 const CRASH_TEXT: &str = "For the launcher and the game: sends where it crashed and its state at that moment, to help fix bugs. Your account name is not attached. Turn this off any time in Options.";

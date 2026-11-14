@@ -171,7 +171,8 @@ reads no registry. The titles are upper case like the other steps ("UPGRADE GENE
 "READY TO UPGRADE"); Welcome's button reads **Continue**. Ready lists "Remove the old launcher"
 (Admin) when the Inno install is found, then the launcher line; Windows asks only for that line.
 What carries over: the Zero Hour folder (saved again), the anti-cheat choice (settings.json is
-left as it is; Finished shows the recorded one, none when none was recorded) and the old
+left as it is and the choice is also written to `client.json`; EOS P2P is left at its default;
+Finished shows the recorded one, none when none was recorded) and the old
 `launcher.json` (moved at Install, 2.3). Finished opens the installed copy as a fresh install does
 (2.1 step 4).
 
@@ -205,6 +206,12 @@ left as it is; Finished shows the recorded one, none when none was recorded) and
    administrator) and Generals Online Anti-Cheat (built into the client; GPL v3). Choosing Easy
    Anti-Cheat shows its terms inside the installer and requires "I accept the Easy Anti-Cheat terms";
    Generals Online Anti-Cheat needs no extra acceptance. Changeable later in Options › Anti-cheat.
+   Below the cards, an **EOS P2P** switch (on by default): with it on, a connection that cannot
+   go direct goes through Epic's relay before Cloudflare TURN. It is on and locked with Easy
+   Anti-Cheat. Install writes the choice and the anti-cheat to `client.json` (`plugins.transport`,
+   `plugins.anticheat`, PATCH_FORMAT 6.8) besides `settings.json`; Options › Content & plugins
+   has the same switch (shown once the renamed client is installed), and turning it on there
+   without the EOS plugin starts a Repair to download it.
 4. **Ready to install.** One line ("Setup will set up Generals and Zero Hour and download about
    N MB.") and below it the numbered list of what setup will do, with sizes and an Admin badge
    where needed, always shown (no toggle). There is no separate system check page: the common problems setup found (2.4) are

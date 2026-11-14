@@ -1946,6 +1946,9 @@ mod tests {
             anticheat_provider: "easyanticheat".into(),
             anticheat_available: true,
             anticheat_installed: vec!["easyanticheat"],
+            new_client: false,
+            eos_p2p: true,
+            eos_plugin_installed: false,
             eac_launcher: Some(crate::process::EacLauncherFile {
                 name: crate::process::EAC_EXE.into(),
                 present: true,

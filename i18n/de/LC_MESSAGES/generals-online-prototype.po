@@ -228,6 +228,14 @@ msgctxt "diagnostics"
 msgid "Checking"
 msgstr "Prüfung"
 
+#: src/main.rs
+msgid "A newer game version manages these settings. Update the launcher to change them here."
+msgstr "Eine neuere Spielversion verwaltet diese Einstellungen. Aktualisiere den Launcher, um sie hier zu ändern."
+
+#: src/main.rs
+msgid "Couldn't save this setting. Check the launcher log for details."
+msgstr "Diese Einstellung konnte nicht gespeichert werden. Details findest du im Launcher-Protokoll."
+
 #: src/options_text.rs
 msgid "All present"
 msgstr "Vollständig"
@@ -1088,6 +1096,10 @@ msgid "Administrator permission was declined. Nothing was installed or changed."
 msgstr "Die Administratorberechtigung wurde abgelehnt. Es wurde nichts installiert oder geändert."
 
 #: ui/screens/installer.slint ui/screens/options.slint
+msgid "Always on with Easy Anti-Cheat."
+msgstr "Mit Easy Anti-Cheat immer an."
+
+#: ui/screens/installer.slint ui/screens/options.slint
 msgid "Anti-cheat"
 msgstr "Anti-Cheat"
 
@@ -1118,6 +1130,10 @@ msgstr "Abbrechen"
 #: ui/screens/installer.slint
 msgid "Change folder…"
 msgstr "Ordner ändern…"
+
+#: ui/screens/installer.slint ui/screens/options.slint
+msgid "Connects you through Epic's relay when a direct connection to another player fails."
+msgstr "Verbindet dich über das Relay von Epic, wenn eine direkte Verbindung zu einem anderen Spieler fehlschlägt."
 
 #: ui/screens/installer.slint
 msgid "Continue"

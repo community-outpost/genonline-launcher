@@ -40,7 +40,10 @@ use crate::{
     eac::EacLocations,
     fsutil, jobpipe, legacy, log,
     paths::AppPaths,
-    settings::json::{GameSettingsFile, LauncherSettingsFile},
+    settings::{
+        client,
+        json::{GameSettingsFile, LauncherSettingsFile},
+    },
     shortcut::{Place, ShortcutWriter},
     uninstall::{self as uninstall_entry, EntryStore},
     updater::{
@@ -84,6 +87,9 @@ pub struct Plan {
     /// The anti-cheat after setup: the one chosen on a fresh install (saved to settings.json),
     /// the one the old launcher recorded on an upgrade (kept as it is; `None` when none was).
     pub anticheat: Option<AntiCheat>,
+    /// EOS P2P chosen on the anti-cheat step (always on with Easy Anti-Cheat), saved to
+    /// client.json; `None` on an upgrade, which skips that step and leaves the transport alone.
+    pub eos_p2p: Option<bool>,
     /// An upgrade from an old launcher (S3, S10): only the launcher is replaced, the old
     /// launcher's shortcuts are pointed at it, nothing happens with the games.
     pub upgrade: bool,
@@ -126,6 +132,7 @@ impl Plan {
             } else {
                 Some(session.anticheat())
             },
+            eos_p2p: (!session.upgrade).then(|| session.eos_p2p()),
             upgrade: session.upgrade,
             ini_fix: if session.upgrade {
                 Vec::new()
@@ -662,6 +669,9 @@ fn save_launcher(
     .collect();
     let mut files = vec![
         paths.settings_json(),
+        paths.client_json(),
+        // A damaged client.json is moved here (S7); a rollback moves it back.
+        client::backup_path(&paths.client_json()),
         paths.launcher_json(),
         paths.old_launcher_json(),
         paths.ui_state(),
@@ -696,6 +706,16 @@ fn save_launcher(
         if app_state::move_launcher_json(paths)? {
             log::info(AREA, "Moved launcher.json to LocalAppData");
         }
+        // The anti-cheat for the legacy client (settings.json) and the renamed one (client.json),
+        // with EOS P2P (not on an upgrade, which leaves the transport as it is).
+        if let Some(anticheat) = plan.anticheat {
+            save_anticheat(paths, anticheat)?;
+        }
+        save_client_json(
+            &paths.client_json(),
+            plan.anticheat.map(AntiCheat::provider),
+            plan.eos_p2p,
+        );
         for &place in &places {
             let link = system.shortcuts().write(place, &installed.installed)?;
             log::info(AREA, &format!("Created the shortcut {}", link.display()));
@@ -720,9 +740,6 @@ fn save_launcher(
                     link.display()
                 ),
             );
-        }
-        if let Some(anticheat) = plan.anticheat {
-            save_anticheat(paths, anticheat)?;
         }
         app_state::finish_setup(paths, updater, &plan.choice)
     })();
@@ -933,6 +950,50 @@ fn preflight(plan: &Plan, paths: &AppPaths) -> io::Result<()> {
         app_state::validate_setup_game(Game::Generals, &folder.to_string_lossy()).map_err(gone)?;
     }
     Ok(())
+}
+
+/// The anti-cheat and EOS P2P for the renamed client (client.json), when the plan has them. A
+/// client.json problem never fails the install (S7): a damaged file is kept as client.json.bak
+/// and replaced, a newer game's file is left alone, and a failed write is only logged.
+fn save_client_json(path: &Path, provider: Option<&str>, eos_p2p: Option<bool>) {
+    if provider.is_none() && eos_p2p.is_none() {
+        return;
+    }
+    match client::prepare_for_edit(path) {
+        Ok(client::ClientJsonState::Ready) => {}
+        Ok(client::ClientJsonState::BackedUp(backup)) => log::info(
+            AREA,
+            &format!(
+                "client.json could not be read; kept it as {} and wrote a new one",
+                backup.display()
+            ),
+        ),
+        Ok(client::ClientJsonState::Newer) => {
+            log::info(
+                AREA,
+                "client.json belongs to a newer game version; left it unchanged",
+            );
+            return;
+        }
+        Err(error) => {
+            log::error(
+                AREA,
+                "Could not check client.json; left it unchanged",
+                &error,
+            );
+            return;
+        }
+    }
+    if let Some(provider) = provider
+        && let Err(error) = client::save_client_anticheat(path, provider)
+    {
+        log::error(AREA, "Could not save the anti-cheat to client.json", &error);
+    }
+    if let Some(on) = eos_p2p
+        && let Err(error) = client::save_eos_p2p(path, on)
+    {
+        log::error(AREA, "Could not save EOS P2P to client.json", &error);
+    }
 }
 
 /// The bytes of some files (or that they did not exist), to put back after a failed step.
@@ -2134,7 +2195,12 @@ mod tests {
         assert!(!fx.paths.replaced_exe().exists());
         assert_eq!(
             data_root_files(&fx),
-            ["GenOnlineLauncher.exe", "launcher-ui.json", "launcher.json"]
+            [
+                "GenOnlineLauncher.exe",
+                "client.json",
+                "launcher-ui.json",
+                "launcher.json"
+            ]
         );
     }
 
@@ -2643,6 +2709,178 @@ mod tests {
         };
         assert_eq!(finished.anticheat, None);
         assert!(!fx.paths.settings_json().exists());
+    }
+
+    /// client.json `plugins` after an install, as JSON.
+    fn client_plugins(fx: &Fixture) -> serde_json::Value {
+        let bytes = fs::read(fx.paths.client_json()).unwrap();
+        serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["plugins"].clone()
+    }
+
+    /// EOS P2P (S1, S3): the install writes the anti-cheat and the transport into client.json,
+    /// the switch for Generals Online Anti-Cheat, always on for Easy Anti-Cheat.
+    #[test]
+    fn the_install_writes_the_anticheat_and_eos_p2p_into_client_json() {
+        for (anticheat, switch, client_anticheat, transport) in [
+            (
+                AntiCheat::GeneralsOnline,
+                true,
+                "genonline_anticheat",
+                serde_json::json!(["genonline_eos"]),
+            ),
+            (
+                AntiCheat::GeneralsOnline,
+                false,
+                "genonline_anticheat",
+                serde_json::json!([]),
+            ),
+            (
+                AntiCheat::Easy,
+                false,
+                "genonline_eos",
+                serde_json::json!(["genonline_eos"]),
+            ),
+        ] {
+            let fx = fixture();
+            let mut session = ready(&fx, anticheat, true);
+            session.eos_p2p = switch;
+            let (outcome, _) = install(&fx, &session, &FakeSystem::accepting());
+            assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
+            let plugins = client_plugins(&fx);
+            assert_eq!(
+                plugins["anticheat"],
+                serde_json::json!([client_anticheat]),
+                "{anticheat:?} {switch}"
+            );
+            assert_eq!(plugins["transport"], transport, "{anticheat:?} {switch}");
+            // settings.json still carries the choice for the legacy client.
+            let settings = GameSettingsFile::try_load(&fx.paths.settings_json())
+                .unwrap()
+                .unwrap();
+            assert_eq!(settings.plugins.anticheat, anticheat.provider());
+        }
+    }
+
+    /// The launcher line is all or nothing: client.json is part of it.
+    #[test]
+    fn a_failing_install_leaves_no_client_json() {
+        let fx = fixture();
+        let links = tempfile::tempdir().unwrap();
+        let system = FakeSystem::accepting().with_shortcuts(links.path(), Some(Place::StartMenu));
+        let (outcome, _) = install(&fx, &ready(&fx, AntiCheat::GeneralsOnline, true), &system);
+        assert!(matches!(outcome, Outcome::Failed { .. }), "{outcome:?}");
+        assert!(!fx.paths.client_json().exists());
+    }
+
+    /// Puts `text` in client.json before an install.
+    fn client_json_before(fx: &Fixture, text: &str) -> PathBuf {
+        let path = fx.paths.client_json();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, text).unwrap();
+        path
+    }
+
+    /// S7: a damaged client.json never fails the install: it is kept as client.json.bak and a
+    /// fresh one gets the choices.
+    #[test]
+    fn a_damaged_client_json_is_backed_up_and_the_install_finishes() {
+        let fx = fixture();
+        let path = client_json_before(&fx, r#"{"plugins":{"transport":"genonline_eos"}}"#);
+        let mut session = ready(&fx, AntiCheat::GeneralsOnline, true);
+        session.eos_p2p = false;
+        let (outcome, _) = install(&fx, &session, &FakeSystem::accepting());
+        assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
+        let plugins = client_plugins(&fx);
+        assert_eq!(
+            plugins["anticheat"],
+            serde_json::json!(["genonline_anticheat"])
+        );
+        assert_eq!(plugins["transport"], serde_json::json!([]));
+        assert_eq!(
+            fs::read_to_string(client::backup_path(&path)).unwrap(),
+            r#"{"plugins":{"transport":"genonline_eos"}}"#
+        );
+    }
+
+    /// S7: a client.json of a newer game is left alone; the install finishes and settings.json
+    /// still gets the choice.
+    #[test]
+    fn a_newer_client_json_is_left_alone_and_the_install_finishes() {
+        let fx = fixture();
+        let text = r#"{"schema_version": 2, "plugins": {"transport": []}}"#;
+        let path = client_json_before(&fx, text);
+        let (outcome, _) = install(
+            &fx,
+            &ready(&fx, AntiCheat::GeneralsOnline, true),
+            &FakeSystem::accepting(),
+        );
+        assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        assert!(!client::backup_path(&path).exists());
+        let settings = GameSettingsFile::try_load(&fx.paths.settings_json())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            settings.plugins.anticheat,
+            AntiCheat::GeneralsOnline.provider()
+        );
+    }
+
+    /// S7 and the all-or-nothing launcher line: a rollback after the backup puts the damaged
+    /// client.json back and leaves no backup (or the older backup it had).
+    #[test]
+    fn a_failing_install_restores_a_damaged_client_json() {
+        for older_backup in [None, Some("older backup")] {
+            let fx = fixture();
+            let path = client_json_before(&fx, "{damaged");
+            let backup = client::backup_path(&path);
+            if let Some(text) = older_backup {
+                fs::write(&backup, text).unwrap();
+            }
+            let links = tempfile::tempdir().unwrap();
+            let system =
+                FakeSystem::accepting().with_shortcuts(links.path(), Some(Place::StartMenu));
+            let (outcome, _) = install(&fx, &ready(&fx, AntiCheat::GeneralsOnline, true), &system);
+            assert!(matches!(outcome, Outcome::Failed { .. }), "{outcome:?}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), "{damaged");
+            assert_eq!(
+                fs::read_to_string(&backup).ok().as_deref(),
+                older_backup,
+                "{older_backup:?}"
+            );
+        }
+    }
+
+    /// An upgrade skips the anti-cheat step: client.json gets the carried-over anti-cheat, and
+    /// its transport stays as the client left it.
+    #[test]
+    fn an_upgrade_writes_only_the_anticheat_into_client_json() {
+        let fx = fixture();
+        save_anticheat(&fx.paths, AntiCheat::GeneralsOnline).unwrap();
+        fs::create_dir_all(fx.paths.local_root()).unwrap();
+        fs::write(
+            fx.paths.client_json(),
+            r#"{"schema_version": 1, "plugins": {"transport": []}}"#,
+        )
+        .unwrap();
+        let (outcome, _) = install(
+            &fx,
+            &upgrade(&fx, false, Some(AntiCheat::GeneralsOnline)),
+            &FakeSystem::accepting(),
+        );
+        assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
+        let plugins = client_plugins(&fx);
+        assert_eq!(
+            plugins["anticheat"],
+            serde_json::json!(["genonline_anticheat"])
+        );
+        assert_eq!(plugins["transport"], serde_json::json!([]));
+
+        // No recorded choice: client.json is not created.
+        let fx = fixture();
+        let (outcome, _) = install(&fx, &upgrade(&fx, false, None), &FakeSystem::accepting());
+        assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
+        assert!(!fx.paths.client_json().exists());
     }
 
     /// S10 and the all-or-nothing launcher line: a later write that fails puts the old launcher's

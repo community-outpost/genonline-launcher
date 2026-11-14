@@ -224,6 +224,12 @@ impl AppPaths {
         self.local_root.join("launcher.json")
     }
 
+    /// `%LOCALAPPDATA%\GeneralsOnline\client.json`: the renamed client's settings (PATCH_FORMAT
+    /// 6.8); the launcher edits only its EOS P2P switch.
+    pub fn client_json(&self) -> PathBuf {
+        self.local_root.join("client.json")
+    }
+
     /// Where the old C# launcher kept `launcher.json`; moved once by
     /// [`crate::app_state::move_launcher_json`].
     pub fn old_launcher_json(&self) -> PathBuf {
@@ -302,6 +308,10 @@ mod tests {
             PathBuf::from(r"C:\Users\x\AppData\Local\GeneralsOnline\launcher.json")
         );
         assert_eq!(
+            p.client_json(),
+            PathBuf::from(r"C:\Users\x\AppData\Local\GeneralsOnline\client.json")
+        );
+        assert_eq!(
             p.old_launcher_json(),
             PathBuf::from(
                 r"D:\OneDrive\Dokumente-Ü\Command and Conquer Generals Zero Hour Data\GeneralsOnlineData\launcher.json"
@@ -335,6 +345,7 @@ mod tests {
         for path in [
             p.settings_json(),
             p.launcher_json(),
+            p.client_json(),
             p.old_launcher_json(),
             p.options_ini(),
             p.logs_dir(),

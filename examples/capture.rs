@@ -394,6 +394,7 @@ const LOCALIZED: &[&str] = &[
     "anticheat",
     "anticheat-terms",
     "anticheat-go",
+    "anticheat-go-eos-off",
     "ready",
     "ready-go",
     "ready-privacy",
@@ -437,6 +438,8 @@ const LOCALIZED: &[&str] = &[
     "home-runtime-failed",
     "launcher-options-content",
     "content-patch-repair",
+    "content-eos-p2p",
+    "content-eos-p2p-eac",
     "launcher-options-troubleshooting",
     "troubleshooting-results",
     "launcher-options-troubleshooting-runtime-missing",
@@ -490,6 +493,11 @@ struct Shot {
     anticheat: i32,
     eac_accepted: bool,
     eac_terms_open: bool,
+    /// The "EOS P2P" switch of the anti-cheat step and of Options (Easy Anti-Cheat shows it on).
+    eos_p2p: bool,
+    /// Options › Content & plugins › Anti-cheat with both providers and the renamed client: the
+    /// provider in use (0 Easy Anti-Cheat, 1 Generals Online Anti-Cheat); -1 hides the section.
+    options_anticheat: i32,
     /// The update state of the launcher home.
     update: Upd,
     /// Network and game state of the launcher home.
@@ -542,6 +550,8 @@ const BASE: Shot = Shot {
     anticheat: 0,
     eac_accepted: false,
     eac_terms_open: false,
+    eos_p2p: true,
+    options_anticheat: -1,
     update: Upd::UpToDate,
     net: Net::Online,
     eac: Eac::Installed,
@@ -673,6 +683,16 @@ fn apply_options_fixtures(app: &App, shot: &Shot, language: Language) {
     diag.set_repair_enabled(true);
 
     let content = app.global::<ContentInfo>();
+    if shot.options_anticheat >= 0 {
+        content.set_anticheat_options(ModelRc::new(VecModel::from(vec![
+            slint::SharedString::from("Easy Anti-Cheat"),
+            slint::SharedString::from("GenOnline Anti-Cheat"),
+        ])));
+        content.set_anticheat_index(shot.options_anticheat);
+        content.set_eos_p2p_shown(true);
+        content.set_eos_p2p_locked(shot.options_anticheat == 0);
+        content.set_eos_p2p(shot.eos_p2p || shot.options_anticheat == 0);
+    }
     let patch = shot.patch.status();
     let (installed, installed_tone) = options_text::patch_installed(Some(&patch), language);
     content.set_patch_installed(installed.into());
@@ -926,6 +946,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             name: "anticheat-go",
             stage: 2,
             anticheat: 1,
+            ..BASE
+        },
+        Shot {
+            name: "anticheat-go-eos-off",
+            stage: 2,
+            anticheat: 1,
+            eos_p2p: false,
             ..BASE
         },
         Shot {
@@ -1344,6 +1371,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             stage: 4,
             launcher_view: 1,
             options_tab: 4,
+            ..BASE
+        },
+        Shot {
+            name: "content-eos-p2p",
+            stage: 4,
+            launcher_view: 1,
+            options_tab: 4,
+            options_anticheat: 1,
+            eos_p2p: false,
+            ..BASE
+        },
+        Shot {
+            name: "content-eos-p2p-eac",
+            stage: 4,
+            launcher_view: 1,
+            options_tab: 4,
+            options_anticheat: 0,
             ..BASE
         },
         Shot {
@@ -2187,6 +2231,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.set_setup_anticheat(shot.anticheat);
         app.set_eac_terms_accepted(shot.eac_accepted);
         app.set_eac_terms_open(shot.eac_terms_open);
+        app.set_setup_eos_p2p(shot.eos_p2p);
         app.set_exe_text("240117".into());
         app.set_exe_tone("green".into());
         let language = Language::from_index(shot.language);

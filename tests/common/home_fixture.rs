@@ -342,6 +342,9 @@ impl HomeFixture {
             anticheat_provider: "easyanticheat".into(),
             anticheat_available: true,
             anticheat_installed: vec!["easyanticheat"],
+            new_client: false,
+            eos_p2p: true,
+            eos_plugin_installed: false,
             eac_launcher: Some(EacLauncherFile {
                 name: EAC_EXE.to_owned(),
                 present: !self.eac_launcher_missing,

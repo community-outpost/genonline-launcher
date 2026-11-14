@@ -458,7 +458,8 @@ fn parse_object<T: serde::de::DeserializeOwned + Default>(text: &str) -> Result<
     Ok(serde_json::from_value(value)?)
 }
 
-fn pretty<T: Serialize>(value: &T) -> String {
+/// Pretty JSON with the platform line ending, as the C# launcher wrote it.
+pub(crate) fn pretty<T: Serialize>(value: &T) -> String {
     let text = serde_json::to_string_pretty(value).expect("settings serialise to JSON");
     if cfg!(windows) {
         // System.Text.Json indents with Environment.NewLine.

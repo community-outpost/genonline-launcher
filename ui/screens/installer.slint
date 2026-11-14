@@ -842,6 +842,8 @@ component SwitchRow inherits HorizontalLayout {
     in property <bool> checked;
     in property <string> text;
     in property <string> description;
+    // A disabled row shows its state and ignores clicks.
+    in property <bool> enabled: true;
     // Room kept free at the end of the label line (for a link placed there).
     in property <length> end-room;
     callback toggled(bool);
@@ -849,6 +851,7 @@ component SwitchRow inherits HorizontalLayout {
     if !Locale.rtl: Switch {
         y: 1px;
         checked: root.checked;
+        enabled: root.enabled;
         label: root.text;
         toggled(on) => { root.toggled(on); }
     }
@@ -870,6 +873,7 @@ component SwitchRow inherits HorizontalLayout {
             TouchArea {
                 x: label.x;
                 width: label.width;
+                enabled: root.enabled;
                 mouse-cursor: pointer;
                 clicked => { root.toggled(!root.checked); }
             }
@@ -885,6 +889,7 @@ component SwitchRow inherits HorizontalLayout {
     if Locale.rtl: Switch {
         y: 1px;
         checked: root.checked;
+        enabled: root.enabled;
         label: root.text;
         toggled(on) => { root.toggled(on); }
     }
@@ -941,6 +946,8 @@ export component InstallerScreen inherits Rectangle {
     in-out property <int> setup-anticheat: 0;
     in-out property <bool> eac-terms-accepted;
     in-out property <bool> eac-terms-open;
+    // The "EOS P2P" switch under the cards (Easy Anti-Cheat shows it on and locked).
+    in-out property <bool> setup-eos-p2p: true;
     // Ready step: what setup will do (in install order), whether any of it needs administrator
     // rights, the switches (the shortcut switches only on a fresh install: an upgrade keeps the old
     // launcher's shortcuts, so `offer-shortcuts` false also marks the upgrade) and whether the
@@ -1260,6 +1267,15 @@ export component InstallerScreen inherits Rectangle {
                                     checked: root.setup-anticheat == self.i;
                                     picked => { root.setup-anticheat = self.i; }
                                 }
+                            }
+                            // EOS P2P: its own choice, but Easy Anti-Cheat needs it, so it shows on
+                            // and locked there.
+                            SwitchRow {
+                                text: "EOS P2P";
+                                description: root.setup-anticheat == 0 ? @tr("Always on with Easy Anti-Cheat.") : @tr("Connects you through Epic's relay when a direct connection to another player fails.");
+                                checked: root.setup-anticheat == 0 || root.setup-eos-p2p;
+                                enabled: root.setup-anticheat != 0;
+                                toggled(on) => { root.setup-eos-p2p = on; }
                             }
                             if root.setup-anticheat == 0: VerticalLayout {
                                 spacing: 8px;

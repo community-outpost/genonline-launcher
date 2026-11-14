@@ -171,8 +171,9 @@ We will show changes to this policy in the launcher or on our website before the
 9. **Connections (section 3).** Order confirmed by the user on 2026-11-14: direct (GNS), then
    EOS P2P, then Cloudflare TURN; without EOS P2P, direct then Cloudflare TURN. EOS P2P is its own
    player option (client session, 2026-11-14): on by default, always on with Easy Anti-Cheat, and
-   optional with Generals Online Anti-Cheat. The launcher option is not built yet; section 3 item 2
-   describes it as planned. Still to confirm with the client project: whether direct or TURN can
+   optional with Generals Online Anti-Cheat. The launcher has the switch in Setup and Options
+   (`client.json` `plugins.transport`); the game client does not act on it yet (client task P9),
+   so section 3 item 2 describes it as planned until that ships. Still to confirm with the client project: whether direct or TURN can
    be turned off, and what Cloudflare and Epic log. The launcher's NAT test uses the same
    STUN servers (`src/diagnostics/stun.rs`) and `turn.playgenerals.online` (`net.rs`).
 10. **GameNetworkingSockets** is Valve's BSD-3-Clause library; its copyright notice must ship with
