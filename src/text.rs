@@ -1,4 +1,4 @@
-//! Localised (English and German) strings the Rust side produces. Static UI copy lives in the
+//! Localised strings the Rust side produces. Static UI copy lives in the
 //! Slint files; this is only text that depends on runtime values or errors.
 
 use crate::{
@@ -750,7 +750,6 @@ fn ready_title(
     }
 }
 
-/// The title, detail and notice of a runtime-only installation (the update part is idle).
 /// The play bar while the launcher's own required update owns the home (LAUNCHER_LIFECYCLE §6);
 /// `None` when the launcher is current and the game's states apply.
 fn launcher_bar(
@@ -1271,7 +1270,7 @@ pub fn eac_row(status: Option<&EacStatus>, language: Language) -> DiagText {
     let Some(status) = status else {
         return checking_row(language);
     };
-    let (detail, label, tone) = match status {
+    match status {
         EacStatus::Installed => (
             tr!(language, "Installed for Generals Online.").to_owned(),
             tr!(language, "Installed"),
@@ -1318,8 +1317,7 @@ pub fn eac_row(status: Option<&EacStatus>, language: Language) -> DiagText {
             tr!(language, "Unknown"),
             "tan",
         ),
-    };
-    (detail, label, tone)
+    }
 }
 
 /// The Install / Repair button label and whether it can be clicked: not while the state is
@@ -1372,9 +1370,8 @@ pub fn eac_done_text(status: &EacStatus, language: Language) -> &'static str {
     }
 }
 
-// ---- Visual C++ runtime (new in the port) ----------------------------------------------------
+// ---- Visual C++ runtime ----------------------------------------------------------------------
 
-/// The primary button label while the runtime installs.
 /// The busy primary button while the launcher updates itself.
 fn launcher_busy_label(state: &LauncherUpdate, language: Language) -> String {
     match state {
@@ -1393,6 +1390,7 @@ fn launcher_busy_label(state: &LauncherUpdate, language: Language) -> String {
     }
 }
 
+/// The primary button label while the runtime installs.
 fn runtime_busy_label(state: &RuntimeState, language: Language) -> String {
     match state {
         RuntimeState::Installing {
@@ -1496,20 +1494,19 @@ pub fn runtime_row(
     minimum: &str,
     language: Language,
 ) -> RuntimeRow {
-    let row = |detail: String, label: String, tone| (detail, label, tone);
     match status {
-        None => row(
+        None => (
             tr!(language, "Checking the registry…").to_owned(),
             tr!(language, "Checking").to_owned(),
             "tan",
         ),
-        Some(RuntimeStatus::Present { version }) => row(
+        Some(RuntimeStatus::Present { version }) => (
             tr!(language, "Microsoft Visual C++ runtime for Zero Hour.").to_owned(),
             // The pill carries the version: the row has room for one short value.
             tr!(language, "Installed {version}", version),
             "green",
         ),
-        Some(RuntimeStatus::Outdated { version }) => row(
+        Some(RuntimeStatus::Outdated { version }) => (
             tr!(
                 language,
                 "Version {version} is older than the required {minimum}.",
@@ -1519,7 +1516,7 @@ pub fn runtime_row(
             tr!(language, "Outdated").to_owned(),
             "tan",
         ),
-        Some(RuntimeStatus::Missing) => row(
+        Some(RuntimeStatus::Missing) => (
             tr!(
                 language,
                 "Zero Hour needs the Microsoft Visual C++ runtime (x86)."

@@ -3,13 +3,12 @@
 //! load from `Options.ini` / `settings.json` / `launcher.json`, per-page dirty tracking, graphics
 //! presets, "Defaults" with undo, "Discard" and the "Apply" write-back.
 //!
-//! The model mirrors the WPF page one to one: text boxes hold *text* (so "050" differs from
-//! "50" exactly as it does in C#), check boxes hold a bool and combo boxes hold the tag of the
-//! selected item. Nothing here touches Slint or the real machine: paths and the display lists
-//! are passed in, so every behaviour is unit-tested against temp files.
+//! Text boxes hold *text* (so "050" differs from "50"), check boxes hold a bool and combo boxes
+//! hold the tag of the selected item. Nothing here touches Slint or the real machine: paths and
+//! the display lists are passed in, so every behaviour is unit-tested against temp files.
 //!
-//! Not part of this model (they apply at once in the UI, see `PORT_STATUS.md`): the Content &
-//! plugins page (Community Patch, Control Bar Pro, anti-cheat provider).
+//! Not part of this model (they apply at once in the UI, see `docs/PORT_STATUS.md`): the
+//! Content & plugins page (Community Patch, Control Bar Pro, anti-cheat provider).
 
 use super::{
     ini::{self, IniDocument, IniValues},
@@ -29,7 +28,7 @@ pub enum Page {
 impl Page {
     pub const ALL: [Page; 4] = [Page::Gameplay, Page::Display, Page::Audio, Page::Social];
 
-    /// The title the C# page uses (`SettingsPageTitle`).
+    /// The English page title.
     pub fn title(self) -> &'static str {
         match self {
             Page::Gameplay => "Gameplay",
@@ -425,12 +424,19 @@ impl OptionsModel {
             applying_defaults: false,
             needs_replacement,
         };
-        let defaults: Vec<Value> = Id::ALL.iter().map(|&id| model.default_of(id)).collect();
-        model.current = defaults;
+        model.current = Id::ALL.iter().map(|&id| model.default_of(id)).collect();
         model.read_settings_json(settings, launch);
         model.read_ini(settings, ini, launch);
         model.loaded = model.current.clone();
         model
+    }
+
+    /// Adds `resolution` to the list (kept sorted, largest first) when it is missing.
+    fn ensure_resolution(&mut self, resolution: (i32, i32)) {
+        if !self.resolutions.contains(&resolution) {
+            self.resolutions.push(resolution);
+            self.resolutions.sort_unstable_by(|a, b| b.cmp(a));
+        }
     }
 
     fn put_text(&mut self, id: Id, value: impl Into<String>) {
@@ -503,10 +509,7 @@ impl OptionsModel {
         if width <= 0 || height <= 0 {
             (width, height) = self.native;
         }
-        if !self.resolutions.contains(&(width, height)) {
-            self.resolutions.push((width, height));
-            self.resolutions.sort_unstable_by(|a, b| b.cmp(a));
-        }
+        self.ensure_resolution((width, height));
         self.put_text(Id::Resolution, resolution_tag(width, height));
 
         let scroll_factor = ini.get_int("ScrollFactor", 50, 1, INT_MAX);
@@ -589,14 +592,13 @@ impl OptionsModel {
         let aa = ini::normalize_anti_aliasing(ini.get_int("AntiAliasing", 0, 0, 8));
         self.put_text(Id::AntiAliasing, aa.to_string());
 
-        let mut profile = ini.get_str("StaticGameLOD", "Custom").to_owned();
+        let stored = ini.get_str("StaticGameLOD", "Custom");
         // The legacy "Recommended" is the fixed Custom baseline; an unknown name is Medium.
-        if profile.eq_ignore_ascii_case("Recommended") {
-            profile = "Custom".to_owned();
-        } else if canonical_profile(&profile).is_none() {
-            profile = "Medium".to_owned();
-        }
-        let profile = canonical_profile(&profile).unwrap_or("Custom");
+        let profile = if stored.eq_ignore_ascii_case("Recommended") {
+            "Custom"
+        } else {
+            canonical_profile(stored).unwrap_or("Medium")
+        };
         self.put_text(Id::DetailProfile, profile);
         self.put_text(
             Id::TextureResolution,
@@ -870,11 +872,7 @@ impl OptionsModel {
         }
         self.applying_defaults = false;
         // The default resolution is always selectable.
-        let (w, h) = self.native;
-        if !self.resolutions.contains(&(w, h)) {
-            self.resolutions.push((w, h));
-            self.resolutions.sort_unstable_by(|a, b| b.cmp(a));
-        }
+        self.ensure_resolution(self.native);
     }
 
     /// "Undo last reset": restores the controls of the last reset scope, except the ones edited

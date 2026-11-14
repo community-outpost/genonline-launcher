@@ -26,8 +26,7 @@ pub fn is_built_in_anticheat_value(value: &str) -> bool {
         || value.eq_ignore_ascii_case(ANTICHEAT_BUILT_IN)
 }
 
-/// The client names (client commit da5e7ecd0f, confirmed by the user 2026-11-14): the live and
-/// test Zero Hour clients and the Easy Anti-Cheat bootstrapper. Releases before the rename use the
+/// The client names: the live and test Zero Hour clients and the Easy Anti-Cheat bootstrapper. Releases before the rename use the
 /// `LEGACY_` names; the launcher starts whichever of a pair is installed, the new one first
 /// (`process::installed_name`, odd/tasks/client-rename.md S2).
 pub const DEFAULT_LIVE_EXE: &str = "genonline_zerohour.exe";
@@ -72,7 +71,7 @@ impl From<serde_json::Error> for SettingsError {
     }
 }
 
-/// A JSON `null` section becomes its default, as `Normalize` does in the C# storage class.
+/// A JSON `null` section becomes its default.
 fn nullable<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     D: Deserializer<'de>,
@@ -199,7 +198,7 @@ impl GameSettingsFile {
         is_easy_anticheat_value(&self.plugins.anticheat)
     }
 
-    /// `GameSettingsStorage.TryLoad`: `None` when the file does not exist.
+    /// `None` when the file does not exist.
     pub fn try_load(path: &Path) -> Result<Option<Self>, SettingsError> {
         match fs::read(path) {
             Ok(bytes) => Ok(Some(Self::parse(&String::from_utf8_lossy(&bytes))?)),
@@ -208,15 +207,14 @@ impl GameSettingsFile {
         }
     }
 
-    /// `GameSettingsStorage.LoadOrDefault`.
+    /// The file, or the defaults when it does not exist.
     pub fn load_or_default(path: &Path) -> Result<Self, SettingsError> {
         Ok(Self::try_load(path)?.unwrap_or_default())
     }
 
     /// Atomic, pretty-printed write.
     pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
-        fsutil::atomic_write(path, self.to_pretty_json().as_bytes())?;
-        Ok(())
+        save_pretty(path, self)
     }
 
     /// Load (or default), apply `update`, save atomically.
@@ -429,8 +427,8 @@ impl LauncherSettingsFile {
         (width > 0 && height > 0).then_some((width, height))
     }
 
-    /// Loads the file; when it does not exist it is created with the defaults (the C# launcher
-    /// does this on first load). A malformed file is an error and is never overwritten.
+    /// Loads the file; when it does not exist it is created with the defaults. A malformed file
+    /// is an error and is never overwritten.
     pub fn load_or_create(path: &Path) -> Result<Self, SettingsError> {
         match fs::read(path) {
             Ok(bytes) => Self::parse(&String::from_utf8_lossy(&bytes)),
@@ -444,8 +442,7 @@ impl LauncherSettingsFile {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
-        fsutil::atomic_write(path, self.to_pretty_json().as_bytes())?;
-        Ok(())
+        save_pretty(path, self)
     }
 }
 
@@ -456,6 +453,11 @@ fn parse_object<T: serde::de::DeserializeOwned + Default>(text: &str) -> Result<
         return Ok(T::default());
     }
     Ok(serde_json::from_value(value)?)
+}
+
+fn save_pretty<T: Serialize>(path: &Path, value: &T) -> Result<(), SettingsError> {
+    fsutil::atomic_write(path, pretty(value).as_bytes())?;
+    Ok(())
 }
 
 /// Pretty JSON with the platform line ending, as the C# launcher wrote it.

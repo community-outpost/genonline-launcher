@@ -1,6 +1,6 @@
-//! Localised (English and German) strings of Options > Troubleshooting and Content & plugins
-//! that depend on runtime values: integrity and map cache
-//! summaries, repair results. The diagnostics rows themselves are in `diagnostics::view`.
+//! Localised strings of Options > Troubleshooting and Content & plugins that depend on runtime
+//! values: integrity and map cache summaries, repair results. The diagnostics rows themselves are
+//! in `diagnostics::view`.
 
 use crate::{
     i18n::Language,
@@ -28,7 +28,7 @@ pub fn latest_text(latest: &Latest, language: Language) -> String {
     }
 }
 
-/// `RepairDescription` of the patch status, English (it feeds the integrity summary).
+/// The repair description of the patch status (it feeds the integrity summary).
 pub fn patch_issue(status: &PatchStatus, language: Language) -> Option<String> {
     match status {
         PatchStatus::Missing => Some(tr!(language, "Community Data Patch is missing").to_owned()),
@@ -43,10 +43,8 @@ pub fn patch_issue(status: &PatchStatus, language: Language) -> Option<String> {
     }
 }
 
-/// The "Installed version" pill of Content & plugins (`PopulateCommunityPatchDetailsAsync`):
-/// the version when recognised, else the C# wording ("Missing - repair required",
-/// "Unrecognized - repair required"), shortened to fit the pill where C# has a long sentence
-/// ("Present - release verification unavailable"). `None` while checking.
+/// The "Installed version" pill of Content & plugins: the version when recognised, else a short
+/// status that fits the pill. `None` while checking.
 pub fn patch_installed(status: Option<&PatchStatus>, language: Language) -> (String, &'static str) {
     match status {
         None => (tr!(language, "Checking").to_owned(), "muted"),
@@ -64,9 +62,8 @@ pub fn patch_installed(status: Option<&PatchStatus>, language: Language) -> (Str
     }
 }
 
-/// The repair recommendation of the patch plate (the `RepairNoticeBar` message): the patch issue,
-/// only while a repair is recommended (`repair_recommended` already includes "the patch is turned
-/// on").
+/// The repair recommendation of the patch plate: the patch issue, only while a repair is
+/// recommended (`repair_recommended` already includes "the patch is turned on").
 pub fn patch_repair_notice(
     status: Option<&PatchStatus>,
     repair_recommended: bool,
@@ -280,28 +277,27 @@ mod tests {
 
     #[test]
     fn integrity_pills_and_summary() {
-        let map_cache = |c| inspection(c);
         assert_eq!(
-            map_cache_pill(&map_cache(None), EN),
+            map_cache_pill(&inspection(None), EN),
             ("Missing".to_owned(), "tan")
         );
         assert_eq!(
-            map_cache_pill(&map_cache(Some("junk\n")), EN),
+            map_cache_pill(&inspection(Some("junk\n")), EN),
             ("Malformed".to_owned(), "danger")
         );
         assert_eq!(
-            map_cache_pill(&map_cache(Some("MapCache a\nEND\n")), EN),
+            map_cache_pill(&inspection(Some("MapCache a\nEND\n")), EN),
             ("Incomplete".to_owned(), "tan")
         );
         assert_eq!(
-            map_cache_pill(&map_cache(Some("; ok\n")), DE),
+            map_cache_pill(&inspection(Some("; ok\n")), DE),
             ("In Ordnung".to_owned(), "green")
         );
 
         let mut integrity = IntegrityResult {
             missing_managed_map_files: 0,
             tracked_map_files: 0,
-            zero_hour_map_cache: map_cache(Some("; ok\n")),
+            zero_hour_map_cache: inspection(Some("; ok\n")),
             community_patch_issue: None,
         };
         assert_eq!(

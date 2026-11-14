@@ -56,7 +56,6 @@ pub struct OptionsState {
     pub patch_enabled: bool,
     patch_page: Option<String>,
     patch_latest: Latest,
-    game_found: bool,
     integrity: Option<IntegrityResult>,
     diag: DiagRun,
     repair_busy: bool,
@@ -80,7 +79,6 @@ impl OptionsState {
             patch_enabled: true,
             patch_page: None,
             patch_latest: Latest::Checking,
-            game_found: false,
             integrity: None,
             diag: DiagRun {
                 running: false,
@@ -97,9 +95,7 @@ impl OptionsState {
             game_running: false,
         }
     }
-}
 
-impl OptionsState {
     /// The patch service (the watcher invalidates its cache and reads the patch file path).
     pub fn patch_detector(&self) -> Arc<PatchDetector> {
         self.patch.clone()
@@ -342,31 +338,7 @@ fn spawn_patch_detection(ui: &App, state: &State, with_latest: bool) {
 /// The Options view was opened: inspect the integrity, and look up the
 /// patch. The anti-cheat inspection has its own entry point in `main.rs`.
 pub fn opened(ui: &App, state: &State) {
-    let (game_dir, documents, runtime) = {
-        let s = state.borrow();
-        (
-            game_folder(&s),
-            s.paths.documents_data().to_path_buf(),
-            s.runtime.clone(),
-        )
-    };
-    let handle = runtime.spawn_blocking(move || {
-        (
-            integrity::inspect(&game_dir, &documents),
-            game_dir.join("W3DZH.big").is_file(),
-        )
-    });
-    let (weak, shared) = (ui.as_weak(), state.clone());
-    let _ = slint::spawn_local(async move {
-        let Ok((integrity, game_found)) = handle.await else {
-            return;
-        };
-        let Some(ui) = weak.upgrade() else { return };
-        let mut s = shared.borrow_mut();
-        s.options.integrity = Some(integrity);
-        s.options.game_found = game_found;
-        apply_content(&ui, &s);
-    });
+    refresh_integrity(ui, state);
     spawn_patch_detection(ui, state, true);
     apply_diagnostics(ui, &state.borrow());
 }
@@ -431,7 +403,7 @@ fn cancel_diagnostics(state: &State) {
     }
 }
 
-/// `BtnCopyDiag_Click`: the report is rebuilt at click time so it carries the newest log lines.
+/// The report is rebuilt at click time so it carries the newest log lines.
 fn copy_report(ui: &App, state: &State) {
     let report_text = {
         let s = state.borrow();
@@ -550,12 +522,12 @@ fn repair_map_cache(ui: &App, state: &State) {
             apply_repair(&ui, &s);
         }
         // The integrity summary and the diagnostics refresh with the next open or run.
-        opened_integrity_only(&ui, &shared);
+        refresh_integrity(&ui, &shared);
     });
 }
 
-/// Re-reads only the integrity (after a map cache repair).
-fn opened_integrity_only(ui: &App, state: &State) {
+/// Re-reads the integrity off the UI thread and redraws the Content tab.
+fn refresh_integrity(ui: &App, state: &State) {
     let (game_dir, documents, runtime) = {
         let s = state.borrow();
         (
