@@ -1657,7 +1657,7 @@ name = "generals-online-prototype"
 version = "1.0.13"
 dependencies = [
  "arboard",
- "base64 0.22.1",
+ "base64 0.23.1",
  "cargo-packager-updater",
  "chrono",
  "crc32fast",

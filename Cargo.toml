@@ -39,7 +39,7 @@ notify = { version = "8", default-features = false }
 # until the NSIS packaging and its third-party notices go (installer/README.md).
 cargo-packager-updater = { version = "0.2.3", default-features = false, features = ["rustls-tls"] }
 minisign-verify = "0.2"
-base64 = "0.22"
+base64 = "0.23"
 # Reads the version resource of a downloaded launcher exe (binds the offered version to the signed bytes).
 pelite = { version = "0.10", default-features = false, features = ["std"] }
 
