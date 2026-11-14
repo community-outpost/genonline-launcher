@@ -36,8 +36,8 @@ pub fn delete_staging(updates_root: &Path, staging: &Path) {
     }
 }
 
-/// Removes staging folders left by earlier updates (the C# launcher never deletes them after a
-/// successful update). A folder whose helper is still running cannot be deleted and is skipped.
+/// Removes staging folders left by earlier updates. A folder whose helper is still running cannot
+/// be deleted and is skipped.
 pub fn cleanup_stale(updates_root: &Path) {
     let Ok(entries) = fs::read_dir(updates_root) else {
         return;
@@ -87,13 +87,9 @@ pub async fn prepare(
         tokio::task::spawn_blocking(move || extract::extract_safely(&zip, &payload, &token))
             .await
             .map_err(|e| UpdateError::Io(std::io::Error::other(e)))??;
-        // The archive is no longer needed once extracted.
         let _ = fs::remove_file(&archive);
         cancel.check()?;
-        let helper_dir = staging.join("helper");
-        fs::create_dir_all(&helper_dir)?;
-        let helper = helper_dir.join(HELPER_EXE);
-        fs::copy(current_exe, &helper)?;
+        let helper = copy_helper(&staging, current_exe)?;
         Ok(Prepared {
             staging: staging.clone(),
             helper,
@@ -105,6 +101,15 @@ pub async fn prepare(
         delete_staging(updates_root, &staging);
     }
     result
+}
+
+/// Copies `current_exe` to `<staging>\helper\GenOnlineLauncher.exe`.
+fn copy_helper(staging: &Path, current_exe: &Path) -> Result<PathBuf, UpdateError> {
+    let helper_dir = staging.join("helper");
+    fs::create_dir_all(&helper_dir)?;
+    let helper = helper_dir.join(HELPER_EXE);
+    fs::copy(current_exe, &helper)?;
+    Ok(helper)
 }
 
 /// Stages a runtime-only run (no game update pending): `<updates>\runtime-<token>` with the
@@ -123,10 +128,7 @@ pub async fn prepare_runtime(
     let result = async {
         runtime::stage(http, package, &staging, progress, cancel).await?;
         cancel.check()?;
-        let helper_dir = staging.join("helper");
-        fs::create_dir_all(&helper_dir)?;
-        let helper = helper_dir.join(HELPER_EXE);
-        fs::copy(current_exe, &helper)?;
+        let helper = copy_helper(&staging, current_exe)?;
         Ok(Prepared {
             staging: staging.clone(),
             helper,

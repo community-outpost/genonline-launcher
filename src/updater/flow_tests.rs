@@ -351,7 +351,7 @@ fn eos_p2p_installs_only_the_eos_plugin() {
     ]);
     let s = settings();
     let eac = FakeEac::default();
-    // Without a plugin folder and with EOS P2P off, the plugin is skipped as before.
+    // Without a plugin folder and with EOS P2P off, the plugin is skipped.
     let fx = fixture();
     let staging = stage(&fx, &package);
     apply::apply_staged(&request(&fx, &staging, false), &env(&s, &eac, None)).unwrap();

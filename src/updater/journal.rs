@@ -1,5 +1,5 @@
-//! Write-ahead rollback journal for applying an update (a deliberate addition: the C# helper has
-//! no rollback, spec 4.5 "There is no rollback").
+//! Write-ahead rollback journal for applying an update (a deliberate deviation from spec 4.5,
+//! "There is no rollback").
 //!
 //! Every change below the install and Documents roots is described in
 //! `<install>\.generalsonline-update-journal.jsonl` and flushed to disk (`sync_data`) *before* it
@@ -160,7 +160,7 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// Clears the read-only attribute so a file can be deleted (`File.SetAttributes(Normal)`).
+/// Clears the read-only attribute so a file can be deleted.
 fn make_writable(path: &Path) {
     if let Ok(metadata) = fs::symlink_metadata(path) {
         let mut permissions = metadata.permissions();
@@ -287,8 +287,8 @@ impl Transaction {
         Ok(dir.join(self.sequence.to_string()))
     }
 
-    /// `Directory.CreateDirectory`, journaled: every missing directory is recorded before it is
-    /// created, so a rollback removes exactly those.
+    /// Creates `dir` and its missing parents, journaled: every missing directory is recorded
+    /// before it is created, so a rollback removes exactly those.
     pub fn ensure_dir(&mut self, dir: &Path) -> io::Result<()> {
         let mut missing = Vec::new();
         let mut current = Some(dir);
@@ -310,9 +310,10 @@ impl Transaction {
         for path in missing.into_iter().rev() {
             self.append(Record::CreateDir { path: path.clone() })?;
             self.step()?;
-            match fs::create_dir(&path) {
-                Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
-                _ => {}
+            if let Err(error) = fs::create_dir(&path)
+                && error.kind() != io::ErrorKind::AlreadyExists
+            {
+                return Err(error);
             }
         }
         Ok(())
@@ -609,14 +610,13 @@ fn same_path(a: &Path, b: &Path) -> bool {
     fsutil::is_within_or_equal(a, b) && fsutil::is_within_or_equal(b, a)
 }
 
-/// Reads and checks a journal: the first record is `begin` for these roots, every path stays
-/// inside them (backups inside the backup folders, created directories may be a root itself)
-/// and only the last line may be torn.
 /// The records, the two backup folders and the length of the complete part of the file.
 type JournalContents = (Vec<Record>, [PathBuf; 2], u64);
 
-/// `Ok(None)` when the journal holds no complete record (the helper died before its first
-/// change).
+/// Reads and checks a journal: the first record is `begin` for these roots, every path stays
+/// inside them (backups inside the backup folders, created directories may be a root itself)
+/// and only the last line may be torn. `Ok(None)` when the journal holds no complete record (the
+/// helper died before its first change).
 fn read_journal(install: &Path, documents: &Path) -> Result<Option<JournalContents>, UpdateError> {
     let path = journal_path(install);
     let bytes = fsutil::read_limited(&path, MAXIMUM_JOURNAL_BYTES)?;
@@ -813,11 +813,7 @@ impl UpdateLock {
 
     /// True when a helper holds the lock right now.
     pub fn is_held(install: &Path) -> bool {
-        match Self::acquire(install) {
-            Ok(_lock) => false,
-            Err(UpdateError::Busy) => true,
-            Err(_) => false,
-        }
+        matches!(Self::acquire(install), Err(UpdateError::Busy))
     }
 }
 

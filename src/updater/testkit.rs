@@ -32,8 +32,8 @@ pub enum Node {
     Link,
 }
 
-/// Every directory and file below `root` (relative, `/`-separated, lower-cased keys would hide
-/// case changes, so the real names are kept).
+/// Every directory and file below `root`, keyed by relative `/`-separated path in its real case
+/// (so case changes show).
 pub fn snapshot(root: &Path) -> BTreeMap<String, Node> {
     fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Node>) {
         let Ok(entries) = fs::read_dir(dir) else {

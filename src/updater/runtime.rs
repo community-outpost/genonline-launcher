@@ -1,5 +1,4 @@
-//! Installing the Visual C++ runtime for the game (new in the port; the C# stack did it in the
-//! Burn bundle).
+//! Installing the Visual C++ runtime for the game.
 //!
 //! The launcher side downloads the pinned redistributable into the update staging area
 //! (`<staging>\runtime\VC_redist.x86.exe`) and checks size, SHA-256 and SHA-512 against the pin
@@ -410,10 +409,6 @@ mod tests {
 
     const CONTENT: &[u8] = b"fake redistributable bytes";
 
-    fn fast_cancel() -> Cancel {
-        Cancel::new()
-    }
-
     async fn serve(body: Vec<u8>) -> (Server, RuntimePackage) {
         let server = Server::start().await;
         server.route("GET /VC_redist.x86.exe", Reply::ok(body));
@@ -437,7 +432,7 @@ mod tests {
                     probe.store(received, std::sync::atomic::Ordering::SeqCst);
                 }
             },
-            &fast_cancel(),
+            &Cancel::new(),
         )
         .await
         .unwrap();
@@ -464,7 +459,7 @@ mod tests {
             &package,
             staging.path(),
             &|_| {},
-            &fast_cancel(),
+            &Cancel::new(),
         )
         .await
         .unwrap_err();
@@ -486,7 +481,7 @@ mod tests {
             &package,
             staging.path(),
             &|_| {},
-            &fast_cancel(),
+            &Cancel::new(),
         )
         .await
         .unwrap_err();
@@ -504,7 +499,7 @@ mod tests {
                 &package,
                 staging.path(),
                 &|_| {},
-                &fast_cancel()
+                &Cancel::new()
             )
             .await
             .is_err()
@@ -519,7 +514,7 @@ mod tests {
                 &package,
                 staging.path(),
                 &|_| {},
-                &fast_cancel()
+                &Cancel::new()
             )
             .await
             .is_err()
@@ -543,7 +538,7 @@ mod tests {
                 &package,
                 staging.path(),
                 &|_| {},
-                &fast_cancel()
+                &Cancel::new()
             )
             .await
             .is_err()

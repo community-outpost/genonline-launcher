@@ -1,7 +1,6 @@
 //! The helper's report to the relaunched launcher: `%LOCALAPPDATA%\GeneralsOnline\Updates\
-//! last-update-result.json`. New in the port: the C# helper shows a message box instead; here
-//! the launcher home shows the outcome (for example "Update failed · installation restored"
-//! with a retry button).
+//! last-update-result.json`. The launcher home shows the outcome (for example "Update failed ·
+//! installation restored" with a retry button).
 
 use crate::{fsutil, vcruntime::RuntimeReport};
 use serde::{Deserialize, Serialize};

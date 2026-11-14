@@ -12,8 +12,8 @@ use std::{
 /// The EAC setup must be non-empty and at most 64 MiB (`DownloadEasyAntiCheatSetupAsync`).
 pub const MAXIMUM_EAC_SETUP_BYTES: u64 = 64 * 1024 * 1024;
 
-/// Why an entry name is refused. Beyond the C# containment check this also refuses names with a
-/// drive or stream separator (`:`), control characters and symbolic-link entries.
+/// Why an entry name is refused. Beyond containment this also refuses names with a drive or
+/// stream separator (`:`), control characters and symbolic-link entries.
 pub fn checked_name(name: &str) -> Result<String, UpdateError> {
     let unsafe_name = || UpdateError::UnsafeArchive(name.to_owned());
     if name.contains(':') || name.chars().any(char::is_control) {
@@ -30,6 +30,11 @@ pub fn checked_name(name: &str) -> Result<String, UpdateError> {
     Ok(normalized.join("\\"))
 }
 
+fn open_zip(archive: &Path) -> Result<zip::ZipArchive<fs::File>, UpdateError> {
+    zip::ZipArchive::new(fs::File::open(archive)?)
+        .map_err(|e| UpdateError::UnsafeArchive(format!("not a valid zip archive: {e}")))
+}
+
 /// Extracts every entry below `payload`. Each entry must stay inside it, directories are created,
 /// files are created new (a duplicate entry fails) and their length must match the header.
 /// Returns the number of files written.
@@ -42,8 +47,7 @@ pub fn extract_safely(
     if fsutil::is_reparse_point(payload)? {
         return Err(UpdateError::UnsafePath(payload.display().to_string()));
     }
-    let mut zip = zip::ZipArchive::new(fs::File::open(archive)?)
-        .map_err(|e| UpdateError::UnsafeArchive(format!("not a valid zip archive: {e}")))?;
+    let mut zip = open_zip(archive)?;
     let mut files = 0;
     for index in 0..zip.len() {
         cancel.check()?;
@@ -102,8 +106,7 @@ pub fn extract_single(
     destination: &Path,
 ) -> Result<(), UpdateError> {
     let wanted = super::plan::normalize_archive_path(archive_path);
-    let mut zip = zip::ZipArchive::new(fs::File::open(archive)?)
-        .map_err(|e| UpdateError::UnsafeArchive(format!("not a valid zip archive: {e}")))?;
+    let mut zip = open_zip(archive)?;
     let matches: Vec<usize> = (0..zip.len())
         .filter(|&index| {
             zip.name_for_index(index)

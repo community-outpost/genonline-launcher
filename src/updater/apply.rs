@@ -106,6 +106,14 @@ impl ApplyFailure {
             restored: true,
         }
     }
+
+    fn after_change(error: UpdateError, restored: bool) -> Self {
+        Self {
+            error,
+            changed: true,
+            restored,
+        }
+    }
 }
 
 fn absolute(path: &Path) -> Result<PathBuf, UpdateError> {
@@ -210,11 +218,8 @@ pub fn apply_staged(
     }
     let _lock = UpdateLock::acquire(&target).map_err(ApplyFailure::untouched)?;
     // A helper that was killed earlier left its journal: restore first.
-    let recovered = journal::recover(&target, &documents, None).map_err(|error| ApplyFailure {
-        error,
-        changed: true,
-        restored: false,
-    })?;
+    let recovered = journal::recover(&target, &documents, None)
+        .map_err(|error| ApplyFailure::after_change(error, false))?;
     let planned = plan::plan_files_with_eos(
         &payload,
         &target,
@@ -258,12 +263,8 @@ pub fn apply_staged(
     };
     let previous = inventory::load(&target);
 
-    let mut transaction =
-        Transaction::begin(&target, &documents, env.faults.clone()).map_err(|e| ApplyFailure {
-            error: UpdateError::Io(e),
-            changed: false,
-            restored: true,
-        })?;
+    let mut transaction = Transaction::begin(&target, &documents, env.faults.clone())
+        .map_err(|e| ApplyFailure::untouched(UpdateError::Io(e)))?;
     let body = run(
         &mut transaction,
         Inputs {
@@ -303,11 +304,7 @@ pub fn apply_staged(
         Err(error) => {
             if env.faults.as_ref().is_some_and(|f| f.crashed()) {
                 // Simulated kill: nothing else runs.
-                return Err(ApplyFailure {
-                    error,
-                    changed: true,
-                    restored: false,
-                });
+                return Err(ApplyFailure::after_change(error, false));
             }
             log::warning(
                 AREA,
@@ -316,11 +313,7 @@ pub fn apply_staged(
             match transaction.rollback() {
                 Ok(()) => {
                     log::info(AREA, "The previous installation was restored");
-                    Err(ApplyFailure {
-                        error,
-                        changed: true,
-                        restored: true,
-                    })
+                    Err(ApplyFailure::after_change(error, true))
                 }
                 Err(rollback) => {
                     log::error(
@@ -328,11 +321,7 @@ pub fn apply_staged(
                         "Rollback failed; it is retried at the next start",
                         &rollback,
                     );
-                    Err(ApplyFailure {
-                        error,
-                        changed: true,
-                        restored: false,
-                    })
+                    Err(ApplyFailure::after_change(error, false))
                 }
             }
         }
@@ -424,7 +413,7 @@ fn run(tx: &mut Transaction, inputs: Inputs<'_>) -> Result<bool, UpdateError> {
         tx.place_file(&file.source, &file.destination)?;
     }
 
-    // 9. Easy Anti-Cheat (cannot be rolled back; it runs after the files are in place, as in C#).
+    // 9. Easy Anti-Cheat (cannot be rolled back, so it runs after the files are in place).
     let mut restart_required = false;
     if let Some(setup) = eac_setup {
         let exit_code = env

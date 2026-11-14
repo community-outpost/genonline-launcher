@@ -16,11 +16,10 @@
 //!
 //! `--apply-update` options are read in pairs with case-insensitive names, the last value wins
 //! (`ParseOptions`). `--apply-initial-game-setup` (tracked setup, used by the Burn installer's
-//! worker) must have exactly 11 arguments and exactly those five options. `--data-dir`,
-//! `--play-after` and `--recover-update` are additions of the port: the first keeps a
-//! `--data-dir` sandbox across the relaunch, the second carries "Update and play" into
-//! `last-update-result.json` (the relaunched launcher then starts the game), the third lets the
-//! launcher ask for an elevated rollback of an interrupted update. `--runtime-action
+//! worker) must have exactly 11 arguments and exactly those five options. `--data-dir` keeps a
+//! `--data-dir` sandbox across the relaunch, `--play-after` carries "Update and play" into
+//! `last-update-result.json` (the relaunched launcher then starts the game) and `--recover-update`
+//! lets the launcher ask for an elevated rollback of an interrupted update. `--runtime-action
 //! install|repair` (optional, `--apply-update` only) and `--install-runtime` run the pinned Visual
 //! C++ redistributable from `<staging>\runtime\` (`runtime`): inside an update after the files
 //! committed, or alone. The installer path and its hashes are never arguments: the helper takes
@@ -222,6 +221,18 @@ pub struct JobsReport {
     pub error: Option<String>,
 }
 
+impl JobResult {
+    fn succeeded(job: Job, restart_required: bool) -> Self {
+        Self {
+            job,
+            ok: true,
+            restart_required,
+            message: None,
+            folders: Vec::new(),
+        }
+    }
+}
+
 impl JobsReport {
     /// Every listed job ran and succeeded.
     pub fn succeeded(&self) -> bool {
@@ -316,7 +327,7 @@ fn required(options: &HashMap<String, OsString>, name: &str) -> Result<OsString,
         .ok_or_else(|| invalid(format!("Missing updater option: {name}")))
 }
 
-/// `bool.TryParse`: `true` / `false`, case-insensitive, surrounding white space allowed.
+/// `true` / `false`, case-insensitive, surrounding white space allowed.
 fn parse_bool(value: &OsStr) -> Option<bool> {
     let value = value.to_string_lossy();
     let value = value.trim();
@@ -327,6 +338,22 @@ fn parse_bool(value: &OsStr) -> Option<bool> {
     } else {
         None
     }
+}
+
+/// An optional boolean option: absent or not a boolean `true` is false.
+fn flag(options: &HashMap<String, OsString>, name: &str) -> bool {
+    options
+        .get(name)
+        .and_then(|value| parse_bool(value))
+        .unwrap_or(false)
+}
+
+fn parse_pid(value: &OsStr) -> Result<u32, UpdateError> {
+    value
+        .to_string_lossy()
+        .trim()
+        .parse::<u32>()
+        .map_err(|_| invalid("The parent process id is invalid."))
 }
 
 fn optional_path(options: &HashMap<String, OsString>, name: &str) -> Option<PathBuf> {
@@ -383,12 +410,7 @@ pub fn parse(args: &[OsString]) -> Result<HelperCommand, UpdateError> {
     }
     let options = parse_options(&args[1..]);
     if first.eq_ignore_ascii_case(APPLY_UPDATE) {
-        let pid = required(&options, "--parent-pid")?;
-        let parent_pid = pid
-            .to_string_lossy()
-            .trim()
-            .parse::<u32>()
-            .map_err(|_| invalid("The parent process id is invalid."))?;
+        let parent_pid = parse_pid(&required(&options, "--parent-pid")?)?;
         return Ok(HelperCommand::Apply {
             request: ApplyRequest {
                 staging: required(&options, "--staging")?.into(),
@@ -399,20 +421,14 @@ pub fn parse(args: &[OsString]) -> Result<HelperCommand, UpdateError> {
                     .into_owned(),
                 // Interactive: anything but "true" is false.
                 install_eac: parse_bool(&required(&options, "--install-eac")?).unwrap_or(false),
-                // Absent (a launcher from before EOS P2P) or not a boolean true: false.
-                install_eos: options
-                    .get("--install-eos")
-                    .and_then(|value| parse_bool(value))
-                    .unwrap_or(false),
+                // Absent in command lines from launchers before EOS P2P.
+                install_eos: flag(&options, "--install-eos"),
                 mode: Mode::Interactive,
             },
             restart_executable: Some(required(&options, "--restart-executable")?.into()),
             parent_pid: Some(parent_pid),
             data_dir: optional_path(&options, "--data-dir"),
-            play_after: options
-                .get("--play-after")
-                .and_then(|value| parse_bool(value))
-                .unwrap_or(false),
+            play_after: flag(&options, "--play-after"),
             // An unknown value means no runtime step (never a guess).
             runtime: options
                 .get("--runtime-action")
@@ -427,11 +443,7 @@ pub fn parse(args: &[OsString]) -> Result<HelperCommand, UpdateError> {
             action: RuntimeAction::parse(&action.to_string_lossy())
                 .ok_or_else(|| invalid("The runtime action is invalid."))?,
             restart_executable: required(&options, "--restart-executable")?.into(),
-            parent_pid: pid
-                .to_string_lossy()
-                .trim()
-                .parse::<u32>()
-                .map_err(|_| invalid("The parent process id is invalid."))?,
+            parent_pid: parse_pid(&pid)?,
             data_dir: optional_path(&options, "--data-dir"),
         });
     }
@@ -449,11 +461,7 @@ pub fn parse(args: &[OsString]) -> Result<HelperCommand, UpdateError> {
         return Ok(HelperCommand::ServeJobs {
             staging: required(&options, "--staging")?.into(),
             pipe,
-            parent_pid: required(&options, "--parent-pid")?
-                .to_string_lossy()
-                .trim()
-                .parse::<u32>()
-                .map_err(|_| invalid("The parent process id is invalid."))?,
+            parent_pid: parse_pid(&required(&options, "--parent-pid")?)?,
             data_dir: optional_path(&options, "--data-dir"),
         });
     }
@@ -486,8 +494,8 @@ pub fn apply_arguments(
     )
 }
 
-/// `apply_arguments` plus the optional `--runtime-action` pair, appended last so the C# argument
-/// list keeps its shape.
+/// `apply_arguments` plus the optional `--runtime-action` pair, appended last so the base
+/// argument list keeps its shape.
 pub fn apply_arguments_with_runtime(
     request: &ApplyRequest,
     restart_executable: &Path,
@@ -637,8 +645,8 @@ pub trait ElevatedProcess: Send + Sync {
     fn wait(&self, timeout: Option<std::time::Duration>) -> Option<i32>;
 }
 
-/// `Process.Start` with `UseShellExecute=true` and `Verb="runas"`: always asks for elevation,
-/// even when the game folder is writable (spec 16(b)).
+/// `ShellExecuteExW` with the `runas` verb: always asks for elevation, even when the game folder
+/// is writable (spec 16(b)).
 pub struct RunasElevator;
 
 /// Quotes one argument for `CommandLineToArgvW` (backslashes before a quote are doubled).
@@ -1265,13 +1273,7 @@ fn run_job(
             if data_dir.is_none() {
                 system.retire_legacy_installs();
             }
-            JobResult {
-                job,
-                ok: true,
-                restart_required: false,
-                message: None,
-                folders: Vec::new(),
-            }
+            JobResult::succeeded(job, false)
         }
     }
 }
@@ -1287,13 +1289,7 @@ fn grant_folder_access_job(
     data_dir: Option<&Path>,
     system: &dyn HelperSystem,
 ) -> JobResult {
-    let mut result = JobResult {
-        job,
-        ok: true,
-        restart_required: false,
-        message: None,
-        folders: Vec::new(),
-    };
+    let mut result = JobResult::succeeded(job, false);
     if data_dir.is_some() {
         log::info(
             AREA,
@@ -1401,13 +1397,7 @@ fn install_eac_job(staging: &Path, paths: &AppPaths, system: &dyn HelperSystem) 
     let outcome = system.eac().install(&setup, &product_id, &working_dir);
     drop(locked);
     match outcome {
-        Ok(0) => JobResult {
-            job: Job::InstallEac,
-            ok: true,
-            restart_required: false,
-            message: None,
-            folders: Vec::new(),
-        },
+        Ok(0) => JobResult::succeeded(Job::InstallEac, false),
         Ok(code) if crate::eac::requires_restart(code) => {
             if let Err(error) = restart::mark_required(
                 &paths.pending_restart(),
@@ -1417,13 +1407,7 @@ fn install_eac_job(staging: &Path, paths: &AppPaths, system: &dyn HelperSystem) 
             ) {
                 log::error("Restart", "Could not write the restart marker", &error);
             }
-            JobResult {
-                job: Job::InstallEac,
-                ok: true,
-                restart_required: true,
-                message: None,
-                folders: Vec::new(),
-            }
+            JobResult::succeeded(Job::InstallEac, true)
         }
         Ok(code) => failed(format!(
             "The Easy Anti-Cheat setup exited with code {code}."
@@ -1773,7 +1757,7 @@ mod tests {
             panic!()
         };
         assert!(!play_after);
-        // Asked for: the pair is appended, so the C# argument list keeps its shape.
+        // Asked for: the pair is appended, so the base argument list keeps its shape.
         let play = apply_arguments(&request(), exe, 42, Some(Path::new(r"D:\s")), true);
         assert_eq!(play.len(), 21);
         assert_eq!(&play[play.len() - 2..], ["--play-after", "True"]);

@@ -8,8 +8,8 @@ use regex::RegexBuilder;
 use serde::Deserialize;
 use url::Url;
 
-/// Property names are case-sensitive, like the default `JsonSerializer` options. Every field is
-/// optional here so a missing one is reported by validation rather than as a parse error.
+/// Property names are case-sensitive. Every field is optional here so a missing one is reported
+/// by validation rather than as a parse error.
 #[derive(Deserialize)]
 struct RawManifest {
     version: Option<String>,
@@ -36,7 +36,7 @@ impl UpdateManifest {
     ///
     /// Deviation: string fields are trimmed before validation, and the hash must be 64 hex
     /// digits. The live manifests carry `"sha256": " A4D0..."` (a leading space, 65 characters),
-    /// which the C# length check rejects.
+    /// which an untrimmed length check would reject.
     pub fn parse(bytes: &[u8]) -> Result<Self, UpdateError> {
         let raw: RawManifest = serde_json::from_slice(bytes)
             .map_err(|e| UpdateError::InvalidManifest(format!("not a manifest: {e}")))?;

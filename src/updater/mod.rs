@@ -1,6 +1,6 @@
 //! Game content updater (porting spec section 4, `LauncherUpdateService`).
 //!
-//! The flow is split the way the C# launcher splits it between two processes:
+//! The flow is split between two processes:
 //!
 //! * The UI process (`asInvoker`) fetches the CDN manifest with fallback (`client`), asks the
 //!   server version gate for the approved executable CRC, decides whether an update is required
@@ -42,7 +42,7 @@ pub use check::update_required;
 pub use client::{ManifestCheck, Sources, UpdateClient};
 pub use manifest::UpdateManifest;
 
-/// Log area used by every updater message, as in the C# code.
+/// Log area used by every updater message.
 pub const AREA: &str = "Updater";
 
 /// Everything that can stop an update. The UI turns these into short sentences (`text`).

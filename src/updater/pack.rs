@@ -56,10 +56,7 @@ impl PackReport {
             format!("manifest: {}", self.manifest.display()),
             "self-check passed: the launcher accepts the manifest and the zip".to_owned(),
         ]);
-        lines.join(
-            "
-",
-        )
+        lines.join("\n")
     }
 }
 

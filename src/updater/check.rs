@@ -13,7 +13,7 @@ const MAXIMUM_MARKER_BYTES: u64 = 64 * 1024;
 ///
 /// The installed identity here is the trimmed `.generalsonline-version` marker; only when the
 /// marker cannot be read is the embedded identity used. (Display prefers the embedded identity;
-/// that asymmetry is the C# behaviour.)
+/// the asymmetry is intentional.)
 pub fn update_required(
     game_dir: &Path,
     settings: &UpdaterSettings,
@@ -44,8 +44,8 @@ pub fn executable_matches_gate(game_dir: &Path, settings: &UpdaterSettings, crc:
     path.is_file() && fsutil::crc32_file(&path).is_ok_and(|actual| actual == crc)
 }
 
-/// `File.ReadAllText(marker).Trim()`: `None` only when the file cannot be read. An empty marker
-/// is a (mismatching) identity, as in C#.
+/// The trimmed marker text, `None` only when the file cannot be read. An empty marker is a
+/// (mismatching) identity.
 fn read_marker(game_dir: &Path, settings: &UpdaterSettings) -> Option<String> {
     let path = game_dir.join(&settings.installed_version_file);
     if fs::metadata(&path).ok()?.len() > MAXIMUM_MARKER_BYTES {

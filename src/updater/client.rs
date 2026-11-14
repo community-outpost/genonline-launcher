@@ -157,10 +157,10 @@ impl UpdateClient {
                 continue;
             };
             for attempt in 0..2 {
-                let result = match self.get_bytes(&url).await {
-                    Ok(bytes) => UpdateManifest::parse(&bytes).map_err(|e| e.to_string()),
-                    Err(error) => Err(error),
-                };
+                let result = self
+                    .get_bytes(&url)
+                    .await
+                    .and_then(|bytes| UpdateManifest::parse(&bytes).map_err(|e| e.to_string()));
                 match result {
                     Ok(manifest) => {
                         log::info(
@@ -389,11 +389,7 @@ pub fn verify_package(manifest: &UpdateManifest, path: &Path) -> Result<(), Upda
 /// written as an integer that fits; strings, fractions and exponents do not count).
 pub fn parse_gate(body: &[u8], property: &str) -> Option<u32> {
     let value: serde_json::Value = serde_json::from_slice(body).ok()?;
-    let number = value.as_object()?.get(property)?;
-    if !number.is_u64() {
-        return None;
-    }
-    u32::try_from(number.as_u64()?).ok()
+    u32::try_from(value.as_object()?.get(property)?.as_u64()?).ok()
 }
 
 #[cfg(test)]
