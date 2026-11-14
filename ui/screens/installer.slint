@@ -733,6 +733,8 @@ component TextBox inherits Rectangle {
 // name with an optional note under it, an "Admin" badge with the shield where administrator rights
 // are needed and the status at the end edge. While installing, the dot and the status follow the
 // line's state: tan while it runs, a red cross when it failed.
+// One line of the Ready / Installing list. State 7 is not a step but an information line at the
+// end of the Ready list (a changed retail archive, S14): an alert mark instead of the number.
 component ReadyLine inherits Rectangle {
     in property <ReadyRow> data;
     in property <int> number;
@@ -748,17 +750,17 @@ component ReadyLine inherits Rectangle {
         width: 22px;
         height: 22px;
         border-radius: 11px;
-        background: root.data.state == 4 ? Theme.danger : root.data.done ? Theme.green : root.data.state == 2 ? Theme.tan : Theme.topbar.with-alpha(0.6);
-        border-width: root.data.done || root.data.state == 2 || root.data.state == 4 ? 0px : 1px;
+        background: root.data.state == 4 ? Theme.danger : root.data.state == 7 ? Theme.tan-10 : root.data.done ? Theme.green : root.data.state == 2 ? Theme.tan : Theme.topbar.with-alpha(0.6);
+        border-width: root.data.done || root.data.state == 2 || root.data.state == 4 || root.data.state == 7 ? 0px : 1px;
         border-color: Theme.line;
-        if root.data.done || root.data.state == 4: Icon {
+        if root.data.done || root.data.state == 4 || root.data.state == 7: Icon {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            name: root.data.state == 4 ? "x" : "check";
+            name: root.data.state == 4 ? "x" : root.data.state == 7 ? "alert" : "check";
             size: 12px;
-            tint: Theme.ink;
+            tint: root.data.state == 7 ? Theme.tan : Theme.ink;
         }
-        if !root.data.done && root.data.state != 4: Text {
+        if !root.data.done && root.data.state != 4 && root.data.state != 7: Text {
             accessible-role: none;
             width: parent.width;
             height: parent.height;
@@ -821,7 +823,7 @@ component ReadyLine inherits Rectangle {
         height: parent.height;
         text: root.data.status;
         vertical-alignment: center;
-        color: root.data.state == 4 ? Theme.danger-text : root.data.state == 5 ? Theme.muted : root.data.state == 2 ? Theme.tan : Theme.green;
+        color: root.data.state == 4 ? Theme.danger-text : root.data.state == 5 || root.data.state == 6 ? Theme.muted : root.data.state == 2 ? Theme.tan : Theme.green;
         font-size: 12px;
         font-weight: 700;
     }
@@ -940,8 +942,9 @@ export component InstallerScreen inherits Rectangle {
     in-out property <bool> eac-terms-accepted;
     in-out property <bool> eac-terms-open;
     // Ready step: what setup will do (in install order), whether any of it needs administrator
-    // rights, the switches (the shortcut switches only on a fresh install) and whether the privacy
-    // policy is unfolded.
+    // rights, the switches (the shortcut switches only on a fresh install: an upgrade keeps the old
+    // launcher's shortcuts, so `offer-shortcuts` false also marks the upgrade) and whether the
+    // privacy policy is unfolded.
     in property <[ReadyRow]> ready-steps;
     in property <bool> needs-admin;
     in property <bool> offer-shortcuts: true;
@@ -959,6 +962,8 @@ export component InstallerScreen inherits Rectangle {
     in property <string> finished-lead;
     in property <[string]> finished-chips;
     in property <bool> finished-restart;
+    // The INI fix failed; the install still finished.
+    in property <bool> finished-ini-failed;
     // Couldn't install (stage 7): empty when the administrator prompt was declined, else what failed.
     in property <string> install-error;
     callback cancel-install();
@@ -967,6 +972,9 @@ export component InstallerScreen inherits Rectangle {
     callback open-launcher();
 
     private property <bool> on-ready: root.stage == 3;
+    // Upgrade from an old launcher (LAUNCHER_LIFECYCLE §2.2): Welcome › Upgrade, only the launcher
+    // is replaced. The launcher offers no shortcut switches exactly then.
+    private property <bool> upgrade: !root.offer-shortcuts;
     // Installing, Finished and Couldn't install follow the Ready step.
     private property <bool> installing: root.stage == 5;
     private property <bool> finished: root.stage == 6;
@@ -975,7 +983,8 @@ export component InstallerScreen inherits Rectangle {
     private property <bool> generals-on: root.games.length > 0 && root.games[0].found && root.games[0].enabled;
     private property <bool> zero-hour-on: root.games.length > 1 && root.games[1].found && root.games[1].enabled;
     private property <bool> any-found: (root.games.length > 0 && root.games[0].found) || (root.games.length > 1 && root.games[1].found);
-    // The sidebar step: Welcome, Games, Anti-cheat, Install (the review is the Install step).
+    // The sidebar step: Welcome, Games, Anti-cheat, Install (the review is the Install step); an
+    // upgrade has Welcome and Upgrade.
     private property <int> step: root.stage;
     private property <length> sidebar: 260px;
 
@@ -1041,9 +1050,10 @@ export component InstallerScreen inherits Rectangle {
                     }
                     Rectangle { height: 20px; }
                     StepRow { number: 1; text: @tr("Welcome"); state: root.step == 0 ? 1 : 2; }
-                    StepRow { number: 2; text: @tr("Games"); state: root.step == 1 ? 1 : (root.step > 1 ? 2 : 0); }
-                    StepRow { number: 3; text: @tr("Anti-cheat"); state: root.step == 2 ? 1 : (root.step > 2 ? 2 : 0); }
-                    StepRow { number: 4; text: @tr("Install"); state: root.finished ? 2 : (root.step >= 3 ? 1 : 0); }
+                    if !root.upgrade: StepRow { number: 2; text: @tr("Games"); state: root.step == 1 ? 1 : (root.step > 1 ? 2 : 0); }
+                    if !root.upgrade: StepRow { number: 3; text: @tr("Anti-cheat"); state: root.step == 2 ? 1 : (root.step > 2 ? 2 : 0); }
+                    if !root.upgrade: StepRow { number: 4; text: @tr("Install"); state: root.finished ? 2 : (root.step >= 3 ? 1 : 0); }
+                    if root.upgrade: StepRow { number: 2; text: @tr("setup step" => "Upgrade"); state: root.finished ? 2 : (root.step >= 3 ? 1 : 0); }
                     Rectangle { vertical-stretch: 1; }
                     Text {
                         text: @tr("Launcher {}", root.launcher-version);
@@ -1076,7 +1086,7 @@ export component InstallerScreen inherits Rectangle {
                             VerticalLayout {
                                 spacing: 8px;
                                 Text {
-                                    text: @tr("WELCOME TO GENERALS ONLINE");
+                                    text: root.upgrade ? @tr("UPGRADE GENERALS ONLINE") : @tr("WELCOME TO GENERALS ONLINE");
                                     horizontal-alignment: Locale.start;
                                     color: Theme.text;
                                     font-size: 32px;
@@ -1085,7 +1095,8 @@ export component InstallerScreen inherits Rectangle {
                                     wrap: word-wrap;
                                 }
                                 Text {
-                                    text: @tr("Ranked matchmaking, lobbies and a maintained game client for Generals and Zero Hour. Setup takes about a minute.");
+                                    text: root.upgrade ? @tr("The new launcher replaces the old one. Your games, settings and anti-cheat choice stay as they are.")
+                                        : @tr("Ranked matchmaking, lobbies and a maintained game client for Generals and Zero Hour. Setup takes about a minute.");
                                     horizontal-alignment: Locale.start;
                                     color: Theme.muted;
                                     font-size: 14px;
@@ -1308,7 +1319,7 @@ export component InstallerScreen inherits Rectangle {
                             VerticalLayout {
                                 spacing: 4px;
                                 Text {
-                                    text: @tr("READY TO INSTALL");
+                                    text: root.upgrade ? @tr("READY TO UPGRADE") : @tr("READY TO INSTALL");
                                     horizontal-alignment: Locale.start;
                                     color: Theme.text;
                                     font-size: 24px;
@@ -1327,7 +1338,8 @@ export component InstallerScreen inherits Rectangle {
                             IconLine {
                                 icon: "check";
                                 tint: Theme.green;
-                                text: root.generals-on && root.zero-hour-on ? @tr("Setup will set up Generals and Zero Hour.")
+                                text: root.upgrade ? @tr("Setup will replace the old launcher with the new one.")
+                                    : root.generals-on && root.zero-hour-on ? @tr("Setup will set up Generals and Zero Hour.")
                                     : root.generals-on ? @tr("Setup will set up Generals.")
                                     : @tr("Setup will set up Zero Hour.");
                                 text-color: Theme.nav;
@@ -1505,6 +1517,12 @@ export component InstallerScreen inherits Rectangle {
                                 text: @tr("Restart Windows before you play online: an installer asked for it.");
                                 text-color: Theme.nav;
                             }
+                            if root.finished-ini-failed: IconLine {
+                                icon: "alert";
+                                tint: Theme.tan;
+                                text: @tr("Some INI files could not be moved aside, so the game may still report an INI mismatch.");
+                                text-color: Theme.nav;
+                            }
                         }
                         // Couldn't install: the prompt was declined (nothing changed) or an item
                         // failed; Try again or Exit.
@@ -1596,8 +1614,8 @@ export component InstallerScreen inherits Rectangle {
                             y: (parent.height - self.height) / 2;
                             width: self.preferred-width;
                             compact: true;
-                            text: root.stage == 0 ? @tr("Get started")
-                                : root.on-ready ? @tr("Install")
+                            text: root.stage == 0 ? (root.upgrade ? @tr("Continue") : @tr("Get started"))
+                                : root.on-ready ? (root.upgrade ? @tr("Upgrade") : @tr("Install"))
                                 : root.finished ? @tr("Open Generals Online")
                                 : root.failed ? @tr("Try again")
                                 : @tr("Next");

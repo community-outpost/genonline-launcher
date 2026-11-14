@@ -149,11 +149,27 @@ fn request(fx: &Fixture, staging: &Path, install_eac: bool) -> ApplyRequest {
 #[derive(Default)]
 struct FakeEac {
     exit_code: i32,
+    /// The signature check fails.
+    unsigned: bool,
     calls: Mutex<Vec<(PathBuf, String)>>,
+    verified: Mutex<Vec<PathBuf>>,
+    /// Whether the setup could be opened for writing while it ran.
+    writable_while_running: Mutex<Option<bool>>,
 }
 
 impl EacInstaller for FakeEac {
+    fn verify(&self, _setup: &fs::File, path: &Path) -> Result<(), String> {
+        self.verified.lock().unwrap().push(path.to_path_buf());
+        if self.unsigned {
+            Err(crate::eac::SETUP_NOT_VERIFIED.to_owned())
+        } else {
+            Ok(())
+        }
+    }
+
     fn install(&self, setup: &Path, product_id: &str, _working_dir: &Path) -> io::Result<i32> {
+        *self.writable_while_running.lock().unwrap() =
+            Some(fs::OpenOptions::new().write(true).open(setup).is_ok());
         self.calls
             .lock()
             .unwrap()
@@ -457,6 +473,55 @@ fn the_next_helper_run_recovers_then_applies() {
         NEW_EXE
     );
     assert_eq!(fs::read(fx.game.join("user.txt")).unwrap(), b"mine");
+}
+
+#[test]
+fn an_unsigned_eac_setup_is_refused_before_anything_changes() {
+    let fx = fixture();
+    let staging = stage(&fx, &package());
+    let before = tree(&fx);
+    let s = settings();
+    let eac = FakeEac {
+        unsigned: true,
+        ..FakeEac::default()
+    };
+    let failure =
+        apply::apply_staged(&request(&fx, &staging, true), &env(&s, &eac, None)).unwrap_err();
+    assert!(
+        matches!(&failure.error, UpdateError::AntiCheat(message) if message == crate::eac::SETUP_NOT_VERIFIED),
+        "{}",
+        failure.error
+    );
+    assert!(!failure.changed);
+    assert!(
+        eac.calls.lock().unwrap().is_empty(),
+        "the setup must never run"
+    );
+    assert_eq!(tree(&fx), before);
+}
+
+#[test]
+fn the_eac_setup_is_verified_and_stays_locked_while_it_runs() {
+    let fx = fixture();
+    let staging = stage(&fx, &package());
+    let s = settings();
+    let eac = FakeEac::default();
+    apply::apply_staged(&request(&fx, &staging, true), &env(&s, &eac, None)).unwrap();
+    let verified = eac.verified.lock().unwrap();
+    assert_eq!(verified.len(), 1);
+    assert!(verified[0].ends_with(r"payload\EasyAntiCheat_EOS_Setup.exe"));
+    assert_eq!(*eac.writable_while_running.lock().unwrap(), Some(false));
+}
+
+#[test]
+fn without_eac_nothing_is_verified() {
+    let fx = fixture();
+    let staging = stage(&fx, &package());
+    let s = settings();
+    let eac = FakeEac::default();
+    apply::apply_staged(&request(&fx, &staging, false), &env(&s, &eac, None)).unwrap();
+    assert!(eac.verified.lock().unwrap().is_empty());
+    assert!(eac.calls.lock().unwrap().is_empty());
 }
 
 #[test]

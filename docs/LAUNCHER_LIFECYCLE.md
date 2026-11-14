@@ -45,6 +45,7 @@ next to the helper copy, applied in order:
 | Job | Does | Needs administrator |
 |---|---|---|
 | `install_runtime` | today's `--install-runtime` (pinned VC++ x86, verified again); always first | yes |
+| `grant_generals_folder_access`, `grant_zero_hour_folder_access` | `Users` gets Modify on that game's folders the machine's `HKLM` install records name (4.1); the name carries the game, never a path | yes |
 | `apply_update` | today's `--apply-update` (legacy game update, journaled) | when the game folder is not writable |
 | `install_eac` | the Easy Anti-Cheat setup | yes |
 | `retire_old_launcher_machine` | the Inno entry, the all-users shortcuts, `<game>\GeneralsOnlineZH.exe` (2.3) | yes |
@@ -62,7 +63,9 @@ next to the helper copy, applied in order:
 - **After onboarding (Steam model, 4):** a batch is only built from jobs whose downloads are complete
   and verified, so the prompt never appears before the work is ready.
 - **Implemented so far (onboarding):** `--apply-jobs --staging S [--data-dir X]` with the jobs
-  `install_runtime`, `install_eac` and `retire_old_launcher_machine`. The list is read from
+  `install_runtime`, `grant_generals_folder_access` and `grant_zero_hour_folder_access` (T7b),
+  `install_eac` and
+  `retire_old_launcher_machine`. The list is read from
   `<staging>\jobs.json` (never from the command line) and must name known jobs, each once, in the
   order above; the results go to `<staging>\jobs-result.json` (not `last-update-result.json`). It
   stays for the batch after onboarding. Onboarding uses `--serve-jobs --staging S --pipe P
@@ -82,6 +85,18 @@ next to the helper copy, applied in order:
   runs a job whose launcher is gone. Cancel sends `done`; a helper that exits or a broken pipe
   fails the remaining administrator lines and setup writes nothing for the launcher. The staging
   folder is deleted when the session ends. `apply_update` as a job is not built yet.
+- **Folder access jobs (implemented, T7b):** `{"job":"grant_generals_folder_access"}` and
+  `{"job":"grant_zero_hour_folder_access"}`, one per game, each at most once, in that order,
+  with no other field: the game is a fixed selector in the job's name and no path ever comes from
+  setup, the pipe, `jobs.json` or the command line. Setup sends a game's job only when that
+  game's chosen folder is not writable and its preview says the helper will open that same
+  folder (canonical comparison). The helper reads the folders of that game itself from the
+  administrator-only install records (`HKLM`, the EA keys in both registry views,
+  `detect::machine_game_folders`) and applies the rules of 4.1 (`src/acl.rs`); the other game's
+  folders are never touched. Its result lists every folder it found with `granted` or the reason
+  it was skipped (`already_writable`, `not_absolute`, `drive_root`, `under_windows`,
+  `reparse_point`, `not_game_folder`, `not_admin_owned`); it fails only when a folder could not
+  be changed. A `--data-dir` sandbox changes nothing.
 - **DLLs come from System32 only.** Every helper mode runs from a staging folder the user can
   write to, so a DLL planted beside the helper copy must never load elevated. The exe is linked
   with `/DEPENDENTLOADFLAG:0x800`, so Windows 10 1607 and later resolve its own imports from
@@ -143,6 +158,22 @@ step. The game folder and the anti-cheat choice carry over from the old launcher
 handles the rest after it starts (offering Generals when it finds it, the common fixes as queue
 items, and asking for an anti-cheat choice only if none was recorded). Removing the old launcher is
 part of the upgrade. An installed new launcher never sees onboarding again (2.1).
+
+*Implemented (T6):* on a first run (no `launcher-ui.json`) setup looks, read-only, for the
+Velopack folder (`%LOCALAPPDATA%\GeneralsOnline.Launcher` with Velopack's `Update.exe`) or its
+`HKCU` uninstall entry, the Inno uninstall entry (`HKLM`, either registry view) and
+`GeneralsOnlineZH.exe` in the Zero Hour folder the old launcher saved or in a detected Zero Hour
+folder (`legacy::find_old_install`, `Session::check_old_install`). The upgrade needs a Zero Hour
+folder to carry over: the saved one, else the detected one holding `GeneralsOnlineZH.exe`, else
+the first detected one; with none, setup stays a fresh install. A `--data-dir` sandbox looks only
+at its own stand-ins (`<sandbox>\LocalAppData`, `<sandbox>\Shortcuts\…`, its saved folder) and
+reads no registry. The titles are upper case like the other steps ("UPGRADE GENERALS ONLINE",
+"READY TO UPGRADE"); Welcome's button reads **Continue**. Ready lists "Remove the old launcher"
+(Admin) when the Inno install is found, then the launcher line; Windows asks only for that line.
+What carries over: the Zero Hour folder (saved again), the anti-cheat choice (settings.json is
+left as it is; Finished shows the recorded one, none when none was recorded) and the old
+`launcher.json` (moved at Install, 2.3). Finished opens the installed copy as a fresh install does
+(2.1 step 4).
 
 1. **Welcome.** The language as cards (English, Deutsch, Русский, العربية), preselected from the
    Windows display language when the launcher has that translation, else English (implemented).
@@ -242,14 +273,19 @@ only write into a backed folder.
 
 | Old piece | When | Rights |
 |---|---|---|
-| Velopack C# launcher (folder, shortcuts, HKCU entry) | at Install; later starts too (runs at every start today, to be gated) | none |
+| Velopack C# launcher (folder, shortcuts, HKCU entry) | at Install; later starts too (implemented) | none |
 | Shortcuts to `GeneralsOnlineZH.exe` in the user's own Start menu and desktop | at Install | none |
 | `<game>\GeneralsOnlineZH.exe`, when the game folder is writable (Steam libraries, `C:\Games`) | at Install | none |
-| Old keys in `launcher.json`; its Documents copy | at Install; later starts too (runs at start-up today, to be gated) | none |
+| Old keys in `launcher.json`; its Documents copy | at Install; later starts too (implemented) | none |
 | Inno uninstall entry, all-users shortcuts, `GeneralsOnlineZH.exe` under Program Files | the `retire_old_launcher_machine` job, in the Install prompt | administrator |
 
 Nothing in this table runs while the player is still in onboarding: on a first run, the start-up
-retirement of Velopack and the `launcher.json` move wait until Install.
+retirement of Velopack and the `launcher.json` move wait until Install. (Implemented:
+`app_state::startup_retirement` runs them at start-up only once `launcher-ui.json` exists; at
+Install the `launcher.json` move is part of the launcher line, snapshotted with it, and the Velopack
+launcher is retired right after the launcher line succeeded, for a fresh install and an upgrade
+alike. Removing `GeneralsOnlineZH.exe` from a writable game folder is still left to the game
+update's `delete_before_update` rule.)
 
 **Shortcuts carry over.** An upgrade does not ask about shortcuts: it keeps the ones the old
 launcher left and points them at the new exe. A shortcut in the player's own Start menu or desktop
@@ -258,6 +294,18 @@ from the Inno install is replaced by a per-user shortcut in the same place (desk
 and the all-users one is removed in the `retire_old_launcher_machine` job, because other accounts
 cannot run an exe in this player's LocalAppData. Where the old launcher left no shortcut, none is
 created. A fresh install keeps the two shortcut switches on Ready.
+
+*Implemented (T6):* before anything runs, setup reads the target (`IShellLinkW::GetPath`) of every
+`.lnk` directly in the player's desktop and Start menu `Programs` folder; a link to an exe in the
+Velopack app folder or to `GeneralsOnlineZH.exe` is rewritten in place. The Inno install's
+all-users `GeneralsOnline.lnk` (public desktop, all-users `Programs`) is replaced by the per-user
+"Generals Online" shortcut in the same kind of place, only when the
+`retire_old_launcher_machine` job runs (it removes the all-users link, `legacy::retire_inno`).
+Every link rewritten or created is snapshotted with the rest of the launcher line and put back byte
+for byte when a later write fails. Under `--data-dir` only the sandbox's stand-in folders are read
+and written. Uninstall (7) removes a taken-over link too: besides the "Generals Online" shortcuts it
+removes every `.lnk` directly in the desktop and Start menu `Programs` folders whose target is the
+installed exe (paths compared through their real folder, so 8.3 and long names match).
 
 During onboarding the administrator part belongs to the one Install prompt. Afterwards it is a
 queue item that rides on the next prompt the player accepts; on a Program Files install every
@@ -296,6 +344,35 @@ are shown, including OneDrive: the client finds a Documents folder that OneDrive
 (`SHGetSpecialFolderPath(CSIDL_PERSONAL)`), and there is no evidence yet that syncing breaks the
 game. GenPatcher's other warnings (`d3d8x.dll`, Malwarebytes, unusual characters in the Documents
 path, mods) are not shown either.
+
+**Implemented (T7b):** two fixes, listed on Ready as one row "Fix common problems" right after
+the runtime, only when setup found something. Setup checks after the Games step, off the UI
+thread, without elevation (`app_state::find_common_fixes`):
+
+- **Game folder write access** (4.1): for each chosen game folder that the `Users` group cannot
+  modify and that the helper will open (setup's non-elevated preview of the helper's own rules
+  over the same `HKLM` records, `acl::preview`), the row gets the Admin badge, that game's job
+  joins the one prompt, and the note names every folder the job will open ("Game folder access:
+  <folders>", `acl::would_grant`), so nothing is opened that Ready did not list (rule 4). A
+  writable folder needs no job; a game that is switched off gets none.
+- **INI fix** (S14, `docs/INI_CHECK.md` §7): setup validates **retail**. The retail INI check
+  (`inicheck::retail`) runs on every chosen game folder, Zero Hour and Generals; it needs no
+  Generals Online files (no user data, no community patch), so it also judges a first install.
+  Extra or loose files that make the game differ from retail add "Moves aside: <files>" to the
+  row's note (two names at most, Generals first). The fix runs during the install, unelevated,
+  after the administrator part and before the launcher line, once per game; it runs the retail
+  check again and moves only what that fresh check names, into `_GeneralsOnline-INI-backup` with
+  undo. A failed INI fix never fails the install: the row shows Failed and Finished says the game
+  may still report an INI mismatch. When a game folder is not writable and no
+  administrator-only record names it, the row says "<Game> folder is protected: INI fix skipped"
+  and shows Skipped while installing.
+- **Changed retail archive** (not a fix): when a standard retail archive itself differs
+  (`INIZH.big`, `INI.big`), setup cannot move it aside. Ready ends its list with an information
+  line, "Changed game files: <archives>" and "Setup can't fix these. Verify the game files in
+  Steam or the EA app."; nothing runs for it during the install.
+
+The launcher's own health check stays the Generals Online check (with the community patch). An
+upgrade does nothing with the games, so none of this is offered there.
 
 Not in setup, but available in Options › Troubleshooting: prefer IPv4 (system-wide, needs a
 reboot), rewriting the registry `InstallPath` and `UserDataLeafName`, removing a broken
@@ -373,6 +450,27 @@ game-folder fixes then need no prompt, for any account on the PC. The rules that
 3. The change stays when Generals Online is uninstalled, as Steam leaves its folder open.
 4. It is listed on the Ready screen as part of "Fix common problems", never done silently.
 5. A folder that is already writable (most Steam libraries, `C:\Games`) is left alone.
+
+**Implemented (T7b):** the jobs `grant_generals_folder_access` and
+`grant_zero_hour_folder_access` (1.1, `src/acl.rs`). Each opens only its own game's folders, and
+only from administrator-only records: `HKLM` (the EA keys in both registry views, through
+`detect::machine_game_folders`), never `HKCU`, Steam's user-writable records, `launcher.json`, the
+pipe or the command line. A folder is accepted only when it is a Generals or Zero Hour folder by
+its archives (`W3DZH.big`, `INI.big`), is a local absolute path, is not a drive root, is not under
+the Windows folder, has no junction or symbolic link on it or any ancestor, is **owned by
+Administrators, SYSTEM or TrustedInstaller** (a folder a user created at a derived location is
+skipped as `not_admin_owned`), and is not already writable by `Users` (or Authenticated Users,
+Interactive or Everyone). The helper adds one entry, `Users` Modify `(OI)(CI)`, with
+`SetEntriesInAclW` and `SetSecurityInfo` on a handle opened with
+`FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT`. On that same handle it checks again
+that it is a plain folder, that its final path equals the final path of the folder as checked (so
+an 8.3 or other spelling of a record works, and an ancestor swapped for a link is refused), and
+that its owner is still an administrator owner; every other entry and the DACL's protection stay.
+Windows 7 has every function used. Rule 2 is pinned by tests: with a granted folder holding an
+Easy Anti-Cheat setup, the helper runs the staged setup; and the launcher's Options › Install or
+Repair of Easy Anti-Cheat never runs a setup from a game folder (8). Setup lists it on Ready (2.4)
+only when a chosen folder is not writable and its own preview says the helper will open that
+folder, naming every folder the job will open.
 
 ## 5. Where things live
 
@@ -456,6 +554,24 @@ not built yet.
 - Antivirus heuristics treat self-copying exes with more suspicion; a single stable signed binary
   builds reputation fastest.
 - Game folders made writable for the player (4.1) never hold anything an elevated process runs.
+- Every Easy Anti-Cheat setup the helper runs (the `install_eac` job, and the setup inside a game
+  update for `--apply-update` and `--apply-initial-game-setup`) is opened with read sharing only,
+  then refused when it or any folder from its staging or payload root (Program Files for the
+  installed service) down to it is a junction or symbolic link (`eac::plain_below`: a junction
+  could otherwise be recreated to point at other bytes under the same path while the file is
+  open), and must carry a valid Authenticode signature from the expected signer before it runs:
+  the primary signer's leaf certificate must be exactly the signer of that file kind (never the
+  timestamp or an issuing certificate): `EasyAntiCheat Oy` for `EasyAntiCheat_EOS_Setup.exe`,
+  `Epic Games Inc.` for the installed service `EasyAntiCheat_EOS.exe` (both read from real files);
+  any other file name is refused. The handle stays open until the setup exits, so the verified bytes cannot
+  be swapped. A refused setup leaves the game files untouched.
+- The same holds for the launcher's own Easy Anti-Cheat Install and Repair (Options; elevated
+  through `runas`, `eac::EacService`): the installed service under Program Files runs where it
+  is; any other setup (one in a game folder, the cached or a downloaded one) is first copied into
+  a fresh staging folder below `<LocalAppData>\GeneralsOnline\Updates\` and runs from there with
+  its working folder there, never from or in a game folder. Either way it is opened with read
+  sharing only, refused when it or a folder on its path is a link, signature-checked through that handle, and the handle
+  stays open until the setup exits; the staging folder is deleted afterwards.
 
 ## 9. Delivery slices
 

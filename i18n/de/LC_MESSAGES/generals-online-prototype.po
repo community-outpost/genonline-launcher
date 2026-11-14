@@ -455,6 +455,10 @@ msgid "Cancelled. The Visual C++ runtime was not installed."
 msgstr "Abgebrochen. Die Visual-C++-Laufzeit wurde nicht installiert."
 
 #: src/text.rs
+msgid "Changed game files: {files}"
+msgstr "Geänderte Spieldateien: {files}"
+
+#: src/text.rs
 msgid "Checking for updates…"
 msgstr "Suche nach Updates…"
 
@@ -563,6 +567,18 @@ msgid "Failed to launch game"
 msgstr "Spiel konnte nicht gestartet werden"
 
 #: src/text.rs
+msgid "Fix common problems"
+msgstr "Häufige Probleme beheben"
+
+#: src/text.rs
+msgid "Game folder access"
+msgstr "Zugriff auf den Spielordner"
+
+#: src/text.rs
+msgid "Game folder access: {folders}"
+msgstr "Zugriff auf den Spielordner: {folders}"
+
+#: src/text.rs
 msgid "Game running"
 msgstr "Spiel läuft"
 
@@ -589,6 +605,10 @@ msgstr "Generals Online ist in deinem Startmenü."
 #: src/text.rs
 msgid "Generals Online launcher"
 msgstr "Generals Online Launcher"
+
+#: src/text.rs
+msgid "Generals folder is protected: INI fix skipped"
+msgstr "Generals-Ordner ist geschützt: INI-Korrektur übersprungen"
 
 #: src/text.rs ui/screens/installer.slint
 msgid "Install"
@@ -659,6 +679,10 @@ msgid "Missing · repair"
 msgstr "Fehlt · Reparatur"
 
 #: src/text.rs
+msgid "Moves aside: {files}"
+msgstr "Verschiebt: {files}"
+
+#: src/text.rs
 msgid "Needs restart"
 msgstr "Neustart nötig"
 
@@ -713,6 +737,10 @@ msgstr "Bereit"
 #: src/text.rs
 msgid "Ready to play"
 msgstr "Bereit zum Spielen"
+
+#: src/text.rs
+msgid "Remove the old launcher"
+msgstr "Alten Launcher entfernen"
 
 #: src/text.rs
 msgid "Repair"
@@ -795,12 +823,20 @@ msgid "Server unavailable"
 msgstr "Server nicht erreichbar"
 
 #: src/text.rs
+msgid "Setup can't fix these. Verify the game files in Steam or the EA app."
+msgstr "Die Einrichtung kann sie nicht reparieren. Überprüfe die Spieldateien in Steam oder der EA App."
+
+#: src/text.rs
 msgid "Setup finished, but the service state could not be verified. Reopen Options to check again."
 msgstr "Das Setup ist beendet, der Dienstzustand konnte aber nicht bestätigt werden. Öffne die Optionen erneut."
 
 #: src/text.rs
 msgid "Setup is complete. The launcher installs the game files when you open it."
 msgstr "Die Einrichtung ist abgeschlossen. Der Launcher installiert die Spieldateien, wenn du ihn öffnest."
+
+#: src/text.rs ui/screens/installer.slint
+msgid "Skipped"
+msgstr "Übersprungen"
 
 #: src/text.rs
 msgid "Starting the download…"
@@ -975,6 +1011,10 @@ msgid "You can still play. The launcher checks again after the game closes."
 msgstr "Du kannst trotzdem spielen. Der Launcher prüft nach dem Beenden des Spiels erneut."
 
 #: src/text.rs
+msgid "Zero Hour folder is protected: INI fix skipped"
+msgstr "Zero-Hour-Ordner ist geschützt: INI-Korrektur übersprungen"
+
+#: src/text.rs
 msgid "Zero Hour needs the Microsoft Visual C++ runtime"
 msgstr "Zero Hour benötigt die Microsoft-Visual-C++-Laufzeit"
 
@@ -1078,6 +1118,10 @@ msgstr "Abbrechen"
 #: ui/screens/installer.slint
 msgid "Change folder…"
 msgstr "Ordner ändern…"
+
+#: ui/screens/installer.slint
+msgid "Continue"
+msgstr "Weiter"
 
 #: ui/screens/installer.slint
 msgid "Desktop shortcut"
@@ -1212,6 +1256,10 @@ msgid "READY TO INSTALL"
 msgstr "BEREIT ZUR INSTALLATION"
 
 #: ui/screens/installer.slint
+msgid "READY TO UPGRADE"
+msgstr "BEREIT ZUR AKTUALISIERUNG"
+
+#: ui/screens/installer.slint
 msgid "Ranked matchmaking, lobbies and a maintained game client for Generals and Zero Hour. Setup takes about a minute."
 msgstr "Ranglistenspiele, Lobbys und ein gepflegter Spielclient für Generals und Zero Hour. Die Einrichtung dauert etwa eine Minute."
 
@@ -1248,6 +1296,10 @@ msgid "Setup stops after the current item."
 msgstr "Die Einrichtung stoppt nach dem aktuellen Schritt."
 
 #: ui/screens/installer.slint
+msgid "Setup will replace the old launcher with the new one."
+msgstr "Die Einrichtung ersetzt den alten Launcher durch den neuen."
+
+#: ui/screens/installer.slint
 msgid "Setup will set up Generals and Zero Hour."
 msgstr "Die Einrichtung richtet Generals und Zero Hour ein."
 
@@ -1268,16 +1320,28 @@ msgid "Show terms"
 msgstr "Bedingungen anzeigen"
 
 #: ui/screens/installer.slint
-msgid "Skipped"
-msgstr "Übersprungen"
+msgid "Some INI files could not be moved aside, so the game may still report an INI mismatch."
+msgstr "Einige INI-Dateien konnten nicht verschoben werden, daher meldet das Spiel eventuell weiter eine INI-Abweichung."
 
 #: ui/screens/installer.slint
 msgid "Start menu shortcut"
 msgstr "Startmenü-Verknüpfung"
 
 #: ui/screens/installer.slint
+msgid "The new launcher replaces the old one. Your games, settings and anti-cheat choice stay as they are."
+msgstr "Der neue Launcher ersetzt den alten. Deine Spiele, Einstellungen und deine Anti-Cheat-Wahl bleiben, wie sie sind."
+
+#: ui/screens/installer.slint
 msgid "Try again"
 msgstr "Erneut versuchen"
+
+#: ui/screens/installer.slint
+msgid "UPGRADE GENERALS ONLINE"
+msgstr "GENERALS ONLINE AKTUALISIEREN"
+
+#: ui/screens/installer.slint
+msgid "Upgrade"
+msgstr "Aktualisieren"
 
 #: ui/screens/installer.slint
 msgid "Use the folder we found"
@@ -1306,6 +1370,11 @@ msgstr "DU KANNST LOSSPIELEN"
 #: ui/screens/installer.slint
 msgid "Zero Hour will be set up."
 msgstr "Zero Hour wird eingerichtet."
+
+#: ui/screens/installer.slint
+msgctxt "setup step"
+msgid "Upgrade"
+msgstr "Aktualisierung"
 
 #: ui/screens/launcher.slint
 msgid "Coming soon"

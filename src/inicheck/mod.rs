@@ -2,9 +2,10 @@
 //! reports an INI checksum mismatch and which files cause it.
 //!
 //! Moved from the standalone gen-ini-check tool (commit 6066582, MIT, same authors); the
-//! launcher is now its home. The engine has no UI: setup and the health check call
-//! [`run_check`], show the [`Report`] (verdict, own CRC, expected CRCs, culprits) and offer
-//! [`move_out`] / [`undo`] for the [`movable_files`]. How it works: `docs/INI_CHECK.md`.
+//! launcher is now its home. The engine has no UI. Setup validates retail with [`retail`] (no
+//! GeneralsOnline files needed, Zero Hour and Generals); the launcher's health check calls
+//! [`health`] (built on [`run_check`], with the community patch). Both fixes check again and move
+//! aside only what that fresh check names, with [`undo`]. How it works: `docs/INI_CHECK.md`.
 
 pub mod analysis;
 pub mod big;
@@ -15,9 +16,11 @@ pub mod fix;
 /// Synthetic installs for the tests (public so the integration tests can build them).
 #[doc(hidden)]
 pub mod fixtures;
+pub mod health;
 pub mod install;
 pub mod known_good;
 pub mod paths;
+pub mod retail;
 pub mod scan;
 pub mod win;
 
@@ -28,6 +31,8 @@ pub use check::{
     CheckError, CheckOutcome, CheckRequest, movable_files, resolve_install, run_check, running_game,
 };
 pub use fix::{Move, MoveLog, latest_log, move_out, undo};
+pub use health::{Health, can_undo, fix_game_folder, fix_now, health, health_with};
+pub use retail::{RetailHealth, RetailReference, RetailRequest};
 pub use scan::{Fallback, Scan, ScanOptions, scan};
 
 #[cfg(test)]

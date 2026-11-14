@@ -156,7 +156,7 @@ struct Item {
 }
 
 /// Which retail reference an archive should equal, if it is a standard one.
-fn standard_role(scan: &Scan, id: usize) -> Option<Reference> {
+pub(crate) fn standard_role(scan: &Scan, id: usize) -> Option<Reference> {
     let s = &scan.setup.sources[id];
     let label = normalize_key(&s.label);
     match s.kind {

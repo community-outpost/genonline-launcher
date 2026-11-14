@@ -9,7 +9,8 @@ use crate::{
     detect::{self, DirectoryError, Origin},
     display, fsutil,
     i18n::Language,
-    log,
+    inicheck::RetailHealth,
+    legacy, log,
     paths::AppPaths,
     process::{
         self, LaunchError, LaunchInputs, LaunchOptions, LaunchPlan, ProcessTable, SessionTracker,
@@ -242,6 +243,13 @@ pub enum ReadyItem {
     EasyAntiCheat,
     /// The Generals Online launcher itself.
     Launcher,
+    /// An upgrade's removal of the old Inno install's all-users pieces (its uninstall entry and
+    /// shortcuts; the `retire_old_launcher_machine` job, needs administrator rights).
+    OldLauncher,
+    /// "Fix common problems" (LAUNCHER_LIFECYCLE §2.4): game folder write access (the
+    /// `grant_*_folder_access` jobs, administrator) and the retail INI fix of each game
+    /// (unelevated), as [`Session::fixes`] found them.
+    CommonFixes,
     /// Generals Online for one game.
     Game(Game),
 }
@@ -276,11 +284,166 @@ pub struct Session {
     /// The Ready step's switches. Kept for this session; `send_crash_reports` is saved by
     /// `finish_setup`, the shortcuts are created by the install.
     pub ready: ReadyChoices,
-    /// Setup replaces an older launcher: its shortcuts are kept, so none are offered.
+    /// Setup replaces an older launcher (LAUNCHER_LIFECYCLE §2.2, "Welcome › Upgrade"): only the
+    /// launcher is replaced, its shortcuts are kept (so none are offered), and the game folder
+    /// and the anti-cheat choice carry over. Set by [`Session::check_old_install`].
     pub upgrade: bool,
+    /// The upgrade also removes the old Inno install's all-users pieces, which needs
+    /// administrator rights (one prompt).
+    pub retire_machine: bool,
     /// The Visual C++ runtime is installed (read when the Ready step opens; until then it counts
     /// as missing).
     pub runtime_installed: bool,
+    /// What "Fix common problems" does, found off the UI thread after the Games step
+    /// ([`find_common_fixes`]); empty until then and on an upgrade (S3: nothing with the games).
+    pub fixes: CommonFixes,
+}
+
+/// The common problems setup fixes during the install (S14, S17; LAUNCHER_LIFECYCLE §2.4, §4.1).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CommonFixes {
+    /// The games whose chosen folder is not writable and will be opened by the elevated helper
+    /// for the `Users` group (an administrator-only record names it): one job each.
+    pub write_access: Vec<Game>,
+    /// Every folder those jobs open (all recorded folders of those games that pass the rules),
+    /// named on Ready.
+    pub access_folders: Vec<PathBuf>,
+    /// The retail INI check (S14) of each chosen game folder that found extra or loose files to
+    /// move aside, Generals first.
+    pub ini: Vec<IniFix>,
+    /// Standard retail archives the retail INI check found changed (not fixable: Ready tells the
+    /// player to verify the game files), Generals first.
+    pub changed_archives: Vec<PathBuf>,
+    /// The folders this was found for (Generals, Zero Hour), to drop a result that arrives after
+    /// the choice changed.
+    pub checked: (Option<PathBuf>, Option<PathBuf>),
+}
+
+/// The INI fix of one game folder: the retail INI check found these files making the game
+/// differ from retail.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IniFix {
+    pub game: Game,
+    pub files: Vec<PathBuf>,
+    /// The folder is not writable and setup cannot change that: this fix is skipped.
+    pub blocked: bool,
+}
+
+impl CommonFixes {
+    /// Nothing to list: no "Fix common problems" row.
+    pub fn is_empty(&self) -> bool {
+        self.write_access.is_empty() && self.ini.is_empty()
+    }
+
+    /// The row needs the administrator job (write access).
+    pub fn needs_admin(&self) -> bool {
+        !self.write_access.is_empty()
+    }
+
+    /// An INI fix runs during the install.
+    pub fn runs_ini_fix(&self) -> bool {
+        self.ini.iter().any(|fix| !fix.blocked)
+    }
+}
+
+/// The retail reference of a game for the retail INI check.
+pub fn retail_reference(game: Game) -> crate::inicheck::known_good::Reference {
+    match game {
+        Game::ZeroHour => crate::inicheck::known_good::Reference::ZeroHour,
+        Game::Generals => crate::inicheck::known_good::Reference::Generals,
+    }
+}
+
+/// What setup can tell about a game folder without elevation; faked in tests.
+pub trait FixProbe {
+    /// Setup's preview of the folder access job of `game` for its chosen `folder`
+    /// (`acl::preview`), and the folders that job would open (`acl::would_grant` over the same
+    /// `HKLM` records the helper reads).
+    fn folder_access(&self, game: Game, folder: &Path) -> (crate::acl::Preview, Vec<PathBuf>);
+    /// The retail INI check of `game`'s chosen `folder` (`inicheck::retail::check`).
+    fn retail_ini(&self, game: Game, folder: &Path) -> RetailHealth;
+}
+
+/// The real machine: the `HKLM` install records, the folders' access lists and the INI check.
+pub struct SystemFixProbe {
+    machine: Vec<detect::Candidate>,
+}
+
+impl SystemFixProbe {
+    /// Reads the machine's install records once (read-only).
+    pub fn new() -> Self {
+        Self {
+            machine: detect::machine_game_folders(&detect::MachineRecords),
+        }
+    }
+}
+
+impl Default for SystemFixProbe {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FixProbe for SystemFixProbe {
+    fn folder_access(&self, game: Game, folder: &Path) -> (crate::acl::Preview, Vec<PathBuf>) {
+        let recorded: Vec<PathBuf> = self
+            .machine
+            .iter()
+            .filter(|candidate| candidate.game == game)
+            .map(|candidate| candidate.path.clone())
+            .collect();
+        let access = &crate::acl::SystemFolderAccess;
+        (
+            crate::acl::preview(folder, &recorded, access),
+            crate::acl::would_grant(&recorded, access),
+        )
+    }
+    fn retail_ini(&self, game: Game, folder: &Path) -> RetailHealth {
+        let health = crate::inicheck::retail::check(folder, retail_reference(game));
+        log::info(
+            "Setup",
+            &format!("Retail INI check of {game:?}: {health:?}"),
+        );
+        health
+    }
+}
+
+/// Finds the common problems of the chosen folders (blocking; run it off the UI thread): each
+/// chosen folder that is not writable but will be opened by the helper gets write access, and
+/// each chosen folder gets the retail INI check (S14: setup validates retail, no Generals Online
+/// files needed). Files to move aside become that game's INI fix, skipped when the folder is not
+/// writable and setup cannot change that; a changed retail archive is only reported.
+pub fn find_common_fixes(
+    generals: Option<&Path>,
+    zero_hour: Option<&Path>,
+    probe: &dyn FixProbe,
+) -> CommonFixes {
+    use crate::acl::Preview;
+    let mut fixes = CommonFixes {
+        checked: (
+            generals.map(Path::to_path_buf),
+            zero_hour.map(Path::to_path_buf),
+        ),
+        ..CommonFixes::default()
+    };
+    for (game, folder) in [(Game::Generals, generals), (Game::ZeroHour, zero_hour)] {
+        let Some(folder) = folder else { continue };
+        let (access, opened) = probe.folder_access(game, folder);
+        if access == Preview::WillGrant {
+            fixes.write_access.push(game);
+            fixes.access_folders.extend(opened);
+        }
+        match probe.retail_ini(game, folder) {
+            RetailHealth::Movable { files } if !files.is_empty() => fixes.ini.push(IniFix {
+                game,
+                files,
+                blocked: access == Preview::CannotFix,
+            }),
+            RetailHealth::ArchiveChanged { archive } => fixes.changed_archives.push(archive),
+            _ => {}
+        }
+    }
+    fixes
 }
 
 impl Session {
@@ -300,15 +463,99 @@ impl Session {
         !self.upgrade
     }
 
+    /// The changed retail archives the Ready step reports (S14); none on an upgrade, which does
+    /// nothing with the games.
+    pub fn changed_archives(&self) -> &[PathBuf] {
+        if self.upgrade {
+            &[]
+        } else {
+            &self.fixes.changed_archives
+        }
+    }
+
+    /// On onboarding's Welcome: an old Generals Online install (the Velopack or Inno launcher, or
+    /// `GeneralsOnlineZH.exe` in a game folder) turns setup into the upgrade. The Zero Hour folder
+    /// carries over: the one the old launcher saved (already filled in), else the detected folder
+    /// with the old launcher in it, else the first detected one. Without any Zero Hour folder
+    /// there is nothing to carry over and setup stays a fresh install.
+    pub fn check_old_install(
+        &mut self,
+        folders: &legacy::Folders,
+        registry: &dyn legacy::Registry,
+        candidates: &[detect::Candidate],
+    ) {
+        let mut game_folders: Vec<PathBuf> = candidates.iter().map(|c| c.path.clone()).collect();
+        if !self.game_directory.is_empty() {
+            game_folders.insert(0, PathBuf::from(&self.game_directory));
+        }
+        let old = legacy::find_old_install(folders, registry, &game_folders);
+        if !old.found() {
+            return;
+        }
+        if self.game_directory.is_empty() {
+            let zero_hour = || candidates.iter().filter(|c| c.game == Game::ZeroHour);
+            let carried = zero_hour()
+                .find(|c| c.path.join(legacy::GAME_FOLDER_LAUNCHER).is_file())
+                .or_else(|| zero_hour().next());
+            if let Some(candidate) = carried {
+                self.zero_hour.found = Some(candidate.clone());
+                self.sync_zero_hour();
+            }
+        }
+        if self.game_directory.is_empty() {
+            log::info(
+                "Setup",
+                "An old Generals Online install was found without a Zero Hour folder: fresh install",
+            );
+            return;
+        }
+        log::info(
+            "Setup",
+            &format!(
+                "Upgrade from the old launcher (Velopack {}, Inno {}, in the game folder {})",
+                old.velopack, old.inno, old.game_folder
+            ),
+        );
+        self.upgrade = true;
+        self.retire_machine = old.inno;
+    }
+
     /// What setup will do, in install order: the runtime first, Easy Anti-Cheat when chosen, the
     /// launcher, then Generals Online for each game that is on (Generals first).
+    /// An upgrade only replaces the launcher: the old install's all-users pieces (when it has
+    /// them) and the launcher, nothing for the games.
     pub fn ready_steps(&self) -> Vec<ReadyStep> {
+        if self.upgrade {
+            let mut steps = Vec::new();
+            if self.retire_machine {
+                steps.push(ReadyStep {
+                    item: ReadyItem::OldLauncher,
+                    admin: true,
+                    done: false,
+                });
+            }
+            steps.push(ReadyStep {
+                item: ReadyItem::Launcher,
+                admin: false,
+                done: false,
+            });
+            return steps;
+        }
         let runtime = self.runtime_installed;
         let mut steps = vec![ReadyStep {
             item: ReadyItem::Runtime,
             admin: !runtime,
             done: runtime,
         }];
+        // The fixes come right after the runtime (LAUNCHER_LIFECYCLE §2.2), only when setup
+        // found something.
+        if !self.fixes.is_empty() {
+            steps.push(ReadyStep {
+                item: ReadyItem::CommonFixes,
+                admin: self.fixes.needs_admin(),
+                done: false,
+            });
+        }
         if self.anticheat() == AntiCheat::Easy {
             steps.push(ReadyStep {
                 item: ReadyItem::EasyAntiCheat,
@@ -446,6 +693,8 @@ impl Session {
 
     pub fn advance(&mut self) -> Result<(), Validation> {
         self.stage = match self.stage {
+            // Welcome › Upgrade: no Games and no Anti-cheat step.
+            Stage::Welcome if self.upgrade => Stage::Ready,
             Stage::Welcome => Stage::Game,
             Stage::Game => {
                 if !self.is_on(Game::ZeroHour) && !self.is_on(Game::Generals) {
@@ -477,6 +726,7 @@ impl Session {
 
     pub fn back(&mut self) {
         self.stage = match self.stage {
+            Stage::Ready if self.upgrade => Stage::Welcome,
             Stage::Ready => Stage::AntiCheat,
             Stage::AntiCheat => Stage::Game,
             Stage::Game => Stage::Welcome,
@@ -761,6 +1011,33 @@ pub fn move_launcher_json(paths: &AppPaths) -> io::Result<bool> {
     }
     fs::remove_file(&old)?;
     Ok(moved)
+}
+
+/// This launcher finished onboarding before: `launcher-ui.json` exists (a malformed one counts,
+/// like in [`initial_session_for`]).
+pub fn setup_completed(paths: &AppPaths) -> bool {
+    !matches!(load_ui_state(&paths.ui_state()), Ok(None))
+}
+
+/// The start-up retirement of the old launchers (LAUNCHER_LIFECYCLE §2.3): once setup was
+/// completed, every start runs `retire` (the Velopack launcher) and moves the old launcher's
+/// `launcher.json` ([`move_launcher_json`]). On a first run nothing happens while the player is
+/// still in onboarding: both wait for Install. Returns whether they ran.
+pub fn startup_retirement(paths: &AppPaths, retire: impl FnOnce()) -> bool {
+    if !setup_completed(paths) {
+        log::info(
+            "Startup",
+            "First run: the old launchers are retired at Install, not now",
+        );
+        return false;
+    }
+    retire();
+    match move_launcher_json(paths) {
+        Ok(true) => log::info("Startup", "Moved launcher.json to LocalAppData"),
+        Ok(false) => {}
+        Err(error) => log::error("Startup", "Could not move launcher.json", &error),
+    }
+    true
 }
 
 /// launcher.json plus the effective launch options for the launcher home.
@@ -1346,6 +1623,294 @@ mod tests {
 
     fn step(item: ReadyItem, admin: bool, done: bool) -> ReadyStep {
         ReadyStep { item, admin, done }
+    }
+
+    /// A probe with fixed answers per folder (retail INI files unless `ini` says otherwise);
+    /// records which games and folders got the retail INI check.
+    struct Probe {
+        access: Vec<(PathBuf, crate::acl::Preview)>,
+        /// Other recorded folders of the same game the helper would open as well.
+        also_opened: Vec<PathBuf>,
+        ini: Vec<(PathBuf, RetailHealth)>,
+        ini_checked: Mutex<Vec<(Game, PathBuf)>>,
+    }
+
+    impl Probe {
+        fn new(access: &[(&Path, crate::acl::Preview)], ini: &[(&Path, RetailHealth)]) -> Self {
+            Self {
+                access: access
+                    .iter()
+                    .map(|(path, preview)| (path.to_path_buf(), *preview))
+                    .collect(),
+                also_opened: Vec::new(),
+                ini: ini
+                    .iter()
+                    .map(|(path, health)| (path.to_path_buf(), health.clone()))
+                    .collect(),
+                ini_checked: Mutex::new(Vec::new()),
+            }
+        }
+    }
+
+    fn movable(names: &[&str]) -> RetailHealth {
+        RetailHealth::Movable {
+            files: names.iter().map(PathBuf::from).collect(),
+        }
+    }
+
+    impl FixProbe for Probe {
+        fn folder_access(&self, _game: Game, folder: &Path) -> (crate::acl::Preview, Vec<PathBuf>) {
+            let preview = self
+                .access
+                .iter()
+                .find(|(path, _)| path == folder)
+                .map_or(crate::acl::Preview::Writable, |(_, preview)| *preview);
+            let mut opened = Vec::new();
+            if preview == crate::acl::Preview::WillGrant {
+                opened.push(folder.to_path_buf());
+                opened.extend(self.also_opened.iter().cloned());
+            }
+            (preview, opened)
+        }
+        fn retail_ini(&self, game: Game, folder: &Path) -> RetailHealth {
+            self.ini_checked
+                .lock()
+                .unwrap()
+                .push((game, folder.to_path_buf()));
+            self.ini
+                .iter()
+                .find(|(path, _)| path == folder)
+                .map_or(RetailHealth::Retail, |(_, health)| health.clone())
+        }
+    }
+
+    /// A fresh install at Ready with Generals Online Anti-Cheat, the runtime installed and both
+    /// games chosen, with the fixes `probe` finds.
+    fn ready_with(zh: &Path, gn: &Path, probe: &Probe) -> Session {
+        let mut s = at_games();
+        s.set_detected(
+            Game::ZeroHour,
+            &[candidate(zh, Origin::Steam, Game::ZeroHour)],
+        );
+        s.set_detected(
+            Game::Generals,
+            &[candidate(gn, Origin::EaRegistry, Game::Generals)],
+        );
+        s.advance().unwrap();
+        s.set_anticheat(AntiCheat::GeneralsOnline);
+        s.advance().unwrap();
+        s.runtime_installed = true;
+        let choice = s.choice().unwrap();
+        s.fixes = find_common_fixes(
+            choice.generals_directory.as_deref(),
+            choice.game_directory.as_deref(),
+            probe,
+        );
+        s
+    }
+
+    fn fresh_lines(fixes: Option<ReadyStep>) -> Vec<ReadyStep> {
+        let mut lines = vec![step(ReadyItem::Runtime, false, true)];
+        lines.extend(fixes);
+        lines.extend([
+            step(ReadyItem::Launcher, false, false),
+            step(ReadyItem::Game(Game::Generals), false, false),
+            step(ReadyItem::Game(Game::ZeroHour), false, false),
+        ]);
+        lines
+    }
+
+    /// S14 / S17: "Fix common problems" is listed (after the runtime) only when setup found
+    /// something: an Admin row for a folder the helper will open, with or without the INI fix;
+    /// a plain row for the INI fix alone; none when nothing is wrong.
+    #[test]
+    fn the_fix_row_is_listed_only_when_something_is_found() {
+        use crate::acl::Preview::{CannotFix, WillGrant};
+        let (zh, gn) = (game(), generals());
+        let fix_row = |admin| Some(step(ReadyItem::CommonFixes, admin, false));
+
+        // Zero Hour protected but recorded by the machine, INI mismatch: both, Admin.
+        let ini = [(zh.path(), movable(&["990_Decals.big"]))];
+        let probe = Probe::new(&[(zh.path(), WillGrant)], &ini);
+        let s = ready_with(zh.path(), gn.path(), &probe);
+        assert_eq!(s.ready_steps(), fresh_lines(fix_row(true)));
+        assert_eq!(s.fixes.write_access, [Game::ZeroHour]);
+        assert_eq!(
+            s.fixes.ini,
+            [IniFix {
+                game: Game::ZeroHour,
+                files: vec![PathBuf::from("990_Decals.big")],
+                blocked: false,
+            }]
+        );
+        assert!(s.fixes.runs_ini_fix() && s.needs_admin());
+
+        // Write access alone (retail INI files): Admin row, no INI fix.
+        let probe = Probe::new(&[(zh.path(), WillGrant)], &[]);
+        let s = ready_with(zh.path(), gn.path(), &probe);
+        assert_eq!(s.ready_steps(), fresh_lines(fix_row(true)));
+        assert!(!s.fixes.runs_ini_fix());
+
+        // A writable folder with an INI mismatch: the row without Admin.
+        let probe = Probe::new(&[], &ini);
+        let s = ready_with(zh.path(), gn.path(), &probe);
+        assert_eq!(s.ready_steps(), fresh_lines(fix_row(false)));
+        assert!(s.fixes.runs_ini_fix() && !s.needs_admin());
+
+        // A protected folder no administrator-only record names, INI mismatch: the row says it
+        // cannot be fixed; no job, the INI fix is skipped.
+        let probe = Probe::new(&[(zh.path(), CannotFix)], &ini);
+        let s = ready_with(zh.path(), gn.path(), &probe);
+        assert_eq!(s.ready_steps(), fresh_lines(fix_row(false)));
+        assert!(s.fixes.ini[0].blocked && !s.fixes.runs_ini_fix() && !s.needs_admin());
+
+        // Nothing wrong (writable, or protected with retail files; a changed archive or an
+        // unknown verdict has nothing to fix): no row.
+        let changed = RetailHealth::ArchiveChanged {
+            archive: zh.path().join("INIZH.big"),
+        };
+        let unknown = RetailHealth::Unknown {
+            reason: "no verdict".into(),
+        };
+        for probe in [
+            Probe::new(&[], &[]),
+            Probe::new(&[(zh.path(), CannotFix)], &[]),
+            Probe::new(&[], &[(zh.path(), changed)]),
+            Probe::new(&[], &[(gn.path(), unknown)]),
+        ] {
+            let s = ready_with(zh.path(), gn.path(), &probe);
+            assert_eq!(s.ready_steps(), fresh_lines(None));
+            assert!(s.fixes.is_empty());
+        }
+    }
+
+    /// S14: setup runs the retail INI check on every chosen game folder (Generals first). A
+    /// Movable result lists the fix for that game; an ArchiveChanged one gives the Ready notice
+    /// (never a fix); both games alike.
+    #[test]
+    fn both_games_get_the_retail_ini_check() {
+        use crate::acl::Preview::WillGrant;
+        let (zh, gn) = (game(), generals());
+        let probe = Probe::new(&[(gn.path(), WillGrant)], &[]);
+        let s = ready_with(zh.path(), gn.path(), &probe);
+        assert_eq!(
+            *probe.ini_checked.lock().unwrap(),
+            [
+                (Game::Generals, gn.path().to_path_buf()),
+                (Game::ZeroHour, zh.path().to_path_buf())
+            ]
+        );
+        assert_eq!(s.fixes.write_access, [Game::Generals]);
+        assert_eq!(s.fixes.access_folders, [gn.path().to_path_buf()]);
+        assert!(s.fixes.ini.is_empty() && s.changed_archives().is_empty());
+        assert_eq!(
+            s.fixes.checked,
+            (Some(gn.path().to_path_buf()), Some(zh.path().to_path_buf()))
+        );
+
+        // Movable on both games: one fix each, Generals first; no notice.
+        let probe = Probe::new(
+            &[],
+            &[
+                (zh.path(), movable(&["zh.big"])),
+                (gn.path(), movable(&["gn.big"])),
+            ],
+        );
+        let s = ready_with(zh.path(), gn.path(), &probe);
+        let games: Vec<(Game, Vec<PathBuf>)> = s
+            .fixes
+            .ini
+            .iter()
+            .map(|fix| (fix.game, fix.files.clone()))
+            .collect();
+        assert_eq!(
+            games,
+            [
+                (Game::Generals, vec![PathBuf::from("gn.big")]),
+                (Game::ZeroHour, vec![PathBuf::from("zh.big")])
+            ]
+        );
+        assert!(s.fixes.runs_ini_fix() && s.changed_archives().is_empty());
+        assert_eq!(
+            s.ready_steps(),
+            fresh_lines(Some(step(ReadyItem::CommonFixes, false, false)))
+        );
+
+        // ArchiveChanged on both games: the notice names both archives; no fix row.
+        let (zh_big, gn_big) = (zh.path().join("INIZH.big"), gn.path().join("INI.big"));
+        let probe = Probe::new(
+            &[],
+            &[
+                (
+                    zh.path(),
+                    RetailHealth::ArchiveChanged {
+                        archive: zh_big.clone(),
+                    },
+                ),
+                (
+                    gn.path(),
+                    RetailHealth::ArchiveChanged {
+                        archive: gn_big.clone(),
+                    },
+                ),
+            ],
+        );
+        let s = ready_with(zh.path(), gn.path(), &probe);
+        assert_eq!(s.changed_archives(), [gn_big, zh_big]);
+        assert!(s.fixes.is_empty() && !s.fixes.runs_ini_fix());
+        assert_eq!(s.ready_steps(), fresh_lines(None));
+
+        // A Generals-only setup checks the Generals folder alone.
+        let probe = Probe::new(&[], &[(gn.path(), movable(&["x.big"]))]);
+        let fixes = find_common_fixes(Some(gn.path()), None, &probe);
+        assert_eq!(
+            *probe.ini_checked.lock().unwrap(),
+            [(Game::Generals, gn.path().to_path_buf())]
+        );
+        assert_eq!(fixes.ini.len(), 1);
+        assert_eq!(fixes.ini[0].game, Game::Generals);
+    }
+
+    /// B2: the Ready note's folders are every folder the selected job opens (the chosen one and
+    /// any other recorded folder of that game), never a folder of an unselected game.
+    #[test]
+    fn the_fixes_list_every_folder_the_job_opens() {
+        use crate::acl::Preview::WillGrant;
+        let (zh, gn) = (game(), generals());
+        let mut probe = Probe::new(&[(zh.path(), WillGrant)], &[]);
+        probe.also_opened = vec![PathBuf::from(r"C:\Games\Second Zero Hour")];
+        let s = ready_with(zh.path(), gn.path(), &probe);
+        assert_eq!(s.fixes.write_access, [Game::ZeroHour]);
+        assert_eq!(
+            s.fixes.access_folders,
+            [
+                zh.path().to_path_buf(),
+                PathBuf::from(r"C:\Games\Second Zero Hour")
+            ]
+        );
+        assert!(!s.fixes.access_folders.contains(&gn.path().to_path_buf()));
+    }
+
+    /// S3: an upgrade does nothing with the games, so no fix row and no changed-archive notice
+    /// even when fixes were found.
+    #[test]
+    fn an_upgrade_lists_no_common_fixes() {
+        let zh = game();
+        let mut s = upgrade(zh.path(), false);
+        s.advance().unwrap();
+        s.fixes = CommonFixes {
+            write_access: vec![Game::ZeroHour],
+            ini: vec![IniFix {
+                game: Game::ZeroHour,
+                files: vec![PathBuf::from("990_Decals.big")],
+                blocked: false,
+            }],
+            changed_archives: vec![PathBuf::from("INIZH.big")],
+            ..CommonFixes::default()
+        };
+        assert_eq!(s.ready_steps(), [step(ReadyItem::Launcher, false, false)]);
+        assert!(!s.needs_admin());
+        assert!(s.changed_archives().is_empty());
     }
 
     #[test]
@@ -2068,5 +2633,239 @@ mod tests {
         )
         .unwrap();
         assert!(load_ui_state(&path).is_err());
+    }
+
+    // --- The upgrade from an old launcher (T6: S3, S10) ---------------------------------------
+
+    /// A registry holding only the given uninstall keys.
+    struct Keys(Vec<(crate::registry::Hive, String)>);
+
+    impl legacy::Registry for Keys {
+        fn exists(&self, hive: crate::registry::Hive, _: crate::registry::View, key: &str) -> bool {
+            self.0
+                .iter()
+                .any(|(h, k)| *h == hive && k.eq_ignore_ascii_case(key))
+        }
+        fn read_string(
+            &self,
+            _: crate::registry::Hive,
+            _: crate::registry::View,
+            _: &str,
+            _: &str,
+        ) -> Option<String> {
+            None
+        }
+        fn delete_tree(
+            &self,
+            _: crate::registry::Hive,
+            _: crate::registry::View,
+            _: &str,
+        ) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    const UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+
+    fn no_keys() -> Keys {
+        Keys(Vec::new())
+    }
+
+    fn inno_keys() -> Keys {
+        Keys(vec![(
+            crate::registry::Hive::LocalMachine,
+            format!(r"{UNINSTALL}\{}", legacy::INNO_KEY),
+        )])
+    }
+
+    /// Empty shell folders below a temporary root.
+    fn legacy_folders() -> (tempfile::TempDir, legacy::Folders) {
+        let dir = tempfile::tempdir().unwrap();
+        let folders = legacy::Folders::sandbox(dir.path());
+        (dir, folders)
+    }
+
+    /// A first-run Welcome with the folder the old launcher saved (if any) filled in.
+    fn welcome_with(folder: Option<&Path>) -> Session {
+        Session {
+            game_directory: folder
+                .map(|f| f.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            ..Session::default()
+        }
+    }
+
+    #[test]
+    fn each_old_install_turns_setup_into_the_upgrade() {
+        let zh = game();
+        // The Velopack launcher's folder; the old launcher's saved folder carries over.
+        let (_root, folders) = legacy_folders();
+        put(
+            &folders
+                .local_app_data
+                .as_ref()
+                .unwrap()
+                .join(legacy::VELOPACK_ID)
+                .join("Update.exe"),
+            "velopack",
+        );
+        let mut s = welcome_with(Some(zh.path()));
+        s.check_old_install(&folders, &no_keys(), &[]);
+        assert!(s.upgrade);
+        assert!(!s.retire_machine);
+        assert_eq!(s.game_directory, zh.path().to_string_lossy());
+
+        // The Inno entry: the upgrade also removes its all-users pieces (one prompt).
+        let (_root, folders) = legacy_folders();
+        let mut s = welcome_with(Some(zh.path()));
+        s.check_old_install(&folders, &inno_keys(), &[]);
+        assert!(s.upgrade);
+        assert!(s.retire_machine);
+
+        // GeneralsOnlineZH.exe in a detected game folder: that folder carries over, even when
+        // another one is detected first.
+        let (_root, folders) = legacy_folders();
+        let (plain, old) = (game(), game());
+        put(&old.path().join("GeneralsOnlineZH.exe"), "old launcher");
+        let mut s = welcome_with(None);
+        s.check_old_install(
+            &folders,
+            &no_keys(),
+            &[
+                candidate(plain.path(), Origin::Steam, Game::ZeroHour),
+                candidate(old.path(), Origin::EaRegistry, Game::ZeroHour),
+            ],
+        );
+        assert!(s.upgrade);
+        assert!(!s.retire_machine);
+        assert_eq!(s.game_directory, old.path().to_string_lossy());
+        assert_eq!(s.zero_hour.folder(), Some(old.path()));
+    }
+
+    #[test]
+    fn nothing_old_found_is_a_fresh_install() {
+        let zh = game();
+        let (_root, folders) = legacy_folders();
+        let mut s = welcome_with(Some(zh.path()));
+        s.check_old_install(
+            &folders,
+            &no_keys(),
+            &[candidate(zh.path(), Origin::Steam, Game::ZeroHour)],
+        );
+        assert!(!s.upgrade);
+        assert!(!s.retire_machine);
+        assert!(s.offers_shortcuts());
+    }
+
+    #[test]
+    fn an_old_install_without_a_zero_hour_folder_stays_a_fresh_install() {
+        let gn = generals();
+        let (_root, folders) = legacy_folders();
+        let mut s = welcome_with(None);
+        // Only a Generals folder: nothing an upgrade could carry over.
+        s.check_old_install(
+            &folders,
+            &inno_keys(),
+            &[candidate(gn.path(), Origin::Steam, Game::Generals)],
+        );
+        assert!(!s.upgrade);
+        assert_eq!(s.game_directory, "");
+    }
+
+    /// An upgrade from the Inno install, with the old launcher's folder.
+    fn upgrade(zh: &Path, machine: bool) -> Session {
+        Session {
+            game_directory: zh.to_string_lossy().into_owned(),
+            upgrade: true,
+            retire_machine: machine,
+            anticheat: Some(AntiCheat::GeneralsOnline),
+            ..Session::default()
+        }
+    }
+
+    #[test]
+    fn the_upgrade_runs_welcome_then_upgrade_and_only_replaces_the_launcher() {
+        let zh = game();
+        let mut s = upgrade(zh.path(), true);
+        s.advance().unwrap();
+        // No Games and no Anti-cheat step.
+        assert_eq!(s.stage, Stage::Ready);
+        assert_eq!(
+            s.ready_steps(),
+            [
+                step(ReadyItem::OldLauncher, true, false),
+                step(ReadyItem::Launcher, false, false),
+            ]
+        );
+        assert!(s.needs_admin());
+        assert!(!s.offers_shortcuts());
+        // The old launcher's folder carries over; no Generals, no runtime, no Easy Anti-Cheat.
+        let choice = s.choice().unwrap();
+        assert_eq!(choice.game_directory.as_deref(), Some(zh.path()));
+        assert_eq!(choice.generals_directory, None);
+        s.back();
+        assert_eq!(s.stage, Stage::Welcome);
+
+        // Without the Inno install's machine pieces, nothing needs administrator rights.
+        let mut s = upgrade(zh.path(), false);
+        s.advance().unwrap();
+        assert_eq!(s.ready_steps(), [step(ReadyItem::Launcher, false, false)]);
+        assert!(!s.needs_admin());
+    }
+
+    /// The previous behaviour of a fresh install: Welcome › Games › Anti-cheat › Install, with the
+    /// runtime, Easy Anti-Cheat, the launcher and the games, and the shortcut switches.
+    #[test]
+    fn a_fresh_install_keeps_its_four_steps_and_lines() {
+        let zh = game();
+        let mut s = welcome_with(None);
+        s.advance().unwrap();
+        assert_eq!(s.stage, Stage::Game);
+        s.set_detected(
+            Game::ZeroHour,
+            &[candidate(zh.path(), Origin::Steam, Game::ZeroHour)],
+        );
+        s.advance().unwrap();
+        assert_eq!(s.stage, Stage::AntiCheat);
+        past_anticheat(&mut s);
+        assert_eq!(
+            s.ready_steps(),
+            [
+                step(ReadyItem::Runtime, true, false),
+                step(ReadyItem::EasyAntiCheat, true, false),
+                step(ReadyItem::Launcher, false, false),
+                step(ReadyItem::Game(Game::ZeroHour), false, false),
+            ]
+        );
+        assert!(s.offers_shortcuts());
+        s.back();
+        assert_eq!(s.stage, Stage::AntiCheat);
+    }
+
+    #[test]
+    fn startup_retirement_waits_for_install_on_a_first_run() {
+        let (_dir, paths) = sandbox();
+        put(&paths.old_launcher_json(), r#"{"channel":"test"}"#);
+        let retired = std::cell::Cell::new(false);
+        assert!(!startup_retirement(&paths, || retired.set(true)));
+        assert!(!retired.get());
+        assert!(paths.old_launcher_json().exists());
+        assert!(!paths.launcher_json().exists());
+    }
+
+    /// The previous behaviour once setup was completed: every start retires and moves.
+    #[test]
+    fn startup_retirement_still_runs_after_setup() {
+        let (_dir, paths) = sandbox();
+        save_ui_state(&paths.ui_state(), Language::English, Game::ZeroHour).unwrap();
+        put(&paths.old_launcher_json(), r#"{"channel":"test"}"#);
+        let retired = std::cell::Cell::new(false);
+        assert!(startup_retirement(&paths, || retired.set(true)));
+        assert!(retired.get());
+        assert!(!paths.old_launcher_json().exists());
+        assert_eq!(
+            fs::read_to_string(paths.launcher_json()).unwrap(),
+            r#"{"channel":"test"}"#
+        );
     }
 }

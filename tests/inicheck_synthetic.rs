@@ -8,8 +8,11 @@ use generals_online_prototype::inicheck::analysis::{
 };
 use generals_online_prototype::inicheck::engine::Exclusions;
 use generals_online_prototype::inicheck::fixtures;
+use generals_online_prototype::inicheck::known_good::{ArchiveFingerprint, Reference};
 use generals_online_prototype::inicheck::scan::{Fallback, Scan, ScanOptions, scan};
-use generals_online_prototype::inicheck::{big, fix};
+use generals_online_prototype::inicheck::{
+    RetailHealth, RetailReference, RetailRequest, big, fix, retail,
+};
 
 fn tmp(name: &str) -> PathBuf {
     let p = std::env::temp_dir().join(format!("gic-{name}-{}", std::process::id()));
@@ -309,5 +312,357 @@ fn missing_generals_online_is_reported_instead_of_retail_rules() {
         ..Default::default()
     };
     assert!(matches!(run_check(&req), Err(CheckError::NoInstall(_))));
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// The check of a fixture folder: its own user data, never the machine's registry.
+fn go_request(game: &Path) -> generals_online_prototype::inicheck::CheckRequest {
+    generals_online_prototype::inicheck::CheckRequest {
+        game_dir: Some(game.to_path_buf()),
+        user_data: Some(game.parent().unwrap().join("userdata")),
+        fallback: Fallback::None,
+        ..Default::default()
+    }
+}
+
+/// S14: the health function setup and the launcher share: a GeneralsOnline folder with extra
+/// archives is a fixable mismatch naming them; a folder without GeneralsOnline is not judged.
+#[test]
+fn health_names_the_files_to_move_aside() {
+    use generals_online_prototype::inicheck::{Health, health_with};
+    let root = tmp("health");
+    let g = root.join("game");
+    fixtures::zh_go(&g);
+    let Health::Fixable { files } = health_with(&go_request(&g)) else {
+        panic!(
+            "expected a fixable mismatch: {:?}",
+            health_with(&go_request(&g))
+        );
+    };
+    let names: Vec<String> = files
+        .iter()
+        .map(|f| f.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert!(names.contains(&"990_Decals.big".to_owned()), "{names:?}");
+    assert!(files.iter().all(|f| f.starts_with(&g)), "{files:?}");
+    let plain = root.join("plain").join("game");
+    fixtures::zh_plain(&plain);
+    assert!(matches!(
+        health_with(&go_request(&plain)),
+        Health::Unknown(reason) if reason.contains("GeneralsOnline isn't installed")
+    ));
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// S14 (L32): the fix checks again right before moving and moves exactly what that fresh check
+/// names, not an older list; undo puts every moved file back.
+#[test]
+fn the_fix_moves_only_the_freshly_found_files_and_undo_restores_them() {
+    use generals_online_prototype::inicheck::{
+        Health, can_undo, fix_now, health::undo, health_with,
+    };
+    let root = tmp("fresh");
+    let g = root.join("game");
+    fixtures::zh_go(&g);
+    let Health::Fixable { files: stale } = health_with(&go_request(&g)) else {
+        panic!("expected a fixable mismatch");
+    };
+    // After the earlier check: one culprit is gone, a new one appeared.
+    let gone = stale[0].clone();
+    std::fs::remove_file(&gone).unwrap();
+    let added = g.join("Data").join("INI").join("Armor.ini");
+    std::fs::create_dir_all(added.parent().unwrap()).unwrap();
+    std::fs::write(&added, b"Armor Plate\n  Armor = 3%\nEnd\n").unwrap();
+    let Health::Fixable { files: fresh } = health_with(&go_request(&g)) else {
+        panic!("expected a fixable mismatch after the change");
+    };
+    assert!(
+        fresh.contains(&added) && !fresh.contains(&gone),
+        "{fresh:?}"
+    );
+    let moves = fix_now(&go_request(&g)).unwrap();
+    let mut moved: Vec<PathBuf> = moves.iter().map(|m| m.from.clone()).collect();
+    let mut expected = fresh.clone();
+    moved.sort();
+    expected.sort();
+    assert_eq!(moved, expected);
+    for m in &moves {
+        assert!(!m.from.exists() && m.to.exists());
+        assert!(m.to.starts_with(g.join(fix::BACKUP_DIR)), "{:?}", m.to);
+    }
+    assert!(can_undo(&g));
+    // The moved files no longer count; a second fix moves nothing more.
+    assert!(!matches!(
+        health_with(&go_request(&g)),
+        Health::Fixable { .. }
+    ));
+    assert!(fix_now(&go_request(&g)).unwrap().is_empty());
+    let restored = undo(&g).unwrap();
+    assert_eq!(restored.len(), moves.len());
+    for file in &fresh {
+        assert!(file.exists(), "{file:?} not restored");
+    }
+    assert!(!can_undo(&g));
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// A5: junctions inside the Zero Hour folder to outside folders holding a culprit INI (below
+/// `Data\INI\Object`) and an archive that would sort first: nothing outside is listed by the
+/// check or moved by the fix; the plain tree's culprits are found as before.
+#[test]
+fn nothing_behind_a_junction_is_listed_or_moved() {
+    use generals_online_prototype::inicheck::{Health, fix_now, health_with};
+    let root = tmp("junction");
+    let g = root.join("game");
+    fixtures::zh_go(&g);
+    let outside_ini = root.join("outside-ini");
+    std::fs::create_dir_all(&outside_ini).unwrap();
+    let ini = outside_ini.join("Planted.ini");
+    std::fs::write(&ini, b"Object Planted\n  BuildCost = 1\nEnd\n").unwrap();
+    let outside_big = root.join("outside-big");
+    std::fs::create_dir_all(&outside_big).unwrap();
+    let archive = outside_big.join("000_Outside.big");
+    std::fs::write(
+        &archive,
+        big::build(&[(r"Data\INI\Armor.ini", b"Armor Plate\n  Armor = 7%\nEnd\n")]),
+    )
+    .unwrap();
+    let Health::Fixable { files: plain } = health_with(&go_request(&g)) else {
+        panic!("expected a fixable mismatch");
+    };
+    let links = [
+        (
+            g.join("Data").join("INI").join("Object").join("Linked"),
+            &outside_ini,
+        ),
+        (g.join("!Linked"), &outside_big),
+    ];
+    for (link, target) in &links {
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !made {
+            eprintln!("skipped: cannot create a directory junction here");
+            return;
+        }
+    }
+    let Health::Fixable { files } = health_with(&go_request(&g)) else {
+        panic!("expected a fixable mismatch");
+    };
+    assert_eq!(files, plain, "the junctions add nothing");
+    let moves = fix_now(&go_request(&g)).unwrap();
+    assert!(
+        moves
+            .iter()
+            .all(|m| links.iter().all(|(link, _)| !m.from.starts_with(link))),
+        "{moves:?}"
+    );
+    assert!(ini.exists() && archive.exists());
+    for (link, _) in &links {
+        std::fs::remove_dir(link).unwrap();
+    }
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// The retail check (S14) of a synthetic folder, judged against the synthetic base files as the
+/// retail reference (both games share them here); no registry fallback.
+fn retail_request<'a>(
+    game: Reference,
+    dir: &Path,
+    fingerprint: &'a ArchiveFingerprint,
+) -> RetailRequest<'a> {
+    RetailRequest {
+        game,
+        game_dir: dir.to_path_buf(),
+        fallback: Fallback::None,
+        reference: RetailReference {
+            // GenVersion parity vector of the plain fixture (f1).
+            zero_hour_crc: 0x185D_EF05,
+            zero_hour: fingerprint,
+            generals: fingerprint,
+        },
+    }
+}
+
+/// Writes a plain synthetic retail folder of one game.
+type MakeFolder = fn(&Path);
+
+/// Both games' plain synthetic retail folders.
+const RETAIL_GAMES: [(Reference, MakeFolder); 2] = [
+    (Reference::ZeroHour, fixtures::zh_plain),
+    (Reference::Generals, fixtures::generals_plain),
+];
+
+/// S14: a clean retail Zero Hour and a clean retail Generals are Retail, with no Generals Online
+/// files anywhere (the Generals Online check of the same Zero Hour folder cannot judge it).
+#[test]
+fn clean_retail_folders_are_retail_without_generals_online() {
+    use generals_online_prototype::inicheck::{Health, health_with};
+    let root = tmp("retail-clean");
+    let fp = fixtures::fingerprint(&fixtures::base_files());
+    for (game, plain) in RETAIL_GAMES {
+        let dir = root.join(format!("{game:?}")).join("game");
+        plain(&dir);
+        assert_eq!(
+            retail::check_with(&retail_request(game, &dir, &fp)),
+            RetailHealth::Retail,
+            "{game:?}"
+        );
+        assert!(!dir.join(fix::BACKUP_DIR).exists());
+    }
+    let zh = root.join("ZeroHour").join("game");
+    assert!(matches!(
+        health_with(&go_request(&zh)),
+        Health::Unknown(reason) if reason.contains("GeneralsOnline isn't installed")
+    ));
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// S14: extra archives and loose INI files that change what the game loads are Movable, exactly
+/// those files; an extra archive with only retail content changes nothing and is not listed.
+#[test]
+fn extra_and_loose_overrides_are_movable_exactly() {
+    let root = tmp("retail-movable");
+    let fp = fixtures::fingerprint(&fixtures::base_files());
+    for (game, plain) in RETAIL_GAMES {
+        let dir = root.join(format!("{game:?}")).join("game");
+        plain(&dir);
+        let extra = dir.join("!Early.big");
+        std::fs::write(
+            &extra,
+            big::build(&[("Data\\INI\\Armor.ini", b"Armor Plate\n  Armor = 1%\nEnd\n")]),
+        )
+        .unwrap();
+        let loose = dir.join("Data").join("INI").join("Weapon.ini");
+        std::fs::create_dir_all(loose.parent().unwrap()).unwrap();
+        std::fs::write(&loose, b"Weapon Gun\n  Damage = 99\nEnd\n").unwrap();
+        // Same bytes as retail: harmless, never listed.
+        std::fs::write(
+            dir.join("zz_Same.big"),
+            big::build(&[("Data\\INI\\Upgrade.ini", fixtures::base_files()[7].1)]),
+        )
+        .unwrap();
+        let health = retail::check_with(&retail_request(game, &dir, &fp));
+        let RetailHealth::Movable { mut files } = health else {
+            panic!("{game:?}: {health:?}");
+        };
+        files.sort();
+        let mut expected = vec![extra.clone(), loose.clone()];
+        expected.sort();
+        assert_eq!(files, expected, "{game:?}");
+        assert!(extra.exists() && loose.exists(), "the check moves nothing");
+    }
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// S14: a changed standard retail archive (INIZH.big, INI.big) is ArchiveChanged naming it and is
+/// never moved, even with a loose file next to it (the fix moves nothing then).
+#[test]
+fn a_changed_retail_archive_is_reported_not_moved() {
+    let root = tmp("retail-changed");
+    let fp = fixtures::fingerprint(&fixtures::base_files());
+    let mut changed = fixtures::base_files();
+    changed[3] = ("Data\\INI\\Weapon.ini", b"Weapon Gun\n  Damage = 11\nEnd\n");
+    for (game, name) in [
+        (Reference::ZeroHour, "INIZH.big"),
+        (Reference::Generals, "INI.big"),
+    ] {
+        let dir = root.join(format!("{game:?}")).join("game");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(name), big::build(&changed)).unwrap();
+        let loose = dir.join("Data").join("INI").join("Armor.ini");
+        std::fs::create_dir_all(loose.parent().unwrap()).unwrap();
+        std::fs::write(&loose, b"Armor Plate\n  Armor = 2%\nEnd\n").unwrap();
+        let req = retail_request(game, &dir, &fp);
+        assert_eq!(
+            retail::check_with(&req),
+            RetailHealth::ArchiveChanged {
+                archive: dir.join(name)
+            },
+            "{game:?}"
+        );
+        assert!(retail::fix_with(&req).unwrap().is_empty());
+        assert!(dir.join(name).exists() && loose.exists());
+        assert!(!dir.join(fix::BACKUP_DIR).exists());
+    }
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// Regression guard (S14: the launcher keeps the Generals Online check): the health function
+/// still judges with the community patch and reads the user data, exactly as before the retail
+/// check was added.
+#[test]
+fn the_generals_online_health_check_is_unchanged() {
+    use generals_online_prototype::inicheck::{Health, health_with};
+    let root = tmp("go-health");
+    let g = root.join("game");
+    fixtures::zh_go(&g);
+    assert_eq!(
+        health_with(&go_request(&g)),
+        Health::Fixable {
+            files: vec![g.join("!Early.big"), g.join("990_Decals.big")]
+        }
+    );
+    // The same folder under the retail check: no community patch, so a different verdict.
+    let fp = fixtures::fingerprint(&fixtures::base_files());
+    assert_ne!(
+        retail::check_with(&retail_request(Reference::ZeroHour, &g, &fp)),
+        RetailHealth::Retail
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// S14: the retail fix checks again right before moving and moves exactly what that fresh check
+/// names (not an older list); undo puts every moved file back.
+#[test]
+fn the_retail_fix_moves_only_freshly_found_files_and_undo_restores_them() {
+    use generals_online_prototype::inicheck::{can_undo, health::undo};
+    let root = tmp("retail-fix");
+    let fp = fixtures::fingerprint(&fixtures::base_files());
+    for (game, plain) in RETAIL_GAMES {
+        let dir = root.join(format!("{game:?}")).join("game");
+        plain(&dir);
+        let req = retail_request(game, &dir, &fp);
+        let stale = dir.join("!Early.big");
+        std::fs::write(
+            &stale,
+            big::build(&[("Data\\INI\\Armor.ini", b"Armor Plate\n  Armor = 1%\nEnd\n")]),
+        )
+        .unwrap();
+        assert_eq!(
+            retail::check_with(&req),
+            RetailHealth::Movable {
+                files: vec![stale.clone()]
+            },
+            "{game:?}"
+        );
+        // After that check: the culprit is gone, a loose file appeared.
+        std::fs::remove_file(&stale).unwrap();
+        let added = dir
+            .join("Data")
+            .join("INI")
+            .join("Object")
+            .join("Planted.ini");
+        std::fs::create_dir_all(added.parent().unwrap()).unwrap();
+        std::fs::write(&added, b"Object Planted\n  BuildCost = 1\nEnd\n").unwrap();
+        let moves = retail::fix_with(&req).unwrap();
+        assert_eq!(
+            moves.iter().map(|m| m.from.clone()).collect::<Vec<_>>(),
+            vec![added.clone()],
+            "{game:?}"
+        );
+        assert!(!added.exists() && moves[0].to.exists());
+        assert!(moves[0].to.starts_with(dir.join(fix::BACKUP_DIR)));
+        assert_eq!(retail::check_with(&req), RetailHealth::Retail);
+        assert!(retail::fix_with(&req).unwrap().is_empty());
+        assert!(can_undo(&dir));
+        assert_eq!(undo(&dir).unwrap().len(), 1);
+        assert!(added.exists());
+        assert!(!can_undo(&dir));
+    }
     std::fs::remove_dir_all(&root).ok();
 }

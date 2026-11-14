@@ -471,6 +471,10 @@ msgid "Cancelled. The Visual C++ runtime was not installed."
 msgstr "أُلغي. لم تُثبَّت بيئة تشغيل ⁦Visual C++⁩."
 
 #: src/text.rs
+msgid "Changed game files: {files}"
+msgstr "ملفات لعبة معدّلة: {files}"
+
+#: src/text.rs
 msgid "Checking for updates…"
 msgstr "جارٍ البحث عن تحديثات…"
 
@@ -579,6 +583,18 @@ msgid "Failed to launch game"
 msgstr "فشل تشغيل اللعبة"
 
 #: src/text.rs
+msgid "Fix common problems"
+msgstr "إصلاح المشكلات الشائعة"
+
+#: src/text.rs
+msgid "Game folder access"
+msgstr "الوصول إلى مجلد اللعبة"
+
+#: src/text.rs
+msgid "Game folder access: {folders}"
+msgstr "الوصول إلى مجلد اللعبة: {folders}"
+
+#: src/text.rs
 msgid "Game running"
 msgstr "اللعبة قيد التشغيل"
 
@@ -605,6 +621,10 @@ msgstr "أصبح Generals Online في قائمة ابدأ."
 #: src/text.rs
 msgid "Generals Online launcher"
 msgstr "مشغّل Generals Online"
+
+#: src/text.rs
+msgid "Generals folder is protected: INI fix skipped"
+msgstr "مجلد Generals محمي: تم تخطي إصلاح INI"
 
 #: src/text.rs ui/screens/installer.slint
 msgid "Install"
@@ -675,6 +695,10 @@ msgid "Missing · repair"
 msgstr "مفقود · إصلاح"
 
 #: src/text.rs
+msgid "Moves aside: {files}"
+msgstr "ينقل جانبًا: {files}"
+
+#: src/text.rs
 msgid "Needs restart"
 msgstr "يتطلب إعادة التشغيل"
 
@@ -729,6 +753,10 @@ msgstr "جاهز"
 #: src/text.rs
 msgid "Ready to play"
 msgstr "جاهز للعب"
+
+#: src/text.rs
+msgid "Remove the old launcher"
+msgstr "إزالة المشغّل القديم"
 
 #: src/text.rs
 msgid "Repair"
@@ -811,12 +839,20 @@ msgid "Server unavailable"
 msgstr "الخادم غير متاح"
 
 #: src/text.rs
+msgid "Setup can't fix these. Verify the game files in Steam or the EA app."
+msgstr "لا يمكن لبرنامج الإعداد إصلاحها. تحقّق من ملفات اللعبة في Steam أو تطبيق EA."
+
+#: src/text.rs
 msgid "Setup finished, but the service state could not be verified. Reopen Options to check again."
 msgstr "انتهى الإعداد لكن تعذّر التحقق من حالة الخدمة. افتح الإعدادات مجددًا للفحص."
 
 #: src/text.rs
 msgid "Setup is complete. The launcher installs the game files when you open it."
 msgstr "اكتمل الإعداد. يثبّت المشغّل ملفات اللعبة عند فتحه."
+
+#: src/text.rs ui/screens/installer.slint
+msgid "Skipped"
+msgstr "تم التخطي"
 
 #: src/text.rs
 msgid "Starting the download…"
@@ -991,6 +1027,10 @@ msgid "You can still play. The launcher checks again after the game closes."
 msgstr "لا يزال بإمكانك اللعب. سيفحص المشغّل مجددًا بعد إغلاق اللعبة."
 
 #: src/text.rs
+msgid "Zero Hour folder is protected: INI fix skipped"
+msgstr "مجلد Zero Hour محمي: تم تخطي إصلاح INI"
+
+#: src/text.rs
 msgid "Zero Hour needs the Microsoft Visual C++ runtime"
 msgstr "تحتاج Zero Hour إلى بيئة تشغيل ⁦Microsoft Visual C++⁩"
 
@@ -1094,6 +1134,10 @@ msgstr "إلغاء"
 #: ui/screens/installer.slint
 msgid "Change folder…"
 msgstr "تغيير المجلد…"
+
+#: ui/screens/installer.slint
+msgid "Continue"
+msgstr "متابعة"
 
 #: ui/screens/installer.slint
 msgid "Desktop shortcut"
@@ -1228,6 +1272,10 @@ msgid "READY TO INSTALL"
 msgstr "جاهز للتثبيت"
 
 #: ui/screens/installer.slint
+msgid "READY TO UPGRADE"
+msgstr "جاهز للترقية"
+
+#: ui/screens/installer.slint
 msgid "Ranked matchmaking, lobbies and a maintained game client for Generals and Zero Hour. Setup takes about a minute."
 msgstr "مباريات مصنّفة وردهات وعميل لعبة محدَّث لـ Generals وZero Hour. يستغرق الإعداد نحو دقيقة."
 
@@ -1264,6 +1312,10 @@ msgid "Setup stops after the current item."
 msgstr "سيتوقف الإعداد بعد العنصر الحالي."
 
 #: ui/screens/installer.slint
+msgid "Setup will replace the old launcher with the new one."
+msgstr "سيستبدل برنامج الإعداد المشغّل القديم بالمشغّل الجديد."
+
+#: ui/screens/installer.slint
 msgid "Setup will set up Generals and Zero Hour."
 msgstr "سيُعدّ برنامج الإعداد Generals وZero Hour."
 
@@ -1284,16 +1336,28 @@ msgid "Show terms"
 msgstr "عرض الشروط"
 
 #: ui/screens/installer.slint
-msgid "Skipped"
-msgstr "تم التخطي"
+msgid "Some INI files could not be moved aside, so the game may still report an INI mismatch."
+msgstr "تعذر نقل بعض ملفات INI جانبًا، لذا قد تستمر اللعبة في الإبلاغ عن عدم تطابق INI."
 
 #: ui/screens/installer.slint
 msgid "Start menu shortcut"
 msgstr "اختصار في قائمة ابدأ"
 
 #: ui/screens/installer.slint
+msgid "The new launcher replaces the old one. Your games, settings and anti-cheat choice stay as they are."
+msgstr "يحلّ المشغّل الجديد محل القديم. تبقى ألعابك وإعداداتك واختيارك لمكافحة الغش كما هي."
+
+#: ui/screens/installer.slint
 msgid "Try again"
 msgstr "إعادة المحاولة"
+
+#: ui/screens/installer.slint
+msgid "UPGRADE GENERALS ONLINE"
+msgstr "ترقية GENERALS ONLINE"
+
+#: ui/screens/installer.slint
+msgid "Upgrade"
+msgstr "ترقية"
 
 #: ui/screens/installer.slint
 msgid "Use the folder we found"
@@ -1322,6 +1386,11 @@ msgstr "أنت جاهز للعب"
 #: ui/screens/installer.slint
 msgid "Zero Hour will be set up."
 msgstr "سيتم إعداد Zero Hour."
+
+#: ui/screens/installer.slint
+msgctxt "setup step"
+msgid "Upgrade"
+msgstr "الترقية"
 
 #: ui/screens/launcher.slint
 msgid "Coming soon"

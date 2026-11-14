@@ -378,6 +378,26 @@ pub fn find_generals_candidates(
     sources: &dyn Sources,
     steam_zero_hour_directory: &str,
 ) -> Vec<Candidate> {
+    let mut raw = generals_registry_raw(sources);
+    for root in steam_roots(sources) {
+        for library in steam_library_roots(&root) {
+            let common = library.join("steamapps").join("common");
+            for name in GENERALS_FOLDERS {
+                for path in [
+                    common.join(name),
+                    common.join(steam_zero_hour_directory).join(name),
+                ] {
+                    raw.push((path.to_string_lossy().into_owned(), Origin::Steam));
+                }
+            }
+        }
+    }
+    collect(raw, GENERALS_VALIDATION_FILE, Game::Generals)
+}
+
+/// The Generals folders the `HKLM` records name (see [`find_generals_candidates`]), before the
+/// Steam libraries.
+fn generals_registry_raw(sources: &dyn Sources) -> Vec<(String, Origin)> {
     let mut raw: Vec<(String, Origin)> = Vec::new();
     for view in [View::Registry32, View::Registry64] {
         let generals = format!(r"{EA_ROOT}\Generals");
@@ -406,20 +426,96 @@ pub fn find_generals_candidates(
             raw.push((parent.join(name).to_string_lossy().into_owned(), origin));
         }
     }
-    for root in steam_roots(sources) {
-        for library in steam_library_roots(&root) {
-            let common = library.join("steamapps").join("common");
-            for name in GENERALS_FOLDERS {
-                for path in [
-                    common.join(name),
-                    common.join(steam_zero_hour_directory).join(name),
-                ] {
-                    raw.push((path.to_string_lossy().into_owned(), Origin::Steam));
-                }
-            }
-        }
+    raw
+}
+
+/// The archive a Zero Hour folder is recognised by when only the archives count (the game's
+/// own records and the folder-access rules of LAUNCHER_LIFECYCLE §4.1).
+pub const ZERO_HOUR_VALIDATION_FILE: &str = "W3DZH.big";
+
+/// The game a folder holds by its archives: [`ZERO_HOUR_VALIDATION_FILE`] or
+/// [`GENERALS_VALIDATION_FILE`], each a plain, non-empty file (not a link).
+pub fn game_of_folder(directory: &Path) -> Option<Game> {
+    let plain = |name: &str| {
+        let path = directory.join(name);
+        fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() > 0)
+            && !fsutil::is_reparse_point(&path).unwrap_or(true)
+    };
+    if plain(ZERO_HOUR_VALIDATION_FILE) {
+        Some(Game::ZeroHour)
+    } else if plain(GENERALS_VALIDATION_FILE) {
+        Some(Game::Generals)
+    } else {
+        None
     }
-    collect(raw, GENERALS_VALIDATION_FILE, Game::Generals)
+}
+
+/// The Zero Hour and Generals folders that Windows' administrator-only install records name: the
+/// EA keys under `HKLM` (32-bit view, then 64-bit view) and the folders detection derives from
+/// them beside or below a recorded folder. Never `HKCU`, Steam's user-writable records, the saved
+/// install path, the launcher's folder or the current folder. The elevated helper takes the
+/// folders it opens for the `Users` group only from here (LAUNCHER_LIFECYCLE §4.1); setup previews
+/// the same list without elevation.
+pub fn machine_game_folders(sources: &dyn Sources) -> Vec<Candidate> {
+    let machine = MachineOnly(sources);
+    let mut found = collect(
+        game_registry_candidates(&machine),
+        ZERO_HOUR_VALIDATION_FILE,
+        Game::ZeroHour,
+    );
+    found.extend(collect(
+        generals_registry_raw(&machine),
+        GENERALS_VALIDATION_FILE,
+        Game::Generals,
+    ));
+    found
+}
+
+/// Passes only `HKLM` reads through to `sources` (defence in depth for [`machine_game_folders`]).
+struct MachineOnly<'a>(&'a dyn Sources);
+
+impl Sources for MachineOnly<'_> {
+    fn base_dir(&self) -> Option<PathBuf> {
+        None
+    }
+    fn current_dir(&self) -> Option<PathBuf> {
+        None
+    }
+    fn saved_install_path(&self) -> Option<String> {
+        None
+    }
+    fn registry_string(&self, hive: Hive, view: View, key: &str, value: &str) -> Option<String> {
+        (hive == Hive::LocalMachine)
+            .then(|| self.0.registry_string(hive, view, key, value))
+            .flatten()
+    }
+    fn program_files_x86(&self) -> Option<PathBuf> {
+        None
+    }
+}
+
+/// The machine's own install records, nothing else: the [`Sources`] the elevated helper reads
+/// (`HKLM` only; no saved path, launcher folder, current folder or Program Files guess).
+pub struct MachineRecords;
+
+impl Sources for MachineRecords {
+    fn base_dir(&self) -> Option<PathBuf> {
+        None
+    }
+    fn current_dir(&self) -> Option<PathBuf> {
+        None
+    }
+    fn saved_install_path(&self) -> Option<String> {
+        None
+    }
+    fn registry_string(&self, hive: Hive, view: View, key: &str, value: &str) -> Option<String> {
+        (hive == Hive::LocalMachine)
+            .then(|| registry::read_string(hive, view, key, value))
+            .flatten()
+    }
+    fn program_files_x86(&self) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// `GameInstallationLocator.Find`: the first candidate, else the app folder (so the UI can show
@@ -608,6 +704,90 @@ mod tests {
 
     fn origins(found: &[Candidate]) -> Vec<Origin> {
         found.iter().map(|c| c.origin).collect()
+    }
+
+    /// S17: the folders the elevated helper may open come only from `HKLM` records (both views),
+    /// never from HKCU, Steam's user records, the saved path, the launcher's or current folder.
+    #[test]
+    fn machine_game_folders_come_only_from_hklm_records() {
+        let tmp = tempfile::tempdir().unwrap();
+        let zero_hour = game_dir(tmp.path(), "machine/Zero Hour");
+        let generals = generals_dir(tmp.path(), "machine64/Command and Conquer Generals");
+        let user_only = game_dir(tmp.path(), "user/Zero Hour");
+        let saved = game_dir(tmp.path(), "saved/Zero Hour");
+        let base = game_dir(tmp.path(), "base");
+        let steam = tmp.path().join("Steam");
+        game_dir(&steam, &format!("steamapps/common/{STEAM_DIR}"));
+        generals_dir(&steam, "steamapps/common/Command and Conquer Generals");
+        let mut fake = Fake {
+            base: Some(base),
+            cwd: Some(saved.clone()),
+            saved: Some(saved.to_string_lossy().into_owned()),
+            program_files: Some(tmp.path().to_path_buf()),
+            ..Fake::default()
+        };
+        let zh_key = r"SOFTWARE\Electronic Arts\EA Games\Command and Conquer Generals Zero Hour";
+        fake.reg(
+            Hive::LocalMachine,
+            View::Registry32,
+            zh_key,
+            "InstallPath",
+            &zero_hour.to_string_lossy(),
+        );
+        fake.reg(
+            Hive::LocalMachine,
+            View::Registry64,
+            r"SOFTWARE\Electronic Arts\EA Games\Generals",
+            "InstallPath",
+            &generals.to_string_lossy(),
+        );
+        // HKCU holds the same key names (user-writable): never read.
+        for view in [View::Default, View::Registry32, View::Registry64] {
+            fake.reg(
+                Hive::CurrentUser,
+                view,
+                zh_key,
+                "InstallPath",
+                &user_only.to_string_lossy(),
+            );
+        }
+        fake.reg(
+            Hive::CurrentUser,
+            View::Default,
+            r"Software\Valve\Steam",
+            "SteamPath",
+            &steam.to_string_lossy(),
+        );
+        // A non-game folder named by HKLM is not a game folder.
+        fake.reg(
+            Hive::LocalMachine,
+            View::Registry32,
+            r"SOFTWARE\Electronic Arts\EA Games\Command and Conquer The First Decade",
+            "zh_folder",
+            &tmp.path().join("empty").to_string_lossy(),
+        );
+        std::fs::create_dir_all(tmp.path().join("empty")).unwrap();
+        let found = machine_game_folders(&fake);
+        assert_eq!(paths(&found), [zero_hour.clone(), generals.clone()]);
+        assert_eq!(
+            found.iter().map(|c| c.game).collect::<Vec<_>>(),
+            [Game::ZeroHour, Game::Generals]
+        );
+        assert_eq!(game_of_folder(&zero_hour), Some(Game::ZeroHour));
+        assert_eq!(game_of_folder(&generals), Some(Game::Generals));
+        assert_eq!(game_of_folder(&tmp.path().join("empty")), None);
+        // The machine's own records never answer a non-HKLM read.
+        assert_eq!(
+            MachineRecords.registry_string(
+                Hive::CurrentUser,
+                View::Default,
+                r"Software\Valve\Steam",
+                "SteamPath"
+            ),
+            None
+        );
+        assert_eq!(MachineRecords.saved_install_path(), None);
+        assert_eq!(MachineRecords.base_dir(), None);
     }
 
     #[test]

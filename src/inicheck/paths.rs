@@ -39,7 +39,8 @@ pub fn relative(root: &Path, path: &Path) -> String {
 }
 
 /// Recursively lists files below `root` whose extension equals `ext`
-/// (case-insensitive), like `getFileListInDirectory(..., TRUE)`.
+/// (case-insensitive), like `getFileListInDirectory(..., TRUE)`. Junctions and symbolic links
+/// are skipped (neither listed nor entered), so nothing outside the folder is found or moved.
 pub fn walk_files(root: &Path, ext: &str) -> Vec<PathBuf> {
     let mut out = Vec::new();
     walk(root, ext, 0, &mut out);
@@ -55,9 +56,13 @@ fn walk(dir: &Path, ext: &str, depth: usize, out: &mut Vec<PathBuf>) {
     };
     for entry in rd.flatten() {
         let path = entry.path();
-        let Ok(meta) = std::fs::metadata(&path) else {
+        // Never through a junction or symbolic link: what lies behind one is outside the folder.
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
             continue;
         };
+        if crate::fsutil::is_reparse_point(&path).unwrap_or(true) {
+            continue;
+        }
         if meta.is_dir() {
             walk(&path, ext, depth + 1, out);
         } else if path

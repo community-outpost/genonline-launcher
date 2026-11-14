@@ -170,8 +170,26 @@ fn loose_source(game_dir: &Path) -> (Source, Vec<(PathBuf, PathBuf)>, Vec<PathBu
 }
 
 pub fn scan(options: ScanOptions) -> Scan {
-    let game_dir = options.game_dir.clone();
     let user_data = options.user_data.clone().or_else(install::user_data_dir);
+    scan_with_user_data(options, user_data)
+}
+
+/// The game folder as retail sees it (the retail check, `retail`): its own archives and loose
+/// files, plus the Generals folder `fallback` for Zero Hour. No user data folder is read, so no
+/// GeneralsOnline community patch and no `-mod` archive.
+pub fn scan_retail(game_dir: &Path, fallback: Fallback) -> Scan {
+    let options = ScanOptions {
+        game_dir: game_dir.to_path_buf(),
+        user_data: None,
+        fallback,
+        mod_path: None,
+        disable_patch_arg: false,
+    };
+    scan_with_user_data(options, None)
+}
+
+fn scan_with_user_data(options: ScanOptions, user_data: Option<PathBuf>) -> Scan {
+    let game_dir = options.game_dir.clone();
     let mut sources: Vec<Source> = Vec::new();
     let mut phase_a = Vec::new();
     let mut skipped = Vec::new();

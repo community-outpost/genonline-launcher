@@ -1,5 +1,6 @@
 //! Small Windows API wrappers the INI check engine needs (registry, Documents, processes).
 
+use crate::registry;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,85 +16,39 @@ pub enum View {
     Bits64,
 }
 
+/// The launcher's registry view for an INI check view. `KEY_WOW64_32KEY` / `KEY_WOW64_64KEY`
+/// (through `registry::read_string`) work on Windows 7, unlike the `RRF_SUBKEY_WOW64*` flags of
+/// `RegGetValueW`, which need Windows 10.
+pub fn registry_view(view: View) -> registry::View {
+    match view {
+        View::Bits32 => registry::View::Registry32,
+        View::Bits64 => registry::View::Registry64,
+    }
+}
+
+/// A `REG_SZ` / `REG_EXPAND_SZ` value (not expanded) from `hive` in `view`; `None` on any failure.
+pub fn reg_string(hive: Hive, view: View, key: &str, value: &str) -> Option<String> {
+    let hive = match hive {
+        Hive::CurrentUser => registry::Hive::CurrentUser,
+        Hive::LocalMachine => registry::Hive::LocalMachine,
+    };
+    registry::read_string(hive, registry_view(view), key, value)
+}
+
 #[cfg(windows)]
 mod imp {
     use super::*;
     use std::ffi::OsString;
-    use std::os::windows::ffi::{OsStrExt, OsStringExt};
-    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, INVALID_HANDLE_VALUE};
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
         TH32CS_SNAPPROCESS,
-    };
-    use windows_sys::Win32::System::Registry::{
-        HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ,
-        RRF_SUBKEY_WOW6432KEY, RRF_SUBKEY_WOW6464KEY, RegGetValueW,
     };
     use windows_sys::Win32::System::Threading::{
         OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
         QueryFullProcessImageNameW,
     };
-
-    fn wide(s: &str) -> Vec<u16> {
-        std::ffi::OsStr::new(s)
-            .encode_wide()
-            .chain(Some(0))
-            .collect()
-    }
-
-    pub fn reg_string(hive: Hive, view: View, key: &str, value: &str) -> Option<String> {
-        let root = match hive {
-            Hive::CurrentUser => HKEY_CURRENT_USER,
-            Hive::LocalMachine => HKEY_LOCAL_MACHINE,
-        };
-        let flags = RRF_RT_REG_SZ
-            | RRF_RT_REG_EXPAND_SZ
-            | match view {
-                View::Bits32 => RRF_SUBKEY_WOW6432KEY,
-                View::Bits64 => RRF_SUBKEY_WOW6464KEY,
-            };
-        let k = wide(key);
-        let v = wide(value);
-        let mut size: u32 = 0;
-        // SAFETY: valid NUL-terminated strings; size query with null buffer.
-        let rc = unsafe {
-            RegGetValueW(
-                root,
-                k.as_ptr(),
-                v.as_ptr(),
-                flags,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                &mut size,
-            )
-        };
-        if rc != ERROR_SUCCESS || size == 0 || size > 65536 {
-            return None;
-        }
-        let mut buf = vec![0u16; (size as usize).div_ceil(2) + 1];
-        let mut size2 = (buf.len() * 2) as u32;
-        // SAFETY: buffer is large enough for size2 bytes.
-        let rc = unsafe {
-            RegGetValueW(
-                root,
-                k.as_ptr(),
-                v.as_ptr(),
-                flags,
-                std::ptr::null_mut(),
-                buf.as_mut_ptr().cast(),
-                &mut size2,
-            )
-        };
-        if rc != ERROR_SUCCESS {
-            return None;
-        }
-        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-        Some(
-            OsString::from_wide(&buf[..len])
-                .to_string_lossy()
-                .into_owned(),
-        )
-    }
 
     /// The launcher's `SHGetKnownFolderPath(FOLDERID_Documents)` wrapper (same call the
     /// standalone gen-ini-check made, and it also frees the buffer on failure).
@@ -153,9 +108,6 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     use super::*;
-    pub fn reg_string(_: Hive, _: View, _: &str, _: &str) -> Option<String> {
-        None
-    }
     pub fn documents_dir() -> Option<PathBuf> {
         std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Documents"))
     }
@@ -165,3 +117,38 @@ mod imp {
 }
 
 pub use imp::*;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// L15 follow-up: the INI check reads the registry through `registry::read_string` with the
+    /// launcher's 32/64-bit views (Windows 7), giving the same values as the launcher.
+    #[test]
+    fn reg_string_reads_through_the_launcher_registry_views() {
+        assert_eq!(registry_view(View::Bits32), registry::View::Registry32);
+        assert_eq!(registry_view(View::Bits64), registry::View::Registry64);
+        let key = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+        for (view, launcher) in [
+            (View::Bits32, registry::View::Registry32),
+            (View::Bits64, registry::View::Registry64),
+        ] {
+            let read = reg_string(Hive::LocalMachine, view, key, "ProductName");
+            assert_eq!(
+                read,
+                registry::read_string(registry::Hive::LocalMachine, launcher, key, "ProductName")
+            );
+            #[cfg(windows)]
+            assert!(read.is_some_and(|name| name.starts_with("Windows")));
+        }
+        assert_eq!(
+            reg_string(
+                Hive::CurrentUser,
+                View::Bits32,
+                r"Software\No Such Key",
+                "X"
+            ),
+            None
+        );
+    }
+}

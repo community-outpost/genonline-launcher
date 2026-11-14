@@ -55,6 +55,88 @@ impl Registry for SystemRegistry {
     }
 }
 
+/// A registry with nothing in it, for a `--data-dir` sandbox: it finds no old install and deletes
+/// nothing, so the real machine is never read for, or changed by, retirement.
+pub struct NoRegistry;
+
+impl Registry for NoRegistry {
+    fn exists(&self, _hive: Hive, _view: View, _key: &str) -> bool {
+        false
+    }
+
+    fn read_string(&self, _hive: Hive, _view: View, _key: &str, _value: &str) -> Option<String> {
+        None
+    }
+
+    fn delete_tree(&self, _hive: Hive, _view: View, _key: &str) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The Inno install's own launcher in the game folder.
+pub const GAME_FOLDER_LAUNCHER: &str = "GeneralsOnlineZH.exe";
+
+/// What of an old Generals Online install is on this machine. Any of it makes setup offer the
+/// upgrade (LAUNCHER_LIFECYCLE §2.2).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OldInstall {
+    /// The Velopack C# launcher: its folder (with Velopack's updater) or its per-user uninstall
+    /// entry.
+    pub velopack: bool,
+    /// The Inno Setup install's per-machine uninstall entry: removing its pieces needs
+    /// administrator rights (the `retire_old_launcher_machine` job).
+    pub inno: bool,
+    /// `GeneralsOnlineZH.exe` in one of the game folders looked at.
+    pub game_folder: bool,
+}
+
+impl OldInstall {
+    pub fn found(&self) -> bool {
+        self.velopack || self.inno || self.game_folder
+    }
+}
+
+/// Looks for the old launchers (read-only): the Velopack folder and entry, the Inno entry, and
+/// `GeneralsOnlineZH.exe` in `game_folders`.
+pub fn find_old_install(
+    folders: &Folders,
+    registry: &dyn Registry,
+    game_folders: &[PathBuf],
+) -> OldInstall {
+    let velopack_key = format!(r"{UNINSTALL}\{VELOPACK_ID}");
+    let inno_key = format!(r"{UNINSTALL}\{INNO_KEY}");
+    // The same rule as `retire_velopack`: only a folder with Velopack's updater is Velopack's.
+    let velopack_folder = folders
+        .local_app_data
+        .as_ref()
+        .is_some_and(|dir| dir.join(VELOPACK_ID).join(VELOPACK_UPDATER).is_file());
+    OldInstall {
+        velopack: velopack_folder
+            || !registered_views(registry, Hive::CurrentUser, &velopack_key).is_empty(),
+        inno: !registered_views(registry, Hive::LocalMachine, &inno_key).is_empty(),
+        game_folder: game_folders
+            .iter()
+            .any(|folder| folder.join(GAME_FOLDER_LAUNCHER).is_file()),
+    }
+}
+
+/// Whether a shortcut target starts an old launcher: an exe in the Velopack app folder, or the
+/// Inno install's `GeneralsOnlineZH.exe` (case-insensitive).
+pub fn is_old_launcher_target(target: &Path) -> bool {
+    let is_exe = target
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("exe"));
+    let named_game_launcher = target
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case(GAME_FOLDER_LAUNCHER));
+    let in_velopack_folder = target.components().any(|part| {
+        part.as_os_str()
+            .to_str()
+            .is_some_and(|name| name.eq_ignore_ascii_case(VELOPACK_ID))
+    });
+    is_exe && (named_game_launcher || in_velopack_folder)
+}
+
 /// The shell folders retirement looks in. A folder that could not be resolved is `None` and
 /// skipped.
 #[derive(Clone, Debug, Default)]
@@ -90,6 +172,20 @@ impl Folders {
         }
         #[cfg(not(windows))]
         Self::default()
+    }
+
+    /// Stand-ins below a `--data-dir` sandbox, which must not touch the real machine: the
+    /// sandbox's `LocalAppData` and `Shortcuts\Desktop`, `Programs`, `PublicDesktop` and
+    /// `CommonPrograms`.
+    pub fn sandbox(root: &Path) -> Self {
+        let shortcuts = root.join("Shortcuts");
+        Self {
+            local_app_data: Some(root.join("LocalAppData")),
+            desktop: Some(shortcuts.join("Desktop")),
+            programs: Some(shortcuts.join("Programs")),
+            common_desktop: Some(shortcuts.join("PublicDesktop")),
+            common_programs: Some(shortcuts.join("CommonPrograms")),
+        }
     }
 }
 
@@ -176,9 +272,15 @@ pub fn retire_inno(folders: &Folders, registry: &dyn Registry) -> Outcome {
 /// Retires the per-user install at startup. Never call this with a `--data-dir` sandbox: it acts
 /// on the real machine.
 pub fn retire_user_installs() {
+    retire_user_installs_in(&Folders::system(), &SystemRegistry);
+}
+
+/// [`retire_user_installs`] in the given folders and registry (setup's Install step passes the
+/// sandbox stand-ins under `--data-dir`).
+pub fn retire_user_installs_in(folders: &Folders, registry: &dyn Registry) {
     report(
         "the old Velopack launcher",
-        retire_velopack(&Folders::system(), &SystemRegistry),
+        retire_velopack(folders, registry),
     );
 }
 
@@ -688,6 +790,122 @@ mod tests {
         );
 
         assert!(programs.join(INNO_SHORTCUT).exists());
+    }
+
+    /// T6 (S3): each old install setup recognises makes it offer the upgrade.
+    #[test]
+    fn each_old_install_is_found_and_nothing_means_a_fresh_install() {
+        let m = machine();
+        let none = find_old_install(&m.folders, &FakeRegistry::default(), &[]);
+        assert_eq!(none, OldInstall::default());
+        assert!(!none.found());
+
+        // The Velopack folder (with its updater).
+        velopack_install(&m);
+        let found = find_old_install(&m.folders, &FakeRegistry::default(), &[]);
+        assert_eq!(
+            found,
+            OldInstall {
+                velopack: true,
+                ..OldInstall::default()
+            }
+        );
+        assert!(found.found());
+
+        // The Velopack entry alone.
+        let m = machine();
+        let registry = FakeRegistry::default().with_key(
+            Hive::CurrentUser,
+            View::Registry32,
+            &velopack_key(),
+            &[],
+        );
+        assert!(find_old_install(&m.folders, &registry, &[]).velopack);
+
+        // The Inno entry (per machine).
+        let registry = FakeRegistry::default().with_key(
+            Hive::LocalMachine,
+            View::Registry32,
+            &inno_key(),
+            &[],
+        );
+        let found = find_old_install(&m.folders, &registry, &[]);
+        assert_eq!(
+            found,
+            OldInstall {
+                inno: true,
+                ..OldInstall::default()
+            }
+        );
+
+        // GeneralsOnlineZH.exe in a game folder; a game folder without it is no old install.
+        let (_, game) = inno_install(&m);
+        let plain = m.root.join("Plain Zero Hour");
+        fs::create_dir_all(&plain).unwrap();
+        assert!(
+            !find_old_install(
+                &m.folders,
+                &FakeRegistry::default(),
+                std::slice::from_ref(&plain)
+            )
+            .found()
+        );
+        let found = find_old_install(&m.folders, &FakeRegistry::default(), &[plain, game]);
+        assert_eq!(
+            found,
+            OldInstall {
+                game_folder: true,
+                ..OldInstall::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_folder_without_velopacks_updater_is_no_old_install() {
+        let m = machine();
+        let foreign = m.folders.local_app_data.as_ref().unwrap().join(VELOPACK_ID);
+        write(&foreign.join("notes.txt"), b"keep");
+        assert!(!find_old_install(&m.folders, &FakeRegistry::default(), &[]).found());
+    }
+
+    #[test]
+    fn old_launcher_targets_are_the_velopack_folder_and_the_game_folder_launcher() {
+        for target in [
+            r"C:\Users\p\AppData\Local\GeneralsOnline.Launcher\GeneralsOnline.exe",
+            r"C:\Users\p\AppData\Local\generalsonline.launcher\current\Launcher.exe",
+            r"C:\Games\Zero Hour\GeneralsOnlineZH.exe",
+            r"D:\Steam\steamapps\common\ZH\generalsonlinezh.EXE",
+        ] {
+            assert!(is_old_launcher_target(Path::new(target)), "{target}");
+        }
+        for target in [
+            r"C:\Users\p\AppData\Local\GeneralsOnline\GenOnlineLauncher.exe",
+            r"C:\Games\Zero Hour\generals.exe",
+            r"C:\Games\GeneralsOnline.Launcher.txt",
+            r"C:\Program Files\Steam\steam.exe",
+        ] {
+            assert!(!is_old_launcher_target(Path::new(target)), "{target}");
+        }
+    }
+
+    #[test]
+    fn the_sandbox_folders_stay_below_the_sandbox() {
+        let root = Path::new(r"C:\Sandbox");
+        let folders = Folders::sandbox(root);
+        for folder in [
+            &folders.local_app_data,
+            &folders.desktop,
+            &folders.programs,
+            &folders.common_desktop,
+            &folders.common_programs,
+        ] {
+            assert!(folder.as_ref().unwrap().starts_with(root), "{folder:?}");
+        }
+        // The same stand-ins setup writes its shortcuts to.
+        let shortcuts = crate::shortcut::SystemShortcuts::sandbox(root);
+        assert_eq!(shortcuts.desktop, folders.desktop);
+        assert_eq!(shortcuts.programs, folders.programs);
+        assert!(!NoRegistry.exists(Hive::CurrentUser, View::Registry64, &velopack_key()));
     }
 
     #[test]

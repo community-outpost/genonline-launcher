@@ -67,6 +67,8 @@ export component App inherits Window {
     in property <string> finished-lead;
     in property <[string]> finished-chips;
     in property <bool> finished-restart;
+    // The INI fix failed (the install still finished).
+    in property <bool> finished-ini-failed;
     in property <string> install-error;
     // Home and Options: the installed executable and Community Patch, with a tone (green | tan | danger).
     in property <string> exe-text;
@@ -213,6 +215,7 @@ export component App inherits Window {
         finished-lead: root.finished-lead;
         finished-chips: root.finished-chips;
         finished-restart: root.finished-restart;
+        finished-ini-failed: root.finished-ini-failed;
         install-error: root.install-error;
         cancel-install => { root.cancel-install(); }
         retry-install => { root.retry-install(); }

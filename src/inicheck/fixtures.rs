@@ -117,3 +117,28 @@ pub fn zh_edge(dir: &Path) {
     );
     write(&dir.join("INIZH.big"), &big::build(&files));
 }
+
+/// 5: retail Generals, only `INI.big` (the synthetic base content).
+pub fn generals_plain(dir: &Path) {
+    write(&dir.join("INI.big"), &big::build(&base_files()));
+}
+
+/// The known-good fingerprint of synthetic files: the tests pass it to the retail check as the
+/// retail reference (the real one is `data/known_good.json`).
+pub fn fingerprint(files: &[(&str, &[u8])]) -> crate::inicheck::known_good::ArchiveFingerprint {
+    use sha2::{Digest, Sha256};
+    crate::inicheck::known_good::ArchiveFingerprint {
+        archive_sha256: String::new(),
+        archive_bytes: 0,
+        files: files
+            .iter()
+            .map(|(path, data)| {
+                let hash: String = Sha256::digest(data)
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect();
+                (crate::inicheck::paths::normalize_key(path), hash)
+            })
+            .collect(),
+    }
+}

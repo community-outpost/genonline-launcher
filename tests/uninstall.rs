@@ -229,6 +229,49 @@ fn interactive() -> Args {
     Args::default()
 }
 
+/// S10 + S16: a shortcut an upgrade took over keeps the old launcher's name, so the uninstall
+/// removes every link in the shortcut folders that starts the installed exe, whatever its name;
+/// links to anything else stay.
+#[test]
+fn an_uninstall_removes_taken_over_shortcuts_by_their_target() {
+    let sandbox = Sandbox::installed();
+    let desktop = sandbox.shortcuts.path(Place::Desktop).unwrap();
+    let programs = sandbox.shortcuts.path(Place::StartMenu).unwrap();
+    let taken_over = [
+        desktop.with_file_name("GeneralsOnline Launcher.lnk"),
+        programs.with_file_name("GeneralsOnline.lnk"),
+    ];
+    for link in &taken_over {
+        sandbox
+            .shortcuts
+            .write_at(link, &sandbox.paths.installed_exe())
+            .unwrap();
+    }
+    let game = sandbox
+        .dir
+        .path()
+        .join("Games")
+        .join("Zero Hour")
+        .join("game.dat");
+    let unrelated = desktop.with_file_name("Zero Hour.lnk");
+    sandbox.shortcuts.write_at(&unrelated, &game).unwrap();
+
+    let entry = FakeEntry::present();
+    let machine = FakeMachine::idle(sandbox.aside.path());
+    let outcome = perform(
+        &interactive(),
+        &sandbox.removal(&entry, &machine),
+        &FakePrompt::answering(Some(false)),
+    );
+    assert_eq!(outcome, Outcome::Removed);
+    for link in &taken_over {
+        assert!(!link.exists(), "{}", link.display());
+    }
+    assert_eq!(sandbox.shortcuts_exist(), [false, false]);
+    assert!(unrelated.exists());
+    sandbox.assert_untouched_outside();
+}
+
 /// S16: without the option, the shortcuts, the entry and the program files (exe, .old, Updates\)
 /// go; launcher.json, launcher-ui.json, queue.json, Logs\ and the content stay.
 #[test]
@@ -420,6 +463,35 @@ fn the_launcher_of_this_install_is_closed_by_its_path() {
     );
     assert_eq!(outcome, Outcome::Removed);
     assert_eq!(*machine.closed.borrow(), [21]);
+}
+
+/// A launcher started through the other spelling of the same folder (8.3 short name or long name,
+/// as Windows reports it in the process image) is still this install's launcher.
+#[test]
+fn the_launcher_is_found_through_short_and_long_folder_names() {
+    let sandbox = Sandbox::installed();
+    let entry = FakeEntry::present();
+    let installed = sandbox.paths.installed_exe();
+    let long_folder = fs::canonicalize(installed.parent().unwrap()).unwrap();
+    // What a process image shows: no `\\?\` prefix, the folder's real (long) name.
+    let long = PathBuf::from(
+        long_folder
+            .to_string_lossy()
+            .trim_start_matches(r"\\?\")
+            .to_owned(),
+    )
+    .join(installed.file_name().unwrap());
+    let machine = FakeMachine::running(
+        sandbox.aside.path(),
+        vec![image(31, "GenOnlineLauncher.exe", Some(&long))],
+    );
+    let outcome = perform(
+        &interactive(),
+        &sandbox.removal(&entry, &machine),
+        &FakePrompt::answering(Some(false)),
+    );
+    assert_eq!(outcome, Outcome::Removed);
+    assert_eq!(*machine.closed.borrow(), [31]);
 }
 
 /// The installed exe that waits for the `%TEMP%` copy cannot be deleted; it is set aside (moved

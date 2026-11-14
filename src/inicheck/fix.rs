@@ -2,14 +2,20 @@
 //!
 //! The engine loads every `*.big` below the game folder recursively, so a
 //! backup folder inside the game folder would still be loaded. Each moved file
-//! therefore gets a `.gicbak` suffix, which no `*.big` / `*.ini` mask matches.
+//! therefore gets a `.gobak` suffix, which no `*.big` / `*.ini` mask matches. Backups the
+//! standalone gen-ini-check made (`_gen-ini-check-backup`, `.gicbak`) are still put back by
+//! [`undo`].
 
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-pub const BACKUP_DIR: &str = "_gen-ini-check-backup";
-pub const SUFFIX: &str = ".gicbak";
+use crate::fsutil;
+
+pub const BACKUP_DIR: &str = "_GeneralsOnline-INI-backup";
+pub const SUFFIX: &str = ".gobak";
+/// Where the standalone gen-ini-check put its backups (still read for undo).
+pub const LEGACY_BACKUP_DIR: &str = "_gen-ini-check-backup";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Move {
@@ -21,6 +27,10 @@ pub struct Move {
 pub struct MoveLog {
     pub created: String,
     pub game_dir: PathBuf,
+    /// The other folders files were moved out of (Generals folder, user data); empty in logs of
+    /// the standalone tool.
+    #[serde(default)]
+    pub extra_roots: Vec<PathBuf>,
     pub moves: Vec<Move>,
 }
 
@@ -33,21 +43,46 @@ fn timestamp() -> String {
     format!("{y:04}{m:02}{d:02}-{hh:02}{mm:02}{ss:02}Z")
 }
 
-/// Picks the folder a file is backed up under: the game folder for its own
-/// files, otherwise the file's parent folder (e.g. Generals folder, user data).
-fn backup_base<'a>(
+/// Picks the folder a file is backed up under: the game folder for its own files, otherwise
+/// the extra root it lies in (Generals folder, user data). `None` for a file outside every root,
+/// or one reached through a junction or symbolic link below its root (never moved).
+fn backup_base(
     file: &Path,
-    game_dir: &'a Path,
-    extra_roots: &'a [PathBuf],
-) -> (PathBuf, PathBuf) {
+    game_dir: &Path,
+    extra_roots: &[PathBuf],
+) -> Option<(PathBuf, PathBuf)> {
     for root in std::iter::once(game_dir).chain(extra_roots.iter().map(|p| p.as_path())) {
         if let Ok(rel) = file.strip_prefix(root) {
-            return (root.to_path_buf(), rel.to_path_buf());
+            let safe = fsutil::is_strictly_within(root, file)
+                && fsutil::ensure_no_reparse_below(root, file).is_ok();
+            return safe.then(|| (root.to_path_buf(), rel.to_path_buf()));
         }
     }
-    let parent = file.parent().unwrap_or(Path::new(".")).to_path_buf();
-    let name = PathBuf::from(file.file_name().unwrap_or_default());
-    (parent, name)
+    None
+}
+
+/// The backup folders below `root` (Generals Online's and the standalone tool's).
+fn backup_dirs(root: &Path) -> [PathBuf; 2] {
+    [root.join(BACKUP_DIR), root.join(LEGACY_BACKUP_DIR)]
+}
+
+/// A log entry undo may carry out: `to` lies in a backup folder of one of `roots` and `from` in
+/// that same root (not in its backup folders), with no junction or symbolic link below the root
+/// on either path. `moves.json` sits in a folder other users may write to, so nothing else is
+/// trusted.
+fn safe_entry(entry: &Move, roots: &[PathBuf]) -> bool {
+    roots.iter().any(|root| {
+        let backups = backup_dirs(root);
+        backups
+            .iter()
+            .any(|backup| fsutil::is_strictly_within(backup, &entry.to))
+            && fsutil::is_strictly_within(root, &entry.from)
+            && !backups
+                .iter()
+                .any(|backup| fsutil::is_within_or_equal(backup, &entry.from))
+            && fsutil::ensure_no_reparse_below(root, &entry.from).is_ok()
+            && fsutil::ensure_no_reparse_below(root, &entry.to).is_ok()
+    })
 }
 
 fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -74,6 +109,7 @@ pub fn move_out(
     let mut log = MoveLog {
         created: stamp.clone(),
         game_dir: game_dir.to_path_buf(),
+        extra_roots: extra_roots.to_vec(),
         moves: Vec::new(),
     };
     let mut errors = Vec::new();
@@ -82,7 +118,13 @@ pub fn move_out(
         if !seen.insert(f.clone()) || !f.exists() {
             continue;
         }
-        let (root, rel) = backup_base(f, game_dir, extra_roots);
+        let Some((root, rel)) = backup_base(f, game_dir, extra_roots) else {
+            errors.push(format!(
+                "{}: not inside the game folders, or reached through a link; left in place",
+                f.display()
+            ));
+            continue;
+        };
         let mut to = root
             .join(BACKUP_DIR)
             .join(&stamp)
@@ -90,6 +132,13 @@ pub fn move_out(
             .into_os_string();
         to.push(SUFFIX);
         let to = PathBuf::from(to);
+        if fsutil::ensure_no_reparse_below(&root, &to).is_err() {
+            errors.push(format!(
+                "{}: the backup folder is a link; left in place",
+                f.display()
+            ));
+            continue;
+        }
         match move_file(f, &to) {
             Ok(()) => log.moves.push(Move {
                 from: f.clone(),
@@ -107,23 +156,23 @@ pub fn move_out(
         Ok(log)
     } else {
         Err(format!(
-            "moved {} file(s), but these failed (try running as administrator, or close programs using them):\n  {}",
+            "Moved {} file(s), but these could not be moved (close the game and any program using them):\n  {}",
             log.moves.len(),
             errors.join("\n  ")
         ))
     }
 }
 
-/// Most recent move log that still has files to restore.
+/// Most recent move log that still has files to restore (Generals Online's backups and the old
+/// gen-ini-check ones, newest first by their time stamp).
 pub fn latest_log(game_dir: &Path) -> Option<(PathBuf, MoveLog)> {
-    let base = game_dir.join(BACKUP_DIR);
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&base)
-        .ok()?
-        .flatten()
-        .map(|e| e.path())
+    let mut dirs: Vec<PathBuf> = [BACKUP_DIR, LEGACY_BACKUP_DIR]
+        .iter()
+        .filter_map(|name| std::fs::read_dir(game_dir.join(name)).ok())
+        .flat_map(|entries| entries.flatten().map(|e| e.path()))
         .filter(|p| p.join("moves.json").is_file())
         .collect();
-    dirs.sort();
+    dirs.sort_by_key(|dir| dir.file_name().map(|name| name.to_os_string()));
     for d in dirs.into_iter().rev() {
         if let Ok(t) = std::fs::read_to_string(d.join("moves.json"))
             && let Ok(log) = serde_json::from_str::<MoveLog>(&t)
@@ -138,12 +187,23 @@ pub fn latest_log(game_dir: &Path) -> Option<(PathBuf, MoveLog)> {
 /// Moves the files of the latest log back. Never overwrites.
 pub fn undo(game_dir: &Path) -> Result<Vec<Move>, String> {
     let Some((dir, log)) = latest_log(game_dir) else {
-        return Err("nothing to undo: no backup made by gen-ini-check was found".into());
+        return Err("Nothing to undo: no INI backup made by Generals Online was found.".into());
     };
     let mut restored = Vec::new();
     let mut errors = Vec::new();
+    let roots: Vec<PathBuf> = std::iter::once(game_dir.to_path_buf())
+        .chain(log.extra_roots.iter().cloned())
+        .collect();
     for m in &log.moves {
         if !m.to.exists() {
+            continue;
+        }
+        if !safe_entry(m, &roots) {
+            errors.push(format!(
+                "refused: {} -> {} is not a move inside the game folders",
+                m.to.display(),
+                m.from.display()
+            ));
             continue;
         }
         if m.from.exists() {
@@ -180,6 +240,131 @@ mod tests {
         let t = timestamp();
         assert_eq!(t.len(), 16, "{t}");
         assert!(t.ends_with('Z'));
+    }
+
+    /// L15 follow-up: backups and messages say Generals Online, and undo still puts back a
+    /// backup the standalone gen-ini-check made (`_gen-ini-check-backup`, `.gicbak`).
+    #[test]
+    fn backups_are_generals_online_and_old_backups_still_undo() {
+        assert_eq!(BACKUP_DIR, "_GeneralsOnline-INI-backup");
+        assert_eq!(SUFFIX, ".gobak");
+        let root = std::env::temp_dir().join(format!("gic-legacy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let game = root.join("game");
+        let file = game.join("990_Old.big");
+        let backup = game
+            .join(LEGACY_BACKUP_DIR)
+            .join("20250101-000000Z")
+            .join("990_Old.big.gicbak");
+        std::fs::create_dir_all(backup.parent().unwrap()).unwrap();
+        std::fs::write(&backup, b"old").unwrap();
+        let log = MoveLog {
+            created: "20250101-000000Z".into(),
+            game_dir: game.clone(),
+            extra_roots: Vec::new(),
+            moves: vec![Move {
+                from: file.clone(),
+                to: backup.clone(),
+            }],
+        };
+        std::fs::write(
+            backup.parent().unwrap().join("moves.json"),
+            serde_json::to_string(&log).unwrap(),
+        )
+        .unwrap();
+        assert!(latest_log(&game).is_some());
+        let restored = undo(&game).unwrap();
+        assert_eq!(restored.len(), 1);
+        assert_eq!(std::fs::read(&file).unwrap(), b"old");
+        assert!(!backup.exists());
+        // Nothing left: the message names Generals Online, not the old tool.
+        let message = undo(&game).unwrap_err();
+        assert!(message.contains("Generals Online"), "{message}");
+        assert!(!message.contains("gen-ini-check"), "{message}");
+        // A new backup goes to the Generals Online folder.
+        let log = move_out(&game, &[], std::slice::from_ref(&file)).unwrap();
+        assert!(log.moves[0].to.starts_with(game.join(BACKUP_DIR)));
+        assert!(log.moves[0].to.to_string_lossy().ends_with(".gobak"));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A6: undo trusts nothing in `moves.json` (other users can write it): an entry that would
+    /// move a backup to a folder outside the game folders, or from outside the backup folder, is
+    /// refused and reported; nothing is created outside.
+    #[test]
+    fn undo_refuses_a_tampered_log() {
+        let root = std::env::temp_dir().join(format!("gic-tamper-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let game = root.join("game");
+        let outside = root.join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        let stamp = game.join(BACKUP_DIR).join("20260101-000000Z");
+        std::fs::create_dir_all(&stamp).unwrap();
+        let backup = stamp.join("evil.dll.gobak");
+        std::fs::write(&backup, b"payload").unwrap();
+        let elsewhere = outside.join("source.txt");
+        std::fs::write(&elsewhere, b"not a backup").unwrap();
+        let log = MoveLog {
+            created: "20260101-000000Z".into(),
+            game_dir: game.clone(),
+            extra_roots: Vec::new(),
+            moves: vec![
+                // Out of the game folder.
+                Move {
+                    from: outside.join("evil.dll"),
+                    to: backup.clone(),
+                },
+                // From somewhere that is not a backup folder.
+                Move {
+                    from: game.join("stolen.txt"),
+                    to: elsewhere.clone(),
+                },
+            ],
+        };
+        std::fs::write(
+            stamp.join("moves.json"),
+            serde_json::to_string(&log).unwrap(),
+        )
+        .unwrap();
+        let error = undo(&game).unwrap_err();
+        assert!(error.contains("refused"), "{error}");
+        assert!(!outside.join("evil.dll").exists());
+        assert!(backup.exists() && elsewhere.exists());
+        assert!(!game.join("stolen.txt").exists());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A5: a file outside the roots, or reached through a junction below a root, is never moved.
+    #[test]
+    fn move_out_refuses_files_outside_or_through_a_junction() {
+        let root = std::env::temp_dir().join(format!("gic-junction-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let game = root.join("game");
+        let outside = root.join("outside");
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let victim = outside.join("Armor.ini");
+        std::fs::write(&victim, b"x").unwrap();
+        let link = game.join("Linked");
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&outside)
+            .output()
+            .is_ok_and(|o| o.status.success());
+        let mut files = vec![victim.clone()];
+        if made {
+            files.push(link.join("Armor.ini"));
+        } else {
+            eprintln!("skipped the junction part: cannot create a directory junction here");
+        }
+        let error = move_out(&game, &[], &files).unwrap_err();
+        assert!(error.contains("left in place"), "{error}");
+        assert!(victim.exists());
+        if made {
+            std::fs::remove_dir(&link).unwrap();
+        }
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]

@@ -8,12 +8,28 @@
 //!    and verified into the staging folder (always deleted again) and the job is sent to the
 //!    waiting helper over its pipe (`jobpipe`); its result is the line's state. A helper that
 //!    exits or a broken pipe fails the remaining administrator lines.
-//! 2. The launcher line: the shortcuts chosen on Ready, the anti-cheat choice (`plugins.anticheat`
+//!    "Fix common problems" (S17) is one of these lines when a chosen game folder needs write
+//!    access: one job per game (`grant_generals_folder_access`, `grant_zero_hour_folder_access`),
+//!    only for a game whose chosen folder setup's preview expects the helper to open; the job
+//!    names the game, never a path.
+//! 2. The INI fix (S14), for each game folder whose retail INI check found extra or loose files to
+//!    move aside (Generals first): unelevated, after the administrator part made the folder
+//!    writable and before the launcher line. It runs the retail check again and moves only what
+//!    that fresh check names (`inicheck::retail::fix`). A failed INI fix never fails the install:
+//!    its line shows Failed and Finished says so; the launcher's health check can offer it again.
+//! 3. The launcher line: the shortcuts chosen on Ready, the anti-cheat choice (`plugins.anticheat`
 //!    of settings.json) and, last, the setup itself (`app_state::finish_setup`: launcher.json's
 //!    `send_crash_reports`, launcher-ui.json, the Zero Hour folder). The setup counts as finished
 //!    only once that save succeeded.
-//! 3. The game lines continue in the launcher: its home downloads and installs Generals Online
+//! 4. The game lines continue in the launcher: its home downloads and installs Generals Online
 //!    for the game ("Update and play"), so setup does not duplicate it.
+//!
+//! An upgrade from an old launcher (S3, S10) only has the launcher line, after the
+//! `retire_old_launcher_machine` job when the Inno install's all-users pieces must go (the only
+//! prompt). Instead of the shortcut switches it takes over the old launcher's shortcuts
+//! ([`Takeover`]); the game folder and the anti-cheat choice stay as the old launcher left them.
+//! After the launcher line, fresh install or upgrade, the old Velopack launcher is retired
+//! (LAUNCHER_LIFECYCLE §2.3).
 //!
 //! Cancel stops before the next item. Every side effect goes through [`InstallSystem`], so tests
 //! never elevate, run an installer or write the real desktop, Start menu or registry.
@@ -22,7 +38,7 @@ use crate::{
     app_state::{self, AntiCheat, Game, ReadyItem, ReadyStep, Session, SetupChoice, Validation},
     config::UpdaterSettings,
     eac::EacLocations,
-    fsutil, jobpipe, log,
+    fsutil, jobpipe, legacy, log,
     paths::AppPaths,
     settings::json::{GameSettingsFile, LauncherSettingsFile},
     shortcut::{Place, ShortcutWriter},
@@ -51,6 +67,8 @@ pub enum LineState {
     Failed,
     /// Continues in the launcher (the game downloads).
     Later,
+    /// Nothing setup can do: the INI fix of a folder setup cannot make writable.
+    Skipped,
 }
 
 /// What the Install click does, taken from the session when it is clicked.
@@ -63,7 +81,19 @@ pub struct Plan {
     pub desktop_shortcut: bool,
     pub start_menu_shortcut: bool,
     pub choice: SetupChoice,
-    pub anticheat: AntiCheat,
+    /// The anti-cheat after setup: the one chosen on a fresh install (saved to settings.json),
+    /// the one the old launcher recorded on an upgrade (kept as it is; `None` when none was).
+    pub anticheat: Option<AntiCheat>,
+    /// An upgrade from an old launcher (S3, S10): only the launcher is replaced, the old
+    /// launcher's shortcuts are pointed at it, nothing happens with the games.
+    pub upgrade: bool,
+    /// The game folders whose INI files the retail INI fix moves aside (S14), Generals first;
+    /// empty when there is nothing to fix, on an upgrade, and for a folder setup cannot make
+    /// writable.
+    pub ini_fix: Vec<(Game, PathBuf)>,
+    /// The games whose folders the helper opens for `Users` (S17), Generals first; empty on an
+    /// upgrade.
+    pub access: Vec<Game>,
 }
 
 impl Plan {
@@ -71,10 +101,18 @@ impl Plan {
     pub fn from_session(session: &Session) -> Result<Self, Validation> {
         let choice = session.choice()?;
         let steps = session.ready_steps();
+        let access: Vec<Game> = if session.upgrade {
+            Vec::new()
+        } else {
+            app_state::SETUP_GAMES
+                .into_iter()
+                .filter(|game| session.fixes.write_access.contains(game))
+                .collect()
+        };
         let jobs = steps
             .iter()
             .filter(|step| step.admin && !step.done)
-            .filter_map(|step| job_of(step.item))
+            .flat_map(|step| jobs_of(step.item, &access))
             .collect();
         let shortcuts = session.offers_shortcuts();
         Ok(Self {
@@ -82,8 +120,31 @@ impl Plan {
             jobs,
             desktop_shortcut: shortcuts && session.ready.desktop_shortcut,
             start_menu_shortcut: shortcuts && session.ready.start_menu_shortcut,
-            choice,
-            anticheat: session.anticheat(),
+            choice: choice.clone(),
+            anticheat: if session.upgrade {
+                session.anticheat
+            } else {
+                Some(session.anticheat())
+            },
+            upgrade: session.upgrade,
+            ini_fix: if session.upgrade {
+                Vec::new()
+            } else {
+                session
+                    .fixes
+                    .ini
+                    .iter()
+                    .filter(|fix| !fix.blocked)
+                    .filter_map(|fix| {
+                        let folder = match fix.game {
+                            Game::ZeroHour => choice.game_directory.clone(),
+                            Game::Generals => choice.generals_directory.clone(),
+                        };
+                        folder.map(|folder| (fix.game, folder))
+                    })
+                    .collect()
+            },
+            access,
         })
     }
 
@@ -107,13 +168,94 @@ impl Plan {
     }
 }
 
-/// The administrator job of a Ready line.
-fn job_of(item: ReadyItem) -> Option<Job> {
+/// The administrator jobs of a Ready line; "Fix common problems" has one folder access job per
+/// game in `access`.
+fn jobs_of(item: ReadyItem, access: &[Game]) -> Vec<Job> {
     match item {
-        ReadyItem::Runtime => Some(Job::InstallRuntime),
-        ReadyItem::EasyAntiCheat => Some(Job::InstallEac),
-        ReadyItem::Launcher | ReadyItem::Game(_) => None,
+        ReadyItem::Runtime => vec![Job::InstallRuntime],
+        ReadyItem::EasyAntiCheat => vec![Job::InstallEac],
+        ReadyItem::OldLauncher => vec![Job::RetireOldLauncherMachine],
+        ReadyItem::CommonFixes => access
+            .iter()
+            .map(|&game| Job::folder_access(game))
+            .collect(),
+        ReadyItem::Launcher | ReadyItem::Game(_) => Vec::new(),
     }
+}
+
+/// The old launcher's shortcuts an upgrade points at the new exe (S10, LAUNCHER_LIFECYCLE §2.3),
+/// found before anything ran (the administrator job removes the all-users ones).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Takeover {
+    /// Shortcuts in the player's own desktop and Start menu that start the old launcher: each
+    /// is rewritten in place (same name and folder, new target and icon).
+    pub rewrite: Vec<PathBuf>,
+    /// Where the Inno install's all-users shortcut is (desktop, Start menu), which the
+    /// `retire_old_launcher_machine` job removes: a per-user shortcut replaces each.
+    pub replace: Vec<Place>,
+}
+
+/// Looks for the shortcuts an upgrade takes over (read-only). `machine`: the
+/// `retire_old_launcher_machine` job runs, so the all-users shortcuts are replaced.
+pub fn find_takeover(
+    folders: &legacy::Folders,
+    shortcuts: &dyn ShortcutWriter,
+    machine: bool,
+) -> Takeover {
+    let mut takeover = Takeover::default();
+    for dir in [&folders.desktop, &folders.programs].into_iter().flatten() {
+        let entries = match fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(error) => {
+                if error.kind() != io::ErrorKind::NotFound {
+                    log::warning(
+                        AREA,
+                        &format!(
+                            "Could not look for old shortcuts in {}: {error}",
+                            dir.display()
+                        ),
+                    );
+                }
+                continue;
+            }
+        };
+        for entry in entries.flatten() {
+            let link = entry.path();
+            let is_link = link
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+                && entry.file_type().is_ok_and(|kind| kind.is_file());
+            if !is_link {
+                continue;
+            }
+            match shortcuts.target(&link) {
+                Ok(Some(target)) if legacy::is_old_launcher_target(&target) => {
+                    takeover.rewrite.push(link);
+                }
+                Ok(_) => {}
+                // An unreadable link is left as it is.
+                Err(error) => log::warning(
+                    AREA,
+                    &format!("Could not read the shortcut {}: {error}", link.display()),
+                ),
+            }
+        }
+    }
+    takeover.rewrite.sort();
+    if machine {
+        for (dir, place) in [
+            (&folders.common_desktop, Place::Desktop),
+            (&folders.common_programs, Place::StartMenu),
+        ] {
+            if dir
+                .as_ref()
+                .is_some_and(|dir| dir.join(legacy::INNO_SHORTCUT).is_file())
+            {
+                takeover.replace.push(place);
+            }
+        }
+    }
+    takeover
 }
 
 /// Why the elevated helper is not running.
@@ -137,6 +279,15 @@ pub trait InstallSystem: Send + Sync {
     fn running_exe(&self) -> PathBuf;
     /// The Apps & features entry; `None` for a `--data-dir` sandbox (`uninstall::entry_store`).
     fn uninstall_entry(&self) -> Option<&dyn EntryStore>;
+    /// Where the old launchers' pieces are looked for (`legacy::Folders::sandbox` under
+    /// `--data-dir`).
+    fn legacy_folders(&self) -> &legacy::Folders;
+    /// The registry of the old launchers' uninstall entries (`legacy::NoRegistry` under
+    /// `--data-dir`).
+    fn legacy_registry(&self) -> &dyn legacy::Registry;
+    /// The retail INI fix of `game`'s folder, unelevated: runs the retail check again and moves
+    /// aside what that check names (with undo). Returns how many files were moved.
+    fn fix_ini(&self, game: Game, folder: &Path) -> Result<usize, String>;
 }
 
 /// The running elevated helper. Dropping it ends the session (and removes the staging folder).
@@ -174,11 +325,14 @@ pub struct Finished {
     /// The Start menu shortcut was created ("Generals Online is in your Start menu.").
     pub start_menu_shortcut: bool,
     pub games: Vec<Game>,
-    pub anticheat: AntiCheat,
+    /// `None` after an upgrade from a launcher that recorded no anti-cheat choice.
+    pub anticheat: Option<AntiCheat>,
     /// An installer asked for a Windows restart.
     pub restart_required: bool,
     /// The Zero Hour folder setup saved; `None` when Zero Hour was not set up.
     pub zero_hour: Option<PathBuf>,
+    /// The INI fix failed (the install still finished; the launcher can offer it again).
+    pub ini_fix_failed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -237,9 +391,27 @@ pub fn run(
     cancel: &Cancel,
     events: &(dyn Fn(Event) + Send + Sync),
 ) -> Outcome {
+    // The old launcher's shortcuts, found before the administrator job removes the all-users
+    // ones (an upgrade only).
+    let takeover = if plan.upgrade {
+        find_takeover(
+            system.legacy_folders(),
+            system.shortcuts(),
+            plan.jobs.contains(&Job::RetireOldLauncherMachine),
+        )
+    } else {
+        Takeover::default()
+    };
     let total = plan.steps.len().max(1) as f32;
     let mut completed = plan.steps.iter().filter(|step| step.done).count();
     let mut restart_required = false;
+    // "Fix common problems": its line stays Working after its administrator job while the INI
+    // fix is still to run.
+    let fixes_line = plan
+        .steps
+        .iter()
+        .position(|step| step.item == ReadyItem::CommonFixes);
+    let ini_pending = |index: usize| !plan.ini_fix.is_empty() && fixes_line == Some(index);
     events(Event::Fraction(completed as f32 / total));
 
     // 1. The administrator part. The prompt comes first, before anything is downloaded or
@@ -251,7 +423,11 @@ pub fn run(
             .iter()
             .enumerate()
             .filter(|(_, step)| step.admin && !step.done)
-            .filter_map(|(index, step)| job_of(step.item).map(|job| (index, job)))
+            .flat_map(|(index, step)| {
+                jobs_of(step.item, &plan.access)
+                    .into_iter()
+                    .map(move |job| (index, job))
+            })
             .collect();
         let first = admin.first().map_or(0, |(index, _)| *index);
         if cancel.is_cancelled() {
@@ -308,6 +484,7 @@ pub fn run(
                     ok: false,
                     restart_required: false,
                     message: Some(error.to_string()),
+                    folders: Vec::new(),
                 },
                 Ok(()) => match session.run(job) {
                     Ok(result) => result,
@@ -326,16 +503,21 @@ pub fn run(
                 },
             };
             restart_required |= result.restart_required;
-            events(Event::Line(
-                index,
-                if result.ok {
-                    LineState::Done
-                } else {
-                    LineState::Failed
-                },
-            ));
+            // A line with several jobs (two folder access jobs) is done after its last one; a
+            // failed job fails it at once.
+            let last_of_line = admin
+                .get(position + 1)
+                .is_none_or(|&(next, _)| next != index);
+            let line_failed = failure.as_ref().is_some_and(|(line, _)| *line == index);
+            if !result.ok {
+                events(Event::Line(index, LineState::Failed));
+            } else if last_of_line && !line_failed && !ini_pending(index) {
+                events(Event::Line(index, LineState::Done));
+            }
             if result.ok {
-                completed += 1;
+                if last_of_line && !line_failed {
+                    completed += 1;
+                }
             } else if failure.is_none() {
                 let message = result
                     .message
@@ -353,7 +535,46 @@ pub fn run(
         }
     }
 
-    // 2. The launcher: shortcuts, the anti-cheat choice, then the setup itself (last, so the
+    // 2. The INI fix: unelevated, now that the folder is writable. A failure is shown on its
+    // line and on Finished, but never fails the install.
+    let mut ini_fix_failed = false;
+    if let Some(line) = fixes_line {
+        if cancel.is_cancelled() {
+            return Outcome::Cancelled { line };
+        }
+        if !plan.ini_fix.is_empty() {
+            events(Event::Current(line));
+            events(Event::Line(line, LineState::Working));
+            for (game, folder) in &plan.ini_fix {
+                match system.fix_ini(*game, folder) {
+                    Ok(moved) => log::info(
+                        AREA,
+                        &format!("INI fix of {game:?}: moved {moved} file(s) aside"),
+                    ),
+                    Err(message) => {
+                        log::warning(AREA, &format!("The INI fix of {game:?} failed: {message}"));
+                        ini_fix_failed = true;
+                    }
+                }
+            }
+            let state = if ini_fix_failed {
+                LineState::Failed
+            } else {
+                LineState::Done
+            };
+            events(Event::Line(line, state));
+            if !plan.steps[line].admin {
+                completed += 1;
+            }
+        } else if !plan.steps[line].admin {
+            // A folder setup cannot make writable: its INI fix is skipped.
+            events(Event::Line(line, LineState::Skipped));
+            completed += 1;
+        }
+        events(Event::Fraction(completed as f32 / total));
+    }
+
+    // 3. The launcher: shortcuts, the anti-cheat choice, then the setup itself (last, so the
     // setup only counts as finished when everything before it worked).
     let launcher = plan
         .steps
@@ -365,7 +586,7 @@ pub fn run(
     }
     events(Event::Current(launcher));
     events(Event::Line(launcher, LineState::Working));
-    let saved = save_launcher(plan, paths, updater, system);
+    let saved = save_launcher(plan, &takeover, paths, updater, system);
     if let Err(error) = saved {
         log::error(AREA, "Could not finish the setup", &error);
         events(Event::Line(launcher, LineState::Failed));
@@ -375,8 +596,12 @@ pub fn run(
         };
     }
     events(Event::Line(launcher, LineState::Done));
+    // The old Velopack launcher goes now that the new one is in place (LAUNCHER_LIFECYCLE
+    // §2.3); on a first run it was left alone at start-up. Not undone with the line: it only
+    // runs after the line succeeded, and a step that fails is retried at the next start.
+    legacy::retire_user_installs_in(system.legacy_folders(), system.legacy_registry());
 
-    // 3. The games continue in the launcher (its home installs Generals Online for them).
+    // 4. The games continue in the launcher (its home installs Generals Online for them).
     for (index, step) in plan.steps.iter().enumerate() {
         if matches!(step.item, ReadyItem::Game(_)) {
             events(Event::Line(index, LineState::Later));
@@ -393,16 +618,27 @@ pub fn run(
                 || plan.choice.start_game().unwrap_or_default(),
                 |state| state.game,
             ),
-        start_menu_shortcut: plan.start_menu_shortcut,
+        start_menu_shortcut: plan.start_menu_shortcut
+            || takeover.replace.contains(&Place::StartMenu)
+            || takeover.rewrite.iter().any(|link| {
+                system
+                    .legacy_folders()
+                    .programs
+                    .as_deref()
+                    .is_some_and(|programs| link.parent() == Some(programs))
+            }),
         games: plan.choice.games(),
         anticheat: plan.anticheat,
         restart_required,
         zero_hour: plan.choice.game_directory.clone(),
+        ini_fix_failed,
     })
 }
 
 /// The launcher line: the installed copy of the launcher and its Apps & features entry (S15),
-/// the chosen shortcuts (to the installed copy), the anti-cheat choice and the setup.
+/// the old launcher's `launcher.json` moved over, the chosen shortcuts (to the installed copy),
+/// an upgrade's taken-over shortcuts (S10), the anti-cheat choice (not on an upgrade) and the
+/// setup.
 ///
 /// Everything that can be checked is checked before anything is written (`preflight`). Every file
 /// the line writes is remembered first and put back byte for byte when a later write fails, so a
@@ -411,6 +647,7 @@ pub fn run(
 /// very last write of `finish_setup`.
 fn save_launcher(
     plan: &Plan,
+    takeover: &Takeover,
     paths: &AppPaths,
     updater: &UpdaterSettings,
     system: &dyn InstallSystem,
@@ -426,13 +663,16 @@ fn save_launcher(
     let mut files = vec![
         paths.settings_json(),
         paths.launcher_json(),
+        paths.old_launcher_json(),
         paths.ui_state(),
     ];
     files.extend(
         places
             .iter()
+            .chain(&takeover.replace)
             .filter_map(|&place| system.shortcuts().path(place)),
     );
+    files.extend(takeover.rewrite.iter().cloned());
     let snapshot = Snapshot::take(&files)?;
     let entry = system.uninstall_entry();
     let previous_entry = entry.map(|entry| entry.read()).transpose()?.flatten();
@@ -452,11 +692,38 @@ fn save_launcher(
                 "Sandbox (--data-dir): the Apps & features entry is not written",
             ),
         }
+        // The old launcher's launcher.json (Documents) moves now, not at start-up (§2.3).
+        if app_state::move_launcher_json(paths)? {
+            log::info(AREA, "Moved launcher.json to LocalAppData");
+        }
         for &place in &places {
             let link = system.shortcuts().write(place, &installed.installed)?;
             log::info(AREA, &format!("Created the shortcut {}", link.display()));
         }
-        save_anticheat(paths, plan.anticheat)?;
+        // An upgrade keeps the old launcher's shortcuts, pointed at the new exe (S10).
+        for link in &takeover.rewrite {
+            system.shortcuts().write_at(link, &installed.installed)?;
+            log::info(
+                AREA,
+                &format!(
+                    "Pointed the old shortcut {} at the launcher",
+                    link.display()
+                ),
+            );
+        }
+        for &place in &takeover.replace {
+            let link = system.shortcuts().write(place, &installed.installed)?;
+            log::info(
+                AREA,
+                &format!(
+                    "Replaced the old all-users shortcut with {}",
+                    link.display()
+                ),
+            );
+        }
+        if let Some(anticheat) = plan.anticheat {
+            save_anticheat(paths, anticheat)?;
+        }
         app_state::finish_setup(paths, updater, &plan.choice)
     })();
     match &written {
@@ -733,6 +1000,10 @@ pub struct SystemInstall {
     pub shortcuts: Box<dyn ShortcutWriter>,
     /// `uninstall::entry_store(&paths)`: `None` in a sandbox.
     pub uninstall_entry: Option<Box<dyn EntryStore>>,
+    /// `legacy::Folders::system()`, or `legacy::Folders::sandbox` in a sandbox.
+    pub legacy_folders: legacy::Folders,
+    /// `legacy::SystemRegistry`, or `legacy::NoRegistry` in a sandbox.
+    pub legacy_registry: Box<dyn legacy::Registry + Send + Sync>,
 }
 
 impl SystemInstall {
@@ -809,6 +1080,24 @@ impl InstallSystem for SystemInstall {
     fn uninstall_entry(&self) -> Option<&dyn EntryStore> {
         self.uninstall_entry.as_deref()
     }
+
+    fn legacy_folders(&self) -> &legacy::Folders {
+        &self.legacy_folders
+    }
+
+    fn legacy_registry(&self) -> &dyn legacy::Registry {
+        self.legacy_registry.as_ref()
+    }
+
+    /// A `--data-dir` sandbox never changes a game folder.
+    fn fix_ini(&self, game: Game, folder: &Path) -> Result<usize, String> {
+        if self.paths.override_root().is_some() {
+            log::info(AREA, "Sandbox (--data-dir): the INI fix is not run");
+            return Ok(0);
+        }
+        crate::inicheck::retail::fix(folder, app_state::retail_reference(game))
+            .map(|moves| moves.len())
+    }
 }
 
 /// The running `--serve-jobs` helper of [`SystemInstall`].
@@ -865,7 +1154,10 @@ impl AdminSession for SystemSession<'_> {
                     cancel,
                 ))?;
             }
-            Job::InstallEac | Job::RetireOldLauncherMachine => {}
+            Job::GrantGeneralsFolderAccess
+            | Job::GrantZeroHourFolderAccess
+            | Job::InstallEac
+            | Job::RetireOldLauncherMachine => {}
         }
         cancel.check()?;
         progress(1.0);
@@ -925,6 +1217,10 @@ mod tests {
         dir: Option<PathBuf>,
         /// This place fails to write.
         fail: Option<Place>,
+        /// Every link rewritten in place.
+        rewritten: Mutex<Vec<PathBuf>>,
+        /// This link fails to be rewritten.
+        fail_at: Option<PathBuf>,
     }
 
     impl ShortcutWriter for FakeShortcuts {
@@ -937,7 +1233,7 @@ mod tests {
                 .path(place)
                 .unwrap_or_else(|| PathBuf::from(format!("{place:?}.lnk")));
             if self.dir.is_some() {
-                fs::write(&link, b"new link").unwrap();
+                fs::write(&link, target.to_string_lossy().as_bytes()).unwrap();
             }
             self.written.lock().unwrap().push(place);
             self.targets.lock().unwrap().push(target.to_path_buf());
@@ -948,6 +1244,22 @@ mod tests {
             self.dir
                 .as_ref()
                 .map(|dir| dir.join(format!("{place:?}.lnk")))
+        }
+
+        /// A fake link holds its target as text.
+        fn target(&self, link: &Path) -> io::Result<Option<PathBuf>> {
+            Ok(Some(PathBuf::from(fs::read_to_string(link)?)))
+        }
+
+        fn write_at(&self, link: &Path, target: &Path) -> io::Result<()> {
+            assert!(target.ends_with("GenOnlineLauncher.exe"));
+            assert!(link.exists(), "only an existing link is rewritten");
+            if self.fail_at.as_deref() == Some(link) {
+                return Err(io::Error::other("the shortcut is read-only"));
+            }
+            fs::write(link, target.to_string_lossy().as_bytes())?;
+            self.rewritten.lock().unwrap().push(link.to_path_buf());
+            Ok(())
         }
     }
 
@@ -964,6 +1276,8 @@ mod tests {
         Finish,
         /// The session ended (helper gone, staging removed).
         End,
+        /// The INI fix of this folder (unelevated).
+        FixIni(Game, PathBuf),
     }
 
     type Answer = Box<dyn Fn(Job, &Cancel) -> Result<JobResult, String> + Send + Sync>;
@@ -986,6 +1300,54 @@ mod tests {
         entry: Option<FakeEntry>,
         /// Overrides the running exe.
         running: Option<PathBuf>,
+        /// The old launchers' folders (none by default).
+        folders: legacy::Folders,
+        registry: FakeRegistry,
+        /// The INI fix fails with this message.
+        ini_fails: Option<String>,
+    }
+
+    /// The old launchers' uninstall entries in memory.
+    #[derive(Default)]
+    struct FakeRegistry {
+        keys: Mutex<Vec<(crate::registry::Hive, String)>>,
+    }
+
+    impl FakeRegistry {
+        fn has(&self, hive: crate::registry::Hive, key: &str) -> bool {
+            self.keys
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(h, k)| *h == hive && k.eq_ignore_ascii_case(key))
+        }
+    }
+
+    impl legacy::Registry for FakeRegistry {
+        fn exists(&self, hive: crate::registry::Hive, _: crate::registry::View, key: &str) -> bool {
+            self.has(hive, key)
+        }
+        fn read_string(
+            &self,
+            _: crate::registry::Hive,
+            _: crate::registry::View,
+            _: &str,
+            _: &str,
+        ) -> Option<String> {
+            None
+        }
+        fn delete_tree(
+            &self,
+            hive: crate::registry::Hive,
+            _: crate::registry::View,
+            key: &str,
+        ) -> io::Result<()> {
+            self.keys
+                .lock()
+                .unwrap()
+                .retain(|(h, k)| !(*h == hive && k.eq_ignore_ascii_case(key)));
+            Ok(())
+        }
     }
 
     /// The uninstall entry in memory.
@@ -1039,6 +1401,9 @@ mod tests {
                 },
                 entry: Some(FakeEntry::default()),
                 running: None,
+                folders: legacy::Folders::default(),
+                registry: FakeRegistry::default(),
+                ini_fails: None,
             }
         }
 
@@ -1157,6 +1522,19 @@ mod tests {
         fn uninstall_entry(&self) -> Option<&dyn EntryStore> {
             self.entry.as_ref().map(|entry| entry as &dyn EntryStore)
         }
+        fn legacy_folders(&self) -> &legacy::Folders {
+            &self.folders
+        }
+        fn legacy_registry(&self) -> &dyn legacy::Registry {
+            &self.registry
+        }
+        fn fix_ini(&self, game: Game, folder: &Path) -> Result<usize, String> {
+            self.record(Call::FixIni(game, folder.to_path_buf()));
+            match &self.ini_fails {
+                Some(message) => Err(message.clone()),
+                None => Ok(2),
+            }
+        }
     }
 
     fn ok(job: Job) -> JobResult {
@@ -1165,6 +1543,7 @@ mod tests {
             ok: true,
             restart_required: false,
             message: None,
+            folders: Vec::new(),
         }
     }
 
@@ -1174,6 +1553,7 @@ mod tests {
             ok: false,
             restart_required: false,
             message: Some("exit code 1603".to_owned()),
+            folders: Vec::new(),
         }
     }
 
@@ -1408,9 +1788,10 @@ mod tests {
                 start_game: Game::ZeroHour,
                 start_menu_shortcut: true,
                 games: vec![Game::Generals, Game::ZeroHour],
-                anticheat: AntiCheat::Easy,
+                anticheat: Some(AntiCheat::Easy),
                 restart_required: false,
                 zero_hour: Some(fx.zero_hour.clone()),
+                ini_fix_failed: false,
             }
         );
         assert_eq!(
@@ -1980,5 +2361,664 @@ mod tests {
             Opening::InProcess
         );
         assert!(platform.started.lock().unwrap().is_empty());
+    }
+
+    // --- The upgrade from an old launcher (T6: S3, S10) ---------------------------------------
+
+    const UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+
+    /// The old launchers' folders below the fixture (never the real machine).
+    fn old_machine(fx: &Fixture) -> legacy::Folders {
+        let folders = legacy::Folders::sandbox(&fx.zero_hour.parent().unwrap().join("machine"));
+        for dir in [
+            &folders.local_app_data,
+            &folders.desktop,
+            &folders.programs,
+            &folders.common_desktop,
+            &folders.common_programs,
+        ] {
+            fs::create_dir_all(dir.as_ref().unwrap()).unwrap();
+        }
+        folders
+    }
+
+    impl FakeSystem {
+        fn with_old_machine(mut self, folders: legacy::Folders) -> Self {
+            self.folders = folders;
+            self
+        }
+
+        fn with_key(self, hive: crate::registry::Hive, key: &str) -> Self {
+            self.registry
+                .keys
+                .lock()
+                .unwrap()
+                .push((hive, key.to_owned()));
+            self
+        }
+
+        fn rewritten(&self) -> Vec<PathBuf> {
+            self.shortcuts.rewritten.lock().unwrap().clone()
+        }
+    }
+
+    /// The upgrade's Ready step: the old launcher's Zero Hour folder and its anti-cheat choice.
+    fn upgrade(fx: &Fixture, machine: bool, anticheat: Option<AntiCheat>) -> Session {
+        Session {
+            stage: Stage::Ready,
+            language: Language::German,
+            game_directory: fx.zero_hour.to_string_lossy().into_owned(),
+            zero_hour: found(&fx.zero_hour, Game::ZeroHour),
+            anticheat,
+            upgrade: true,
+            retire_machine: machine,
+            ..Session::default()
+        }
+    }
+
+    /// A fake shell link (it holds its target as text).
+    fn old_link(path: &Path, target: &Path) {
+        fs::write(path, target.to_string_lossy().as_bytes()).unwrap();
+    }
+
+    fn files_in(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// S3: an upgrade only replaces the launcher: no game, runtime or Easy Anti-Cheat line or job,
+    /// and Windows asks only when the Inno install's all-users pieces must go.
+    #[test]
+    fn an_upgrade_installs_only_the_launcher_and_asks_only_for_the_inno_pieces() {
+        let fx = fixture();
+        let session = upgrade(&fx, false, Some(AntiCheat::Easy));
+        let plan = Plan::from_session(&session).unwrap();
+        assert!(plan.upgrade);
+        assert_eq!(plan.steps.len(), 1);
+        assert_eq!(plan.steps[0].item, ReadyItem::Launcher);
+        assert!(plan.jobs.is_empty());
+        assert!(!plan.needs_admin());
+        let system = FakeSystem::accepting();
+        let (outcome, events) = install(&fx, &session, &system);
+        let Outcome::Finished(finished) = outcome else {
+            panic!("{outcome:?}")
+        };
+        assert!(system.calls().is_empty());
+        assert!(!events.contains(&Event::Line(0, LineState::Later)));
+        assert_eq!(finished.games, [Game::ZeroHour]);
+
+        // The Inno install: one prompt, for its all-users pieces only.
+        let session = upgrade(&fx, true, Some(AntiCheat::Easy));
+        let plan = Plan::from_session(&session).unwrap();
+        let items: Vec<ReadyItem> = plan.steps.iter().map(|step| step.item).collect();
+        assert_eq!(items, [ReadyItem::OldLauncher, ReadyItem::Launcher]);
+        assert_eq!(plan.jobs, [Job::RetireOldLauncherMachine]);
+        let system = FakeSystem::accepting();
+        let (outcome, _) = install(&fx, &session, &system);
+        assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
+        assert_eq!(
+            system.calls(),
+            [
+                Call::Elevate(vec![Job::RetireOldLauncherMachine]),
+                Call::Stage(Job::RetireOldLauncherMachine),
+                Call::Run(Job::RetireOldLauncherMachine),
+                Call::Finish,
+                Call::End,
+            ]
+        );
+    }
+
+    /// S10: the old launcher's shortcuts in the player's own desktop and Start menu are rewritten
+    /// in place (same path, the new target); an unrelated shortcut stays as it is; nothing is
+    /// created where the old launcher left no shortcut.
+    #[test]
+    fn an_upgrade_rewrites_the_old_launchers_own_shortcuts_in_place() {
+        let fx = fixture();
+        let folders = old_machine(&fx);
+        let desktop = folders.desktop.clone().unwrap();
+        let programs = folders.programs.clone().unwrap();
+        let velopack = folders
+            .local_app_data
+            .as_ref()
+            .unwrap()
+            .join(legacy::VELOPACK_ID)
+            .join("GeneralsOnline.exe");
+        old_link(&desktop.join("GeneralsOnline.lnk"), &velopack);
+        old_link(
+            &programs.join("Zero Hour Online.lnk"),
+            &fx.zero_hour.join("GeneralsOnlineZH.exe"),
+        );
+        let steam = desktop.join("Steam.lnk");
+        old_link(&steam, Path::new(r"C:\Program Files (x86)\Steam\steam.exe"));
+        let unrelated = fs::read(&steam).unwrap();
+        let links = tempfile::tempdir().unwrap();
+        let system = FakeSystem::accepting()
+            .with_shortcuts(links.path(), None)
+            .with_old_machine(folders);
+
+        let (outcome, _) = install(&fx, &upgrade(&fx, false, None), &system);
+
+        assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
+        let installed = fx.paths.installed_exe();
+        let mut rewritten = system.rewritten();
+        rewritten.sort();
+        assert_eq!(
+            rewritten,
+            [
+                desktop.join("GeneralsOnline.lnk"),
+                programs.join("Zero Hour Online.lnk"),
+            ]
+        );
+        for link in &rewritten {
+            assert_eq!(
+                fs::read_to_string(link).unwrap(),
+                installed.to_string_lossy(),
+                "{}",
+                link.display()
+            );
+        }
+        // Same names, nothing added; the unrelated shortcut is untouched.
+        assert_eq!(files_in(&desktop), ["GeneralsOnline.lnk", "Steam.lnk"]);
+        assert_eq!(files_in(&programs), ["Zero Hour Online.lnk"]);
+        assert_eq!(fs::read(&steam).unwrap(), unrelated);
+        // No shortcut is created where none existed.
+        assert!(system.shortcuts_written().is_empty());
+        assert!(files_in(links.path()).is_empty());
+    }
+
+    #[test]
+    fn an_upgrade_without_old_shortcuts_creates_none() {
+        let fx = fixture();
+        let folders = old_machine(&fx);
+        let (desktop, programs) = (
+            folders.desktop.clone().unwrap(),
+            folders.programs.clone().unwrap(),
+        );
+        let links = tempfile::tempdir().unwrap();
+        let system = FakeSystem::accepting()
+            .with_shortcuts(links.path(), None)
+            .with_old_machine(folders);
+        let (outcome, _) = install(&fx, &upgrade(&fx, false, None), &system);
+        let Outcome::Finished(finished) = outcome else {
+            panic!("{outcome:?}")
+        };
+        assert!(system.shortcuts_written().is_empty());
+        assert!(system.rewritten().is_empty());
+        assert!(files_in(&desktop).is_empty());
+        assert!(files_in(&programs).is_empty());
+        assert!(files_in(links.path()).is_empty());
+        assert!(!finished.start_menu_shortcut);
+    }
+
+    /// S10: the Inno install's all-users shortcuts become per-user shortcuts in the same places;
+    /// the job removes the all-users ones. Without that job they are left alone.
+    #[test]
+    fn an_all_users_shortcut_becomes_a_per_user_one() {
+        let fx = fixture();
+        let folders = old_machine(&fx);
+        let old = fx.zero_hour.join("GeneralsOnlineZH.exe");
+        for dir in [&folders.common_desktop, &folders.common_programs] {
+            old_link(&dir.as_ref().unwrap().join(legacy::INNO_SHORTCUT), &old);
+        }
+        let links = tempfile::tempdir().unwrap();
+        let system = FakeSystem::accepting()
+            .with_shortcuts(links.path(), None)
+            .with_old_machine(folders.clone());
+        let (outcome, _) = install(&fx, &upgrade(&fx, true, None), &system);
+        let Outcome::Finished(finished) = outcome else {
+            panic!("{outcome:?}")
+        };
+        assert_eq!(
+            system.shortcuts_written(),
+            [Place::Desktop, Place::StartMenu]
+        );
+        assert!(
+            system
+                .shortcut_targets()
+                .iter()
+                .all(|target| *target == fx.paths.installed_exe())
+        );
+        // "Generals Online is in your Start menu."
+        assert!(finished.start_menu_shortcut);
+        assert!(system.rewritten().is_empty());
+
+        // No Inno entry, no job: the all-users shortcuts are not replaced.
+        let fx = fixture();
+        let folders = old_machine(&fx);
+        old_link(
+            &folders
+                .common_programs
+                .as_ref()
+                .unwrap()
+                .join(legacy::INNO_SHORTCUT),
+            &old,
+        );
+        let links = tempfile::tempdir().unwrap();
+        let system = FakeSystem::accepting()
+            .with_shortcuts(links.path(), None)
+            .with_old_machine(folders);
+        install(&fx, &upgrade(&fx, false, None), &system);
+        assert!(system.shortcuts_written().is_empty());
+    }
+
+    /// S3: the game folder and the anti-cheat choice carry over: the Zero Hour folder is saved
+    /// again, settings.json stays byte for byte, and the old launcher.json moves at Install.
+    #[test]
+    fn an_upgrade_carries_over_the_game_folder_and_the_anticheat_choice() {
+        let fx = fixture();
+        save_anticheat(&fx.paths, AntiCheat::GeneralsOnline).unwrap();
+        let settings = fs::read(fx.paths.settings_json()).unwrap();
+        fs::create_dir_all(fx.paths.old_launcher_json().parent().unwrap()).unwrap();
+        fs::write(fx.paths.old_launcher_json(), r#"{"channel":"test"}"#).unwrap();
+        let system = FakeSystem::accepting();
+        let (outcome, _) = install(
+            &fx,
+            &upgrade(&fx, false, Some(AntiCheat::GeneralsOnline)),
+            &system,
+        );
+        let Outcome::Finished(finished) = outcome else {
+            panic!("{outcome:?}")
+        };
+        assert_eq!(fs::read(fx.paths.settings_json()).unwrap(), settings);
+        assert_eq!(finished.anticheat, Some(AntiCheat::GeneralsOnline));
+        assert_eq!(finished.zero_hour.as_deref(), Some(fx.zero_hour.as_path()));
+        assert_eq!(
+            fx.paths.install_store().get().as_deref(),
+            Some(fx.zero_hour.to_string_lossy().as_ref())
+        );
+        assert!(!fx.paths.old_launcher_json().exists());
+        let launcher = LauncherSettingsFile::load_or_create(&fx.paths.launcher_json()).unwrap();
+        assert_eq!(launcher.channel(), crate::settings::json::Channel::Test);
+        assert!(fx.paths.ui_state().exists());
+
+        // An old launcher that recorded no choice: none is written, the launcher asks later.
+        let fx = fixture();
+        let (outcome, _) = install(&fx, &upgrade(&fx, false, None), &FakeSystem::accepting());
+        let Outcome::Finished(finished) = outcome else {
+            panic!("{outcome:?}")
+        };
+        assert_eq!(finished.anticheat, None);
+        assert!(!fx.paths.settings_json().exists());
+    }
+
+    /// S10 and the all-or-nothing launcher line: a later write that fails puts the old launcher's
+    /// shortcuts back byte for byte (and its launcher.json), and the old launcher is not retired.
+    #[test]
+    fn a_failing_upgrade_restores_the_old_shortcuts_byte_for_byte() {
+        let fx = fixture();
+        let folders = old_machine(&fx);
+        let desktop_link = folders.desktop.as_ref().unwrap().join("GeneralsOnline.lnk");
+        let velopack = folders
+            .local_app_data
+            .as_ref()
+            .unwrap()
+            .join(legacy::VELOPACK_ID);
+        fs::create_dir_all(&velopack).unwrap();
+        fs::write(velopack.join("Update.exe"), b"velopack").unwrap();
+        old_link(&desktop_link, &velopack.join("GeneralsOnline.exe"));
+        old_link(
+            &folders
+                .common_programs
+                .as_ref()
+                .unwrap()
+                .join(legacy::INNO_SHORTCUT),
+            &fx.zero_hour.join("GeneralsOnlineZH.exe"),
+        );
+        let before = fs::read(&desktop_link).unwrap();
+        fs::create_dir_all(fx.paths.old_launcher_json().parent().unwrap()).unwrap();
+        fs::write(fx.paths.old_launcher_json(), r#"{"channel":"test"}"#).unwrap();
+        let links = tempfile::tempdir().unwrap();
+        // The per-user Start menu shortcut that replaces the all-users one fails to write.
+        let system = FakeSystem::accepting()
+            .with_shortcuts(links.path(), Some(Place::StartMenu))
+            .with_old_machine(folders)
+            .with_key(
+                crate::registry::Hive::CurrentUser,
+                &format!(r"{UNINSTALL}\{}", legacy::VELOPACK_ID),
+            );
+
+        let (outcome, _) = install(&fx, &upgrade(&fx, true, None), &system);
+
+        assert!(matches!(outcome, Outcome::Failed { .. }), "{outcome:?}");
+        assert_eq!(system.rewritten(), std::slice::from_ref(&desktop_link));
+        assert_eq!(fs::read(&desktop_link).unwrap(), before);
+        assert_eq!(
+            fs::read_to_string(fx.paths.old_launcher_json()).unwrap(),
+            r#"{"channel":"test"}"#
+        );
+        assert!(!fx.paths.launcher_json().exists());
+        assert!(!fx.paths.installed_exe().exists());
+        assert!(!fx.paths.ui_state().exists());
+        // The old launcher stays until an Install succeeds.
+        assert!(velopack.join("Update.exe").exists());
+        assert!(system.registry.has(
+            crate::registry::Hive::CurrentUser,
+            &format!(r"{UNINSTALL}\{}", legacy::VELOPACK_ID)
+        ));
+    }
+
+    /// LAUNCHER_LIFECYCLE §2.3: the Velopack launcher (folder, entry) goes at Install, after the
+    /// launcher line, for an upgrade and a fresh install alike.
+    #[test]
+    fn the_old_velopack_launcher_is_retired_at_install() {
+        for fresh in [false, true] {
+            let fx = fixture();
+            let folders = old_machine(&fx);
+            let velopack = folders
+                .local_app_data
+                .as_ref()
+                .unwrap()
+                .join(legacy::VELOPACK_ID);
+            fs::create_dir_all(&velopack).unwrap();
+            fs::write(velopack.join("Update.exe"), b"velopack").unwrap();
+            let key = format!(r"{UNINSTALL}\{}", legacy::VELOPACK_ID);
+            let system = FakeSystem::accepting()
+                .with_old_machine(folders)
+                .with_key(crate::registry::Hive::CurrentUser, &key);
+            let session = if fresh {
+                ready(&fx, AntiCheat::GeneralsOnline, true)
+            } else {
+                upgrade(&fx, false, None)
+            };
+            let (outcome, _) = install(&fx, &session, &system);
+            assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
+            assert!(!velopack.exists(), "fresh {fresh}");
+            assert!(
+                !system
+                    .registry
+                    .has(crate::registry::Hive::CurrentUser, &key)
+            );
+        }
+    }
+
+    /// The previous behaviour of a fresh install: the chosen shortcuts are created, an old
+    /// launcher's shortcut is not taken over, and the anti-cheat choice is saved.
+    #[test]
+    fn a_fresh_install_creates_its_shortcuts_and_takes_over_nothing() {
+        let fx = fixture();
+        let folders = old_machine(&fx);
+        let old = folders.desktop.as_ref().unwrap().join("Old.lnk");
+        old_link(&old, &fx.zero_hour.join("GeneralsOnlineZH.exe"));
+        let before = fs::read(&old).unwrap();
+        let links = tempfile::tempdir().unwrap();
+        let system = FakeSystem::accepting()
+            .with_shortcuts(links.path(), None)
+            .with_old_machine(folders);
+        let session = ready(&fx, AntiCheat::GeneralsOnline, true);
+        let plan = Plan::from_session(&session).unwrap();
+        assert!(!plan.upgrade);
+        assert_eq!(plan.anticheat, Some(AntiCheat::GeneralsOnline));
+        let (outcome, _) = install(&fx, &session, &system);
+        assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
+        assert_eq!(
+            system.shortcuts_written(),
+            [Place::Desktop, Place::StartMenu]
+        );
+        assert!(system.rewritten().is_empty());
+        assert_eq!(fs::read(&old).unwrap(), before);
+        let saved = GameSettingsFile::try_load(&fx.paths.settings_json())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            saved.plugins.anticheat,
+            AntiCheat::GeneralsOnline.provider()
+        );
+    }
+
+    /// The Ready step with the fixes setup found for the Zero Hour folder: write access (Admin)
+    /// when `access`, the INI fix when `ini`, and the folder blocked when `blocked`.
+    fn ready_with_fixes(fx: &Fixture, access: bool, ini: bool, blocked: bool) -> Session {
+        let mut session = ready(fx, AntiCheat::GeneralsOnline, true);
+        session.fixes = app_state::CommonFixes {
+            write_access: if access { vec![Game::ZeroHour] } else { vec![] },
+            ini: if ini {
+                vec![app_state::IniFix {
+                    game: Game::ZeroHour,
+                    files: vec![fx.zero_hour.join("990_Decals.big")],
+                    blocked,
+                }]
+            } else {
+                vec![]
+            },
+            ..app_state::CommonFixes::default()
+        };
+        session
+    }
+
+    /// S14: the retail INI fix of both games: each runs unelevated after the administrator part,
+    /// Generals first, on the chosen folders; the line is done after both.
+    #[test]
+    fn the_ini_fix_runs_for_each_game_it_was_found_for() {
+        let fx = fixture();
+        let system = FakeSystem::accepting();
+        let mut session = ready_with_fixes(&fx, false, true, false);
+        session.fixes.ini.insert(
+            0,
+            app_state::IniFix {
+                game: Game::Generals,
+                files: vec![fx.generals.join("!Mod.big")],
+                blocked: false,
+            },
+        );
+        let plan = Plan::from_session(&session).unwrap();
+        assert_eq!(
+            plan.ini_fix,
+            [
+                (Game::Generals, fx.generals.clone()),
+                (Game::ZeroHour, fx.zero_hour.clone())
+            ]
+        );
+        let (outcome, events) = install(&fx, &session, &system);
+        assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
+        assert_eq!(
+            system.calls(),
+            [
+                Call::FixIni(Game::Generals, fx.generals.clone()),
+                Call::FixIni(Game::ZeroHour, fx.zero_hour.clone())
+            ]
+        );
+        assert_eq!(line_states(&plan, &events)[1], LineState::Done);
+        // A blocked game is left out; the other one still runs.
+        session.fixes.ini[1].blocked = true;
+        let plan = Plan::from_session(&session).unwrap();
+        assert_eq!(plan.ini_fix, [(Game::Generals, fx.generals.clone())]);
+    }
+
+    /// S3 / S14: an upgrade runs no INI fix and lists no fix row, even with fixes found.
+    #[test]
+    fn an_upgrade_runs_no_ini_fix() {
+        let fx = fixture();
+        let system = FakeSystem::accepting();
+        let mut session = upgrade(&fx, false, Some(AntiCheat::GeneralsOnline));
+        session.fixes = ready_with_fixes(&fx, false, true, false).fixes;
+        session.fixes.changed_archives = vec![fx.zero_hour.join("INIZH.big")];
+        let plan = Plan::from_session(&session).unwrap();
+        assert!(plan.ini_fix.is_empty());
+        assert!(!plan.steps.iter().any(|s| s.item == ReadyItem::CommonFixes));
+        install(&fx, &session, &system);
+        assert!(!system.calls().iter().any(|c| matches!(c, Call::FixIni(..))));
+    }
+
+    fn line_states(plan: &Plan, events: &[Event]) -> Vec<LineState> {
+        let mut tracker = Tracker::new(plan);
+        for &event in events {
+            tracker.apply(event);
+        }
+        tracker.states
+    }
+
+    /// S17 + S14: the folder access job is the one prompt (no path), then the INI fix runs
+    /// unelevated, after the administrator part and before the launcher line; its line is done.
+    #[test]
+    fn write_access_then_the_ini_fix_run_before_the_launcher_line() {
+        let fx = fixture();
+        let system = FakeSystem::accepting();
+        let session = ready_with_fixes(&fx, true, true, false);
+        let plan = Plan::from_session(&session).unwrap();
+        assert_eq!(plan.jobs, [Job::GrantZeroHourFolderAccess]);
+        assert_eq!(plan.ini_fix, [(Game::ZeroHour, fx.zero_hour.clone())]);
+        let (outcome, events) = install(&fx, &session, &system);
+        let Outcome::Finished(finished) = outcome else {
+            panic!("{outcome:?}");
+        };
+        assert!(!finished.ini_fix_failed);
+        assert_eq!(
+            system.calls(),
+            [
+                Call::Elevate(vec![Job::GrantZeroHourFolderAccess]),
+                Call::Stage(Job::GrantZeroHourFolderAccess),
+                Call::Run(Job::GrantZeroHourFolderAccess),
+                Call::Finish,
+                Call::End,
+                Call::FixIni(Game::ZeroHour, fx.zero_hour.clone()),
+            ]
+        );
+        // The fix line stays Working between its job and the INI fix, then Done.
+        let fix_line = plan
+            .steps
+            .iter()
+            .position(|s| s.item == ReadyItem::CommonFixes)
+            .unwrap();
+        assert_eq!(fix_line, 1);
+        let fix_events: Vec<LineState> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Line(i, state) if *i == fix_line => Some(*state),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            fix_events,
+            [LineState::Working, LineState::Working, LineState::Done]
+        );
+        assert_eq!(
+            line_states(&plan, &events),
+            [
+                LineState::Done,
+                LineState::Done,
+                LineState::Done,
+                LineState::Later,
+                LineState::Later
+            ]
+        );
+        assert!(written(&fx).contains(&"install store".to_owned()));
+    }
+
+    /// The INI fix alone (a writable folder): no prompt, the fix runs before the launcher line.
+    #[test]
+    fn the_ini_fix_alone_needs_no_prompt() {
+        let fx = fixture();
+        let system = FakeSystem::accepting();
+        let session = ready_with_fixes(&fx, false, true, false);
+        let plan = Plan::from_session(&session).unwrap();
+        assert!(!plan.needs_admin());
+        let (outcome, events) = install(&fx, &session, &system);
+        assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
+        assert_eq!(
+            system.calls(),
+            [Call::FixIni(Game::ZeroHour, fx.zero_hour.clone())]
+        );
+        assert_eq!(line_states(&plan, &events)[1], LineState::Done);
+    }
+
+    /// L32: a failed INI fix does not fail the install: the setup is saved, the line shows
+    /// Failed and Finished says so.
+    #[test]
+    fn a_failed_ini_fix_leaves_the_install_finished() {
+        let fx = fixture();
+        let mut system = FakeSystem::accepting();
+        system.ini_fails = Some("990_Decals.big: access denied".into());
+        let session = ready_with_fixes(&fx, true, true, false);
+        let plan = Plan::from_session(&session).unwrap();
+        let (outcome, events) = install(&fx, &session, &system);
+        let Outcome::Finished(finished) = outcome else {
+            panic!("{outcome:?}");
+        };
+        assert!(finished.ini_fix_failed);
+        let states = line_states(&plan, &events);
+        assert_eq!(states[1], LineState::Failed);
+        assert_eq!(states[2], LineState::Done);
+        assert!(written(&fx).contains(&"install store".to_owned()));
+    }
+
+    /// B1 for the new job: a failed folder access job fails the install; the INI fix does not
+    /// run and nothing is written for the launcher.
+    #[test]
+    fn a_failed_folder_access_job_writes_nothing_and_skips_the_ini_fix() {
+        let fx = fixture();
+        let system = FakeSystem::answering(|job, _| Ok(failed(job)));
+        let session = ready_with_fixes(&fx, true, true, false);
+        let (outcome, _) = install(&fx, &session, &system);
+        assert!(
+            matches!(outcome, Outcome::Failed { line: 1, .. }),
+            "{outcome:?}"
+        );
+        assert!(!system.calls().iter().any(|c| matches!(c, Call::FixIni(..))));
+        assert!(written(&fx).is_empty(), "{:?}", written(&fx));
+    }
+
+    /// A folder setup cannot make writable: no prompt, no INI fix, the line is Skipped.
+    #[test]
+    fn a_folder_setup_cannot_fix_is_skipped() {
+        let fx = fixture();
+        let system = FakeSystem::accepting();
+        let session = ready_with_fixes(&fx, false, true, true);
+        let plan = Plan::from_session(&session).unwrap();
+        assert!(plan.ini_fix.is_empty());
+        assert!(!plan.needs_admin());
+        let (outcome, events) = install(&fx, &session, &system);
+        assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
+        assert!(system.calls().is_empty());
+        assert_eq!(line_states(&plan, &events)[1], LineState::Skipped);
+    }
+
+    /// B2: the jobs name exactly the games whose chosen folder setup expects the helper to open,
+    /// Generals first; both run on the one fix line, which is done after the last.
+    #[test]
+    fn one_folder_access_job_per_selected_game() {
+        let fx = fixture();
+        let system = FakeSystem::accepting();
+        let mut session = ready_with_fixes(&fx, true, false, false);
+        session.fixes.write_access = vec![Game::ZeroHour, Game::Generals];
+        let plan = Plan::from_session(&session).unwrap();
+        assert_eq!(
+            plan.jobs,
+            [
+                Job::GrantGeneralsFolderAccess,
+                Job::GrantZeroHourFolderAccess
+            ]
+        );
+        let (outcome, events) = install(&fx, &session, &system);
+        assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
+        let fix_events: Vec<LineState> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Line(1, state) => Some(*state),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            fix_events,
+            [LineState::Working, LineState::Working, LineState::Done]
+        );
+        // Only Zero Hour selected: the Generals job is never asked for.
+        let session = ready_with_fixes(&fx, true, false, false);
+        let plan = Plan::from_session(&session).unwrap();
+        assert_eq!(plan.jobs, [Job::GrantZeroHourFolderAccess]);
+    }
+
+    /// Without fixes, a fresh install's plan and lines are as before: no fix line, no INI fix.
+    #[test]
+    fn without_fixes_the_plan_is_unchanged() {
+        let fx = fixture();
+        let session = ready(&fx, AntiCheat::Easy, false);
+        let plan = Plan::from_session(&session).unwrap();
+        assert_eq!(plan.jobs, [Job::InstallRuntime, Job::InstallEac]);
+        assert!(plan.ini_fix.is_empty());
+        assert!(!plan.steps.iter().any(|s| s.item == ReadyItem::CommonFixes));
     }
 }

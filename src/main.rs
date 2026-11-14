@@ -213,6 +213,7 @@ fn refresh(ui: &App, shared: &Shared) {
             .ready_steps()
             .into_iter()
             .map(|step| ready_row(session, step))
+            .chain(notice_row(session))
             .collect(),
     };
     ui.set_ready_steps(ModelRc::new(VecModel::from(steps)));
@@ -234,6 +235,11 @@ fn ready_row(session: &Session, step: app_state::ReadyStep) -> ReadyRow {
         _ => None,
     };
     let (name, note, status) = text::ready_line(step, folder.as_deref(), session.language);
+    let note = if step.item == app_state::ReadyItem::CommonFixes {
+        text::common_fixes_note(&session.fixes, session.language)
+    } else {
+        note
+    };
     ReadyRow {
         name: set_text(name),
         note: set_text(note),
@@ -242,6 +248,20 @@ fn ready_row(session: &Session, step: app_state::ReadyStep) -> ReadyRow {
         done: step.done,
         state: 0,
     }
+}
+
+/// The information line at the end of the Ready list for changed retail archives (S14): not a
+/// step (state 7: an alert mark instead of the number), nothing runs for it.
+fn notice_row(session: &Session) -> Option<ReadyRow> {
+    let (name, note) = text::changed_archives_line(session.changed_archives(), session.language)?;
+    Some(ReadyRow {
+        name: set_text(name),
+        note: set_text(note),
+        admin: false,
+        status: SharedString::default(),
+        done: false,
+        state: 7,
+    })
 }
 
 /// One line of the Installing screen: the Ready line with its state.
@@ -256,6 +276,7 @@ fn install_row(session: &Session, step: app_state::ReadyStep, state: LineState) 
             LineState::Done => 3,
             LineState::Failed => 4,
             LineState::Later => 5,
+            LineState::Skipped => 6,
         },
         ..row
     }
@@ -298,6 +319,7 @@ fn apply_install(ui: &App, shared: &Shared) {
         .collect();
     ui.set_finished_chips(ModelRc::new(VecModel::from(chips)));
     ui.set_finished_restart(finished.is_some_and(|f| f.restart_required));
+    ui.set_finished_ini_failed(finished.is_some_and(|f| f.ini_fix_failed));
 }
 
 /// One row of the setup's Games step.
@@ -1511,13 +1533,101 @@ fn enter_game_stage(shared: &mut Shared) {
         .set_detected(app_state::Game::Generals, &generals);
 }
 
+/// After the Games step (S14, S17): finds the common problems of the chosen folders off the UI
+/// thread (`app_state::find_common_fixes`: the folder access preview from the machine's `HKLM`
+/// records, and the retail INI check of each chosen folder). The result is kept only while the chosen
+/// folders are still the ones it was found for. An upgrade does nothing with the games (S3).
+fn spawn_fix_check(ui: &App, state: &State) {
+    let (choice, runtime) = {
+        let mut s = state.borrow_mut();
+        s.session.fixes = app_state::CommonFixes::default();
+        if s.session.upgrade {
+            return;
+        }
+        let Ok(choice) = s.session.choice() else {
+            return;
+        };
+        (choice, s.runtime.clone())
+    };
+    let (generals, zero_hour) = (choice.generals_directory, choice.game_directory);
+    let handle = runtime.spawn_blocking(move || {
+        let probe = app_state::SystemFixProbe::new();
+        app_state::find_common_fixes(generals.as_deref(), zero_hour.as_deref(), &probe)
+    });
+    let (weak, state) = (ui.as_weak(), state.clone());
+    let _ = slint::spawn_local(async move {
+        let Ok(fixes) = handle.await else { return };
+        let Some(ui) = weak.upgrade() else { return };
+        let mut s = state.borrow_mut();
+        let current = s
+            .session
+            .choice()
+            .map(|c| (c.generals_directory, c.game_directory));
+        if s.session.upgrade || current.ok().as_ref() != Some(&fixes.checked) {
+            return;
+        }
+        log::info(
+            "Setup",
+            &format!(
+                "Common problems: write access {:?}, retail INI fixes {:?}, changed archives {:?}",
+                fixes.write_access,
+                fixes
+                    .ini
+                    .iter()
+                    .map(|fix| (fix.game, fix.files.len(), fix.blocked))
+                    .collect::<Vec<_>>(),
+                fixes.changed_archives
+            ),
+        );
+        s.session.fixes = fixes;
+        if matches!(s.session.stage, Stage::AntiCheat | Stage::Ready) {
+            refresh(&ui, &s);
+        }
+    });
+}
+
 /// The anti-cheat step: the provider of an earlier install's settings.json preselects its card.
 fn enter_anticheat_stage(shared: &mut Shared) {
-    let configured = GameSettingsFile::try_load(&shared.paths.settings_json())
+    preselect_anticheat(&mut shared.session, &shared.paths);
+}
+
+fn preselect_anticheat(session: &mut Session, paths: &AppPaths) {
+    let configured = GameSettingsFile::try_load(&paths.settings_json())
         .ok()
         .flatten()
         .map(|settings| settings.plugins.anticheat);
-    shared.session.preselect_anticheat(configured.as_deref());
+    session.preselect_anticheat(configured.as_deref());
+}
+
+/// The old launchers' folders and uninstall entries: the sandbox's stand-ins (and no registry)
+/// under `--data-dir`, which never reads or changes the real machine's.
+fn legacy_machine(paths: &AppPaths) -> (legacy::Folders, Box<dyn legacy::Registry + Send + Sync>) {
+    match paths.override_root() {
+        Some(root) => (legacy::Folders::sandbox(root), Box::new(legacy::NoRegistry)),
+        None => (legacy::Folders::system(), Box::new(legacy::SystemRegistry)),
+    }
+}
+
+/// First run: an old Generals Online install turns onboarding into the upgrade (Welcome ›
+/// Upgrade, LAUNCHER_LIFECYCLE §2.2). The detected Zero Hour folders are looked at for the old
+/// launcher's files (read-only); a sandbox looks only at its own saved folder. The old launcher's
+/// anti-cheat choice (settings.json) carries over.
+fn check_old_install(session: &mut Session, paths: &AppPaths, updater: &UpdaterSettings) {
+    let (folders, registry) = legacy_machine(paths);
+    let candidates = if paths.override_root().is_some() {
+        Vec::new()
+    } else {
+        let store = paths.install_store();
+        let sources = SystemSources {
+            store: store.as_ref(),
+        };
+        let info = &updater.installation_discovery;
+        detect::find_candidates(&sources, &info.validation_file, &info.steam_game_directory)
+    };
+    session.check_old_install(&folders, registry.as_ref(), &candidates);
+    if session.upgrade {
+        preselect_anticheat(session, paths);
+    }
 }
 
 /// The setup state the UI keeps in its own properties (typed folder, checkboxes, the anti-cheat
@@ -1657,19 +1767,20 @@ fn run() -> Result<(), String> {
     std::panic::set_hook(Box::new(|info| {
         log::global().write(log::Level::Error, "Panic", &info.to_string(), None);
     }));
-    // Replaces the old C# launcher (its folder, shortcuts and uninstall entry). A `--data-dir`
-    // sandbox never touches the real machine. In the background: it must not delay the window.
-    if paths.override_root().is_none() {
-        std::thread::spawn(legacy::retire_user_installs);
-    }
+    // Once setup was completed: retire the old C# launcher (its folder, shortcuts and uninstall
+    // entry) and carry its Documents launcher.json over to LocalAppData. On a first run both wait
+    // for Install (LAUNCHER_LIFECYCLE §2.3). A `--data-dir` sandbox never touches the real
+    // machine. In the background: it must not delay the window.
+    app_state::startup_retirement(&paths, || {
+        if paths.override_root().is_none() {
+            std::thread::spawn(legacy::retire_user_installs);
+        }
+    });
     let updater = UpdaterSettings::load_validated().map_err(|e| e.to_string())?;
-    // launcher.json now lives in LocalAppData; carry the old launcher's Documents copy over.
-    match app_state::move_launcher_json(&paths) {
-        Ok(true) => log::info("Startup", "Moved launcher.json to LocalAppData"),
-        Ok(false) => {}
-        Err(error) => log::error("Startup", "Could not move launcher.json", &error),
+    let mut session = app_state::initial_session(&paths, &updater);
+    if session.stage == Stage::Welcome && !app_state::setup_completed(&paths) {
+        check_old_install(&mut session, &paths, &updater);
     }
-    let session = app_state::initial_session(&paths, &updater);
     log::info("Startup", &format!("Starting in {:?}", session.stage));
 
     let renderer = select_renderer();
@@ -1709,7 +1820,10 @@ fn run() -> Result<(), String> {
         locations.clone(),
         paths.pending_restart(),
         updater.easy_anticheat.product_id.clone(),
-    );
+    )
+    // An elevated setup that is not the installed service runs from a staging folder here,
+    // never from the game folder (LAUNCHER_LIFECYCLE §4.1 rule 2).
+    .with_staging_root(prepare::updates_root(paths.local_root()));
     if let Some(client) = updates.clone() {
         // Spec 4.7: an install without a setup downloads it first (runs on a blocking worker).
         let (handle, settings, target) = (
@@ -2018,12 +2132,17 @@ fn wire_setup(ui: &App, state: &State) {
         let mut s = shared.borrow_mut();
         read_setup_ui(&ui, &mut s.session);
         let language = s.session.language;
+        let from = s.session.stage;
+        let mut check_fixes = false;
         match s.session.advance() {
             Ok(()) => {
                 ui.set_error_message(SharedString::default());
                 match s.session.stage {
                     Stage::Game => enter_game_stage(&mut s),
-                    Stage::AntiCheat => enter_anticheat_stage(&mut s),
+                    Stage::AntiCheat => {
+                        enter_anticheat_stage(&mut s);
+                        check_fixes = from == Stage::Game;
+                    }
                     Stage::Ready => enter_ready_stage(&mut s),
                     _ => {}
                 }
@@ -2031,6 +2150,10 @@ fn wire_setup(ui: &App, state: &State) {
             Err(e) => ui.set_error_message(set_text(text::validation_text(e, language))),
         }
         refresh(&ui, &s);
+        drop(s);
+        if check_fixes {
+            spawn_fix_check(&ui, &shared);
+        }
     });
 
     let (weak, shared) = (ui.as_weak(), state.clone());
@@ -2193,6 +2316,7 @@ fn start_install(ui: &App, state: &State) {
             }
         };
         // A `--data-dir` sandbox never writes the real desktop or Start menu.
+        let (legacy_folders, legacy_registry) = legacy_machine(&s.paths);
         let shortcuts: Box<dyn shortcut::ShortcutWriter> = match s.paths.override_root() {
             Some(root) => Box::new(shortcut::SystemShortcuts::sandbox(root)),
             None => Box::new(shortcut::SystemShortcuts::user()),
@@ -2206,6 +2330,8 @@ fn start_install(ui: &App, state: &State) {
             current_exe,
             shortcuts,
             uninstall_entry: generals_online_prototype::uninstall::entry_store(&s.paths),
+            legacy_folders,
+            legacy_registry,
         };
         s.install = Some(install::Tracker::new(&plan));
         s.install_cancel = Some(cancel.clone());

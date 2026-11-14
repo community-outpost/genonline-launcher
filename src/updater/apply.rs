@@ -23,12 +23,19 @@ pub const DOCUMENTS_DATA_NAME: &str = "Command and Conquer Generals Zero Hour Da
 /// Runs the Easy Anti-Cheat setup from the payload. The helper is already elevated, so this is a
 /// plain process start (`UseShellExecute=false`, working directory = payload).
 pub trait EacInstaller: Send + Sync {
+    /// Checks the setup's Authenticode signature on `setup`, the handle that keeps it locked
+    /// (`eac::open_locked`) until it has run.
+    fn verify(&self, setup: &std::fs::File, path: &Path) -> Result<(), String>;
     fn install(&self, setup: &Path, product_id: &str, working_dir: &Path) -> io::Result<i32>;
 }
 
 pub struct SystemEacInstaller;
 
 impl EacInstaller for SystemEacInstaller {
+    fn verify(&self, setup: &std::fs::File, path: &Path) -> Result<(), String> {
+        eac::verify_setup_signature(setup, path)
+    }
+
     fn install(&self, setup: &Path, product_id: &str, working_dir: &Path) -> io::Result<i32> {
         let status = std::process::Command::new(setup)
             .arg("install")
@@ -224,7 +231,24 @@ pub fn apply_staged(
                 "The update does not contain the Easy Anti-Cheat installer".into(),
             )));
         }
-        Some(setup)
+        // Locked (read sharing only) and verified before anything changes; the lock is held
+        // until the setup has run, so nobody can swap the verified bytes in between.
+        let locked = eac::open_locked(&setup).map_err(|e| {
+            ApplyFailure::untouched(UpdateError::AntiCheat(format!(
+                "The Easy Anti-Cheat setup could not be opened: {e}"
+            )))
+        })?;
+        // No junction on the way from the payload to the setup (checked after the lock: a
+        // junction could otherwise be swapped for one pointing at other bytes).
+        if !eac::plain_below(&payload, &setup) {
+            return Err(ApplyFailure::untouched(UpdateError::AntiCheat(
+                eac::SETUP_NOT_VERIFIED.to_owned(),
+            )));
+        }
+        env.eac
+            .verify(&locked, &setup)
+            .map_err(|message| ApplyFailure::untouched(UpdateError::AntiCheat(message)))?;
+        Some((setup, locked))
     } else {
         None
     };
@@ -247,7 +271,7 @@ pub fn apply_staged(
             version: &version,
             planned: &planned,
             previous: previous.as_ref(),
-            eac_setup: eac_setup.as_deref(),
+            eac_setup: eac_setup.as_ref().map(|(setup, _locked)| setup.as_path()),
         },
     );
     match body {

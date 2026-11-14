@@ -2,7 +2,9 @@
 //! Slint files; this is only text that depends on runtime values or errors.
 
 use crate::{
-    app_state::{AntiCheat, FolderSource, Game, Home, ReadyItem, ReadyStep, Validation},
+    app_state::{
+        AntiCheat, CommonFixes, FolderSource, Game, Home, ReadyItem, ReadyStep, Validation,
+    },
     detect::Origin,
     eac::{EacError, EacStatus},
     i18n::Language,
@@ -116,6 +118,9 @@ pub fn ready_line(
             tr!(language, "Installs a small Windows service.").to_owned(),
         ),
         ReadyItem::Launcher => (tr!(language, "Generals Online launcher"), String::new()),
+        ReadyItem::OldLauncher => (tr!(language, "Remove the old launcher"), String::new()),
+        // The note comes from what setup found (`common_fixes_note`).
+        ReadyItem::CommonFixes => (tr!(language, "Fix common problems"), String::new()),
         ReadyItem::Game(game) => (
             match game {
                 Game::ZeroHour => tr!(language, "Generals Online for Zero Hour"),
@@ -143,7 +148,84 @@ pub fn install_status(state: LineState, already: bool, language: Language) -> St
         LineState::Done => tr!(language, "Done").to_owned(),
         LineState::Failed => tr!(language, "Failed").to_owned(),
         LineState::Later => tr!(language, "Continues in the launcher").to_owned(),
+        LineState::Skipped => tr!(language, "Skipped").to_owned(),
     }
+}
+
+/// The note under "Fix common problems" (S14, S17): one short line naming what setup fixes, the
+/// INI files it moves aside (by name, Generals first), or that setup cannot fix a game folder.
+pub fn common_fixes_note(fixes: &CommonFixes, language: Language) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for fix in fixes.ini.iter().filter(|fix| fix.blocked) {
+        parts.push(
+            match fix.game {
+                Game::ZeroHour => tr!(language, "Zero Hour folder is protected: INI fix skipped"),
+                Game::Generals => tr!(language, "Generals folder is protected: INI fix skipped"),
+            }
+            .to_owned(),
+        );
+    }
+    let moved: Vec<&std::path::PathBuf> = fixes
+        .ini
+        .iter()
+        .filter(|fix| !fix.blocked)
+        .flat_map(|fix| &fix.files)
+        .collect();
+    if !moved.is_empty() {
+        const SHOWN: usize = 2;
+        let mut names: Vec<String> = moved
+            .iter()
+            .take(SHOWN)
+            .filter_map(|file| file.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect();
+        if moved.len() > SHOWN {
+            names.push("…".to_owned());
+        }
+        let files = language.isolate(&names.join(", ")).into_owned();
+        parts.push(tr!(language, "Moves aside: {files}", files));
+    }
+    if !fixes.write_access.is_empty() {
+        if fixes.access_folders.is_empty() {
+            parts.push(tr!(language, "Game folder access").to_owned());
+        } else {
+            // Every folder the helper opens, as setup's preview of its rules expects (B2).
+            let folders: Vec<String> = fixes
+                .access_folders
+                .iter()
+                .map(|folder| folder.display().to_string())
+                .collect();
+            let folders = language.isolate(&folders.join("; ")).into_owned();
+            parts.push(tr!(language, "Game folder access: {folders}", folders));
+        }
+    }
+    parts.join(" · ")
+}
+
+/// The information line at the end of the Ready list for changed retail archives (S14): its name
+/// (the archives by file name) and the note under it (they cannot be moved aside, so the player
+/// verifies the game files). `None` without any.
+pub fn changed_archives_line(
+    archives: &[std::path::PathBuf],
+    language: Language,
+) -> Option<(String, String)> {
+    if archives.is_empty() {
+        return None;
+    }
+    let names: Vec<String> = archives
+        .iter()
+        .filter_map(|archive| archive.file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .collect();
+    let files = language.isolate(&names.join(", ")).into_owned();
+    Some((
+        tr!(language, "Changed game files: {files}", files),
+        tr!(
+            language,
+            "Setup can't fix these. Verify the game files in Steam or the EA app."
+        )
+        .to_owned(),
+    ))
 }
 
 /// The line under the Finished title: the Start menu entry when it was created.
@@ -158,7 +240,7 @@ pub fn finished_lead(start_menu_shortcut: bool, language: Language) -> &'static 
     }
 }
 
-/// The Finished summary chips: the games set up (Generals first), then the anti-cheat.
+/// The Finished summary chips: the games set up (Generals first), then the anti-cheat (if any).
 pub fn finished_chips(finished: &Finished, _language: Language) -> Vec<String> {
     let mut chips: Vec<String> = finished
         .games
@@ -169,13 +251,16 @@ pub fn finished_chips(finished: &Finished, _language: Language) -> Vec<String> {
         })
         .map(str::to_owned)
         .collect();
-    chips.push(
-        match finished.anticheat {
-            AntiCheat::Easy => "Easy Anti-Cheat",
-            AntiCheat::GeneralsOnline => "Generals Online Anti-Cheat",
-        }
-        .to_owned(),
-    );
+    // An upgrade from a launcher that recorded no choice has none yet.
+    if let Some(anticheat) = finished.anticheat {
+        chips.push(
+            match anticheat {
+                AntiCheat::Easy => "Easy Anti-Cheat",
+                AntiCheat::GeneralsOnline => "Generals Online Anti-Cheat",
+            }
+            .to_owned(),
+        );
+    }
     chips
 }
 
@@ -1446,6 +1531,15 @@ mod tests {
             )
         );
         assert_eq!(line(ReadyItem::Runtime, false, None, en).2, "");
+        // An upgrade from the Inno install removes its all-users pieces.
+        assert_eq!(
+            line(ReadyItem::OldLauncher, false, None, en),
+            (
+                "Remove the old launcher".into(),
+                String::new(),
+                String::new()
+            )
+        );
         assert_eq!(
             line(ReadyItem::EasyAntiCheat, false, None, en),
             (
@@ -1479,6 +1573,135 @@ mod tests {
         let de = line(ReadyItem::Runtime, true, None, Language::German);
         assert_ne!(de.2, "Already installed");
         assert!(!de.2.is_empty());
+    }
+
+    /// S14 / S17: the fix row's name and its note: folder access, the INI files moved aside (two
+    /// names at most), or the folder setup cannot fix; translated.
+    #[test]
+    fn the_common_fixes_line_names_what_setup_fixes() {
+        let en = Language::English;
+        let step = ReadyStep {
+            item: ReadyItem::CommonFixes,
+            admin: true,
+            done: false,
+        };
+        assert_eq!(
+            ready_line(step, None, en),
+            ("Fix common problems".into(), String::new(), String::new())
+        );
+        let files = |names: &[&str]| {
+            names
+                .iter()
+                .map(|n| std::path::Path::new(r"C:\Games\ZH").join(n))
+                .collect::<Vec<_>>()
+        };
+        let ini_fix = |game, names: &[&str], blocked| crate::app_state::IniFix {
+            game,
+            files: files(names),
+            blocked,
+        };
+        let both = CommonFixes {
+            write_access: vec![Game::ZeroHour],
+            access_folders: vec![r"C:\Games\ZH".into(), r"D:\Old\ZH".into()],
+            ini: vec![ini_fix(
+                Game::ZeroHour,
+                &["990_Decals.big", "!Early.big", "Armor.ini"],
+                false,
+            )],
+            ..CommonFixes::default()
+        };
+        assert_eq!(
+            common_fixes_note(&both, en),
+            r"Moves aside: 990_Decals.big, !Early.big, … · Game folder access: C:\Games\ZH; D:\Old\ZH"
+        );
+        let access = CommonFixes {
+            write_access: vec![Game::Generals],
+            ..CommonFixes::default()
+        };
+        assert_eq!(common_fixes_note(&access, en), "Game folder access");
+        let ini = CommonFixes {
+            ini: vec![ini_fix(Game::ZeroHour, &["990_Decals.big"], false)],
+            ..CommonFixes::default()
+        };
+        assert_eq!(common_fixes_note(&ini, en), "Moves aside: 990_Decals.big");
+        let blocked = CommonFixes {
+            ini: vec![ini_fix(Game::ZeroHour, &["990_Decals.big"], true)],
+            ..CommonFixes::default()
+        };
+        assert_eq!(
+            common_fixes_note(&blocked, en),
+            "Zero Hour folder is protected: INI fix skipped"
+        );
+        // Both games (S14): the Generals files first; a blocked Generals folder says so.
+        let two = CommonFixes {
+            ini: vec![
+                ini_fix(Game::Generals, &["!Mod.big"], false),
+                ini_fix(Game::ZeroHour, &["990_Decals.big"], false),
+            ],
+            ..CommonFixes::default()
+        };
+        assert_eq!(
+            common_fixes_note(&two, en),
+            "Moves aside: !Mod.big, 990_Decals.big"
+        );
+        let generals_blocked = CommonFixes {
+            ini: vec![
+                ini_fix(Game::Generals, &["!Mod.big"], true),
+                ini_fix(Game::ZeroHour, &["990_Decals.big"], false),
+            ],
+            ..CommonFixes::default()
+        };
+        assert_eq!(
+            common_fixes_note(&generals_blocked, en),
+            "Generals folder is protected: INI fix skipped · Moves aside: 990_Decals.big"
+        );
+        assert_eq!(install_status(LineState::Skipped, false, en), "Skipped");
+        for language in [Language::German, Language::Russian, Language::Arabic] {
+            assert_ne!(ready_line(step, None, language).0, "Fix common problems");
+            assert_ne!(common_fixes_note(&access, language), "Game folder access");
+            assert_ne!(
+                common_fixes_note(&blocked, language),
+                "Zero Hour folder is protected: INI fix skipped"
+            );
+            assert!(common_fixes_note(&ini, language).contains("990_Decals.big"));
+            assert!(
+                !common_fixes_note(&generals_blocked, language)
+                    .contains("Generals folder is protected")
+            );
+            assert_ne!(
+                install_status(LineState::Skipped, false, language),
+                "Skipped"
+            );
+        }
+    }
+
+    /// S14: a changed retail archive is an information line on Ready naming the archives (by file
+    /// name) with the repair in Steam or the EA app under it; none without one; translated.
+    #[test]
+    fn the_changed_archive_line_names_the_archives() {
+        let en = Language::English;
+        assert_eq!(changed_archives_line(&[], en), None);
+        let archives = [
+            std::path::PathBuf::from(r"C:\Games\Generals\INI.big"),
+            std::path::PathBuf::from(r"C:\Games\ZH\INIZH.big"),
+        ];
+        assert_eq!(
+            changed_archives_line(&archives[1..], en),
+            Some((
+                "Changed game files: INIZH.big".to_owned(),
+                "Setup can't fix these. Verify the game files in Steam or the EA app.".to_owned()
+            ))
+        );
+        assert_eq!(
+            changed_archives_line(&archives, en).unwrap().0,
+            "Changed game files: INI.big, INIZH.big"
+        );
+        for language in [Language::German, Language::Russian, Language::Arabic] {
+            let (name, note) = changed_archives_line(&archives[1..], language).unwrap();
+            assert!(name.contains("INIZH.big"), "{name}");
+            assert!(!name.contains("Changed game files"), "{name}");
+            assert!(!note.contains("Setup can't fix these"), "{note}");
+        }
     }
 
     #[test]

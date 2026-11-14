@@ -136,6 +136,12 @@ pub enum HelperCommand {
 pub enum Job {
     /// The pinned Visual C++ runtime from `<staging>\runtime\` (verified again); always first.
     InstallRuntime,
+    /// `Users` gets Modify on the Generals folders that the machine's administrator-only records
+    /// name (`acl`, LAUNCHER_LIFECYCLE §4.1). The job names the game, never a path: the helper
+    /// finds the folders itself.
+    GrantGeneralsFolderAccess,
+    /// The same for the Zero Hour folders.
+    GrantZeroHourFolderAccess,
     /// Easy Anti-Cheat: its installed service, else the setup staged in `<staging>\eac\`.
     InstallEac,
     /// The old launcher's per-machine install (`legacy::retire_machine_installs`).
@@ -153,14 +159,35 @@ impl Job {
     pub fn as_str(self) -> &'static str {
         match self {
             Job::InstallRuntime => "install_runtime",
+            Job::GrantGeneralsFolderAccess => "grant_generals_folder_access",
+            Job::GrantZeroHourFolderAccess => "grant_zero_hour_folder_access",
             Job::InstallEac => "install_eac",
             Job::RetireOldLauncherMachine => "retire_old_launcher_machine",
+        }
+    }
+
+    /// The game whose folders a folder access job opens.
+    pub fn folder_access_game(self) -> Option<crate::detect::Game> {
+        match self {
+            Job::GrantGeneralsFolderAccess => Some(crate::detect::Game::Generals),
+            Job::GrantZeroHourFolderAccess => Some(crate::detect::Game::ZeroHour),
+            _ => None,
+        }
+    }
+
+    /// The folder access job of `game`.
+    pub fn folder_access(game: crate::detect::Game) -> Self {
+        match game {
+            crate::detect::Game::Generals => Job::GrantGeneralsFolderAccess,
+            crate::detect::Game::ZeroHour => Job::GrantZeroHourFolderAccess,
         }
     }
 
     pub fn parse(name: &str) -> Option<Self> {
         [
             Job::InstallRuntime,
+            Job::GrantGeneralsFolderAccess,
+            Job::GrantZeroHourFolderAccess,
             Job::InstallEac,
             Job::RetireOldLauncherMachine,
         ]
@@ -178,6 +205,10 @@ pub struct JobResult {
     pub restart_required: bool,
     #[serde(default)]
     pub message: Option<String>,
+    /// The folder access jobs: each folder of the machine's records, granted or skipped and
+    /// why.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<crate::acl::FolderGrant>,
 }
 
 /// `<staging>\jobs-result.json`: one result per job that ran, or why none ran.
@@ -787,8 +818,9 @@ pub trait HelperSystem {
     fn eac_service_setup(&self) -> Option<PathBuf> {
         crate::eac::EacLocations::service_setup()
     }
-    /// Verifies the opened Easy Anti-Cheat setup (Authenticode, signed by Epic Games) before it
-    /// runs elevated.
+    /// Verifies the opened Easy Anti-Cheat setup before it runs elevated: Authenticode, the setup
+    /// signed by `EasyAntiCheat Oy` and the installed service by `Epic Games Inc.`
+    /// (`eac::check_signer`).
     fn verify_eac_setup(&self, setup: &std::fs::File, path: &Path) -> Result<(), String> {
         crate::eac::verify_setup_signature(setup, path)
     }
@@ -797,6 +829,14 @@ pub trait HelperSystem {
     fn is_launcher_image(&self, image: &Path) -> bool {
         self.current_exe()
             .is_some_and(|own| crate::jobpipe::same_contents(&own, image))
+    }
+    /// The machine's install records the folder access jobs read (`HKLM` only).
+    fn machine_records(&self) -> &dyn crate::detect::Sources {
+        &crate::detect::MachineRecords
+    }
+    /// Reads and changes game folder access (`acl`).
+    fn folder_access(&self) -> &dyn crate::acl::FolderAccess {
+        &crate::acl::SystemFolderAccess
     }
     /// `--serve-jobs`: how long to wait for setup to connect, and for each message.
     fn serve_timeouts(&self) -> (std::time::Duration, std::time::Duration) {
@@ -1199,7 +1239,11 @@ fn run_job(
                         .failure_message()
                         .unwrap_or_else(|| "The runtime setup was cancelled.".to_owned())
                 }),
+                folders: Vec::new(),
             }
+        }
+        Job::GrantGeneralsFolderAccess | Job::GrantZeroHourFolderAccess => {
+            grant_folder_access_job(job, data_dir, system)
         }
         Job::InstallEac => install_eac_job(staging, paths, system),
         Job::RetireOldLauncherMachine => {
@@ -1212,9 +1256,70 @@ fn run_job(
                 ok: true,
                 restart_required: false,
                 message: None,
+                folders: Vec::new(),
             }
         }
     }
+}
+
+/// `grant_generals_folder_access` / `grant_zero_hour_folder_access` (LAUNCHER_LIFECYCLE §4.1):
+/// `Users` gets Modify on the folders of that one game that the machine's administrator-only
+/// records name (`detect::machine_game_folders`, `HKLM` only), each checked against the rules of
+/// `acl`. No folder comes from setup, the pipe or the command line, and the other game's folders
+/// are never touched. The result names every folder, granted or skipped and why; it fails only
+/// when a folder could not be changed. A `--data-dir` sandbox never touches the real machine.
+fn grant_folder_access_job(
+    job: Job,
+    data_dir: Option<&Path>,
+    system: &dyn HelperSystem,
+) -> JobResult {
+    let mut result = JobResult {
+        job,
+        ok: true,
+        restart_required: false,
+        message: None,
+        folders: Vec::new(),
+    };
+    if data_dir.is_some() {
+        log::info(
+            AREA,
+            "Sandbox (--data-dir): game folder access is not changed",
+        );
+        return result;
+    }
+    let game = job.folder_access_game();
+    let folders: Vec<PathBuf> = crate::detect::machine_game_folders(system.machine_records())
+        .into_iter()
+        .filter(|candidate| Some(candidate.game) == game)
+        .map(|candidate| candidate.path)
+        .collect();
+    result.folders = crate::acl::grant_game_folders(&folders, system.folder_access());
+    for folder in &result.folders {
+        log::info(
+            AREA,
+            &format!(
+                "Game folder access {}: {:?}",
+                folder.path.display(),
+                folder.outcome
+            ),
+        );
+    }
+    let failed: Vec<String> = result
+        .folders
+        .iter()
+        .filter_map(|folder| match &folder.outcome {
+            crate::acl::Outcome::Failed(why) => Some(format!("{}: {why}", folder.path.display())),
+            _ => None,
+        })
+        .collect();
+    if !failed.is_empty() {
+        result.ok = false;
+        result.message = Some(format!(
+            "The game folder access could not be changed for {}",
+            failed.join("; ")
+        ));
+    }
+    result
 }
 
 /// The staged Easy Anti-Cheat setup, when it is a plain file below the staging folder.
@@ -1237,6 +1342,7 @@ fn install_eac_job(staging: &Path, paths: &AppPaths, system: &dyn HelperSystem) 
         ok: false,
         restart_required: false,
         message: Some(message),
+        folders: Vec::new(),
     };
     if system.game_running() {
         return failed(UpdateError::GameRunning.to_string());
@@ -1260,7 +1366,18 @@ fn install_eac_job(staging: &Path, paths: &AppPaths, system: &dyn HelperSystem) 
             ));
         }
     };
-    if fsutil::is_reparse_point(&setup).unwrap_or(true) {
+    // After the lock: no junction from the staging folder (or Program Files, for the installed
+    // service) down to the setup.
+    let root = if fsutil::is_strictly_within(staging, &setup) {
+        staging.to_path_buf()
+    } else {
+        setup
+            .parent()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf)
+            .unwrap_or_default()
+    };
+    if !crate::eac::plain_below(&root, &setup) {
         return failed(crate::eac::SETUP_NOT_VERIFIED.to_owned());
     }
     if let Err(message) = system.verify_eac_setup(&locked, &setup) {
@@ -1275,6 +1392,7 @@ fn install_eac_job(staging: &Path, paths: &AppPaths, system: &dyn HelperSystem) 
             ok: true,
             restart_required: false,
             message: None,
+            folders: Vec::new(),
         },
         Ok(code) if crate::eac::requires_restart(code) => {
             if let Err(error) = restart::mark_required(
@@ -1290,6 +1408,7 @@ fn install_eac_job(staging: &Path, paths: &AppPaths, system: &dyn HelperSystem) 
                 ok: true,
                 restart_required: true,
                 message: None,
+                folders: Vec::new(),
             }
         }
         Ok(code) => failed(format!(
@@ -1856,6 +1975,7 @@ mod tests {
 
     use crate::{
         config::GameRuntime,
+        registry::{Hive, View},
         updater::{
             apply::EacInstaller,
             runtime::{self as vc, RuntimeRunner},
@@ -1898,6 +2018,71 @@ mod tests {
         calls: Arc<Calls>,
         runner: JobRunner,
         eac: JobEac,
+        /// The machine's install records (`HKLM` and `HKCU` values); never the real registry.
+        records: JobRecords,
+        /// Folder access: never the real ACLs; grants are recorded in `calls`.
+        access: JobAccess,
+    }
+
+    #[derive(Default)]
+    struct JobRecords(std::collections::HashMap<(Hive, View, String, String), String>);
+
+    impl JobRecords {
+        fn set(&mut self, hive: Hive, view: View, key: &str, value: &str, data: &Path) {
+            self.0.insert(
+                (hive, view, key.to_lowercase(), value.to_lowercase()),
+                data.to_string_lossy().into_owned(),
+            );
+        }
+    }
+
+    impl crate::detect::Sources for JobRecords {
+        fn base_dir(&self) -> Option<PathBuf> {
+            None
+        }
+        fn current_dir(&self) -> Option<PathBuf> {
+            None
+        }
+        fn saved_install_path(&self) -> Option<String> {
+            None
+        }
+        fn registry_string(
+            &self,
+            hive: Hive,
+            view: View,
+            key: &str,
+            value: &str,
+        ) -> Option<String> {
+            self.0
+                .get(&(hive, view, key.to_lowercase(), value.to_lowercase()))
+                .cloned()
+        }
+        fn program_files_x86(&self) -> Option<PathBuf> {
+            None
+        }
+    }
+
+    #[derive(Default)]
+    struct JobAccess {
+        writable: Vec<PathBuf>,
+        windows: Option<PathBuf>,
+        calls: Arc<Calls>,
+    }
+
+    impl crate::acl::FolderAccess for JobAccess {
+        fn users_can_write(&self, folder: &Path) -> io::Result<bool> {
+            Ok(self.writable.iter().any(|w| w == folder))
+        }
+        fn admin_owned(&self, _folder: &Path) -> io::Result<bool> {
+            Ok(true)
+        }
+        fn grant_users_modify(&self, folder: &Path) -> io::Result<()> {
+            self.calls.push(format!("grant {}", folder.display()));
+            Ok(())
+        }
+        fn windows_dir(&self) -> Option<PathBuf> {
+            self.windows.clone()
+        }
     }
 
     #[derive(Default)]
@@ -1920,6 +2105,11 @@ mod tests {
     }
 
     impl EacInstaller for JobEac {
+        /// The jobs verify through `HelperSystem::verify_eac_setup` (faked by the job fakes).
+        fn verify(&self, _setup: &std::fs::File, _path: &Path) -> Result<(), String> {
+            Ok(())
+        }
+
         fn install(&self, setup: &Path, product_id: &str, _working_dir: &Path) -> io::Result<i32> {
             // While the setup runs, nobody may change or replace it.
             if std::fs::OpenOptions::new().write(true).open(setup).is_ok() {
@@ -1952,6 +2142,7 @@ mod tests {
                 code: self.eac_code,
                 calls: self.calls.clone(),
             };
+            self.access.calls = self.calls.clone();
             self
         }
     }
@@ -2001,6 +2192,12 @@ mod tests {
                 let _ = gate.recv();
             }
             !self.foreign_image
+        }
+        fn machine_records(&self) -> &dyn crate::detect::Sources {
+            &self.records
+        }
+        fn folder_access(&self) -> &dyn crate::acl::FolderAccess {
+            &self.access
         }
         fn serve_timeouts(&self) -> (std::time::Duration, std::time::Duration) {
             self.timeouts.unwrap_or((
@@ -2107,6 +2304,326 @@ mod tests {
             ]
         );
         assert_eq!(report.error, None);
+    }
+
+    const ZH_RECORD: &str =
+        r"SOFTWARE\Electronic Arts\EA Games\Command and Conquer Generals Zero Hour";
+    const GENERALS_RECORD: &str = r"SOFTWARE\Electronic Arts\EA Games\Generals";
+    const DECADE_RECORD: &str =
+        r"SOFTWARE\Electronic Arts\EA Games\Command and Conquer The First Decade";
+
+    fn game_folder(dir: &Path, archive: &str) -> PathBuf {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join(archive), "inert test fixture").unwrap();
+        dir.to_path_buf()
+    }
+
+    /// S17 / §4.1: `grant_zero_hour_folder_access` takes its folders only from the machine's
+    /// `HKLM` records and grants only those that pass every rule; the result names each folder
+    /// with its outcome. An HKCU-only, a non-game, a Windows and an already-writable folder are
+    /// never granted, and (B2) neither is the recorded Generals folder: its game was not selected.
+    #[test]
+    fn grant_game_folder_access_grants_only_hklm_backed_game_folders() {
+        use crate::acl::Outcome;
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(dir.path(), &[Job::GrantZeroHourFolderAccess]);
+        let games = dir.path().join("Games");
+        let zero_hour = game_folder(&games.join("Zero Hour"), "W3DZH.big");
+        let generals = game_folder(&games.join("Generals"), "INI.big");
+        let user_only = game_folder(&games.join("User Zero Hour"), "W3DZH.big");
+        let writable = game_folder(&games.join("Writable Zero Hour"), "W3DZH.big");
+        let windows = dir.path().join("Windows");
+        let under_windows = game_folder(&windows.join("Zero Hour"), "W3DZH.big");
+        let not_game = games.join("Empty");
+        std::fs::create_dir_all(&not_game).unwrap();
+        let mut system = JobSystem::new(&staging);
+        let lm = Hive::LocalMachine;
+        let records = &mut system.records;
+        records.set(lm, View::Registry32, ZH_RECORD, "InstallPath", &zero_hour);
+        records.set(
+            lm,
+            View::Registry64,
+            GENERALS_RECORD,
+            "InstallPath",
+            &generals,
+        );
+        records.set(
+            lm,
+            View::Registry64,
+            r"SOFTWARE\Electronic Arts\EA Games\ZeroHour",
+            "InstallPath",
+            &writable,
+        );
+        records.set(
+            lm,
+            View::Registry32,
+            DECADE_RECORD,
+            "zh_folder",
+            &under_windows,
+        );
+        records.set(lm, View::Registry64, DECADE_RECORD, "zh_folder", &not_game);
+        for view in [View::Default, View::Registry32, View::Registry64] {
+            records.set(
+                Hive::CurrentUser,
+                view,
+                ZH_RECORD,
+                "InstallPath",
+                &user_only,
+            );
+        }
+        system.access.writable.push(writable.clone());
+        system.access.windows = Some(windows);
+        let system = system.wired();
+        assert_eq!(run_jobs(&staging, None, &system), EXIT_OK);
+        assert_eq!(
+            system.calls.list(),
+            [format!("grant {}", zero_hour.display())]
+        );
+        let report = read_jobs_report(&staging).unwrap();
+        assert_eq!(report.jobs.len(), 1);
+        let result = &report.jobs[0];
+        assert_eq!(
+            (result.job, result.ok, &result.message),
+            (Job::GrantZeroHourFolderAccess, true, &None)
+        );
+        assert_eq!(
+            result
+                .folders
+                .iter()
+                .map(|f| (f.path.clone(), f.outcome.clone()))
+                .collect::<Vec<_>>(),
+            [
+                (zero_hour, Outcome::Granted),
+                (under_windows, Outcome::UnderWindows),
+                (writable, Outcome::AlreadyWritable),
+            ]
+        );
+        assert!(!result.folders.iter().any(|f| f.path == generals));
+    }
+
+    /// B2: each game's job opens only that game's recorded folders; both jobs run in their fixed
+    /// order, Generals first.
+    #[test]
+    fn each_folder_access_job_opens_only_its_own_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(
+            dir.path(),
+            &[
+                Job::GrantGeneralsFolderAccess,
+                Job::GrantZeroHourFolderAccess,
+            ],
+        );
+        let zero_hour = game_folder(&dir.path().join("Zero Hour"), "W3DZH.big");
+        let generals = game_folder(&dir.path().join("Generals"), "INI.big");
+        let mut system = JobSystem::new(&staging);
+        let lm = Hive::LocalMachine;
+        system
+            .records
+            .set(lm, View::Registry32, ZH_RECORD, "InstallPath", &zero_hour);
+        system.records.set(
+            lm,
+            View::Registry32,
+            GENERALS_RECORD,
+            "InstallPath",
+            &generals,
+        );
+        system.access.windows = Some(dir.path().join("Windows"));
+        let system = system.wired();
+        assert_eq!(run_jobs(&staging, None, &system), EXIT_OK);
+        assert_eq!(
+            system.calls.list(),
+            [
+                format!("grant {}", generals.display()),
+                format!("grant {}", zero_hour.display()),
+            ]
+        );
+        let report = read_jobs_report(&staging).unwrap();
+        let folders = |i: usize| {
+            report.jobs[i]
+                .folders
+                .iter()
+                .map(|f| f.path.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(report.jobs[0].job, Job::GrantGeneralsFolderAccess);
+        assert_eq!(folders(0), [generals]);
+        assert_eq!(folders(1), [zero_hour]);
+    }
+
+    /// A junction named by an `HKLM` record is never granted.
+    #[test]
+    fn grant_game_folder_access_skips_a_junction() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(dir.path(), &[Job::GrantZeroHourFolderAccess]);
+        let real = game_folder(&dir.path().join("real"), "W3DZH.big");
+        let link = dir.path().join("link");
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&real)
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !made {
+            eprintln!("skipped: cannot create a directory junction here");
+            return;
+        }
+        let mut system = JobSystem::new(&staging);
+        let lm = Hive::LocalMachine;
+        system
+            .records
+            .set(lm, View::Registry32, ZH_RECORD, "InstallPath", &link);
+        system.access.windows = Some(dir.path().join("Windows"));
+        let system = system.wired();
+        assert_eq!(run_jobs(&staging, None, &system), EXIT_OK);
+        assert!(system.calls.list().is_empty());
+        let report = read_jobs_report(&staging).unwrap();
+        assert_eq!(
+            report.jobs[0].folders[0].outcome,
+            crate::acl::Outcome::ReparsePoint
+        );
+        std::fs::remove_dir(&link).unwrap();
+    }
+
+    /// A sandbox never changes folder access.
+    #[test]
+    fn a_sandbox_never_changes_game_folder_access() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(dir.path(), &[Job::GrantZeroHourFolderAccess]);
+        let zero_hour = game_folder(&dir.path().join("Zero Hour"), "W3DZH.big");
+        let mut system = JobSystem::new(&staging);
+        let lm = Hive::LocalMachine;
+        system
+            .records
+            .set(lm, View::Registry32, ZH_RECORD, "InstallPath", &zero_hour);
+        system.access.windows = Some(dir.path().join("Windows"));
+        let system = system.wired();
+        let data = dir.path().join("data");
+        assert_eq!(run_jobs(&staging, Some(&data), &system), EXIT_OK);
+        assert!(system.calls.list().is_empty());
+        let report = read_jobs_report(&staging).unwrap();
+        assert!(report.jobs[0].ok && report.jobs[0].folders.is_empty());
+    }
+
+    /// §4.1 rule 2: nothing elevated executes from a folder the job opened. With the folder
+    /// granted and an Easy Anti-Cheat setup inside it, the staged setup is the one that runs.
+    #[test]
+    fn nothing_runs_from_a_granted_game_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(
+            dir.path(),
+            &[
+                Job::InstallRuntime,
+                Job::GrantZeroHourFolderAccess,
+                Job::InstallEac,
+            ],
+        );
+        let zero_hour = game_folder(&dir.path().join("Zero Hour"), "W3DZH.big");
+        let planted = zero_hour.join("EasyAntiCheat").join(EAC_SETUP);
+        std::fs::create_dir_all(planted.parent().unwrap()).unwrap();
+        std::fs::write(&planted, "planted").unwrap();
+        let mut system = JobSystem::new(&staging);
+        let lm = Hive::LocalMachine;
+        system
+            .records
+            .set(lm, View::Registry32, ZH_RECORD, "InstallPath", &zero_hour);
+        system.access.windows = Some(dir.path().join("Windows"));
+        let system = system.wired();
+        assert_eq!(run_jobs(&staging, None, &system), EXIT_OK);
+        let calls = system.calls.list();
+        assert_eq!(calls.len(), 3, "{calls:?}");
+        assert_eq!(calls[1], format!("grant {}", zero_hour.display()));
+        let staged = staging.join(EAC_DIR).join(EAC_SETUP);
+        assert!(calls[2].starts_with(&format!("eac {}", staged.display())));
+        let game = zero_hour.display().to_string();
+        assert!(calls.iter().skip(2).all(|call| !call.contains(&game)));
+    }
+
+    /// E1: `<staging>\eac` as a junction: the job fails and the setup never runs.
+    #[test]
+    fn a_junction_for_the_staged_eac_folder_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(dir.path(), &[Job::InstallEac]);
+        let real = dir.path().join("elsewhere");
+        std::fs::create_dir_all(&real).unwrap();
+        std::fs::write(real.join(EAC_SETUP), "other bytes").unwrap();
+        std::fs::remove_dir_all(staging.join(EAC_DIR)).unwrap();
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(staging.join(EAC_DIR))
+            .arg(&real)
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !made {
+            eprintln!("skipped: cannot create a directory junction here");
+            return;
+        }
+        let system = JobSystem::new(&staging);
+        assert_eq!(run_jobs(&staging, None, &system), EXIT_FAILED);
+        assert!(system.calls.list().is_empty(), "{:?}", system.calls.list());
+        let report = read_jobs_report(&staging).unwrap();
+        assert!(!report.jobs[0].ok);
+        std::fs::remove_dir(staging.join(EAC_DIR)).unwrap();
+    }
+
+    /// The new job takes its fixed place: after the runtime, before Easy Anti-Cheat; the existing
+    /// jobs keep their names and order.
+    #[test]
+    fn the_folder_access_job_has_its_fixed_place_in_the_order() {
+        assert_eq!(
+            Job::parse("grant_zero_hour_folder_access"),
+            Some(Job::GrantZeroHourFolderAccess)
+        );
+        assert_eq!(
+            Job::GrantZeroHourFolderAccess.as_str(),
+            "grant_zero_hour_folder_access"
+        );
+        assert!(
+            validate_jobs(&[
+                Job::InstallRuntime,
+                Job::GrantZeroHourFolderAccess,
+                Job::InstallEac,
+                Job::RetireOldLauncherMachine
+            ])
+            .is_ok()
+        );
+        assert!(validate_jobs(&[Job::GrantZeroHourFolderAccess, Job::InstallRuntime]).is_err());
+        assert!(validate_jobs(&[Job::InstallEac, Job::GrantZeroHourFolderAccess]).is_err());
+        assert!(
+            validate_jobs(&[
+                Job::GrantZeroHourFolderAccess,
+                Job::GrantZeroHourFolderAccess
+            ])
+            .is_err()
+        );
+        assert_eq!(
+            Job::parse("grant_generals_folder_access"),
+            Some(Job::GrantGeneralsFolderAccess)
+        );
+        assert!(
+            validate_jobs(&[
+                Job::InstallRuntime,
+                Job::GrantGeneralsFolderAccess,
+                Job::GrantZeroHourFolderAccess,
+                Job::InstallEac
+            ])
+            .is_ok()
+        );
+        assert!(
+            validate_jobs(&[
+                Job::GrantZeroHourFolderAccess,
+                Job::GrantGeneralsFolderAccess
+            ])
+            .is_err()
+        );
+        assert_eq!(Job::parse("grant_game_folder_access"), None);
+        for (job, name) in [
+            (Job::InstallRuntime, "install_runtime"),
+            (Job::InstallEac, "install_eac"),
+            (Job::RetireOldLauncherMachine, "retire_old_launcher_machine"),
+        ] {
+            assert_eq!((job.as_str(), Job::parse(name)), (name, Some(job)));
+        }
+        assert!(validate_jobs(&[Job::InstallRuntime, Job::InstallEac]).is_ok());
     }
 
     #[test]

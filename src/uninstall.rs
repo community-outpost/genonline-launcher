@@ -296,8 +296,22 @@ fn in_use(error: &io::Error) -> bool {
     error.kind() == io::ErrorKind::PermissionDenied || error.raw_os_error() == Some(32)
 }
 
+/// Whether `a` and `b` name the same file. Both go through their folder's real path first, so a
+/// short (8.3) and a long spelling of the same folder match: a process image or a shortcut target
+/// carries whichever form it was started or written with. The file itself may already be gone.
 fn same_path(a: &Path, b: &Path) -> bool {
-    fsutil::is_within_or_equal(a, b) && fsutil::is_within_or_equal(b, a)
+    let (a, b) = (resolved(a), resolved(b));
+    fsutil::is_within_or_equal(&a, &b) && fsutil::is_within_or_equal(&b, &a)
+}
+
+/// `path` with its folder resolved (`fs::canonicalize`), else as given.
+fn resolved(path: &Path) -> PathBuf {
+    match (path.parent(), path.file_name()) {
+        (Some(folder), Some(name)) => fs::canonicalize(folder)
+            .map(|folder| folder.join(name))
+            .unwrap_or_else(|_| path.to_path_buf()),
+        _ => path.to_path_buf(),
+    }
 }
 
 /// Removes this install: see the module documentation. Every step is tried; the first failure is
@@ -362,6 +376,41 @@ pub fn remove(removal: &Removal<'_>, delete_data: bool) -> Outcome {
                 Ok(()) => log::info(AREA, &format!("Removed the shortcut {}", link.display())),
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                 Err(error) => fail(format!("{}: {error}", link.display())),
+            }
+        }
+    }
+    // An upgrade takes over the old launcher's shortcuts under their own names (S10): every
+    // link directly in the shortcut folders that starts the installed exe goes too.
+    let installed = removal.paths.installed_exe();
+    for place in [Place::Desktop, Place::StartMenu] {
+        let Some(folder) = removal
+            .shortcuts
+            .path(place)
+            .and_then(|link| link.parent().map(Path::to_path_buf))
+        else {
+            continue;
+        };
+        let Ok(entries) = fs::read_dir(&folder) else {
+            continue;
+        };
+        for link in entries.flatten().map(|entry| entry.path()) {
+            let is_link = link
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("lnk"));
+            if !is_link || !link.is_file() {
+                continue;
+            }
+            let ours = matches!(
+                removal.shortcuts.target(&link),
+                Ok(Some(target)) if same_path(&target, &installed)
+            );
+            if ours {
+                match fs::remove_file(&link) {
+                    Ok(()) => {
+                        log::info(AREA, &format!("Removed the shortcut {}", link.display()));
+                    }
+                    Err(error) => fail(format!("{}: {error}", link.display())),
+                }
             }
         }
     }

@@ -30,6 +30,11 @@ use std::{
 struct FakeEac(Mutex<Vec<String>>);
 
 impl EacInstaller for FakeEac {
+    /// The setup never runs here, so its signature is not checked either.
+    fn verify(&self, _setup: &std::fs::File, _path: &Path) -> Result<(), String> {
+        Ok(())
+    }
+
     fn install(&self, setup: &Path, product_id: &str, _working_dir: &Path) -> io::Result<i32> {
         self.0
             .lock()

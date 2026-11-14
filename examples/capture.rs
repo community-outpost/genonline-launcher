@@ -1,6 +1,6 @@
 use generals_online_prototype::{
     Language,
-    app_state::{AntiCheat, FolderSource, Game, ReadyItem, ReadyStep},
+    app_state::{AntiCheat, CommonFixes, FolderSource, Game, IniFix, ReadyItem, ReadyStep},
     detect::Origin,
     diagnostics::{CheckResult, DiagnosticsResult, GraphicsAdapter, NatType, view},
     install::{Finished, LineState},
@@ -36,6 +36,8 @@ enum InstallFix {
     Both,
     /// Finished: Generals only, Generals Online Anti-Cheat, no Start menu shortcut, a restart.
     GeneralsOnly,
+    /// Finished: both games, but the INI fix failed.
+    IniFailed,
 }
 
 /// Sets the Installing, Couldn't install or Finished properties of a fixture, as the launcher
@@ -61,6 +63,7 @@ fn apply_install_fixture(app: &App, fix: InstallFix, language: Language) {
                     LineState::Done => 3,
                     LineState::Failed => 4,
                     LineState::Later => 5,
+                    LineState::Skipped => 6,
                 },
                 ..row
             })
@@ -85,17 +88,28 @@ fn apply_install_fixture(app: &App, fix: InstallFix, language: Language) {
             start_game: Game::ZeroHour,
             start_menu_shortcut: true,
             games: vec![Game::Generals, Game::ZeroHour],
-            anticheat: AntiCheat::Easy,
+            anticheat: Some(AntiCheat::Easy),
             restart_required: false,
             zero_hour: None,
+            ini_fix_failed: false,
         }),
         InstallFix::GeneralsOnly => Some(Finished {
             start_game: Game::Generals,
             start_menu_shortcut: false,
             games: vec![Game::Generals],
-            anticheat: AntiCheat::GeneralsOnline,
+            anticheat: Some(AntiCheat::GeneralsOnline),
             restart_required: true,
             zero_hour: None,
+            ini_fix_failed: false,
+        }),
+        InstallFix::IniFailed => Some(Finished {
+            start_game: Game::ZeroHour,
+            start_menu_shortcut: true,
+            games: vec![Game::Generals, Game::ZeroHour],
+            anticheat: Some(AntiCheat::Easy),
+            restart_required: false,
+            zero_hour: None,
+            ini_fix_failed: true,
         }),
         _ => None,
     };
@@ -115,6 +129,7 @@ fn apply_install_fixture(app: &App, fix: InstallFix, language: Language) {
         .collect();
     app.set_finished_chips(ModelRc::new(VecModel::from(chips)));
     app.set_finished_restart(finished.as_ref().is_some_and(|f| f.restart_required));
+    app.set_finished_ini_failed(finished.as_ref().is_some_and(|f| f.ini_fix_failed));
 }
 
 /// The games of the setup's Games step.
@@ -139,6 +154,75 @@ enum ReadyFix {
     EacBoth,
     /// Generals Online Anti-Cheat and Zero Hour alone; the runtime already installed.
     GoOne,
+    /// The upgrade from the Inno install: its all-users pieces (administrator), the launcher.
+    Upgrade,
+    /// "Fix common problems": write access to the protected Zero Hour folder (administrator).
+    FixAccess,
+    /// "Fix common problems": the INI fix alone (a writable Zero Hour folder).
+    FixIni,
+    /// "Fix common problems": write access and the INI fix.
+    FixBoth,
+    /// "Fix common problems": a protected folder setup cannot open; the INI fix is skipped.
+    FixBlocked,
+    /// The retail INI check found a changed retail archive on both games: the information line
+    /// at the end of the list (S14), next to an INI fix of the Generals folder.
+    ArchiveChanged,
+}
+
+impl ReadyFix {
+    /// What setup found for the "Fix common problems" row; `None` without the row.
+    fn fixes(self) -> Option<CommonFixes> {
+        let ini = || {
+            ["990_Decals.big", "!Early.big", "Data\\INI\\Armor.ini"]
+                .iter()
+                .map(|name| std::path::Path::new(ZERO_HOUR_FOLDER).join(name))
+                .collect::<Vec<_>>()
+        };
+        let fixes = match self {
+            ReadyFix::FixAccess => CommonFixes {
+                write_access: vec![Game::Generals, Game::ZeroHour],
+                access_folders: vec![GENERALS_FOLDER.into(), ZERO_HOUR_FOLDER.into()],
+                ..CommonFixes::default()
+            },
+            ReadyFix::FixIni => CommonFixes {
+                ini: vec![zero_hour_fix(ini()[..1].to_vec(), false)],
+                ..CommonFixes::default()
+            },
+            ReadyFix::FixBoth => CommonFixes {
+                write_access: vec![Game::ZeroHour],
+                access_folders: vec![ZERO_HOUR_FOLDER.into()],
+                ini: vec![zero_hour_fix(ini(), false)],
+                ..CommonFixes::default()
+            },
+            ReadyFix::FixBlocked => CommonFixes {
+                ini: vec![zero_hour_fix(ini(), true)],
+                ..CommonFixes::default()
+            },
+            ReadyFix::ArchiveChanged => CommonFixes {
+                ini: vec![IniFix {
+                    game: Game::Generals,
+                    files: vec![std::path::Path::new(GENERALS_FOLDER).join("!Mod.big")],
+                    blocked: false,
+                }],
+                changed_archives: vec![
+                    std::path::Path::new(GENERALS_FOLDER).join("INI.big"),
+                    std::path::Path::new(ZERO_HOUR_FOLDER).join("INIZH.big"),
+                ],
+                ..CommonFixes::default()
+            },
+            _ => return None,
+        };
+        Some(fixes)
+    }
+}
+
+/// The retail INI fix of the Zero Hour folder.
+fn zero_hour_fix(files: Vec<PathBuf>, blocked: bool) -> IniFix {
+    IniFix {
+        game: Game::ZeroHour,
+        files,
+        blocked,
+    }
 }
 
 const ZERO_HOUR_FOLDER: &str =
@@ -161,6 +245,25 @@ fn ready_fixture(fix: ReadyFix, language: Language) -> Vec<ReadyRow> {
             step(ReadyItem::Launcher, false, false),
             step(ReadyItem::Game(Game::ZeroHour), false, false),
         ],
+        ReadyFix::Upgrade => vec![
+            step(ReadyItem::OldLauncher, true, false),
+            step(ReadyItem::Launcher, false, false),
+        ],
+        ReadyFix::FixAccess
+        | ReadyFix::FixIni
+        | ReadyFix::FixBoth
+        | ReadyFix::FixBlocked
+        | ReadyFix::ArchiveChanged => {
+            let admin = fix.fixes().is_some_and(|f| f.needs_admin());
+            vec![
+                step(ReadyItem::Runtime, true, false),
+                step(ReadyItem::CommonFixes, admin, false),
+                step(ReadyItem::EasyAntiCheat, true, false),
+                step(ReadyItem::Launcher, false, false),
+                step(ReadyItem::Game(Game::Generals), false, false),
+                step(ReadyItem::Game(Game::ZeroHour), false, false),
+            ]
+        }
     };
     steps
         .into_iter()
@@ -171,6 +274,10 @@ fn ready_fixture(fix: ReadyFix, language: Language) -> Vec<ReadyRow> {
                 _ => None,
             };
             let (name, note, status) = text::ready_line(step, folder, language);
+            let note = match (step.item, fix.fixes()) {
+                (ReadyItem::CommonFixes, Some(fixes)) => text::common_fixes_note(&fixes, language),
+                _ => note,
+            };
             ReadyRow {
                 name: name.into(),
                 note: note.into(),
@@ -180,6 +287,18 @@ fn ready_fixture(fix: ReadyFix, language: Language) -> Vec<ReadyRow> {
                 state: 0,
             }
         })
+        .chain(
+            fix.fixes()
+                .and_then(|fixes| text::changed_archives_line(&fixes.changed_archives, language))
+                .map(|(name, note)| ReadyRow {
+                    name: name.into(),
+                    note: note.into(),
+                    admin: false,
+                    status: "".into(),
+                    done: false,
+                    state: 7,
+                }),
+        )
         .collect()
 }
 
@@ -278,6 +397,11 @@ const LOCALIZED: &[&str] = &[
     "ready",
     "ready-go",
     "ready-privacy",
+    "ready-fix-both",
+    "ready-fix-blocked",
+    "ready-archive-changed",
+    "upgrade-welcome",
+    "upgrade-ready",
     "installing",
     "declined",
     "declined-failed",
@@ -344,6 +468,8 @@ struct Shot {
     /// Installing, Couldn't install or Finished.
     install: InstallFix,
     privacy_open: bool,
+    /// Setup upgrades an old launcher (Welcome › Upgrade, no shortcut switches).
+    upgrade: bool,
     error: &'static str,
     launcher_view: i32,
     options_tab: i32,
@@ -401,6 +527,7 @@ const BASE: Shot = Shot {
     ready: ReadyFix::EacBoth,
     install: InstallFix::None,
     privacy_open: false,
+    upgrade: false,
     error: "",
     launcher_view: 0,
     options_tab: 1,
@@ -838,6 +965,82 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             stage: 3,
             games: GamesFix::Both,
             eac_accepted: true,
+            privacy_open: true,
+            ..BASE
+        },
+        Shot {
+            name: "ready-fix-access",
+            stage: 3,
+            games: GamesFix::Both,
+            eac_accepted: true,
+            ready: ReadyFix::FixAccess,
+            ..BASE
+        },
+        Shot {
+            name: "ready-fix-ini",
+            stage: 3,
+            games: GamesFix::Both,
+            eac_accepted: true,
+            ready: ReadyFix::FixIni,
+            ..BASE
+        },
+        Shot {
+            name: "ready-fix-both",
+            stage: 3,
+            games: GamesFix::Both,
+            eac_accepted: true,
+            ready: ReadyFix::FixBoth,
+            ..BASE
+        },
+        Shot {
+            name: "ready-fix-blocked",
+            stage: 3,
+            games: GamesFix::Both,
+            eac_accepted: true,
+            ready: ReadyFix::FixBlocked,
+            ..BASE
+        },
+        Shot {
+            name: "ready-archive-changed",
+            stage: 3,
+            games: GamesFix::Both,
+            eac_accepted: true,
+            ready: ReadyFix::ArchiveChanged,
+            ..BASE
+        },
+        Shot {
+            name: "ready-fix-both-de",
+            stage: 3,
+            language: 1,
+            games: GamesFix::Both,
+            eac_accepted: true,
+            ready: ReadyFix::FixBoth,
+            ..BASE
+        },
+        Shot {
+            name: "finished-ini-failed",
+            stage: 6,
+            install: InstallFix::IniFailed,
+            ..BASE
+        },
+        Shot {
+            name: "upgrade-welcome",
+            upgrade: true,
+            ..BASE
+        },
+        Shot {
+            name: "upgrade-ready",
+            stage: 3,
+            ready: ReadyFix::Upgrade,
+            upgrade: true,
+            ..BASE
+        },
+        Shot {
+            name: "upgrade-ready-de",
+            stage: 3,
+            language: 1,
+            ready: ReadyFix::Upgrade,
+            upgrade: true,
             privacy_open: true,
             ..BASE
         },
@@ -1931,6 +2134,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.set_ready_steps(ModelRc::new(VecModel::from(rows)));
         apply_install_fixture(&app, shot.install, Language::from_index(shot.language));
         app.set_privacy_open(shot.privacy_open);
+        // The launcher offers no shortcut switches exactly on an upgrade.
+        app.set_offer_shortcuts(!shot.upgrade);
         app.set_error_message(shot.error.into());
         app.set_launcher_view(shot.launcher_view);
         app.set_options_tab(shot.options_tab);

@@ -20,9 +20,10 @@
 //!   reused), and that process's image must have the same bytes as the helper's own exe.
 //!   Setup in turn checks that the pipe is served by the helper process it started.
 //! - **Messages:** one JSON object per line, at most [`MAX_REQUEST`] bytes, exactly one of
-//!   `{"job":"install_runtime"}`, `{"job":"install_eac"}`, `{"job":"retire_old_launcher_machine"}`
-//!   or `{"done":true}`. Unknown fields (a path, for instance) are refused: the helper never takes
-//!   a path from the pipe. Jobs must be known, each once, in the fixed order ([`Order`]).
+//!   `{"job":"install_runtime"}`, `{"job":"grant_generals_folder_access"}`,
+//!   `{"job":"grant_zero_hour_folder_access"}` (the game is in the name, never a path),
+//!   `{"job":"install_eac"}`, `{"job":"retire_old_launcher_machine"}` or `{"done":true}`. Unknown
+//!   fields (a path, for instance) are refused: the helper never takes a path from the pipe. Jobs must be known, each once, in the fixed order ([`Order`]).
 //!   Anything else gets an error reply and ends the session.
 //! - **End:** on `done`, a disconnect, the launcher exiting, or [`IDLE_TIMEOUT`] without a
 //!   message. A job whose client is gone is never run.
@@ -980,6 +981,48 @@ mod tests {
         assert!(order.admit(Job::InstallRuntime).is_err());
     }
 
+    /// S17: the folder access job is a bare name over the pipe; a path (or any other field) with
+    /// it is refused, and it is admitted only after the runtime and before Easy Anti-Cheat.
+    #[test]
+    fn the_folder_access_job_carries_no_path_and_has_its_place() {
+        let line = Request::Job(Job::GrantZeroHourFolderAccess).to_line();
+        assert_eq!(line, b"{\"job\":\"grant_zero_hour_folder_access\"}\n");
+        assert!(line.len() <= MAX_REQUEST);
+        assert_eq!(
+            parse_request(&line[..line.len() - 1]),
+            Ok(Request::Job(Job::GrantZeroHourFolderAccess))
+        );
+        for bad in [
+            r#"{"job":"grant_zero_hour_folder_access","path":"C:\\Games\\Zero Hour"}"#,
+            r#"{"job":"grant_zero_hour_folder_access","folders":["C:\\Windows"]}"#,
+            r#"{"job":{"grant_zero_hour_folder_access":"C:\\Games"}}"#,
+            r#"{"job":"grant_game_folder_access C:\\Games"}"#,
+            r#"{"job":"Grant_Game_Folder_Access"}"#,
+            r#"{"job":"grant_game_folder_access"}"#,
+            r#"{"job":"grant_zero_hour_folder_access","games":["generals"]}"#,
+            r#"{"job":["grant_generals_folder_access","grant_zero_hour_folder_access"]}"#,
+        ] {
+            assert!(parse_request(bad.as_bytes()).is_err(), "{bad}");
+        }
+        let generals = Request::Job(Job::GrantGeneralsFolderAccess).to_line();
+        assert_eq!(
+            generals,
+            b"{\"job\":\"grant_generals_folder_access\"}
+"
+        );
+        assert!(generals.len() <= MAX_REQUEST);
+        let mut order = Order::default();
+        assert!(order.admit(Job::InstallRuntime).is_ok());
+        assert!(order.admit(Job::GrantGeneralsFolderAccess).is_ok());
+        assert!(order.admit(Job::GrantGeneralsFolderAccess).is_err());
+        assert!(order.admit(Job::GrantZeroHourFolderAccess).is_ok());
+        assert!(order.admit(Job::GrantZeroHourFolderAccess).is_err());
+        assert!(order.admit(Job::InstallEac).is_ok());
+        let mut order = Order::default();
+        assert!(order.admit(Job::InstallEac).is_ok());
+        assert!(order.admit(Job::GrantZeroHourFolderAccess).is_err());
+    }
+
     #[test]
     fn lines_are_split_strictly() {
         let mut buffer = b"{\"done\":true}".to_vec();
@@ -1066,6 +1109,7 @@ mod tests {
                                 ok: true,
                                 restart_required: true,
                                 message: None,
+                                folders: Vec::new(),
                             })
                             .to_line(),
                         )

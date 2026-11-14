@@ -1,9 +1,10 @@
 //! Per-user shortcuts to the launcher: the desktop and the Start menu entry "Generals Online"
-//! (setup's Ready switches, LAUNCHER_LIFECYCLE §2.1 and §2.2).
+//! (setup's Ready switches, LAUNCHER_LIFECYCLE §2.1 and §2.2), and the old launcher's shortcuts an
+//! upgrade points at the new exe (§2.3).
 //!
-//! Writing goes through [`ShortcutWriter`], so tests never touch the real desktop or Start menu.
-//! The real writer creates a shell link (`IShellLinkW` + `IPersistFile`) in the folders it was
-//! given: the user's known folders, or stand-ins below a `--data-dir` sandbox.
+//! Writing and reading go through [`ShortcutWriter`], so tests never touch the real desktop or
+//! Start menu. The real writer creates and reads shell links (`IShellLinkW` + `IPersistFile`) in
+//! the folders it was given: the user's known folders, or stand-ins below a `--data-dir` sandbox.
 
 use std::{
     io,
@@ -25,6 +26,11 @@ pub trait ShortcutWriter: Send + Sync {
     fn write(&self, place: Place, target: &Path) -> io::Result<PathBuf>;
     /// Where the shortcut at `place` is written, so a failed install can put back what was there.
     fn path(&self, place: Place) -> Option<PathBuf>;
+    /// The program the shell link at `link` starts; `None` when it names no file.
+    fn target(&self, link: &Path) -> io::Result<Option<PathBuf>>;
+    /// Rewrites the existing shell link at `link` (same name and folder) to start `target`, with
+    /// its icon.
+    fn write_at(&self, link: &Path, target: &Path) -> io::Result<()>;
 }
 
 /// The real writer for the given folders (the user's desktop and Start menu `Programs`).
@@ -44,11 +50,13 @@ impl SystemShortcuts {
         }
     }
 
-    /// Stand-ins below a `--data-dir` sandbox, which must not touch the real machine.
+    /// Stand-ins below a `--data-dir` sandbox, which must not touch the real machine (the same
+    /// folders as `legacy::Folders::sandbox`).
     pub fn sandbox(root: &Path) -> Self {
+        let folders = crate::legacy::Folders::sandbox(root);
         Self {
-            desktop: Some(root.join("Shortcuts").join("Desktop")),
-            programs: Some(root.join("Shortcuts").join("Programs")),
+            desktop: folders.desktop,
+            programs: folders.programs,
         }
     }
 
@@ -59,6 +67,16 @@ impl SystemShortcuts {
             Place::StartMenu => self.programs.as_ref(),
         }?;
         Some(folder.join(format!("{NAME}.lnk")))
+    }
+
+    /// Only a link directly in one of this writer's folders may be rewritten, so a sandbox never
+    /// writes outside its stand-ins.
+    fn owns(&self, link: &Path) -> bool {
+        let folder = link.parent();
+        [&self.desktop, &self.programs]
+            .into_iter()
+            .flatten()
+            .any(|own| folder == Some(own.as_path()))
     }
 }
 
@@ -77,12 +95,27 @@ impl ShortcutWriter for SystemShortcuts {
     fn path(&self, place: Place) -> Option<PathBuf> {
         SystemShortcuts::path(self, place)
     }
+
+    fn target(&self, link: &Path) -> io::Result<Option<PathBuf>> {
+        read_link(link)
+    }
+
+    fn write_at(&self, link: &Path, target: &Path) -> io::Result<()> {
+        if !self.owns(link) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("{} is not in the shortcut folders", link.display()),
+            ));
+        }
+        write_link(link, target)
+    }
 }
 
-/// Writes a shell link at `link` that starts `target` in its own folder, with its icon.
 #[cfg(windows)]
-pub fn write_link(link: &Path, target: &Path) -> io::Result<()> {
-    use std::{ffi::c_void, os::windows::ffi::OsStrExt};
+mod com {
+    //! The two COM interfaces of a shell link, used through their vtables.
+
+    use std::{ffi::c_void, io};
     use windows_sys::{
         Win32::{
             Foundation::RPC_E_CHANGED_MODE,
@@ -97,49 +130,47 @@ pub fn write_link(link: &Path, target: &Path) -> io::Result<()> {
 
     // The vtables of the two interfaces used, in declaration order (ShObjIdl_core.h, ObjIdl.h).
     #[repr(C)]
-    struct Unknown {
-        query_interface:
+    pub struct Unknown {
+        pub query_interface:
             unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT,
-        add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
-        release: unsafe extern "system" fn(*mut c_void) -> u32,
+        pub add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
+        pub release: unsafe extern "system" fn(*mut c_void) -> u32,
     }
     #[repr(C)]
-    struct ShellLinkW {
-        base: Unknown,
-        get_path: usize,
-        get_id_list: usize,
-        set_id_list: usize,
-        get_description: usize,
-        set_description: unsafe extern "system" fn(*mut c_void, *const u16) -> HRESULT,
-        get_working_directory: usize,
-        set_working_directory: unsafe extern "system" fn(*mut c_void, *const u16) -> HRESULT,
-        get_arguments: usize,
-        set_arguments: usize,
-        get_hotkey: usize,
-        set_hotkey: usize,
-        get_show_cmd: usize,
-        set_show_cmd: usize,
-        get_icon_location: usize,
-        set_icon_location: unsafe extern "system" fn(*mut c_void, *const u16, i32) -> HRESULT,
-        set_relative_path: usize,
-        resolve: usize,
-        set_path: unsafe extern "system" fn(*mut c_void, *const u16) -> HRESULT,
+    pub struct ShellLinkW {
+        pub base: Unknown,
+        pub get_path:
+            unsafe extern "system" fn(*mut c_void, *mut u16, i32, *mut c_void, u32) -> HRESULT,
+        pub get_id_list: usize,
+        pub set_id_list: usize,
+        pub get_description: usize,
+        pub set_description: unsafe extern "system" fn(*mut c_void, *const u16) -> HRESULT,
+        pub get_working_directory: usize,
+        pub set_working_directory: unsafe extern "system" fn(*mut c_void, *const u16) -> HRESULT,
+        pub get_arguments: usize,
+        pub set_arguments: usize,
+        pub get_hotkey: usize,
+        pub set_hotkey: usize,
+        pub get_show_cmd: usize,
+        pub set_show_cmd: usize,
+        pub get_icon_location: usize,
+        pub set_icon_location: unsafe extern "system" fn(*mut c_void, *const u16, i32) -> HRESULT,
+        pub set_relative_path: usize,
+        pub resolve: usize,
+        pub set_path: unsafe extern "system" fn(*mut c_void, *const u16) -> HRESULT,
     }
     #[repr(C)]
-    struct PersistFile {
-        base: Unknown,
-        get_class_id: usize,
-        is_dirty: usize,
-        load: usize,
-        save: unsafe extern "system" fn(*mut c_void, *const u16, i32) -> HRESULT,
+    pub struct PersistFile {
+        pub base: Unknown,
+        pub get_class_id: usize,
+        pub is_dirty: usize,
+        pub load: unsafe extern "system" fn(*mut c_void, *const u16, u32) -> HRESULT,
+        pub save: unsafe extern "system" fn(*mut c_void, *const u16, i32) -> HRESULT,
     }
     const IID_ISHELLLINKW: GUID = GUID::from_u128(0x000214F9_0000_0000_C000_000000000046);
     const IID_IPERSISTFILE: GUID = GUID::from_u128(0x0000010B_0000_0000_C000_000000000046);
 
-    fn wide(value: &std::ffi::OsStr) -> Vec<u16> {
-        value.encode_wide().chain(std::iter::once(0)).collect()
-    }
-    fn check(hr: HRESULT, what: &str) -> io::Result<()> {
+    pub fn check(hr: HRESULT, what: &str) -> io::Result<()> {
         if hr < 0 {
             Err(io::Error::other(format!(
                 "{what} failed (HRESULT {hr:#010x})"
@@ -149,69 +180,147 @@ pub fn write_link(link: &Path, target: &Path) -> io::Result<()> {
         }
     }
 
+    /// Runs `f` with a new shell link object and its `IPersistFile`, COM initialised on this
+    /// thread for the duration (and uninitialised only when this call initialised it).
+    pub fn with_shell_link<T>(
+        f: impl FnOnce(*mut c_void, &ShellLinkW, *mut c_void, &PersistFile) -> io::Result<T>,
+    ) -> io::Result<T> {
+        // SAFETY: every interface pointer comes from CoCreateInstance or QueryInterface, is used
+        // through the vtable layout declared above and released exactly once; `f` gets them only
+        // for the duration of this call.
+        unsafe {
+            let init = CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
+            let uninit = init >= 0;
+            if init < 0 && init != RPC_E_CHANGED_MODE {
+                // A failed HRESULT: always an error.
+                check(init, "CoInitializeEx")?;
+            }
+            let result = (|| {
+                let mut link_obj: *mut c_void = std::ptr::null_mut();
+                check(
+                    CoCreateInstance(
+                        &ShellLink,
+                        std::ptr::null_mut(),
+                        CLSCTX_INPROC_SERVER,
+                        &IID_ISHELLLINKW,
+                        &mut link_obj,
+                    ),
+                    "CoCreateInstance(ShellLink)",
+                )?;
+                let vtbl = &**(link_obj as *mut *const ShellLinkW);
+                let outcome = (|| {
+                    let mut file_obj: *mut c_void = std::ptr::null_mut();
+                    check(
+                        (vtbl.base.query_interface)(link_obj, &IID_IPERSISTFILE, &mut file_obj),
+                        "QueryInterface(IPersistFile)",
+                    )?;
+                    let file_vtbl = &**(file_obj as *mut *const PersistFile);
+                    let done = f(link_obj, vtbl, file_obj, file_vtbl);
+                    (file_vtbl.base.release)(file_obj);
+                    done
+                })();
+                (vtbl.base.release)(link_obj);
+                outcome
+            })();
+            if uninit {
+                CoUninitialize();
+            }
+            result
+        }
+    }
+}
+
+fn wide(value: &std::ffi::OsStr) -> Vec<u16> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        value.encode_wide().chain(std::iter::once(0)).collect()
+    }
+    #[cfg(not(windows))]
+    {
+        value
+            .to_string_lossy()
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect()
+    }
+}
+
+/// Writes a shell link at `link` that starts `target` in its own folder, with its icon.
+#[cfg(windows)]
+pub fn write_link(link: &Path, target: &Path) -> io::Result<()> {
+    use com::check;
+
     let target_w = wide(target.as_os_str());
     let folder_w = wide(target.parent().unwrap_or(target).as_os_str());
     let description_w = wide(NAME.as_ref());
     let link_w = wide(link.as_os_str());
-    // SAFETY: COM is initialised on this thread for the duration of the calls (and uninitialised
-    // only when this call initialised it). Every interface pointer comes from CoCreateInstance or
-    // QueryInterface, is used through the vtable layout declared above and released exactly once;
-    // every string is a NUL-terminated buffer that outlives the call using it.
-    unsafe {
-        let init = CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
-        let uninit = init >= 0;
-        if init < 0 && init != RPC_E_CHANGED_MODE {
-            return check(init, "CoInitializeEx");
-        }
-        let result = (|| {
-            let mut link_obj: *mut c_void = std::ptr::null_mut();
+    com::with_shell_link(|link_obj, vtbl, file_obj, file_vtbl| {
+        // SAFETY: the pointers and vtables come from `with_shell_link`; every string is a
+        // NUL-terminated buffer that outlives the call using it.
+        unsafe {
+            check((vtbl.set_path)(link_obj, target_w.as_ptr()), "SetPath")?;
             check(
-                CoCreateInstance(
-                    &ShellLink,
-                    std::ptr::null_mut(),
-                    CLSCTX_INPROC_SERVER,
-                    &IID_ISHELLLINKW,
-                    &mut link_obj,
-                ),
-                "CoCreateInstance(ShellLink)",
+                (vtbl.set_working_directory)(link_obj, folder_w.as_ptr()),
+                "SetWorkingDirectory",
             )?;
-            let vtbl = &**(link_obj as *mut *const ShellLinkW);
-            let outcome = (|| {
-                check((vtbl.set_path)(link_obj, target_w.as_ptr()), "SetPath")?;
-                check(
-                    (vtbl.set_working_directory)(link_obj, folder_w.as_ptr()),
-                    "SetWorkingDirectory",
-                )?;
-                check(
-                    (vtbl.set_description)(link_obj, description_w.as_ptr()),
-                    "SetDescription",
-                )?;
-                check(
-                    (vtbl.set_icon_location)(link_obj, target_w.as_ptr(), 0),
-                    "SetIconLocation",
-                )?;
-                let mut file_obj: *mut c_void = std::ptr::null_mut();
-                check(
-                    (vtbl.base.query_interface)(link_obj, &IID_IPERSISTFILE, &mut file_obj),
-                    "QueryInterface(IPersistFile)",
-                )?;
-                let file_vtbl = &**(file_obj as *mut *const PersistFile);
-                let saved = check((file_vtbl.save)(file_obj, link_w.as_ptr(), 1), "Save");
-                (file_vtbl.base.release)(file_obj);
-                saved
-            })();
-            (vtbl.base.release)(link_obj);
-            outcome
-        })();
-        if uninit {
-            CoUninitialize();
+            check(
+                (vtbl.set_description)(link_obj, description_w.as_ptr()),
+                "SetDescription",
+            )?;
+            check(
+                (vtbl.set_icon_location)(link_obj, target_w.as_ptr(), 0),
+                "SetIconLocation",
+            )?;
+            check((file_vtbl.save)(file_obj, link_w.as_ptr(), 1), "Save")
         }
-        result
-    }
+    })
+}
+
+/// The file the shell link at `link` starts (`IShellLinkW::GetPath`, without resolving the link);
+/// `None` when it names no file (a link to a shell item).
+#[cfg(windows)]
+pub fn read_link(link: &Path) -> io::Result<Option<PathBuf>> {
+    use com::check;
+    use std::{ffi::OsString, os::windows::ffi::OsStringExt};
+
+    /// `STGM_READ`.
+    const READ: u32 = 0;
+    /// Room for the longest path a link can hold.
+    const CAPACITY: usize = 32 * 1024;
+    let link_w = wide(link.as_os_str());
+    com::with_shell_link(|link_obj, vtbl, file_obj, file_vtbl| {
+        let mut buffer = vec![0u16; CAPACITY];
+        // SAFETY: the pointers and vtables come from `with_shell_link`; `link_w` is
+        // NUL-terminated and `buffer` holds `CAPACITY` characters, the size passed to GetPath.
+        let hr = unsafe {
+            check((file_vtbl.load)(file_obj, link_w.as_ptr(), READ), "Load")?;
+            (vtbl.get_path)(
+                link_obj,
+                buffer.as_mut_ptr(),
+                CAPACITY as i32,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        check(hr, "GetPath")?;
+        let len = buffer.iter().position(|&c| c == 0).unwrap_or(0);
+        // S_FALSE or an empty path: the link names no file.
+        Ok((hr == 0 && len > 0).then(|| PathBuf::from(OsString::from_wide(&buffer[..len]))))
+    })
 }
 
 #[cfg(not(windows))]
 pub fn write_link(_link: &Path, _target: &Path) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "Shortcuts are only available on Windows",
+    ))
+}
+
+#[cfg(not(windows))]
+pub fn read_link(_link: &Path) -> io::Result<Option<PathBuf>> {
+    let _ = wide;
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         "Shortcuts are only available on Windows",
@@ -264,5 +373,50 @@ mod tests {
         );
         // Writing again replaces it.
         shortcuts.write(Place::StartMenu, &target).unwrap();
+    }
+
+    /// T6 (S10): an old launcher's link is read (its target) and rewritten in place, in a
+    /// temporary folder only.
+    #[cfg(windows)]
+    #[test]
+    fn a_real_shell_link_is_read_and_rewritten_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("Zero Hour").join("GeneralsOnlineZH.exe");
+        let new = dir
+            .path()
+            .join("LocalAppData")
+            .join("GeneralsOnline")
+            .join("GenOnlineLauncher.exe");
+        for exe in [&old, &new] {
+            std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+            std::fs::write(exe, b"inert test fixture").unwrap();
+        }
+        let shortcuts = SystemShortcuts::sandbox(dir.path());
+        let desktop = shortcuts.desktop.clone().unwrap();
+        std::fs::create_dir_all(&desktop).unwrap();
+        let link = desktop.join("GeneralsOnline.lnk");
+        write_link(&link, &old).unwrap();
+        // GetPath gives the long form of a short (8.3) temporary path: compare the files.
+        let same = |found: Option<PathBuf>, expected: &Path| {
+            let found = found.expect("the link names a file");
+            assert_eq!(
+                std::fs::canonicalize(found).unwrap(),
+                std::fs::canonicalize(expected).unwrap()
+            );
+        };
+        same(shortcuts.target(&link).unwrap(), &old);
+
+        shortcuts.write_at(&link, &new).unwrap();
+        // Same name and place, the new target.
+        assert!(link.is_file());
+        same(shortcuts.target(&link).unwrap(), &new);
+        // A link outside its folders is never written.
+        let outside = dir.path().join("elsewhere.lnk");
+        assert!(shortcuts.write_at(&outside, &new).is_err());
+        assert!(!outside.exists());
+        // Not a link: an error, not a target.
+        let text = desktop.join("notes.lnk");
+        std::fs::write(&text, b"not a shell link").unwrap();
+        assert!(shortcuts.target(&text).is_err());
     }
 }

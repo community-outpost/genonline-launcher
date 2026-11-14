@@ -2,6 +2,7 @@
 //! `docs/PORT_STATUS.md`). This crate holds everything that is not UI; `main.rs` wires it to
 //! the Slint `App` component.
 
+pub mod acl;
 pub mod anticheat;
 pub mod api;
 pub mod app_state;

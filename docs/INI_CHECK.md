@@ -5,7 +5,8 @@
 > its tests are now `tests/inicheck_retail.rs` and `tests/inicheck_synthetic.rs`.
 
 This document records what `gen-ini-check` models and where each rule comes from. Scope is
-Zero Hour with GeneralsOnline rules; retail rules and Generals are not modelled.
+Zero Hour with GeneralsOnline rules; setup's retail mode (Zero Hour against `RETAIL_CRC`, Generals
+per file against the known-good fingerprints, no Generals checksum rules) is described in §7.
 **VERIFIED** means read in source and/or reproduced by a test on real data;
 **INFERRED** means reasoned from code or comments but not directly observed.
 
@@ -148,3 +149,74 @@ Archives without a reference (add-ons, the community patch) are reported as "can
 
 The synthetic fixtures use `INIZH.big` as the base archive. They contain no Weather files, so the
 vectors computed earlier with Generals' load order are unchanged.
+
+## 7. How setup and the launcher use it (T7b)
+
+Two modes share the scan, the CRC engine, the analysis, the fingerprints and the fix: setup
+validates **retail**, the launcher checks the **Generals Online** state.
+
+- **Retail mode (setup).** `inicheck::retail::check(game_dir, game)` (`check_with` for any
+  request) asks: are this folder's INI files the ones the retail game shipped? It has no
+  GeneralsOnline gate and reads no user data folder, so no community patch, no `-mod` archive
+  and no GeneralsOnline file (`scan::scan_retail`); it works on a first install. It returns
+  `Retail`, `Movable { files }` (extra or loose files that make the game differ from retail;
+  moving exactly those aside makes it retail), `ArchiveChanged { archive }` (a standard retail
+  archive itself differs) or `Unknown { reason }`.
+  - **Zero Hour** — CRC. The scan is the game folder plus, as the game does, the Generals folder
+    from the registry (§3.3). The checksum of what the game loads is compared with `RETAIL_CRC`
+    (`FEAAE3F3`; the retail snapshot gives it from `INIZH.big` alone, `tests/inicheck_retail.rs`).
+    Equal: `Retail`. Otherwise each standard archive (`INIZH.big`, `ZH_Generals\INI.big`, the
+    Generals folder's `INI.big`) the game uses is compared per file with `data/known_good.json`;
+    one that differs or cannot be read is `ArchiveChanged`. Else the differential analysis
+    (`analyze_against(scan, RETAIL_CRC)`) names the movable extra archives and loose files; when
+    taking all of them away gives `RETAIL_CRC` the result is `Movable`, otherwise `Unknown`.
+  - **Generals** — per file, no CRC. There are no Generals checksum rules in this repository:
+    Generals' load order and its retail CRC (`0x98FA8CC7`) exist only in the standalone tool's
+    commit 285388a (L13), and the Generals game-folder archive priority differs from Zero Hour's
+    (`RTS_ZEROHOUR`, L12). So Generals is validated against the `generals` fingerprints of
+    `data/known_good.json` instead: the folder's own `INI.big` must equal them file for file
+    (otherwise `ArchiveChanged`; missing: `Unknown`), and every other archive or loose INI file
+    that holds a file that differs from retail, or one retail does not have, is `Movable`,
+    whatever its place in the load order (an archive holding only retail-identical files is
+    harmless and not listed). "INI file" means the files the Zero Hour load list reads
+    (`engine::is_crc_relevant`), applied to Generals as an approximation (INFERRED: Generals reads
+    a subset of the same folders). No Generals fallback folder is read.
+  - **Fix.** `inicheck::retail::fix(game_dir, game)` (`fix_with`) runs the retail check
+    **again** right before it moves anything and moves only the files of that fresh `Movable`
+    result, with the same rules as below (links, containment, undo restricted to the backup); it
+    refuses while the game runs. `ArchiveChanged` is never moved: the player verifies the game
+    files in Steam or the EA app.
+- **Generals Online mode (launcher).** `inicheck::health(game_dir)` runs the check as the game sees the
+  folder (user data from Documents, the Generals folder from the registry) and returns `Ok`,
+  `Fixable { files }` (a mismatch that moving those files aside fixes), `Unfixable` (a mismatch
+  with nothing to move, for example the community patch turned off) or `Unknown(reason)` (the
+  check could not run, for example GeneralsOnline is not installed in the folder yet, or no
+  reference value). `inicheck::fix_game_folder(game_dir)` (`fix_now` for any request) runs the
+  check **again** right before it moves anything and moves only what that fresh check names,
+  never a list from an earlier check; it refuses while the game runs from those folders.
+  `inicheck::can_undo` and `inicheck::health::undo` put the latest backup back.
+- **Setup** (LAUNCHER_LIFECYCLE §2.4): after the Games step, off the UI thread, the **retail**
+  check runs on every chosen folder, Zero Hour and Generals (not the Generals Online check: that
+  one needs GeneralsOnline files and the downloaded community patch, so on a first install it
+  could only say `Unknown`). A `Movable` result adds that game's INI fix to the Ready row "Fix
+  common problems" ("Moves aside: …"). The fix runs during the install, once per game,
+  unelevated, after the administrator part (which may have made the folder writable, §4.1 of the
+  lifecycle) and before the launcher line. A failed fix never fails the install. An
+  `ArchiveChanged` result adds an information line at the end of the Ready list ("Changed game
+  files: …", verify the game files in Steam or the EA app); nothing runs for it. An upgrade runs
+  no check.
+- **Launcher:** Options › Troubleshooting is to call the same `health`, `fix_game_folder` and
+  `undo` (Check, Fix and Undo); not wired yet.
+- **Backups** go to `<folder>\_GeneralsOnline-INI-backup\<UTC time stamp>\` with a `.gobak`
+  suffix and a `moves.json` log (no `*.big` or `*.ini` mask matches a backup). Undo also puts
+  back backups the standalone tool made (`_gen-ini-check-backup`, `.gicbak`), newest first.
+- **Links and tampering.** The scan never lists or enters a junction or symbolic link below the
+  game folder, and the fix moves only files strictly inside the game folder or a recorded extra
+  root with no link on the way (a backup folder that is a link is refused too). Because a game
+  folder may be writable by every user (LAUNCHER_LIFECYCLE §4.1), undo trusts nothing in
+  `moves.json`: an entry is carried out only when its backup lies in a backup folder of the game
+  folder or a recorded extra root and its original place lies in that same root (outside the
+  backup folders), with no link on either path; any other entry is refused and reported.
+- **Registry:** the check reads the registry through the launcher's `registry::read_string` with
+  `KEY_WOW64_32KEY` / `KEY_WOW64_64KEY`, which work on Windows 7 (the `RRF_SUBKEY_WOW64*` flags of
+  `RegGetValueW` it used before need Windows 10).

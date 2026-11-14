@@ -63,7 +63,12 @@ fn hex(d: &[u8]) -> String {
 
 /// Compares the CRC-relevant files of `src` against the retail reference.
 pub fn verify(reference: Reference, src: &Source) -> Verification {
-    let refp = reference_for(reference);
+    verify_against(reference_for(reference), src)
+}
+
+/// [`verify`] against any fingerprint (the retail check takes its reference as a parameter, so
+/// tests can pass the fingerprint of synthetic files).
+pub fn verify_against(refp: &ArchiveFingerprint, src: &Source) -> Verification {
     let mut changed = Vec::new();
     let mut added = Vec::new();
     let mut same = 0;

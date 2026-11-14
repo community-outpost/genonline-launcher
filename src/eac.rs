@@ -18,11 +18,18 @@ use std::{
     time::Duration,
 };
 
-/// The Authenticode signer (the leaf certificate's simple display name) an Easy Anti-Cheat setup
-/// must carry before the elevated setup helper runs it. ASSUMPTION: no signed Easy Anti-Cheat setup
-/// is in the repository to read the exact name from; check this against a real
-/// `EasyAntiCheat_EOS_Setup.exe` (Properties > Digital Signatures) before release.
-pub const SIGNER: &str = "Epic Games Inc.";
+/// The Authenticode signer `EasyAntiCheat_EOS_Setup.exe` must carry before it runs elevated: the
+/// simple display name (the CN) of the primary signer's leaf certificate. Read from a real
+/// setup: CN and O `EasyAntiCheat Oy`, issued by GlobalSign GCC R45 EV CodeSigning CA 2020
+/// (GlobalSign Code Signing Root R45), timestamped by DigiCert.
+pub const SETUP_SIGNER: &str = "EasyAntiCheat Oy";
+/// The signer of the installed service `EasyAntiCheat_EOS.exe`, which takes the setup's
+/// arguments (Repair, and the helper when the service exists). Read from a real install: CN
+/// `Epic Games Inc.`, issued by DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1.
+pub const SERVICE_SIGNER: &str = "Epic Games Inc.";
+/// The setup's file name, and the installed service's.
+const SETUP_FILE: &str = "EasyAntiCheat_EOS_Setup.exe";
+const SERVICE_FILE: &str = "EasyAntiCheat_EOS.exe";
 /// Why an Easy Anti-Cheat setup is not run elevated.
 pub const SETUP_NOT_VERIFIED: &str = "The Easy Anti-Cheat setup failed verification.";
 
@@ -40,8 +47,20 @@ pub fn open_locked(path: &Path) -> io::Result<std::fs::File> {
     options.open(path)
 }
 
+/// Called after [`open_locked`], before the setup is verified or run: `setup` lies strictly
+/// below `root`, and neither `root`, any folder between them, nor `setup` is a junction or
+/// symbolic link. A locked file's plain parent folders cannot be renamed or deleted while it is
+/// open, but a junction on the path can be removed and recreated to point at other bytes under
+/// the same path, which is then what a start by path would run.
+pub fn plain_below(root: &Path, setup: &Path) -> bool {
+    crate::fsutil::is_strictly_within(root, setup)
+        && !crate::fsutil::is_reparse_point(root).unwrap_or(true)
+        && crate::fsutil::ensure_no_reparse_below(root, setup).is_ok()
+        && !crate::fsutil::is_reparse_point(setup).unwrap_or(true)
+}
+
 /// Checks the Authenticode signature of the opened setup (`WinVerifyTrust`, no UI) and that its
-/// signer is [`SIGNER`]. The file is verified through the locked handle, so the bytes checked are
+/// signer is the one its file kind must have ([`check_signer`]). The file is verified through the locked handle, so the bytes checked are
 /// the bytes that run. Revocation is not checked (no other launcher code checks it; a machine
 /// without a network connection would fail).
 #[cfg(windows)]
@@ -127,11 +146,31 @@ pub fn verify_setup_signature(setup: &std::fs::File, path: &Path) -> Result<(), 
         if status != 0 {
             return refused(format!("WinVerifyTrust returned {status:#010x}"));
         }
-        match signer_name {
-            Some(name) if name == SIGNER => Ok(()),
-            Some(name) => refused(format!("signed by {name:?}, not {SIGNER:?}")),
-            None => refused("the signer is unknown".to_owned()),
-        }
+        check_signer(signer_name.as_deref(), path).or_else(refused)
+    }
+}
+
+/// The signer check: the name must be exactly the signer of `path`'s file kind, the setup
+/// ([`SETUP_SIGNER`]) or the installed service ([`SERVICE_SIGNER`]); any other file name is
+/// refused. The name passed is the primary signer's leaf certificate
+/// (`WTHelperGetProvSignerFromChain(provider, 0, FALSE, 0)`, then `pasCertChain[0]`): never the
+/// timestamp counter-signer or an intermediate certificate.
+pub fn check_signer(name: Option<&str>, path: &Path) -> Result<(), String> {
+    let file = path
+        .file_name()
+        .and_then(|file| file.to_str())
+        .unwrap_or("");
+    let expected = if file.eq_ignore_ascii_case(SETUP_FILE) {
+        SETUP_SIGNER
+    } else if file.eq_ignore_ascii_case(SERVICE_FILE) {
+        SERVICE_SIGNER
+    } else {
+        return Err(format!("{file:?} is not an Easy Anti-Cheat setup"));
+    };
+    match name {
+        Some(name) if name == expected => Ok(()),
+        Some(name) => Err(format!("signed by {name:?}, not {expected:?}")),
+        None => Err("the signer is unknown".to_owned()),
     }
 }
 
@@ -298,6 +337,9 @@ pub enum EacError {
     ExitCode(i32),
     /// Setup finished but the service state does not match what was requested.
     NotVerified,
+    /// The setup was not run elevated: it could not be staged, is a link, or failed the
+    /// signature check (the reason).
+    SetupRefused(String),
 }
 
 impl std::fmt::Display for EacError {
@@ -324,6 +366,7 @@ impl std::fmt::Display for EacError {
                 f,
                 "Setup finished, but the requested service state could not be verified."
             ),
+            Self::SetupRefused(detail) => write!(f, "{SETUP_NOT_VERIFIED} {detail}"),
         }
     }
 }
@@ -348,9 +391,26 @@ pub trait EacRunner: Send + Sync {
 /// Downloads the setup when none exists and returns its path (blocking).
 pub type SetupDownload = Arc<dyn Fn() -> Result<PathBuf, String> + Send + Sync>;
 
+/// Checks an opened setup before it runs elevated ([`verify_setup_signature`]; tests substitute
+/// their own).
+pub type SetupVerifier = Arc<dyn Fn(&std::fs::File, &Path) -> Result<(), String> + Send + Sync>;
+
+/// The setup an elevated install or uninstall runs: locked against changes until it exits, and
+/// in a staging folder of its own unless it is the installed service under Program Files (the
+/// caller deletes that folder after the setup exited).
+struct PreparedSetup {
+    path: PathBuf,
+    _lock: std::fs::File,
+    staging: Option<(PathBuf, PathBuf)>,
+}
+
 pub struct EacService {
     runner: Arc<dyn EacRunner>,
     setup_download: Option<SetupDownload>,
+    verifier: SetupVerifier,
+    /// Where an elevated setup that is not the installed service is copied to and run from
+    /// (`<LocalAppData>\GeneralsOnline\Updates`); never a game folder.
+    staging_root: PathBuf,
     locations: EacLocations,
     restart_marker: PathBuf,
     product_id: String,
@@ -365,14 +425,110 @@ impl EacService {
         restart_marker: PathBuf,
         product_id: String,
     ) -> Self {
+        let staging_root = restart_marker
+            .parent()
+            .map(|root| root.join("Updates"))
+            .unwrap_or_else(|| std::env::temp_dir().join("GeneralsOnline-Updates"));
         Self {
             runner,
             setup_download: None,
+            verifier: Arc::new(verify_setup_signature),
+            staging_root,
             locations,
             restart_marker,
             product_id,
             gate: Mutex::new(()),
         }
+    }
+
+    /// The folder elevated setups are staged in (`prepare::updates_root`).
+    pub fn with_staging_root(mut self, root: PathBuf) -> Self {
+        self.staging_root = root;
+        self
+    }
+
+    /// Replaces the signature check (tests).
+    pub fn with_verifier(mut self, verifier: SetupVerifier) -> Self {
+        self.verifier = verifier;
+        self
+    }
+
+    /// The installed service under Program Files, which only administrators can change.
+    fn is_service_setup(&self, setup: &Path) -> bool {
+        self.locations.program_files_x86.as_ref().is_some_and(|pf| {
+            crate::fsutil::is_within_or_equal(
+                &pf.join("EasyAntiCheat_EOS").join("EasyAntiCheat_EOS.exe"),
+                setup,
+            )
+        })
+    }
+
+    /// Makes `setup` safe to run elevated (S17, LAUNCHER_LIFECYCLE §4.1 rule 2 and §8): the
+    /// installed service runs where it is; any other setup (a game folder's, the cached or
+    /// downloaded one) is copied into a fresh staging folder below the updates folder and runs
+    /// from there, never from a game folder. Either way it is opened with read sharing only,
+    /// refused when it is a link, and its signature is checked through that handle, which stays
+    /// open until the setup exits.
+    fn prepare_elevated(&self, setup: &Path) -> Result<PreparedSetup, EacError> {
+        let refused = |detail: String| {
+            log::warning("Anti-cheat", &format!("Setup refused: {detail}"));
+            EacError::SetupRefused(detail)
+        };
+        let (path, staging) = if self.is_service_setup(setup) {
+            (setup.to_path_buf(), None)
+        } else {
+            let staging = self
+                .staging_root
+                .join(format!("eac-{}", crate::fsutil::unique_token()));
+            std::fs::create_dir_all(&staging)
+                .map_err(|e| refused(format!("the staging folder: {e}")))?;
+            if crate::fsutil::has_reparse_ancestor(&staging).unwrap_or(true) {
+                let _ = std::fs::remove_dir_all(&staging);
+                return Err(refused("the staging folder passes through a link".into()));
+            }
+            let copy = staging.join(
+                setup
+                    .file_name()
+                    .unwrap_or_else(|| std::ffi::OsStr::new("EasyAntiCheat_EOS_Setup.exe")),
+            );
+            if let Err(error) = std::fs::copy(setup, &copy) {
+                let _ = std::fs::remove_dir_all(&staging);
+                return Err(refused(format!("could not be copied: {error}")));
+            }
+            (copy, Some((self.staging_root.clone(), staging)))
+        };
+        let cleanup = |staging: &Option<(PathBuf, PathBuf)>| {
+            if let Some((root, folder)) = staging {
+                crate::updater::prepare::delete_staging(root, folder);
+            }
+        };
+        let lock = match open_locked(&path) {
+            Ok(lock) => lock,
+            Err(error) => {
+                cleanup(&staging);
+                return Err(refused(format!("could not be opened: {error}")));
+            }
+        };
+        let root = match (&staging, &self.locations.program_files_x86) {
+            (Some((_, folder)), _) => folder.clone(),
+            (None, Some(program_files)) => program_files.clone(),
+            (None, None) => PathBuf::new(),
+        };
+        if !plain_below(&root, &path) {
+            drop(lock);
+            cleanup(&staging);
+            return Err(refused("it or a folder on its path is a link".into()));
+        }
+        if let Err(detail) = (self.verifier)(&lock, &path) {
+            drop(lock);
+            cleanup(&staging);
+            return Err(refused(detail));
+        }
+        Ok(PreparedSetup {
+            path,
+            _lock: lock,
+            staging,
+        })
     }
 
     /// Installs download the setup through `download` when none exists.
@@ -471,8 +627,16 @@ impl EacService {
         } else {
             Operation::Uninstall
         };
-        let command = create_command(&setup, &self.product_id, operation)?;
-        let exit_code = self.runner.run_elevated(&command).map_err(|error| {
+        // Never from (or in) a game folder: staged, locked and verified first.
+        let prepared = self.prepare_elevated(&setup)?;
+        let command = create_command(&prepared.path, &self.product_id, operation)?;
+        let ran = self.runner.run_elevated(&command);
+        let staging = prepared.staging.clone();
+        drop(prepared);
+        if let Some((root, folder)) = staging {
+            crate::updater::prepare::delete_staging(&root, &folder);
+        }
+        let exit_code = ran.map_err(|error| {
             if error.raw_os_error() == Some(ERROR_CANCELLED) {
                 EacError::UacCancelled
             } else {
@@ -621,6 +785,8 @@ mod tests {
     /// Records every command; `installed` flips when an install runs.
     struct Fake {
         calls: Mutex<Vec<(Operation, bool)>>,
+        /// Every elevated command, and whether its program existed when it ran.
+        elevated_commands: Mutex<Vec<(EacCommand, bool)>>,
         verify_script: Mutex<VecDeque<io::Result<VerifyOutcome>>>,
         elevated: Mutex<VecDeque<io::Result<i32>>>,
         installed: AtomicBool,
@@ -630,6 +796,7 @@ mod tests {
         fn new() -> Arc<Self> {
             Arc::new(Self {
                 calls: Mutex::default(),
+                elevated_commands: Mutex::default(),
                 verify_script: Mutex::default(),
                 elevated: Mutex::default(),
                 installed: AtomicBool::new(false),
@@ -666,6 +833,10 @@ mod tests {
         fn run_elevated(&self, command: &EacCommand) -> io::Result<i32> {
             let op = operation_of(command);
             self.calls.lock().unwrap().push((op, command.elevated));
+            self.elevated_commands
+                .lock()
+                .unwrap()
+                .push((command.clone(), command.program.is_file()));
             let result = self.elevated.lock().unwrap().pop_front().unwrap_or(Ok(0));
             if matches!(result, Ok(0)) {
                 self.installed
@@ -692,7 +863,17 @@ mod tests {
         Fixture { dir, game, marker }
     }
 
+    /// Accepts every setup (the fixtures are not signed); records what it checked.
+    fn accept_all() -> SetupVerifier {
+        Arc::new(|_, _| Ok(()))
+    }
+
     fn service(fx: &Fixture, fake: &Arc<Fake>) -> EacService {
+        unverified_service(fx, fake).with_verifier(accept_all())
+    }
+
+    /// The service with the real signature check.
+    fn unverified_service(fx: &Fixture, fake: &Arc<Fake>) -> EacService {
         EacService::new(
             fake.clone(),
             EacLocations {
@@ -706,6 +887,85 @@ mod tests {
             fx.marker.clone(),
             PRODUCT.to_owned(),
         )
+        .with_staging_root(fx.dir.path().join("Updates"))
+    }
+
+    /// B1 (S17, §4.1 rule 2, §8): without the installed service, a game folder's setup is copied
+    /// into a fresh staging folder below Updates and runs from there, with its working folder
+    /// there; the staging folder is gone afterwards.
+    #[test]
+    fn an_elevated_setup_never_runs_from_the_game_folder() {
+        let fake = Fake::new();
+        let fx = fixture(true);
+        let status = service(&fx, &fake)
+            .change(&fx.game, true, &never_running)
+            .unwrap();
+        assert_eq!(status, EacStatus::Installed);
+        let commands = fake.elevated_commands.lock().unwrap().clone();
+        assert_eq!(commands.len(), 1);
+        let (command, existed) = &commands[0];
+        let updates = fx.dir.path().join("Updates");
+        assert!(*existed, "the staged setup existed while it ran");
+        assert!(!command.program.starts_with(&fx.game), "{command:?}");
+        assert!(!command.working_dir.starts_with(&fx.game), "{command:?}");
+        assert!(command.program.starts_with(&updates), "{command:?}");
+        assert_eq!(command.working_dir, command.program.parent().unwrap());
+        assert!(
+            !command.working_dir.exists(),
+            "the staging folder is deleted"
+        );
+        // The game folder's setup itself is left as it was.
+        assert!(fx.game.join("EasyAntiCheat_EOS_Setup.exe").is_file());
+    }
+
+    /// B1: an unsigned setup from the game folder is refused; nothing runs elevated.
+    #[test]
+    fn an_unsigned_game_folder_setup_is_refused() {
+        let fake = Fake::new();
+        let fx = fixture(true);
+        let result = unverified_service(&fx, &fake).change(&fx.game, true, &never_running);
+        assert!(
+            matches!(result, Err(EacError::SetupRefused(_))),
+            "{result:?}"
+        );
+        assert!(fake.elevated_commands.lock().unwrap().is_empty());
+        assert!(fake.calls().is_empty());
+        // No staging folder is left behind.
+        let updates = fx.dir.path().join("Updates");
+        assert!(fs::read_dir(&updates).map_or(true, |mut d| d.next().is_none()));
+    }
+
+    /// The Program Files case keeps its behaviour: the installed service runs in place (working
+    /// folder beside it), after its signature was checked on that path; a failed check refuses.
+    #[test]
+    fn the_installed_service_runs_in_place_after_its_check() {
+        let fake = Fake::new();
+        let fx = fixture(true);
+        let program_files = fx.dir.path().join("Program Files (x86)");
+        let service_exe = program_files
+            .join("EasyAntiCheat_EOS")
+            .join("EasyAntiCheat_EOS.exe");
+        fs::create_dir_all(service_exe.parent().unwrap()).unwrap();
+        fs::write(&service_exe, "service").unwrap();
+        let checked: Arc<Mutex<Vec<PathBuf>>> = Arc::default();
+        let seen = checked.clone();
+        let mut svc = service(&fx, &fake).with_verifier(Arc::new(move |_, path| {
+            seen.lock().unwrap().push(path.to_path_buf());
+            Ok(())
+        }));
+        svc.locations.program_files_x86 = Some(program_files.clone());
+        svc.change(&fx.game, true, &never_running).unwrap();
+        let commands = fake.elevated_commands.lock().unwrap().clone();
+        assert_eq!(commands[0].0.program, service_exe);
+        assert_eq!(commands[0].0.working_dir, service_exe.parent().unwrap());
+        assert_eq!(*checked.lock().unwrap(), std::slice::from_ref(&service_exe));
+        let mut svc = service(&fx, &fake).with_verifier(Arc::new(|_, _| Err("unsigned".into())));
+        svc.locations.program_files_x86 = Some(program_files);
+        assert!(matches!(
+            svc.change(&fx.game, true, &never_running),
+            Err(EacError::SetupRefused(_))
+        ));
+        assert_eq!(fake.elevated_commands.lock().unwrap().len(), 1);
     }
 
     fn never_running() -> bool {
@@ -1006,8 +1266,103 @@ mod tests {
         assert!(std::fs::OpenOptions::new().write(true).open(&setup).is_ok());
     }
 
+    /// E1: after the lock, a junction anywhere from the root down to the setup refuses it (the
+    /// junction could be recreated to point at other bytes under the same path); plain paths
+    /// pass, and a setup outside the root never does.
     #[test]
-    fn the_expected_signer_is_epic_games() {
-        assert!(SIGNER.starts_with("Epic Games"));
+    fn a_junction_on_the_setup_path_is_refused_after_the_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = dir.path().join("staging");
+        let real = dir.path().join("real");
+        fs::create_dir_all(staging.join("plain")).unwrap();
+        fs::create_dir_all(&real).unwrap();
+        fs::write(staging.join("plain").join("setup.exe"), "plain").unwrap();
+        fs::write(real.join("setup.exe"), "behind a junction").unwrap();
+        assert!(plain_below(
+            &staging,
+            &staging.join("plain").join("setup.exe")
+        ));
+        assert!(!plain_below(&staging, &real.join("setup.exe")));
+        let payload = staging.join("payload");
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&payload)
+            .arg(&real)
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !made {
+            eprintln!("skipped: cannot create a directory junction here");
+            return;
+        }
+        let setup = payload.join("setup.exe");
+        let locked = open_locked(&setup).unwrap();
+        assert!(!plain_below(&staging, &setup));
+        // The junction itself as the root is refused too.
+        assert!(!plain_below(&payload, &setup));
+        drop(locked);
+        fs::remove_dir(&payload).unwrap();
+    }
+
+    /// S-EAC: the setup's leaf signer is `EasyAntiCheat Oy` (read from a real setup); the
+    /// comparison is exact, and the timestamp or issuing certificates' names never pass.
+    #[test]
+    fn the_expected_signer_is_easyanticheat_oy_exactly() {
+        let setup = Path::new(r"C:\S\eac\EasyAntiCheat_EOS_Setup.exe");
+        assert_eq!(SETUP_SIGNER, "EasyAntiCheat Oy");
+        assert_eq!(check_signer(Some("EasyAntiCheat Oy"), setup), Ok(()));
+        for other in [
+            "Epic Games Inc.",
+            "EasyAntiCheat Oy Ltd",
+            " EasyAntiCheat Oy",
+            "easyanticheat oy",
+            "DigiCert SHA256 RSA4096 Timestamp Responder 2025 1",
+            "GlobalSign GCC R45 EV CodeSigning CA 2020",
+            "GlobalSign Code Signing Root R45",
+            "",
+        ] {
+            assert!(check_signer(Some(other), setup).is_err(), "{other}");
+        }
+        assert!(check_signer(None, setup).is_err());
+    }
+
+    /// The installed service (`EasyAntiCheat_EOS.exe`, which Repair and the helper run when it
+    /// exists) is signed by `Epic Games Inc.` (read from a real install, DigiCert Trusted G4 Code
+    /// Signing CA), not by the setup's signer: each file kind has its own exact signer, neither
+    /// accepts the other's, and any other file name is refused.
+    #[test]
+    fn the_installed_service_has_its_own_exact_signer() {
+        let service = Path::new(r"C:\PF\EasyAntiCheat_EOS\EasyAntiCheat_EOS.exe");
+        assert_eq!(SERVICE_SIGNER, "Epic Games Inc.");
+        assert_eq!(check_signer(Some("Epic Games Inc."), service), Ok(()));
+        assert_eq!(
+            check_signer(
+                Some("Epic Games Inc."),
+                &service.with_file_name("easyanticheat_eos.EXE")
+            ),
+            Ok(())
+        );
+        for other in [
+            "EasyAntiCheat Oy",
+            "Epic Games, Inc.",
+            "epic games inc.",
+            "",
+        ] {
+            assert!(check_signer(Some(other), service).is_err(), "{other}");
+        }
+        for name in [
+            "Setup.exe",
+            "EasyAntiCheat_EOS.exe.bak",
+            "EpicGamesLauncher.exe",
+        ] {
+            let other = service.with_file_name(name);
+            assert!(
+                check_signer(Some("Epic Games Inc."), &other).is_err(),
+                "{name}"
+            );
+            assert!(
+                check_signer(Some("EasyAntiCheat Oy"), &other).is_err(),
+                "{name}"
+            );
+        }
     }
 }

@@ -38,3 +38,28 @@ fn zero_hour_retail_crc_and_engine_checkpoint() {
         c.checkpoint_crc
     );
 }
+
+/// S14: the real retail snapshots pass the retail check under the real reference (`RETAIL_CRC`,
+/// `data/known_good.json`), with no Generals Online files and no Generals fallback.
+#[test]
+fn retail_snapshots_pass_the_retail_check() {
+    use generals_online_prototype::inicheck::known_good::Reference;
+    use generals_online_prototype::inicheck::retail::{
+        self, RetailHealth, RetailReference, RetailRequest,
+    };
+    for (dir, game) in [
+        ("generalsmd", Reference::ZeroHour),
+        ("generals", Reference::Generals),
+    ] {
+        let Some(root) = snapshot(dir) else {
+            continue;
+        };
+        let req = RetailRequest {
+            game,
+            game_dir: root,
+            fallback: Fallback::None,
+            reference: RetailReference::known_good(),
+        };
+        assert_eq!(retail::check_with(&req), RetailHealth::Retail, "{dir}");
+    }
+}
