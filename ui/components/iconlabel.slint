@@ -4,8 +4,7 @@ import { Icon } from "icon.slint";
 
 // An optional icon, a text and an optional trailing icon on one line, in reading order: the icon
 // is at the start edge (left in English, right in Arabic). `HorizontalLayout` cannot reverse its
-// children, so the icons are conditional children on either side of the text: English gets the
-// plain layout it always was. `pack` is logical: `start` packs to the start edge.
+// children, so the icons are conditional children on either side of the text. `pack` is logical: `start` packs to the start edge.
 export component IconLabel inherits HorizontalLayout {
     in property <string> icon;
     in property <length> icon-size: 16px;

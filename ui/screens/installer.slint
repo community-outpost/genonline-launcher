@@ -732,9 +732,9 @@ component TextBox inherits Rectangle {
 // One line of the Ready step's list: a number dot (a green check when there is nothing to do), the
 // name with an optional note under it, an "Admin" badge with the shield where administrator rights
 // are needed and the status at the end edge. While installing, the dot and the status follow the
-// line's state: tan while it runs, a red cross when it failed.
-// One line of the Ready / Installing list. State 7 is not a step but an information line at the
-// end of the Ready list (a changed retail archive, S14): an alert mark instead of the number.
+// line's state: tan while it runs, a red cross when it failed. State 7 is not a step but an
+// information line at the end of the Ready list (a changed retail archive, S14): an alert mark
+// instead of the number.
 component ReadyLine inherits Rectangle {
     in property <ReadyRow> data;
     in property <int> number;
@@ -990,9 +990,6 @@ export component InstallerScreen inherits Rectangle {
     private property <bool> generals-on: root.games.length > 0 && root.games[0].found && root.games[0].enabled;
     private property <bool> zero-hour-on: root.games.length > 1 && root.games[1].found && root.games[1].enabled;
     private property <bool> any-found: (root.games.length > 0 && root.games[0].found) || (root.games.length > 1 && root.games[1].found);
-    // The sidebar step: Welcome, Games, Anti-cheat, Install (the review is the Install step); an
-    // upgrade has Welcome and Upgrade.
-    private property <int> step: root.stage;
     private property <length> sidebar: 260px;
 
     background: Theme.ground;
@@ -1056,11 +1053,11 @@ export component InstallerScreen inherits Rectangle {
                         }
                     }
                     Rectangle { height: 20px; }
-                    StepRow { number: 1; text: @tr("Welcome"); state: root.step == 0 ? 1 : 2; }
-                    if !root.upgrade: StepRow { number: 2; text: @tr("Games"); state: root.step == 1 ? 1 : (root.step > 1 ? 2 : 0); }
-                    if !root.upgrade: StepRow { number: 3; text: @tr("Anti-cheat"); state: root.step == 2 ? 1 : (root.step > 2 ? 2 : 0); }
-                    if !root.upgrade: StepRow { number: 4; text: @tr("Install"); state: root.finished ? 2 : (root.step >= 3 ? 1 : 0); }
-                    if root.upgrade: StepRow { number: 2; text: @tr("setup step" => "Upgrade"); state: root.finished ? 2 : (root.step >= 3 ? 1 : 0); }
+                    StepRow { number: 1; text: @tr("Welcome"); state: root.stage == 0 ? 1 : 2; }
+                    if !root.upgrade: StepRow { number: 2; text: @tr("Games"); state: root.stage == 1 ? 1 : (root.stage > 1 ? 2 : 0); }
+                    if !root.upgrade: StepRow { number: 3; text: @tr("Anti-cheat"); state: root.stage == 2 ? 1 : (root.stage > 2 ? 2 : 0); }
+                    if !root.upgrade: StepRow { number: 4; text: @tr("Install"); state: root.finished ? 2 : (root.stage >= 3 ? 1 : 0); }
+                    if root.upgrade: StepRow { number: 2; text: @tr("setup step" => "Upgrade"); state: root.finished ? 2 : (root.stage >= 3 ? 1 : 0); }
                     Rectangle { vertical-stretch: 1; }
                     Text {
                         text: @tr("Launcher {}", root.launcher-version);

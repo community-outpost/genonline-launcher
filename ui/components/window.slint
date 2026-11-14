@@ -14,7 +14,7 @@ export global Chrome {
 }
 
 // Whether a text box has the keyboard focus (a count: boxes report gaining and losing it). Esc
-// first leaves the box, like the WPF `MainWindow_PreviewKeyDown`, and only then leaves Options.
+// first leaves the box and only then leaves Options.
 export global TextFocus {
     in-out property <int> editing: 0;
 }

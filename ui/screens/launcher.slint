@@ -962,7 +962,7 @@ component ProgressButton inherits Rectangle {
 
 // The root is a focus scope so Esc reaches it from anywhere in the launcher (the capture phase
 // runs before the focused control sees the key): in Options it leaves a text box first, then
-// behaves like Back (with the unapplied-changes question), as `MainWindow_PreviewKeyDown` does.
+// behaves like Back (with the unapplied-changes question).
 export component LauncherScreen inherits FocusScope {
     in property <string> game-path;
     in property <string> storage-note;
