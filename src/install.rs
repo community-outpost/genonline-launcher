@@ -194,8 +194,9 @@ fn jobs_of(item: ReadyItem, access: &[Game]) -> Vec<Job> {
 /// found before anything ran (the administrator job removes the all-users ones).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Takeover {
-    /// Shortcuts in the player's own desktop and Start menu that start the old launcher: each
-    /// is rewritten in place (same name and folder, new target and icon).
+    /// Shortcuts in the player's own desktop, Start menu and pinned taskbar that start the old
+    /// launcher: each is rewritten in place (same name and folder, new target and icon), so a
+    /// pinned taskbar icon stays pinned and opens the new launcher.
     pub rewrite: Vec<PathBuf>,
     /// Where the Inno install's all-users shortcut is (desktop, Start menu), which the
     /// `retire_old_launcher_machine` job removes: a per-user shortcut replaces each.
@@ -210,7 +211,10 @@ pub fn find_takeover(
     machine: bool,
 ) -> Takeover {
     let mut takeover = Takeover::default();
-    for dir in [&folders.desktop, &folders.programs].into_iter().flatten() {
+    for dir in [&folders.desktop, &folders.programs, &folders.taskbar]
+        .into_iter()
+        .flatten()
+    {
         let entries = match fs::read_dir(dir) {
             Ok(entries) => entries,
             Err(error) => {
@@ -1307,6 +1311,10 @@ mod tests {
         /// A fake link holds its target as text.
         fn target(&self, link: &Path) -> io::Result<Option<PathBuf>> {
             Ok(Some(PathBuf::from(fs::read_to_string(link)?)))
+        }
+
+        fn link_folders(&self) -> Vec<PathBuf> {
+            self.dir.iter().cloned().collect()
         }
 
         fn write_at(&self, link: &Path, target: &Path) -> io::Result<()> {
@@ -2443,6 +2451,7 @@ mod tests {
             &folders.local_app_data,
             &folders.desktop,
             &folders.programs,
+            &folders.taskbar,
             &folders.common_desktop,
             &folders.common_programs,
         ] {
@@ -2541,15 +2550,17 @@ mod tests {
         );
     }
 
-    /// S10: the old launcher's shortcuts in the player's own desktop and Start menu are rewritten
-    /// in place (same path, the new target); an unrelated shortcut stays as it is; nothing is
-    /// created where the old launcher left no shortcut.
+    /// S10: the old launcher's shortcuts in the player's own desktop, Start menu and pinned
+    /// taskbar are rewritten in place (same path, the new target), so a pinned icon stays pinned;
+    /// an unrelated shortcut stays as it is; nothing is created where the old launcher left no
+    /// shortcut.
     #[test]
     fn an_upgrade_rewrites_the_old_launchers_own_shortcuts_in_place() {
         let fx = fixture();
         let folders = old_machine(&fx);
         let desktop = folders.desktop.clone().unwrap();
         let programs = folders.programs.clone().unwrap();
+        let taskbar = folders.taskbar.clone().unwrap();
         let velopack = folders
             .local_app_data
             .as_ref()
@@ -2561,9 +2572,19 @@ mod tests {
             &programs.join("Zero Hour Online.lnk"),
             &fx.zero_hour.join("GeneralsOnlineZH.exe"),
         );
+        // The pin the Inno install's launcher left on the taskbar (seen on a real upgrade).
+        old_link(
+            &taskbar.join("GeneralsOnline.lnk"),
+            &fx.zero_hour.join("GeneralsOnlineZH.exe"),
+        );
         let steam = desktop.join("Steam.lnk");
         old_link(&steam, Path::new(r"C:\Program Files (x86)\Steam\steam.exe"));
         let unrelated = fs::read(&steam).unwrap();
+        let edge = taskbar.join("Microsoft Edge.lnk");
+        old_link(
+            &edge,
+            Path::new(r"C:\Program Files (x86)\Microsoft\Edge\msedge.exe"),
+        );
         let links = tempfile::tempdir().unwrap();
         let system = FakeSystem::accepting()
             .with_shortcuts(links.path(), None)
@@ -2580,6 +2601,7 @@ mod tests {
             [
                 desktop.join("GeneralsOnline.lnk"),
                 programs.join("Zero Hour Online.lnk"),
+                taskbar.join("GeneralsOnline.lnk"),
             ]
         );
         for link in &rewritten {
@@ -2593,7 +2615,15 @@ mod tests {
         // Same names, nothing added; the unrelated shortcut is untouched.
         assert_eq!(files_in(&desktop), ["GeneralsOnline.lnk", "Steam.lnk"]);
         assert_eq!(files_in(&programs), ["Zero Hour Online.lnk"]);
+        assert_eq!(
+            files_in(&taskbar),
+            ["GeneralsOnline.lnk", "Microsoft Edge.lnk"]
+        );
         assert_eq!(fs::read(&steam).unwrap(), unrelated);
+        assert_eq!(
+            fs::read_to_string(&edge).unwrap(),
+            r"C:\Program Files (x86)\Microsoft\Edge\msedge.exe"
+        );
         // No shortcut is created where none existed.
         assert!(system.shortcuts_written().is_empty());
         assert!(files_in(links.path()).is_empty());

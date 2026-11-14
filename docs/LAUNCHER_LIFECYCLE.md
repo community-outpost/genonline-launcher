@@ -295,15 +295,17 @@ alike. Removing `GeneralsOnlineZH.exe` from a writable game folder is still left
 update's `delete_before_update` rule.)
 
 **Shortcuts carry over.** An upgrade does not ask about shortcuts: it keeps the ones the old
-launcher left and points them at the new exe. A shortcut in the player's own Start menu or desktop
-is rewritten in place (same name and location, new target, the new icon). An all-users shortcut
+launcher left and points them at the new exe. A shortcut in the player's own Start menu, desktop
+or pinned taskbar is rewritten in place (same name and location, new target, the new icon), so a
+pinned taskbar icon stays pinned and opens the new launcher. An all-users shortcut
 from the Inno install is replaced by a per-user shortcut in the same place (desktop or Start menu)
 and the all-users one is removed in the `retire_old_launcher_machine` job, because other accounts
 cannot run an exe in this player's LocalAppData. Where the old launcher left no shortcut, none is
 created. A fresh install keeps the two shortcut switches on Ready.
 
 *Implemented (T6):* before anything runs, setup reads the target (`IShellLinkW::GetPath`) of every
-`.lnk` directly in the player's desktop and Start menu `Programs` folder; a link to an exe in the
+`.lnk` directly in the player's desktop, Start menu `Programs` folder and pinned taskbar
+(`%APPDATA%\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar`); a link to an exe in the
 Velopack app folder or to `GeneralsOnlineZH.exe` is rewritten in place. The Inno install's
 all-users `GeneralsOnline.lnk` (public desktop, all-users `Programs`) is replaced by the per-user
 "Generals Online" shortcut in the same kind of place, only when the
@@ -311,7 +313,7 @@ all-users `GeneralsOnline.lnk` (public desktop, all-users `Programs`) is replace
 Every link rewritten or created is snapshotted with the rest of the launcher line and put back byte
 for byte when a later write fails. Under `--data-dir` only the sandbox's stand-in folders are read
 and written. Uninstall (7) removes a taken-over link too: besides the "Generals Online" shortcuts it
-removes every `.lnk` directly in the desktop and Start menu `Programs` folders whose target is the
+removes every `.lnk` directly in the desktop, Start menu `Programs` and pinned taskbar folders whose target is the
 installed exe (paths compared through their real folder, so 8.3 and long names match).
 
 During onboarding the administrator part belongs to the one Install prompt. Afterwards it is a

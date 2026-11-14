@@ -378,15 +378,9 @@ pub fn remove(removal: &Removal<'_>, delete_data: bool) -> Outcome {
         }
     }
     // An upgrade takes over the old launcher's shortcuts under their own names (S10): every
-    // link directly in the shortcut folders that starts the installed exe goes too.
-    for place in [Place::Desktop, Place::StartMenu] {
-        let Some(folder) = removal
-            .shortcuts
-            .path(place)
-            .and_then(|link| link.parent().map(Path::to_path_buf))
-        else {
-            continue;
-        };
+    // link directly in the shortcut folders (pinned taskbar included) that starts the installed
+    // exe goes too.
+    for folder in removal.shortcuts.link_folders() {
         let Ok(entries) = fs::read_dir(&folder) else {
             continue;
         };

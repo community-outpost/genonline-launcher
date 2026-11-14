@@ -31,22 +31,28 @@ pub trait ShortcutWriter: Send + Sync {
     /// Rewrites the existing shell link at `link` (same name and folder) to start `target`, with
     /// its icon.
     fn write_at(&self, link: &Path, target: &Path) -> io::Result<()>;
+    /// The folders whose links an upgrade takes over and uninstall removes by their target: the
+    /// desktop, the Start menu `Programs` folder and the pinned taskbar.
+    fn link_folders(&self) -> Vec<PathBuf>;
 }
 
-/// The real writer for the given folders (the user's desktop and Start menu `Programs`).
+/// The real writer for the given folders (the user's desktop, Start menu `Programs` and pinned
+/// taskbar; new shortcuts only go to the first two).
 #[derive(Clone, Debug, Default)]
 pub struct SystemShortcuts {
     pub desktop: Option<PathBuf>,
     pub programs: Option<PathBuf>,
+    pub taskbar: Option<PathBuf>,
 }
 
 impl SystemShortcuts {
-    /// The user's own desktop and Start menu.
+    /// The user's own desktop, Start menu and pinned taskbar.
     pub fn user() -> Self {
         let folders = crate::legacy::Folders::system();
         Self {
             desktop: folders.desktop,
             programs: folders.programs,
+            taskbar: folders.taskbar,
         }
     }
 
@@ -57,6 +63,7 @@ impl SystemShortcuts {
         Self {
             desktop: folders.desktop,
             programs: folders.programs,
+            taskbar: folders.taskbar,
         }
     }
 
@@ -73,7 +80,7 @@ impl SystemShortcuts {
     /// writes outside its stand-ins.
     fn owns(&self, link: &Path) -> bool {
         let folder = link.parent();
-        [&self.desktop, &self.programs]
+        [&self.desktop, &self.programs, &self.taskbar]
             .into_iter()
             .flatten()
             .any(|own| folder == Some(own.as_path()))
@@ -108,6 +115,14 @@ impl ShortcutWriter for SystemShortcuts {
             ));
         }
         write_link(link, target)
+    }
+
+    fn link_folders(&self) -> Vec<PathBuf> {
+        [&self.desktop, &self.programs, &self.taskbar]
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect()
     }
 }
 
@@ -410,6 +425,21 @@ mod tests {
         // Same name and place, the new target.
         assert!(link.is_file());
         same(shortcuts.target(&link).unwrap(), &new);
+        // A pinned taskbar link is one of its folders.
+        let taskbar = shortcuts.taskbar.clone().unwrap();
+        std::fs::create_dir_all(&taskbar).unwrap();
+        let pin = taskbar.join("GeneralsOnline.lnk");
+        write_link(&pin, &old).unwrap();
+        shortcuts.write_at(&pin, &new).unwrap();
+        same(shortcuts.target(&pin).unwrap(), &new);
+        assert_eq!(
+            shortcuts.link_folders(),
+            [
+                desktop.clone(),
+                shortcuts.programs.clone().unwrap(),
+                taskbar
+            ]
+        );
         // A link outside its folders is never written.
         let outside = dir.path().join("elsewhere.lnk");
         assert!(shortcuts.write_at(&outside, &new).is_err());

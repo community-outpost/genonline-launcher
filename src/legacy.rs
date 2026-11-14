@@ -73,6 +73,9 @@ impl Registry for NoRegistry {
     }
 }
 
+/// The folder of the pinned taskbar shortcuts, below Roaming AppData.
+pub const TASKBAR_PINS: &str = r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar";
+
 /// The Inno install's own launcher in the game folder.
 pub const GAME_FOLDER_LAUNCHER: &str = "GeneralsOnlineZH.exe";
 
@@ -146,6 +149,8 @@ pub struct Folders {
     pub desktop: Option<PathBuf>,
     /// The user's Start menu `Programs` folder.
     pub programs: Option<PathBuf>,
+    /// The user's pinned taskbar shortcuts ([`TASKBAR_PINS`] under Roaming AppData).
+    pub taskbar: Option<PathBuf>,
     /// The all-users desktop.
     pub common_desktop: Option<PathBuf>,
     /// The all-users Start menu `Programs` folder.
@@ -160,12 +165,13 @@ impl Folders {
             use crate::paths::known_folder;
             use windows_sys::Win32::UI::Shell::{
                 FOLDERID_CommonPrograms, FOLDERID_Desktop, FOLDERID_LocalAppData,
-                FOLDERID_Programs, FOLDERID_PublicDesktop,
+                FOLDERID_Programs, FOLDERID_PublicDesktop, FOLDERID_RoamingAppData,
             };
             Self {
                 local_app_data: known_folder(&FOLDERID_LocalAppData),
                 desktop: known_folder(&FOLDERID_Desktop),
                 programs: known_folder(&FOLDERID_Programs),
+                taskbar: known_folder(&FOLDERID_RoamingAppData).map(|dir| dir.join(TASKBAR_PINS)),
                 common_desktop: known_folder(&FOLDERID_PublicDesktop),
                 common_programs: known_folder(&FOLDERID_CommonPrograms),
             }
@@ -175,14 +181,15 @@ impl Folders {
     }
 
     /// Stand-ins below a `--data-dir` sandbox, which must not touch the real machine: the
-    /// sandbox's `LocalAppData` and `Shortcuts\Desktop`, `Programs`, `PublicDesktop` and
-    /// `CommonPrograms`.
+    /// sandbox's `LocalAppData` and `Shortcuts\Desktop`, `Programs`, `TaskBar`, `PublicDesktop`
+    /// and `CommonPrograms`.
     pub fn sandbox(root: &Path) -> Self {
         let shortcuts = root.join("Shortcuts");
         Self {
             local_app_data: Some(root.join("LocalAppData")),
             desktop: Some(shortcuts.join("Desktop")),
             programs: Some(shortcuts.join("Programs")),
+            taskbar: Some(shortcuts.join("TaskBar")),
             common_desktop: Some(shortcuts.join("PublicDesktop")),
             common_programs: Some(shortcuts.join("CommonPrograms")),
         }
@@ -479,6 +486,7 @@ mod tests {
             local_app_data: Some(root.join("LocalAppData")),
             desktop: Some(root.join("Desktop")),
             programs: Some(root.join("Programs")),
+            taskbar: Some(root.join("TaskBar")),
             common_desktop: Some(root.join("PublicDesktop")),
             common_programs: Some(root.join("CommonPrograms")),
         };
