@@ -1,5 +1,5 @@
 //! INI check (`src/inicheck`): retail baseline reproduction against GenVersion's prepared
-//! snapshot. Moved from gen-ini-check `tests/retail.rs`.
+//! snapshot.
 //! Skipped (passes trivially) when the snapshot is not present.
 
 use std::path::PathBuf;

@@ -217,7 +217,7 @@ fn options_controls_report_edits() {
         "the model did not take the edit, the box shows the model again"
     );
 
-    // Esc (WPF `MainWindow_PreviewKeyDown`): the first press leaves the focused text box and
+    // Esc: the first press leaves the focused text box and
     // stays in Options, the second behaves like Back.
     assert_eq!(app.get_launcher_view(), 1);
     press(&app, Key::Escape);

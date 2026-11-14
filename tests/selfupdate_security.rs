@@ -415,7 +415,7 @@ fn http_errors_and_garbage_manifests_fail_the_check() {
 
 #[test]
 fn only_a_signed_exe_release_is_accepted() {
-    // The NSIS Setup the release scripts published before (or any other format) is not offered:
+    // Any format but "exe" (an NSIS Setup, an MSI, none) is not offered:
     // the check fails, which the home treats like an unreachable release service.
     let (key, server) = (TestKey::generate(), Server::start());
     for format in ["nsis", "msi", ""] {

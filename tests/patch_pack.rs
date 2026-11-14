@@ -1,4 +1,4 @@
-//! The content patch packer (`updater::pack`, `examples/patch_pack.rs`): what it writes is what
+//! The content patch packer (`updater::pack`, `examples/patch_pack/`): what it writes is what
 //! the launcher's updater accepts, byte for byte reproducible, and bad input is refused.
 
 use generals_online_prototype::{
@@ -10,7 +10,11 @@ use generals_online_prototype::{
         plan,
     },
 };
-use std::{fs, path::Path, process::Command};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 fn fixture(root: &Path) {
     for (path, bytes) in [
@@ -22,6 +26,15 @@ fn fixture(root: &Path) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, bytes).unwrap();
     }
+}
+
+/// The validated updater settings and a temporary folder whose `in` holds the fixture.
+fn setup() -> (UpdaterSettings, tempfile::TempDir, PathBuf) {
+    let settings = UpdaterSettings::load_validated().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in");
+    fixture(&input);
+    (settings, dir, input)
 }
 
 fn request(input: &Path, out: &Path) -> PackRequest {
@@ -37,10 +50,7 @@ fn request(input: &Path, out: &Path) -> PackRequest {
 
 #[test]
 fn the_launcher_accepts_the_manifest_and_the_zip() {
-    let settings = UpdaterSettings::load_validated().unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let input = dir.path().join("in");
-    fixture(&input);
+    let (settings, dir, input) = setup();
     let report = pack(&request(&input, &dir.path().join("out")), &settings).unwrap();
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     assert_eq!(report.files, 3);
@@ -77,10 +87,7 @@ fn the_launcher_accepts_the_manifest_and_the_zip() {
 
 #[test]
 fn output_is_deterministic() {
-    let settings = UpdaterSettings::load_validated().unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let input = dir.path().join("in");
-    fixture(&input);
+    let (settings, dir, input) = setup();
     let first = pack(&request(&input, &dir.path().join("out1")), &settings).unwrap();
     // File modification times must not leak into the zip.
     std::thread::sleep(std::time::Duration::from_millis(1100));
@@ -103,10 +110,7 @@ fn output_is_deterministic() {
 
 #[test]
 fn invalid_input_is_refused() {
-    let settings = UpdaterSettings::load_validated().unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let input = dir.path().join("in");
-    fixture(&input);
+    let (settings, dir, input) = setup();
     let out = dir.path().join("out");
     let fails = |change: &dyn Fn(&mut PackRequest)| {
         let mut request = request(&input, &out);
@@ -150,10 +154,7 @@ fn names_the_launcher_rejects_are_refused() {
 
 #[test]
 fn a_folder_with_a_link_is_refused() {
-    let settings = UpdaterSettings::load_validated().unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let input = dir.path().join("in");
-    fixture(&input);
+    let (settings, dir, input) = setup();
     let outside = dir.path().join("outside");
     fs::create_dir_all(&outside).unwrap();
     fs::write(outside.join("secret.txt"), b"x").unwrap();

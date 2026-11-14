@@ -116,8 +116,6 @@ Write-Host "Releasing launcher $version to $baseUrl"
 
 # The published manifest must be older: installed launchers only take a newer version.
 $published = Invoke-RestMethod -Uri $manifestUrl -Headers @{ 'Cache-Control' = 'no-cache' } -SkipHttpErrorCheck -StatusCodeVariable status
-if ($status -eq 404) { $published = $null }
-elseif ($status -ne 200) { throw "Cannot read the public manifest $manifestUrl (HTTP $status)." }
 if ($status -eq 200) {
     if ($published -is [string] -or -not $published.PSObject.Properties['version'] -or "$($published.version)" -notmatch '^\d+\.\d+\.\d+$') {
         throw "The public manifest $manifestUrl has no readable version; refusing to publish over it."
@@ -127,9 +125,10 @@ if ($status -eq 200) {
     }
     Write-Host "Public manifest: $($published.version)"
 }
-else {
+elseif ($status -eq 404) {
     Write-Host 'Public manifest: none; this is the first release there.'
 }
+else { throw "Cannot read the public manifest $manifestUrl (HTTP $status)." }
 
 $endpoint = "https://$AccountId.r2.cloudflarestorage.com"
 $awsCommon = @('--endpoint-url', $endpoint, '--profile', $AwsProfile, '--region', 'auto')

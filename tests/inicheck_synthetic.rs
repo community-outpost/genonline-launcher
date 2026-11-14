@@ -1,5 +1,5 @@
 //! INI check (`src/inicheck`) on synthetic installs: GenVersion parity vectors and
-//! differential analysis. Moved from gen-ini-check `tests/synthetic.rs`.
+//! differential analysis.
 
 use std::path::{Path, PathBuf};
 
@@ -604,8 +604,7 @@ fn a_changed_retail_archive_is_reported_not_moved() {
 }
 
 /// Regression guard (S14: the launcher keeps the Generals Online check): the health function
-/// still judges with the community patch and reads the user data, exactly as before the retail
-/// check was added.
+/// judges with the community patch and reads the user data, unlike the retail check.
 #[test]
 fn the_generals_online_health_check_is_unchanged() {
     use generals_online_prototype::inicheck::{Health, health_with};

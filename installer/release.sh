@@ -141,17 +141,15 @@ minisign_key_id() {
 # Signs <file> with the updater key and prints the signature. The key must match the public key
 # compiled into the launcher, or no installed launcher would accept the update.
 updater_signature() {
-    local file=$1 signature public
+    local file=$1 signature public_id
     rm -f -- "$file.sig"
     cargo packager signer sign --private-key "$PRIVATE_KEY" "$file" >&2 || die "cargo packager signer sign failed."
     [[ -f $file.sig ]] || die "The signer did not write $file.sig."
     signature=$(tr -d '\r\n' <"$file.sig")
-    public=$(tr -d '\r\n' <"$PROJECT/installer/updater.key.pub")
-    local public_id
-    public_id=$(minisign_key_id "$public")
+    public_id=$(minisign_key_id "$(tr -d '\r\n' <"$PROJECT/installer/updater.key.pub")")
     [[ ${#public_id} -eq 16 ]] || die 'Cannot read the key id of installer/updater.key.pub.'
     [[ $public_id == "$(minisign_key_id "$signature")" ]] ||
-        die "The updater private key $PRIVATE_KEY does not match installer/updater.key.pub (key id $(minisign_key_id "$public"))."
+        die "The updater private key $PRIVATE_KEY does not match installer/updater.key.pub (key id $public_id)."
     printf '%s' "$signature"
 }
 

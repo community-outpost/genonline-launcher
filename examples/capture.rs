@@ -1441,7 +1441,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         // The sandbox state: update available, anti-cheat not installed, Community Patch missing,
-        // no test client. The facts of the bar's right column used to run off the window.
+        // no test client.
         Shot {
             name: "home-bar-warnings",
             stage: 4,

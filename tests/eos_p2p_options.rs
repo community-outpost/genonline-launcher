@@ -59,6 +59,15 @@ fn switch(app: &App) -> ElementHandle {
     found.into_iter().next().unwrap()
 }
 
+/// Records every value the switch reports through `eos-p2p-toggled`.
+fn record_toggles(app: &App) -> Rc<RefCell<Vec<bool>>> {
+    let toggled = Rc::new(RefCell::new(Vec::new()));
+    let sink = toggled.clone();
+    app.global::<ContentInfo>()
+        .on_eos_p2p_toggled(move |on| sink.borrow_mut().push(on));
+    toggled
+}
+
 fn has_text(app: &App, text: &str) -> bool {
     ElementHandle::find_by_accessible_label(app, text)
         .any(|e| e.accessible_role() == Some(AccessibleRole::Text))
@@ -79,10 +88,7 @@ fn easy_anticheat_shows_eos_p2p_on_and_locked() {
     assert_eq!(found.accessible_checked(), Some(true));
     assert_eq!(found.accessible_enabled(), Some(false));
     assert!(has_text(&app, LOCKED));
-    let toggled = Rc::new(RefCell::new(Vec::new()));
-    let sink = toggled.clone();
-    app.global::<ContentInfo>()
-        .on_eos_p2p_toggled(move |on| sink.borrow_mut().push(on));
+    let toggled = record_toggles(&app);
     found.invoke_accessible_default_action();
     assert!(toggled.borrow().is_empty());
 }
@@ -95,10 +101,7 @@ fn generals_online_anticheat_reports_the_toggle() {
     assert_eq!(found.accessible_enabled(), Some(true));
     assert!(has_text(&app, HINT));
     assert!(!has_text(&app, LOCKED));
-    let toggled = Rc::new(RefCell::new(Vec::new()));
-    let sink = toggled.clone();
-    app.global::<ContentInfo>()
-        .on_eos_p2p_toggled(move |on| sink.borrow_mut().push(on));
+    let toggled = record_toggles(&app);
     found.invoke_accessible_default_action();
     assert_eq!(*toggled.borrow(), [false]);
     // The owner keeps the state: the switch shows what Rust sets.

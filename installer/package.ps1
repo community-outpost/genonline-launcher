@@ -173,9 +173,9 @@ function New-UpdaterSignature([string]$File) {
     Invoke-Native 'cargo packager signer sign' { cargo packager signer sign --private-key $PrivateKey $File | Out-Host }
     if (-not (Test-Path -LiteralPath $signatureFile -PathType Leaf)) { throw "The signer did not write $signatureFile." }
     $signature = (Get-Content -LiteralPath $signatureFile -Raw).Trim()
-    $publicKey = (Get-Content -LiteralPath $publicKeyFile -Raw).Trim()
-    if ((Get-MinisignKeyId $publicKey) -ne (Get-MinisignKeyId $signature)) {
-        throw "The updater private key $PrivateKey does not match installer/updater.key.pub (key id $(Get-MinisignKeyId $publicKey))."
+    $publicKeyId = Get-MinisignKeyId (Get-Content -LiteralPath $publicKeyFile -Raw).Trim()
+    if ($publicKeyId -ne (Get-MinisignKeyId $signature)) {
+        throw "The updater private key $PrivateKey does not match installer/updater.key.pub (key id $publicKeyId)."
     }
     $signature
 }
