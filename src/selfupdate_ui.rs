@@ -19,7 +19,7 @@ use generals_online_prototype::{
     updater::Progress,
 };
 use slint::ComponentHandle;
-use std::{path::PathBuf, sync::Arc};
+use std::sync::Arc;
 
 /// Sandbox only: read the launcher release manifest from this URL (plain http allowed). Honoured
 /// only together with `--data-dir`, so a normal installation can never be pointed elsewhere; it
@@ -224,8 +224,7 @@ pub fn start(ui: &App, state: &State, version: Version) {
     };
     log::info(AREA, &format!("Downloading launcher update {version}"));
     let (sender, mut receiver) = tokio::sync::watch::channel(None::<Progress>);
-    let task = runtime.spawn_blocking(move || -> Result<PathBuf, SelfUpdateError> {
-        // The replacing copy closes and replaces the launcher: never while the game runs.
+    let task = runtime.spawn_blocking(move || -> Result<(), SelfUpdateError> {
         selfupdate::install_gate(process::is_game_running(table.as_ref()))?;
         let progress = {
             let sender = sender.clone();
@@ -246,7 +245,7 @@ pub fn start(ui: &App, state: &State, version: Version) {
             AREA,
             &format!("Started the replacing copy {}", staged.display()),
         );
-        Ok(staged)
+        Ok(())
     });
     let (weak, shared) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
@@ -265,7 +264,7 @@ pub fn start(ui: &App, state: &State, version: Version) {
             .unwrap_or_else(|e| Err(SelfUpdateError::Io(std::io::Error::other(e.to_string()))));
         let Some(ui) = weak.upgrade() else { return };
         let event = match outcome {
-            Ok(_) => {
+            Ok(()) => {
                 log::info(AREA, "Closing the launcher for its update");
                 Event::LauncherRestarting
             }

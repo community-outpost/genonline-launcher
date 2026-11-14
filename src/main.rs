@@ -60,8 +60,8 @@ mod selfupdate_ui;
 mod win7_compat;
 mod window_ui;
 
-/// The whole update check (manifest, gate, identity) gives up after this; the C# client's
-/// 10-minute timeout would keep Play disabled that long.
+/// The whole update check (manifest, gate, identity) gives up after this: Play stays disabled
+/// while it runs.
 const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(20);
 /// How long "Installing update" stays on screen before the launcher exits for the helper.
 const EXIT_FOR_HELPER_DELAY: Duration = Duration::from_millis(1200);
@@ -146,7 +146,7 @@ struct Shared {
     patch_watcher: Option<PatchWatcher>,
     /// How long the game-running state has lasted (the 10 s warning of spec 3).
     open_watch: process::OpenStateWatch,
-    /// Launcher self-update (spec 5): release check, update pill on the home, Setup hand-off.
+    /// Launcher self-update (spec 5): the release check and the update notice on the home.
     self_update: selfupdate_ui::SelfUpdateState,
     /// Setup's Install step: what the Install click does, the Installing screen's state, its
     /// Cancel, and how it ended (the Finished screen or what failed).
@@ -615,6 +615,15 @@ fn spawn_runtime_install(ui: &App, state: &State, action: RuntimeAction) {
         let Some(ui) = weak.upgrade() else { return };
         let language = state.borrow().session.language;
         state.borrow_mut().update_cancel = None;
+        let failed = |text: String| {
+            (
+                Event::RuntimeInstallFailed {
+                    message: text.clone(),
+                    cancelled: false,
+                },
+                Some((text, true)),
+            )
+        };
         let (event, message) = match outcome {
             Ok(Ok(())) => (Event::RuntimeHelperStarted, None),
             // The user cancelled the download or declined the prompt: not an error.
@@ -634,31 +643,17 @@ fn spawn_runtime_install(ui: &App, state: &State, action: RuntimeAction) {
                     updater::AREA,
                     &format!("Runtime installation failed: {error}"),
                 );
-                let text = text::runtime_error_text(&error, language);
-                (
-                    Event::RuntimeInstallFailed {
-                        message: text.clone(),
-                        cancelled: false,
-                    },
-                    Some((text, true)),
-                )
+                failed(text::runtime_error_text(&error, language))
             }
             Err(error) => {
                 log::warning(
                     updater::AREA,
                     &format!("Runtime installation task failed: {error}"),
                 );
-                let text = text::runtime_error_text(
+                failed(text::runtime_error_text(
                     &UpdateError::Io(std::io::Error::other(error.to_string())),
                     language,
-                );
-                (
-                    Event::RuntimeInstallFailed {
-                        message: text.clone(),
-                        cancelled: false,
-                    },
-                    Some((text, true)),
-                )
+                ))
             }
         };
         if let Some(message) = message {
@@ -799,7 +794,7 @@ fn create_update_client(paths: &AppPaths, settings: &UpdaterSettings) -> Option<
     }
 }
 
-/// `CheckForUpdatesAsync`: first a leftover journal of an interrupted update is undone (or
+/// First a leftover journal of an interrupted update is undone (or
 /// reported when that needs elevation, or when a helper is still applying), then the manifest,
 /// the server gate and the identities decide whether an update is required. Afterwards the
 /// patch-notes link is resolved.
@@ -940,7 +935,7 @@ fn eos_p2p_on(paths: &AppPaths) -> bool {
     )
 }
 
-/// `InstallAvailableUpdateAsync` / repair: download, verify, extract, copy the helper, then start
+/// Update or repair: download, verify, extract, copy the helper, then start
 /// it elevated. Progress arrives through a watch channel; the result ends the attempt.
 fn spawn_update(ui: &App, state: &State, repair: bool) {
     let cancel = Cancel::new();
@@ -1067,7 +1062,6 @@ fn spawn_update(ui: &App, state: &State, repair: bool) {
         .await
         .map_err(|e| UpdateError::Io(std::io::Error::other(e)))?
     });
-    drop(runtime);
     let (weak, shared) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
         while receiver.changed().await.is_ok() {
@@ -1139,20 +1133,13 @@ fn spawn_recovery(ui: &App, state: &State) {
     let _ = slint::spawn_local(async move {
         let outcome = task.await;
         let Some(ui) = weak.upgrade() else { return };
-        match outcome {
-            Ok(Ok(())) => exit_for_helper(),
-            Ok(Err(error)) => {
-                log::warning(
-                    updater::AREA,
-                    &format!("Recovery helper not started: {error}"),
-                );
-                dispatch(&ui, &state, Event::Recovery(RecoveryCheck::NeedsElevation));
-            }
-            Err(error) => {
-                log::warning(updater::AREA, &format!("Recovery task failed: {error}"));
-                dispatch(&ui, &state, Event::Recovery(RecoveryCheck::NeedsElevation));
-            }
-        }
+        let warning = match outcome {
+            Ok(Ok(())) => return exit_for_helper(),
+            Ok(Err(error)) => format!("Recovery helper not started: {error}"),
+            Err(error) => format!("Recovery task failed: {error}"),
+        };
+        log::warning(updater::AREA, &warning);
+        dispatch(&ui, &state, Event::Recovery(RecoveryCheck::NeedsElevation));
     });
 }
 
@@ -1247,8 +1234,8 @@ fn spawn_process_poll(ui: &App, state: &State) {
     }
 }
 
-/// `LogPersistentGameOpenState`: after the game-running state lasted 10 s, one warning with the
-/// process list. The process list is read on a blocking worker.
+/// After the game-running state lasted 10 s, one warning with the process list (read on a
+/// blocking worker).
 fn warn_if_open_state_persists(state: &State, running: bool) {
     let (due, table, runtime) = {
         let mut s = state.borrow_mut();
@@ -1386,8 +1373,7 @@ fn enter_launcher(ui: &App, state: &State) {
         s.eac_message = None;
         apply_page(ui, &s);
         apply_eac(ui, &s);
-        // Remember the folder like the C# launcher does on its first load (a Generals-only setup
-        // has no Zero Hour folder).
+        // Remember the folder (a Generals-only setup has no Zero Hour folder).
         let required = s.updater.installation_discovery.validation_file.clone();
         if !game_dir.as_os_str().is_empty()
             && let Err(error) =
@@ -1447,8 +1433,6 @@ fn enter_launcher(ui: &App, state: &State) {
             // not retried by itself.
             selfupdate_ui::report_last_result(&ui, &shared);
             apply_runtime_status(&ui, &shared, runtime_status);
-            // The previous helper failed: show it with a retry (new in the port; the C# helper
-            // shows a message box).
             let last = shared.borrow_mut().last_result.take();
             if let Some(report) = &last
                 && report.should_auto_launch()
@@ -1504,7 +1488,7 @@ fn enter_launcher(ui: &App, state: &State) {
 /// Stops the running Community Patch watcher (if any) and starts one for the current patch
 /// location. Every file event invalidates the detector's cache at once; 650 ms after the last
 /// event the detection runs again off the UI thread and the home fact and the Content tab are
-/// updated (`EnsureCommunityPatchWatcher` / `CommunityPatchFileChanged`).
+/// updated.
 fn restart_patch_watcher(ui: &App, state: &State) {
     // Drop the old watcher first: its thread and the UI task below end with it.
     state.borrow_mut().patch_watcher = None;
@@ -1747,6 +1731,12 @@ fn enter_ready_stage(shared: &mut Shared) {
     shared.session.runtime_installed = !status.needs_install();
 }
 
+fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        log::global().write(log::Level::Error, "Panic", &info.to_string(), None);
+    }));
+}
+
 fn report_startup_error(message: &str) {
     log::global().write(log::Level::Error, "Startup", message, None);
     eprintln!("{message}");
@@ -1813,9 +1803,7 @@ fn run_replace_launcher(args: &[OsString]) -> i32 {
         _ => AppPaths::system(),
     };
     log::init(&paths.logs_dir());
-    std::panic::set_hook(Box::new(|info| {
-        log::global().write(log::Level::Error, "Panic", &info.to_string(), None);
-    }));
+    install_panic_hook();
     match parsed {
         Ok(args) => {
             let running = std::env::current_exe().unwrap_or_default();
@@ -1860,9 +1848,7 @@ fn run_helper(args: &[OsString], dll_search: std::io::Result<bool>) -> i32 {
         .as_deref()
         .map_or_else(AppPaths::system, AppPaths::with_data_dir);
     log::init(&paths.logs_dir());
-    std::panic::set_hook(Box::new(|info| {
-        log::global().write(log::Level::Error, "Panic", &info.to_string(), None);
-    }));
+    install_panic_hook();
     log::info(updater::AREA, "Starting the update helper");
     match dll_search {
         Ok(true) => {}
@@ -1892,9 +1878,7 @@ fn run() -> Result<(), String> {
         None => AppPaths::system(),
     };
     log::init(&paths.logs_dir());
-    std::panic::set_hook(Box::new(|info| {
-        log::global().write(log::Level::Error, "Panic", &info.to_string(), None);
-    }));
+    install_panic_hook();
     // The replaced exe and the staged copy of the last launcher update (LAUNCHER_LIFECYCLE §6).
     selfupdate::clean_up(&paths);
     // Once setup was completed: retire the old C# launcher (its folder, shortcuts and uninstall
@@ -2794,34 +2778,32 @@ fn wire_launcher(ui: &App, state: &State) {
 
 /// Starts the game (Play, Play offline, Play anyway).
 fn launch_game(ui: &App, shared: &State) {
-    {
-        let outcome = {
-            let s = shared.borrow();
-            let language = s.session.language;
-            let Some(launcher) = &s.launcher else { return };
-            if !s.page.can_play() {
-                return;
-            }
-            // Spec 9.1: the map cache is checked before every launch (the game is not running here).
-            mapcache::repair_automatically(s.paths.documents_data(), false);
-            // Offline (server unavailable) launches without Easy Anti-Cheat (spec 13.5).
-            let outcome = launcher
-                .plan_play(&s.paths, &s.game_args, s.page.offline())
-                .and_then(|plan| s.monitor.launch(&plan, &SystemSpawner));
-            outcome.map_err(|error| {
+    let outcome = {
+        let s = shared.borrow();
+        let language = s.session.language;
+        let Some(launcher) = &s.launcher else { return };
+        if !s.page.can_play() {
+            return;
+        }
+        // Spec 9.1: the map cache is checked before every launch (the game is not running here).
+        mapcache::repair_automatically(s.paths.documents_data(), false);
+        // Offline (server unavailable) launches without Easy Anti-Cheat (spec 13.5).
+        launcher
+            .plan_play(&s.paths, &s.game_args, s.page.offline())
+            .and_then(|plan| s.monitor.launch(&plan, &SystemSpawner))
+            .map_err(|error| {
                 log::error("Game", "Game launch failed", &error);
                 text::HomeError::launch(&error, language)
             })
-        };
-        match outcome {
-            Ok(()) => {
-                shared.borrow_mut().home_error = None;
-                dispatch(ui, shared, Event::GameRunning(true));
-            }
-            Err(error) => {
-                shared.borrow_mut().home_error = Some(error);
-                apply_home_view(ui, &shared.borrow());
-            }
+    };
+    match outcome {
+        Ok(()) => {
+            shared.borrow_mut().home_error = None;
+            dispatch(ui, shared, Event::GameRunning(true));
+        }
+        Err(error) => {
+            shared.borrow_mut().home_error = Some(error);
+            apply_home_view(ui, &shared.borrow());
         }
     }
 }
@@ -3032,7 +3014,7 @@ mod tests {
     }
 
     /// The helper modes stay first; `--uninstall` is its own mode; everything else (game
-    /// arguments, `--data-dir`) starts the launcher as before.
+    /// arguments, `--data-dir`) starts the launcher.
     #[test]
     fn the_arguments_choose_the_mode() {
         assert_eq!(

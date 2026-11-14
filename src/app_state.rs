@@ -1,4 +1,4 @@
-//! Application state (porting spec sections 1.3, 13): the setup flow, the persisted setup
+//! Application state (spec sections 1.3, 13): the setup flow, the persisted setup
 //! outcome, the launcher home model and the game monitor shared with the UI.
 //!
 //! This module has no UI dependency; `main.rs` maps it onto the Slint `App` properties.
@@ -476,7 +476,6 @@ impl Session {
         Self {
             stage: Stage::Launcher,
             language,
-            game: Game::default(),
             game_directory,
             ..Self::default()
         }
@@ -837,8 +836,7 @@ impl Game {
 }
 
 /// Launcher-owned UI preferences (`%LOCALAPPDATA%\GeneralsOnline\launcher-ui.json`): the language,
-/// the game selected in the rail and the Generals folder setup confirmed. The C# launcher has none
-/// of them; this file is new and ignored by it.
+/// the game selected in the rail and the Generals folder setup confirmed.
 ///
 /// Fields added later are optional and keep schema 1: a file without them is read as before, and
 /// one without a Generals folder is written in the older shape, so an older launcher still reads
@@ -1078,10 +1076,9 @@ pub struct LauncherState {
 }
 
 impl LauncherState {
-    /// Mirrors the first-load steps of the C# launcher page (spec 13.3): create
-    /// `GeneralsOnlineData`, load or create launcher.json, apply the Options.ini resolution and
-    /// the command-line overrides. Problems are logged and fall back to defaults; a malformed
-    /// launcher.json is never overwritten.
+    /// The first load of the home (spec 13.3): create `GeneralsOnlineData`, load or create
+    /// launcher.json, apply the Options.ini resolution and the command-line overrides. Problems
+    /// are logged and fall back to defaults; a malformed launcher.json is never overwritten.
     pub fn load(paths: &AppPaths, game_dir: PathBuf, args: &[OsString]) -> Self {
         if let Err(error) = fs::create_dir_all(paths.game_data_dir()) {
             log::error(
@@ -1155,7 +1152,7 @@ impl LauncherState {
         let settings = match GameSettingsFile::try_load(&paths.settings_json()) {
             Ok(settings) => settings,
             Err(error) => {
-                // An unreadable settings.json simply disables EAC, as in the C# launcher.
+                // An unreadable settings.json simply disables EAC.
                 log::warning("Game", &format!("settings.json could not be read: {error}"));
                 None
             }

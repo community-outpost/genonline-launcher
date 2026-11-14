@@ -6,7 +6,7 @@
 //! 1. `SelfUpdateClient::check` reads the release manifest at `launcher_updates.source_url`
 //!    (`installer-release.json`, cargo-packager-updater's static layout: `version`, `notes`,
 //!    `pub_date` and `platforms.windows-i686.{url, signature, format}`). Only `format: "exe"` is
-//!    accepted; anything else (the old `nsis`) is an invalid manifest, which the home treats like
+//!    accepted; anything else (such as `nsis`) is an invalid manifest, which the home treats like
 //!    an unreachable one. The request has no redirects, a 64 KiB cap and the source's origin
 //!    rules; the exe URL must share that origin.
 //! 2. `SelfUpdateClient::download` fetches the signed `GenOnlineLauncher.exe` (same origin, no

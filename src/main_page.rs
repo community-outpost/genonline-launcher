@@ -1,8 +1,7 @@
-//! Launcher home state machine (porting spec section 13): `_isGameRunning`, `_networkAvailable`,
-//! `_statsRefreshInProgress`, the initial loading state, and the update states
-//! (`_gameUpdateCheckInProgress`, `_availableUpdate`, `_updateInProgress`). `reduce` is pure; the
-//! caller performs the returned `Effect`s (stats request, update check, download, helper start,
-//! fact refresh) and feeds results back as `Event`s.
+//! Launcher home state machine (spec section 13): the running game, the network, the stats
+//! refresh, the initial loading state and the update states. `reduce` is pure; the caller
+//! performs the returned `Effect`s (stats request, update check, download, helper start, fact
+//! refresh) and feeds results back as `Event`s.
 //!
 //! Not part of this reducer: locate-game (setup handles a missing game). The Community Patch
 //! "repair recommended" state is a status-list row, a home notice and a Content tab notice, not a
@@ -97,7 +96,7 @@ pub enum Update {
 }
 
 impl Update {
-    /// `_updateInProgress`: download through apply.
+    /// Download through apply.
     pub fn in_progress(&self) -> bool {
         matches!(
             self,
@@ -187,8 +186,8 @@ pub enum RuntimeStage {
     Applying,
 }
 
-/// The Visual C++ runtime part of the home (new in the port, see `docs/PORT_STATUS.md`): the
-/// game needs it, the launcher installs it through the elevated helper, and only after a click.
+/// The Visual C++ runtime part of the home (see `docs/PORT_STATUS.md`): the game needs it, the
+/// launcher installs it through the elevated helper, and only after a click.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RuntimeState {
     /// Not looked at yet: nothing is offered.
@@ -284,7 +283,6 @@ pub enum RecoveryCheck {
 pub struct MainPage {
     pub network: Network,
     pub game_running: bool,
-    /// `_statsRefreshInProgress`.
     pub stats_in_flight: bool,
     /// The last successful stats, cleared on failure so the counters are hidden.
     pub stats: Option<BasicStats>,
@@ -292,7 +290,7 @@ pub struct MainPage {
     pub protocol_label: Option<String>,
     pub latency_ms: Option<u32>,
     pub update: Update,
-    /// `_gameUpdateCheckInProgress`.
+    /// The game update check is running.
     pub check_in_flight: bool,
     /// The "What's new" link (spec 4.4).
     pub patch_notes: Option<PatchNotes>,
@@ -401,7 +399,7 @@ pub enum Effect {
         repair: bool,
     },
     CancelUpdate,
-    /// The helper is running: close the launcher (`Application.Current.Shutdown()`).
+    /// The helper is running: close the launcher.
     ExitForHelper,
     /// Start the elevated helper in recovery mode.
     StartRecovery,
@@ -446,7 +444,7 @@ impl MainPage {
         }
     }
 
-    /// `!_networkAvailable`: Play then launches offline (no Easy Anti-Cheat).
+    /// Not online: Play then launches offline (no Easy Anti-Cheat).
     pub fn offline(&self) -> bool {
         self.network != Network::Online
     }
@@ -514,7 +512,7 @@ impl MainPage {
             Update::Available(_) => (Primary::Update, true),
             Update::Failed { .. } => (Primary::Retry, true),
             Update::RecoveryNeeded => (Primary::Restore, true),
-            // `UpdatePlayButtonAvailability`: Play waits for the update check.
+            // Play waits for the update check.
             Update::Checking => (Primary::Play, false),
             update if update.in_progress() => (Primary::Busy, false),
             _ if self.runtime.installing() => (Primary::Busy, false),
@@ -697,7 +695,7 @@ impl MainPage {
                 self.game_running = running;
                 if !running {
                     // Game exit: back to "checking network", refresh the facts, the stats and
-                    // the update check (`RefreshAfterGameExitAsync`).
+                    // the update check.
                     self.network = Network::Checking;
                     effects.push(Effect::RefreshHome);
                     self.start_fetch(&mut effects);
