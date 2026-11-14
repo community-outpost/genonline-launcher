@@ -135,7 +135,7 @@ pub struct LauncherUpdates {
 }
 
 /// The pinned Visual C++ x86 redistributable (same values as
-/// `installer/GeneralsOnline.Bundle/vc-redist-x86.pin.json`). Downloaded by the launcher, checked
+/// `config/vc-redist-x86.pin.json`). Downloaded by the launcher, checked
 /// against `size`, `sha256` and `sha512`, and run by the elevated helper.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct GameRuntime {
@@ -628,33 +628,6 @@ mod tests {
     }
 
     #[test]
-    fn embedded_copy_matches_the_original_file() {
-        let original = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../Launcher/Configuration/updater.settings.json");
-        // The prototype may be built outside the monorepo; only compare when it is present.
-        if let Ok(text) = std::fs::read_to_string(original) {
-            // Deliberate deviation: the C# file pins an Authenticode publisher for the Burn bundle;
-            // the Rust launcher verifies a minisign signature instead (`selfupdate`).
-            let mut original: serde_json::Value = serde_json::from_str(&text).unwrap();
-            original["launcher_updates"]
-                .as_object_mut()
-                .unwrap()
-                .remove("publisher_certificate_thumbprints");
-            let mut embedded: serde_json::Value = serde_json::from_str(EMBEDDED).unwrap();
-            // Deliberate deviation: the C# stack installed the Visual C++ runtime in the Burn
-            // bundle; the Rust launcher installs it through its helper (`game_runtime`).
-            embedded.as_object_mut().unwrap().remove("game_runtime");
-            // Deliberate deviation: the old in-folder launcher of the Inno installer is deleted
-            // with the next update; the C# launcher left it.
-            embedded["delete_before_update"]
-                .as_array_mut()
-                .unwrap()
-                .retain(|rule| rule["path"] != "GeneralsOnlineZH.exe");
-            assert_eq!(original, embedded);
-        }
-    }
-
-    #[test]
     fn identity_patterns_extract_versions() {
         let s = settings();
         let bytes = regex::bytes::RegexBuilder::new(&s.release_identity.installed_pattern)
@@ -853,10 +826,10 @@ mod tests {
         let runtime = &s.game_runtime;
         // Required everywhere: the last VC++ 2022 build, the newest that Windows 7 can install.
         assert_eq!(runtime.minimum_version, "14.44.35211");
-        let pin = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../installer/GeneralsOnline.Bundle/vc-redist-x86.pin.json");
-        // The prototype may be built outside the monorepo; only compare when the pin is present.
-        if let Ok(text) = std::fs::read_to_string(pin) {
+        let pin =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("config/vc-redist-x86.pin.json");
+        {
+            let text = std::fs::read_to_string(pin).expect("config/vc-redist-x86.pin.json");
             let pin: serde_json::Value = serde_json::from_str(&text).unwrap();
             assert_eq!(pin["downloadUrl"], runtime.url.as_str());
             assert_eq!(pin["size"], runtime.size);

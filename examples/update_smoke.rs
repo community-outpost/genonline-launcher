@@ -1,9 +1,9 @@
 //! Sandbox smoke test of the content updater with the real helper executable, without UAC.
 //!
 //! ```text
-//! cargo build --manifest-path prototypes/rust-launcher/Cargo.toml
-//! cargo run --manifest-path prototypes/rust-launcher/Cargo.toml --example update_smoke -- \
-//!     <empty absolute sandbox dir> prototypes/rust-launcher/target/debug/GenOnlineLauncher.exe
+//! cargo build --manifest-path Cargo.toml
+//! cargo run --example update_smoke -- \
+//!     <empty absolute sandbox dir> target/debug/GenOnlineLauncher.exe
 //! ```
 //!
 //! Everything happens below the sandbox (a `--data-dir` layout plus a fake game folder): a local
