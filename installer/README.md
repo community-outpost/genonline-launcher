@@ -3,21 +3,21 @@
 > **Planned replacement:** the launcher is to become its own installer, updater and uninstaller,
 > and this NSIS Setup is to be dropped. See [`docs/LAUNCHER_LIFECYCLE.md`](../docs/LAUNCHER_LIFECYCLE.md).
 
-A minimal per-user NSIS Setup for the Rust launcher, built by [cargo-packager](https://github.com/crabnebula-dev/cargo-packager) 0.11, plus the signing key of the launcher's self-update (`src/selfupdate.rs`), which replaces the exe itself and does not use this Setup.
+The release scripts of the Rust launcher, the signing key of its self-update (`src/selfupdate.rs`, which replaces the exe itself), and a minimal per-user NSIS Setup built by [cargo-packager](https://github.com/crabnebula-dev/cargo-packager) 0.11 for development only: releases publish the signed `GenOnlineLauncher.exe`, not this Setup.
 
 | File | Purpose |
 |---|---|
-| `../Cargo.toml` `[package.metadata.packager]` | Packager configuration (product, identifier, binaries, NSIS options, signing hooks) |
+| `../Cargo.toml` `[package.metadata.packager]` | Packager configuration of the development Setup (product, identifier, binaries, NSIS options) |
 | `nsis/installer.nsi` | The NSIS template (derived from cargo-packager 0.11.8, see below) |
 | `nsis/English.nsh` | NSIS message strings (cargo-packager's English file, with the uninstall checkbox reworded) |
-| `package.ps1` | Builds the launcher, runs `cargo packager`, signs Setup for the updater, writes the release manifest; `-Authenticode` adds the Certum signatures (ssign) |
+| `package.ps1` | Builds the launcher, copies it to `GenOnlineLauncher-<version>.exe`, signs that exe for the updater and writes the release manifest; `-Authenticode` adds the Certum signature (ssign) first; `-Setup` also builds an unsigned development Setup |
 | `release.ps1`, `release.sh` | The release: checks, signed build, upload to R2 (Windows and Linux; see "Release") |
 | `updater.key.pub` | The updater **public** key; compiled into `GenOnlineLauncher.exe` (`selfupdate::PUBLIC_KEY`) |
 | `generals-online.ico` | App and Setup icon; also embedded in `GenOnlineLauncher.exe` (`build.rs`) |
 
 ## Build
 
-Requirements: Rust toolchain (stable, plus the pinned nightly with `rust-src`, see "Windows 7") and MSVC build tools, `cargo install cargo-packager --locked` (0.11.x; it downloads NSIS 3.09 and two plugins into `%LOCALAPPDATA%\.cargo-packager` on first use, with hash checks), PowerShell 7 (`pwsh`), 7-Zip (`7z` on `PATH` or in `%ProgramFiles%-Zip`; the script extracts the launcher from Setup and checks it is the one it built), and the updater private key (below).
+Requirements: Rust toolchain (stable, plus the pinned nightly with `rust-src`, see "Windows 7") and MSVC build tools, `cargo install cargo-packager --locked` (0.11.x; its signer makes the updater signature), PowerShell 7 (`pwsh`) and the updater private key (below). Only `-Setup` needs NSIS and 7-Zip: cargo-packager downloads NSIS 3.09 and two plugins into `%LOCALAPPDATA%\.cargo-packager` on first use, with hash checks, and 7-Zip (`7z` on `PATH` or in `%ProgramFiles%\7-Zip`) extracts the launcher from Setup to check it is the one that was built.
 
 ```powershell
 pwsh -File installer/package.ps1
@@ -25,14 +25,15 @@ pwsh -File installer/package.ps1
 
 Output in `artifacts/installer/` (gitignored):
 
-- `GeneralsOnlineSetup-<version>.exe` (about 12 MB; the script prints size and SHA-256) and `GeneralsOnlineSetup-<version>.exe.sig`.
-- `installer-release.json`, the release manifest (format below). `-ReleaseBaseUrl` sets the folder URL Setup is published under (default: the folder of `launcher_updates.source_url`, same origin required), `-Notes` the release notes.
+- `GenOnlineLauncher-<version>.exe`, the release payload (the script prints size and SHA-256), and `GenOnlineLauncher-<version>.exe.sig`, its updater signature.
+- `installer-release.json`, the release manifest (format below), written last. `-ReleaseBaseUrl` sets the folder URL the exe is published under (default: the folder of `launcher_updates.source_url`; another origin only suits a sandbox manifest, see "Sandbox testing"), `-Notes` the release notes.
+- With `-Setup`: `GeneralsOnlineSetup-<version>.exe`, an unsigned development Setup (about 12 MB). It is not published and not in the manifest.
 
-Options: `-SkipCargoBuild` packages the existing `target/i686-win7-windows-msvc/release/GenOnlineLauncher.exe`; `-Toolchain` names the nightly; `-Jobs` limits cargo jobs (default 4, LLVM can run out of memory at full parallelism); `-NoUpdaterSignature` builds Setup only; `-PrivateKey <path>` names the updater key. The script refuses a `GenOnlineLauncher.exe` that does not match the Cargo version, that is not 32-bit x86, that imports a CRT DLL, or that Windows 7 could not load.
+Options: `-SkipCargoBuild` packages the existing `target/i686-win7-windows-msvc/release/GenOnlineLauncher.exe`; `-Toolchain` names the nightly; `-Jobs` limits cargo jobs (default 4, LLVM can run out of memory at full parallelism); `-NoUpdaterSignature` builds the exe only (no `.sig`, no manifest); `-PrivateKey <path>` names the updater key; `-Setup` adds the development Setup (not with `-Authenticode`). The script refuses a `GenOnlineLauncher.exe` whose file or product version is not the Cargo version, that is not 32-bit x86, that imports a CRT DLL, or that Windows 7 could not load.
 
 ### Version
 
-`Cargo.toml` `[package] version` (`major.minor.patch`, currently 1.0.13) is the single source: `build.rs` generates the PE version resource of `GenOnlineLauncher.exe` from it (the Burn contract needs a worker version of at least 1.0.13), cargo-packager stamps it on Setup (file name, version resource, uninstall entry) and the self-update compares it with the manifest. Pre-release versions are never offered.
+`Cargo.toml` `[package] version` (`major.minor.patch`, currently 1.0.13) is the single source: `build.rs` generates the PE version resource of `GenOnlineLauncher.exe` from it (the Burn contract needs a worker version of at least 1.0.13), it names the release payload `GenOnlineLauncher-<version>.exe`, and the self-update requires the manifest version to equal the signed exe's PE version. Pre-release versions are never offered.
 
 ## What gets installed where
 
@@ -81,7 +82,7 @@ C:\Temp\go-test\uninstall.exe /S
 
 - **Removed:** welcome, license, install-mode, reinstall/uninstall, directory, Start menu and finish pages; the language selector and language registry value; the WiX-uninstall detection; the `both` and `perMachine` install modes and MultiUser; the finish-page "create desktop shortcut" and "run app" buttons; the Start menu folder (the shortcut is `Programs\Generals Online.lnk`). The VC++ runtime step that an earlier version of this template carried is gone too.
 - **Kept:** the install section (files, resources, uninstaller, registry entries for Apps & features, `/NS`), `CheckIfAppIsRunning`, passive mode (`/P`), `/R` relaunch, the remembered install folder, file-association and deep-link blocks, the uninstall section, the app-data checkbox and `appdata-paths`, `uninstfinalize` signing of the uninstaller.
-- **Added:** the progress-only install page with auto-close; the downgrade refusal in `.onInit` (single message box, silent exit code 1; cargo-packager's own check only ran on its reinstall page, which silent runs skip); starting `GenOnlineLauncher.exe` after a normal install; removal of the remembered-folder key on uninstall; the release-only uninstaller signature through `GO_UNINSTALLER_SIGN_COMMAND` (see "Release").
+- **Added:** the progress-only install page with auto-close; the downgrade refusal in `.onInit` (single message box, silent exit code 1; cargo-packager's own check only ran on its reinstall page, which silent runs skip); starting `GenOnlineLauncher.exe` after a normal install; removal of the remembered-folder key on uninstall; an optional uninstaller signature through `GO_UNINSTALLER_SIGN_COMMAND` (an `nsisconf.nsh` define; no script sets it now that releases do not publish Setup).
 
 ## Updater signing key
 
@@ -123,9 +124,7 @@ A failure shows **Retry launcher update** and keeps Play blocked, except "Play o
 }
 ```
 
-The exe URL must use the manifest's https origin without credentials, query or fragment. A manifest with `format: "nsis"` (what `package.ps1` writes today) is treated as unavailable: nothing is offered and nothing is blocked.
-
-**Not done yet (follow-up):** `package.ps1`, `release.ps1` and `release.sh` still sign and publish the NSIS Setup and write `format: "nsis"`. Before the first release that relies on the self-update they must sign the final (Authenticode-signed) `GenOnlineLauncher.exe` with the updater key, upload it immutably, and write the manifest above last.
+The exe URL must use the manifest's https origin without credentials, query or fragment. A manifest with `format: "nsis"` (what the scripts published before the exe payload) is treated as unavailable: nothing is offered and nothing is blocked. `package.ps1`, `release.ps1` and `release.sh` write exactly this layout: the signature is the minisign signature of the final, Authenticode-signed `GenOnlineLauncher-<version>.exe`, and the exe is uploaded before the manifest.
 
 ### Release steps
 
@@ -163,7 +162,7 @@ What a 32-bit process changes, and how the launcher handles it:
   - `SystemParametersInfoForDpi` from `user32.dll` (Slint's winit backend).
 
   `build.rs` delay-loads `combase.dll`, `api-ms-win-core-winrt-error-l1-1-0.dll` and `user32.dll` for this target. `src/win7_compat.rs` is the delay-load failure hook: it maps `combase.dll` to `ole32.dll`, stubs `RoOriginateErrorW`, and answers `SystemParametersInfoForDpi` with `SystemParametersInfoW`. On Windows 8 and later the hook never runs.
-- **Packaging.** cargo-packager takes the launcher from `<target dir>/<target>/release` and ignores `--binaries-dir`, so the scripts pass `--target i686-win7-windows-msvc`; the signed copy is staged as its own target dir (`CARGO_TARGET_DIR=artifacts/installer/stage`). After packaging, the scripts extract `GenOnlineLauncher.exe` from Setup with 7-Zip and require it to be byte-identical to the built (or signed) one.
+- **Development Setup.** cargo-packager takes the launcher from `<target dir>/<target>/release` and ignores `--binaries-dir`, so `package.ps1 -Setup` passes `--target i686-win7-windows-msvc`, then extracts `GenOnlineLauncher.exe` from Setup with 7-Zip and requires it to be byte-identical to the built one.
 - **The import check.** `package.ps1` and `release.sh` refuse an executable whose static imports name one of those DLLs, or a Windows 8+ DLL the standard library uses on the regular target (`api-ms-win-core-synch-l1-2-0.dll`, `bcryptprimitives.dll`). After a dependency update, run `package.ps1` and fix any new function the same way.
 - **Rendering and fonts.** Windows 7 has no DirectX 12; when the GPU renderer cannot start, the launcher falls back to the software renderer as it does elsewhere. DirectWrite font fallback (Windows 8.1+) is unavailable there, which fontique tolerates.
 - **Not yet run on Windows 7.** This setup is checked by the import audit and the hook's unit tests only; see `docs/PORT_STATUS.md`.
@@ -172,17 +171,16 @@ What a 32-bit process changes, and how the launcher handles it:
 
 `installer/release.ps1` (Windows, PowerShell 7) and `installer/release.sh` (Linux, bash) build, sign and publish a release. They run the same steps:
 
-1. **Preflight.** The working tree must be clean (`-AllowDirty` / `--allow-dirty` overrides that). The public manifest at `launcher_updates.source_url` must offer an older version, or none. `GeneralsOnlineSetup-<version>.exe` must not exist in the bucket yet. A wrong updater key fails here, before anything is built or signed.
+1. **Preflight.** The working tree must be clean (`-AllowDirty` / `--allow-dirty` overrides that). The public manifest at `launcher_updates.source_url` must offer an older version, or none. `launcher/GenOnlineLauncher-<version>.exe` must not exist in the bucket yet. A wrong updater key fails before the release build and before the Certum signature: here in `release.sh`, and at the start of `package.ps1` on Windows (after the checks of step 2).
 2. **Checks.** `cargo fmt --check` and `cargo clippy -- -D warnings`, plus `cargo test` on Windows. The tests need Windows, so `release.sh` runs only fmt and clippy (for the Windows target); run the tests on Windows. `-SkipTests` / `--skip-checks` skips this step.
 3. **Build and Authenticode.** Release build: `package.ps1 -Authenticode` on Windows, `cargo +<nightly> xwin build -Z build-std --target i686-win7-windows-msvc` on Linux (see "Windows 7").
-   - The script then asks **once** for the 6-digit code of the SimplySign phone app and runs [ssign](https://github.com/Le-Syl21/ssign) on a staged copy of `GenOnlineLauncher.exe` straight away. The code expires in about 30 s; ssign keeps the session for about 18 minutes.
-   - The uninstaller is signed inside makensis. The script points `NSISCONFDIR` at a generated `nsisconf.nsh` that defines `GO_UNINSTALLER_SIGN_COMMAND`, and `nsis/installer.nsi` runs it with `!uninstfinalize ... = 0`, so a failed signature stops the build.
-   - Setup is signed last.
-   - Each signature must verify, carry a timestamp and include the pinned certificate (`-PublisherCertificateSha256` / `--publisher-cert-sha256`, or `GO_PUBLISHER_CERT_SHA256`). Windows uses `Get-AuthenticodeSignature`; Linux uses `osslsigncode verify` against the system CA bundle, and openssl for the pin.
-4. **Updater signature and manifest** (`installer-release.json`). The minisign signature covers the final bytes, so it comes after every Authenticode signature.
+   - The build is copied to `artifacts/installer/GenOnlineLauncher-<version>.exe` (`target/` stays unsigned). The script asks for the 6-digit code of the SimplySign phone app and runs [ssign](https://github.com/Le-Syl21/ssign) on that copy straight away; the code expires in about 30 s.
+   - The signature must verify, carry a timestamp and include the pinned certificate (`-PublisherCertificateSha256` / `--publisher-cert-sha256`, or `GO_PUBLISHER_CERT_SHA256`). Windows uses `Get-AuthenticodeSignature`; Linux uses `osslsigncode verify` against the system CA bundle, and openssl for the pin. The signed exe must still carry the Cargo version as its PE version.
+   - No NSIS Setup is built or signed.
+4. **Updater signature and manifest.** The minisign signature covers the final bytes, so it comes after the Authenticode signature. `installer-release.json` is written last, in the layout of "Release manifest": `platforms.windows-i686` with the exe URL (`<folder of source_url>/GenOnlineLauncher-<version>.exe`, same https origin, no query), that signature and `format: "exe"`. `release.ps1` checks the manifest against the exe and its `.sig` before anything is uploaded.
 5. **Upload to Cloudflare R2** (`online-generals-cdn`, folder `launcher/`, served as `https://cdn.generals.online/launcher/`) with the AWS CLI profile `generals-online-r2`:
-   - Setup goes first, with `immutable` caching; the manifest goes last, with `no-cache`.
-   - The script then downloads both public copies and compares them with what it built.
+   - `launcher/GenOnlineLauncher-<version>.exe` goes first, with `immutable` caching; the manifest goes last, with `no-cache`, so no manifest ever names an exe that is not there yet.
+   - The script then reads the public manifest back (version, URL, signature, format) and downloads the public exe to compare its SHA-256 with the built one.
    - `-NoUpload` / `--no-upload` stops before this step.
 
 Inputs:
@@ -196,7 +194,7 @@ Inputs:
 
   Put it on `PATH` or pass `-Ssign` / `--ssign`. It is an unofficial tool, not affiliated with Certum.
 
-Linux tools: rustup with stable (plus its `x86_64-pc-windows-msvc` target, for clippy) and the pinned nightly with `rust-src`, `cargo install cargo-xwin cargo-packager --locked`, and `llvm` (for `llvm-rc`: `build.rs` embeds the version resource, icon and manifest whenever the target is Windows). Also `nsis` (makensis 3.x), `p7zip` (`7z`), `osslsigncode`, `openssl`, `jq`, `curl` and the AWS CLI. cargo-xwin downloads the MSVC CRT and Windows SDK on first use, which accepts Microsoft's license for them.
+Linux tools: rustup with stable (plus its `x86_64-pc-windows-msvc` target, for clippy) and the pinned nightly with `rust-src`, `cargo install cargo-xwin cargo-packager --locked`, and `llvm` (for `llvm-rc`: `build.rs` embeds the version resource, icon and manifest whenever the target is Windows). Also `osslsigncode`, `openssl`, `jq`, `curl` and the AWS CLI (NSIS and 7-Zip are not needed). cargo-xwin downloads the MSVC CRT and Windows SDK on first use, which accepts Microsoft's license for them.
 
 ```powershell
 $env:CERTUM_EMAIL = 'you@example.com'; $env:GO_PUBLISHER_CERT_SHA256 = '<64 hex>'
@@ -207,4 +205,4 @@ pwsh -File installer/release.ps1 -NoUpload
 CERTUM_EMAIL=you@example.com GO_PUBLISHER_CERT_SHA256=<64 hex> installer/release.sh --no-upload
 ```
 
-`package.ps1` without `-Authenticode` still builds an unsigned development Setup.
+`package.ps1` without `-Authenticode` builds an exe without Authenticode and a development manifest (for a sandbox manifest, see "Sandbox testing"); `package.ps1 -Setup` adds an unsigned development NSIS Setup.

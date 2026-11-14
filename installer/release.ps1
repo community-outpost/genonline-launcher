@@ -4,14 +4,14 @@ Builds, signs and publishes a Generals Online launcher release (Windows). releas
 
 .DESCRIPTION
 1. Preflight: a clean git tree, the tools, the R2 credentials, and a version newer than the public
-   release manifest (launcher_updates.source_url) whose Setup is not in the bucket yet.
+   release manifest (launcher_updates.source_url) whose exe is not in the bucket yet.
 2. cargo fmt --check, clippy and the tests (unless -SkipTests); the tests run on the shipped
    i686-win7-windows-msvc target with the pinned nightly.
-3. installer/package.ps1 -Authenticode: release build, then the Certum one-time code is asked once and
-   ssign signs the launcher, the uninstaller and Setup; the updater (minisign) signature and
-   installer-release.json come last.
-4. Uploads Setup (immutable) and then the manifest (no-cache) to Cloudflare R2, and checks that the
-   public manifest and Setup match what was built.
+3. installer/package.ps1 -Authenticode: release build, then the Certum one-time code is asked and
+   ssign signs GenOnlineLauncher-<version>.exe; the updater (minisign) signature of those final bytes
+   and installer-release.json (windows-i686, format "exe") come last.
+4. Uploads the exe (immutable, launcher/GenOnlineLauncher-<version>.exe) and then the manifest
+   (no-cache) to Cloudflare R2, and checks that the public manifest and exe match what was built.
 
 Nothing is uploaded with -NoUpload. See installer/README.md, "Release".
 
@@ -107,7 +107,7 @@ if (-not $AllowDirty) {
 $cargoToml = Get-Content -LiteralPath (Join-Path $project 'Cargo.toml') -Raw
 if ($cargoToml -notmatch '(?m)^version = "(\d+\.\d+\.\d+)"') { throw 'Cargo.toml has no package version.' }
 $version = $Matches[1]
-$setupName = "GeneralsOnlineSetup-$version.exe"
+$payloadName = "GenOnlineLauncher-$version.exe"
 $settings = Get-Content -LiteralPath (Join-Path $project 'config/updater.settings.json') -Raw | ConvertFrom-Json
 $manifestUrl = [uri]$settings.launcher_updates.source_url
 $manifestName = Split-Path -Leaf $manifestUrl.AbsolutePath
@@ -134,9 +134,9 @@ else {
 $endpoint = "https://$AccountId.r2.cloudflarestorage.com"
 $awsCommon = @('--endpoint-url', $endpoint, '--profile', $AwsProfile, '--region', 'auto')
 if (-not $NoUpload) {
-    # Released Setup files are immutable: refuse to overwrite one.
-    $head = aws s3api head-object --bucket $Bucket --key "$BucketPrefix/$setupName" @awsCommon 2>&1
-    if ($LASTEXITCODE -eq 0) { throw "$BucketPrefix/$setupName already exists in $Bucket; bump the version." }
+    # Released launcher files are immutable: refuse to overwrite one.
+    $head = aws s3api head-object --bucket $Bucket --key "$BucketPrefix/$payloadName" @awsCommon 2>&1
+    if ($LASTEXITCODE -eq 0) { throw "$BucketPrefix/$payloadName already exists in $Bucket; bump the version." }
     if (-not ($head -match '\(404\)|Not Found')) { throw "Cannot check the bucket (aws profile '$AwsProfile'):`n$($head -join "`n")" }
 }
 
@@ -161,28 +161,32 @@ foreach ($name in 'CertumEmail', 'PublisherCertificateSha256', 'PrivateKey', 'Ss
 }
 & (Join-Path $PSScriptRoot 'package.ps1') @package
 
-$setup = Join-Path $outputDir $setupName
+$payload = Join-Path $outputDir $payloadName
 $manifestPath = Join-Path $outputDir 'installer-release.json'
-foreach ($file in $setup, $manifestPath) {
+foreach ($file in $payload, "$payload.sig", $manifestPath) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "package.ps1 did not produce $file." }
 }
+# What the launcher accepts (src/selfupdate.rs): windows-i686, format "exe", the signed exe on the
+# manifest's origin, without a query.
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-$expectedUrl = [uri]::new($baseUrl, $setupName).AbsoluteUri
-$platforms = 'windows-i686', 'windows-x86_64'
-if ($manifest.version -ne $version -or @($platforms | Where-Object { $manifest.platforms.$_.url -ne $expectedUrl })) {
-    throw "installer-release.json does not describe $expectedUrl $version."
+$expectedUrl = [uri]::new($baseUrl, $payloadName).AbsoluteUri
+$signature = (Get-Content -LiteralPath "$payload.sig" -Raw).Trim()
+$entry = $manifest.platforms.'windows-i686'
+if ($manifest.version -ne $version -or $null -eq $entry -or $entry.url -cne $expectedUrl -or
+    $entry.format -cne 'exe' -or $entry.signature -cne $signature) {
+    throw "installer-release.json does not describe the signed $expectedUrl $version (format exe)."
 }
-$sha256 = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
+$sha256 = (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash
 
 if ($NoUpload) {
     Write-Host ''
-    Write-Host "Built and signed $setupName; nothing uploaded (-NoUpload)."
+    Write-Host "Built and signed $payloadName and installer-release.json; nothing uploaded (-NoUpload)."
     return
 }
 
-# ---- 4. Upload: Setup first, the manifest last -------------------------------------------------
+# ---- 4. Upload: the exe first, the manifest last ----------------------------------------------
 foreach ($item in @(
-        @{ Path = $setup; Key = "$BucketPrefix/$setupName"; Cache = 'public, max-age=31536000, immutable'; Type = 'application/vnd.microsoft.portable-executable' },
+        @{ Path = $payload; Key = "$BucketPrefix/$payloadName"; Cache = 'public, max-age=31536000, immutable'; Type = 'application/vnd.microsoft.portable-executable' },
         @{ Path = $manifestPath; Key = "$BucketPrefix/$manifestName"; Cache = 'no-cache, no-store, must-revalidate, no-transform'; Type = 'application/json' }
     )) {
     Invoke-Native "Upload of $($item.Key)" {
@@ -193,20 +197,18 @@ foreach ($item in @(
 
 # ---- 5. What players get -----------------------------------------------------------------------
 $live = Invoke-RestMethod -Uri $manifestUrl -Headers @{ 'Cache-Control' = 'no-cache' }
-if ($live.version -ne $manifest.version -or
-    @($platforms | Where-Object {
-            $live.platforms.$_.url -ne $manifest.platforms.$_.url -or
-            $live.platforms.$_.signature -ne $manifest.platforms.$_.signature
-        })) {
+$liveEntry = $live.platforms.'windows-i686'
+if ($live.version -ne $manifest.version -or $null -eq $liveEntry -or $liveEntry.url -cne $entry.url -or
+    $liveEntry.signature -cne $entry.signature -or $liveEntry.format -cne $entry.format) {
     throw "The public manifest $manifestUrl differs from the uploaded one (a cache in front of R2?)."
 }
-$download = Join-Path $outputDir "public-$setupName"
+$download = Join-Path $outputDir "public-$payloadName"
 try {
     Invoke-WebRequest -Uri $expectedUrl -OutFile $download -Headers @{ 'Cache-Control' = 'no-cache' }
     $publicHash = (Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash
 }
 finally { Remove-Item -LiteralPath $download -ErrorAction SilentlyContinue }
-if ($publicHash -ne $sha256) { throw "The public $expectedUrl does not match the built Setup (SHA-256 $publicHash, expected $sha256)." }
+if ($publicHash -ne $sha256) { throw "The public $expectedUrl does not match the built exe (SHA-256 $publicHash, expected $sha256)." }
 
 Write-Host ''
 Write-Host "Published launcher $version"

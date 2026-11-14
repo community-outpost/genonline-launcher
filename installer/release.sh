@@ -3,15 +3,17 @@
 # Windows twin; installer/README.md, "Release").
 #
 # 1. Preflight: a clean git tree, the tools, the R2 credentials, and a version newer than the public
-#    release manifest (launcher_updates.source_url) whose Setup is not in the bucket yet.
+#    release manifest (launcher_updates.source_url) whose exe is not in the bucket yet.
 # 2. cargo fmt --check and clippy for the Windows target (unless --skip-checks). The tests need
 #    Windows; run them there.
 # 3. Cross-builds GenOnlineLauncher.exe (cargo-xwin, i686-win7-windows-msvc with the pinned nightly:
-#    one build for Windows 7 to 11, installer/README.md "Windows 7"), asks for the Certum
-#    one-time code once, and ssign signs the launcher, the uninstaller (inside makensis) and Setup.
-#    The updater (minisign) signature and installer-release.json come last.
-# 4. Uploads Setup (immutable) and then the manifest (no-cache) to Cloudflare R2, and checks that the
-#    public manifest and Setup match what was built. Nothing is uploaded with --no-upload.
+#    one build for Windows 7 to 11, installer/README.md "Windows 7"), copies it to
+#    GenOnlineLauncher-<version>.exe, asks for the Certum one-time code and ssign signs that copy.
+#    The updater (minisign) signature of the final bytes and installer-release.json (windows-i686,
+#    format "exe") come last.
+# 4. Uploads the exe (immutable, launcher/GenOnlineLauncher-<version>.exe) and then the manifest
+#    (no-cache) to Cloudflare R2, and checks that the public manifest and exe match what was built.
+#    Nothing is uploaded with --no-upload.
 set -euo pipefail
 
 usage() {
@@ -101,15 +103,33 @@ pe_static_import_dlls() {
     done
 }
 
-# Whether <file> contains <text> as UTF-16LE (the version resource strings).
-contains_utf16() {
-    local file=$1 text=$2 pattern='' i char
-    for ((i = 0; i < ${#text}; i++)); do
-        char=${text:i:1}
-        [[ $char == [A-Za-z0-9] ]] || char="\\$char"
-        pattern+="$char\\x00"
+# The fixed version information of the PE version resource (VS_FIXEDFILEINFO: signature 0xFEEF04BD,
+# structure version 1.0), as "<file version> <product version>", each major.minor.patch.build. The
+# launcher binds the offered version to the product version there (src/selfupdate.rs, exe_version).
+pe_fixed_versions() {
+    local file=$1 offset found='' part ms ls out=''
+    while read -r offset; do
+        if [[ $(read_le "$file" $((offset + 4)) 4) -eq $((0x10000)) ]]; then
+            found=$offset
+            break
+        fi
+    done < <(LC_ALL=C grep -obaF -- $'\xBD\x04\xEF\xFE' "$file" | cut -d : -f 1)
+    [[ -n $found ]] || return 1
+    for part in 8 16; do
+        ms=$(read_le "$file" $((found + part)) 4)
+        ls=$(read_le "$file" $((found + part + 4)) 4)
+        out+="$((ms >> 16)).$((ms & 0xffff)).$((ls >> 16)).$((ls & 0xffff)) "
     done
-    LC_ALL=C grep -q -a -P -- "$pattern" "$file"
+    printf '%s' "${out% }"
+}
+
+# Both fixed PE versions of <file> must be <version>.0, the version the manifest offers.
+assert_pe_version() {
+    local file=$1 version=$2 versions
+    versions=$(pe_fixed_versions "$file") ||
+        die "$file has no version resource (build.rs did not embed the Windows resources; is llvm-rc installed?)."
+    [[ $versions == "$version.0 $version.0" ]] ||
+        die "$file has file and product version $versions, not the Cargo.toml version $version.0."
 }
 
 # Minisign texts (updater.key.pub, *.sig) are base64 of "untrusted comment" + a base64 payload;
@@ -214,7 +234,7 @@ main() {
         die 'Pass --publisher-cert-sha256 or set GO_PUBLISHER_CERT_SHA256 (64 hex digits).'
     [[ -f $PRIVATE_KEY ]] || die "Updater private key not found: $PRIVATE_KEY (--private-key)."
     [[ -f $CA_FILE ]] || die "CA bundle not found: $CA_FILE (--ca-file)."
-    local tool tools=(git rustup cargo cargo-xwin cargo-packager makensis osslsigncode openssl jq curl sha256sum od 7z)
+    local tool tools=(git rustup cargo cargo-xwin cargo-packager osslsigncode openssl jq curl sha256sum od)
     ((no_upload)) || tools+=(aws)
     for tool in "${tools[@]}"; do
         command -v "$tool" >/dev/null || die "$tool is required (installer/README.md, 'Release')."
@@ -224,8 +244,6 @@ main() {
     [[ -n $SSIGN ]] || SSIGN=$(command -v ssign || true)
     [[ -n $SSIGN && -x $SSIGN ]] || die 'ssign was not found: install it (installer/README.md, "Release") or pass --ssign.'
     SSIGN=$(realpath -- "$SSIGN")
-    # The command goes into an NSIS !uninstfinalize '...' string that makensis runs through /bin/sh.
-    [[ $SSIGN != *[\'\`\"\$\\]* ]] || die "The ssign path must not contain quotes, \$ or backslashes: $SSIGN"
     # The packager's signer reads the key from --private-key; the environment copy must not be a second source.
     unset CARGO_PACKAGER_SIGN_PRIVATE_KEY
 
@@ -237,10 +255,10 @@ main() {
 $dirty"
     fi
 
-    local version setup_name manifest_url manifest_name base_url
+    local version payload_name manifest_url manifest_name base_url
     version=$(tr -d '\r' <Cargo.toml | sed -n 's/^version = "\([0-9]*\.[0-9]*\.[0-9]*\)"$/\1/p' | head -n 1)
     [[ -n $version ]] || die 'Cargo.toml has no package version.'
-    setup_name="GeneralsOnlineSetup-$version.exe"
+    payload_name="GenOnlineLauncher-$version.exe"
     manifest_url=$(jq -er '.launcher_updates.source_url' config/updater.settings.json)
     manifest_name=${manifest_url##*/}
     base_url=${manifest_url%/*}/
@@ -270,10 +288,10 @@ $dirty"
 
     local aws_common=(--endpoint-url "https://$account_id.r2.cloudflarestorage.com" --profile "$aws_profile" --region auto)
     if ((!no_upload)); then
-        # Released Setup files are immutable: refuse to overwrite one.
+        # Released launcher files are immutable: refuse to overwrite one.
         local head
-        if head=$(aws s3api head-object --bucket "$bucket" --key "$bucket_prefix/$setup_name" "${aws_common[@]}" 2>&1); then
-            die "$bucket_prefix/$setup_name already exists in $bucket; bump the version."
+        if head=$(aws s3api head-object --bucket "$bucket" --key "$bucket_prefix/$payload_name" "${aws_common[@]}" 2>&1); then
+            die "$bucket_prefix/$payload_name already exists in $bucket; bump the version."
         fi
         grep -qE '\(404\)|Not Found' <<<"$head" || die "Cannot check the bucket (aws profile '$aws_profile'):
 $head"
@@ -299,8 +317,7 @@ $head"
     local exe=$PROJECT/target/$TARGET/release/GenOnlineLauncher.exe
     [[ -f $exe ]] || die "Missing $exe."
     [[ $(pe_machine "$exe") -eq $((0x14c)) ]] || die 'GenOnlineLauncher.exe must be a 32-bit x86 executable.'
-    contains_utf16 "$exe" "$version.0" ||
-        die "GenOnlineLauncher.exe has no version resource $version.0 (build.rs did not embed the Windows resources; is llvm-rc installed?)."
+    assert_pe_version "$exe" "$version"
     if LC_ALL=C grep -q -a -i -E '(vcruntime140(_1)?|msvcp140)\.dll' "$exe"; then
         die 'GenOnlineLauncher.exe imports a CRT DLL: the static CRT (.cargo/config.toml) is not in effect.'
     fi
@@ -315,72 +332,51 @@ $head"
         die "GenOnlineLauncher.exe statically imports ${blocking% }, so Windows 7 cannot load it (build for $TARGET with build.rs's delay-loading)."
     info "GenOnlineLauncher.exe $version (x86, version resource, no CRT DLL imports, loadable on Windows 7)"
 
-    local produced=$output_dir/GenOnlineLauncher_${version}_x86-setup.exe
-    local setup=$output_dir/$setup_name
+    local payload=$output_dir/$payload_name
     local manifest_path=$output_dir/installer-release.json
-    rm -f -- "$produced" "$setup" "$setup.sig" "$manifest_path"
-    # cargo-packager takes the launcher from <target dir>/<target>/release and ignores
-    # --binaries-dir, so the signed copy is staged as its own target dir (CARGO_TARGET_DIR).
-    local stage=$output_dir/stage nsis_conf=$output_dir/nsisconf
-    local staged_exe=$stage/$TARGET/release/GenOnlineLauncher.exe
-    rm -rf -- "$stage"
-    mkdir -p -- "${staged_exe%/*}" "$nsis_conf"
-    cp -- "$exe" "$staged_exe"
+    rm -f -- "$payload" "$payload.sig" "$manifest_path"
+    cp -- "$exe" "$payload"
 
-    # ---- 3b. Authenticode: launcher, uninstaller (inside makensis), Setup ------------------
+    # ---- 3b. Authenticode ------------------------------------------------------------------
     local code
     read -r -p 'Certum SimplySign one-time code (6 digits): ' code || die 'No one-time code was entered.'
     code=${code//[[:space:]]/}
     [[ $code =~ ^[0-9]{6}$ ]] || die 'The one-time code must be 6 digits.'
     export CERTUM_EMAIL=$certum_email CERTUM_TOKEN=$code
-    # The first ssign call logs in with the code at once (it expires in about 30 s); later calls,
-    # including the one makensis runs for the uninstaller, reuse ssign's cached session.
-    run_ssign "$staged_exe"
-    assert_authenticode "$staged_exe"
-    printf "!define GO_UNINSTALLER_SIGN_COMMAND '\"%s\" -n \"%s\" -u \"%s\" \"%%1\"'\n" \
-        "$SSIGN" "$SITE_NAME" "$SITE_URL" >"$nsis_conf/nsisconf.nsh"
-    NSISCONFDIR=$nsis_conf CARGO_TARGET_DIR=$stage cargo packager --release --formats nsis --target "$TARGET" ||
-        die 'cargo packager failed.'
-    [[ -f $produced ]] || die "cargo-packager did not produce $produced."
-    mv -- "$produced" "$setup"
-    # Setup must carry exactly the signed launcher: extract it and compare.
-    local check=$output_dir/setup-check
-    rm -rf -- "$check"
-    7z x -y "-o$check" "$setup" GenOnlineLauncher.exe >/dev/null || die "7-Zip could not read $setup."
-    cmp -s -- "$check/GenOnlineLauncher.exe" "$staged_exe" ||
-        { rm -rf -- "$check"; die "Setup does not contain $staged_exe (cargo-packager packaged another launcher)."; }
-    rm -rf -- "$check"
-    info "Setup carries $staged_exe"
-    run_ssign "$setup"
-    assert_authenticode "$setup"
+    # ssign logs in with the code at once: it expires in about 30 s.
+    run_ssign "$payload"
     unset CERTUM_TOKEN
+    assert_authenticode "$payload"
+    # The launcher binds the offered version to the signed exe's PE product version.
+    assert_pe_version "$payload" "$version"
 
     # ---- 3c. Updater signature and manifest (the updater signature covers the final bytes) --
-    local signature sha256
-    signature=$(updater_signature "$setup")
-    sha256=$(sha256sum -- "$setup" | cut -d ' ' -f 1 | tr 'a-f' 'A-F')
+    local signature sha256 payload_url=$base_url$payload_name
+    signature=$(updater_signature "$payload")
+    sha256=$(sha256sum -- "$payload" | cut -d ' ' -f 1 | tr 'a-f' 'A-F')
+    # What the launcher accepts (src/selfupdate.rs): windows-i686, format "exe", the signed exe on
+    # the manifest's origin without a query. Written last.
     jq -n --arg version "$version" --arg notes "${notes:-Generals Online launcher $version}" \
-        --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg url "$base_url$setup_name" --arg signature "$signature" \
+        --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg url "$payload_url" --arg signature "$signature" \
         '{version: $version, notes: $notes, pub_date: $date,
-          platforms: {"windows-i686": {url: $url, signature: $signature, format: "nsis"},
-                      "windows-x86_64": {url: $url, signature: $signature, format: "nsis"}}}' >"$manifest_path"
+          platforms: {"windows-i686": {url: $url, signature: $signature, format: "exe"}}}' >"$manifest_path"
     info ''
-    info "Setup:     $setup ($(stat -c %s -- "$setup") bytes)"
+    info "Launcher:  $payload ($(stat -c %s -- "$payload") bytes)"
     info "SHA-256:   $sha256"
     info "Key id:    $(minisign_key_id "$signature")"
     info "Manifest:  $manifest_path"
 
     if ((no_upload)); then
-        info "Built and signed $setup_name; nothing uploaded (--no-upload)."
+        info "Built and signed $payload_name and installer-release.json; nothing uploaded (--no-upload)."
         return 0
     fi
 
-    # ---- 4. Upload: Setup first, the manifest last -----------------------------------------
-    aws s3 cp "$setup" "s3://$bucket/$bucket_prefix/$setup_name" "${aws_common[@]}" \
+    # ---- 4. Upload: the exe first, the manifest last ---------------------------------------
+    aws s3 cp "$payload" "s3://$bucket/$bucket_prefix/$payload_name" "${aws_common[@]}" \
         --cache-control 'public, max-age=31536000, immutable' \
         --content-type application/vnd.microsoft.portable-executable --only-show-errors ||
-        die "Upload of $setup_name failed."
-    info "Uploaded $bucket_prefix/$setup_name"
+        die "Upload of $payload_name failed."
+    info "Uploaded $bucket_prefix/$payload_name"
     aws s3 cp "$manifest_path" "s3://$bucket/$bucket_prefix/$manifest_name" "${aws_common[@]}" \
         --cache-control 'no-cache, no-store, must-revalidate, no-transform' \
         --content-type application/json --only-show-errors ||
@@ -388,24 +384,23 @@ $head"
     info "Uploaded $bucket_prefix/$manifest_name"
 
     # ---- 5. What players get ---------------------------------------------------------------
-    local live=$output_dir/public-manifest.json download=$output_dir/public-$setup_name
+    local live=$output_dir/public-manifest.json download=$output_dir/public-$payload_name
     [[ $(http_status "$manifest_url" "$live") == 200 ]] || die "The public manifest $manifest_url cannot be read back."
     local field
-    # windows-i686 for the 32-bit launcher, windows-x86_64 for launchers installed while it was 64-bit.
     for field in .version '.platforms."windows-i686".url' '.platforms."windows-i686".signature' \
-        '.platforms."windows-x86_64".url' '.platforms."windows-x86_64".signature'; do
+        '.platforms."windows-i686".format'; do
         [[ $(jq -r "$field" "$live") == "$(jq -r "$field" "$manifest_path")" ]] ||
             die "The public manifest $manifest_url differs from the uploaded one ($field; a cache in front of R2?)."
     done
-    [[ $(http_status "$base_url$setup_name" "$download") == 200 ]] || die "The public $base_url$setup_name cannot be downloaded."
+    [[ $(http_status "$payload_url" "$download") == 200 ]] || die "The public $payload_url cannot be downloaded."
     local public_sha
     public_sha=$(sha256sum -- "$download" | cut -d ' ' -f 1 | tr 'a-f' 'A-F')
     rm -f -- "$live" "$download"
-    [[ $public_sha == "$sha256" ]] || die "The public $base_url$setup_name does not match the built Setup (SHA-256 $public_sha)."
+    [[ $public_sha == "$sha256" ]] || die "The public $payload_url does not match the built exe (SHA-256 $public_sha)."
 
     info ''
     info "Published launcher $version"
-    info "  $base_url$setup_name"
+    info "  $payload_url"
     info "  SHA-256 $sha256"
     info "Tag the release commit: git tag launcher-v$version"
 }

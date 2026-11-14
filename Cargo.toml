@@ -94,9 +94,8 @@ rspolib = "0.1.2"
 minisign = "0.7"
 
 # ---- Installer: cargo-packager (NSIS) -------------------------------------------------------
-# Build it with installer/package.ps1 (it verifies the pinned VC++ runtime, sets the environment
-# variables the NSIS include reads, runs `cargo packager --release`, signs Setup for the updater
-# and writes the release manifest). See installer/README.md.
+# Development only: `installer/package.ps1 -Setup` builds an unsigned Setup from this. Releases
+# publish the signed GenOnlineLauncher.exe instead (installer/README.md, "Release").
 [package.metadata.packager]
 product-name = "Generals Online"
 # The version comes from [package] above.
@@ -107,8 +106,8 @@ homepage = "https://www.playgenerals.online"
 copyright = "Generals Online community"
 formats = ["nsis"]
 out-dir = "artifacts/installer"
-# No binaries-dir: cargo-packager reads <target dir>/<--target>/release. package.ps1 and release.sh
-# pass --target i686-win7-windows-msvc and stage the signed copy as CARGO_TARGET_DIR.
+# No binaries-dir: cargo-packager reads <target dir>/<--target>/release. `package.ps1 -Setup`
+# passes --target i686-win7-windows-msvc and packages the unsigned build from target/.
 icons = ["installer/generals-online.ico"]
 # The executable name must match `updater::helper::HELPER_EXE` (the elevated helper is a copy of it).
 binaries = [{ path = "GenOnlineLauncher", main = true }]

@@ -1,18 +1,22 @@
 <#
 .SYNOPSIS
-Packages the Generals Online launcher: NSIS Setup (cargo-packager), updater signature and release manifest.
+Packages a Generals Online launcher release: the signed GenOnlineLauncher-<version>.exe and the
+release manifest the launcher's required self-update reads.
 
 .DESCRIPTION
 1. Builds the release launcher for i686-win7-windows-msvc (one 32-bit build for Windows 7 to 11, 32- and
-   64-bit; a tier-3
-   target, so the pinned nightly -Toolchain with -Z build-std), unless -SkipCargoBuild, and checks
-   that no static import names a DLL Windows 7 lacks (installer/README.md, "Windows 7").
-2. Runs `cargo packager --release` (configuration: [package.metadata.packager] in Cargo.toml and the
-   NSIS template installer/nsis/installer.nsi).
-3. Renames the Setup to GeneralsOnlineSetup-<version>.exe, signs it for the self-update with the
-   updater private key (`cargo packager signer sign`) and writes installer-release.json, the release
-   manifest cargo-packager-updater reads (see installer/README.md).
-4. Prints sizes and SHA-256 hashes.
+   64-bit; a tier-3 target, so the pinned nightly -Toolchain with -Z build-std), unless
+   -SkipCargoBuild, and checks that no static import names a DLL Windows 7 lacks (installer/README.md,
+   "Windows 7") and that the PE version equals the Cargo version.
+2. Copies it to artifacts/installer/GenOnlineLauncher-<version>.exe, the release payload. With
+   -Authenticode that copy is signed with Certum (target/ stays unsigned).
+3. Signs the payload's final bytes with the updater private key (`cargo packager signer sign`) and
+   writes installer-release.json last: platforms.windows-i686 with format "exe" (installer/README.md,
+   "Release manifest").
+4. Prints size and SHA-256.
+
+With -Setup it also builds an unsigned development NSIS Setup (cargo-packager); releases do not
+publish one.
 
 Output: artifacts/installer/ (gitignored). Nothing outside artifacts/ and target/ is written.
 
@@ -23,11 +27,12 @@ $env:CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD. The key must match installer/upda
 public key compiled into the launcher).
 
 .PARAMETER NoUpdaterSignature
-Build Setup only (no .sig, no manifest). The result cannot be used for a self-update.
+Build the payload only (no .sig, no manifest). The result cannot be used for a self-update.
 
 .PARAMETER ReleaseBaseUrl
-Folder URL Setup is published under (manifest only). Defaults to the folder of
-launcher_updates.source_url in config/updater.settings.json; it must share that URL's origin.
+Folder URL the payload is published under (manifest only). Defaults to the folder of
+launcher_updates.source_url in config/updater.settings.json; the launcher only accepts that URL's
+origin, so another origin is for a sandbox manifest (GO_LAUNCHER_SELF_UPDATE_URL) only.
 
 .PARAMETER Notes
 Release notes text for the manifest.
@@ -43,11 +48,15 @@ The pinned nightly toolchain for the Windows 7 target. Default nightly-2026-11-0
 install nightly-2026-11-07 --profile minimal --component rust-src).
 
 .PARAMETER Authenticode
-Authenticode-sign the launcher, the uninstaller and Setup with Certum SimplySign through ssign
-(installer/README.md, "Release"). After the build the script asks for the one-time code of the
-SimplySign app; ssign keeps the session for about 18 minutes, which covers the three signatures. The
-launcher is signed in a staged copy (artifacts/installer/stage), so target/ stays unsigned.
-Every signature must verify and carry -PublisherCertificateSha256. Requires the updater signature.
+Authenticode-sign the payload with Certum SimplySign through ssign (installer/README.md, "Release").
+After the build the script asks for the one-time code of the SimplySign app. The signature must
+verify, carry a timestamp and -PublisherCertificateSha256. Requires the updater signature; not
+combinable with -Setup.
+
+.PARAMETER Setup
+Also build an unsigned development NSIS Setup, artifacts/installer/GeneralsOnlineSetup-<version>.exe
+(configuration: [package.metadata.packager] in Cargo.toml and installer/nsis/installer.nsi). Needs
+7-Zip, which checks that Setup carries the built launcher. Not part of a release.
 
 .PARAMETER Ssign
 Path of ssign. Default: ssign on PATH.
@@ -71,7 +80,8 @@ param(
     [switch]$Authenticode,
     [string]$Ssign,
     [string]$CertumEmail,
-    [string]$PublisherCertificateSha256
+    [string]$PublisherCertificateSha256,
+    [switch]$Setup
 )
 
 Set-StrictMode -Version Latest
@@ -191,11 +201,10 @@ function Invoke-Ssign([string]$File) {
 # ---- 0. Inputs ---------------------------------------------------------------------------------
 if ($Authenticode) {
     if ($NoUpdaterSignature) { throw '-Authenticode builds a release and needs the updater signature: drop -NoUpdaterSignature.' }
+    if ($Setup) { throw '-Setup builds an unsigned development Setup; a release publishes only the signed exe: drop -Setup.' }
     if (-not $Ssign) { $Ssign = Get-Command ssign -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object Source }
     if (-not $Ssign -or -not (Test-Path -LiteralPath $Ssign -PathType Leaf)) { throw 'ssign was not found: install it (installer/README.md, "Release") or pass -Ssign.' }
     $Ssign = [IO.Path]::GetFullPath($Ssign)
-    # The command goes into an NSIS !uninstfinalize '...' string.
-    if ($Ssign -match "['``]") { throw "The ssign path must not contain quotes: $Ssign" }
     if (-not $CertumEmail) { $CertumEmail = $env:CERTUM_EMAIL }
     if (-not $CertumEmail) { throw 'Pass -CertumEmail or set CERTUM_EMAIL (the SimplySign account).' }
     if (-not $PublisherCertificateSha256) { $PublisherCertificateSha256 = $env:GO_PUBLISHER_CERT_SHA256 }
@@ -210,7 +219,8 @@ if (-not $NoUpdaterSignature) {
     # The packager's signer reads the key from -k; the environment copy must not be a second source.
     Remove-Item Env:CARGO_PACKAGER_SIGN_PRIVATE_KEY -ErrorAction SilentlyContinue
 }
-if (-not (Get-Command cargo-packager -ErrorAction SilentlyContinue)) {
+# cargo-packager signs for the updater and builds the development Setup.
+if ((-not $NoUpdaterSignature -or $Setup) -and -not (Get-Command cargo-packager -ErrorAction SilentlyContinue)) {
     throw 'cargo-packager is not installed: cargo install cargo-packager --locked'
 }
 [IO.Directory]::CreateDirectory((Assert-Inside $outputDir $project)) | Out-Null
@@ -236,15 +246,22 @@ if (-not $SkipCargoBuild) {
     finally { Pop-Location }
 }
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Missing $exe." }
-if ((Get-PeMachine $exe) -ne 0x14c) { throw 'GenOnlineLauncher.exe must be a 32-bit x86 executable (the NSIS Setup is built for x86).' }
-$raw = (Get-Item -LiteralPath $exe).VersionInfo
-$exeVersion = '{0}.{1}.{2}' -f $raw.FileMajorPart, $raw.FileMinorPart, $raw.FileBuildPart
+if ((Get-PeMachine $exe) -ne 0x14c) { throw 'GenOnlineLauncher.exe must be a 32-bit x86 executable (one build for Windows 7 to 11, 32- and 64-bit).' }
 $cargo = Get-Content -LiteralPath (Join-Path $project 'Cargo.toml') -Raw
 if ($cargo -notmatch '(?m)^version = "(\d+\.\d+\.\d+)"') { throw 'Cargo.toml has no package version.' }
 $version = $Matches[1]
-if ($exeVersion -ne $version -or $raw.FilePrivatePart -ne 0) {
-    throw "GenOnlineLauncher.exe FileVersion $($raw.FileVersion) does not match the Cargo.toml version $version (rebuild without -SkipCargoBuild)."
+
+# The launcher binds the offered version to the PE product version of the signed exe, so both PE
+# versions must be the Cargo version (build.rs stamps them).
+function Assert-PeVersion([string]$File) {
+    $info = (Get-Item -LiteralPath $File).VersionInfo
+    $fileVersion = '{0}.{1}.{2}.{3}' -f $info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart
+    $product = '{0}.{1}.{2}.{3}' -f $info.ProductMajorPart, $info.ProductMinorPart, $info.ProductBuildPart, $info.ProductPrivatePart
+    if ($fileVersion -ne "$version.0" -or $product -ne "$version.0") {
+        throw "$(Split-Path -Leaf $File) has FileVersion $fileVersion and ProductVersion $product, not the Cargo.toml version $version.0 (rebuild without -SkipCargoBuild)."
+    }
 }
+Assert-PeVersion $exe
 $crt = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
 if ($crt -match '(?i)(vcruntime140(_1)?|msvcp140)\.dll') {
     throw "GenOnlineLauncher.exe imports $($Matches[0]): the static CRT (.cargo/config.toml) is not in effect."
@@ -255,125 +272,99 @@ if ($blocking) {
 }
 Write-Host "GenOnlineLauncher.exe $version (x86, no CRT DLL imports, loadable on Windows 7)"
 
+$payload = Join-Path $outputDir "GenOnlineLauncher-$version.exe"
+$manifestPath = Join-Path $outputDir 'installer-release.json'
 $produced = Join-Path $outputDir "GenOnlineLauncher_${version}_x86-setup.exe"
-$setup = Join-Path $outputDir "GeneralsOnlineSetup-$version.exe"
-foreach ($stale in @($produced, $setup, "$setup.sig", (Join-Path $outputDir 'installer-release.json'))) {
+$devSetup = Join-Path $outputDir "GeneralsOnlineSetup-$version.exe"
+foreach ($stale in @($payload, "$payload.sig", $manifestPath, $produced, $devSetup)) {
     if (Test-Path -LiteralPath $stale) { Remove-Item -LiteralPath $stale }
 }
-# cargo-packager takes the launcher from <target dir>/<target>/release and ignores --binaries-dir, so
-# the signed copy is staged as its own target dir (CARGO_TARGET_DIR) below.
-$packagerArgs = @('packager', '--release', '--formats', 'nsis', '--target', $target)
-$packagedExe = $exe
-$sevenZip = @(Get-Command 7z -CommandType Application -ErrorAction SilentlyContinue | ForEach-Object Source) +
-    @(Join-Path $env:ProgramFiles '7-Zip' '7z.exe') | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
-if (-not $sevenZip) { throw '7-Zip (7z.exe) is required to check the launcher inside Setup: install it or put 7z on PATH.' }
 
-# ---- 1b. Authenticode: the launcher, and the uninstaller through NSIS --------------------------
-$savedNsisConf = $env:NSISCONFDIR
-$savedTargetDir = $env:CARGO_TARGET_DIR
-try {
-    if ($Authenticode) {
-        $stage = Assert-Inside (Join-Path $outputDir 'stage') $project
-        if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
-        [IO.Directory]::CreateDirectory($stage) | Out-Null
-        $stagedRelease = Join-Path $stage "$target/release"
-        [IO.Directory]::CreateDirectory($stagedRelease) | Out-Null
-        $stagedExe = Join-Path $stagedRelease 'GenOnlineLauncher.exe'
-        Copy-Item -LiteralPath $exe -Destination $stagedExe
-        $code = Read-Host 'Certum SimplySign one-time code (6 digits)'
-        if ($code -notmatch '^\s*\d{6}\s*$') { throw 'The one-time code must be 6 digits.' }
-        $env:CERTUM_EMAIL = $CertumEmail
-        $env:CERTUM_TOKEN = $code.Trim()
-        # The first ssign call logs in with the code at once (it expires in about 30 s); later calls,
-        # including the one makensis runs for the uninstaller, reuse ssign's cached session.
-        Invoke-Ssign $stagedExe
-        Assert-Authenticode $stagedExe
-        $nsisConf = Assert-Inside (Join-Path $outputDir 'nsisconf') $project
-        [IO.Directory]::CreateDirectory($nsisConf) | Out-Null
-        [IO.File]::WriteAllText((Join-Path $nsisConf 'nsisconf.nsh'),
-            "!define GO_UNINSTALLER_SIGN_COMMAND '`"$Ssign`" -n `"Generals Online`" -u `"https://www.playgenerals.online`" `"%1`"'`r`n",
-            [Text.UTF8Encoding]::new($false))
-        $env:NSISCONFDIR = $nsisConf
-        $env:CARGO_TARGET_DIR = $stage
-        $packagedExe = $stagedExe
-    }
+# ---- 2. The payload, Authenticode-signed with -Authenticode -----------------------------------
+Copy-Item -LiteralPath $exe -Destination $payload
+if ($Authenticode) {
+    $code = Read-Host 'Certum SimplySign one-time code (6 digits)'
+    if ($code -notmatch '^\s*\d{6}\s*$') { throw 'The one-time code must be 6 digits.' }
+    $env:CERTUM_EMAIL = $CertumEmail
+    $env:CERTUM_TOKEN = $code.Trim()
+    # ssign logs in with the code at once: it expires in about 30 s.
+    try { Invoke-Ssign $payload }
+    finally { Remove-Item Env:CERTUM_TOKEN -ErrorAction SilentlyContinue }
+    Assert-Authenticode $payload
+}
+Assert-PeVersion $payload
 
-    # ---- 2. cargo-packager (NSIS) ----------------------------------------------------------------
+# ---- 2b. Development Setup (-Setup), unsigned ------------------------------------------------
+if ($Setup) {
+    $sevenZip = @(Get-Command 7z -CommandType Application -ErrorAction SilentlyContinue | ForEach-Object Source) +
+        @(Join-Path $env:ProgramFiles '7-Zip' '7z.exe') | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    if (-not $sevenZip) { throw '7-Zip (7z.exe) is required to check the launcher inside Setup: install it or put 7z on PATH.' }
+    # cargo-packager takes the launcher from <target dir>/<target>/release and ignores --binaries-dir.
     Push-Location $project
-    try { Invoke-Native 'cargo packager' { cargo @packagerArgs } }
+    try { Invoke-Native 'cargo packager' { cargo packager --release --formats nsis --target $target } }
     finally { Pop-Location }
     if (-not (Test-Path -LiteralPath $produced -PathType Leaf)) { throw "cargo-packager did not produce $produced." }
-    Move-Item -LiteralPath $produced -Destination $setup
-    # Setup must carry exactly the launcher that was built (and signed): extract it and compare.
+    Move-Item -LiteralPath $produced -Destination $devSetup
+    # Setup must carry exactly the launcher that was built: extract it and compare.
     $check = Assert-Inside (Join-Path $outputDir 'setup-check') $project
     if (Test-Path -LiteralPath $check) { Remove-Item -LiteralPath $check -Recurse -Force }
     try {
-        & $sevenZip x -y "-o$check" $setup 'GenOnlineLauncher.exe' | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "7-Zip could not read $setup ($LASTEXITCODE)." }
+        & $sevenZip x -y "-o$check" $devSetup 'GenOnlineLauncher.exe' | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "7-Zip could not read $devSetup ($LASTEXITCODE)." }
         $inside = Join-Path $check 'GenOnlineLauncher.exe'
         if (-not (Test-Path -LiteralPath $inside -PathType Leaf) -or
-            (Get-FileHash -LiteralPath $inside).Hash -ne (Get-FileHash -LiteralPath $packagedExe).Hash) {
-            throw "Setup does not contain $packagedExe (cargo-packager packaged another launcher)."
+            (Get-FileHash -LiteralPath $inside).Hash -ne (Get-FileHash -LiteralPath $exe).Hash) {
+            throw "Setup does not contain $exe (cargo-packager packaged another launcher)."
         }
     }
     finally { Remove-Item -LiteralPath $check -Recurse -Force -ErrorAction SilentlyContinue }
-    Write-Host "Setup carries $packagedExe"
-    if ($Authenticode) {
-        Invoke-Ssign $setup
-        Assert-Authenticode $setup
-    }
-}
-finally {
-    # The one-time code and the NSIS configuration must not outlive this script in the session.
-    Remove-Item Env:CERTUM_TOKEN -ErrorAction SilentlyContinue
-    $env:NSISCONFDIR = $savedNsisConf
-    $env:CARGO_TARGET_DIR = $savedTargetDir
+    Write-Host "Development Setup (unsigned, not for release): $devSetup"
 }
 
 # ---- 3. Updater signature and release manifest ----------------------------------------------
-# The updater signature covers the final bytes, so it comes after every Authenticode signature.
-$file = Get-Item -LiteralPath $setup
-$sha256 = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
+# The updater signature covers the final bytes, so it comes after the Authenticode signature.
+$file = Get-Item -LiteralPath $payload
+$sha256 = (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash
 Write-Host ''
-Write-Host "Setup:    $setup"
+Write-Host "Launcher: $payload"
 Write-Host "Size:     $($file.Length) bytes"
 Write-Host "SHA-256:  $sha256"
 
 if ($NoUpdaterSignature) {
-    Write-Warning 'Updater signature skipped (-NoUpdaterSignature): this Setup cannot be offered as a self-update.'
+    Write-Warning 'Updater signature skipped (-NoUpdaterSignature): this exe cannot be offered as a self-update.'
     return
 }
 
-$signature = New-UpdaterSignature $setup
-Write-Host "Key id:      $(Get-MinisignKeyId $signature)"
+$signature = New-UpdaterSignature $payload
+Write-Host "Key id:   $(Get-MinisignKeyId $signature)"
 
 $settings = Get-Content -LiteralPath (Join-Path $project 'config/updater.settings.json') -Raw | ConvertFrom-Json
 $source = [uri]$settings.launcher_updates.source_url
 if (-not $ReleaseBaseUrl) { $ReleaseBaseUrl = [uri]::new($source, '.').AbsoluteUri }
 if (-not $ReleaseBaseUrl.EndsWith('/')) { $ReleaseBaseUrl += '/' }
-$setupUrl = [uri]::new([uri]$ReleaseBaseUrl, [uri]::EscapeDataString($file.Name))
-if ($setupUrl.GetLeftPart([UriPartial]::Authority) -ne $source.GetLeftPart([UriPartial]::Authority)) {
-    Write-Warning "The Setup URL $setupUrl does not share the origin of $source; the launcher would refuse this manifest."
+$payloadUrl = [uri]::new([uri]$ReleaseBaseUrl, [uri]::EscapeDataString($file.Name))
+# The launcher rejects an exe URL with credentials, a query or a fragment, or off the manifest's origin.
+if ($payloadUrl.UserInfo -or $payloadUrl.Query -or $payloadUrl.Fragment -or $payloadUrl.Scheme -notin 'https', 'http') {
+    throw "The launcher URL $payloadUrl must be http(s) without credentials, query or fragment."
+}
+if ($payloadUrl.GetLeftPart([UriPartial]::Authority) -ne $source.GetLeftPart([UriPartial]::Authority)) {
+    Write-Warning "The launcher URL $payloadUrl does not share the origin of $source; only a sandbox manifest on that origin can offer it."
 }
 if (-not $Notes) { $Notes = "Generals Online launcher $version" }
-$platform = [ordered]@{
-    url       = $setupUrl.AbsoluteUri
-    signature = $signature
-    format    = 'nsis'
-}
-# The 32-bit launcher reads windows-i686; launchers installed while it was 64-bit read
-# windows-x86_64. Both get the same (32-bit) Setup.
 $manifest = [ordered]@{
-    version  = $version
-    notes    = $Notes
-    pub_date = [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")
+    version   = $version
+    notes     = $Notes
+    pub_date  = [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")
     platforms = [ordered]@{
-        'windows-i686'   = $platform
-        'windows-x86_64' = $platform
+        'windows-i686' = [ordered]@{
+            url       = $payloadUrl.AbsoluteUri
+            signature = $signature
+            format    = 'exe'
+        }
     }
 }
-$manifestPath = Join-Path $outputDir 'installer-release.json'
+# Written last: a manifest on disk always describes the finished payload.
 [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 5) + "`n", [Text.UTF8Encoding]::new($false))
 
-Write-Host "Signature:   $setup.sig"
-Write-Host "Manifest:    $manifestPath (publish as $source)"
+Write-Host "Signature: $payload.sig"
+Write-Host "Manifest:  $manifestPath (publish as $source, after $($payloadUrl.AbsoluteUri))"

@@ -552,9 +552,11 @@ actions (Repair, the runtime) are refused there too, the plain settings are not.
   option), on in the shipped configuration. Off, or with an invalid source, the check reports
   "up to date" at once and nothing is blocked.
 - Sandbox: with `--data-dir`, `GO_LAUNCHER_SELF_UPDATE_URL` points the check at another manifest
-  (plain http allowed); the replacing copy gets the same `--data-dir`. The release scripts still
-  publish the NSIS Setup (`format: "nsis"`), which this launcher treats as unavailable, until they
-  publish the signed exe (follow-up).
+  (plain http allowed); the replacing copy gets the same `--data-dir`.
+- Releases: `installer/release.ps1` / `release.sh` Authenticode-sign `GenOnlineLauncher-<version>.exe`,
+  sign those final bytes with the updater key, upload the exe immutably and write the manifest
+  (`windows-i686`, `format: "exe"`) last; they no longer publish an NSIS Setup
+  ([`installer/README.md`](../installer/README.md), "Release").
 
 ## 7. Uninstall
 
