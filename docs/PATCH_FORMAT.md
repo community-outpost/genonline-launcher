@@ -88,7 +88,8 @@ Non-goals (v1):
 - A server-side API. Everything is static files on the existing content bases.
 - Protecting against local administrators or malware already running as the user.
 - Code in packs: no pack may ship or replace an executable, a DLL or the anti-cheat.
-- The launcher's own Setup (`selfupdate.rs`), which keeps its format.
+- The launcher's own release (`selfupdate.rs`: the signed `GenOnlineLauncher.exe` and its
+  `installer-release.json` manifest, LAUNCHER_LIFECYCLE §6), which keeps its format.
 
 ## 2. Terminology
 
@@ -550,10 +551,18 @@ installed set, so offline and invalid both mean "cannot play yet".
 
 ### 6.7 Launcher too old
 
-An unknown `format` or `min_launcher` above our version: the launcher runs its self-update
-(`selfupdate.rs`). Until it is updated, Play behaves as **invalid** (explicit offline play only).
+An unknown `format` or `min_launcher` above our version: the check reports `LauncherTooOld` to the
+home (`main_page`; the event and its handling exist, the revision 3 check that sends it is not
+built yet), which runs the launcher's required self-update (LAUNCHER_LIFECYCLE §6) before
+anything is applied. The game update, Repair and Play are blocked until the new launcher runs; when
+no newer launcher release can be found, the home offers **Retry launcher update** (it checks again)
+and an explicit "Play offline" only while the server is unreachable, the rule of mandatory updates.
 A signature by an unknown key id is **invalid** too; the launcher also checks for a self-update
 then, since key rotation (11.1) ships through it.
+
+Since the launcher's own release is checked before every game check anyway, 6.7 is normally only
+reached when a client release requires a launcher that is not published yet, or when the launcher
+release service is unreachable while the content service is not.
 
 ### 6.8 Launch and the settings file
 

@@ -671,6 +671,10 @@ msgid "Launcher update failed · Try again"
 msgstr "Ошибка обновления лаунчера · Повторить"
 
 #: src/text.rs
+msgid "Launcher update required"
+msgstr "Требуется обновление лаунчера"
+
+#: src/text.rs
 msgid "Launcher update {version} available · Restart to update"
 msgstr "Доступно обновление лаунчера {version} · Перезапустите"
 
@@ -809,6 +813,10 @@ msgstr "Розничный диск"
 #: src/text.rs
 msgid "Retry"
 msgstr "Повторить"
+
+#: src/text.rs
+msgid "Retry launcher update"
+msgstr "Повторить обновление лаунчера"
 
 #: src/text.rs
 msgid "Retry update"
@@ -955,6 +963,10 @@ msgid "This action is not available on this page."
 msgstr "Это действие недоступно на этой странице."
 
 #: src/text.rs
+msgid "This game release needs a newer launcher. Retry checks for it again."
+msgstr "Этой версии игры нужен более новый лаунчер. Повтор проверит его наличие ещё раз."
+
+#: src/text.rs
 msgid "Unable to check the service. Reopen Options to retry."
 msgstr "Не удалось проверить службу. Откройте настройки снова."
 
@@ -985,6 +997,10 @@ msgstr "Ошибка обновления · откат выполнен"
 #: src/text.rs
 msgid "Update failed · nothing was changed"
 msgstr "Ошибка обновления · без изменений"
+
+#: src/text.rs
+msgid "Update launcher"
+msgstr "Обновить лаунчер"
 
 #: src/text.rs
 msgid "Update service unavailable"

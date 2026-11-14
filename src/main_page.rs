@@ -10,6 +10,7 @@
 
 use crate::{
     api::BasicStats,
+    selfupdate::Version,
     updater::Progress,
     vcruntime::{RuntimeAction, RuntimeStatus},
 };
@@ -119,6 +120,46 @@ impl Update {
     }
 }
 
+/// What a running launcher self-update is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LauncherStage {
+    Downloading {
+        received: u64,
+        total: u64,
+    },
+    /// Checking the signature and the version of the downloaded launcher.
+    Verifying,
+    /// The replacing copy was started; this launcher is about to close.
+    Restarting,
+}
+
+/// The launcher's own update (LAUNCHER_LIFECYCLE §6). It is required: a newer launcher is
+/// installed before the game update check, any game update, Repair, the runtime install or Play.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LauncherUpdate {
+    /// Not checked (before the first check, or skipped while the game runs).
+    Idle,
+    /// The release manifest is being read: everything else waits.
+    Checking,
+    UpToDate,
+    /// The release manifest could not be loaded or is invalid: nothing to install, nothing is
+    /// blocked (the game's own offline rules apply).
+    Unavailable,
+    /// A newer launcher that could not start yet (the game runs); it starts with the next check
+    /// or a click.
+    Required(Version),
+    Updating {
+        version: Version,
+        stage: LauncherStage,
+    },
+    /// The last attempt failed (this run or the replacing copy of the previous one). It is not
+    /// retried automatically; Retry starts it again.
+    Failed {
+        version: Version,
+        message: String,
+    },
+}
+
 /// What a pending "Update and play" does now (see [`MainPage::auto_launch`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AutoLaunch {
@@ -191,6 +232,11 @@ pub enum Primary {
     Retry,
     /// "Restore installation".
     Restore,
+    /// "Update launcher": a newer launcher is required and could not start by itself yet.
+    UpdateLauncher,
+    /// "Retry launcher update": the launcher update failed, or the launcher is too old and no
+    /// newer release was found (a click checks again).
+    RetryLauncher,
     /// Disabled while something runs (game, check, download, install).
     Busy,
 }
@@ -251,6 +297,14 @@ pub struct MainPage {
     /// The "What's new" link (spec 4.4).
     pub patch_notes: Option<PatchNotes>,
     pub runtime: RuntimeState,
+    pub launcher: LauncherUpdate,
+    pub launcher_check_in_flight: bool,
+    /// PATCH_FORMAT 6.7: the game check found a release this launcher cannot apply. Only a newer
+    /// launcher clears it (a new process).
+    pub launcher_too_old: bool,
+    /// "Retry launcher update" was clicked on a failure: the check it starts installs the release
+    /// even when it is the version that failed (a check of its own never retries that one).
+    pub launcher_retry_requested: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -311,6 +365,25 @@ pub enum Event {
     LastRuntimeFailed {
         message: String,
     },
+    /// The launcher release check finished: `Some` when a newer launcher exists.
+    LauncherChecked(Option<Version>),
+    /// The launcher release manifest could not be loaded or is invalid.
+    LauncherCheckFailed,
+    /// "Update launcher" or "Retry launcher update".
+    LauncherUpdateRequested,
+    LauncherProgress(Progress),
+    /// The verified launcher was staged and its replacing copy started: this launcher closes.
+    LauncherRestarting,
+    LauncherUpdateFailed {
+        message: String,
+    },
+    /// The replacing copy of the previous run failed for `version` and restored the launcher.
+    LastLauncherUpdateFailed {
+        version: Version,
+        message: String,
+    },
+    /// PATCH_FORMAT 6.7: an unknown format or a `min_launcher` above this launcher.
+    LauncherTooOld,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -334,6 +407,10 @@ pub enum Effect {
     StartRecovery,
     /// Download and verify the runtime installer, then start the elevated helper for it.
     StartRuntimeInstall(RuntimeAction),
+    /// Read the launcher release manifest (`selfupdate`).
+    CheckLauncher,
+    /// Download, verify and stage this launcher release, then start its replacing copy.
+    StartLauncherUpdate(Version),
 }
 
 impl Default for MainPage {
@@ -349,6 +426,10 @@ impl Default for MainPage {
             check_in_flight: false,
             patch_notes: None,
             runtime: RuntimeState::Unknown,
+            launcher: LauncherUpdate::Idle,
+            launcher_check_in_flight: false,
+            launcher_too_old: false,
+            launcher_retry_requested: false,
         }
     }
 }
@@ -370,9 +451,30 @@ impl MainPage {
         self.network != Network::Online
     }
 
-    /// An update or a runtime installation is running.
+    /// An update (the game's or the launcher's) or a runtime installation is running.
     pub fn busy(&self) -> bool {
-        self.update.in_progress() || self.runtime.installing()
+        self.update.in_progress()
+            || self.runtime.installing()
+            || matches!(self.launcher, LauncherUpdate::Updating { .. })
+    }
+
+    /// The launcher is not known to be the latest release (LAUNCHER_LIFECYCLE §6): it is being
+    /// checked or updated, a newer one is waiting or failed, or the game check found it too old
+    /// (PATCH_FORMAT 6.7). Nothing that touches the game may start then.
+    pub fn launcher_blocks(&self) -> bool {
+        self.launcher_too_old
+            || !matches!(
+                self.launcher,
+                LauncherUpdate::Idle | LauncherUpdate::UpToDate | LauncherUpdate::Unavailable
+            )
+    }
+
+    /// The launcher update can be started (or the too-old launcher checked again) by a click.
+    fn launcher_retry(&self) -> bool {
+        matches!(
+            self.launcher,
+            LauncherUpdate::Required(_) | LauncherUpdate::Failed { .. }
+        ) || (self.launcher_too_old && self.launcher != LauncherUpdate::Checking)
     }
 
     /// The Visual C++ runtime is missing or outdated: an update started now stages it too.
@@ -383,14 +485,30 @@ impl MainPage {
     /// Launching is disabled while the game runs, during the network check (spec 13.2: the
     /// primary button starts disabled, so a launch never races the first result) and while an
     /// update or the runtime is being installed.
+    ///
+    /// While the launcher is not current (`launcher_blocks`) only the offline start remains, as for
+    /// a mandatory game update: every launch path (Play, the Retry of a launch error, the
+    /// secondary "Play offline") checks this.
     pub fn can_play(&self) -> bool {
-        !self.game_running && self.network != Network::Checking && !self.busy()
+        !self.game_running
+            && self.network != Network::Checking
+            && !self.busy()
+            && self.launcher != LauncherUpdate::Checking
+            && (!self.launcher_blocks() || self.network == Network::Unavailable)
     }
 
     /// The primary button and whether it is enabled (spec 13.5 "Primary button").
     pub fn primary(&self) -> (Primary, bool) {
         if self.game_running {
             return (Primary::Busy, false);
+        }
+        match &self.launcher {
+            LauncherUpdate::Checking => return (Primary::Play, false),
+            LauncherUpdate::Updating { .. } => return (Primary::Busy, false),
+            LauncherUpdate::Required(_) => return (Primary::UpdateLauncher, true),
+            LauncherUpdate::Failed { .. } => return (Primary::RetryLauncher, true),
+            _ if self.launcher_too_old => return (Primary::RetryLauncher, true),
+            _ => {}
         }
         match &self.update {
             Update::Available(_) => (Primary::Update, true),
@@ -412,6 +530,15 @@ impl MainPage {
     pub fn secondary(&self) -> (Secondary, bool) {
         if self.game_running {
             return (Secondary::None, false);
+        }
+        if self.launcher_blocks() {
+            // Like a mandatory game update: only the installed game, offline, while the server is
+            // unreachable (never during the check or the update itself).
+            return if self.launcher_retry() && self.network == Network::Unavailable {
+                (Secondary::PlayOffline, self.can_play())
+            } else {
+                (Secondary::None, false)
+            };
         }
         match &self.update {
             Update::Available(_) | Update::Failed { .. }
@@ -449,7 +576,9 @@ impl MainPage {
             return AutoLaunch::Cancel;
         }
         let checking = self.check_in_flight
-            || matches!(self.update, Update::Idle | Update::Checking)
+            || self.launcher_check_in_flight
+            || self.launcher == LauncherUpdate::Checking
+            || (!self.launcher_blocks() && matches!(self.update, Update::Idle | Update::Checking))
             || self.network == Network::Checking;
         if checking {
             return AutoLaunch::Wait;
@@ -461,7 +590,7 @@ impl MainPage {
     }
 
     fn start_check(&mut self, effects: &mut Vec<Effect>) {
-        if self.check_in_flight || self.game_running || self.busy() {
+        if self.check_in_flight || self.game_running || self.busy() || self.launcher_blocks() {
             return;
         }
         self.check_in_flight = true;
@@ -472,6 +601,41 @@ impl MainPage {
             self.update = Update::Checking;
         }
         effects.push(Effect::CheckUpdates);
+    }
+
+    /// The launcher release check, which every game check waits for.
+    fn start_launcher_check(&mut self, effects: &mut Vec<Effect>) {
+        if self.launcher_check_in_flight
+            || self.game_running
+            || matches!(self.launcher, LauncherUpdate::Updating { .. })
+        {
+            return;
+        }
+        self.launcher_check_in_flight = true;
+        if matches!(
+            self.launcher,
+            LauncherUpdate::Idle | LauncherUpdate::UpToDate | LauncherUpdate::Unavailable
+        ) {
+            self.launcher = LauncherUpdate::Checking;
+        }
+        effects.push(Effect::CheckLauncher);
+    }
+
+    /// Starts a required launcher update, unless the game runs or something else is installing
+    /// (then it waits as `Required`).
+    fn start_launcher_update(&mut self, version: Version, effects: &mut Vec<Effect>) {
+        if self.game_running || self.busy() {
+            self.launcher = LauncherUpdate::Required(version);
+            return;
+        }
+        self.launcher = LauncherUpdate::Updating {
+            version,
+            stage: LauncherStage::Downloading {
+                received: 0,
+                total: 0,
+            },
+        };
+        effects.push(Effect::StartLauncherUpdate(version));
     }
 
     fn start_update(&mut self, offer: Offer, effects: &mut Vec<Effect>) {
@@ -499,9 +663,10 @@ impl MainPage {
             Event::Entered { game_running } => {
                 *self = Self::default();
                 self.game_running = game_running;
-                // Game running: neither the stats load nor the update check starts (spec 13.3).
+                // Game running: neither the stats load nor the update checks start (spec 13.3).
+                // The game update check follows once the launcher is known to be current.
                 self.start_fetch(&mut effects);
-                self.start_check(&mut effects);
+                self.start_launcher_check(&mut effects);
             }
             Event::RefreshTick => {
                 // Only re-runs the load; the visible state does not flip back to "checking".
@@ -536,7 +701,7 @@ impl MainPage {
                     self.network = Network::Checking;
                     effects.push(Effect::RefreshHome);
                     self.start_fetch(&mut effects);
-                    self.start_check(&mut effects);
+                    self.start_launcher_check(&mut effects);
                 }
             }
             Event::UpdateChecked(offer) => {
@@ -557,7 +722,7 @@ impl MainPage {
                 }
             }
             Event::UpdateRequested => {
-                if self.game_running || self.busy() {
+                if self.game_running || self.busy() || self.launcher_blocks() {
                     return effects;
                 }
                 match (&self.update, self.update.offer().cloned()) {
@@ -572,7 +737,7 @@ impl MainPage {
                 }
             }
             Event::RepairRequested => {
-                if !self.game_running && !self.busy() {
+                if !self.game_running && !self.busy() && !self.launcher_blocks() {
                     self.start_update(Offer::repair(), &mut effects);
                 }
             }
@@ -682,7 +847,7 @@ impl MainPage {
                 };
             }
             Event::RuntimeInstallRequested(action) => {
-                if self.game_running || self.busy() {
+                if self.game_running || self.busy() || self.launcher_blocks() {
                     return effects;
                 }
                 let outdated = matches!(self.runtime, RuntimeState::Needed { outdated: true, .. });
@@ -736,6 +901,94 @@ impl MainPage {
                     *failure = Some(message);
                 }
             }
+            Event::LauncherChecked(found) => {
+                self.launcher_check_in_flight = false;
+                let retry = std::mem::take(&mut self.launcher_retry_requested);
+                match (found, &self.launcher) {
+                    (_, LauncherUpdate::Updating { .. }) => {}
+                    // A version that failed is not retried by itself (no restart loop), only
+                    // after a click.
+                    (
+                        Some(version),
+                        LauncherUpdate::Failed {
+                            version: failed, ..
+                        },
+                    ) if *failed == version && !retry => {}
+                    (Some(version), _) => self.start_launcher_update(version, &mut effects),
+                    (None, _) => {
+                        self.launcher = LauncherUpdate::UpToDate;
+                        self.start_check(&mut effects);
+                    }
+                }
+            }
+            Event::LauncherCheckFailed => {
+                self.launcher_check_in_flight = false;
+                self.launcher_retry_requested = false;
+                // Unreachable or invalid: nothing to install, the game's offline rules apply.
+                if matches!(
+                    self.launcher,
+                    LauncherUpdate::Checking | LauncherUpdate::Idle
+                ) {
+                    self.launcher = LauncherUpdate::Unavailable;
+                }
+                self.start_check(&mut effects);
+            }
+            Event::LauncherUpdateRequested => {
+                if self.game_running || self.busy() {
+                    return effects;
+                }
+                match &self.launcher {
+                    // Found by this run's check: its release is known.
+                    LauncherUpdate::Required(version) => {
+                        let version = *version;
+                        self.start_launcher_update(version, &mut effects);
+                    }
+                    // The failure may come from the previous run, or this run's check may have
+                    // failed since: read the release again, then install it.
+                    LauncherUpdate::Failed { .. } => {
+                        if !self.launcher_check_in_flight {
+                            self.launcher_retry_requested = true;
+                            self.start_launcher_check(&mut effects);
+                        }
+                    }
+                    _ if self.launcher_too_old => self.start_launcher_check(&mut effects),
+                    _ => {}
+                }
+            }
+            Event::LauncherProgress(progress) => {
+                if let LauncherUpdate::Updating { stage, .. } = &mut self.launcher
+                    && *stage != LauncherStage::Restarting
+                {
+                    match progress {
+                        Progress::Downloading { received, total } => {
+                            *stage = LauncherStage::Downloading { received, total };
+                        }
+                        Progress::Verifying => *stage = LauncherStage::Verifying,
+                        // The launcher update never asks for administrator rights.
+                        Progress::WaitingForPermission => {}
+                    }
+                }
+            }
+            Event::LauncherRestarting => {
+                if let LauncherUpdate::Updating { stage, .. } = &mut self.launcher {
+                    *stage = LauncherStage::Restarting;
+                    effects.push(Effect::ExitForHelper);
+                }
+            }
+            Event::LauncherUpdateFailed { message } => {
+                if let LauncherUpdate::Updating { version, .. } = self.launcher {
+                    self.launcher = LauncherUpdate::Failed { version, message };
+                }
+            }
+            Event::LastLauncherUpdateFailed { version, message } => {
+                if !matches!(self.launcher, LauncherUpdate::Updating { .. }) {
+                    self.launcher = LauncherUpdate::Failed { version, message };
+                }
+            }
+            Event::LauncherTooOld => {
+                self.launcher_too_old = true;
+                self.start_launcher_check(&mut effects);
+            }
         }
         effects
     }
@@ -762,7 +1015,11 @@ mod tests {
             page.reduce(Event::Entered {
                 game_running: false
             }),
-            [Effect::FetchStats, Effect::CheckUpdates]
+            [Effect::FetchStats, Effect::CheckLauncher]
+        );
+        assert_eq!(
+            page.reduce(Event::LauncherChecked(None)),
+            [Effect::CheckUpdates]
         );
         page.reduce(Event::UpdateChecked(None));
         page
@@ -837,7 +1094,7 @@ mod tests {
             [
                 Effect::RefreshHome,
                 Effect::FetchStats,
-                Effect::CheckUpdates
+                Effect::CheckLauncher
             ]
         );
         assert_eq!(page.view(), View::Checking);
@@ -858,7 +1115,7 @@ mod tests {
             [
                 Effect::RefreshHome,
                 Effect::FetchStats,
-                Effect::CheckUpdates
+                Effect::CheckLauncher
             ]
         );
     }
@@ -878,7 +1135,7 @@ mod tests {
         page.reduce(Event::GameRunning(true));
         // The request from before is still in flight.
         let effects = page.reduce(Event::GameRunning(false));
-        assert_eq!(effects, [Effect::RefreshHome, Effect::CheckUpdates]);
+        assert_eq!(effects, [Effect::RefreshHome, Effect::CheckLauncher]);
     }
 
     fn offer() -> Offer {
@@ -895,6 +1152,7 @@ mod tests {
         page.reduce(Event::Entered {
             game_running: false,
         });
+        page.reduce(Event::LauncherChecked(None));
         page.reduce(stats());
         page
     }
@@ -1019,6 +1277,7 @@ mod tests {
         page.reduce(Event::Entered {
             game_running: false,
         });
+        page.reduce(Event::LauncherChecked(None));
         page.reduce(Event::LastUpdateFailed {
             message: "disk full".into(),
             restored: true,
@@ -1079,6 +1338,7 @@ mod tests {
         page.reduce(Event::Entered {
             game_running: false,
         });
+        page.reduce(Event::LauncherChecked(None));
         page
     }
 
@@ -1160,10 +1420,366 @@ mod tests {
         assert!(
             page.reduce(Event::Entered { game_running: true })
                 .iter()
-                .all(|e| *e != Effect::CheckUpdates)
+                .all(|e| *e != Effect::CheckUpdates && *e != Effect::CheckLauncher)
         );
         assert_eq!(page.update, Update::Idle);
         assert!(page.reduce(Event::RepairRequested).is_empty());
+        assert_eq!(page.primary(), (Primary::Busy, false));
+    }
+
+    // ---- The launcher's own required update (LAUNCHER_LIFECYCLE §6) ---------------------------
+
+    fn v(text: &str) -> Version {
+        Version::parse(text).unwrap()
+    }
+
+    /// Entered, online, with the launcher check still running.
+    fn checking_launcher() -> MainPage {
+        let mut page = MainPage::default();
+        assert_eq!(
+            page.reduce(Event::Entered {
+                game_running: false
+            }),
+            [Effect::FetchStats, Effect::CheckLauncher]
+        );
+        page.reduce(stats());
+        page
+    }
+
+    #[test]
+    fn the_launcher_check_comes_before_the_game_update_check_and_play() {
+        let mut page = checking_launcher();
+        assert_eq!(page.launcher, LauncherUpdate::Checking);
+        assert_eq!(page.update, Update::Idle);
+        assert_eq!(page.primary(), (Primary::Play, false));
+        assert!(!page.can_play());
+        assert_eq!(page.auto_launch(), AutoLaunch::Wait);
+        // Nothing else may start before the launcher is known to be current.
+        assert!(page.reduce(Event::RepairRequested).is_empty());
+        assert!(
+            page.reduce(Event::RuntimeInstallRequested(RuntimeAction::Install))
+                .is_empty()
+        );
+        // Up to date: now the game update check runs.
+        assert_eq!(
+            page.reduce(Event::LauncherChecked(None)),
+            [Effect::CheckUpdates]
+        );
+        assert_eq!(page.launcher, LauncherUpdate::UpToDate);
+        page.reduce(Event::UpdateChecked(None));
+        assert_eq!(page.primary(), (Primary::Play, true));
+    }
+
+    #[test]
+    fn a_newer_launcher_installs_itself_at_once_and_blocks_everything_else() {
+        let mut page = checking_launcher();
+        assert_eq!(
+            page.reduce(Event::LauncherChecked(Some(v("1.0.14")))),
+            [Effect::StartLauncherUpdate(v("1.0.14"))]
+        );
+        assert!(matches!(
+            page.launcher,
+            LauncherUpdate::Updating { version, stage: LauncherStage::Downloading { .. } }
+                if version == v("1.0.14")
+        ));
+        // No skip: no Play, no game update check, no Repair, no runtime, no Options, no cancel.
+        assert_eq!(page.primary(), (Primary::Busy, false));
+        assert_eq!(page.secondary(), (Secondary::None, false));
+        assert!(page.busy() && !page.options_enabled() && !page.can_play());
+        assert!(page.reduce(Event::UpdateRequested).is_empty());
+        assert!(page.reduce(Event::RepairRequested).is_empty());
+        assert!(
+            page.reduce(Event::RuntimeInstallRequested(RuntimeAction::Install))
+                .is_empty()
+        );
+        assert!(page.reduce(Event::CancelRequested).is_empty());
+        assert_eq!(page.auto_launch(), AutoLaunch::Cancel);
+        page.reduce(Event::LauncherProgress(Progress::Downloading {
+            received: 5,
+            total: 10,
+        }));
+        page.reduce(Event::LauncherProgress(Progress::Verifying));
+        assert!(matches!(
+            page.launcher,
+            LauncherUpdate::Updating {
+                stage: LauncherStage::Verifying,
+                ..
+            }
+        ));
+        // The replacing copy started: the launcher closes for it.
+        assert_eq!(
+            page.reduce(Event::LauncherRestarting),
+            [Effect::ExitForHelper]
+        );
+        assert!(matches!(
+            page.launcher,
+            LauncherUpdate::Updating {
+                stage: LauncherStage::Restarting,
+                ..
+            }
+        ));
+        // Late progress cannot move it back.
+        page.reduce(Event::LauncherProgress(Progress::Verifying));
+        assert!(matches!(
+            page.launcher,
+            LauncherUpdate::Updating {
+                stage: LauncherStage::Restarting,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn an_unreachable_or_invalid_release_service_does_not_block() {
+        let mut page = checking_launcher();
+        assert_eq!(
+            page.reduce(Event::LauncherCheckFailed),
+            [Effect::CheckUpdates]
+        );
+        assert_eq!(page.launcher, LauncherUpdate::Unavailable);
+        page.reduce(Event::UpdateChecked(None));
+        assert_eq!(page.primary(), (Primary::Play, true));
+        // Fully offline: the game starts offline, as before.
+        page.reduce(Event::StatsFailed);
+        assert_eq!(page.primary(), (Primary::PlayOffline, true));
+    }
+
+    #[test]
+    fn a_failed_launcher_update_cannot_be_skipped_while_online() {
+        let mut page = checking_launcher();
+        page.reduce(Event::LauncherChecked(Some(v("1.0.14"))));
+        assert!(
+            page.reduce(Event::LauncherUpdateFailed {
+                message: "The signature does not match.".into(),
+            })
+            .is_empty()
+        );
+        assert_eq!(
+            page.launcher,
+            LauncherUpdate::Failed {
+                version: v("1.0.14"),
+                message: "The signature does not match.".into(),
+            }
+        );
+        assert_eq!(page.primary(), (Primary::RetryLauncher, true));
+        assert_eq!(page.secondary(), (Secondary::None, false));
+        assert!(!page.busy() && page.options_enabled());
+        assert!(page.reduce(Event::UpdateRequested).is_empty());
+        assert!(page.reduce(Event::RepairRequested).is_empty());
+        assert_eq!(page.auto_launch(), AutoLaunch::Cancel);
+        // Server unreachable: the installed game may start offline, never online.
+        page.reduce(Event::StatsFailed);
+        assert_eq!(page.primary(), (Primary::RetryLauncher, true));
+        assert_eq!(page.secondary(), (Secondary::PlayOffline, true));
+        assert!(page.can_play() && page.offline());
+        page.reduce(stats());
+        assert_eq!(page.secondary(), (Secondary::None, false));
+        // Retry reads the release again (it may not be known in this run), then installs it,
+        // even though that version failed before.
+        assert_eq!(
+            page.reduce(Event::LauncherUpdateRequested),
+            [Effect::CheckLauncher]
+        );
+        assert_eq!(
+            page.reduce(Event::LauncherChecked(Some(v("1.0.14")))),
+            [Effect::StartLauncherUpdate(v("1.0.14"))]
+        );
+    }
+
+    #[test]
+    fn nothing_starts_the_game_online_over_a_blocked_launcher() {
+        // Every launch path (Play, the Retry of a launch error, Update and play) goes through
+        // `can_play`: online it stays false while the launcher is not current.
+        let mut failed = checking_launcher();
+        failed.reduce(Event::LauncherChecked(Some(v("1.0.14"))));
+        failed.reduce(Event::LauncherUpdateFailed {
+            message: String::new(),
+        });
+        assert!(!failed.can_play());
+        let mut waiting = checking_launcher();
+        waiting.reduce(Event::GameRunning(true));
+        waiting.reduce(Event::LauncherChecked(Some(v("1.0.14"))));
+        waiting.reduce(Event::GameRunning(false));
+        waiting.reduce(stats());
+        assert!(!waiting.can_play());
+        let mut too_old = entered();
+        too_old.reduce(stats());
+        too_old.reduce(Event::LauncherTooOld);
+        too_old.reduce(Event::LauncherChecked(None));
+        assert!(!too_old.can_play());
+        // Offline, the installed game may start (without Easy Anti-Cheat).
+        failed.reduce(Event::StatsFailed);
+        too_old.reduce(Event::StatsFailed);
+        assert!(failed.can_play() && failed.offline());
+        assert!(too_old.can_play());
+    }
+
+    #[test]
+    fn retry_after_a_failed_check_reads_the_release_again() {
+        // The previous run failed for 1.0.14 and this run's check failed too: the release is
+        // unknown here, so Retry must check again instead of failing at once.
+        let mut page = checking_launcher();
+        page.reduce(Event::LastLauncherUpdateFailed {
+            version: v("1.0.14"),
+            message: String::new(),
+        });
+        assert!(page.reduce(Event::LauncherCheckFailed).is_empty());
+        assert_eq!(page.primary(), (Primary::RetryLauncher, true));
+        assert_eq!(
+            page.reduce(Event::LauncherUpdateRequested),
+            [Effect::CheckLauncher]
+        );
+        // A second click while it checks does nothing.
+        assert!(page.reduce(Event::LauncherUpdateRequested).is_empty());
+        assert_eq!(
+            page.reduce(Event::LauncherChecked(Some(v("1.0.14")))),
+            [Effect::StartLauncherUpdate(v("1.0.14"))]
+        );
+        // A retry whose check fails again stays a retry, and the next check is automatic-only.
+        let mut down = checking_launcher();
+        down.reduce(Event::LastLauncherUpdateFailed {
+            version: v("1.0.14"),
+            message: String::new(),
+        });
+        down.reduce(Event::LauncherCheckFailed);
+        down.reduce(Event::LauncherUpdateRequested);
+        assert!(down.reduce(Event::LauncherCheckFailed).is_empty());
+        assert_eq!(down.primary(), (Primary::RetryLauncher, true));
+        down.reduce(Event::GameRunning(true));
+        down.reduce(Event::GameRunning(false));
+        assert!(
+            down.reduce(Event::LauncherChecked(Some(v("1.0.14"))))
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_version_that_failed_in_the_last_run_is_not_retried_automatically() {
+        let mut page = checking_launcher();
+        // The replacing copy reported a failure and started the old launcher again.
+        assert!(
+            page.reduce(Event::LastLauncherUpdateFailed {
+                version: v("1.0.14"),
+                message: "Access is denied.".into(),
+            })
+            .is_empty()
+        );
+        // The same release is still offered: no loop, a Retry instead.
+        assert!(
+            page.reduce(Event::LauncherChecked(Some(v("1.0.14"))))
+                .is_empty()
+        );
+        assert_eq!(page.primary(), (Primary::RetryLauncher, true));
+        // A newer release than the failed one starts by itself.
+        let mut newer = checking_launcher();
+        newer.reduce(Event::LastLauncherUpdateFailed {
+            version: v("1.0.14"),
+            message: String::new(),
+        });
+        assert_eq!(
+            newer.reduce(Event::LauncherChecked(Some(v("1.0.15")))),
+            [Effect::StartLauncherUpdate(v("1.0.15"))]
+        );
+        // The failed release was withdrawn: nothing blocks any more.
+        let mut withdrawn = checking_launcher();
+        withdrawn.reduce(Event::LastLauncherUpdateFailed {
+            version: v("1.0.14"),
+            message: String::new(),
+        });
+        assert_eq!(
+            withdrawn.reduce(Event::LauncherChecked(None)),
+            [Effect::CheckUpdates]
+        );
+    }
+
+    #[test]
+    fn a_launcher_update_found_while_the_game_runs_waits_for_its_exit() {
+        let mut page = checking_launcher();
+        page.reduce(Event::GameRunning(true));
+        assert!(
+            page.reduce(Event::LauncherChecked(Some(v("1.0.14"))))
+                .is_empty()
+        );
+        assert_eq!(page.launcher, LauncherUpdate::Required(v("1.0.14")));
+        assert_eq!(page.primary(), (Primary::Busy, false));
+        // Game exit: check again (a newer release may exist by now), then update.
+        let effects = page.reduce(Event::GameRunning(false));
+        assert_eq!(
+            effects,
+            [
+                Effect::RefreshHome,
+                Effect::FetchStats,
+                Effect::CheckLauncher
+            ]
+        );
+        assert_eq!(page.primary(), (Primary::UpdateLauncher, true));
+        assert_eq!(
+            page.reduce(Event::LauncherChecked(Some(v("1.0.14")))),
+            [Effect::StartLauncherUpdate(v("1.0.14"))]
+        );
+    }
+
+    #[test]
+    fn the_game_exit_checks_the_launcher_before_the_game() {
+        let mut page = entered();
+        page.reduce(stats());
+        page.reduce(Event::GameRunning(true));
+        assert_eq!(
+            page.reduce(Event::GameRunning(false)),
+            [
+                Effect::RefreshHome,
+                Effect::FetchStats,
+                Effect::CheckLauncher
+            ]
+        );
+        assert_eq!(
+            page.reduce(Event::LauncherChecked(None)),
+            [Effect::CheckUpdates]
+        );
+    }
+
+    #[test]
+    fn launcher_too_old_forces_the_launcher_update() {
+        // PATCH_FORMAT 6.7: the game check found a release this launcher cannot apply.
+        let mut page = entered();
+        page.reduce(stats());
+        page.reduce(Event::UpdateChecked(Some(offer())));
+        assert_eq!(page.reduce(Event::LauncherTooOld), [Effect::CheckLauncher]);
+        // The newer launcher installs itself, the game update waits for it.
+        assert_eq!(
+            page.reduce(Event::LauncherChecked(Some(v("1.0.14")))),
+            [Effect::StartLauncherUpdate(v("1.0.14"))]
+        );
+        assert!(page.reduce(Event::UpdateRequested).is_empty());
+        // No newer launcher found (or the release service is down): still blocked, with a
+        // Retry that checks again; offline play only while the server is unreachable.
+        let mut stuck = entered();
+        stuck.reduce(stats());
+        stuck.reduce(Event::UpdateChecked(Some(offer())));
+        stuck.reduce(Event::LauncherTooOld);
+        assert!(stuck.reduce(Event::LauncherChecked(None)).is_empty());
+        assert_eq!(stuck.primary(), (Primary::RetryLauncher, true));
+        assert_eq!(stuck.secondary(), (Secondary::None, false));
+        assert!(stuck.reduce(Event::UpdateRequested).is_empty());
+        assert!(stuck.reduce(Event::RepairRequested).is_empty());
+        assert_eq!(
+            stuck.reduce(Event::LauncherUpdateRequested),
+            [Effect::CheckLauncher]
+        );
+        assert!(stuck.reduce(Event::LauncherCheckFailed).is_empty());
+        stuck.reduce(Event::StatsFailed);
+        assert_eq!(stuck.secondary(), (Secondary::PlayOffline, true));
+    }
+
+    #[test]
+    fn the_launcher_is_never_replaced_while_the_game_runs() {
+        let mut page = checking_launcher();
+        page.reduce(Event::LauncherChecked(Some(v("1.0.14"))));
+        page.reduce(Event::LauncherUpdateFailed {
+            message: String::new(),
+        });
+        page.reduce(Event::GameRunning(true));
+        assert!(page.reduce(Event::LauncherUpdateRequested).is_empty());
         assert_eq!(page.primary(), (Primary::Busy, false));
     }
 
@@ -1232,6 +1848,7 @@ mod tests {
         checking.reduce(Event::Entered {
             game_running: false,
         });
+        checking.reduce(Event::LauncherChecked(None));
         checking.reduce(Event::RuntimeChecked(RuntimeStatus::Missing));
         assert_eq!(checking.primary(), (Primary::Play, false));
         // An available update comes first; it stages the runtime.
@@ -1247,6 +1864,7 @@ mod tests {
         down.reduce(Event::Entered {
             game_running: false,
         });
+        down.reduce(Event::LauncherChecked(None));
         down.reduce(stats());
         down.reduce(Event::UpdateCheckFailed);
         down.reduce(Event::RuntimeChecked(RuntimeStatus::Missing));

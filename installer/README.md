@@ -3,7 +3,7 @@
 > **Planned replacement:** the launcher is to become its own installer, updater and uninstaller,
 > and this NSIS Setup is to be dropped. See [`docs/LAUNCHER_LIFECYCLE.md`](../docs/LAUNCHER_LIFECYCLE.md).
 
-A minimal per-user NSIS Setup for the Rust launcher, built by [cargo-packager](https://github.com/crabnebula-dev/cargo-packager) 0.11, plus the signed release manifest the launcher's self-update reads (`src/selfupdate.rs`, built on `cargo-packager-updater`).
+A minimal per-user NSIS Setup for the Rust launcher, built by [cargo-packager](https://github.com/crabnebula-dev/cargo-packager) 0.11, plus the signing key of the launcher's self-update (`src/selfupdate.rs`), which replaces the exe itself and does not use this Setup.
 
 | File | Purpose |
 |---|---|
@@ -87,57 +87,57 @@ C:\Temp\go-test\uninstall.exe /S
 
 Releases are signed with a minisign key pair made by `cargo packager signer generate`.
 
-- **Public key:** `installer/updater.key.pub`, committed and compiled into `GenOnlineLauncher.exe`. A launcher accepts an update only if its Setup is signed by the matching private key.
+- **Public key:** `installer/updater.key.pub`, committed and compiled into `GenOnlineLauncher.exe`. A launcher accepts an update only if the new `GenOnlineLauncher.exe` is signed by the matching private key.
 - **Private key:** **not in the repository.** The development key is `%USERPROFILE%\.generalsonline-signing\updater.key` on the machine that created it (no password). `package.ps1` reads it from `-PrivateKey`, else `$env:CARGO_PACKAGER_SIGN_PRIVATE_KEY` (a path or the key text), else that default path; a password goes in `$env:CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD`. Release signing needs it; keep a backup in a password manager. The script refuses a key whose id does not match `updater.key.pub`.
-- **Rotation:** replacing the key needs a launcher release that carries the new public key and that users install first (an old launcher rejects Setup signed by the new key). Since nothing is released yet, generate the production key before the first public release, ideally with a password (`cargo packager signer generate --path <file>`), replace `updater.key.pub` and keep the private key out of the repository.
+- **Rotation:** replacing the key needs a launcher release that carries the new public key and that users install first (an old launcher rejects an exe signed by the new key). Since nothing is released yet, generate the production key before the first public release, ideally with a password (`cargo packager signer generate --path <file>`), replace `updater.key.pub` and keep the private key out of the repository.
 
 ## Launcher self-update
 
-Disabled in the shipped `config/updater.settings.json` (`launcher_updates.enabled: false`); `launcher_updates` has only `enabled` and `source_url` (https, no credentials, query or fragment). Implemented in `src/selfupdate.rs` (logic, tests) and `src/selfupdate_ui.rs` (UI glue).
+**Required.** The launcher installs a newer launcher release before anything else on the home: before the game update check, any game update, Repair, the runtime install or Play. The behaviour, including offline and failure rules, is specified in [`docs/LAUNCHER_LIFECYCLE.md`](../docs/LAUNCHER_LIFECYCLE.md) §6. It does **not** use this NSIS Setup: the launcher replaces its own exe. Implemented in `src/selfupdate.rs` (manifest, download, verification, staging, the `--replace-launcher` copy; tests), `src/main_page.rs` (the gate, `LauncherUpdate`; tests) and `src/selfupdate_ui.rs` (UI glue).
 
-1. With every game update check (when the home is entered, off the UI thread) the launcher fetches `source_url`: no redirects, at most 64 KiB, 30 s.
-2. A release whose version is strictly greater than the running one shows a notice at the top right of the home hero: "Launcher update 1.0.14 available · Restart to update" (German UI: "Launcher-Update 1.0.14 verfügbar · Neu starten zum Aktualisieren"). Nothing happens without a click; the notice is hidden while the game runs and cannot be clicked while a game update installs.
-3. The click downloads Setup into memory with progress in the notice: same origin as the manifest, no redirects, at most 200 MiB (checked against Content-Length and while streaming). Then it verifies the **minisign signature** with the compiled-in public key (always; there is no unsigned path) and binds the version to the signed bytes: the PE version resource of Setup must equal the manifest version and be newer than the running version, so an older but validly signed Setup cannot be offered as an update.
-4. If the game is not running, `cargo-packager-updater` writes Setup to a temporary file, starts it passively (`/P /R`: progress window, no questions) and the launcher exits; Setup replaces the files and starts `GenOnlineLauncher.exe` again (the `/R` flag). The temporary Setup stays in `%TEMP%` (the crate does not delete it).
+`config/updater.settings.json` `launcher_updates` has `enabled` (a build-time release switch, on in the shipped configuration; not a player option) and `source_url` (https, no credentials, query or fragment).
 
-Any failure shows "Launcher update failed · Try again" and is logged under `Launcher update`; the launcher keeps working.
+1. When the home is entered, and after every game exit, the launcher fetches `source_url`: no redirects, at most 64 KiB, 30 s. Unreachable or invalid counts as "no launcher update", logged under `Launcher update`; the game's own offline rules apply.
+2. A release whose version is strictly greater than the running one starts at once, without a click: the signed `GenOnlineLauncher.exe` is downloaded into memory (same origin as the manifest, no redirects, at most 200 MiB, checked against Content-Length and while streaming), its **minisign signature** is verified with the compiled-in public key (always; there is no unsigned path) and its PE version must equal the manifest version and be newer than the running one, so an older but validly signed exe cannot be offered as an update.
+3. The verified exe is written to `%LOCALAPPDATA%\GeneralsOnline\Updates\launcher-<version>\GenOnlineLauncher.exe` and started with `--replace-launcher --parent-pid <pid>`; the launcher exits. The copy waits for it, renames the installed exe to `GenOnlineLauncher.exe.old`, copies itself into place, sets `DisplayVersion`, writes `Updates\launcher-update-result.json` and starts the installed launcher. On failure it restores the old exe and reports the failure to it.
+4. Nothing is ever elevated (everything is per user), and nothing happens while the game runs.
+
+A failure shows **Retry launcher update** and keeps Play blocked, except "Play offline" while the server is unreachable.
 
 ### Release manifest
 
-`installer-release.json` (written by `package.ps1`, published at `launcher_updates.source_url`, today `https://cdn.generals.online/launcher/installer-release.json`), cargo-packager-updater's static format:
+`installer-release.json`, published at `launcher_updates.source_url` (today `https://cdn.generals.online/launcher/installer-release.json`), keeps cargo-packager-updater's static layout; the launcher reads only `windows-i686` and accepts only `format: "exe"`:
 
 ```json
 {
   "version": "1.0.14",
   "notes": "Release notes",
-  "pub_date": "2026-10-29T12:00:00Z",
+  "pub_date": "2026-11-14T12:00:00Z",
   "platforms": {
     "windows-i686": {
-      "url": "https://cdn.generals.online/launcher/GeneralsOnlineSetup-1.0.14.exe",
-      "signature": "<contents of GeneralsOnlineSetup-1.0.14.exe.sig>",
-      "format": "nsis"
-    },
-    "windows-x86_64": { "url": "<the same>", "signature": "<the same>", "format": "nsis" }
+      "url": "https://cdn.generals.online/launcher/GenOnlineLauncher-1.0.14.exe",
+      "signature": "<minisign signature of that exe, base64, as cargo packager signer writes it>",
+      "format": "exe"
+    }
   }
 }
 ```
 
-The launcher is 32-bit and reads `windows-i686`; `windows-x86_64` points at the same 32-bit Setup for launchers installed while it was 64-bit (those versions never shipped, so it can go once no test install needs it). The Setup URL must use the manifest's https origin without credentials, query or fragment. Unlike the old design there is no `sha256`/`size` in the manifest: the signature authenticates the bytes.
+The exe URL must use the manifest's https origin without credentials, query or fragment. A manifest with `format: "nsis"` (what `package.ps1` writes today) is treated as unavailable: nothing is offered and nothing is blocked.
+
+**Not done yet (follow-up):** `package.ps1`, `release.ps1` and `release.sh` still sign and publish the NSIS Setup and write `format: "nsis"`. Before the first release that relies on the self-update they must sign the final (Authenticode-signed) `GenOnlineLauncher.exe` with the updater key, upload it immutably, and write the manifest above last.
 
 ### Release steps
 
 1. Bump `version` in `Cargo.toml` (and commit `Cargo.lock`).
-2. Run `release.ps1 -NoUpload` (or `release.sh --no-upload`) and test the signed Setup (sandbox install, upgrade, uninstall).
-3. Run the script again without the switch: it uploads Setup first and the manifest last, and checks the public copies (see "Release" below).
-4. To ship the self-update itself, set `launcher_updates.enabled: true` in `config/updater.settings.json` (embedded at build time) in a launcher release that users install first.
+2. Run `release.ps1 -NoUpload` (or `release.sh --no-upload`) and test the signed build.
+3. Run the script again without the switch: it uploads the payload first and the manifest last, and checks the public copies (see "Release" below).
 
 ### Sandbox testing
 
-With `--data-dir`, `GO_LAUNCHER_SELF_UPDATE_URL=<manifest url>` enables the self-update for that session and reads the manifest from that URL (plain http allowed, Setup URL on the same origin). It is ignored without `--data-dir`. Setup installs into the folder registered by the previous Setup run, so first make a temporary install (`/S /NS /D=<temp dir>`), and use a manifest of a newer version.
+With `--data-dir`, `GO_LAUNCHER_SELF_UPDATE_URL=<manifest url>` enables the self-update for that session and reads the manifest from that URL (plain http allowed, exe URL on the same origin). It is ignored without `--data-dir`. The sandbox's installed exe is `<data dir>\GenOnlineLauncher.exe`; the replacing copy gets the same `--data-dir` and touches no registry entry.
 
-Setup cannot take `--data-dir` for the relaunch, so in a sandbox session the updater hands the directory to the relaunched launcher through `GO_LAUNCHER_RELAUNCH_DATA_DIR` (honoured like `--data-dir`, absolute paths only).
-
-`cargo run --release --example selfupdate_roundtrip -- <absolute scratch data dir>` runs check, download, verification and the Setup start without the UI; `cargo test --test selfupdate_security` covers signature, size caps, redirects, origin and the version binding with a local scripted server and throwaway keys.
+`cargo run --release --example selfupdate_roundtrip -- <absolute scratch data dir>` runs check, download, verification and staging without the UI and prints the staged path (it starts nothing); `cargo test --test selfupdate_security` covers signature, size caps, redirects, origin, the format and the version binding with a local scripted server and throwaway keys.
 
 ## Windows 7
 

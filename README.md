@@ -45,7 +45,7 @@ Do **not** point `--data-dir` at your game folder. Pressing Play in a `--data-di
 | Anti-cheat status, Install and Repair through UAC, setup download, pending-restart marker | Uninstall button |
 | Visual C++ runtime: detection, verified download, install through the elevated helper (home offer, with an update, Troubleshooting) | Running the real redistributable is untested (needs UAC) |
 | Log file with rotation and redaction | Radar blip positions (decorative; the count follows the open lobbies) |
-| cargo-packager NSIS installer (per user, minimal progress-only Setup, upgrade, uninstall) and the launcher self-update (disabled in config) | |
+| cargo-packager NSIS installer (per user, minimal progress-only Setup, upgrade, uninstall); the required launcher self-update replaces the exe itself (LAUNCHER_LIFECYCLE §6) | |
 | `settings.json` / `launcher.json` / `Options.ini` read and write, including the Options pages (Gameplay, Display, Audio, Social: presets, Defaults and Undo, Discard, dirty tracking, Apply), Esc and the window-close confirmation of the Options page | |
 | Game detection (registry 32/64, Steam, saved path) and setup validation, "Update and play" starts the game after the helper relaunch (an addition: the C# launcher does not) | |
 | Launch: exe selection, EAC launcher, args, working dir, restart marker, offline launch | Home primary button turning into REPAIR (the repair recommendation is a status-list row, a notice with a Repair button and a Content tab notice) |
@@ -107,7 +107,7 @@ Do **not** point `--data-dir` at your game folder. Pressing Play in a `--data-di
 | `display` | Native resolution (fallback for `-xres/-yres`) and the supported-resolution list | 10.3 |
 | `app_state` | Setup state machine, persisted setup, launcher state, game monitor | 13 |
 | `main_page` | Pure reducer for the home: network, game running, update check, update progress, failures and recovery, and the effects to run | 13 |
-| `selfupdate` | Launcher self-update on cargo-packager-updater: release manifest, version decision, capped download, minisign signature and version binding, passive Setup start (`selfupdate_ui` in the binary wires it to the home) | 5 |
+| `selfupdate` | Required launcher self-update: release manifest (`format: "exe"`), capped download, minisign signature and version binding, staging and the `--replace-launcher` copy (`main_page` gates the home on it, `selfupdate_ui` in the binary wires it) | 5 |
 | `vcruntime` | Visual C++ x86 runtime: registry detection in both views (`RuntimeRegistry` trait), redistributable exit-code mapping, helper report | - |
 | `i18n`, `text` | UI languages and the translation catalog (`i18n/*.po`, see `docs/LOCALIZATION.md`); English, German, Russian and Arabic strings that depend on runtime values | - |
 

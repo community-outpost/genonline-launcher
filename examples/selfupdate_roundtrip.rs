@@ -1,17 +1,18 @@
 //! Sandbox check of the launcher self-update without the UI: check the release manifest, download
-//! and verify Setup, then start it passively with a relaunch (the process exits, Setup replaces
-//! the installed launcher and starts it again with the same `--data-dir`).
+//! and verify the signed launcher exe, and stage it below the sandbox's data root. Nothing is
+//! started: to finish the update by hand, run the printed command (it replaces the sandbox's
+//! `GenOnlineLauncher.exe` and starts it with the same `--data-dir`).
 //!
 //! ```text
 //! GO_LAUNCHER_SELF_UPDATE_URL=http://127.0.0.1:8000/launcher/installer-release.json ^
 //!   cargo run --release --example selfupdate_roundtrip -- <absolute scratch data dir>
 //! ```
 //!
-//! Setup installs into the folder registered by the previous Setup run (a temporary install made
-//! with `/S /D=<dir>`), so run this only after such a test install. See `installer/README.md`.
+//! See `installer/README.md` "Sandbox testing" and LAUNCHER_LIFECYCLE §6.
 
 use generals_online_prototype::{
     config::LauncherUpdates,
+    paths::AppPaths,
     selfupdate::{self, SelfUpdateClient, SelfUpdateConfig},
 };
 use std::path::PathBuf;
@@ -45,7 +46,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         || println!("download finished, verifying the signature"),
     )?;
-    println!("signature verified ({} bytes); starting Setup", bytes.len());
-    client.install(&release, bytes, Some(&data_dir))?;
-    Err("Setup did not start".into())
+    println!("signature and version verified ({} bytes)", bytes.len());
+    let paths = AppPaths::with_data_dir(&data_dir);
+    let staged = selfupdate::stage(&paths, release.version, &bytes)?;
+    let args: Vec<String> = selfupdate::replace_args(std::process::id(), Some(&data_dir))
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    println!("staged {}", staged.display());
+    println!(
+        "to replace the sandbox launcher: \"{}\" {}",
+        staged.display(),
+        args.join(" ")
+    );
+    Ok(())
 }

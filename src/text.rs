@@ -10,8 +10,8 @@ use crate::{
     i18n::Language,
     install::{Finished, LineState},
     main_page::{
-        FailureStage, MainPage, Network, Offer, Primary, RuntimeStage, RuntimeState, Secondary,
-        Update, View,
+        FailureStage, LauncherStage, LauncherUpdate, MainPage, Network, Offer, Primary,
+        RuntimeStage, RuntimeState, Secondary, Update, View,
     },
     process::LaunchError,
     selfupdate::Notice,
@@ -704,8 +704,13 @@ fn primary_label(page: &MainPage, primary: Primary, language: Language) -> Strin
         Primary::Retry => tr!(language, "Retry update").to_owned(),
         Primary::Restore => tr!(language, "Restore").to_owned(),
         Primary::InstallRuntime => tr!(language, "Install game runtime").to_owned(),
+        Primary::UpdateLauncher => tr!(language, "Update launcher").to_owned(),
+        Primary::RetryLauncher => tr!(language, "Retry launcher update").to_owned(),
         Primary::Busy => match &page.update {
             _ if page.game_running => running_label(language).to_owned(),
+            _ if matches!(page.launcher, LauncherUpdate::Updating { .. }) => {
+                launcher_busy_label(&page.launcher, language)
+            }
             _ if page.runtime.installing() => runtime_busy_label(&page.runtime, language),
             Update::Downloading {
                 received, total, ..
@@ -746,6 +751,72 @@ fn ready_title(
 }
 
 /// The title, detail and notice of a runtime-only installation (the update part is idle).
+/// The play bar while the launcher's own required update owns the home (LAUNCHER_LIFECYCLE §6);
+/// `None` when the launcher is current and the game's states apply.
+fn launcher_bar(
+    page: &MainPage,
+    primary_button: &dyn Fn() -> NoticeButton,
+    language: Language,
+) -> Option<(Bar, Option<HomeNotice>)> {
+    let failed = |version| launcher_update_notice(&Notice::Failed(version), language);
+    Some(match &page.launcher {
+        LauncherUpdate::Checking => (Bar::new(tr!(language, "Checking for updates…")), None),
+        LauncherUpdate::Required(version) => (
+            Bar::new(launcher_update_notice(
+                &Notice::Available(*version),
+                language,
+            )),
+            None,
+        ),
+        LauncherUpdate::Updating {
+            stage: LauncherStage::Downloading { received, total },
+            ..
+        } => (
+            Bar::new(tr!(language, "Downloading…"))
+                .detail(download_detail(*received, *total, language))
+                .progress(fraction_f32(*received, *total)),
+            None,
+        ),
+        LauncherUpdate::Updating {
+            stage: LauncherStage::Verifying,
+            ..
+        } => (Bar::new(tr!(language, "Verifying…")).progress(1.0), None),
+        LauncherUpdate::Updating {
+            stage: LauncherStage::Restarting,
+            ..
+        } => (
+            Bar::new(tr!(language, "Restarting to update the launcher…")).progress(1.0),
+            None,
+        ),
+        LauncherUpdate::Failed { version, message } => (
+            Bar::new(failed(*version)),
+            Some(notice(
+                "danger",
+                "alert",
+                failed(*version),
+                message.clone(),
+                Some(primary_button()),
+            )),
+        ),
+        _ if page.launcher_too_old => (
+            Bar::new(tr!(language, "Launcher update required")),
+            Some(notice(
+                "danger",
+                "alert",
+                tr!(language, "Launcher update required"),
+                tr!(
+                    language,
+                    "This game release needs a newer launcher. Retry checks for it again."
+                ),
+                Some(primary_button()),
+            )),
+        ),
+        LauncherUpdate::Idle | LauncherUpdate::UpToDate | LauncherUpdate::Unavailable => {
+            return None;
+        }
+    })
+}
+
 fn runtime_bar(stage: RuntimeStage, language: Language) -> (Bar, Option<HomeNotice>) {
     match stage {
         RuntimeStage::Downloading { received, total } => (
@@ -924,6 +995,8 @@ pub fn home_view(page: &MainPage, facts: &HomeFacts<'_>, language: Language) -> 
 
     let (bar, state_notice) = if page.game_running {
         (Bar::new(running_label(language)), None)
+    } else if let Some(launcher) = launcher_bar(page, &primary_button, language) {
+        launcher
     } else {
         match &page.update {
             Update::Idle | Update::UpToDate | Update::ServiceUnavailable => match &page.runtime {
@@ -1302,6 +1375,24 @@ pub fn eac_done_text(status: &EacStatus, language: Language) -> &'static str {
 // ---- Visual C++ runtime (new in the port) ----------------------------------------------------
 
 /// The primary button label while the runtime installs.
+/// The busy primary button while the launcher updates itself.
+fn launcher_busy_label(state: &LauncherUpdate, language: Language) -> String {
+    match state {
+        LauncherUpdate::Updating {
+            stage: LauncherStage::Downloading { received, total },
+            ..
+        } => {
+            let (_, percent) = download_fraction(*received, *total);
+            tr!(language, "Downloading · {percent}%", percent)
+        }
+        LauncherUpdate::Updating {
+            stage: LauncherStage::Verifying,
+            ..
+        } => tr!(language, "Verifying…").to_owned(),
+        _ => tr!(language, "Restarting to update the launcher…").to_owned(),
+    }
+}
+
 fn runtime_busy_label(state: &RuntimeState, language: Language) -> String {
     match state {
         RuntimeState::Installing {
@@ -1963,6 +2054,69 @@ mod tests {
             runtime: RuntimeState::Ready,
             ..MainPage::default()
         }
+    }
+
+    #[test]
+    fn the_launcher_update_owns_the_play_bar_and_never_says_ready() {
+        use crate::{main_page::LauncherStage, selfupdate::Version};
+        let version = Version([1, 0, 14, 0]);
+        let with = |launcher: LauncherUpdate, too_old: bool| {
+            view_of(&MainPage {
+                launcher,
+                launcher_too_old: too_old,
+                ..online_page()
+            })
+        };
+        let view = with(
+            LauncherUpdate::Updating {
+                version,
+                stage: LauncherStage::Downloading {
+                    received: 50,
+                    total: 100,
+                },
+            },
+            false,
+        );
+        assert_eq!(view.bar_title, "Downloading…");
+        assert_eq!(view.progress, Some(0.5));
+        assert_eq!(view.primary, "Downloading · 50%");
+        assert!(!view.primary_enabled);
+        let view = with(
+            LauncherUpdate::Updating {
+                version,
+                stage: LauncherStage::Restarting,
+            },
+            false,
+        );
+        assert_eq!(view.bar_title, "Restarting to update the launcher…");
+        assert_eq!(
+            with(LauncherUpdate::Checking, false).bar_title,
+            "Checking for updates…"
+        );
+        // A failure explains itself and offers the retry, never "Ready to play".
+        let view = with(
+            LauncherUpdate::Failed {
+                version,
+                message: "The downloaded launcher was rejected".into(),
+            },
+            false,
+        );
+        assert_eq!(view.bar_title, "Launcher update failed · Try again");
+        assert_eq!(view.primary, "Retry launcher update");
+        let notice = view.notice.unwrap();
+        assert_eq!(notice.tone, "danger");
+        assert_eq!(notice.body, "The downloaded launcher was rejected");
+        assert_eq!(notice.action.map(|a| a.action), Some(NoticeAction::Primary));
+        // PATCH_FORMAT 6.7 without a newer launcher in sight.
+        let view = with(LauncherUpdate::UpToDate, true);
+        assert_eq!(view.bar_title, "Launcher update required");
+        assert_eq!(view.primary, "Retry launcher update");
+        assert!(view.notice.is_some());
+        // Up to date: the ordinary bar.
+        assert_eq!(
+            with(LauncherUpdate::UpToDate, false).bar_title,
+            view_of(&online_page()).bar_title
+        );
     }
 
     fn offer(repair: bool) -> Offer {

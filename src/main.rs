@@ -20,7 +20,7 @@ use generals_online_prototype::{
     patch_watch::PatchWatcher,
     paths::AppPaths,
     process::{self, ProcessTable, SystemProcessTable, SystemSpawner},
-    restart,
+    restart, selfupdate,
     settings::{
         self,
         json::{GameSettingsFile, SettingsError},
@@ -97,15 +97,6 @@ fn parse_cli(args: Vec<OsString>) -> Result<Cli, String> {
         data_dir,
         game_args,
     })
-}
-
-/// The `--data-dir` of a sandbox session that was relaunched by Setup after a self-update (Setup
-/// cannot pass arguments, so the updater leaves the directory in the environment). A relative or
-/// empty value is ignored.
-fn relaunch_data_dir() -> Option<PathBuf> {
-    std::env::var_os(generals_online_prototype::selfupdate::RELAUNCH_DATA_DIR_ENV)
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
 }
 
 struct Shared {
@@ -729,6 +720,8 @@ fn dispatch(ui: &App, state: &State, event: Event) {
             Effect::ExitForHelper => exit_for_helper(),
             Effect::StartRecovery => spawn_recovery(ui, state),
             Effect::StartRuntimeInstall(action) => spawn_runtime_install(ui, state, action),
+            Effect::CheckLauncher => selfupdate_ui::check(ui, state),
+            Effect::StartLauncherUpdate(version) => selfupdate_ui::start(ui, state, version),
         }
     }
 }
@@ -811,8 +804,6 @@ fn create_update_client(paths: &AppPaths, settings: &UpdaterSettings) -> Option<
 /// the server gate and the identities decide whether an update is required. Afterwards the
 /// patch-notes link is resolved.
 fn spawn_update_check(ui: &App, state: &State) {
-    // The launcher release is checked with every game update check (off the UI thread).
-    selfupdate_ui::check(ui, state);
     let (client, settings, game_dir, documents, runtime) = {
         let s = state.borrow();
         let Some(launcher) = &s.launcher else {
@@ -1452,6 +1443,9 @@ fn enter_launcher(ui: &App, state: &State) {
                     game_running: running,
                 },
             );
+            // Before the launcher check answers: a version the previous replacement failed for is
+            // not retried by itself.
+            selfupdate_ui::report_last_result(&ui, &shared);
             apply_runtime_status(&ui, &shared, runtime_status);
             // The previous helper failed: show it with a retry (new in the port; the C# helper
             // shows a message box).
@@ -1770,6 +1764,9 @@ enum Mode {
     Helper,
     /// `--uninstall` (LAUNCHER_LIFECYCLE §7): unelevated, no launcher window.
     Uninstall,
+    /// `--replace-launcher` (LAUNCHER_LIFECYCLE §6): the staged new launcher puts itself in place
+    /// of the installed one; unelevated, no window.
+    ReplaceLauncher,
     /// The launcher.
     Launcher,
 }
@@ -1779,6 +1776,8 @@ fn mode(args: &[OsString]) -> Mode {
         Mode::Helper
     } else if uninstall::is_invocation(args) {
         Mode::Uninstall
+    } else if selfupdate::is_replace_invocation(args) {
+        Mode::ReplaceLauncher
     } else {
         Mode::Launcher
     }
@@ -1793,11 +1792,42 @@ fn main() {
             std::process::exit(run_helper(&args, dll_search));
         }
         Mode::Uninstall => std::process::exit(run_uninstall(&args)),
+        Mode::ReplaceLauncher => std::process::exit(run_replace_launcher(&args)),
         Mode::Launcher => {}
     }
     if let Err(message) = run() {
         report_startup_error(&message);
         std::process::exit(1);
+    }
+}
+
+/// `--replace-launcher --parent-pid <pid> [--data-dir <dir>]`: the staged copy of a launcher
+/// update (`selfupdate::replace`).
+fn run_replace_launcher(args: &[OsString]) -> i32 {
+    let parsed = selfupdate::parse_replace(args);
+    let paths = match &parsed {
+        Ok(selfupdate::ReplaceArgs {
+            data_dir: Some(dir),
+            ..
+        }) => AppPaths::with_data_dir(dir),
+        _ => AppPaths::system(),
+    };
+    log::init(&paths.logs_dir());
+    std::panic::set_hook(Box::new(|info| {
+        log::global().write(log::Level::Error, "Panic", &info.to_string(), None);
+    }));
+    match parsed {
+        Ok(args) => {
+            let running = std::env::current_exe().unwrap_or_default();
+            selfupdate::replace(&args, &paths, &running, &selfupdate::SystemReplace)
+        }
+        Err(error) => {
+            log::warning(
+                selfupdate::AREA,
+                &format!("Invalid launcher replacement arguments: {error}"),
+            );
+            1
+        }
     }
 }
 
@@ -1856,10 +1886,7 @@ fn run_helper(args: &[OsString], dll_search: std::io::Result<bool>) -> i32 {
 }
 
 fn run() -> Result<(), String> {
-    let mut cli = parse_cli(std::env::args_os().skip(1).collect())?;
-    if cli.data_dir.is_none() {
-        cli.data_dir = relaunch_data_dir();
-    }
+    let cli = parse_cli(std::env::args_os().skip(1).collect())?;
     let paths = match &cli.data_dir {
         Some(dir) => AppPaths::with_data_dir(dir),
         None => AppPaths::system(),
@@ -1868,6 +1895,8 @@ fn run() -> Result<(), String> {
     std::panic::set_hook(Box::new(|info| {
         log::global().write(log::Level::Error, "Panic", &info.to_string(), None);
     }));
+    // The replaced exe and the staged copy of the last launcher update (LAUNCHER_LIFECYCLE §6).
+    selfupdate::clean_up(&paths);
     // Once setup was completed: retire the old C# launcher (its folder, shortcuts and uninstall
     // entry) and carry its Documents launcher.json over to LocalAppData. On a first run both wait
     // for Install (LAUNCHER_LIFECYCLE §2.3). A `--data-dir` sandbox never touches the real
@@ -2643,7 +2672,7 @@ fn wire_launcher(ui: &App, state: &State) {
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.on_launcher_update(move || {
         if let Some(ui) = weak.upgrade() {
-            selfupdate_ui::install(&ui, &shared);
+            dispatch(&ui, &shared, Event::LauncherUpdateRequested);
         }
     });
 
@@ -2808,6 +2837,9 @@ fn press_primary(ui: &App, shared: &State) {
         Primary::Play | Primary::PlayOffline => launch_game(ui, shared),
         Primary::Update | Primary::Retry => dispatch(ui, shared, Event::UpdateRequested),
         Primary::Restore => dispatch(ui, shared, Event::RecoveryRequested),
+        Primary::UpdateLauncher | Primary::RetryLauncher => {
+            dispatch(ui, shared, Event::LauncherUpdateRequested)
+        }
         Primary::InstallRuntime => dispatch(
             ui,
             shared,
@@ -3017,6 +3049,12 @@ mod tests {
             ])),
             Mode::Uninstall
         );
+        assert_eq!(
+            mode(&args(&["--replace-launcher", "--parent-pid", "42"])),
+            Mode::ReplaceLauncher
+        );
+        // Only as the first argument, so a game argument can never replace the launcher.
+        assert_eq!(mode(&args(&["-win", "--replace-launcher"])), Mode::Launcher);
         assert_eq!(mode(&args(&[])), Mode::Launcher);
         assert_eq!(
             mode(&args(&[

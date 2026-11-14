@@ -705,7 +705,8 @@ mod tests {
             s.easy_anticheat.product_id,
             "fc1cc0d936424212b645105f084d08b0"
         );
-        assert!(!s.launcher_updates.enabled);
+        // The required launcher self-update (LAUNCHER_LIFECYCLE 6) ships switched on.
+        assert!(s.launcher_updates.enabled);
         assert_eq!(s.community_patch.hash_versions.len(), 2);
         assert_eq!(s.path_overrides.len(), 2);
         assert_eq!(s.delete_before_update.len(), 14);
@@ -896,7 +897,7 @@ mod tests {
 
     #[test]
     fn launcher_update_source_must_be_a_plain_https_url() {
-        // Enabling needs nothing else: the Setup signature is always verified.
+        // Enabling needs nothing else: the exe signature is always verified.
         let s = mutated(|v| v["launcher_updates"]["enabled"] = serde_json::json!(true));
         assert!(s.validate().is_ok());
         for bad in [

@@ -769,7 +769,7 @@ fn save_launcher(
 }
 
 /// What [`install_exe`] changed, to finish or undo it.
-struct InstalledExe {
+pub(crate) struct InstalledExe {
     installed: PathBuf,
     replaced: PathBuf,
     /// The running exe was copied (it is not the installed one).
@@ -781,7 +781,7 @@ struct InstalledExe {
 impl InstalledExe {
     /// After the whole line succeeded: the replaced copy is no longer needed (when it is still
     /// running it stays until the next start, LAUNCHER_LIFECYCLE §6).
-    fn finish(&self) {
+    pub(crate) fn finish(&self) {
         if self.moved_old
             && let Err(error) = fs::remove_file(&self.replaced)
         {
@@ -796,7 +796,7 @@ impl InstalledExe {
     }
 
     /// After a later write failed: the copy goes and the copy from before comes back.
-    fn undo(&self) {
+    pub(crate) fn undo(&self) {
         if self.copied
             && let Err(error) = fs::remove_file(&self.installed)
         {
@@ -822,7 +822,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 /// and a rename (S15, LAUNCHER_LIFECYCLE §2.1 step 3). An installed copy from before is renamed to
 /// `GenOnlineLauncher.exe.old` first, the way self-update replaces it (§6; Windows allows renaming
 /// a running exe). Nothing is copied when the running exe already is the installed one.
-fn install_exe(running: &Path, paths: &AppPaths) -> io::Result<InstalledExe> {
+pub(crate) fn install_exe(running: &Path, paths: &AppPaths) -> io::Result<InstalledExe> {
     let installed = paths.installed_exe();
     let replaced = paths.replaced_exe();
     let mut done = InstalledExe {

@@ -97,7 +97,7 @@
     "product_id": "fc1cc0d936424212b645105f084d08b0"
   },
   "launcher_updates": {
-    "enabled": false,
+    "enabled": true,
     "source_url": "https://cdn.generals.online/launcher/installer-release.json"
   },
   "game_runtime": {

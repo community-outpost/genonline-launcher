@@ -228,6 +228,48 @@ pub fn running_images() -> io::Result<Vec<RunningImage>> {
     Ok(Vec::new())
 }
 
+/// Waits up to `timeout` for the process `pid` to exit on its own. A process that is already gone
+/// is not an error.
+#[cfg(windows)]
+pub fn wait_for_exit(pid: u32, timeout: Duration) -> io::Result<()> {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, WAIT_OBJECT_0},
+        System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject},
+    };
+    // SAFETY: the handle is checked before use and closed exactly once.
+    unsafe {
+        let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if process.is_null() {
+            let error = io::Error::last_os_error();
+            // ERROR_INVALID_PARAMETER: no such process (it already exited).
+            return if error.raw_os_error() == Some(87) {
+                Ok(())
+            } else {
+                Err(error)
+            };
+        }
+        let millis = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
+        let result = if WaitForSingleObject(process, millis) == WAIT_OBJECT_0 {
+            Ok(())
+        } else {
+            Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!("process {pid} did not exit"),
+            ))
+        };
+        CloseHandle(process);
+        result
+    }
+}
+
+#[cfg(not(windows))]
+pub fn wait_for_exit(_pid: u32, _timeout: Duration) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "waiting for a process is only implemented on Windows",
+    ))
+}
+
 /// Ends the process `pid` (`TerminateProcess`) and waits up to `timeout` for it to be gone. A
 /// process that is already gone is not an error.
 #[cfg(windows)]

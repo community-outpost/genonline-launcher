@@ -500,17 +500,61 @@ shipped, so nothing is migrated from it.)
 
 ## 6. Self-update
 
-1. The release manifest stays as today (`installer-release.json`, minisign signature with the
-   compiled-in public key); `format` becomes `exe` and the URL points to the signed
-   `GenOnlineLauncher.exe` instead of an NSIS Setup.
-2. The update is a queue item: download into `Updates\launcher-<version>\GenOnlineLauncher.exe`,
-   verify the signature and that the file's PE version equals the offered version and is newer than
-   the running one.
-3. Apply at the next start, or right away when the player clicks "Restart to update" and no game
-   runs: the launcher exits; the new exe, started with `--replace-launcher`, waits for the old
-   process, renames the installed exe to `GenOnlineLauncher.exe.old` (Windows allows renaming a file
-   that is in use), moves itself into place, updates `DisplayVersion`, and starts the installed exe.
-   The next start deletes `.old`. A failure renames `.old` back.
+**Required (decided 2026-11-14; implemented).** The launcher always runs the latest launcher
+release before it does anything to the game: a newer release is installed before any game update
+check, game update, Repair, Visual C++ runtime install or Play, so an online install is only
+ever updated and started by the newest launcher (`client.json` `schema_version`, PATCH_FORMAT 8,
+is the other safeguard: a launcher never breaks on a damaged or newer client file). There is no
+click and no way to skip it. Options stays open while the launcher is not current; its game
+actions (Repair, the runtime) are refused there too, the plain settings are not.
+
+1. **Manifest.** `installer-release.json` at `launcher_updates.source_url`, signed with the
+   compiled-in minisign key (`installer/updater.key.pub`). `platforms.windows-i686` has `format`
+   `exe` and a `url` to the signed `GenOnlineLauncher.exe` (same https origin as the manifest, no
+   redirects; the manifest at most 64 KiB, the exe at most 200 MiB). A manifest with any other
+   format (the old `nsis`), a pre-release version or a malformed body counts as **unavailable**.
+2. **Check first.** Entering the home (and every game exit) starts the launcher check; the game
+   update check, the Repair button, the runtime install and Play wait for it (`main_page`,
+   `LauncherUpdate`). Not newer → the game update check runs as before.
+3. **Newer release → update at once.** The launcher downloads the exe into memory, verifies the
+   signature and that the exe's PE version equals the offered version and is newer than the running
+   one, then writes it to `Updates\launcher-<version>\GenOnlineLauncher.exe` and starts that copy
+   with `--replace-launcher --parent-pid <pid> [--data-dir <dir>]`. The play bar and the hero
+   notice show the progress ("Downloading launcher update 1.0.14 · 42%", then "Restarting to update
+   the launcher…"); the primary button is busy and Options is off. The launcher then exits.
+4. **The replacing copy** refuses to run from anywhere but `Updates\launcher-<its own version>\`
+   below its data root, waits up to 60 s for the old process to exit, renames the installed exe to
+   `GenOnlineLauncher.exe.old` (Windows allows renaming a file that is in use), copies itself into
+   place through a temporary file and a rename, sets `DisplayVersion` of the uninstall entry, writes
+   `Updates\launcher-update-result.json` and starts the installed exe. A failure renames `.old`
+   back, writes a failed result and starts the installed (old) launcher. When the old launcher
+   does not close within 60 s nothing is replaced or started (it still runs). Right before it
+   starts the copy, the old launcher writes a failed result for that version itself, which the
+   copy overwrites: a copy that never runs or dies first (antivirus, bad arguments) still counts
+   as a failure at the next start, so the launcher is not closed for the same release again. A
+   failed result for a version this launcher already has is ignored. The next start deletes
+   `.old` and the staged `Updates\launcher-*` folders.
+5. **While a game runs** nothing is downloaded or replaced: a newer release found then waits; the
+   game exit checks again and the update starts.
+
+| Situation | What the player sees | Play |
+|---|---|---|
+| Release service unreachable (DNS, TLS, timeout, HTTP error) or its answer invalid (wrong format, bad JSON, other origin) | Nothing about the launcher; the game update check runs | As today: Play, or Play offline when the server is unreachable (PATCH_FORMAT 6.6) |
+| Newer release | The download and "Restarting to update the launcher…", then the new launcher | Blocked until the new launcher runs |
+| Download, signature, version or staging failed, or the replacing copy failed | "Launcher update failed · Try again" with the reason, and **Retry launcher update** | Blocked online. "Play offline" only while the server is unreachable (the rule of mandatory game updates) |
+| The previous run's replacement failed for version X | The same failure; X is **not** retried automatically (no restart loop), a newer release is | As above |
+| Launcher too old (PATCH_FORMAT 6.7) | The update as above; when no newer release can be found, "Launcher update required" and **Retry launcher update**, which checks again | Blocked online; "Play offline" only while the server is unreachable |
+
+- **No UAC prompt, ever.** The launcher, its staging folder and the uninstall entry are per user
+  (`%LOCALAPPDATA%`, HKCU), so the update runs unelevated and there is no prompt to decline. A
+  folder the user cannot write to fails like any other replacement error (row 3).
+- `launcher_updates.enabled` is a build-time release switch (embedded configuration, not a player
+  option), on in the shipped configuration. Off, or with an invalid source, the check reports
+  "up to date" at once and nothing is blocked.
+- Sandbox: with `--data-dir`, `GO_LAUNCHER_SELF_UPDATE_URL` points the check at another manifest
+  (plain http allowed); the replacing copy gets the same `--data-dir`. The release scripts still
+  publish the NSIS Setup (`format: "nsis"`), which this launcher treats as unavailable, until they
+  publish the signed exe (follow-up).
 
 ## 7. Uninstall
 
@@ -589,7 +633,7 @@ not built yet.
 | 3 | Helper `--apply-jobs` with per-job results (1.1) |
 | 4 | Onboarding Install step: downloads, then one batch (runtime, old launcher removal, first install) |
 | 5 | Self-install and uninstall (2.1, 7) |
-| 6 | Self-update of the exe (6) |
+| 6 | Self-update of the exe, required before any game work (6; implemented) |
 | 7 | The queue on the home screen: pause and throttle while playing, deferred administrator items (3, 4) |
 | 8 | Drop the NSIS packaging |
 

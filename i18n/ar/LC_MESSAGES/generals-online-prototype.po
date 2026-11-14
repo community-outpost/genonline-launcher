@@ -683,6 +683,10 @@ msgid "Launcher update failed · Try again"
 msgstr "فشل تحديث المشغّل · أعد المحاولة"
 
 #: src/text.rs
+msgid "Launcher update required"
+msgstr "يلزم تحديث المشغّل"
+
+#: src/text.rs
 msgid "Launcher update {version} available · Restart to update"
 msgstr "تحديث المشغّل {version} متاح · أعد التشغيل للتحديث"
 
@@ -821,6 +825,10 @@ msgstr "قرص أصلي"
 #: src/text.rs
 msgid "Retry"
 msgstr "أعد المحاولة"
+
+#: src/text.rs
+msgid "Retry launcher update"
+msgstr "أعد محاولة تحديث المشغّل"
 
 #: src/text.rs
 msgid "Retry update"
@@ -967,6 +975,10 @@ msgid "This action is not available on this page."
 msgstr "هذا الإجراء غير متاح في هذه الصفحة."
 
 #: src/text.rs
+msgid "This game release needs a newer launcher. Retry checks for it again."
+msgstr "يحتاج إصدار اللعبة هذا إلى مشغّل أحدث. إعادة المحاولة تبحث عنه مرة أخرى."
+
+#: src/text.rs
 msgid "Unable to check the service. Reopen Options to retry."
 msgstr "تعذّر فحص الخدمة. افتح الإعدادات مجددًا للمحاولة."
 
@@ -997,6 +1009,10 @@ msgstr "فشل التحديث · تمت استعادة التثبيت"
 #: src/text.rs
 msgid "Update failed · nothing was changed"
 msgstr "فشل التحديث · لم يتغير شيء"
+
+#: src/text.rs
+msgid "Update launcher"
+msgstr "حدّث المشغّل"
 
 #: src/text.rs
 msgid "Update service unavailable"

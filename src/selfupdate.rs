@@ -1,36 +1,49 @@
-//! Launcher self-update (porting spec section 5), built on `cargo-packager-updater`'s manifest
-//! format and installer start.
-//!
-//! The launcher is installed per user by the NSIS Setup that cargo-packager builds
-//! (`installer/`). It updates itself with that same Setup:
+//! Launcher self-update (LAUNCHER_LIFECYCLE §6). It is required: the home installs a newer
+//! launcher before the game update check, any game update, Repair or Play (`main_page`, the
+//! `LauncherUpdate` gate). The launcher replaces its own exe; no Setup and no elevation are
+//! involved (everything lives in the user's profile).
 //!
 //! 1. `SelfUpdateClient::check` reads the release manifest at `launcher_updates.source_url`
-//!    (`installer/package.ps1` writes it, see `installer/README.md`; the format is
-//!    cargo-packager-updater's: `version`, `notes`, `pub_date` and
-//!    `platforms.<target>.{url, signature, format: "nsis"}`, `windows-i686` for this 32-bit build;
-//!    the scripts also publish `windows-x86_64` for older 64-bit installs). The request has no redirects,
-//!    a 64 KiB cap and the source's origin rules.
-//! 2. `decide` offers the release only when updates are enabled and its version is strictly
-//!    greater than the running one (`running_version`, the Cargo package version).
-//! 3. On the user's click `SelfUpdateClient::download` fetches Setup (same origin, no redirects,
-//!    at most `MAX_SETUP_BYTES`, enforced from Content-Length and while streaming), verifies its
-//!    minisign signature against `PUBLIC_KEY` (`installer/updater.key.pub`, compiled in), and
-//!    then binds the version to the signed bytes: the PE version resource of Setup (written by
-//!    NSIS from the Cargo version) must equal the offered version and be newer than the running
-//!    one, so an older but validly signed Setup cannot be passed off as an update. There is no
-//!    unsigned path.
-//! 4. `SelfUpdateClient::install` hands the verified bytes to `cargo-packager-updater`, which
-//!    writes them to a temporary file, starts the NSIS Setup passively with `/P /R` (progress
-//!    window only, no questions) and exits this process. Setup replaces the files and starts
-//!    `GenOnlineLauncher.exe` again. Setup is never started while the game runs (`install_gate`).
+//!    (`installer-release.json`, cargo-packager-updater's static layout: `version`, `notes`,
+//!    `pub_date` and `platforms.windows-i686.{url, signature, format}`). Only `format: "exe"` is
+//!    accepted; anything else (the old `nsis`) is an invalid manifest, which the home treats like
+//!    an unreachable one. The request has no redirects, a 64 KiB cap and the source's origin
+//!    rules; the exe URL must share that origin.
+//! 2. `SelfUpdateClient::download` fetches the signed `GenOnlineLauncher.exe` (same origin, no
+//!    redirects, at most `MAX_EXE_BYTES`, enforced from Content-Length and while streaming),
+//!    verifies its minisign signature against `PUBLIC_KEY` (`installer/updater.key.pub`, compiled
+//!    in) and binds the version to the signed bytes: the exe's PE product version (stamped by
+//!    `build.rs` from the Cargo version) must equal the offered version and be newer than the
+//!    running one, so an older but validly signed exe cannot be passed off as an update. There is
+//!    no unsigned path.
+//! 3. `stage` writes the verified bytes to `Updates\launcher-<version>\GenOnlineLauncher.exe`
+//!    below the data root, and `start_replacing_copy` starts it with
+//!    `--replace-launcher --parent-pid <pid> [--data-dir <dir>]`; the launcher then exits.
+//! 4. `replace` is that copy: it waits for the old launcher to exit, checks that it runs from its
+//!    own staging folder and is newer than the installed exe, puts itself in place through
+//!    `install::install_exe` (the installed exe becomes `GenOnlineLauncher.exe.old`), sets
+//!    `DisplayVersion` of the uninstall entry, writes `Updates\launcher-update-result.json` and
+//!    starts the installed launcher. A failure restores the old exe and reports it the same way.
+//! 5. The next start reads that result (`take_last_result`) and deletes the `.old` exe and the
+//!    staging folders (`clean_up`).
 
-use crate::config::LauncherUpdates;
-use cargo_packager_updater::{
-    Config as UpdaterConfig, RemoteRelease, Update, UpdateFormat, WindowsConfig,
-    WindowsUpdateInstallMode, http::HeaderMap, semver,
+use crate::{
+    config::LauncherUpdates,
+    fsutil, install, log,
+    paths::{AppPaths, INSTALLED_EXE},
+    process,
+    uninstall::{self as uninstall_entry, EntryStore},
 };
 use reqwest::{blocking::Client, redirect};
-use std::{fmt, io, io::Read, path::Path, time::Duration};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    ffi::OsString,
+    fmt, fs, io,
+    io::Read,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 use url::Url;
 
 /// Log area of every self-update message.
@@ -38,14 +51,24 @@ pub const AREA: &str = "Launcher update";
 /// The updater public key (minisign, base64 as written by `cargo packager signer generate`).
 /// The matching private key lives outside the repository (`installer/README.md`).
 pub const PUBLIC_KEY: &str = include_str!("../installer/updater.key.pub");
-/// Sandbox only: the data directory the relaunched launcher must use (`--data-dir` cannot be
-/// passed through Setup, so it travels in the environment). Honoured like `--data-dir`.
-pub const RELAUNCH_DATA_DIR_ENV: &str = "GO_LAUNCHER_RELAUNCH_DATA_DIR";
 /// The release manifest is at most this large.
 pub const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
-/// A Setup larger than this is refused (the real one is about 12 MB). It is held in memory until
-/// its signature is verified, so the cap bounds that too.
-pub const MAX_SETUP_BYTES: u64 = 200 * 1024 * 1024;
+/// A launcher exe larger than this is refused (the real one is about 30 MB). It is held in memory
+/// until its signature is verified, so the cap bounds that too.
+pub const MAX_EXE_BYTES: u64 = 200 * 1024 * 1024;
+/// The manifest entry this 32-bit launcher reads.
+pub const PLATFORM: &str = "windows-i686";
+/// The only payload format the launcher installs: the signed exe itself.
+pub const FORMAT: &str = "exe";
+/// The first argument of the replacing copy.
+pub const ARG_REPLACE: &str = "--replace-launcher";
+const ARG_PARENT_PID: &str = "--parent-pid";
+const ARG_DATA_DIR: &str = "--data-dir";
+/// What the replacing copy reports to the next start, in `Updates\`.
+const RESULT_FILE: &str = "launcher-update-result.json";
+const STAGING_PREFIX: &str = "launcher-";
+/// How long the replacing copy waits for the old launcher to exit.
+const PARENT_TIMEOUT: Duration = Duration::from_secs(60);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
 const USER_AGENT: &str = crate::updater::client::USER_AGENT;
@@ -57,7 +80,7 @@ pub struct Version(pub [u16; 4]);
 
 impl Version {
     /// Three or four dot-separated decimal parts (a missing revision is 0). Signs, blanks,
-    /// empty parts and values above 65535 are rejected.
+    /// empty parts, pre-release or build suffixes and values above 65535 are rejected.
     pub fn parse(value: &str) -> Option<Self> {
         let parts: Vec<&str> = value.split('.').collect();
         if !(3..=4).contains(&parts.len()) {
@@ -71,26 +94,6 @@ impl Version {
             *slot = part.parse().ok()?;
         }
         Some(Self(out))
-    }
-
-    /// `major.minor.patch` of a semantic version; pre-release versions are not offered. Build
-    /// metadata is ignored.
-    pub fn from_semver(version: &semver::Version) -> Option<Self> {
-        if !version.pre.is_empty() {
-            return None;
-        }
-        let part = |n: u64| u16::try_from(n).ok();
-        Some(Self([
-            part(version.major)?,
-            part(version.minor)?,
-            part(version.patch)?,
-            0,
-        ]))
-    }
-
-    fn to_semver(self) -> semver::Version {
-        let [a, b, c, _] = self.0;
-        semver::Version::new(a.into(), b.into(), c.into())
     }
 
     /// `1.0.14` for `1.0.14.0`; the revision is shown only when it is not zero.
@@ -112,7 +115,7 @@ impl fmt::Display for Version {
 }
 
 /// The running launcher's version: the Cargo package version (also stamped into the PE
-/// FileVersion by `build.rs` and into Setup by cargo-packager).
+/// FileVersion by `build.rs`).
 pub fn running_version() -> Version {
     Version::parse(env!("CARGO_PKG_VERSION")).expect("the package version is major.minor.patch")
 }
@@ -124,11 +127,11 @@ pub enum SelfUpdateError {
     Check(String),
     /// The download failed (network, size cap, redirect).
     Download(String),
-    /// The signature is missing or wrong, or the signed Setup is not the offered, newer version.
+    /// The signature is missing or wrong, or the signed exe is not the offered, newer version.
     Verification(String),
     /// "Close Zero Hour before updating the launcher."
     GameRunning,
-    /// Setup could not be started.
+    /// The replacing copy could not be started.
     Install(String),
     Io(io::Error),
 }
@@ -139,13 +142,13 @@ impl fmt::Display for SelfUpdateError {
             Self::Check(detail) => {
                 write!(f, "The launcher release could not be checked ({detail})")
             }
-            Self::Download(detail) => write!(f, "The launcher setup download failed ({detail})"),
+            Self::Download(detail) => write!(f, "The launcher download failed ({detail})"),
             Self::Verification(detail) => {
-                write!(f, "The launcher setup was rejected ({detail})")
+                write!(f, "The downloaded launcher was rejected ({detail})")
             }
             Self::GameRunning => write!(f, "Close Zero Hour before updating the launcher."),
             Self::Install(detail) => {
-                write!(f, "The launcher setup could not be started ({detail})")
+                write!(f, "The new launcher could not be started ({detail})")
             }
             Self::Io(error) => write!(f, "{error}"),
         }
@@ -164,14 +167,14 @@ impl From<io::Error> for SelfUpdateError {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SelfUpdateConfig {
     pub enabled: bool,
-    /// The manifest URL; the Setup URL must share its origin.
+    /// The manifest URL; the exe URL must share its origin.
     pub source: Url,
-    /// Minisign public key (base64) the Setup signature must verify against.
+    /// Minisign public key (base64) the exe signature must verify against.
     pub public_key: String,
     /// Sandbox override only: plain http is accepted.
     pub allow_http: bool,
-    /// Largest Setup accepted (`MAX_SETUP_BYTES`; tests use a small value).
-    pub max_setup_bytes: u64,
+    /// Largest exe accepted (`MAX_EXE_BYTES`; tests use a small value).
+    pub max_exe_bytes: u64,
 }
 
 impl SelfUpdateConfig {
@@ -186,7 +189,7 @@ impl SelfUpdateConfig {
                 source,
                 public_key,
                 allow_http: true,
-                max_setup_bytes: MAX_SETUP_BYTES,
+                max_exe_bytes: MAX_EXE_BYTES,
             });
         }
         Url::parse(&settings.source_url).ok().map(|source| Self {
@@ -194,18 +197,34 @@ impl SelfUpdateConfig {
             source,
             public_key,
             allow_http: false,
-            max_setup_bytes: MAX_SETUP_BYTES,
+            max_exe_bytes: MAX_EXE_BYTES,
         })
     }
 }
 
-/// An offered release: the validated version and where to get the signed Setup.
+/// An offered release: the validated version and where to get the signed exe.
 #[derive(Clone, Debug)]
 pub struct Release {
     pub version: Version,
     pub notes: Option<String>,
-    setup_url: Url,
+    exe_url: Url,
     signature: String,
+}
+
+/// The manifest as published (unknown fields are ignored).
+#[derive(Deserialize)]
+struct Manifest {
+    version: String,
+    #[serde(default)]
+    notes: Option<String>,
+    platforms: BTreeMap<String, PlatformEntry>,
+}
+
+#[derive(Deserialize)]
+struct PlatformEntry {
+    url: String,
+    signature: String,
+    format: String,
 }
 
 /// `https` (http only for the sandbox), no user info, query or fragment, and the origin of `origin`.
@@ -219,28 +238,7 @@ fn url_allowed(value: &Url, origin: &Url, allow_http: bool) -> bool {
         && value.origin() == origin.origin()
 }
 
-/// What the launcher does with a fetched release.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Decision {
-    /// `launcher_updates.enabled` is off.
-    Disabled,
-    /// The release is not newer than the running launcher (never downgrade).
-    UpToDate,
-    /// Offer this version.
-    Offer(Version),
-}
-
-pub fn decide(enabled: bool, running: Version, available: Version) -> Decision {
-    if !enabled {
-        Decision::Disabled
-    } else if available > running {
-        Decision::Offer(available)
-    } else {
-        Decision::UpToDate
-    }
-}
-
-/// Setup closes and replaces the launcher: never while the game runs.
+/// The replacing copy closes and replaces the launcher: never while the game runs.
 pub fn install_gate(game_running: bool) -> Result<(), SelfUpdateError> {
     if game_running {
         Err(SelfUpdateError::GameRunning)
@@ -249,21 +247,21 @@ pub fn install_gate(game_running: bool) -> Result<(), SelfUpdateError> {
     }
 }
 
-/// The version of a Setup, from the PE version resource NSIS writes (`VIProductVersion`, taken
-/// from the Cargo package version): the fixed product version `major.minor.patch.build`.
-pub fn setup_version(setup: &[u8]) -> Result<Version, SelfUpdateError> {
+/// The version of a launcher exe, from its PE version resource (`build.rs` writes the Cargo
+/// package version): the fixed product version `major.minor.patch.build`.
+pub fn exe_version(exe: &[u8]) -> Result<Version, SelfUpdateError> {
     use pelite::PeFile;
     let reject = |detail: &str| SelfUpdateError::Verification(detail.to_owned());
-    let file = PeFile::from_bytes(setup).map_err(|_| reject("Setup is not a PE file"))?;
+    let file = PeFile::from_bytes(exe).map_err(|_| reject("the file is not a PE file"))?;
     let resources = file
         .resources()
-        .map_err(|_| reject("Setup has no resources"))?;
+        .map_err(|_| reject("the file has no resources"))?;
     let info = resources
         .version_info()
-        .map_err(|_| reject("Setup has no version resource"))?;
+        .map_err(|_| reject("the file has no version resource"))?;
     let fixed = info
         .fixed()
-        .ok_or_else(|| reject("Setup has no fixed version information"))?;
+        .ok_or_else(|| reject("the file has no fixed version information"))?;
     let v = fixed.dwProductVersion;
     Ok(Version([v.Major, v.Minor, v.Patch, v.Build]))
 }
@@ -286,7 +284,7 @@ fn verify_signature(data: &[u8], signature: &str, public_key: &str) -> Result<()
         .and_then(|text| minisign_verify::Signature::decode(&text).ok())
         .ok_or_else(|| reject("the release signature is malformed"))?;
     key.verify(data, &signature, true)
-        .map_err(|_| reject("the signature does not match the setup"))
+        .map_err(|_| reject("the signature does not match the download"))
 }
 
 /// The updater side: blocking calls, run them off the UI thread (`spawn_blocking`).
@@ -347,7 +345,7 @@ impl SelfUpdateClient {
     }
 
     /// Reads and validates the release manifest and returns the release when it is newer than
-    /// `running`. The Setup URL must use the manifest's origin.
+    /// `running`. The manifest must name a signed exe (`format: "exe"`) on the manifest's origin.
     pub fn check(&self, running: Version) -> Result<Option<Release>, SelfUpdateError> {
         let source = &self.config.source;
         let fail = SelfUpdateError::Check;
@@ -363,44 +361,42 @@ impl SelfUpdateClient {
             .send()
             .map_err(|e| fail(e.to_string()))?;
         let body = Self::read_capped(response, MAX_MANIFEST_BYTES, &|_, _| {}).map_err(fail)?;
-        let manifest: RemoteRelease =
+        let manifest: Manifest =
             serde_json::from_slice(&body).map_err(|e| fail(format!("invalid manifest: {e}")))?;
-        let target =
-            cargo_packager_updater::target().ok_or_else(|| fail("unsupported platform".into()))?;
-        let format = manifest.format(&target).map_err(|e| fail(e.to_string()))?;
-        if !matches!(format, UpdateFormat::Nsis) {
-            return Err(fail("the release is not an NSIS Setup".into()));
+        let entry = manifest
+            .platforms
+            .get(PLATFORM)
+            .ok_or_else(|| fail(format!("the release has no {PLATFORM} entry")))?;
+        if entry.format != FORMAT {
+            return Err(fail(format!(
+                "the release format is {:?}, this launcher installs only {FORMAT:?}",
+                entry.format
+            )));
         }
-        let version = Version::from_semver(&manifest.version)
+        let version = Version::parse(&manifest.version)
             .ok_or_else(|| fail("unsupported release version".into()))?;
         if version <= running {
             return Ok(None);
         }
-        let setup_url = manifest
-            .download_url(&target)
-            .map_err(|e| fail(e.to_string()))?
-            .clone();
-        if !url_allowed(&setup_url, source, self.config.allow_http) {
+        let exe_url = Url::parse(&entry.url).map_err(|e| fail(format!("invalid url: {e}")))?;
+        if !url_allowed(&exe_url, source, self.config.allow_http) {
             return Err(fail(
-                "the setup URL must use the source's origin without credentials, query or fragment"
+                "the launcher URL must use the source's origin without credentials, query or fragment"
                     .into(),
             ));
         }
-        let signature = manifest
-            .signature(&target)
-            .map_err(|e| fail(e.to_string()))?
-            .clone();
         Ok(Some(Release {
             version,
             notes: manifest.notes,
-            setup_url,
-            signature,
+            exe_url,
+            signature: entry.signature.clone(),
         }))
     }
 
-    /// Downloads Setup (capped), verifies its minisign signature and binds the offered version to
-    /// the signed bytes (see the module docs). `progress(received, total)` runs per chunk (total 0
-    /// when the server sends no length); `downloaded` runs once before the signature check.
+    /// Downloads the exe (capped), verifies its minisign signature and binds the offered version
+    /// to the signed bytes (see the module docs). `progress(received, total)` runs per chunk
+    /// (total 0 when the server sends no length); `downloaded` runs once before the signature
+    /// check.
     pub fn download(
         &self,
         release: &Release,
@@ -411,67 +407,361 @@ impl SelfUpdateClient {
         let fail = SelfUpdateError::Download;
         let response = Self::http(DOWNLOAD_TIMEOUT)
             .map_err(fail)?
-            .get(release.setup_url.clone())
+            .get(release.exe_url.clone())
             .header("Accept", "application/octet-stream")
             .send()
             .map_err(|e| fail(e.to_string()))?;
         let bytes =
-            Self::read_capped(response, self.config.max_setup_bytes, progress).map_err(fail)?;
+            Self::read_capped(response, self.config.max_exe_bytes, progress).map_err(fail)?;
         downloaded();
         verify_signature(&bytes, &release.signature, &self.config.public_key)?;
-        let embedded = setup_version(&bytes)?;
+        let embedded = exe_version(&bytes)?;
         if embedded != release.version || embedded <= running {
             return Err(SelfUpdateError::Verification(format!(
-                "the signed Setup is version {embedded}, but {} was offered and {running} is running",
+                "the signed launcher is version {embedded}, but {} was offered and {running} is running",
                 release.version
             )));
         }
         Ok(bytes)
     }
+}
 
-    /// Starts the NSIS Setup passively with a relaunch and exits this process; it returns only
-    /// when Setup could not be started. `bytes` must come from `download`. `relaunch_data_dir`
-    /// (a `--data-dir` sandbox) is handed to the relaunched launcher through
-    /// `RELAUNCH_DATA_DIR_ENV`.
-    pub fn install(
-        &self,
-        release: &Release,
-        bytes: Vec<u8>,
-        relaunch_data_dir: Option<&Path>,
-    ) -> Result<(), SelfUpdateError> {
-        if let Some(dir) = relaunch_data_dir {
-            // SAFETY: called on a worker thread just before the process exits; on Windows the
-            // environment block is accessed through thread-safe system calls.
-            unsafe { std::env::set_var(RELAUNCH_DATA_DIR_ENV, dir) };
-        }
-        let update = Update {
-            config: UpdaterConfig {
-                endpoints: vec![self.config.source.clone()],
-                pubkey: self.config.public_key.clone(),
-                windows: Some(WindowsConfig {
-                    installer_args: None,
-                    install_mode: Some(WindowsUpdateInstallMode::Passive),
-                }),
-            },
-            body: release.notes.clone(),
-            current_version: running_version().to_semver().to_string(),
-            version: release.version.to_semver().to_string(),
-            date: None,
-            target: cargo_packager_updater::target().unwrap_or_default(),
-            extract_path: std::env::current_exe()?
-                .parent()
-                .map(Path::to_path_buf)
-                .unwrap_or_default(),
-            download_url: release.setup_url.clone(),
-            signature: release.signature.clone(),
-            timeout: Some(DOWNLOAD_TIMEOUT),
-            headers: HeaderMap::new(),
-            format: UpdateFormat::Nsis,
-        };
-        update
-            .install(bytes)
-            .map_err(|e| SelfUpdateError::Install(e.to_string()))
+// ---- Staging and the replacing copy ------------------------------------------------------------
+
+fn updates_dir(paths: &AppPaths) -> PathBuf {
+    paths.local_root().join("Updates")
+}
+
+/// `<data root>\Updates\launcher-<version>\GenOnlineLauncher.exe`.
+pub fn staged_exe(paths: &AppPaths, version: Version) -> PathBuf {
+    updates_dir(paths)
+        .join(format!("{STAGING_PREFIX}{}", version.short()))
+        .join(INSTALLED_EXE)
+}
+
+/// Writes verified bytes (from `SelfUpdateClient::download`) into a fresh staging folder.
+pub fn stage(paths: &AppPaths, version: Version, bytes: &[u8]) -> io::Result<PathBuf> {
+    let exe = staged_exe(paths, version);
+    let folder = exe.parent().expect("the staged exe has a folder");
+    match fs::remove_dir_all(folder) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
     }
+    fs::create_dir_all(folder)?;
+    fsutil::atomic_write(&exe, bytes)?;
+    Ok(exe)
+}
+
+/// The arguments of the replacing copy.
+pub fn replace_args(parent_pid: u32, data_dir: Option<&Path>) -> Vec<OsString> {
+    let mut args: Vec<OsString> = vec![
+        ARG_REPLACE.into(),
+        ARG_PARENT_PID.into(),
+        parent_pid.to_string().into(),
+    ];
+    if let Some(dir) = data_dir {
+        args.push(ARG_DATA_DIR.into());
+        args.push(dir.as_os_str().to_owned());
+    }
+    args
+}
+
+/// Starts the staged exe as the replacing copy (unelevated, like this launcher), in its folder.
+pub fn start_replacing_copy(
+    staged: &Path,
+    parent_pid: u32,
+    data_dir: Option<&Path>,
+) -> Result<(), SelfUpdateError> {
+    std::process::Command::new(staged)
+        .args(replace_args(parent_pid, data_dir))
+        .current_dir(staged.parent().unwrap_or(Path::new(".")))
+        .spawn()
+        .map(drop)
+        .map_err(|e| SelfUpdateError::Install(e.to_string()))
+}
+
+/// Whether the command line starts the replacing copy (`--replace-launcher` first).
+pub fn is_replace_invocation(args: &[OsString]) -> bool {
+    args.first().is_some_and(|a| a == ARG_REPLACE)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReplaceArgs {
+    pub parent_pid: u32,
+    pub data_dir: Option<PathBuf>,
+}
+
+/// `--replace-launcher --parent-pid <pid> [--data-dir <absolute dir>]`, nothing else.
+pub fn parse_replace(args: &[OsString]) -> Result<ReplaceArgs, String> {
+    if !is_replace_invocation(args) {
+        return Err(format!("{ARG_REPLACE} must come first"));
+    }
+    let mut parent_pid = None;
+    let mut data_dir = None;
+    let mut rest = args[1..].iter();
+    while let Some(arg) = rest.next() {
+        let mut value = || {
+            rest.next()
+                .ok_or_else(|| format!("{} needs a value", arg.to_string_lossy()))
+        };
+        match arg.to_str() {
+            Some(ARG_PARENT_PID) if parent_pid.is_none() => {
+                let text = value()?;
+                parent_pid = Some(
+                    text.to_str()
+                        .and_then(|t| t.parse::<u32>().ok())
+                        .filter(|pid| *pid != 0)
+                        .ok_or_else(|| format!("invalid {ARG_PARENT_PID}"))?,
+                );
+            }
+            Some(ARG_DATA_DIR) if data_dir.is_none() => {
+                let dir = PathBuf::from(value()?);
+                if !dir.is_absolute() {
+                    return Err(format!("{ARG_DATA_DIR} must be absolute"));
+                }
+                data_dir = Some(dir);
+            }
+            _ => return Err(format!("unexpected argument {}", arg.to_string_lossy())),
+        }
+    }
+    Ok(ReplaceArgs {
+        parent_pid: parent_pid.ok_or_else(|| format!("{ARG_PARENT_PID} is required"))?,
+        data_dir,
+    })
+}
+
+/// What the replacing copy left for the next start.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReplaceResult {
+    /// The version that was being installed.
+    pub version: String,
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+fn result_path(paths: &AppPaths) -> PathBuf {
+    updates_dir(paths).join(RESULT_FILE)
+}
+
+fn write_result(paths: &AppPaths, result: &ReplaceResult) {
+    let json = serde_json::to_vec_pretty(result).expect("the result serializes");
+    if let Err(error) = fsutil::atomic_write(&result_path(paths), &json) {
+        log::error(AREA, "Could not write the launcher update result", &error);
+    }
+}
+
+/// Written by the launcher right before it starts the replacing copy: a failure for `version`
+/// that the copy overwrites with its real result. A copy that never runs (blocked by antivirus,
+/// invalid arguments) or dies before reporting so still shows as a failed update at the next
+/// start, which is then not retried automatically instead of closing the launcher again.
+pub fn record_attempt(paths: &AppPaths, version: Version) {
+    write_result(
+        paths,
+        &ReplaceResult {
+            version: version.short(),
+            ok: false,
+            message: Some("The new launcher did not finish replacing the old one.".into()),
+        },
+    );
+}
+
+/// Reads and removes the replacing copy's result; `None` when there is none (or it is unreadable,
+/// which is logged).
+pub fn take_last_result(paths: &AppPaths) -> Option<ReplaceResult> {
+    let path = result_path(paths);
+    let bytes = match fsutil::read_limited(&path, 4096) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
+        Err(error) => {
+            log::warning(AREA, &format!("Could not read {}: {error}", path.display()));
+            return None;
+        }
+    };
+    if let Err(error) = fs::remove_file(&path) {
+        log::warning(
+            AREA,
+            &format!("Could not remove {}: {error}", path.display()),
+        );
+    }
+    serde_json::from_slice(&bytes)
+        .map_err(|error| log::warning(AREA, &format!("Invalid launcher update result: {error}")))
+        .ok()
+}
+
+/// At every launcher start: the replaced exe and the staging folders of earlier updates go. A
+/// file that is still in use (the replacing copy exiting) stays until the next start.
+pub fn clean_up(paths: &AppPaths) {
+    match fs::remove_file(paths.replaced_exe()) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => log::info(
+            AREA,
+            &format!(
+                "{} stays until the next start: {error}",
+                paths.replaced_exe().display()
+            ),
+        ),
+        _ => {}
+    }
+    let Ok(entries) = fs::read_dir(updates_dir(paths)) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let staging = entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(STAGING_PREFIX);
+        // A link is never followed: only real folders of this launcher are removed.
+        let folder = entry
+            .file_type()
+            .is_ok_and(|t| t.is_dir() && !t.is_symlink());
+        if staging
+            && folder
+            && let Err(error) = fs::remove_dir_all(entry.path())
+        {
+            log::info(
+                AREA,
+                &format!(
+                    "{} stays until the next start: {error}",
+                    entry.path().display()
+                ),
+            );
+        }
+    }
+}
+
+/// What the replacing copy needs from the machine; faked in tests (no process is waited for or
+/// started, no registry is written).
+pub trait ReplaceSystem {
+    /// Waits until the process `pid` has exited; a process that is already gone is not an error.
+    fn wait_for_exit(&self, pid: u32, timeout: Duration) -> io::Result<()>;
+    /// Starts the installed launcher, unelevated, in `working_dir`.
+    fn start_launcher(&self, exe: &Path, args: &[OsString], working_dir: &Path) -> io::Result<()>;
+    /// The uninstall entry of these paths (none for a `--data-dir` sandbox).
+    fn entry(&self, paths: &AppPaths) -> Option<Box<dyn EntryStore>>;
+}
+
+/// The real machine.
+pub struct SystemReplace;
+
+impl ReplaceSystem for SystemReplace {
+    fn wait_for_exit(&self, pid: u32, timeout: Duration) -> io::Result<()> {
+        process::wait_for_exit(pid, timeout)
+    }
+
+    fn start_launcher(&self, exe: &Path, args: &[OsString], working_dir: &Path) -> io::Result<()> {
+        std::process::Command::new(exe)
+            .args(args)
+            .current_dir(working_dir)
+            .spawn()
+            .map(drop)
+    }
+
+    fn entry(&self, paths: &AppPaths) -> Option<Box<dyn EntryStore>> {
+        uninstall_entry::entry_store(paths)
+    }
+}
+
+/// The copy runs from `Updates\launcher-<its own version>\` of its data root, and is newer than
+/// the installed exe (an old staged copy started by hand must never downgrade the launcher).
+fn check_replacement(paths: &AppPaths, running: &Path, version: Version) -> Result<(), String> {
+    let expected = staged_exe(paths, version);
+    let same = match (fs::canonicalize(running), fs::canonicalize(&expected)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    };
+    if !same {
+        return Err(format!(
+            "the new launcher must run from {}, not {}",
+            expected.display(),
+            running.display()
+        ));
+    }
+    let installed = paths.installed_exe();
+    if let Ok(bytes) = fs::read(&installed)
+        && let Ok(current) = exe_version(&bytes)
+        && current >= version
+    {
+        return Err(format!(
+            "the installed launcher is already version {}",
+            current.short()
+        ));
+    }
+    Ok(())
+}
+
+/// Sets `DisplayVersion` of an existing uninstall entry; no entry, nothing to do.
+fn set_display_version(entry: &dyn EntryStore, version: Version) -> io::Result<()> {
+    let Some(mut values) = entry.read()? else {
+        return Ok(());
+    };
+    let value = crate::registry::Value::String(version.short());
+    match values.iter_mut().find(|(name, _)| name == "DisplayVersion") {
+        Some((_, slot)) => *slot = value,
+        None => values.push(("DisplayVersion".to_owned(), value)),
+    }
+    entry.write(&values)
+}
+
+/// The replacing copy (`--replace-launcher`): see the module docs. Returns the exit code: 0 when
+/// the new launcher is in place, 1 otherwise. The installed launcher (new, or the old one put
+/// back) is started in both cases, except when the old launcher never exited.
+pub fn replace(
+    args: &ReplaceArgs,
+    paths: &AppPaths,
+    running: &Path,
+    system: &dyn ReplaceSystem,
+) -> i32 {
+    let version = running_version();
+    log::info(
+        AREA,
+        &format!("Replacing the installed launcher with {}", version.short()),
+    );
+    let report = |ok: bool, message: Option<String>| {
+        write_result(
+            paths,
+            &ReplaceResult {
+                version: version.short(),
+                ok,
+                message,
+            },
+        );
+    };
+    if let Err(error) = system.wait_for_exit(args.parent_pid, PARENT_TIMEOUT) {
+        let message = format!("the old launcher did not close: {error}");
+        log::warning(AREA, &message);
+        report(false, Some(message));
+        return 1;
+    }
+    let outcome = (|| -> Result<(), String> {
+        check_replacement(paths, running, version)?;
+        let installed = install::install_exe(running, paths)
+            .map_err(|e| format!("could not replace the installed launcher: {e}"))?;
+        if let Some(entry) = system.entry(paths)
+            && let Err(error) = set_display_version(entry.as_ref(), version)
+        {
+            installed.undo();
+            return Err(format!(
+                "could not update the Apps & features entry: {error}"
+            ));
+        }
+        installed.finish();
+        Ok(())
+    })();
+    match &outcome {
+        Ok(()) => log::info(AREA, &format!("Launcher {} is in place", version.short())),
+        Err(message) => log::warning(AREA, &format!("Launcher update failed: {message}")),
+    }
+    report(outcome.is_ok(), outcome.as_ref().err().cloned());
+    let installed = paths.installed_exe();
+    let mut relaunch = Vec::new();
+    if let Some(dir) = &args.data_dir {
+        relaunch.push(ARG_DATA_DIR.into());
+        relaunch.push(dir.as_os_str().to_owned());
+    }
+    if let Err(error) = system.start_launcher(&installed, &relaunch, paths.local_root()) {
+        log::error(AREA, "Could not start the installed launcher", &error);
+    }
+    i32::from(outcome.is_err())
 }
 
 /// What the home shows about a launcher update (rendered by `text::launcher_update_notice`).
@@ -484,15 +774,14 @@ pub enum Notice {
         percent: u32,
     },
     Verifying(Version),
-    /// Setup is about to start; the launcher is closing.
+    /// The replacing copy is about to start; the launcher is closing.
     Starting(Version),
     /// The last attempt failed; a click retries.
     Failed(Version),
 }
 
 impl Notice {
-    /// Only an offer or a failed attempt can be clicked (and never while the game runs or a
-    /// game update is installed).
+    /// Only an offer or a failed attempt can be clicked (and never while the game runs).
     pub fn clickable(&self) -> bool {
         matches!(self, Self::Available(_) | Self::Failed(_))
     }
@@ -513,6 +802,7 @@ impl Notice {
 mod tests {
     use super::*;
     use base64::Engine;
+    use std::{cell::RefCell, sync::Mutex};
 
     #[test]
     fn versions_parse_compare_and_print() {
@@ -536,19 +826,11 @@ mod tests {
             " 1.0.0",
             "1.0.-1",
             "1.0.000001",
+            "1.0.14-beta.1",
+            "1.0.14+7",
         ] {
             assert_eq!(Version::parse(bad), None, "{bad}");
         }
-    }
-
-    #[test]
-    fn semver_conversion_rejects_prereleases_and_large_parts() {
-        let v = |s: &str| Version::from_semver(&semver::Version::parse(s).unwrap());
-        assert_eq!(v("1.0.14"), Some(Version([1, 0, 14, 0])));
-        assert_eq!(v("1.0.14+7"), Some(Version([1, 0, 14, 0])));
-        assert_eq!(v("1.0.14-beta.1"), None);
-        assert_eq!(v("1.0.70000"), None);
-        assert_eq!(Version([1, 0, 14, 0]).to_semver().to_string(), "1.0.14");
     }
 
     #[test]
@@ -573,14 +855,7 @@ mod tests {
     }
 
     #[test]
-    fn decisions() {
-        let running = Version([1, 0, 13, 0]);
-        let newer = Version([1, 0, 14, 0]);
-        let older = Version([1, 0, 12, 9]);
-        assert_eq!(decide(false, running, newer), Decision::Disabled);
-        assert_eq!(decide(true, running, newer), Decision::Offer(newer));
-        assert_eq!(decide(true, running, running), Decision::UpToDate);
-        assert_eq!(decide(true, running, older), Decision::UpToDate);
+    fn the_launcher_is_never_replaced_while_the_game_runs() {
         assert!(matches!(
             install_gate(true),
             Err(SelfUpdateError::GameRunning)
@@ -597,7 +872,7 @@ mod tests {
         let config = SelfUpdateConfig::new(&settings, None).unwrap();
         assert!(!config.enabled && !config.allow_http);
         assert_eq!(config.public_key, PUBLIC_KEY.trim());
-        assert_eq!(config.max_setup_bytes, MAX_SETUP_BYTES);
+        assert_eq!(config.max_exe_bytes, MAX_EXE_BYTES);
         let sandbox = SelfUpdateConfig::new(&settings, Some("http://127.0.0.1:1/r.json")).unwrap();
         assert!(sandbox.enabled && sandbox.allow_http);
         assert_eq!(sandbox.source.as_str(), "http://127.0.0.1:1/r.json");
@@ -608,15 +883,24 @@ mod tests {
     fn urls_must_share_the_https_origin_without_extras() {
         let origin = Url::parse("https://cdn.example.com/launcher/r.json").unwrap();
         let ok = |u: &str, http: bool| url_allowed(&Url::parse(u).unwrap(), &origin, http);
-        assert!(ok("https://cdn.example.com/launcher/Setup.exe", false));
-        assert!(!ok("https://evil.example.com/launcher/Setup.exe", false));
-        assert!(!ok("http://cdn.example.com/launcher/Setup.exe", false));
-        assert!(!ok("https://cdn.example.com/Setup.exe?x=1", false));
-        assert!(!ok("https://cdn.example.com/Setup.exe#x", false));
-        assert!(!ok("https://user@cdn.example.com/Setup.exe", false));
+        assert!(ok(
+            "https://cdn.example.com/launcher/GenOnlineLauncher.exe",
+            false
+        ));
+        assert!(!ok(
+            "https://evil.example.com/launcher/GenOnlineLauncher.exe",
+            false
+        ));
+        assert!(!ok(
+            "http://cdn.example.com/launcher/GenOnlineLauncher.exe",
+            false
+        ));
+        assert!(!ok("https://cdn.example.com/x.exe?x=1", false));
+        assert!(!ok("https://cdn.example.com/x.exe#x", false));
+        assert!(!ok("https://user@cdn.example.com/x.exe", false));
         let plain = Url::parse("http://127.0.0.1:8080/r.json").unwrap();
         assert!(url_allowed(
-            &Url::parse("http://127.0.0.1:8080/Setup.exe").unwrap(),
+            &Url::parse("http://127.0.0.1:8080/x.exe").unwrap(),
             &plain,
             true
         ));
@@ -624,9 +908,9 @@ mod tests {
     }
 
     #[test]
-    fn setup_version_rejects_non_pe_data() {
+    fn exe_version_rejects_non_pe_data() {
         assert!(matches!(
-            setup_version(b"not an executable"),
+            exe_version(b"not an executable"),
             Err(SelfUpdateError::Verification(_))
         ));
     }
@@ -648,5 +932,321 @@ mod tests {
         assert!(!Notice::None.clickable());
         assert_eq!(Notice::None.version(), None);
         assert_eq!(Notice::Failed(v).version(), Some(v));
+    }
+
+    // ---- The replacing copy ------------------------------------------------------------------
+
+    fn os(list: &[&str]) -> Vec<OsString> {
+        list.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn replace_arguments_round_trip_and_reject_anything_else() {
+        let dir = std::env::temp_dir();
+        let args = replace_args(42, Some(&dir));
+        assert!(is_replace_invocation(&args));
+        assert_eq!(
+            parse_replace(&args),
+            Ok(ReplaceArgs {
+                parent_pid: 42,
+                data_dir: Some(dir)
+            })
+        );
+        assert_eq!(
+            parse_replace(&replace_args(7, None)),
+            Ok(ReplaceArgs {
+                parent_pid: 7,
+                data_dir: None
+            })
+        );
+        for bad in [
+            &["--replace-launcher"][..],
+            &["--replace-launcher", "--parent-pid"],
+            &["--replace-launcher", "--parent-pid", "0"],
+            &["--replace-launcher", "--parent-pid", "x"],
+            &[
+                "--replace-launcher",
+                "--parent-pid",
+                "1",
+                "--parent-pid",
+                "2",
+            ],
+            &[
+                "--replace-launcher",
+                "--parent-pid",
+                "1",
+                "--data-dir",
+                "relative",
+            ],
+            &["--replace-launcher", "--parent-pid", "1", "-win"],
+            &["--parent-pid", "1", "--replace-launcher"],
+        ] {
+            assert!(parse_replace(&os(bad)).is_err(), "{bad:?}");
+        }
+        assert!(!is_replace_invocation(&os(&["-win", "--replace-launcher"])));
+    }
+
+    /// A sandbox with an installed "old" launcher and the running copy staged for `version`.
+    struct Sandbox {
+        _dir: tempfile::TempDir,
+        paths: AppPaths,
+        staged: PathBuf,
+    }
+
+    fn staged_sandbox(version: Version) -> Sandbox {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(dir.path());
+        fs::create_dir_all(paths.local_root()).unwrap();
+        fs::write(paths.installed_exe(), b"old launcher").unwrap();
+        let staged = stage(&paths, version, b"new launcher").unwrap();
+        Sandbox {
+            _dir: dir,
+            paths,
+            staged,
+        }
+    }
+
+    #[derive(Default)]
+    struct FakeSystem {
+        waited: RefCell<Vec<u32>>,
+        started: RefCell<Vec<(PathBuf, Vec<OsString>)>>,
+        parent_stuck: bool,
+        entry: Option<std::sync::Arc<FakeEntry>>,
+    }
+
+    #[derive(Default)]
+    struct FakeEntry {
+        values: Mutex<Option<Vec<(String, crate::registry::Value)>>>,
+        fail_write: bool,
+    }
+
+    impl EntryStore for std::sync::Arc<FakeEntry> {
+        fn read(&self) -> io::Result<Option<Vec<(String, crate::registry::Value)>>> {
+            Ok(self.values.lock().unwrap().clone())
+        }
+        fn write(&self, values: &[(String, crate::registry::Value)]) -> io::Result<()> {
+            if self.fail_write {
+                return Err(io::Error::other("registry write refused"));
+            }
+            *self.values.lock().unwrap() = Some(values.to_vec());
+            Ok(())
+        }
+        fn delete(&self) -> io::Result<()> {
+            unreachable!()
+        }
+    }
+
+    impl ReplaceSystem for FakeSystem {
+        fn wait_for_exit(&self, pid: u32, _timeout: Duration) -> io::Result<()> {
+            self.waited.borrow_mut().push(pid);
+            if self.parent_stuck {
+                Err(io::Error::new(io::ErrorKind::TimedOut, "still running"))
+            } else {
+                Ok(())
+            }
+        }
+        fn start_launcher(&self, exe: &Path, args: &[OsString], _dir: &Path) -> io::Result<()> {
+            self.started
+                .borrow_mut()
+                .push((exe.to_path_buf(), args.to_vec()));
+            Ok(())
+        }
+        fn entry(&self, _paths: &AppPaths) -> Option<Box<dyn EntryStore>> {
+            self.entry
+                .clone()
+                .map(|entry| Box::new(entry) as Box<dyn EntryStore>)
+        }
+    }
+
+    fn args(sandbox: &Sandbox) -> ReplaceArgs {
+        ReplaceArgs {
+            parent_pid: 4242,
+            data_dir: sandbox.paths.override_root().map(Path::to_path_buf),
+        }
+    }
+
+    #[test]
+    fn the_staged_copy_replaces_the_installed_launcher_and_starts_it() {
+        let sandbox = staged_sandbox(running_version());
+        let entry = std::sync::Arc::new(FakeEntry {
+            values: Mutex::new(Some(vec![
+                (
+                    "DisplayName".into(),
+                    crate::registry::Value::String("Generals Online".into()),
+                ),
+                (
+                    "DisplayVersion".into(),
+                    crate::registry::Value::String("1.0.0".into()),
+                ),
+            ])),
+            fail_write: false,
+        });
+        let system = FakeSystem {
+            entry: Some(entry.clone()),
+            ..FakeSystem::default()
+        };
+        let code = replace(&args(&sandbox), &sandbox.paths, &sandbox.staged, &system);
+        assert_eq!(code, 0);
+        // It waited for the old launcher before touching anything.
+        assert_eq!(*system.waited.borrow(), [4242]);
+        assert_eq!(
+            fs::read(sandbox.paths.installed_exe()).unwrap(),
+            b"new launcher"
+        );
+        assert!(!sandbox.paths.replaced_exe().exists());
+        let values = entry.values.lock().unwrap().clone().unwrap();
+        assert!(values.contains(&(
+            "DisplayVersion".into(),
+            crate::registry::Value::String(running_version().short())
+        )));
+        assert!(values.iter().any(|(name, _)| name == "DisplayName"));
+        // The installed launcher starts again, in the same sandbox.
+        assert_eq!(
+            *system.started.borrow(),
+            [(
+                sandbox.paths.installed_exe(),
+                os(&[
+                    "--data-dir",
+                    &sandbox.paths.override_root().unwrap().to_string_lossy()
+                ])
+            )]
+        );
+        // The next start learns it worked, once.
+        assert_eq!(
+            take_last_result(&sandbox.paths),
+            Some(ReplaceResult {
+                version: running_version().short(),
+                ok: true,
+                message: None
+            })
+        );
+        assert_eq!(take_last_result(&sandbox.paths), None);
+    }
+
+    #[test]
+    fn a_failed_entry_update_puts_the_old_launcher_back_and_reports_it() {
+        let sandbox = staged_sandbox(running_version());
+        let system = FakeSystem {
+            entry: Some(std::sync::Arc::new(FakeEntry {
+                values: Mutex::new(Some(Vec::new())),
+                fail_write: true,
+            })),
+            ..FakeSystem::default()
+        };
+        assert_eq!(
+            replace(&args(&sandbox), &sandbox.paths, &sandbox.staged, &system),
+            1
+        );
+        assert_eq!(
+            fs::read(sandbox.paths.installed_exe()).unwrap(),
+            b"old launcher"
+        );
+        assert!(!sandbox.paths.replaced_exe().exists());
+        // The old launcher starts and shows the failure.
+        assert_eq!(system.started.borrow().len(), 1);
+        let result = take_last_result(&sandbox.paths).unwrap();
+        assert!(!result.ok);
+        assert_eq!(result.version, running_version().short());
+        assert!(result.message.unwrap().contains("registry write refused"));
+    }
+
+    #[test]
+    fn a_copy_outside_its_staging_folder_changes_nothing() {
+        let sandbox = staged_sandbox(running_version());
+        let elsewhere = sandbox.paths.local_root().join("elsewhere.exe");
+        fs::write(&elsewhere, b"new launcher").unwrap();
+        let system = FakeSystem::default();
+        assert_eq!(
+            replace(&args(&sandbox), &sandbox.paths, &elsewhere, &system),
+            1
+        );
+        assert_eq!(
+            fs::read(sandbox.paths.installed_exe()).unwrap(),
+            b"old launcher"
+        );
+        assert!(!take_last_result(&sandbox.paths).unwrap().ok);
+        // A copy staged for another version than its own is refused the same way.
+        let other = staged_sandbox(Version([9, 9, 9, 0]));
+        let system = FakeSystem::default();
+        assert_eq!(
+            replace(&args(&other), &other.paths, &other.staged, &system),
+            1
+        );
+        assert_eq!(
+            fs::read(other.paths.installed_exe()).unwrap(),
+            b"old launcher"
+        );
+    }
+
+    #[test]
+    fn an_old_launcher_that_does_not_close_stops_the_replacement() {
+        let sandbox = staged_sandbox(running_version());
+        let system = FakeSystem {
+            parent_stuck: true,
+            ..FakeSystem::default()
+        };
+        assert_eq!(
+            replace(&args(&sandbox), &sandbox.paths, &sandbox.staged, &system),
+            1
+        );
+        assert_eq!(
+            fs::read(sandbox.paths.installed_exe()).unwrap(),
+            b"old launcher"
+        );
+        // Nothing is started next to a launcher that still runs.
+        assert!(system.started.borrow().is_empty());
+        assert!(!take_last_result(&sandbox.paths).unwrap().ok);
+    }
+
+    #[test]
+    fn staging_replaces_a_leftover_and_the_next_start_cleans_up() {
+        let sandbox = staged_sandbox(running_version());
+        // Staging again starts from an empty folder.
+        fs::write(sandbox.staged.with_file_name("junk"), b"x").unwrap();
+        let again = stage(&sandbox.paths, running_version(), b"newer bytes").unwrap();
+        assert_eq!(again, sandbox.staged);
+        assert!(!sandbox.staged.with_file_name("junk").exists());
+        assert_eq!(fs::read(&again).unwrap(), b"newer bytes");
+        assert!(
+            again.starts_with(sandbox.paths.local_root().join("Updates")),
+            "{again:?}"
+        );
+        // Other Updates content (game update staging, the result file) is not ours to remove.
+        let other = sandbox.paths.local_root().join("Updates").join("240117");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(sandbox.paths.replaced_exe(), b"replaced").unwrap();
+        clean_up(&sandbox.paths);
+        assert!(!sandbox.paths.replaced_exe().exists());
+        assert!(!again.parent().unwrap().exists());
+        assert!(other.exists());
+        assert_eq!(
+            fs::read(sandbox.paths.installed_exe()).unwrap(),
+            b"old launcher"
+        );
+    }
+
+    #[test]
+    fn a_copy_that_never_reports_leaves_the_recorded_failure() {
+        let sandbox = staged_sandbox(running_version());
+        record_attempt(&sandbox.paths, Version([1, 0, 99, 0]));
+        let result = take_last_result(&sandbox.paths).unwrap();
+        assert_eq!(result.version, "1.0.99");
+        assert!(!result.ok && result.message.is_some());
+        // A copy that runs overwrites it with its own result.
+        record_attempt(&sandbox.paths, running_version());
+        let system = FakeSystem::default();
+        assert_eq!(
+            replace(&args(&sandbox), &sandbox.paths, &sandbox.staged, &system),
+            0
+        );
+        assert!(take_last_result(&sandbox.paths).unwrap().ok);
+    }
+
+    #[test]
+    fn an_unreadable_result_is_dropped() {
+        let sandbox = staged_sandbox(running_version());
+        fs::write(result_path(&sandbox.paths), b"not json").unwrap();
+        assert_eq!(take_last_result(&sandbox.paths), None);
+        assert!(!result_path(&sandbox.paths).exists());
     }
 }

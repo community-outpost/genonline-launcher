@@ -1,14 +1,16 @@
 //! The self-update's trust rules against a local scripted HTTP server: signature, size caps,
-//! redirects and the binding of the offered version to the signed Setup.
+//! redirects, the manifest format and the binding of the offered version to the signed exe.
 //!
-//! The built `GenOnlineLauncher.exe` stands in for Setup: it is a PE file whose version resource carries the
-//! package version (stamped by `build.rs`, like NSIS stamps the real Setup), so
-//! `selfupdate::setup_version` can be exercised on real bytes. Signatures come from a throwaway key
-//! pair generated per test (`minisign`), formatted like `cargo packager signer`.
+//! The built `GenOnlineLauncher.exe` is the payload: a PE file whose version resource carries the
+//! package version (stamped by `build.rs`), so `selfupdate::exe_version` is exercised on real
+//! bytes. Signatures come from a throwaway key pair generated per test (`minisign`), formatted
+//! like `cargo packager signer`. Nothing is started and no real folder is touched.
 
 use base64::Engine;
-use generals_online_prototype::selfupdate::{
-    self, SelfUpdateClient, SelfUpdateConfig, SelfUpdateError, Version,
+use generals_online_prototype::{
+    paths::AppPaths,
+    selfupdate::{self, SelfUpdateClient, SelfUpdateConfig, SelfUpdateError, Version},
+    uninstall::EntryStore,
 };
 use std::{
     io::{Cursor, Read, Write},
@@ -152,24 +154,26 @@ fn version(text: &str) -> Version {
     Version::parse(text).unwrap()
 }
 
-/// The Setup stand-in and its package version.
+/// The built launcher, the payload of every release here.
 fn setup_bytes() -> Vec<u8> {
     std::fs::read(env!("CARGO_BIN_EXE_GenOnlineLauncher")).expect("the built GenOnlineLauncher.exe")
 }
 
-fn manifest(offered: &str, setup_url: &str, signature: &str) -> String {
+fn manifest_with(offered: &str, setup_url: &str, signature: &str, format: &str) -> String {
     serde_json::json!({
         "version": offered,
         "notes": "test",
-        "pub_date": "2026-10-29T12:00:00Z",
-        // As the release scripts publish it: the 32-bit launcher reads windows-i686, launchers
-        // installed before the switch to 32-bit read windows-x86_64; both get the same Setup.
+        "pub_date": "2026-11-14T12:00:00Z",
+        // The 32-bit launcher reads windows-i686 only.
         "platforms": {
-            "windows-i686": { "url": setup_url, "signature": signature, "format": "nsis" },
-            "windows-x86_64": { "url": setup_url, "signature": signature, "format": "nsis" }
+            "windows-i686": { "url": setup_url, "signature": signature, "format": format }
         }
     })
     .to_string()
+}
+
+fn manifest(offered: &str, setup_url: &str, signature: &str) -> String {
+    manifest_with(offered, setup_url, signature, "exe")
 }
 
 fn client(server: &Server, key: &TestKey, max_setup_bytes: u64) -> SelfUpdateClient {
@@ -178,11 +182,11 @@ fn client(server: &Server, key: &TestKey, max_setup_bytes: u64) -> SelfUpdateCli
         source: Url::parse(&server.url("/launcher/installer-release.json")).unwrap(),
         public_key: key.public.clone(),
         allow_http: true,
-        max_setup_bytes,
+        max_exe_bytes: max_setup_bytes,
     })
 }
 
-const SETUP_PATH: &str = "/launcher/GeneralsOnlineSetup.exe";
+const SETUP_PATH: &str = "/launcher/GenOnlineLauncher-test.exe";
 
 /// Serves a manifest offering `offered` for `payload` signed with `signature`.
 fn serve(server: &Server, offered: &str, signature: &str, payload: Reply) {
@@ -201,9 +205,9 @@ fn download(client: &SelfUpdateClient, running: &str) -> Result<Vec<u8>, SelfUpd
 }
 
 #[test]
-fn the_stand_in_setup_carries_the_package_version() {
+fn the_built_launcher_carries_the_package_version() {
     assert_eq!(
-        selfupdate::setup_version(&setup_bytes()).unwrap(),
+        selfupdate::exe_version(&setup_bytes()).unwrap(),
         selfupdate::running_version()
     );
 }
@@ -310,11 +314,7 @@ fn an_oversized_content_length_is_rejected_before_reading() {
         &key.sign(b"x"),
         Reply::AnnounceOnly(10_000_000_000),
     );
-    let error = download(
-        &client(&server, &key, selfupdate::MAX_SETUP_BYTES),
-        "1.0.12",
-    )
-    .unwrap_err();
+    let error = download(&client(&server, &key, selfupdate::MAX_EXE_BYTES), "1.0.12").unwrap_err();
     assert!(matches!(error, SelfUpdateError::Download(_)), "{error}");
     assert!(error.to_string().contains("announces more than"), "{error}");
 }
@@ -411,4 +411,94 @@ fn http_errors_and_garbage_manifests_fail_the_check() {
             .check(version("1.0.12"))
             .is_err()
     );
+}
+
+#[test]
+fn only_a_signed_exe_release_is_accepted() {
+    // The NSIS Setup the release scripts published before (or any other format) is not offered:
+    // the check fails, which the home treats like an unreachable release service.
+    let (key, server) = (TestKey::generate(), Server::start());
+    for format in ["nsis", "msi", ""] {
+        server.route(
+            "/launcher/installer-release.json",
+            Reply::Body(
+                manifest_with("1.99.0", &server.url(SETUP_PATH), &key.sign(b"x"), format)
+                    .into_bytes(),
+            ),
+        );
+        let error = client(&server, &key, 1000)
+            .check(version("1.0.12"))
+            .unwrap_err();
+        assert!(matches!(error, SelfUpdateError::Check(_)), "{error}");
+        assert!(error.to_string().contains("format"), "{error}");
+    }
+    // No entry for this platform.
+    server.route(
+        "/launcher/installer-release.json",
+        Reply::Body(
+            serde_json::json!({
+                "version": "1.99.0",
+                "platforms": { "windows-x86_64": {
+                    "url": server.url(SETUP_PATH), "signature": "x", "format": "exe"
+                } }
+            })
+            .to_string()
+            .into_bytes(),
+        ),
+    );
+    let error = client(&server, &key, 1000)
+        .check(version("1.0.12"))
+        .unwrap_err();
+    assert!(error.to_string().contains("windows-i686"), "{error}");
+    // Pre-release versions are never offered.
+    server.route(
+        "/launcher/installer-release.json",
+        Reply::Body(manifest("1.99.0-beta.1", &server.url(SETUP_PATH), "x").into_bytes()),
+    );
+    assert!(
+        client(&server, &key, 1000)
+            .check(version("1.0.12"))
+            .is_err()
+    );
+}
+
+/// The replacing copy, with nothing waited for or started and no registry entry.
+struct NoSystem;
+
+impl selfupdate::ReplaceSystem for NoSystem {
+    fn wait_for_exit(&self, _pid: u32, _timeout: std::time::Duration) -> std::io::Result<()> {
+        Ok(())
+    }
+    fn start_launcher(
+        &self,
+        _exe: &std::path::Path,
+        _args: &[std::ffi::OsString],
+        _working_dir: &std::path::Path,
+    ) -> std::io::Result<()> {
+        Ok(())
+    }
+    fn entry(&self, _paths: &AppPaths) -> Option<Box<dyn EntryStore>> {
+        None
+    }
+}
+
+#[test]
+fn a_staged_copy_never_replaces_an_installed_launcher_of_its_own_version_or_newer() {
+    // A staged copy started by hand (or left over) must not downgrade the launcher: the built
+    // launcher stands in for an installed one of exactly the running version.
+    let dir = tempfile::tempdir().unwrap();
+    let paths = AppPaths::with_data_dir(dir.path());
+    std::fs::create_dir_all(paths.local_root()).unwrap();
+    let installed = setup_bytes();
+    std::fs::write(paths.installed_exe(), &installed).unwrap();
+    let staged = selfupdate::stage(&paths, selfupdate::running_version(), b"staged").unwrap();
+    let args = selfupdate::ReplaceArgs {
+        parent_pid: 1,
+        data_dir: Some(dir.path().to_path_buf()),
+    };
+    assert_eq!(selfupdate::replace(&args, &paths, &staged, &NoSystem), 1);
+    assert_eq!(std::fs::read(paths.installed_exe()).unwrap(), installed);
+    let result = selfupdate::take_last_result(&paths).unwrap();
+    assert!(!result.ok);
+    assert!(result.message.unwrap().contains("already version"));
 }
