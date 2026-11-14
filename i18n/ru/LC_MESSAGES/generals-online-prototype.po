@@ -606,7 +606,7 @@ msgstr "Generals Online для Zero Hour"
 msgid "Generals Online is in your Start menu."
 msgstr "Generals Online есть в меню «Пуск»."
 
-#: src/text.rs
+#: src/text.rs ui/screens/options.slint
 msgid "Generals Online launcher"
 msgstr "Лаунчер Generals Online"
 
@@ -1452,6 +1452,10 @@ msgstr[1] "открытых лобби"
 msgstr[2] "открытых лобби"
 
 #: ui/screens/options.slint
+msgid "About"
+msgstr "О программе"
+
+#: ui/screens/options.slint
 msgid "Anti-cheat service"
 msgstr "Служба античита"
 
@@ -1466,6 +1470,10 @@ msgstr "Применяется сразу и сохраняется для эт�
 #: ui/screens/options.slint
 msgid "Apply"
 msgstr "Применить"
+
+#: ui/screens/options.slint
+msgid "Back to About"
+msgstr "Назад к разделу «О программе»"
 
 #: ui/screens/options.slint
 msgid "Community patch"
@@ -1508,6 +1516,10 @@ msgid "Discard unapplied changes on all pages ({})? Saved settings stay as they 
 msgstr "Отменить непримененные изменения на всех страницах ({})? Сохранённые настройки останутся без изменений."
 
 #: ui/screens/options.slint
+msgid "Epic Games, Inc. · for Easy Anti-Cheat and EOS P2P · third-party notices"
+msgstr "Epic Games, Inc. · для Easy Anti-Cheat и EOS P2P · уведомления о стороннем ПО"
+
+#: ui/screens/options.slint
 msgid "Executable: {}"
 msgstr "Исполняемый файл: {}"
 
@@ -1518,6 +1530,18 @@ msgstr "Устранение проблем"
 #: ui/screens/options.slint
 msgid "Folders"
 msgstr "Папки"
+
+#: ui/screens/options.slint
+msgid "GNU General Public License, version 3"
+msgstr "GNU General Public License, версия 3"
+
+#: ui/screens/options.slint
+msgid "Generals Online is free software: you may share and change it under the GPL. It comes without any warranty."
+msgstr "Generals Online — свободное программное обеспечение: вы можете распространять и изменять его на условиях GPL. Оно предоставляется без каких-либо гарантий."
+
+#: ui/screens/options.slint
+msgid "Generals Online is not made or endorsed by Electronic Arts. Command & Conquer, Generals and Zero Hour are trademarks of Electronic Arts Inc."
+msgstr "Generals Online не создаётся и не одобряется Electronic Arts. Command & Conquer, Generals и Zero Hour — товарные знаки Electronic Arts Inc."
 
 #: ui/screens/options.slint
 msgid "Installation integrity"
@@ -1540,8 +1564,16 @@ msgid "Latest release"
 msgstr "Последний релиз"
 
 #: ui/screens/options.slint
+msgid "License"
+msgstr "Лицензия"
+
+#: ui/screens/options.slint
 msgid "Live status"
 msgstr "Состояние сервера"
+
+#: ui/screens/options.slint
+msgid "Lucide Icons and Contributors · ISC License"
+msgstr "Lucide Icons и участники · лицензия ISC"
 
 #: ui/screens/options.slint
 msgid "Network connection"
@@ -1616,8 +1648,24 @@ msgid "Running…"
 msgstr "Выполняется…"
 
 #: ui/screens/options.slint
+msgid "Rust packages"
+msgstr "Пакеты Rust"
+
+#: ui/screens/options.slint
+msgid "Source code"
+msgstr "Исходный код"
+
+#: ui/screens/options.slint
 msgid "Stay"
 msgstr "Остаться"
+
+#: ui/screens/options.slint
+msgid "The Noto Project Authors · SIL Open Font License 1.1"
+msgstr "Авторы проекта Noto · SIL Open Font License 1.1"
+
+#: ui/screens/options.slint
+msgid "Third-party software"
+msgstr "Стороннее ПО"
 
 #: ui/screens/options.slint
 msgid "Troubleshooting"
@@ -1636,6 +1684,22 @@ msgid "Used when the game starts online; applies at the next launch"
 msgstr "Используется при запуске игры онлайн; применяется при следующем запуске"
 
 #: ui/screens/options.slint
+msgid "Valve Corporation · in the game client · BSD 3-Clause License"
+msgstr "Valve Corporation · в игровом клиенте · лицензия BSD 3-Clause"
+
+#: ui/screens/options.slint
+msgid "Version"
+msgstr "Версия"
+
+#: ui/screens/options.slint
+msgid "View"
+msgstr "Открыть"
+
+#: ui/screens/options.slint
+msgid "View the license of {}"
+msgstr "Открыть лицензию {}"
+
+#: ui/screens/options.slint
 msgid "Visual C++ runtime (x86)"
 msgstr "Среда Visual C++ (x86)"
 
@@ -1650,6 +1714,10 @@ msgstr "Есть непримененные изменения: {}. Отмени
 #: ui/screens/options.slint
 msgid "You have unapplied changes in: {}. Discard them and return to the launcher?"
 msgstr "Есть непримененные изменения: {}. Отменить их и вернуться в лаунчер?"
+
+#: ui/screens/options.slint
+msgid "{} open-source packages built into the launcher"
+msgstr "Пакеты с открытым исходным кодом в лаунчере: {}"
 
 #: ui/screens/settings-tabs.slint
 msgid "-100 keeps automatic resolution scaling"

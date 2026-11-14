@@ -21,6 +21,7 @@ pub mod integrity;
 pub mod inventory;
 pub mod jobpipe;
 pub mod legacy;
+pub mod licenses;
 pub mod log;
 pub mod main_page;
 pub mod mapcache;

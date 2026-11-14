@@ -618,7 +618,7 @@ msgstr "نسخة Generals Online للعبة Zero Hour"
 msgid "Generals Online is in your Start menu."
 msgstr "أصبح Generals Online في قائمة ابدأ."
 
-#: src/text.rs
+#: src/text.rs ui/screens/options.slint
 msgid "Generals Online launcher"
 msgstr "مشغّل Generals Online"
 
@@ -1467,6 +1467,10 @@ msgstr[4] "ردهة مفتوحة"
 msgstr[5] "ردهة مفتوحة"
 
 #: ui/screens/options.slint
+msgid "About"
+msgstr "حول"
+
+#: ui/screens/options.slint
 msgid "Anti-cheat service"
 msgstr "خدمة مكافحة الغش"
 
@@ -1481,6 +1485,10 @@ msgstr "يُطبَّق فورًا ويُحفظ لهذا المشغّل"
 #: ui/screens/options.slint
 msgid "Apply"
 msgstr "تطبيق"
+
+#: ui/screens/options.slint
+msgid "Back to About"
+msgstr "العودة إلى «حول»"
 
 #: ui/screens/options.slint
 msgid "Community patch"
@@ -1523,6 +1531,10 @@ msgid "Discard unapplied changes on all pages ({})? Saved settings stay as they 
 msgstr "تجاهل التغييرات غير المطبّقة في كل الصفحات ({})؟ تبقى الإعدادات المحفوظة كما هي."
 
 #: ui/screens/options.slint
+msgid "Epic Games, Inc. · for Easy Anti-Cheat and EOS P2P · third-party notices"
+msgstr "Epic Games, Inc. · لـ Easy Anti-Cheat وEOS P2P · إشعارات البرامج الخارجية"
+
+#: ui/screens/options.slint
 msgid "Executable: {}"
 msgstr "الملف التنفيذي: {}"
 
@@ -1533,6 +1545,18 @@ msgstr "حل مشكلة"
 #: ui/screens/options.slint
 msgid "Folders"
 msgstr "المجلدات"
+
+#: ui/screens/options.slint
+msgid "GNU General Public License, version 3"
+msgstr "رخصة GNU العمومية، الإصدار 3"
+
+#: ui/screens/options.slint
+msgid "Generals Online is free software: you may share and change it under the GPL. It comes without any warranty."
+msgstr "Generals Online برنامج حر: يمكنك مشاركته وتعديله وفق رخصة GPL. ويُقدَّم دون أي ضمان."
+
+#: ui/screens/options.slint
+msgid "Generals Online is not made or endorsed by Electronic Arts. Command & Conquer, Generals and Zero Hour are trademarks of Electronic Arts Inc."
+msgstr "لا تُطوِّر Electronic Arts لعبة Generals Online ولا تؤيدها. Command & Conquer وGenerals وZero Hour علامات تجارية لشركة Electronic Arts Inc."
 
 #: ui/screens/options.slint
 msgid "Installation integrity"
@@ -1555,8 +1579,16 @@ msgid "Latest release"
 msgstr "آخر إصدار"
 
 #: ui/screens/options.slint
+msgid "License"
+msgstr "الترخيص"
+
+#: ui/screens/options.slint
 msgid "Live status"
 msgstr "الحالة المباشرة"
+
+#: ui/screens/options.slint
+msgid "Lucide Icons and Contributors · ISC License"
+msgstr "Lucide Icons والمساهمون · رخصة ISC"
 
 #: ui/screens/options.slint
 msgid "Network connection"
@@ -1631,8 +1663,24 @@ msgid "Running…"
 msgstr "جارٍ التشغيل…"
 
 #: ui/screens/options.slint
+msgid "Rust packages"
+msgstr "حزم Rust"
+
+#: ui/screens/options.slint
+msgid "Source code"
+msgstr "الشيفرة المصدرية"
+
+#: ui/screens/options.slint
 msgid "Stay"
 msgstr "البقاء"
+
+#: ui/screens/options.slint
+msgid "The Noto Project Authors · SIL Open Font License 1.1"
+msgstr "مؤلفو مشروع Noto · رخصة SIL Open Font License 1.1"
+
+#: ui/screens/options.slint
+msgid "Third-party software"
+msgstr "برامج من جهات خارجية"
 
 #: ui/screens/options.slint
 msgid "Troubleshooting"
@@ -1651,6 +1699,22 @@ msgid "Used when the game starts online; applies at the next launch"
 msgstr "يُستخدم عند تشغيل اللعبة عبر الإنترنت؛ يُطبَّق في التشغيل التالي"
 
 #: ui/screens/options.slint
+msgid "Valve Corporation · in the game client · BSD 3-Clause License"
+msgstr "Valve Corporation · في عميل اللعبة · رخصة BSD 3-Clause"
+
+#: ui/screens/options.slint
+msgid "Version"
+msgstr "الإصدار"
+
+#: ui/screens/options.slint
+msgid "View"
+msgstr "عرض"
+
+#: ui/screens/options.slint
+msgid "View the license of {}"
+msgstr "عرض ترخيص {}"
+
+#: ui/screens/options.slint
 msgid "Visual C++ runtime (x86)"
 msgstr "بيئة تشغيل ⁦Visual C++⁩ (x86)"
 
@@ -1665,6 +1729,10 @@ msgstr "لديك تغييرات غير مطبّقة في: {}. تجاهلها و�
 #: ui/screens/options.slint
 msgid "You have unapplied changes in: {}. Discard them and return to the launcher?"
 msgstr "لديك تغييرات غير مطبّقة في: {}. تجاهلها والعودة إلى المشغّل؟"
+
+#: ui/screens/options.slint
+msgid "{} open-source packages built into the launcher"
+msgstr "حزم مفتوحة المصدر مضمّنة في المشغّل: {}"
 
 #: ui/screens/settings-tabs.slint
 msgid "-100 keeps automatic resolution scaling"

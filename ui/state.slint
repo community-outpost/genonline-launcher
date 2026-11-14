@@ -101,3 +101,17 @@ export global Prefs {
     callback undo-reset();
     callback open-replays();
 }
+
+// Options › About: the launcher version and the license texts. Written by src/options_ui.rs.
+export global About {
+    in property <string> version;
+    // The number of Rust packages in the notices file.
+    in property <int> packages;
+    // -1 shows the list; otherwise the entry whose text is open (`licenses::Notice::ALL` order).
+    in-out property <int> viewing: -1;
+    // The lines of the open text.
+    in property <[string]> lines;
+    // Opens entry `index`: the owner fills `lines`, then sets `viewing`.
+    callback view(int);
+    callback open-source();
+}

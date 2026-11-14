@@ -4,10 +4,10 @@ import { InstallerScreen } from "screens/installer.slint";
 import { LauncherScreen } from "screens/launcher.slint";
 import { GameRow, ReadyRow, DiagItem, PrefValues } from "types.slint";
 import { Render } from "components/radar.slint";
-import { Diagnostics, ContentInfo, Prefs } from "state.slint";
+import { Diagnostics, ContentInfo, Prefs, About } from "state.slint";
 import { Chrome } from "components/window.slint";
 
-export { Theme, Locale, Render, Chrome, GameRow, ReadyRow, DiagItem, PrefValues, Diagnostics, ContentInfo, Prefs }
+export { Theme, Locale, Render, Chrome, GameRow, ReadyRow, DiagItem, PrefValues, Diagnostics, ContentInfo, Prefs, About }
 
 export component App inherits Window {
     title: "Generals Online";
@@ -137,7 +137,7 @@ export component App inherits Window {
     // Launcher self-update notice of the home (empty hides it) and whether it can be clicked.
     in property <string> launcher-update-text;
     in property <bool> launcher-update-enabled;
-    // Launcher stage only: 0 home, 1 options. Options tab: 0 Gameplay ... 5 Troubleshooting.
+    // Launcher stage only: 0 home, 1 options. Options tab: 0 Gameplay ... 5 Troubleshooting, 6 About.
     in-out property <int> launcher-view: 0;
     in-out property <int> options-tab: 1;
     // Screenshot fixture only: the question open in the Options action bar.

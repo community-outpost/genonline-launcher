@@ -3,14 +3,14 @@
 //! hashing, file copies) runs on the tokio runtime or a blocking worker; results come back to
 //! the UI thread through `slint::spawn_local`.
 
-use crate::{App, ContentInfo, DiagItem, Diagnostics, Shared, State, set_text};
+use crate::{About, App, ContentInfo, DiagItem, Diagnostics, Shared, State, set_text};
 use generals_online_prototype::{
     app_state,
     diagnostics::{
         self, Context, DiagnosticsResult, net::Endpoints, report, system::SystemMachine, view,
     },
     integrity::{self, IntegrityResult},
-    log, mapcache,
+    licenses, log, mapcache,
     options_text::{self, Latest},
     patch::PatchDetector,
     process, shell, text, tr,
@@ -638,4 +638,31 @@ pub fn wire(ui: &App, state: &State) {
     c.on_open_patch_page(move || open_patch_page(&shared));
     let shared = state.clone();
     c.on_open_folder(move |kind| open_known_folder(&shared, kind.as_str()));
+
+    wire_about(ui);
+}
+
+/// Options › About: the version, the package count and the license viewer.
+fn wire_about(ui: &App) {
+    let about = ui.global::<About>();
+    about.set_version(env!("CARGO_PKG_VERSION").into());
+    about.set_packages(i32::try_from(licenses::rust_package_count()).unwrap_or(i32::MAX));
+    let weak = ui.as_weak();
+    about.on_view(move |index| {
+        let (Some(ui), Some(notice)) = (weak.upgrade(), licenses::Notice::from_index(index)) else {
+            return;
+        };
+        let lines: Vec<slint::SharedString> = notice.lines().into_iter().map(Into::into).collect();
+        let about = ui.global::<About>();
+        about.set_lines(ModelRc::new(VecModel::from(lines)));
+        about.set_viewing(index);
+    });
+    about.on_open_source(|| {
+        if let Err(error) = shell::open_url(licenses::SOURCE_URL) {
+            log::warning(
+                "Options",
+                &format!("Could not open the source code page: {error}"),
+            );
+        }
+    });
 }

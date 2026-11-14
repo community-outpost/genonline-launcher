@@ -601,7 +601,7 @@ msgstr ""
 msgid "Generals Online is in your Start menu."
 msgstr ""
 
-#: src/text.rs
+#: src/text.rs ui/screens/options.slint
 msgid "Generals Online launcher"
 msgstr ""
 
@@ -1446,6 +1446,10 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: ui/screens/options.slint
+msgid "About"
+msgstr ""
+
+#: ui/screens/options.slint
 msgid "Anti-cheat service"
 msgstr ""
 
@@ -1459,6 +1463,10 @@ msgstr ""
 
 #: ui/screens/options.slint
 msgid "Apply"
+msgstr ""
+
+#: ui/screens/options.slint
+msgid "Back to About"
 msgstr ""
 
 #: ui/screens/options.slint
@@ -1502,6 +1510,10 @@ msgid "Discard unapplied changes on all pages ({})? Saved settings stay as they 
 msgstr ""
 
 #: ui/screens/options.slint
+msgid "Epic Games, Inc. · for Easy Anti-Cheat and EOS P2P · third-party notices"
+msgstr ""
+
+#: ui/screens/options.slint
 msgid "Executable: {}"
 msgstr ""
 
@@ -1511,6 +1523,18 @@ msgstr ""
 
 #: ui/screens/options.slint
 msgid "Folders"
+msgstr ""
+
+#: ui/screens/options.slint
+msgid "GNU General Public License, version 3"
+msgstr ""
+
+#: ui/screens/options.slint
+msgid "Generals Online is free software: you may share and change it under the GPL. It comes without any warranty."
+msgstr ""
+
+#: ui/screens/options.slint
+msgid "Generals Online is not made or endorsed by Electronic Arts. Command & Conquer, Generals and Zero Hour are trademarks of Electronic Arts Inc."
 msgstr ""
 
 #: ui/screens/options.slint
@@ -1534,7 +1558,15 @@ msgid "Latest release"
 msgstr ""
 
 #: ui/screens/options.slint
+msgid "License"
+msgstr ""
+
+#: ui/screens/options.slint
 msgid "Live status"
+msgstr ""
+
+#: ui/screens/options.slint
+msgid "Lucide Icons and Contributors · ISC License"
 msgstr ""
 
 #: ui/screens/options.slint
@@ -1610,7 +1642,23 @@ msgid "Running…"
 msgstr ""
 
 #: ui/screens/options.slint
+msgid "Rust packages"
+msgstr ""
+
+#: ui/screens/options.slint
+msgid "Source code"
+msgstr ""
+
+#: ui/screens/options.slint
 msgid "Stay"
+msgstr ""
+
+#: ui/screens/options.slint
+msgid "The Noto Project Authors · SIL Open Font License 1.1"
+msgstr ""
+
+#: ui/screens/options.slint
+msgid "Third-party software"
 msgstr ""
 
 #: ui/screens/options.slint
@@ -1630,6 +1678,22 @@ msgid "Used when the game starts online; applies at the next launch"
 msgstr ""
 
 #: ui/screens/options.slint
+msgid "Valve Corporation · in the game client · BSD 3-Clause License"
+msgstr ""
+
+#: ui/screens/options.slint
+msgid "Version"
+msgstr ""
+
+#: ui/screens/options.slint
+msgid "View"
+msgstr ""
+
+#: ui/screens/options.slint
+msgid "View the license of {}"
+msgstr ""
+
+#: ui/screens/options.slint
 msgid "Visual C++ runtime (x86)"
 msgstr ""
 
@@ -1643,6 +1707,10 @@ msgstr ""
 
 #: ui/screens/options.slint
 msgid "You have unapplied changes in: {}. Discard them and return to the launcher?"
+msgstr ""
+
+#: ui/screens/options.slint
+msgid "{} open-source packages built into the launcher"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint

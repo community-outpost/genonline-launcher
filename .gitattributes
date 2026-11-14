@@ -1,2 +1,7 @@
 *.sh text eol=lf
 src/**/testdata/** text eol=lf
+
+# Epic's notice ships byte for byte as Epic wrote it (Windows-1252, CRLF).
+resources/licenses/EOS-SDK-ThirdPartySoftwareNotice.txt -text
+# Generated; compared byte for byte by tests/third_party_notices.rs.
+resources/licenses/rust-crates.txt text eol=lf

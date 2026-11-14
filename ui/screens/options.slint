@@ -5,7 +5,8 @@ import { Icon } from "../components/icon.slint";
 import { GoButton } from "../components/button.slint";
 import { StatusPill, KeyValue } from "../components/surface.slint";
 import { SideNavItem } from "../components/nav.slint";
-import { Diagnostics, ContentInfo, Prefs } from "../state.slint";
+import { Diagnostics, ContentInfo, Prefs, About } from "../state.slint";
+import { ListView } from "std-widgets.slint";
 import { Chrome } from "../components/window.slint";
 import { Section, SettingRow } from "../components/settings.slint";
 import { Select } from "../components/field.slint";
@@ -188,6 +189,56 @@ component PathRow inherits Rectangle {
             font-weight: 700;
         }
         open-touch := TouchArea { clicked => { root.open(); } }
+    }
+    if !root.last: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line.with-alpha(0.6);
+    }
+}
+
+// One entry of About › Licenses: the software, who holds it and under which license, and the
+// button that shows the full text.
+component LicenseRow inherits Rectangle {
+    in property <string> name;
+    in property <string> detail;
+    in property <bool> last: false;
+    callback view();
+    height: 56px;
+    Text {
+        x: Locale.start-x(0px, self.width, parent.width);
+        y: 7px;
+        width: parent.width - 124px;
+        height: 20px;
+        horizontal-alignment: Locale.start;
+        text: root.name;
+        color: Theme.text;
+        font-size: 14px;
+        font-weight: 600;
+        // value: a product name
+        overflow: elide;
+    }
+    Text {
+        x: Locale.start-x(0px, self.width, parent.width);
+        y: 29px;
+        width: parent.width - 124px;
+        height: 18px;
+        horizontal-alignment: Locale.start;
+        text: root.detail;
+        color: Theme.muted;
+        font-size: 13px;
+        // value: holder and license name
+        overflow: elide;
+    }
+    GoButton {
+        x: Locale.end-x(0px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: 108px;
+        compact: true;
+        kind: "outline";
+        text: @tr("View");
+        accessible-label: @tr("View the license of {}", root.name);
+        clicked => { root.view(); }
     }
     if !root.last: Rectangle {
         y: parent.height - 1px;
@@ -500,16 +551,27 @@ export component OptionsView inherits Rectangle {
     in-out property <int> prompt: 0;
     changed tab => {
         root.prompt = 0;
+        About.viewing = -1;
         Prefs.commit-all();
     }
 
     private property <bool> settings-page: root.tab <= 3;
+    // About › Licenses: the name over each open text (`licenses::Notice::ALL` order).
+    private property <[string]> about-names: [
+        @tr("Generals Online launcher"),
+        "Epic Online Services SDK",
+        "GameNetworkingSockets",
+        "Noto Sans",
+        "Lucide",
+        @tr("Rust packages"),
+    ];
     private property <string> page-title: root.tab == 0 ? (@tr("Gameplay"))
         : root.tab == 1 ? (@tr("Display"))
         : root.tab == 2 ? (@tr("Audio"))
         : root.tab == 3 ? (@tr("Social"))
         : root.tab == 4 ? (@tr("Content & plugins"))
-        : (@tr("Troubleshooting"));
+        : root.tab == 5 ? (@tr("Troubleshooting"))
+        : (@tr("About"));
     // The bar appears only with a question, unapplied changes, or (on the settings pages) a message.
     private property <bool> show-bar: root.prompt != 0 || Prefs.has-changes
         || (root.settings-page && Prefs.notice != "");
@@ -537,6 +599,7 @@ export component OptionsView inherits Rectangle {
                 SideNavItem { icon: "social"; text: @tr("Social"); current: root.tab == 3; dirty: Prefs.page-dirty[3]; clicked => { root.tab = 3; } }
                 SideNavItem { icon: "content"; text: @tr("Content & plugins"); current: root.tab == 4; clicked => { root.tab = 4; } }
                 SideNavItem { icon: "support"; text: @tr("Troubleshooting"); current: root.tab == 5; clicked => { root.tab = 5; } }
+                SideNavItem { icon: "info"; text: @tr("About"); current: root.tab == 6; clicked => { root.tab = 6; } }
             }
             if root.storage-note != "": Text {
                 x: Locale.start-x(20px, self.width, parent.width);
@@ -1015,6 +1078,148 @@ export component OptionsView inherits Rectangle {
                                 status: item.status;
                                 tone: item.tone;
                             }
+                        }
+                    }
+                }
+            }
+            // About: the launcher's version and license, and the licenses of the software it ships.
+            if root.tab == 6 && About.viewing < 0: ScrollColumn {
+                vertical-stretch: 1;
+                min-height: 80px;
+                preferred-height: 80px;
+                VerticalLayout {
+                    spacing: 18px;
+                    alignment: start;
+                    Section {
+                        title: @tr("Generals Online launcher");
+                        KeyValue {
+                            compact: true;
+                            label: @tr("Version");
+                            value: About.version;
+                        }
+                        LicenseRow {
+                            name: @tr("License");
+                            detail: @tr("GNU General Public License, version 3");
+                            last: true;
+                            view => { About.view(0); }
+                        }
+                        Note {
+                            text: @tr("Generals Online is free software: you may share and change it under the GPL. It comes without any warranty.");
+                        }
+                        HorizontalLayout {
+                            alignment: Locale.rtl ? end : start;
+                            padding-top: 6px;
+                            GoButton {
+                                compact: true;
+                                kind: "ghost";
+                                text: @tr("Source code");
+                                clicked => { About.open-source(); }
+                            }
+                        }
+                    }
+                    Section {
+                        title: @tr("Third-party software");
+                        LicenseRow {
+                            name: "Epic Online Services SDK";
+                            detail: @tr("Epic Games, Inc. · for Easy Anti-Cheat and EOS P2P · third-party notices");
+                            view => { About.view(1); }
+                        }
+                        LicenseRow {
+                            name: "GameNetworkingSockets";
+                            detail: @tr("Valve Corporation · in the game client · BSD 3-Clause License");
+                            view => { About.view(2); }
+                        }
+                        LicenseRow {
+                            name: "Noto Sans";
+                            detail: @tr("The Noto Project Authors · SIL Open Font License 1.1");
+                            view => { About.view(3); }
+                        }
+                        LicenseRow {
+                            name: "Lucide";
+                            detail: @tr("Lucide Icons and Contributors · ISC License");
+                            view => { About.view(4); }
+                        }
+                        LicenseRow {
+                            name: @tr("Rust packages");
+                            detail: @tr("{} open-source packages built into the launcher", About.packages);
+                            last: true;
+                            view => { About.view(5); }
+                        }
+                    }
+                    Note {
+                        text: @tr("Generals Online is not made or endorsed by Electronic Arts. Command & Conquer, Generals and Zero Hour are trademarks of Electronic Arts Inc.");
+                    }
+                }
+            }
+            // The text of one license. The lines are a list view, so only the visible ones are laid
+            // out (the Rust packages file has thousands). License texts are English, left to right.
+            if root.tab == 6 && About.viewing >= 0: VerticalLayout {
+                vertical-stretch: 1;
+                min-height: 80px;
+                preferred-height: 80px;
+                padding-bottom: 16px;
+                spacing: 10px;
+                if !Locale.rtl: HorizontalLayout {
+                    spacing: 16px;
+                    GoButton {
+                        compact: true;
+                        kind: "outline";
+                        icon: "arrow-left";
+                        text: @tr("Back to About");
+                        horizontal-stretch: 0;
+                        width: self.preferred-width;
+                        clicked => { About.viewing = -1; }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.about-names[About.viewing];
+                        color: Theme.text;
+                        font-size: 15px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        // value: a product name
+                        overflow: elide;
+                    }
+                }
+                if Locale.rtl: HorizontalLayout {
+                    spacing: 16px;
+                    Text {
+                        horizontal-stretch: 1;
+                        horizontal-alignment: right;
+                        text: root.about-names[About.viewing];
+                        color: Theme.text;
+                        font-size: 15px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        // value: a product name
+                        overflow: elide;
+                    }
+                    GoButton {
+                        compact: true;
+                        kind: "outline";
+                        icon: "arrow-left";
+                        text: @tr("Back to About");
+                        horizontal-stretch: 0;
+                        width: self.preferred-width;
+                        clicked => { About.viewing = -1; }
+                    }
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: 4px;
+                    border-width: 1px;
+                    border-color: Theme.line.with-alpha(0.6);
+                    ListView {
+                        x: 12px;
+                        y: 8px;
+                        width: parent.width - 16px;
+                        height: parent.height - 16px;
+                        for line in About.lines: Text {
+                            text: line;
+                            color: Theme.text;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                            horizontal-alignment: left;
                         }
                     }
                 }

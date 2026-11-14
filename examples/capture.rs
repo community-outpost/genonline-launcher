@@ -473,6 +473,8 @@ struct Shot {
     error: &'static str,
     launcher_view: i32,
     options_tab: i32,
+    /// Options › About: the license whose text is open (`licenses::Notice::ALL` index), or -1.
+    about_view: i32,
     /// The question open in the Options action bar (0 none, 1 leave, 2 discard, 3 reset page,
     /// 4 reset all, 5 close the window).
     prompt: i32,
@@ -531,6 +533,7 @@ const BASE: Shot = Shot {
     error: "",
     launcher_view: 0,
     options_tab: 1,
+    about_view: -1,
     prompt: 0,
     channel: 0,
     game: 0,
@@ -1526,6 +1529,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
+            name: "about",
+            stage: 4,
+            launcher_view: 1,
+            options_tab: 6,
+            ..BASE
+        },
+        Shot {
+            name: "about-license",
+            stage: 4,
+            launcher_view: 1,
+            options_tab: 6,
+            about_view: 1,
+            ..BASE
+        },
+        Shot {
+            name: "about-ar",
+            stage: 4,
+            launcher_view: 1,
+            options_tab: 6,
+            language: 3,
+            ..BASE
+        },
+        Shot {
+            name: "about-packages",
+            stage: 4,
+            launcher_view: 1,
+            options_tab: 6,
+            about_view: 5,
+            ..BASE
+        },
+        Shot {
             name: "troubleshooting-running",
             stage: 4,
             launcher_view: 1,
@@ -2142,6 +2176,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Changing the tab closes any question (a `changed` handler): let that run first.
         slint::platform::update_timers_and_animations();
         app.set_options_prompt(shot.prompt);
+        apply_about(&app, shot.about_view);
         app.set_channel(shot.channel);
         app.set_game(shot.game);
         app.set_games(ModelRc::new(VecModel::from(games_fixture(
@@ -2239,4 +2274,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     app.hide()?;
     Ok(())
+}
+
+/// Options › About as `options_ui::wire_about` fills it, with license `view` open (-1 none).
+fn apply_about(app: &App, view: i32) {
+    use generals_online_prototype::licenses;
+    let about = app.global::<About>();
+    about.set_version(env!("CARGO_PKG_VERSION").into());
+    about.set_packages(licenses::rust_package_count() as i32);
+    let lines: Vec<slint::SharedString> = licenses::Notice::from_index(view)
+        .map(|notice| notice.lines().into_iter().map(Into::into).collect())
+        .unwrap_or_default();
+    about.set_lines(ModelRc::new(VecModel::from(lines)));
+    about.set_viewing(view);
 }
