@@ -1,6 +1,5 @@
-//! ICMP ping (spec 14.4 "ICMP ping"): four echoes, a 2000 ms timeout with a 2500 ms watchdog and
-//! 250 ms between them. Windows uses `IcmpSendEcho` from iphlpapi, which needs no raw socket
-//! or elevation, like `System.Net.NetworkInformation.Ping`.
+//! ICMP ping: four echoes, a 2000 ms timeout with a 2500 ms watchdog and 250 ms between them.
+//! Windows uses `IcmpSendEcho` from iphlpapi, which needs no raw socket or elevation.
 //!
 //! Only IPv4 is pinged (`IcmpSendEcho`); a host that resolves to IPv6 addresses only counts as
 //! unreachable.
@@ -11,7 +10,6 @@ const REPLY_TIMEOUT_MS: u32 = 2000;
 const WATCHDOG: Duration = Duration::from_millis(2500);
 const PAUSE: Duration = Duration::from_millis(250);
 
-/// `PingResult`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PingResult {
     pub success: bool,
@@ -33,7 +31,7 @@ impl PingResult {
         }
     }
 
-    /// Averages (truncated, as `(int)times.Average()`), min and max; the loss is
+    /// Averages (truncated), min and max; the loss is
     /// `round(lost * 100 / count)`. With no successful echo: failure with 100 % loss.
     pub fn from_samples(times: &[u32], lost: u32, count: u32) -> Self {
         if times.is_empty() {
@@ -45,7 +43,7 @@ impl PingResult {
             avg_ms: (sum / times.len() as u64) as u32,
             min_ms: times.iter().copied().min().unwrap_or(0),
             max_ms: times.iter().copied().max().unwrap_or(0),
-            // `Math.Round` rounds halves to even.
+            // Halves round to even.
             loss_percent: (f64::from(lost) * 100.0 / f64::from(count.max(1))).round_ties_even()
                 as u32,
         }
@@ -61,7 +59,7 @@ pub async fn echo(address: Ipv4Addr) -> Option<u32> {
     }
 }
 
-/// `CheckIcmpPingAsync`: `count` echoes to `host` (a name or an address).
+/// `count` echoes to `host` (a name or an address).
 pub async fn check_ping(host: &str, count: u32) -> PingResult {
     let Some(address) = resolve_ipv4(host).await else {
         return PingResult::unreachable();

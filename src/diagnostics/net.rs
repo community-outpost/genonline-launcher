@@ -1,7 +1,7 @@
-//! The network checks of the diagnostics (spec 14.4): DNS, geolocation, the stats API, the
-//! update source, TURN and the Cloudflare speed test. ICMP is in `icmp`, STUN in `stun`.
+//! The network checks of the diagnostics: DNS, geolocation, the stats API, the update source, TURN
+//! and the Cloudflare speed test. ICMP is in `icmp`, STUN in `stun`.
 //!
-//! Every client here ignores system proxies and has the C# timeouts (`UseProxy = false`).
+//! Every client here ignores system proxies.
 
 use super::{CLOUDFLARE_IP, GAME_API_HOST, stun::StunConfig};
 use crate::{
@@ -76,7 +76,7 @@ impl Default for Endpoints {
     }
 }
 
-/// `UseProxy = false` with a connect and a total timeout.
+/// No proxy, with a connect and a total timeout.
 fn client(connect: Duration, total: Duration) -> Option<Client> {
     Client::builder()
         .no_proxy()
@@ -89,7 +89,6 @@ fn client(connect: Duration, total: Duration) -> Option<Client> {
 
 // ---------------------------------------------------------------------------------------- DNS
 
-/// `DnsResult`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DnsResult {
     pub success: bool,
@@ -105,7 +104,7 @@ impl DnsResult {
     }
 }
 
-/// `CheckDnsAsync`: all addresses (IPv4 and IPv6), comma separated.
+/// All addresses (IPv4 and IPv6), comma separated.
 pub async fn check_dns(host: &str) -> DnsResult {
     match tokio::net::lookup_host((host, 0)).await {
         Ok(addresses) => {
@@ -131,7 +130,7 @@ pub async fn check_dns(host: &str) -> DnsResult {
 
 // ---------------------------------------------------------------------------------------- Geo
 
-/// `GeoResult`: `state` carries the `region` field.
+/// `state` carries the `region` field.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GeoResult {
     pub success: bool,
@@ -185,7 +184,7 @@ pub fn parse_geo(body: &[u8]) -> GeoResult {
     }
 }
 
-/// `CheckGeoAsync`: 5 s connect, 8 s total.
+/// 5 s connect, 8 s total.
 pub async fn check_geo(url: &str) -> GeoResult {
     let Some(client) = client(Duration::from_secs(5), Duration::from_secs(8)) else {
         return GeoResult::default();
@@ -204,7 +203,6 @@ pub async fn check_geo(url: &str) -> GeoResult {
 
 // ---------------------------------------------------------------------------------------- HTTP
 
-/// `HttpResult`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HttpResult {
     pub success: bool,
@@ -228,7 +226,7 @@ impl HttpResult {
     }
 }
 
-/// `CheckHttpAsync`: a forced probe of the stats API (the cached connection is ignored).
+/// A forced probe of the stats API (the cached connection is ignored).
 pub async fn check_http(stats: &StatsClient) -> HttpResult {
     match stats.get_stats(true).await {
         Ok(result) => HttpResult {
@@ -245,7 +243,6 @@ pub async fn check_http(stats: &StatsClient) -> HttpResult {
 
 // ---------------------------------------------------------------------------------------- CDN
 
-/// `UpdateSourceAvailability`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UpdateSourceAvailability {
     pub success: bool,
@@ -311,8 +308,8 @@ async fn probe_source(client: &Client, source: &Url) -> Result<(), String> {
     Ok(())
 }
 
-/// `UpdateSourceAvailabilityService.CheckAsync` over the given content bases: the first source
-/// with a valid manifest and an available package wins.
+/// Probes the given content bases: the first source with a valid manifest and an available
+/// package wins.
 pub async fn check_sources(client: &Client, sources: &[Url]) -> UpdateSourceAvailability {
     for source in sources {
         match probe_source(client, source).await {
@@ -342,7 +339,7 @@ pub async fn check_sources(client: &Client, sources: &[Url]) -> UpdateSourceAvai
     UpdateSourceAvailability::failed("No update source has an available manifest and package")
 }
 
-/// `CheckCdnAsync`: validates the settings, then probes each configured content base with a 5 s
+/// Validates the settings, then probes each configured content base with a 5 s
 /// connect and 10 s total timeout.
 pub async fn check_cdn(settings: &UpdaterSettings) -> UpdateSourceAvailability {
     if let Err(error) = settings.validate() {
@@ -360,7 +357,6 @@ pub async fn check_cdn(settings: &UpdaterSettings) -> UpdateSourceAvailability {
 
 // ---------------------------------------------------------------------------------------- TURN
 
-/// `TurnResult`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TurnResult {
     pub success: bool,
@@ -378,7 +374,7 @@ impl TurnResult {
     }
 }
 
-/// `CheckTurnAsync`: a TCP connect (3 s each) to each port in turn; the first success wins.
+/// A TCP connect (3 s each) to each port in turn; the first success wins.
 pub async fn check_turn(host: &str, ports: &[u16]) -> TurnResult {
     for &port in ports {
         let started = Instant::now();
@@ -397,7 +393,6 @@ pub async fn check_turn(host: &str, ports: &[u16]) -> TurnResult {
 
 // ---------------------------------------------------------------------------------------- Speed
 
-/// `SpeedResult`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SpeedResult {
     pub success: bool,
@@ -470,7 +465,7 @@ where
     mbps(total.load(Ordering::Relaxed), started.elapsed())
 }
 
-/// `RunSpeedTestAsync`: a download phase and an upload phase of `phase` each, with `streams`
+/// A download phase and an upload phase of `phase` each, with `streams`
 /// parallel streams. The test succeeds when either direction measured anything.
 pub async fn check_speed(endpoints: &SpeedEndpoints) -> SpeedResult {
     let Some(client) = client(Duration::from_secs(5), Duration::from_secs(120)) else {

@@ -1,4 +1,4 @@
-//! Map cache repair (porting spec 9.1, `MapCacheRepairService`).
+//! Map cache repair.
 //!
 //! `Maps\MapCache.ini` in the Documents data directory is rebuilt by the game, but a damaged or
 //! incomplete file crashes it. A missing or malformed file is replaced by a stub; a file whose
@@ -20,7 +20,6 @@ const CAMERA_KEY: &str = "InitialCameraPosition";
 
 static REPAIR_LOCK: Mutex<()> = Mutex::new(());
 
-/// `MapCacheInspection`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MapCacheInspection {
     pub game_name: String,
@@ -32,7 +31,6 @@ pub struct MapCacheInspection {
     pub description: String,
 }
 
-/// `MapCacheRepairResult`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MapCacheRepairResult {
     pub caches_examined: usize,
@@ -70,7 +68,7 @@ fn player_start_pattern() -> &'static Regex {
     })
 }
 
-/// `char.IsWhiteSpace` in .NET also counts U+001C to U+001F.
+/// Like .NET `char.IsWhiteSpace`, also counts U+001C to U+001F.
 fn is_space(c: char) -> bool {
     c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }
@@ -89,7 +87,7 @@ fn starts_with_ignore_case(text: &str, prefix: &str) -> bool {
         && text[..prefix.len()].eq_ignore_ascii_case(prefix)
 }
 
-/// `Encoding.ASCII.GetString`: bytes above 127 become `?`.
+/// Bytes above 127 become `?`.
 fn decode_ascii(bytes: &[u8]) -> String {
     bytes
         .iter()
@@ -130,8 +128,8 @@ fn is_end(line: &str) -> bool {
     trim(line).eq_ignore_ascii_case("END")
 }
 
-/// `Analyze`: the number of map blocks without a valid camera position, and whether the
-/// structure is malformed.
+/// The number of map blocks without a valid camera position, and whether the structure is
+/// malformed.
 fn analyze(content: &str) -> (usize, bool) {
     let (mut in_block, mut has_camera, mut missing, mut malformed) = (false, false, 0, false);
     for line in split_lines(content) {
@@ -168,7 +166,7 @@ fn analyze(content: &str) -> (usize, bool) {
     (missing, malformed)
 }
 
-/// `AddMissingCameraPositions`: returns the repaired text and how many positions were added.
+/// Returns the repaired text and how many positions were added.
 fn add_missing_camera_positions(content: &str) -> (String, usize) {
     let mut output: Vec<&str> = Vec::new();
     let (mut in_block, mut has_camera, mut additions) = (false, false, 0);
@@ -209,7 +207,6 @@ fn empty_cache() -> String {
         .to_owned()
 }
 
-/// `Inspect`.
 pub fn inspect(game_name: &str, path: &Path) -> MapCacheInspection {
     let result =
         |exists, needs_repair, missing, malformed, description: String| MapCacheInspection {
@@ -263,17 +260,15 @@ pub fn inspect(game_name: &str, path: &Path) -> MapCacheInspection {
     }
 }
 
-/// `InspectZeroHourCache`.
 pub fn inspect_zero_hour(documents_data: &Path) -> MapCacheInspection {
     inspect(GAME_NAME, &cache_path(documents_data))
 }
 
-/// `RepairZeroHourCache`.
 pub fn repair_zero_hour(documents_data: &Path) -> MapCacheRepairResult {
     repair_cache(&inspect_zero_hour(documents_data))
 }
 
-/// `RepairCache`: needs the game data directory (the parent of `Maps`) to exist.
+/// Needs the game data directory (the parent of `Maps`) to exist.
 pub fn repair_cache(inspection: &MapCacheInspection) -> MapCacheRepairResult {
     let mut result = MapCacheRepairResult::default();
     let game_data = inspection.path.parent().and_then(Path::parent);
@@ -308,12 +303,10 @@ pub fn repair_cache(inspection: &MapCacheInspection) -> MapCacheRepairResult {
     result
 }
 
-/// `WriteAtomically`: ASCII text to `<path>.<token>.new`, a one-time backup of the original,
-/// then the move over the cache.
+/// ASCII text to `<path>.<token>.new`, a one-time backup of the original, then the move over
+/// the cache.
 fn write_atomically(path: &Path, content: &str) -> io::Result<()> {
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(format!(".{}.new", fsutil::unique_token()));
-    let temporary = PathBuf::from(temporary);
+    let temporary = with_suffix(path, &format!(".{}.new", fsutil::unique_token()));
     let ascii: Vec<u8> = content
         .chars()
         .map(|c| if c.is_ascii() { c as u8 } else { b'?' })
@@ -321,9 +314,7 @@ fn write_atomically(path: &Path, content: &str) -> io::Result<()> {
     let result = (|| {
         fs::write(&temporary, ascii)?;
         if path.exists() {
-            let mut backup = path.as_os_str().to_owned();
-            backup.push(".launcher-backup");
-            let backup = PathBuf::from(backup);
+            let backup = with_suffix(path, ".launcher-backup");
             if !backup.exists() {
                 fs::copy(path, &backup)?;
             }
@@ -342,20 +333,28 @@ fn write_atomically(path: &Path, content: &str) -> io::Result<()> {
     result
 }
 
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+fn lock_repair() -> std::sync::MutexGuard<'static, ()> {
+    REPAIR_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// The repair under the process-wide lock, for the "Repair map cache" action.
 pub fn repair_locked(documents_data: &Path) -> MapCacheRepairResult {
-    let _guard = REPAIR_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _guard = lock_repair();
     repair_zero_hour(documents_data)
 }
 
-/// `RepairAutomatically`: startup and before each launch. Skipped while the game runs, one at a
-/// time, best effort: it only logs.
+/// Runs at startup and before each launch. Skipped while the game runs, one at a time, best
+/// effort: it only logs.
 pub fn repair_automatically(documents_data: &Path, game_running: bool) {
-    let _guard = REPAIR_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _guard = lock_repair();
     if game_running {
         log::info(
             "Map cache",

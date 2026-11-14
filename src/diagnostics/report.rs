@@ -1,8 +1,7 @@
-//! The "COPY REPORT" text (porting spec 14.3) and its deterministic user-name scrambling.
+//! The "COPY REPORT" text and its deterministic user-name scrambling.
 //!
-//! The format, including the label padding, is the one `BuildDiagnosticsReport` produces. Lines
-//! end with CRLF (`StringBuilder.AppendLine` on Windows). Numbers use `.` as the decimal
-//! separator; the C# `F1` follows the machine's culture, so a German machine prints a comma.
+//! The format, including the label padding, is pinned by the files in `testdata`. Lines end with
+//! CRLF. Numbers always use `.` as the decimal separator, whatever the machine's culture.
 
 use super::{CheckResult, DiagnosticsResult};
 use regex::{NoExpand, RegexBuilder};
@@ -11,12 +10,12 @@ use unicode_segmentation::UnicodeSegmentation;
 
 const NEW_LINE: &str = "\r\n";
 
-/// `FormatCheck`: `"<Status>: <Detail>"`.
+/// `"<Status>: <Detail>"`.
 pub fn format_check(check: &CheckResult) -> String {
     format!("{}: {}", check.status, check.detail)
 }
 
-/// `RedactIp`: the last octet becomes `.XXX` (text after the last dot is replaced).
+/// The last octet becomes `.XXX` (text after the last dot is replaced).
 pub fn redact_ip(ip: &str) -> String {
     match ip.rfind('.') {
         Some(last) => format!("{}.XXX", &ip[..last]),
@@ -24,7 +23,7 @@ pub fn redact_ip(ip: &str) -> String {
     }
 }
 
-/// `RedactEndpoint`: the IP part of `ip:port` is redacted, the port kept.
+/// The IP part of `ip:port` is redacted, the port kept.
 pub fn redact_endpoint(endpoint: &str) -> String {
     match endpoint.rfind(':') {
         Some(colon) => format!("{}{}", redact_ip(&endpoint[..colon]), &endpoint[colon..]),
@@ -42,7 +41,7 @@ pub fn location(result: &DiagnosticsResult) -> String {
     }
 }
 
-/// `ScrambleCharacters`: grapheme clusters sorted by `SHA256_hex_upper("GeneralsOnline:" +
+/// Grapheme clusters sorted by `SHA256_hex_upper("GeneralsOnline:" +
 /// value + ":" + index)` compared ordinally; rotated left by one if that gives the original
 /// back. Names with fewer than two characters or two distinct characters stay as they are.
 pub fn scramble_characters(value: &str) -> String {
@@ -96,7 +95,7 @@ pub fn candidate_names() -> Vec<String> {
     names
 }
 
-/// `ScrambleUserNames`: every name longer than one UTF-16 unit is replaced, case-insensitively,
+/// Every name longer than one UTF-16 unit is replaced, case-insensitively,
 /// by its scramble, one name after the other.
 pub fn scramble_user_names(text: &str, names: &[String]) -> String {
     let mut text = text.to_owned();
@@ -127,8 +126,8 @@ fn line(out: &mut String, text: impl AsRef<str>) {
     out.push_str(NEW_LINE);
 }
 
-/// `BuildDiagnosticsReport`. `recent_log` is `LauncherLog.GetRecentForReport()`; the scramble
-/// covers the whole text, the log included.
+/// `recent_log` is the log's `recent_for_report`; the scramble covers the whole text, the log
+/// included.
 pub fn build_report(result: &DiagnosticsResult, recent_log: &str, names: &[String]) -> String {
     let r = result;
     let mut out = String::new();

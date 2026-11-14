@@ -1,7 +1,6 @@
-//! Diagnostics (porting spec 14.3 and 14.4, `DiagnosticsService`).
+//! Diagnostics.
 //!
-//! `run` performs the same checks as the C# service in the same order: the local checks, then
-//! a first concurrent group (DNS, ICMP to Cloudflare, geolocation, the Community Patch) and a
+//! `run` performs the local checks, then a first concurrent group (DNS, ICMP to Cloudflare, geolocation, the Community Patch) and a
 //! second one (ICMP to the game server, the stats API, the update source, STUN and NAT, TURN and
 //! the speed test). Every network check has its own timeout so a hung endpoint cannot stall the
 //! run, and the whole run is cancelled by dropping or aborting its future.
@@ -38,8 +37,7 @@ pub const GAME_API_HOST: &str = "api.playgenerals.online";
 pub const CLOUDFLARE_IP: &str = "1.1.1.1";
 pub const PING_COUNT: u32 = 4;
 
-/// Per-check time limits (the C# service relies on the inner timeouts; these are the outer
-/// bounds so one stuck check cannot block the run).
+/// Outer per-check time limits, so one stuck check cannot block the run.
 pub const DNS_TIMEOUT: Duration = Duration::from_secs(10);
 pub const PING_TIMEOUT: Duration = Duration::from_secs(15);
 pub const GEO_TIMEOUT: Duration = Duration::from_secs(12);
@@ -50,7 +48,6 @@ pub const STUN_TIMEOUT: Duration = Duration::from_secs(15);
 pub const TURN_TIMEOUT: Duration = Duration::from_secs(10);
 pub const SPEED_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// `DiagnosticCheckStatus`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckStatus {
     Passed,
@@ -68,7 +65,6 @@ impl fmt::Display for CheckStatus {
     }
 }
 
-/// `DiagnosticCheckResult`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CheckResult {
     pub status: CheckStatus,
@@ -100,7 +96,7 @@ impl CheckResult {
     }
 }
 
-/// `NatType`. `Display` is the enum name, which the report prints.
+/// `Display` is the variant name, which the report prints.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NatType {
     #[default]
@@ -131,7 +127,6 @@ pub struct GraphicsAdapter {
     pub driver_version: String,
 }
 
-/// `DiagnosticsResult`: field for field the C# model, with the same defaults.
 #[derive(Clone, Debug)]
 pub struct DiagnosticsResult {
     pub timestamp: DateTime<Local>,
@@ -260,8 +255,8 @@ impl Default for DiagnosticsResult {
 }
 
 impl DiagnosticsResult {
-    /// The summary of `PresentDiagnosticsResult`: non-passed local checks plus failed network
-    /// booleans (the stats API counts twice, as in the C# code).
+    /// Non-passed local checks plus failed network booleans (the stats API counts twice:
+    /// `http_success` and `server_online`).
     pub fn issue_count(&self) -> usize {
         let local = [
             &self.game_installation,
@@ -324,7 +319,6 @@ async fn bounded<T>(limit: Duration, name: &str, check: impl Future<Output = T>,
     }
 }
 
-/// `RunAsync`.
 pub async fn run(context: Arc<Context>) -> DiagnosticsResult {
     let mut result = DiagnosticsResult::default();
     log::info("Diagnostics", "Checks started");
@@ -457,7 +451,6 @@ pub async fn run(context: Arc<Context>) -> DiagnosticsResult {
     result
 }
 
-/// `CheckCommunityPatchAsync`.
 pub async fn check_community_patch(detector: &PatchDetector) -> CheckResult {
     use version::PatchStatus;
     let result = detector.detect().await;
@@ -479,13 +472,13 @@ pub async fn check_community_patch(detector: &PatchDetector) -> CheckResult {
     }
 }
 
-/// The synchronous half (`RunLocalChecks`).
+/// The synchronous half of [`run`].
 pub fn run_local_checks(context: &Context, result: &mut DiagnosticsResult) {
     let game_dir = &context.game_dir;
     let documents = &context.documents_data;
     let mut launcher_dir = context.launcher_dir.to_string_lossy().into_owned();
     if !launcher_dir.ends_with(['\\', '/']) {
-        // `AppContext.BaseDirectory` ends with a separator.
+        // The report shows the launcher folder with a trailing separator.
         launcher_dir.push('\\');
     }
     result.launcher_directory = launcher_dir;
@@ -562,7 +555,7 @@ pub fn run_local_checks(context: &Context, result: &mut DiagnosticsResult) {
     };
 }
 
-/// `CheckDocumentsDirectory`: exists and a probe file can be written.
+/// Exists and a probe file can be written.
 fn check_documents_directory(directory: &Path) -> CheckResult {
     if !directory.is_dir() {
         return CheckResult::failed("Zero Hour Documents folder is missing");
@@ -582,7 +575,7 @@ fn check_documents_directory(directory: &Path) -> CheckResult {
     }
 }
 
-/// `CheckSettingsFiles`: both files must be JSON objects; `plugins.anticheat` is read from
+/// Both files must be JSON objects; `plugins.anticheat` is read from
 /// settings.json.
 fn check_settings_files(context: &Context, result: &mut DiagnosticsResult) -> CheckResult {
     let paths = [&context.settings_json, &context.launcher_json];

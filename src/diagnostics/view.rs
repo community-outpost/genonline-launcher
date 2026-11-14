@@ -1,6 +1,5 @@
-//! The rows of the Options > Troubleshooting list (the `UpdateDiagnosticsUI` half of the WPF
-//! page): titles and values in English or German, a tone and a status per row, with the
-//! C# colour thresholds and user-name scrambling.
+//! The rows of the Options > Troubleshooting list: titles and values in English or German, a tone
+//! and a status per row, with colour thresholds and user-name scrambling.
 
 use super::{CheckResult, CheckStatus, DiagnosticsResult, NatType, report};
 use crate::{i18n::Language, ntr, tr};
@@ -136,7 +135,7 @@ fn nat_row(result: &DiagnosticsResult) -> (String, &'static str) {
     }
 }
 
-/// All rows in WPF order. `None` produces the pending list shown while the checks run.
+/// All rows, by group. `None` produces the pending list shown while the checks run.
 pub fn rows(result: Option<&DiagnosticsResult>, names: &[String], language: Language) -> Vec<Row> {
     let default = DiagnosticsResult::default();
     let r = result.unwrap_or(&default);
@@ -370,8 +369,7 @@ pub fn rows(result: Option<&DiagnosticsResult>, names: &[String], language: Lang
 
 /// `Checks complete. ...` for a finished run (English or German).
 pub fn summary(result: &DiagnosticsResult, language: Language) -> String {
-    let issues = result.issue_count();
-    match issues {
+    match result.issue_count() {
         0 => tr!(language, "Checks complete. No issues detected.").to_owned(),
         n => ntr!(
             language,

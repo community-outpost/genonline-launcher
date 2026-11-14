@@ -1,5 +1,4 @@
-//! Game detection (porting spec section 2): `GameInstallationLocator.Find` plus the setup-time
-//! directory validation of `InitialGameSetupWorker.ValidateGameDirectory`.
+//! Game detection and the setup-time directory validation.
 //!
 //! Candidate order, first one containing the validation file wins:
 //! app folder, saved install path, EA registry keys (32-bit view then 64-bit view), current
@@ -75,7 +74,7 @@ pub struct Candidate {
 
 /// Everything detection reads from the machine, so tests can supply a fake.
 pub trait Sources {
-    /// `AppContext.BaseDirectory`.
+    /// The folder of the launcher executable.
     fn base_dir(&self) -> Option<PathBuf>;
     fn current_dir(&self) -> Option<PathBuf>;
     /// The persisted install path (`HKCU\Software\GeneralsOnline\InstallPath` or its override).
@@ -115,8 +114,8 @@ impl Sources for SystemSources<'_> {
     }
 }
 
-/// `NormalizeDirectory`: trim spaces and quotes, make absolute, use the parent when it is a file,
-/// and require an existing directory.
+/// Trims spaces and quotes, makes the path absolute, uses the parent when it is a file, and
+/// requires an existing directory.
 pub fn normalize_directory(path: &str) -> Option<PathBuf> {
     let trimmed = path.trim().trim_matches('"');
     if trimmed.is_empty() {
@@ -253,7 +252,7 @@ fn steam_roots(sources: &dyn Sources) -> Vec<PathBuf> {
         STEAM_USER_KEY,
         &["SteamPath", "InstallPath"],
     );
-    // The 32-bit view first (the C# `WOW6432Node` key, where Steam registers), then the 64-bit
+    // The 32-bit view first (the `WOW6432Node` key, where Steam registers), then the 64-bit
     // one. By view, not by path: the launcher is a 32-bit process whose default view is the
     // redirected one.
     for view in [View::Registry32, View::Registry64] {
@@ -283,7 +282,6 @@ fn steam_roots(sources: &dyn Sources) -> Vec<PathBuf> {
 fn steam_library_roots(steam_root: &Path) -> Vec<PathBuf> {
     let mut roots = vec![steam_root.to_path_buf()];
     let vdf = steam_root.join("steamapps").join("libraryfolders.vdf");
-    // Mirrors `File.Exists` + a swallowed read error.
     if let Ok(contents) = fs::read(&vdf) {
         let text = String::from_utf8_lossy(&contents);
         for path in parse_library_paths(&text) {
@@ -518,7 +516,7 @@ impl Sources for MachineRecords {
     }
 }
 
-/// `GameInstallationLocator.Find`: the first candidate, else the app folder (so the UI can show
+/// The first candidate, else the app folder (so the UI can show
 /// "Locate Zero Hour" when it does not contain the validation file).
 pub fn find(sources: &dyn Sources, required: &str, steam_game_directory: &str) -> PathBuf {
     find_candidates(sources, required, steam_game_directory)
@@ -534,7 +532,7 @@ pub fn has_game_installation(directory: &Path, required: &str) -> bool {
     directory.join(normalize_relative(required)).is_file()
 }
 
-/// `PersistIfValid`: stores the directory only when it contains the validation file.
+/// Stores the directory only when it contains the validation file.
 pub fn persist_if_valid(
     store: &dyn InstallPathStore,
     directory: &Path,
@@ -560,9 +558,8 @@ pub enum DirectoryError {
     MissingGameFiles,
 }
 
-/// `InitialGameSetupProtocol.IsLocalAbsoluteDirectory`: `X:\...` with a backslash after the drive,
-/// no further `:`, no `/`, none of `*?"<>|`, no control characters, no `.` or `..` segment and no
-/// segment ending in a space or a dot.
+/// `X:\...` with a backslash after the drive, no further `:`, no `/`, none of `*?"<>|`, no control
+/// characters, no `.` or `..` segment and no segment ending in a space or a dot.
 pub fn is_local_absolute_directory(value: &str) -> bool {
     let chars: Vec<char> = value.chars().collect();
     chars.len() >= 4
@@ -580,8 +577,8 @@ pub fn is_local_absolute_directory(value: &str) -> bool {
             .any(|part| part == "." || part == ".." || part.ends_with(' ') || part.ends_with('.'))
 }
 
-/// `InitialGameSetupWorker.ValidateGameDirectory` plus the file names the UI requires. Returns
-/// the full path without a trailing separator. Only reads metadata.
+/// Validates a Zero Hour setup folder, including the files the UI requires. Returns the full path
+/// without a trailing separator. Only reads metadata.
 pub fn validate_setup_directory(value: &str) -> Result<PathBuf, DirectoryError> {
     validate_directory(value, &ZERO_HOUR_SETUP_FILES)
 }
@@ -621,13 +618,8 @@ fn validate_directory(value: &str, files: &[&str]) -> Result<PathBuf, DirectoryE
     }
     for file in files {
         let path = full.join(file);
-        let usable = fs::symlink_metadata(&path)
-            .map(|m| m.is_file() && m.len() > 0)
-            .unwrap_or(false);
-        if !usable {
-            return Err(DirectoryError::MissingGameFiles);
-        }
-        if fsutil::is_reparse_point(&path).unwrap_or(true) {
+        let usable = fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() > 0);
+        if !usable || fsutil::is_reparse_point(&path).unwrap_or(true) {
             return Err(DirectoryError::MissingGameFiles);
         }
     }

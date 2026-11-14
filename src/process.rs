@@ -1,4 +1,4 @@
-//! Launching the game and watching its processes (porting spec sections 3 and 15).
+//! Launching the game and watching its processes.
 //!
 //! Process creation and enumeration sit behind [`Spawner`] and [`ProcessTable`] so tests never
 //! start or inspect real processes.
@@ -29,7 +29,7 @@ pub struct GameProcess {
     pub pid: u32,
 }
 
-/// `GameProcessMonitor.IsGameProcessName`: starts with `GeneralsOnlineZH` or (the renamed
+/// Starts with `GeneralsOnlineZH` or (the renamed
 /// clients) `genonline_`, or equals `EAC_LaunchGeneralsOnline`, `eac_launch_genonline` or
 /// `LaunchGeneralsOnline` (all case-insensitive). The launcher itself is `GenOnlineLauncher`.
 pub fn is_game_process_name(name: &str) -> bool {
@@ -66,7 +66,7 @@ pub trait ProcessTable: Send + Sync {
     fn processes(&self) -> io::Result<Vec<GameProcess>>;
 }
 
-/// `IsGameRunning`: enumeration failures count as "not running".
+/// Enumeration failures count as "not running".
 pub fn is_game_running(table: &dyn ProcessTable) -> bool {
     table
         .processes()
@@ -74,7 +74,7 @@ pub fn is_game_running(table: &dyn ProcessTable) -> bool {
         .unwrap_or(false)
 }
 
-/// `DescribeRunningProcesses`: `"name (pid), ..."` or `"unavailable"`.
+/// `"name (pid), ..."` or `"unavailable"`.
 pub fn describe_running_processes(table: &dyn ProcessTable) -> String {
     match table.processes() {
         Ok(all) => all
@@ -333,7 +333,7 @@ fn eq_ci(arg: &OsStr, flag: &str) -> bool {
 
 impl LaunchOptions {
     /// launcher.json, then the native resolution if none was saved, then the Options.ini
-    /// `Resolution`, then the `-win`, `-xres` and `-yres` command-line overrides (spec 13.3).
+    /// `Resolution`, then the `-win`, `-xres` and `-yres` command-line overrides.
     pub fn resolve(
         launcher: &LauncherSettingsFile,
         ini: &IniValues,
@@ -354,7 +354,7 @@ impl LaunchOptions {
         options
     }
 
-    /// `InitializeLaunchOptionsFromArgs`.
+    /// Applies the `-win`, `-xres` and `-yres` command-line overrides.
     pub fn apply_args(&mut self, args: &[OsString]) {
         let mut index = 0;
         while index < args.len() {
@@ -421,10 +421,8 @@ pub fn checked_client_exe(name: &str) -> Result<&str, LaunchError> {
     }
 }
 
-/// Executable choice (spec section 3, step 5), deliberately not the C# matrix: each client names
-/// its own plain executable and, optionally, its own Easy Anti-Cheat launcher, which starts it
-/// directly. (C# ran the plain live exe for live + EAC whenever a test exe existed, and the EAC
-/// launcher, which starts the live exe, for test + EAC.)
+/// Each client names its own plain executable and, optionally, its own Easy Anti-Cheat launcher,
+/// which starts it directly.
 pub fn select_executable(client: &ClientConfig, easy_anticheat: bool) -> Result<&str, LaunchError> {
     match (&client.eac_launcher, easy_anticheat) {
         (Some(launcher), true) => checked_client_exe(launcher),
@@ -581,7 +579,7 @@ pub trait Spawner {
     fn spawn(&self, plan: &LaunchPlan) -> io::Result<Box<dyn GameChild>>;
 }
 
-/// `Process.Start` with `UseShellExecute=false`, the game folder as working directory, an
+/// Starts the executable directly (no shell) with the game folder as working directory, an
 /// argument list and no elevation.
 pub struct SystemSpawner;
 
@@ -631,7 +629,7 @@ pub fn launch(
 /// Consecutive quiet one-second polls after which a session counts as ended.
 pub const QUIET_POLLS_TO_END: u8 = 3;
 
-/// The "3 quiet polls" exit rule (`WaitForGameSessionToEndAsync`): the session ends only after
+/// The "3 quiet polls" exit rule: the session ends only after
 /// three consecutive polls in which the started process has exited and no game-named process
 /// exists, which covers the Easy Anti-Cheat hand-off.
 #[derive(Default)]
@@ -670,12 +668,11 @@ impl SessionTracker {
     }
 }
 
-/// The game-open state counts as "persisted" after this long (`LogPersistentGameOpenState`).
+/// The game-open state counts as "persisted" after this long.
 pub const OPEN_STATE_WARNING_AFTER: Duration = Duration::from_secs(10);
 
-/// `_gameOpenStateStartedUtc` / `_gameOpenStateLogged` of the C# launcher page: when the home
-/// has shown the game-running state for more than 10 s, one warning with the process list is
-/// logged (spec 3). The clock restarts whenever the state flips or the game is launched.
+/// When the home has shown the game-running state for more than 10 s, one warning with the
+/// process list is logged. The clock restarts whenever the state flips or the game is launched.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpenStateWatch {
     started: Option<Instant>,
@@ -706,7 +703,6 @@ impl OpenStateWatch {
     }
 }
 
-/// The warning text (`Game-open state persisted for more than 10 seconds: <processes>`).
 pub fn open_state_warning(description: &str) -> String {
     format!(
         "Game-open state persisted for more than {} seconds: {description}",

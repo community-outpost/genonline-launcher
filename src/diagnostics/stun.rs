@@ -1,8 +1,7 @@
-//! STUN and NAT classification (spec 14.4 "STUN").
+//! STUN and NAT classification.
 //!
 //! Binding requests go over one UDP socket: a plain 20-byte request (RFC 5389), and 28-byte
-//! requests with a CHANGE-REQUEST attribute (RFC 3489) for the cone tests. The classification
-//! mirrors `CheckStunAndNatAsync` step by step, including its text.
+//! requests with a CHANGE-REQUEST attribute (RFC 3489) for the cone tests.
 
 use super::NatType;
 use std::{
@@ -47,7 +46,6 @@ impl Default for StunConfig {
     }
 }
 
-/// `StunNatResult`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StunNatResult {
     pub success: bool,
@@ -123,7 +121,7 @@ pub fn build_request(change_flags: Option<u8>, transaction_id: [u8; 12]) -> Vec<
     packet
 }
 
-/// `ParseMappedAddress`: a binding success response (0x0101); XOR-MAPPED-ADDRESS (0x0020) or
+/// A binding success response (0x0101); XOR-MAPPED-ADDRESS (0x0020) or
 /// MAPPED-ADDRESS (0x0001), IPv4 only; attributes are padded to 4 bytes.
 pub fn parse_mapped_address(data: &[u8]) -> Option<SocketAddrV4> {
     if data.len() < 20 || (usize::from(data[0]) << 8 | usize::from(data[1])) != 0x0101 {
@@ -166,7 +164,8 @@ fn pick_address(addresses: &[IpAddr]) -> Option<IpAddr> {
         .copied()
 }
 
-/// `CheckStunAndNatAsync`.
+/// Maps the primary server, then runs the open, symmetric, full-cone and restricted-cone tests
+/// in turn.
 pub async fn check_stun_and_nat(
     exchange: &impl StunExchange,
     config: &StunConfig,
@@ -278,7 +277,7 @@ fn suppress_connection_reset(socket: &std::net::UdpSocket) {
     let disable: u32 = 0;
     let mut returned: u32 = 0;
     // SAFETY: the socket is valid for the call; the input is a 4-byte flag and no output or
-    // overlapped structure is used. The result is deliberately ignored, as in the C# code.
+    // overlapped structure is used. The result is deliberately ignored.
     unsafe {
         WSAIoctl(
             socket.as_raw_socket() as usize,

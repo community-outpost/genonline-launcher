@@ -1,6 +1,5 @@
-//! Machine facts for the diagnostics (spec 14.4 "Local checks"): CPU, RAM, graphics adapters,
-//! the Visual C++ runtime and the Windows version. Behind a trait so tests never read the
-//! machine.
+//! Machine facts for the diagnostics: CPU, RAM, graphics adapters, the Visual C++ runtime and the
+//! Windows version. Behind a trait so tests never read the machine.
 
 use super::GraphicsAdapter;
 use crate::{
@@ -8,7 +7,6 @@ use crate::{
     vcruntime::{self, RuntimeStatus, RuntimeVersion},
 };
 
-/// `Environment.OSVersion`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OsVersion {
     pub major: u32,
@@ -21,7 +19,7 @@ impl OsVersion {
         self.major >= 10
     }
 
-    /// `OperatingSystem.VersionString`, e.g. `Microsoft Windows NT 10.0.26200.0`.
+    /// As the report prints it, e.g. `Microsoft Windows NT 10.0.26200.0`.
     pub fn version_string(&self) -> String {
         format!(
             "Microsoft Windows NT {}.{}.{}.0",

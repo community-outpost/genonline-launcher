@@ -1,4 +1,4 @@
-//! Stats and network selection (`GameApiConnectionService`, porting spec section 8).
+//! Stats and network selection.
 //!
 //! `StatsClient::get_stats` tries every configured endpoint in order and, per endpoint, every
 //! supported HTTP version from newest to oldest with an exact version policy. The first success
@@ -22,7 +22,7 @@ use url::Url;
 pub const USER_AGENT: &str = "GeneralsOnlineLauncher/1.0";
 /// Per-request timeout (headers and body).
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(4);
-/// TCP connect timeout (`SocketsHttpHandler.ConnectTimeout`).
+/// TCP connect timeout.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(4);
 /// Pause before every endpoint after the first.
 pub const ENDPOINT_DELAY: Duration = Duration::from_millis(750);
@@ -32,8 +32,7 @@ const BUILT_IN_ENDPOINTS: [&str; 2] = [
     "https://api-ru.playgenerals.online/env/prod/contract/1/Monitoring/BasicStats",
 ];
 
-/// The `BasicStats` response. Unknown fields are ignored and missing counters are zero, like
-/// `System.Text.Json` on the C# record.
+/// The `BasicStats` response. Unknown fields are ignored and missing counters are zero.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct BasicStats {
@@ -66,7 +65,6 @@ impl HttpProtocol {
         }
     }
 
-    /// `Version.ToString(2)`.
     pub fn version_label(self) -> &'static str {
         match self {
             Self::Http2 => "2.0",
@@ -187,8 +185,7 @@ pub fn configured_endpoints(settings: &UpdaterSettings) -> Vec<Url> {
 }
 
 fn build_client(protocol: HttpProtocol) -> Result<Client, reqwest::Error> {
-    // `UseProxy=false`, 4 s connect timeout, NoDelay. hyper-util's connector resolves all
-    // addresses and races IPv6/IPv4 (RFC 8305).
+    // hyper-util's connector resolves all addresses and races IPv6/IPv4 (RFC 8305).
     let builder = Client::builder()
         .no_proxy()
         .connect_timeout(CONNECT_TIMEOUT)
@@ -201,14 +198,14 @@ fn build_client(protocol: HttpProtocol) -> Result<Client, reqwest::Error> {
     .build()
 }
 
-/// Shared by the whole launcher, like the static C# service.
+/// Shared by the whole launcher.
 pub struct StatsClient {
     endpoints: Vec<Url>,
     endpoint_delay: Duration,
     request_timeout: Duration,
     h2: Client,
     h1: Client,
-    /// Serialises probes (`SelectionLock`) and holds the cached connection.
+    /// Serialises probes and holds the cached connection.
     cached: Mutex<Option<Candidate>>,
 }
 
@@ -235,7 +232,7 @@ impl StatsClient {
         self
     }
 
-    /// `forceProbe` skips the cached connection (used by diagnostics).
+    /// `force_probe` skips the cached connection (used by diagnostics).
     pub async fn get_stats(&self, force_probe: bool) -> Result<StatsResult, ApiError> {
         let mut cached = self.cached.lock().await;
         if !force_probe && let Some(candidate) = cached.clone() {
@@ -267,7 +264,7 @@ impl StatsClient {
         Err(ApiError::NoEndpoint(last_error))
     }
 
-    /// The cached selection, for "Apply all" saves (`ApplyCachedSelection`).
+    /// The cached selection, for "Apply all" saves.
     pub async fn cached_selection(&self) -> Option<(i32, bool)> {
         self.cached
             .lock()
@@ -321,8 +318,8 @@ impl StatsClient {
     }
 }
 
-/// `PersistNetworkSelection`: writes the two `network` values when they differ. Unknown fields
-/// in `settings.json` survive. Callers log and ignore the error.
+/// Writes the two `network` values when they differ. Unknown fields in `settings.json` survive.
+/// Callers log and ignore the error.
 pub fn persist_selection(
     settings_path: &Path,
     result: &StatsResult,

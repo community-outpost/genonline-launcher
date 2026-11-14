@@ -1,10 +1,10 @@
-//! Easy Anti-Cheat service wrapper (`EasyAntiCheatService`, porting spec section 7).
+//! Easy Anti-Cheat service wrapper.
 //!
 //! The vendor setup is driven through an `EacRunner`, so tests never run it. Installing and
 //! uninstalling elevate through `runas` (a UAC prompt) and are only started by an explicit user
 //! click; verification runs hidden, without elevation, with a 10 s timeout.
 //!
-//! When no setup exists, an install first downloads it (spec 4.7) through the hook set with
+//! When no setup exists, an install first downloads it through the hook set with
 //! `with_setup_download` (the updater downloads and verifies the release package and extracts the
 //! setup to `EacLocations::cached_installer`). Without a hook an install reports
 //! `EacError::SetupMissing`.
@@ -60,9 +60,9 @@ pub fn plain_below(root: &Path, setup: &Path) -> bool {
 }
 
 /// Checks the Authenticode signature of the opened setup (`WinVerifyTrust`, no UI) and that its
-/// signer is the one its file kind must have ([`check_signer`]). The file is verified through the locked handle, so the bytes checked are
-/// the bytes that run. Revocation is not checked (no other launcher code checks it; a machine
-/// without a network connection would fail).
+/// signer is the one its file kind must have ([`check_signer`]). The file is verified through the
+/// locked handle, so the bytes checked are the bytes that run. Revocation is not checked (no other
+/// launcher code checks it; a machine without a network connection would fail).
 #[cfg(windows)]
 pub fn verify_setup_signature(setup: &std::fs::File, path: &Path) -> Result<(), String> {
     use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
@@ -222,7 +222,7 @@ pub struct EacCommand {
     pub program: PathBuf,
     pub working_dir: PathBuf,
     pub args: [String; 2],
-    /// `UseShellExecute=true` with the `runas` verb.
+    /// Started through the shell with the `runas` verb (a UAC prompt).
     pub elevated: bool,
 }
 
@@ -275,8 +275,8 @@ impl EacLocations {
             .filter(|path| path.is_file())
     }
 
-    /// First existing candidate, in the C# order. The first one is the service executable
-    /// itself and takes the same arguments.
+    /// First existing candidate. The first one is the service executable itself and takes the
+    /// same arguments.
     pub fn find_setup(&self, game_dir: &Path) -> Option<PathBuf> {
         let mut candidates = Vec::new();
         if let Some(pf) = &self.program_files_x86 {
@@ -293,7 +293,6 @@ impl EacLocations {
     }
 }
 
-/// `EasyAntiCheatState`: `installed()` is the C# `bool?`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EacStatus {
     Installed,
@@ -308,6 +307,7 @@ pub enum EacStatus {
 }
 
 impl EacStatus {
+    /// `None` when the state could not be determined.
     pub fn installed(&self) -> Option<bool> {
         match self {
             Self::Installed => Some(true),
@@ -328,7 +328,7 @@ pub enum EacError {
     GameRunning,
     /// An install was requested but no setup executable exists and none can be downloaded.
     SetupMissing,
-    /// Downloading the setup failed (spec 4.7).
+    /// Downloading the setup failed.
     SetupDownload(String),
     /// The setup could not be started.
     Start(io::Error),
@@ -414,7 +414,7 @@ pub struct EacService {
     locations: EacLocations,
     restart_marker: PathBuf,
     product_id: String,
-    /// `ChangeGate`: one install or uninstall at a time.
+    /// One install or uninstall at a time.
     gate: Mutex<()>,
 }
 
@@ -537,7 +537,7 @@ impl EacService {
         self
     }
 
-    /// `InspectAsync`. Blocks for up to 10 s, so call it off the UI thread.
+    /// Blocks for up to 10 s, so call it off the UI thread.
     pub fn inspect(&self, game_dir: &Path) -> EacStatus {
         if let Some(pending) = restart::pending_now(&self.restart_marker) {
             return EacStatus::RestartRequired {
@@ -565,7 +565,7 @@ impl EacService {
         }
     }
 
-    /// `ChangeAsync`: installs (also used to repair) or uninstalls, then verifies the result.
+    /// Installs (also used to repair) or uninstalls, then verifies the result.
     /// Blocks until the elevated setup exits; call it off the UI thread and only from a user
     /// action.
     pub fn change(
@@ -618,7 +618,7 @@ impl EacService {
                 download().map_err(EacError::SetupDownload)?
             }
         };
-        // Checked again right before the system change, like the C# service.
+        // Checked again right before the system change.
         if game_running() {
             return Err(EacError::GameRunning);
         }
