@@ -242,7 +242,7 @@ mod tests {
         assert!(t.ends_with('Z'));
     }
 
-    /// L15 follow-up: backups and messages say Generals Online, and undo still puts back a
+    /// Backups and messages say Generals Online, and undo still puts back a
     /// backup the standalone gen-ini-check made (`_gen-ini-check-backup`, `.gicbak`).
     #[test]
     fn backups_are_generals_online_and_old_backups_still_undo() {
@@ -288,7 +288,7 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
-    /// A6: undo trusts nothing in `moves.json` (other users can write it): an entry that would
+    /// Undo trusts nothing in `moves.json` (other users can write it): an entry that would
     /// move a backup to a folder outside the game folders, or from outside the backup folder, is
     /// refused and reported; nothing is created outside.
     #[test]
@@ -334,7 +334,7 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
-    /// A5: a file outside the roots, or reached through a junction below a root, is never moved.
+    /// A file outside the roots, or reached through a junction below a root, is never moved.
     #[test]
     fn move_out_refuses_files_outside_or_through_a_junction() {
         let root = std::env::temp_dir().join(format!("gic-junction-{}", std::process::id()));

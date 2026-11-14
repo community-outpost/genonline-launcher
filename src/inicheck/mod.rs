@@ -1,8 +1,7 @@
 //! INI checksum check for Zero Hour with the GeneralsOnline rules: explains why the game
 //! reports an INI checksum mismatch and which files cause it.
 //!
-//! Moved from the standalone gen-ini-check tool (commit 6066582, MIT, same authors); the
-//! launcher is now its home. The engine has no UI. Setup validates retail with [`retail`] (no
+//! Originally the standalone gen-ini-check tool (MIT, same authors). The engine has no UI. Setup validates retail with [`retail`] (no
 //! GeneralsOnline files needed, Zero Hour and Generals); the launcher's health check calls
 //! [`health`] (built on [`run_check`], with the community patch). Both fixes check again and move
 //! aside only what that fresh check names, with [`undo`]. How it works: `docs/INI_CHECK.md`.

@@ -7,7 +7,7 @@ pub enum Hive {
     LocalMachine,
 }
 
-/// `RegistryView`: `Default` is the process's own view (what `Registry.CurrentUser` uses).
+/// `Default` is the process's own view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum View {
     Default,
@@ -15,22 +15,34 @@ pub enum View {
     Registry64,
 }
 
-/// Reads a `REG_SZ` / `REG_EXPAND_SZ` value; any failure (missing key, wrong type, view not
-/// present) is `None`, matching the best-effort registry discovery of the C# code.
 #[cfg(windows)]
-pub fn read_string(hive: Hive, view: View, key: &str, value: &str) -> Option<String> {
-    use winreg::{RegKey, enums::*};
-    let root = RegKey::predef(match hive {
+fn root(hive: Hive) -> winreg::RegKey {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    winreg::RegKey::predef(match hive {
         Hive::CurrentUser => HKEY_CURRENT_USER,
         Hive::LocalMachine => HKEY_LOCAL_MACHINE,
-    });
-    let flags = KEY_READ
-        | match view {
-            View::Default => 0,
-            View::Registry32 => KEY_WOW64_32KEY,
-            View::Registry64 => KEY_WOW64_64KEY,
-        };
-    root.open_subkey_with_flags(key, flags)
+    })
+}
+
+/// Opens `key` for reading in `view`.
+#[cfg(windows)]
+fn open_read(hive: Hive, view: View, key: &str) -> std::io::Result<winreg::RegKey> {
+    root(hive).open_subkey_with_flags(key, winreg::enums::KEY_READ | view_flag(view))
+}
+
+#[cfg(not(windows))]
+fn unsupported() -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "The registry is only available on Windows",
+    )
+}
+
+/// Reads a `REG_SZ` / `REG_EXPAND_SZ` value; any failure (missing key, wrong type, view not
+/// present) is `None`.
+#[cfg(windows)]
+pub fn read_string(hive: Hive, view: View, key: &str, value: &str) -> Option<String> {
+    open_read(hive, view, key)
         .ok()?
         .get_value::<String, _>(value)
         .ok()
@@ -51,10 +63,7 @@ pub fn write_current_user_string(key: &str, value: &str, data: &str) -> std::io:
 
 #[cfg(not(windows))]
 pub fn write_current_user_string(_key: &str, _value: &str, _data: &str) -> std::io::Result<()> {
-    Err(std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "The registry is only available on Windows",
-    ))
+    Err(unsupported())
 }
 
 /// A registry value of a type the launcher writes.
@@ -112,27 +121,13 @@ pub fn replace_current_user_values(key: &str, values: &[(String, Value)]) -> std
 
 #[cfg(not(windows))]
 pub fn replace_current_user_values(_key: &str, _values: &[(String, Value)]) -> std::io::Result<()> {
-    Err(std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "The registry is only available on Windows",
-    ))
+    Err(unsupported())
 }
 
 /// Reads a `REG_DWORD` value (`None` for any failure or another type).
 #[cfg(windows)]
 pub fn read_u32(hive: Hive, view: View, key: &str, value: &str) -> Option<u32> {
-    use winreg::{RegKey, enums::*};
-    let root = RegKey::predef(match hive {
-        Hive::CurrentUser => HKEY_CURRENT_USER,
-        Hive::LocalMachine => HKEY_LOCAL_MACHINE,
-    });
-    let flags = KEY_READ
-        | match view {
-            View::Default => 0,
-            View::Registry32 => KEY_WOW64_32KEY,
-            View::Registry64 => KEY_WOW64_64KEY,
-        };
-    root.open_subkey_with_flags(key, flags)
+    open_read(hive, view, key)
         .ok()?
         .get_value::<u32, _>(value)
         .ok()
@@ -146,13 +141,7 @@ pub fn read_u32(_hive: Hive, _view: View, _key: &str, _value: &str) -> Option<u3
 /// Whether `key` exists and can be opened for reading.
 #[cfg(windows)]
 pub fn key_exists(hive: Hive, view: View, key: &str) -> bool {
-    use winreg::{RegKey, enums::*};
-    RegKey::predef(match hive {
-        Hive::CurrentUser => HKEY_CURRENT_USER,
-        Hive::LocalMachine => HKEY_LOCAL_MACHINE,
-    })
-    .open_subkey_with_flags(key, KEY_READ | view_flag(view))
-    .is_ok()
+    open_read(hive, view, key).is_ok()
 }
 
 #[cfg(not(windows))]
@@ -164,7 +153,7 @@ pub fn key_exists(_hive: Hive, _view: View, _key: &str) -> bool {
 /// A missing key is not an error.
 #[cfg(windows)]
 pub fn delete_tree(hive: Hive, view: View, key: &str) -> std::io::Result<()> {
-    use winreg::{RegKey, enums::*};
+    use winreg::enums::KEY_ALL_ACCESS;
     // An empty name would make `RegDeleteTree` clear the whole parent: refuse it, and a key
     // directly under the hive.
     let (parent, name) = key
@@ -176,11 +165,7 @@ pub fn delete_tree(hive: Hive, view: View, key: &str) -> std::io::Result<()> {
                 format!("Refusing to delete the registry key {key:?}"),
             )
         })?;
-    let root = RegKey::predef(match hive {
-        Hive::CurrentUser => HKEY_CURRENT_USER,
-        Hive::LocalMachine => HKEY_LOCAL_MACHINE,
-    });
-    let parent = root.open_subkey_with_flags(parent, KEY_ALL_ACCESS | view_flag(view))?;
+    let parent = root(hive).open_subkey_with_flags(parent, KEY_ALL_ACCESS | view_flag(view))?;
     match parent.delete_subkey_all(name) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         other => other,
@@ -189,10 +174,7 @@ pub fn delete_tree(hive: Hive, view: View, key: &str) -> std::io::Result<()> {
 
 #[cfg(not(windows))]
 pub fn delete_tree(_hive: Hive, _view: View, _key: &str) -> std::io::Result<()> {
-    Err(std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "The registry is only available on Windows",
-    ))
+    Err(unsupported())
 }
 
 #[cfg(windows)]
@@ -208,18 +190,7 @@ fn view_flag(view: View) -> u32 {
 /// Names of the direct subkeys of `key` (empty for any failure).
 #[cfg(windows)]
 pub fn subkey_names(hive: Hive, view: View, key: &str) -> Vec<String> {
-    use winreg::{RegKey, enums::*};
-    let root = RegKey::predef(match hive {
-        Hive::CurrentUser => HKEY_CURRENT_USER,
-        Hive::LocalMachine => HKEY_LOCAL_MACHINE,
-    });
-    let flags = KEY_READ
-        | match view {
-            View::Default => 0,
-            View::Registry32 => KEY_WOW64_32KEY,
-            View::Registry64 => KEY_WOW64_64KEY,
-        };
-    root.open_subkey_with_flags(key, flags)
+    open_read(hive, view, key)
         .map(|k| k.enum_keys().filter_map(Result::ok).collect())
         .unwrap_or_default()
 }
@@ -233,18 +204,23 @@ pub fn subkey_names(_hive: Hive, _view: View, _key: &str) -> Vec<String> {
 mod tests {
     use super::*;
 
-    /// Uses a throwaway HKCU key of its own, never one the launcher or the game owns.
-    #[test]
-    fn delete_tree_removes_a_key_with_its_subkeys_in_each_view() {
-        let parent = r"Software\GeneralsOnline.LauncherTests";
-        let unique = format!(
-            r"{parent}\delete-tree-{}-{}",
+    const TEST_PARENT: &str = r"Software\GeneralsOnline.LauncherTests";
+
+    /// A throwaway HKCU key of its own, never one the launcher or the game owns.
+    fn unique_key(prefix: &str) -> String {
+        format!(
+            r"{TEST_PARENT}\{prefix}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos()
-        );
+        )
+    }
+
+    #[test]
+    fn delete_tree_removes_a_key_with_its_subkeys_in_each_view() {
+        let unique = unique_key("delete-tree");
         for view in [View::Registry32, View::Registry64] {
             write_current_user_string(&format!(r"{unique}\child"), "Value", "data").unwrap();
             assert!(key_exists(Hive::CurrentUser, view, &unique));
@@ -255,20 +231,12 @@ mod tests {
             // Already gone is not an error.
             delete_tree(Hive::CurrentUser, view, &unique).unwrap();
         }
-        let _ = delete_tree(Hive::CurrentUser, View::Default, parent);
+        let _ = delete_tree(Hive::CurrentUser, View::Default, TEST_PARENT);
     }
 
-    /// Uses a throwaway HKCU key of its own, never one the launcher or the game owns.
     #[test]
     fn replaced_values_read_back_and_replace_every_earlier_value() {
-        let key = format!(
-            r"Software\GeneralsOnline.LauncherTests\values-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        );
+        let key = unique_key("values");
         assert_eq!(read_current_user_values(&key).unwrap(), None);
         write_current_user_string(&key, "Stale", "left over").unwrap();
         let values = vec![

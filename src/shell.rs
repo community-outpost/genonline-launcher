@@ -1,6 +1,7 @@
 //! Small shell integrations: opening a folder in Explorer and the clipboard.
 
 use std::{
+    ffi::OsStr,
     io,
     path::Path,
     process::{Command, Stdio},
@@ -30,12 +31,17 @@ pub fn open_folder(path: &Path) -> io::Result<()> {
             "The folder does not exist",
         ));
     }
+    spawn_opener(path.as_os_str())
+}
+
+/// Starts the file manager / default handler on `arg` without waiting for it.
+fn spawn_opener(arg: &OsStr) -> io::Result<()> {
     #[cfg(windows)]
     let mut command = Command::new(explorer());
     #[cfg(not(windows))]
     let mut command = Command::new("xdg-open");
     command
-        .arg(path)
+        .arg(arg)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -43,8 +49,7 @@ pub fn open_folder(path: &Path) -> io::Result<()> {
         .map(|_| ())
 }
 
-/// The community support link (the WPF Troubleshooting "Support" button, `BtnSupport_Click`),
-/// opened by the Help button of the launcher header.
+/// The community support link, opened by the Help button of the launcher header.
 pub const SUPPORT_URL: &str = "https://discord.playgenerals.online";
 
 /// Opens an https URL in the default browser. Anything else is refused.
@@ -55,17 +60,7 @@ pub fn open_url(url: &str) -> io::Result<()> {
         .ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "Only https links are opened")
         })?;
-    #[cfg(windows)]
-    let mut command = Command::new(explorer());
-    #[cfg(not(windows))]
-    let mut command = Command::new("xdg-open");
-    command
-        .arg(parsed.as_str())
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map(|_| ())
+    spawn_opener(parsed.as_str().as_ref())
 }
 
 /// Replaces the clipboard text.

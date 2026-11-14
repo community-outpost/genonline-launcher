@@ -37,7 +37,7 @@ pub struct PrefsState {
     model: Option<OptionsModel>,
     /// The result of the last Apply; cleared by the next edit.
     message: Option<(String, Tone)>,
-    /// The connection the stats probe settled on (`ApplyCachedSelection`).
+    /// The connection the stats probe settled on.
     network: Option<(i32, bool)>,
     /// The resolutions of the display, read once.
     display: Option<DisplayFacts>,
@@ -70,7 +70,7 @@ fn files(shared: &Shared) -> Files {
     }
 }
 
-/// `LoadGameSettings` when the page opens: reads the three files into a fresh model.
+/// The page opened: reads the three files into a fresh model.
 pub fn opened(ui: &App, state: &State) {
     let mut s = state.borrow_mut();
     let Some(launcher) = s.launcher.as_ref() else {

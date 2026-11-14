@@ -104,7 +104,7 @@ pub fn wire(ui: &App) {
 
 /// Frames while the window is dragged. `drag_window` hands the move to Windows' modal move loop,
 /// which runs until the mouse button is released; the winit event loop (and with it Slint's timers,
-/// animations and redraws) waits for it, so the radar and everything animated froze. The modal loop
+/// animations and redraws) waits for it, so everything animated would freeze. The modal loop
 /// still dispatches `WM_TIMER`, so a timer with a callback started right before the drag advances
 /// Slint's timers and animations and requests a frame every 16 ms, and stops itself once the drag
 /// button is up.

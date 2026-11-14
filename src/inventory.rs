@@ -141,16 +141,13 @@ pub fn create_entry(
     install_dir: &Path,
     documents_dir: &Path,
 ) -> Option<ManagedGameFile> {
-    if let Some(path) = relative_below(documents_dir, destination) {
-        return Some(ManagedGameFile {
-            root: DOCUMENTS_ROOT.to_owned(),
+    relative_below(documents_dir, destination)
+        .map(|path| (DOCUMENTS_ROOT, path))
+        .or_else(|| relative_below(install_dir, destination).map(|path| (INSTALL_ROOT, path)))
+        .map(|(root, path)| ManagedGameFile {
+            root: root.to_owned(),
             path: normalize_path(&path),
-        });
-    }
-    relative_below(install_dir, destination).map(|path| ManagedGameFile {
-        root: INSTALL_ROOT.to_owned(),
-        path: normalize_path(&path),
-    })
+        })
 }
 
 /// `StringComparer.OrdinalIgnoreCase`: compares the upper-cased characters.

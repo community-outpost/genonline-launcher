@@ -1,7 +1,6 @@
-//! The Microsoft Visual C++ x86 runtime Zero Hour needs (new in the port).
+//! The Microsoft Visual C++ x86 runtime Zero Hour needs.
 //!
-//! The C# stack installed the runtime in the Burn bundle. The Rust installer never elevates, so
-//! the launcher owns it: this module detects what is installed and maps the redistributable's
+//! The installer never elevates, so the launcher owns the runtime: this module detects what is installed and maps the redistributable's
 //! exit codes; `updater::runtime` downloads, verifies and runs it through the elevated helper.
 //!
 //! Detection reads `HKLM\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X86` in the 32-bit and

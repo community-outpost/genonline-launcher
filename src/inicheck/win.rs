@@ -50,8 +50,8 @@ mod imp {
         QueryFullProcessImageNameW,
     };
 
-    /// The launcher's `SHGetKnownFolderPath(FOLDERID_Documents)` wrapper (same call the
-    /// standalone gen-ini-check made, and it also frees the buffer on failure).
+    /// The launcher's `SHGetKnownFolderPath(FOLDERID_Documents)` wrapper (it also frees the
+    /// buffer on failure).
     pub fn documents_dir() -> Option<PathBuf> {
         crate::paths::known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_Documents)
     }
@@ -122,8 +122,8 @@ pub use imp::*;
 mod tests {
     use super::*;
 
-    /// L15 follow-up: the INI check reads the registry through `registry::read_string` with the
-    /// launcher's 32/64-bit views (Windows 7), giving the same values as the launcher.
+    /// The INI check reads the registry through `registry::read_string` with the launcher's
+    /// 32/64-bit views (Windows 7), giving the same values as the launcher.
     #[test]
     fn reg_string_reads_through_the_launcher_registry_views() {
         assert_eq!(registry_view(View::Bits32), registry::View::Registry32);

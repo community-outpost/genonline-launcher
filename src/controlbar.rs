@@ -1,9 +1,8 @@
-//! Control Bar Pro cleanup (porting spec 6.2, `ControlBarProService`).
+//! Control Bar Pro cleanup (porting spec 6.2).
 //!
-//! The install and download feature is removed for now: the package at `gentool.net` has no
-//! published hash or signature, so the launcher no longer fetches or installs it. What stays is
-//! the removal of files that an earlier launcher version installed itself, recorded in
-//! `control-bar-pro.json`. The updater removes them before an update (`managed_files` and
+//! The launcher does not install Control Bar Pro: the package at `gentool.net` has no published
+//! hash or signature. It only removes the files an earlier launcher version installed, recorded
+//! in `control-bar-pro.json`. The updater removes them before an update (`managed_files` and
 //! `forget`), and `remove_managed` deletes them directly. Only files listed in the ownership
 //! file are touched, they must be contained in the game folder, and paths that pass through a
 //! file-system link are skipped.
@@ -45,6 +44,13 @@ fn same_directory(a: &Path, b: &Path) -> bool {
     key(a) == key(b)
 }
 
+/// `name` below `install_dir` when it is contained, not reached through a link, and an existing
+/// file.
+fn managed_path(install_dir: &Path, name: &str) -> Option<PathBuf> {
+    let path = fsutil::resolve_below(install_dir, name).ok()?;
+    (fsutil::ensure_no_reparse_below(install_dir, &path).is_ok() && path.is_file()).then_some(path)
+}
+
 pub struct ControlBarPro {
     state_file: PathBuf,
 }
@@ -61,25 +67,23 @@ impl ControlBarPro {
         same_directory(Path::new(&state.install_directory), install_dir).then_some(state)
     }
 
-    /// `RemoveManaged`: deletes only the files in the management file (contained in the game
-    /// folder), then the management file. Returns how many files were removed.
+    /// Deletes only the files in the management file (contained in the game folder), then the
+    /// management file. Returns how many files were removed.
     pub fn remove_managed(&self, install_dir: &Path) -> io::Result<usize> {
         let Some(management) = self.load_management(install_dir) else {
             return Ok(0);
         };
         let mut removed = 0;
-        for name in &management.files {
-            let Ok(path) = fsutil::resolve_below(install_dir, name) else {
-                continue;
-            };
-            if fsutil::ensure_no_reparse_below(install_dir, &path).is_err() || !path.is_file() {
-                continue;
-            }
+        for path in management
+            .files
+            .iter()
+            .filter_map(|name| managed_path(install_dir, name))
+        {
             clear_readonly(&path);
             fs::remove_file(&path)?;
             removed += 1;
         }
-        let _ = fs::remove_file(&self.state_file);
+        self.forget();
         Ok(removed)
     }
 
@@ -92,20 +96,17 @@ impl ControlBarPro {
             management
                 .files
                 .iter()
-                .filter_map(|name| fsutil::resolve_below(install_dir, name).ok())
-                .filter(|path| {
-                    fsutil::ensure_no_reparse_below(install_dir, path).is_ok() && path.is_file()
-                })
+                .filter_map(|name| managed_path(install_dir, name))
                 .collect(),
         )
     }
 
-    /// Deletes the management file (the end of `RemoveManaged`).
+    /// Deletes the management file.
     pub fn forget(&self) {
         let _ = fs::remove_file(&self.state_file);
     }
 
-    /// `CleanupManagedInstallation`: best effort, for before an update.
+    /// [`Self::remove_managed`], best effort, for before an update.
     pub fn cleanup_managed_installation(&self, install_dir: &Path) {
         if let Err(error) = self.remove_managed(install_dir) {
             log::warning(

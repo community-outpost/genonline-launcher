@@ -1,6 +1,5 @@
 //! `pending-system-restart.json` (porting spec sections 1.3 and 3): after Easy Anti-Cheat is
-//! installed, protected play is unavailable until Windows has restarted. Only reading and
-//! clearing the marker is needed to launch; writing it belongs to the updater.
+//! installed, protected play is unavailable until Windows has restarted.
 
 use crate::fsutil;
 use chrono::{DateTime, Duration, Utc};
@@ -31,7 +30,7 @@ fn boot_started(now: DateTime<Utc>, uptime_ms: u64) -> DateTime<Utc> {
     now - Duration::milliseconds(i64::try_from(uptime_ms).unwrap_or(i64::MAX))
 }
 
-/// Records that a restart is required (used by the updater in a later phase).
+/// Records that a restart is required.
 pub fn mark_required(
     path: &Path,
     component: &str,
@@ -50,8 +49,7 @@ pub fn mark_required(
 /// an earlier boot, or an unreadable one, is deleted.
 pub fn pending(path: &Path, now: DateTime<Utc>, uptime_ms: u64) -> Option<PendingRestart> {
     let bytes = fs::read(path).ok()?;
-    let marker: Option<PendingRestart> = serde_json::from_slice(&bytes).ok();
-    let Some(marker) = marker else {
+    let Ok(marker) = serde_json::from_slice::<PendingRestart>(&bytes) else {
         clear(path);
         return None;
     };

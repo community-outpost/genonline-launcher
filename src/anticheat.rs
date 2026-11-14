@@ -49,8 +49,7 @@ pub fn is_available(game_dir: &Path, provider: &str) -> bool {
             .any(|folder| has_plugin(game_dir, folder));
     }
     if is_built_in_anticheat_value(provider) {
-        return has_plugin(game_dir, ANTICHEAT_GENERALS_ONLINE)
-            || game_dir.join(DEFAULT_LIVE_EXE).is_file();
+        return has_plugin(game_dir, ANTICHEAT_GENERALS_ONLINE) || new_client_installed(game_dir);
     }
     has_plugin(game_dir, provider)
 }

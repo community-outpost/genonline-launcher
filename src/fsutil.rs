@@ -14,7 +14,7 @@ const REPARSE_POINT: u32 = 0x400;
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// A process-unique token for temporary file names (the C# code uses a GUID).
+/// A process-unique token for temporary file names.
 pub fn unique_token() -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -24,7 +24,7 @@ pub fn unique_token() -> String {
 }
 
 /// Writes `data` to `<path>.<token>.tmp` and moves it over `path`. The temporary file is removed
-/// if anything fails. Parent directories are created. Mirrors `WriteAtomically` in the C# code.
+/// if anything fails. Parent directories are created.
 pub fn atomic_write(path: &Path, data: &[u8]) -> io::Result<()> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;
@@ -63,8 +63,7 @@ pub fn is_reparse_point(path: &Path) -> io::Result<bool> {
     }
 }
 
-/// True when `path` or any ancestor is a reparse point. Every ancestor must exist, as the
-/// C# `File.GetAttributes` walk throws for a missing one.
+/// True when `path` or any ancestor is a reparse point. A missing ancestor is an error.
 pub fn has_reparse_ancestor(path: &Path) -> io::Result<bool> {
     for ancestor in path.ancestors() {
         if ancestor.as_os_str().is_empty() {
@@ -215,18 +214,24 @@ pub fn crc32_bytes(data: &[u8]) -> u32 {
     crc32fast::hash(data)
 }
 
-/// Streaming CRC-32 of a file.
-pub fn crc32_file(path: &Path) -> io::Result<u32> {
+/// Feeds the file at `path` to `update` in chunks.
+fn stream_file(path: &Path, mut update: impl FnMut(&[u8])) -> io::Result<()> {
     let mut file = fs::File::open(path)?;
-    let mut hasher = crc32fast::Hasher::new();
     let mut buffer = vec![0u8; 128 * 1024];
     loop {
         let read = file.read(&mut buffer)?;
         if read == 0 {
-            return Ok(hasher.finalize());
+            return Ok(());
         }
-        hasher.update(&buffer[..read]);
+        update(&buffer[..read]);
     }
+}
+
+/// Streaming CRC-32 of a file.
+pub fn crc32_file(path: &Path) -> io::Result<u32> {
+    let mut hasher = crc32fast::Hasher::new();
+    stream_file(path, |chunk| hasher.update(chunk))?;
+    Ok(hasher.finalize())
 }
 
 /// Upper-case hex SHA-256 of a byte slice.
@@ -236,16 +241,9 @@ pub fn sha256_hex_upper(data: &[u8]) -> String {
 
 /// Streaming upper-case hex SHA-256 of a file.
 pub fn sha256_file_hex_upper(path: &Path) -> io::Result<String> {
-    let mut file = fs::File::open(path)?;
     let mut hasher = Sha256::new();
-    let mut buffer = vec![0u8; 128 * 1024];
-    loop {
-        let read = file.read(&mut buffer)?;
-        if read == 0 {
-            return Ok(hex_upper(&hasher.finalize()));
-        }
-        hasher.update(&buffer[..read]);
-    }
+    stream_file(path, |chunk| hasher.update(chunk))?;
+    Ok(hex_upper(&hasher.finalize()))
 }
 
 pub fn hex_upper(bytes: &[u8]) -> String {

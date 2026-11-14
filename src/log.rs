@@ -1,4 +1,4 @@
-//! Port of `LauncherLog` (porting spec section 14.1): per-session log file with retention and
+//! The launcher log (porting spec section 14.1): per-session log file with retention and
 //! rotation, an in-memory ring for the diagnostics report, and a sanitiser that never records
 //! URL credentials, query strings, auth values or the Windows user name.
 
@@ -71,19 +71,16 @@ impl Logger {
     /// most [`KEPT_FILES`] remain. Only `launcher-*.log` files are ever deleted.
     pub fn initialize(&self, directory: &Path) {
         let mut inner = self.lock();
-        let result = (|| -> std::io::Result<PathBuf> {
-            fs::create_dir_all(directory)?;
-            let name = format!(
-                "launcher-{}-{}.log",
-                Utc::now().format("%Y%m%d-%H%M%S"),
-                std::process::id()
-            );
-            let path = directory.join(name);
-            prune_old_logs(directory);
-            Ok(path)
-        })();
-        match result {
-            Ok(path) => inner.file_path = Some(path),
+        match fs::create_dir_all(directory) {
+            Ok(()) => {
+                let name = format!(
+                    "launcher-{}-{}.log",
+                    Utc::now().format("%Y%m%d-%H%M%S"),
+                    std::process::id()
+                );
+                prune_old_logs(directory);
+                inner.file_path = Some(directory.join(name));
+            }
             Err(error) => {
                 inner.file_path = None;
                 inner.recent.push_back(format!(
@@ -241,44 +238,40 @@ fn append_with_rotation(path: &Path, entry: &str, max_bytes: u64) -> std::io::Re
     file.write_all(line.as_bytes())
 }
 
-/// `Path.ChangeExtension(path, "previous.log")`.
+/// `launcher-….log` becomes `launcher-….previous.log`.
 fn previous_path(path: &Path) -> PathBuf {
     path.with_extension("previous.log")
 }
 
-fn url_regex() -> &'static Regex {
-    static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| {
-        RegexBuilder::new(r#"https?://[^\s<>"']+"#)
+/// The case-insensitive `pattern`, compiled once into `cell`.
+fn cached_regex(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
+    cell.get_or_init(|| {
+        RegexBuilder::new(pattern)
             .case_insensitive(true)
             .build()
             .expect("static regex")
     })
+}
+
+fn url_regex() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    cached_regex(&R, r#"https?://[^\s<>"']+"#)
 }
 
 fn bearer_regex() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| {
-        RegexBuilder::new(r"\bBearer\s+[^\s,;]+")
-            .case_insensitive(true)
-            .build()
-            .expect("static regex")
-    })
+    cached_regex(&R, r"\bBearer\s+[^\s,;]+")
 }
 
 fn secret_regex() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| {
-        RegexBuilder::new(
-            r#"\b(authorization|token|password|secret|api[_-]?key)\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)"#,
-        )
-        .case_insensitive(true)
-        .build()
-        .expect("static regex")
-    })
+    cached_regex(
+        &R,
+        r#"\b(authorization|token|password|secret|api[_-]?key)\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)"#,
+    )
 }
 
-/// The Windows user name (`Environment.UserName`).
+/// The Windows user name.
 pub fn current_user_name() -> Option<String> {
     std::env::var("USERNAME")
         .or_else(|_| std::env::var("USER"))
@@ -320,7 +313,7 @@ pub fn sanitize_for(text: &str, user_name: Option<&str>) -> String {
 
 static GLOBAL: OnceLock<Logger> = OnceLock::new();
 
-/// The process-wide logger (`LauncherLog` is static in the C# code).
+/// The process-wide logger.
 pub fn global() -> &'static Logger {
     GLOBAL.get_or_init(|| Logger::new(current_user_name()))
 }
@@ -391,7 +384,7 @@ mod tests {
             sanitize_for("C:\\Users\\Bob\\x and BOB", Some("bob")),
             "C:\\Users\\[user]\\x and [user]"
         );
-        // One-character names are left alone, as in the C# code.
+        // One-character names are left alone.
         assert_eq!(sanitize_for("a b", Some("a")), "a b");
         assert_eq!(sanitize_for("a.b", Some("a.b")), "[user]");
     }

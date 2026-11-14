@@ -1,6 +1,5 @@
-//! Generals Online launcher: Rust port of the WPF launcher (see `docs/PORTING_SPEC.md` and
-//! `docs/PORT_STATUS.md`). This crate holds everything that is not UI; `main.rs` wires it to
-//! the Slint `App` component.
+//! Generals Online launcher (see `docs/PORTING_SPEC.md` and `docs/PORT_STATUS.md`). This crate
+//! holds everything that is not UI; `main.rs` wires it to the Slint `App` component.
 
 pub mod acl;
 pub mod anticheat;

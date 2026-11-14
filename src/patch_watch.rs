@@ -1,12 +1,10 @@
-//! Community Patch file watcher (porting spec 6.1, `EnsureCommunityPatchWatcher` /
-//! `CommunityPatchFileChanged` in `LauncherPage.xaml.cs`).
+//! Community Patch file watcher (porting spec 6.1).
 //!
-//! The C# page watches the patch file by name in the nearest existing ancestor folder (recursive
-//! when the folder of the file does not exist yet), invalidates the version cache on every event
-//! and recomputes the indicator 650 ms after the *last* event (each event cancels the previous
-//! wait). Here the `notify` crate delivers the events to a small thread that owns the
-//! [`Debouncer`]; the owner gets two callbacks: one per event (to invalidate caches) and one
-//! when the file has been quiet for the debounce time (to re-run the detection).
+//! The patch file is watched by name in the nearest existing ancestor folder (recursive when the
+//! folder of the file does not exist yet). The `notify` crate delivers the events to a small
+//! thread that owns the [`Debouncer`]; the owner gets two callbacks: one per event (to invalidate
+//! caches) and one when the file has been quiet for [`DEBOUNCE`] after the *last* event (to re-run
+//! the detection).
 
 use crate::log;
 use notify::{EventKind, RecursiveMode, Watcher};
@@ -17,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// `Task.Delay(TimeSpan.FromMilliseconds(650))`.
+/// How long the patch file must be quiet before the detection re-runs.
 pub const DEBOUNCE: Duration = Duration::from_millis(650);
 
 /// Trailing-edge debounce: [`Debouncer::fire`] is true once, `delay` after the last event.
@@ -35,7 +33,7 @@ impl Debouncer {
         }
     }
 
-    /// An event arrived: the wait starts over (`_communityPatchRefreshCts?.Cancel()`).
+    /// An event arrived: the wait starts over.
     pub fn event(&mut self, now: Instant) {
         self.last_event = Some(now);
     }
@@ -71,8 +69,8 @@ pub fn watch_root(patch_file: &Path) -> Option<(PathBuf, bool)> {
     Some((root.to_path_buf(), root != parent))
 }
 
-/// A creation, change, deletion or rename of a path whose file name is the patch file's
-/// (`Changed`, `Created`, `Deleted`, `Renamed` with a name filter); reads do not count.
+/// A creation, change, deletion or rename of a path whose file name is the patch file's; reads
+/// do not count.
 pub fn is_patch_event(kind: &EventKind, paths: &[PathBuf], file_name: &OsStr) -> bool {
     !matches!(kind, EventKind::Access(_))
         && paths.iter().any(|path| {

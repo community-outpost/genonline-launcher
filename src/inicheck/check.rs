@@ -1,4 +1,4 @@
-//! One "check" end to end: pick the install, scan, analyze (gen-ini-check `app.rs`).
+//! One "check" end to end: pick the install, scan, analyze.
 
 use std::fmt;
 use std::path::PathBuf;
@@ -118,6 +118,6 @@ pub fn movable_files(report: &Report) -> Vec<PathBuf> {
 /// Names of running game processes for this install (moving is refused then).
 pub fn running_game(outcome: &CheckOutcome) -> Vec<String> {
     let mut dirs: Vec<&std::path::Path> = vec![outcome.game_dir.as_path()];
-    dirs.extend(outcome.extra_roots.iter().map(|p| p.as_path()));
+    dirs.extend(outcome.extra_roots.iter().map(PathBuf::as_path));
     install::game_running(&dirs)
 }

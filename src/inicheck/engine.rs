@@ -1,6 +1,6 @@
 //! Virtual file system + ordered INI load sequence, mirroring the engine.
 //!
-//! Load-order semantics (see docs/how-it-works.md for references):
+//! Load-order semantics (see `docs/INI_CHECK.md` for references):
 //! * Phase A, `Win32BIGFileSystem::init`: every `*.big` below the game folder,
 //!   recursively, in case-insensitive path order; each archive's files are
 //!   *appended* to the per-file list, so the alphabetically first archive wins.
@@ -8,7 +8,7 @@
 //!   GeneralsOnline (TheSuperHackers code) skips any `...\Data\INI\INIZH.big`.
 //!
 //! Only the GeneralsOnline Zero Hour rules are modelled.
-//! * `Data\INI\Default\GameData` + `Data\INI\GameData` are CRC'd now.
+//! * `Data\INI\Default\GameData` + `Data\INI\GameData` are CRC'd.
 //! * Phase B, `ArchiveFileSystem::loadMods`: the GeneralsOnline community patch
 //!   is inserted by archive base name (alphabetically first base name wins),
 //!   then `-mod` BIG / folder archives are inserted in front (they win).

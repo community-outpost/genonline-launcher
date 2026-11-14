@@ -1,9 +1,8 @@
-//! Community Patch version detection with GitHub release resolution (porting spec 6.1,
-//! `CommunityPatchVersionService`).
+//! Community Patch version detection with GitHub release resolution (porting spec 6.1).
 //!
-//! `version::community_patch_status` stays the cheap offline check. This module adds what the
-//! C# service does for an unknown hash: list the upstream releases, download each release's
-//! `500_900_CommunityPatch_CoreINI.zip`, hash the archived `.big` and, on a match, remember the
+//! `version::community_patch_status` stays the cheap offline check. For an unknown hash this
+//! module lists the upstream releases, downloads each release's
+//! `500_900_CommunityPatch_CoreINI.zip`, hashes the archived `.big` and, on a match, remembers the
 //! release tag in `community-patch-versions.json`. It also answers "latest available".
 
 use crate::{
@@ -16,7 +15,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
-    io::{Cursor, Read},
+    io::Cursor,
     path::{Path, PathBuf},
     sync::Mutex,
     time::{Duration, SystemTime},
@@ -29,7 +28,7 @@ const LOOKUP_TIMEOUT: Duration = Duration::from_secs(120);
 const STABILITY_ATTEMPTS: usize = 3;
 const STABILITY_DELAY: Duration = Duration::from_millis(250);
 
-/// `CommunityPatchVersionResult`: the status plus the file hash that produced it.
+/// The status plus the file hash that produced it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PatchResult {
     pub status: PatchStatus,
@@ -41,7 +40,7 @@ impl PatchResult {
         Self { status, sha256 }
     }
 
-    /// `DisplayText` (English): the version, or "Missing", "Unrecognized", "Could not verify".
+    /// English: the version, or "Missing", "Unrecognized", "Could not verify".
     pub fn display_text(&self) -> String {
         match &self.status {
             PatchStatus::Recognized(version) => version.clone(),
@@ -69,7 +68,7 @@ struct GitHubAsset {
     browser_download_url: String,
 }
 
-/// Outcome of resolving a hash against the upstream releases (`ReleaseVersionLookup`).
+/// Outcome of resolving a hash against the upstream releases.
 /// `completed` is false when any release asset could not be inspected, so "no match" is not
 /// proof that the hash is unpublished.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -162,8 +161,7 @@ impl ReleaseClient {
             .find(|asset| asset.name.eq_ignore_ascii_case(&self.config.asset_name))
     }
 
-    /// `TryResolveVersionFromReleasesAsync`: the tag of the release whose archived patch file
-    /// has `local_hash`.
+    /// The tag of the release whose archived patch file has `local_hash`.
     pub async fn resolve_version(&self, local_hash: &str) -> ReleaseLookup {
         let Some(mut page) = self.api_url() else {
             return ReleaseLookup::incomplete();
@@ -282,20 +280,13 @@ fn hash_archive_entry(archive: Vec<u8>, entry_name: &str) -> Result<Option<Strin
             continue;
         }
         let mut hasher = Sha256::new();
-        let mut chunk = vec![0u8; 128 * 1024];
-        loop {
-            let read = file.read(&mut chunk).map_err(|e| e.to_string())?;
-            if read == 0 {
-                break;
-            }
-            hasher.update(&chunk[..read]);
-        }
+        std::io::copy(&mut file, &mut hasher).map_err(|e| e.to_string())?;
         return Ok(Some(fsutil::hex_upper(&hasher.finalize())));
     }
     Ok(None)
 }
 
-/// `GetNextPageUri`: the `rel="next"` target of the `Link` header, accepted only for https and
+/// The `rel="next"` target of the `Link` header, accepted only for https and
 /// the same host as the page that was requested.
 pub fn next_page_uri(link_values: &[String], requested: &Url, allow_http: bool) -> Option<Url> {
     for part in link_values.join(",").split(',') {
@@ -338,7 +329,7 @@ fn stamp(path: &Path) -> std::io::Result<Stamp> {
     })
 }
 
-/// `GetStableSha256Async`: hashes the file and re-checks its stamp; up to three attempts 250 ms
+/// Hashes the file and re-checks its stamp; up to three attempts 250 ms
 /// apart, then an error because the file is still being written.
 fn stable_sha256(path: &Path) -> std::io::Result<String> {
     for attempt in 0..STABILITY_ATTEMPTS {
@@ -411,7 +402,7 @@ impl PatchDetector {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// The release page for a recognised version (`GetReleaseNotesUri`).
+    /// The release page for a recognised version.
     pub fn release_page(&self, status: &PatchStatus) -> Option<String> {
         match status {
             PatchStatus::Recognized(version) if !version.trim().is_empty() => {
@@ -426,7 +417,7 @@ impl PatchDetector {
         self.client.as_ref()?.latest_version().await
     }
 
-    /// `GetVersionAsync`. A missing file is `Missing`; an unreadable or still-changing file and
+    /// A missing file is `Missing`; an unreadable or still-changing file and
     /// a failed lookup are `VerificationUnavailable` (not cached, so the next call retries).
     pub async fn detect(&self) -> PatchResult {
         if !self.patch_file.is_file() {
@@ -492,7 +483,7 @@ impl PatchDetector {
         }
     }
 
-    /// `SaveKnownVersions`: the merged map, atomically. Failure only costs the cache.
+    /// Saves the merged map atomically. Failure only costs the cache.
     fn save_known(&self, known: &std::collections::BTreeMap<String, String>) {
         let Ok(json) = serde_json::to_string_pretty(known) else {
             return;

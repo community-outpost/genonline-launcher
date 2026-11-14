@@ -1,7 +1,7 @@
 //! Embedded updater configuration (porting spec section 1.1): the original
-//! `Launcher\Configuration\updater.settings.json`, its serde model, `Validate()` and URL helpers.
+//! `Launcher\Configuration\updater.settings.json`, its serde model, validation and URL helpers.
 
-use crate::fsutil::{file_name_of, is_path_rooted, validate_relative};
+use crate::fsutil::{file_name_of, validate_relative};
 use percent_encoding::percent_decode_str;
 use regex::Regex;
 use serde::Deserialize;
@@ -10,7 +10,7 @@ use url::Url;
 
 const EMBEDDED: &str = include_str!("../config/updater.settings.json");
 
-/// An invalid or incomplete configuration (the C# code throws `InvalidDataException`).
+/// An invalid or incomplete configuration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConfigError(pub String);
 
@@ -44,7 +44,7 @@ pub struct UpdaterSettings {
     pub installation_discovery: InstallationDiscovery,
     pub easy_anticheat: EasyAntiCheat,
     pub launcher_updates: LauncherUpdates,
-    /// The Microsoft Visual C++ runtime the launcher installs for the game (new in the port).
+    /// The Microsoft Visual C++ runtime the launcher installs for the game.
     pub game_runtime: GameRuntime,
     pub uninstall_cleanup: UninstallCleanup,
     pub community_patch: CommunityPatch,
@@ -289,7 +289,7 @@ impl UpdaterSettings {
             .map_err(|e| ConfigError(format!("The embedded updater settings are invalid: {e}")))
     }
 
-    /// Ports `UpdaterSettings.Validate()` (`Models/UpdaterSettings.cs:64-180`).
+    /// Checks every rule the configuration must satisfy.
     pub fn validate(&self) -> Result<(), ConfigError> {
         let manifest_urls = self.manifest_urls();
         if manifest_urls.is_empty() {
@@ -430,7 +430,7 @@ impl UpdaterSettings {
         Ok(())
     }
 
-    /// `GetContentBaseUris`: non-blank, trailing `/` appended, deduplicated case-insensitively.
+    /// Non-blank, trailing `/` appended, deduplicated case-insensitively.
     pub fn content_base_uris(&self) -> Vec<Url> {
         let with_slash = self
             .content_sources
@@ -450,7 +450,7 @@ impl UpdaterSettings {
             .collect()
     }
 
-    /// `GetManifestUrls`: `<base>manifest.json` for each content base.
+    /// `<base>manifest.json` for each content base.
     pub fn manifest_urls(&self) -> Vec<String> {
         self.content_base_uris()
             .iter()
@@ -459,7 +459,7 @@ impl UpdaterSettings {
             .collect()
     }
 
-    /// `GetAssetUris`: `<each base>/<filename of download_url>`. The host in `download_url` is
+    /// `<each base>/<filename of download_url>`. The host in `download_url` is
     /// deliberately ignored; only its file name is used. The preferred source comes first.
     pub fn asset_uris(&self, download_url: &str, preferred: Option<&Url>) -> Vec<Url> {
         let Ok(parsed) = Url::parse(download_url) else {
@@ -508,7 +508,6 @@ impl LauncherUpdates {
         let Ok(source) = Url::parse(&self.source_url) else {
             return invalid("Invalid installer update source.");
         };
-        // `BundleUpdateManifest.ValidateUri(source, source)`.
         if source.scheme() != "https"
             || !source.username().is_empty()
             || source.password().is_some()
@@ -523,7 +522,7 @@ impl LauncherUpdates {
     }
 }
 
-/// `Uri.EscapeDataString`: everything except the RFC 3986 unreserved characters is escaped.
+/// Percent-escapes everything except the RFC 3986 unreserved characters.
 fn escape_data_string(value: &str) -> String {
     const UNRESERVED: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
         .remove(b'-')
@@ -534,7 +533,7 @@ fn escape_data_string(value: &str) -> String {
 }
 
 /// The version used in patch-note URLs: the first `[0-9]{6}` in the identity, else the whole
-/// identity (`LauncherUpdateService.cs:116-183`).
+/// identity.
 pub fn patch_notes_version(identity: &str) -> String {
     static SIX_DIGITS: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     let regex = SIX_DIGITS.get_or_init(|| Regex::new("[0-9]{6}").expect("static regex"));
@@ -588,11 +587,7 @@ fn validate_file_name(value: &str, name: &str) -> Result<(), ConfigError> {
 }
 
 fn validate_relative_path(value: &str, name: &str, allow_empty: bool) -> Result<(), ConfigError> {
-    // `validate_relative` implements the same rooted / `..` rules as the C# helper.
-    if validate_relative(value, allow_empty).is_err()
-        || (!allow_empty && value.trim().is_empty())
-        || is_path_rooted(value)
-    {
+    if validate_relative(value, allow_empty).is_err() {
         return invalid(format!("Invalid {name}: {value}"));
     }
     Ok(())
@@ -622,7 +617,7 @@ mod tests {
 
     /// An update first removes both names of every client file, so only the names the installed
     /// release ships remain (a rollback to an old release must not leave a renamed exe that the
-    /// launcher would start first), and uninstall removes both (odd/tasks/client-rename.md S2).
+    /// launcher would start first), and uninstall removes both.
     #[test]
     fn updates_and_uninstall_cover_old_and_new_client_names() {
         use crate::settings::json::RENAMED_CLIENT_FILES;
@@ -910,7 +905,7 @@ mod tests {
             let s = mutated(|v| v["launcher_updates"]["source_url"] = serde_json::json!(bad));
             assert!(s.validate().is_err(), "{bad}");
         }
-        // Unknown members of the unreleased pin list are no longer part of the schema.
+        // An unknown member (the unreleased pin list) is ignored.
         let s = mutated(|v| {
             v["launcher_updates"]["publisher_certificate_thumbprints"] = serde_json::json!([]);
         });

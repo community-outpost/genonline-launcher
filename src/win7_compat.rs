@@ -17,7 +17,7 @@
 //!   DPI (per-monitor DPI does not exist on Windows 7); for `SPI_GETNONCLIENTMETRICS` the font
 //!   heights are then rescaled to the DPI the caller asked for.
 //!
-//! Any other missing function keeps the helper's default behaviour (an exception), as before.
+//! Any other missing function keeps the helper's default behaviour (an exception).
 
 use std::ffi::{CStr, c_char, c_void};
 use windows_sys::Win32::{

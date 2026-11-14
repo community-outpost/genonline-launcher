@@ -2,8 +2,8 @@
 //! and 6.1): the embedded release identity of `GeneralsOnlineZH_60.exe`, the
 //! `.generalsonline-version` marker and the Community Patch version by SHA-256.
 //!
-//! Resolving an unknown Community Patch hash through GitHub needs the network and belongs to
-//! the updater phase; here an unknown hash is reported as "could not verify".
+//! An unknown Community Patch hash is reported as "could not verify": resolving it needs the
+//! network.
 
 use crate::{config::UpdaterSettings, fsutil, settings::json::GameSettingsFile};
 use regex::bytes::RegexBuilder;
@@ -13,11 +13,10 @@ use std::{collections::BTreeMap, path::Path};
 const MAXIMUM_EXECUTABLE_BYTES: u64 = 512 * 1024 * 1024;
 const MAXIMUM_MARKER_BYTES: u64 = 4096;
 
-/// `GetEmbeddedReleaseIdentity`: scan the executable's raw bytes (Latin-1 in the C# code, raw
-/// bytes here) for the configured pattern and return its `version` group.
+/// Scans the installed client's raw bytes for the configured pattern and returns its `version`
+/// group.
 pub fn embedded_identity(game_dir: &Path, settings: &UpdaterSettings) -> Option<String> {
     let identity = &settings.release_identity;
-    // The installed client, old or renamed (odd/tasks/client-rename.md S2).
     let file = crate::process::installed_name(game_dir, &identity.installed_file);
     let path = fsutil::resolve_below(game_dir, &file).ok()?;
     fsutil::ensure_no_reparse_below(game_dir, &path).ok()?;
@@ -47,8 +46,8 @@ pub fn marker_identity(game_dir: &Path, settings: &UpdaterSettings) -> Option<St
     (!text.is_empty()).then(|| text.to_owned())
 }
 
-/// `GetInstalledReleaseIdentity` (display and patch notes): the embedded identity first, then the
-/// marker file. The update-required check uses the opposite preference; that is the updater's.
+/// The release identity for display and patch notes: the embedded identity first, then the
+/// marker file. The updater's update-required check uses the opposite preference.
 pub fn installed_release_identity(game_dir: &Path, settings: &UpdaterSettings) -> Option<String> {
     embedded_identity(game_dir, settings).or_else(|| marker_identity(game_dir, settings))
 }
@@ -65,22 +64,20 @@ pub enum PatchStatus {
 }
 
 impl PatchStatus {
-    /// `RequiresRepair` is true for Missing and Unrecognized.
+    /// True for Missing and Unrecognized.
     pub fn requires_repair(&self) -> bool {
         matches!(self, Self::Missing | Self::Unrecognized)
     }
 }
 
-/// The "repair recommended" condition of the Community Patch (`LauncherPage.
-/// UpdateCommunityPatchIndicatorAsync`: `isEnabled && result.RequiresRepair`): the patch is
-/// turned on in `settings.json` and its status is Missing or Unrecognized. "Could not verify"
+/// The "repair recommended" condition of the Community Patch: the patch is turned on in
+/// `settings.json` and its status is Missing or Unrecognized. "Could not verify"
 /// never recommends a repair.
 pub fn community_patch_repair_recommended(status: &PatchStatus, enabled: bool) -> bool {
     enabled && status.requires_repair()
 }
 
-/// `data_packs.use_community_data_patch`, true when `settings.json` is missing or unreadable
-/// (`GetCurrentGameSettings()?.data_packs?.use_community_data_patch ?? true`).
+/// `data_packs.use_community_data_patch`, true when `settings.json` is missing or unreadable.
 pub fn community_patch_enabled(settings: Option<&GameSettingsFile>) -> bool {
     settings.is_none_or(|s| s.data_packs.use_community_data_patch)
 }
@@ -110,7 +107,7 @@ pub fn known_patch_hashes(settings: &UpdaterSettings, cache: &Path) -> BTreeMap<
     known
 }
 
-/// `GetStatus` without network resolution. `documents_data` is the Documents data directory.
+/// The Community Patch status without network resolution. `documents_data` is the Documents data directory.
 pub fn community_patch_status(
     documents_data: &Path,
     settings: &UpdaterSettings,
@@ -175,7 +172,7 @@ mod tests {
         assert_eq!(scan_identity(&exe, pattern).as_deref(), Some("240117_QFE2"));
         let plain = exe_with(b"123456\x01Version:ProductTitle");
         assert_eq!(scan_identity(&plain, pattern).as_deref(), Some("123456"));
-        // Case-insensitive, like the C# options.
+        // Case-insensitive.
         let lower = exe_with(b"123456_qfe3\x00version:producttitle");
         assert_eq!(
             scan_identity(&lower, pattern).as_deref(),

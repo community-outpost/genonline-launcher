@@ -375,7 +375,7 @@ mod tests {
         shortcuts.write(Place::StartMenu, &target).unwrap();
     }
 
-    /// T6 (S10): an old launcher's link is read (its target) and rewritten in place, in a
+    /// An old launcher's link is read (its target) and rewritten in place, in a
     /// temporary folder only.
     #[cfg(windows)]
     #[test]

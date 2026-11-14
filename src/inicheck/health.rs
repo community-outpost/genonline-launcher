@@ -1,5 +1,5 @@
-//! The Generals Online INI check as the launcher's health check uses it (S14, LAUNCHER_LIFECYCLE
-//! §2.4); setup validates retail instead ([`crate::inicheck::retail`]).
+//! The Generals Online INI check as the launcher's health check uses it (LAUNCHER_LIFECYCLE §2.4);
+//! setup validates retail instead ([`crate::inicheck::retail`]).
 //!
 //! [`health`] runs the check on one Zero Hour folder and says whether its INI files give the
 //! expected checksum and, when they do not, which files moving aside would fix. [`fix_now`] runs

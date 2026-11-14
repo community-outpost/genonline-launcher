@@ -1,4 +1,4 @@
-//! The retail check setup runs (S14, `docs/INI_CHECK.md` §7): are a game folder's INI files the
+//! The retail check setup runs (`docs/INI_CHECK.md` §7): are a game folder's INI files the
 //! ones the retail game shipped? Unlike [`crate::inicheck::health`] (the Generals Online check,
 //! with the community patch) it needs no Generals Online files: it reads no user data folder, no
 //! community patch and no `-mod` archive, only the game folder (and, for Zero Hour, the Generals

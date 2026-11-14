@@ -1,5 +1,4 @@
-//! Synthetic game folders used by tests and by the GenVersion cross-check
-//! (`cargo run --example make_fixtures -- <dir>`).
+//! Synthetic game folders used by tests and by the GenVersion cross-check.
 
 use std::path::Path;
 
