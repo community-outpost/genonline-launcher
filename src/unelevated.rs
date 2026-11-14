@@ -498,6 +498,32 @@ mod tests {
             count
         }
 
+        /// Set in the child that runs one handle-count test alone.
+        const ALONE: &str = "GENONLINE_HANDLE_TEST_ALONE";
+
+        /// Runs `measure` in a child copy of this test binary that runs only the test `name`,
+        /// so handles opened by other tests running in parallel do not count. The parent
+        /// passes when the child does; the child runs `measure` itself.
+        fn alone(name: &str, measure: impl FnOnce()) {
+            if std::env::var_os(ALONE).is_some() {
+                measure();
+                return;
+            }
+            // `module_path!()` starts with the crate name; libtest names do not.
+            let module = module_path!().split_once("::").map_or("", |(_, rest)| rest);
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([&format!("{module}::{name}"), "--exact", "--test-threads=1"])
+                .env(ALONE, "1")
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("1 passed"),
+                "{name} failed when run alone:\n{stdout}\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+
         /// Real API, never elevated: skipped when the test process itself is elevated.
         #[test]
         fn a_non_elevated_process_starts_through_the_plain_path() {
@@ -525,40 +551,44 @@ mod tests {
         /// environment block) is safe without elevation and must not leak handles.
         #[test]
         fn the_shell_token_steps_close_their_handles() {
-            // Warm up (loads userenv, first-use allocations).
-            let _ = sys::shell_user_token().map(|t| sys::EnvironmentBlock::new(&t));
-            let before = handle_count();
-            for _ in 0..200 {
-                match sys::shell_user_token() {
-                    Ok(token) => {
-                        assert!(
-                            sys::EnvironmentBlock::new(&token).is_ok(),
-                            "no environment block for the shell user"
-                        );
+            alone("the_shell_token_steps_close_their_handles", || {
+                // Warm up (loads userenv, first-use allocations).
+                let _ = sys::shell_user_token().map(|t| sys::EnvironmentBlock::new(&t));
+                let before = handle_count();
+                for _ in 0..200 {
+                    match sys::shell_user_token() {
+                        Ok(token) => {
+                            assert!(
+                                sys::EnvironmentBlock::new(&token).is_ok(),
+                                "no environment block for the shell user"
+                            );
+                        }
+                        // No shell in this session: nothing more to exercise.
+                        Err(_) => break,
                     }
-                    // No shell in this session: nothing more to exercise.
-                    Err(_) => break,
                 }
-            }
-            let after = handle_count();
-            assert!(
-                after < before + 100,
-                "handle count grew {before} -> {after}"
-            );
+                let after = handle_count();
+                assert!(
+                    after < before + 100,
+                    "handle count grew {before} -> {after}"
+                );
+            });
         }
 
         #[test]
         fn the_elevation_query_does_not_leak_handles() {
-            let _ = sys::is_elevated();
-            let before = handle_count();
-            for _ in 0..300 {
+            alone("the_elevation_query_does_not_leak_handles", || {
                 let _ = sys::is_elevated();
-            }
-            let after = handle_count();
-            assert!(
-                after < before + 150,
-                "handle count grew {before} -> {after}"
-            );
+                let before = handle_count();
+                for _ in 0..300 {
+                    let _ = sys::is_elevated();
+                }
+                let after = handle_count();
+                assert!(
+                    after < before + 150,
+                    "handle count grew {before} -> {after}"
+                );
+            });
         }
     }
 }
