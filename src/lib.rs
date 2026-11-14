@@ -38,6 +38,7 @@ pub mod shortcut;
 #[cfg(test)]
 mod testutil;
 pub mod text;
+pub mod tls;
 pub mod unelevated;
 pub mod uninstall;
 pub mod updater;

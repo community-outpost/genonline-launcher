@@ -103,6 +103,7 @@ impl ReleaseClient {
                 "application/vnd.github+json, application/json",
             ),
         );
+        crate::tls::ensure_provider();
         let http = reqwest::Client::builder()
             .user_agent(USER_AGENT)
             .default_headers(headers)

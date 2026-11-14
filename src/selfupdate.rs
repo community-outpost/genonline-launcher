@@ -303,6 +303,7 @@ impl SelfUpdateClient {
 
     /// No redirects (the same-origin rule must hold for the final URL too) and no system proxy.
     fn http(timeout: Duration) -> Result<Client, String> {
+        crate::tls::ensure_provider();
         Client::builder()
             .no_proxy()
             .redirect(redirect::Policy::none())

@@ -78,6 +78,7 @@ impl Default for Endpoints {
 
 /// No proxy, with a connect and a total timeout.
 fn client(connect: Duration, total: Duration) -> Option<Client> {
+    crate::tls::ensure_provider();
     Client::builder()
         .no_proxy()
         .connect_timeout(connect)

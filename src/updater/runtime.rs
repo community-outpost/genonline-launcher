@@ -79,6 +79,7 @@ pub fn staged_path(staging: &Path, file_name: &str) -> PathBuf {
 /// The HTTP client of the runtime download: the transport settings of the update client, and
 /// redirects only to HTTPS.
 pub fn http_client() -> Result<Client, reqwest::Error> {
+    crate::tls::ensure_provider();
     Client::builder()
         .no_proxy()
         .timeout(TIMEOUT)

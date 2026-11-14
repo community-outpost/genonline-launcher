@@ -109,6 +109,7 @@ impl UpdateClient {
         let mut headers = header::HeaderMap::new();
         headers.insert(header::ACCEPT, header::HeaderValue::from_static(ACCEPT));
         // Same transport settings as the stats client: rustls with the Windows store, no proxy.
+        crate::tls::ensure_provider();
         let http = Client::builder()
             .no_proxy()
             .timeout(TIMEOUT)

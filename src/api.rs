@@ -186,6 +186,7 @@ pub fn configured_endpoints(settings: &UpdaterSettings) -> Vec<Url> {
 
 fn build_client(protocol: HttpProtocol) -> Result<Client, reqwest::Error> {
     // hyper-util's connector resolves all addresses and races IPv6/IPv4 (RFC 8305).
+    crate::tls::ensure_provider();
     let builder = Client::builder()
         .no_proxy()
         .connect_timeout(CONNECT_TIMEOUT)
