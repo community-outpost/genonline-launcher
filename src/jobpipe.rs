@@ -23,8 +23,9 @@
 //!   `{"job":"install_runtime"}`, `{"job":"grant_generals_folder_access"}`,
 //!   `{"job":"grant_zero_hour_folder_access"}` (the game is in the name, never a path),
 //!   `{"job":"install_eac"}`, `{"job":"retire_old_launcher_machine"}` or `{"done":true}`. Unknown
-//!   fields (a path, for instance) are refused: the helper never takes a path from the pipe. Jobs must be known, each once, in the fixed order ([`Order`]).
-//!   Anything else gets an error reply and ends the session.
+//!   fields (a path, for instance) are refused: the helper never takes a path from the pipe.
+//!   Jobs must be known, each once, in the fixed order ([`Order`]). Anything else gets an error
+//!   reply and ends the session.
 //! - **End:** on `done`, a disconnect, the launcher exiting, or [`IDLE_TIMEOUT`] without a
 //!   message. A job whose client is gone is never run.
 

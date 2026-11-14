@@ -1,10 +1,9 @@
 //! Starting the launcher again after an elevated helper finished, without the helper's token.
 //!
-//! The C# helper relaunched the launcher with `UseShellExecute` from the elevated process, so the
-//! launcher (and the game it starts later) ran elevated. With over-the-shoulder elevation the
-//! helper even runs as another account, whose profile and `%LOCALAPPDATA%` the relaunched
-//! launcher would then use. Here the relaunch borrows the token of the interactive desktop shell
-//! (the logged-on user), the pattern Aaron Margosis described for "de-elevating":
+//! A plain spawn from the elevated helper would run the launcher (and the game it starts later)
+//! elevated; with over-the-shoulder elevation even as another account, with that account's
+//! profile and `%LOCALAPPDATA%`. So the relaunch borrows the token of the interactive desktop
+//! shell (the logged-on user), the pattern Aaron Margosis described for "de-elevating":
 //! `GetShellWindow` -> owner process -> `OpenProcessToken(TOKEN_DUPLICATE)` -> `DuplicateTokenEx`
 //! (primary) -> `CreateEnvironmentBlock` -> `CreateProcessWithTokenW`.
 //!

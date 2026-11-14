@@ -1,7 +1,7 @@
 //! Game folder write access (LAUNCHER_LIFECYCLE §4.1, S17).
 //!
-//! In setup's one administrator prompt, the elevated helper's `grant_game_folder_access` job gives
-//! the Windows `Users` group (`S-1-5-32-545`) Modify on the Generals and Zero Hour folders, so
+//! In setup's one administrator prompt, the elevated helper's `grant_generals_folder_access` and
+//! `grant_zero_hour_folder_access` jobs give the Windows `Users` group (`S-1-5-32-545`) Modify on the Generals and Zero Hour folders, so
 //! later game updates and game-folder fixes (the INI fix) need no prompt. The rules that keep it
 //! safe, all enforced here:
 //!

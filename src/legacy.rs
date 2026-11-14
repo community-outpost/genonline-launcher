@@ -219,12 +219,12 @@ pub fn retire_velopack(folders: &Folders, registry: &dyn Registry) -> Outcome {
         && let Some(root) = &root
         && let Err(error) = fs::remove_dir_all(root)
     {
-        return failed(format!("Could not remove {}: {error}", root.display()));
+        return Outcome::Failed(format!("Could not remove {}: {error}", root.display()));
     }
     let marker = format!(r"\{VELOPACK_ID}\");
     for dir in [&folders.desktop, &folders.programs].into_iter().flatten() {
         if let Err(error) = remove_shortcuts_pointing_into(dir, &marker) {
-            return failed(format!(
+            return Outcome::Failed(format!(
                 "Could not remove the old shortcuts in {}: {error}",
                 dir.display()
             ));
@@ -249,7 +249,7 @@ pub fn retire_inno(folders: &Folders, registry: &dyn Registry) -> Outcome {
         if let Some(uninstaller) = uninstaller
             && let Err(error) = remove_inno_uninstaller(&uninstaller)
         {
-            return failed(format!(
+            return Outcome::Failed(format!(
                 "Could not remove the old uninstaller {}: {error}",
                 uninstaller.display()
             ));
@@ -260,7 +260,7 @@ pub fn retire_inno(folders: &Folders, registry: &dyn Registry) -> Outcome {
         .flatten()
     {
         if let Err(error) = remove_file_if_present(&dir.join(INNO_SHORTCUT)) {
-            return failed(format!(
+            return Outcome::Failed(format!(
                 "Could not remove the old shortcut in {}: {error}",
                 dir.display()
             ));
@@ -304,10 +304,6 @@ fn report(what: &str, outcome: Outcome) {
     }
 }
 
-fn failed(message: String) -> Outcome {
-    Outcome::Failed(message)
-}
-
 fn registered_views(registry: &dyn Registry, hive: Hive, key: &str) -> Vec<View> {
     [View::Registry64, View::Registry32]
         .into_iter()
@@ -321,7 +317,7 @@ fn delete_keys(registry: &dyn Registry, hive: Hive, key: &str, views: &[View]) -
         if registry.exists(hive, *view, key)
             && let Err(error) = registry.delete_tree(hive, *view, key)
         {
-            return failed(format!(
+            return Outcome::Failed(format!(
                 "Could not remove the uninstall entry {key}: {error}"
             ));
         }

@@ -280,15 +280,19 @@ pub fn check_data_root(root: &Path) -> Result<(), String> {
 
 /// The running games (their file names); an enumeration failure is an error (fail closed).
 pub fn running_games(machine: &dyn Machine) -> io::Result<Vec<String>> {
-    let mut games: Vec<String> = machine
-        .running()?
-        .into_iter()
+    Ok(game_names(&machine.running()?))
+}
+
+/// The game file names among `images`, sorted and without duplicates.
+fn game_names(images: &[RunningImage]) -> Vec<String> {
+    let mut games: Vec<String> = images
+        .iter()
         .filter(|image| process::is_game_image(&image.file_name))
-        .map(|image| image.file_name)
+        .map(|image| image.file_name.clone())
         .collect();
     games.sort();
     games.dedup();
-    Ok(games)
+    games
 }
 
 /// Deleting a running exe fails with access denied (5); an open file with a sharing violation (32).
@@ -331,14 +335,8 @@ pub fn remove(removal: &Removal<'_>, delete_data: bool) -> Outcome {
             return Outcome::Failed(message);
         }
     };
-    let mut games: Vec<String> = images
-        .iter()
-        .filter(|image| process::is_game_image(&image.file_name))
-        .map(|image| image.file_name.clone())
-        .collect();
+    let games = game_names(&images);
     if !games.is_empty() {
-        games.sort();
-        games.dedup();
         log::info(
             AREA,
             &format!("A game is running ({}); nothing removed", games.join(", ")),
@@ -381,7 +379,6 @@ pub fn remove(removal: &Removal<'_>, delete_data: bool) -> Outcome {
     }
     // An upgrade takes over the old launcher's shortcuts under their own names (S10): every
     // link directly in the shortcut folders that starts the installed exe goes too.
-    let installed = removal.paths.installed_exe();
     for place in [Place::Desktop, Place::StartMenu] {
         let Some(folder) = removal
             .shortcuts

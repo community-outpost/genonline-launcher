@@ -153,11 +153,6 @@ impl Machine for SystemMachine {
     }
 }
 
-/// Removes the `%TEMP%` work folder once this process (and the installed exe waiting for it)
-/// exited: a hidden `cmd` retries `rmdir` for about half a minute. It runs in `%TEMP%` and names
-/// the folder relatively, so no user path passes through `cmd`'s parser. When it cannot be
-/// started, the files are deleted at the next restart (`MOVEFILE_DELAY_UNTIL_REBOOT`, which needs
-/// administrator rights and is only logged when it fails).
 /// The `cmd /c` arguments that remove the work folder `name` (relative to cmd's current folder)
 /// once it can be deleted. `ping` (the one-second wait) is named by its full path: cmd would
 /// otherwise run a `ping.bat` or `ping.exe` planted in its current folder, `%TEMP%`. `None` when
@@ -178,6 +173,11 @@ pub(super) fn cleanup_script(name: &str, ping: &str) -> Option<String> {
     })
 }
 
+/// Removes the `%TEMP%` work folder once this process (and the installed exe waiting for it)
+/// exited: a hidden `cmd` retries `rmdir` for about half a minute. It runs in `%TEMP%` and names
+/// the folder relatively, so no user path passes through `cmd`'s parser. When it cannot be
+/// started, the files are deleted at the next restart (`MOVEFILE_DELAY_UNTIL_REBOOT`, which needs
+/// administrator rights and is only logged when it fails).
 fn remove_after_exit(work: &Path) {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
