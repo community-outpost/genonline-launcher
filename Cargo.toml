@@ -29,7 +29,7 @@ sha2 = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 rfd = "0.15"
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "time", "sync", "net", "macros"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "http2", "blocking"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-tls-native-roots", "http2", "blocking"] }
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 arboard = { version = "3.7.0", default-features = false }
 unicode-segmentation = "1.13.3"
