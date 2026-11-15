@@ -85,7 +85,8 @@ pub fn folder_source(source: FolderSource, language: Language) -> (&'static str,
         FolderSource::Detected(Origin::Steam) => ("Steam", "download"),
         FolderSource::Detected(Origin::EaApp) => ("EA app", "download"),
         FolderSource::Detected(Origin::FirstDecade) => ("The First Decade", "disc"),
-        FolderSource::Detected(Origin::EaRegistry) => (tr!(language, "Retail disc"), "disc"),
+        FolderSource::Detected(Origin::RetailDisc) => (tr!(language, "Retail disc"), "disc"),
+        FolderSource::Detected(Origin::EaRegistry) => (tr!(language, "Windows registry"), "folder"),
         FolderSource::Detected(Origin::Saved) => {
             (tr!(language, "Saved by the old launcher"), "folder")
         }
@@ -1901,6 +1902,7 @@ mod tests {
             Origin::AppFolder,
             Origin::Saved,
             Origin::EaRegistry,
+            Origin::RetailDisc,
             Origin::EaApp,
             Origin::FirstDecade,
             Origin::CurrentFolder,
@@ -1922,11 +1924,20 @@ mod tests {
         );
         assert_eq!(
             folder_source(
-                FolderSource::Detected(Origin::EaRegistry),
+                FolderSource::Detected(Origin::RetailDisc),
                 Language::English
             )
             .0,
             "Retail disc"
+        );
+        // An EA-key folder without the disc's evidence is not called a disc.
+        assert_eq!(
+            folder_source(
+                FolderSource::Detected(Origin::EaRegistry),
+                Language::English
+            )
+            .0,
+            "Windows registry"
         );
     }
 

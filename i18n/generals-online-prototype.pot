@@ -802,6 +802,10 @@ msgid "Restore your installation before playing online"
 msgstr ""
 
 #: src/text.rs
+msgid "Windows registry"
+msgstr ""
+
+#: src/text.rs
 msgid "Retail disc"
 msgstr ""
 

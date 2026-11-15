@@ -36,6 +36,36 @@ const GENERALS_SETUP_FILES: [&str; 2] = ["generals.exe", GENERALS_VALIDATION_FIL
 const ZERO_HOUR_SETUP_FILES: [&str; 2] = ["Generals.exe", "W3DZH.big"];
 /// Folder names of Generals beside Zero Hour (retail, Origin, the EA app) and in a Steam library.
 const GENERALS_FOLDERS: [&str; 2] = ["Command and Conquer Generals", "Command & Conquer Generals"];
+/// Steam's app IDs of the two games: their `steamapps\appmanifest_<id>.acf` names the folder
+/// under `steamapps\common` (`installdir`).
+const STEAM_ZERO_HOUR_APP: &str = "2732960";
+const STEAM_GENERALS_APP: &str = "2229870";
+/// The Start menu shortcuts only the retail disc installer creates (English, German, French and
+/// Korean editions), the evidence for "Retail disc" (as GenPatcher checks it): the folder below
+/// `Programs`, then the shortcut.
+const RETAIL_DISC_SHORTCUTS: [(&str, &str); 6] = [
+    (
+        r"EA Games\Command & Conquer Generals",
+        "Electronic Registration.lnk",
+    ),
+    (
+        r"EA Games\Command & Conquer Generals",
+        "Technischer Kundendienst.lnk",
+    ),
+    (
+        r"EA Games\Command & Conquer(TM) Generäle",
+        "Technischer Kundendienst.lnk",
+    ),
+    (
+        r"EA Games\Command & Conquer(TM) Generäle",
+        "Electronic Registration.lnk",
+    ),
+    (
+        r"EA Games\Command & Conquer Generals",
+        "Inscription électronique.lnk",
+    ),
+    (r"EA Games\Command & Conquer Generals", "전자 등록.lnk"),
+];
 
 /// The two games Generals Online runs on. Also the game selected in the launcher's rail
 /// (`launcher-ui.json` keeps the last one; a file from before the rail has none and opens on Zero
@@ -52,9 +82,12 @@ pub enum Game {
 pub enum Origin {
     AppFolder,
     Saved,
-    /// A plain `InstallPath` under the EA keys: the retail disc installer (or a repack that copies
-    /// it; the records read here cannot tell them apart).
+    /// A plain `InstallPath` under the EA keys with no evidence of who wrote it: the retail disc
+    /// installer, a repack, or a store install whose own records were not found.
     EaRegistry,
+    /// An [`Origin::EaRegistry`] folder on a machine where the retail disc installer's Start menu
+    /// shortcuts exist ([`RETAIL_DISC_SHORTCUTS`]).
+    RetailDisc,
     /// Origin or the EA app (`EA Games\...\Install Dir`; telling the two apart needs Origin's own
     /// records, which are not read).
     EaApp,
@@ -89,6 +122,11 @@ pub trait Sources {
     fn registry_string(&self, hive: Hive, view: View, key: &str, value: &str) -> Option<String>;
     /// `%ProgramFiles(x86)%`.
     fn program_files_x86(&self) -> Option<PathBuf>;
+    /// The user's and the all-users Start menu `Programs` folders, read only to label a folder
+    /// (never a folder source). None by default.
+    fn start_menu_programs(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
 }
 
 /// The real machine, with the saved install path supplied by the active [`InstallPathStore`].
@@ -118,6 +156,14 @@ impl Sources for SystemSources<'_> {
 
     fn program_files_x86(&self) -> Option<PathBuf> {
         crate::paths::program_files_x86()
+    }
+
+    fn start_menu_programs(&self) -> Vec<PathBuf> {
+        let folders = crate::legacy::Folders::system();
+        [folders.programs, folders.common_programs]
+            .into_iter()
+            .flatten()
+            .collect()
     }
 }
 
@@ -202,7 +248,7 @@ fn zero_hour_siblings(generals_path: &str) -> Vec<String> {
     let Some(parent) = normalized.parent() else {
         return Vec::new();
     };
-    vec![
+    let mut siblings = vec![
         parent
             .join("Command and Conquer Generals Zero Hour")
             .to_string_lossy()
@@ -211,7 +257,80 @@ fn zero_hour_siblings(generals_path: &str) -> Vec<String> {
             .join("Command & Conquer Generals - Zero Hour")
             .to_string_lossy()
             .into_owned(),
-    ]
+    ];
+    // The EA app names Zero Hour after the Generals folder: "<Generals folder> Zero Hour".
+    if let Some(name) = normalized.file_name() {
+        siblings.push(
+            parent
+                .join(format!("{} Zero Hour", name.to_string_lossy()))
+                .to_string_lossy()
+                .into_owned(),
+        );
+    }
+    siblings
+}
+
+/// The folder under `steamapps\common` Steam's app manifest names for `app` in `library`
+/// (`appmanifest_<app>.acf`, its `installdir`), when there is one.
+fn steam_install_dir(library: &Path, app: &str) -> Option<String> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let regex = R.get_or_init(|| {
+        RegexBuilder::new(r#""installdir"\s+"(?P<dir>[^"]+)""#)
+            .case_insensitive(true)
+            .build()
+            .expect("static regex")
+    });
+    let manifest = library
+        .join("steamapps")
+        .join(format!("appmanifest_{app}.acf"));
+    let text = String::from_utf8_lossy(&fs::read(manifest).ok()?).into_owned();
+    let dir = regex.captures(&text)?["dir"].replace("\\\\", "\\");
+    // A plain folder name only: never a path out of `common`.
+    (!dir.is_empty() && !dir.contains(['\\', '/', ':']) && dir != ".." && dir != ".").then_some(dir)
+}
+
+/// The Steam library folders of a game: the configured folder name, then the one Steam's app
+/// manifest names when it differs.
+fn steam_game_folders(library: &Path, configured: &str, app: &str) -> Vec<PathBuf> {
+    let common = library.join("steamapps").join("common");
+    let mut folders = vec![common.join(configured)];
+    if let Some(dir) = steam_install_dir(library, app)
+        && !dir.eq_ignore_ascii_case(configured)
+    {
+        folders.push(common.join(dir));
+    }
+    folders
+}
+
+/// Labels what the records alone could not: an EA-key folder inside a Steam library is Steam's
+/// (Steam writes that key too); otherwise it is the retail disc's only when the disc installer's
+/// Start menu shortcuts exist. The order stays.
+fn label_ea_folders(sources: &dyn Sources, found: &mut [Candidate]) {
+    let mut retail: Option<bool> = None;
+    for candidate in found.iter_mut().filter(|c| c.origin == Origin::EaRegistry) {
+        if in_steam_library(&candidate.path) {
+            candidate.origin = Origin::Steam;
+        } else if *retail.get_or_insert_with(|| has_retail_disc_shortcuts(sources)) {
+            candidate.origin = Origin::RetailDisc;
+        }
+    }
+}
+
+/// A `steamapps` folder is part of `path` (a Steam library's `steamapps\common\<game>`).
+fn in_steam_library(path: &Path) -> bool {
+    path.components().any(|part| {
+        part.as_os_str()
+            .to_str()
+            .is_some_and(|name| name.eq_ignore_ascii_case("steamapps"))
+    })
+}
+
+fn has_retail_disc_shortcuts(sources: &dyn Sources) -> bool {
+    sources.start_menu_programs().iter().any(|programs| {
+        RETAIL_DISC_SHORTCUTS
+            .iter()
+            .any(|(folder, link)| programs.join(folder).join(link).is_file())
+    })
 }
 
 fn game_registry_candidates(sources: &dyn Sources) -> Vec<(String, Origin)> {
@@ -335,15 +454,15 @@ pub fn find_candidates(
     }
     for root in steam_roots(sources) {
         for library in steam_library_roots(&root) {
-            let path = library
-                .join("steamapps")
-                .join("common")
-                .join(steam_game_directory);
-            raw.push((path.to_string_lossy().into_owned(), Origin::Steam));
+            for path in steam_game_folders(&library, steam_game_directory, STEAM_ZERO_HOUR_APP) {
+                raw.push((path.to_string_lossy().into_owned(), Origin::Steam));
+            }
         }
     }
 
-    collect(raw, &required, Game::ZeroHour)
+    let mut found = collect(raw, &required, Game::ZeroHour);
+    label_ea_folders(sources, &mut found);
+    found
 }
 
 /// The raw candidates that exist and hold `required`, in order and without duplicates.
@@ -402,9 +521,17 @@ pub fn find_generals_candidates(
                     raw.push((path.to_string_lossy().into_owned(), Origin::Steam));
                 }
             }
+            if let Some(dir) = steam_install_dir(&library, STEAM_GENERALS_APP) {
+                raw.push((
+                    common.join(dir).to_string_lossy().into_owned(),
+                    Origin::Steam,
+                ));
+            }
         }
     }
-    collect(raw, GENERALS_VALIDATION_FILE, Game::Generals)
+    let mut found = collect(raw, GENERALS_VALIDATION_FILE, Game::Generals);
+    label_ea_folders(sources, &mut found);
+    found
 }
 
 /// The Generals folders the `HKLM` records name (see [`find_generals_candidates`]), before the
@@ -652,6 +779,7 @@ mod tests {
         saved: Option<String>,
         program_files: Option<PathBuf>,
         registry: HashMap<(Hive, View, String, String), String>,
+        start_menu: Vec<PathBuf>,
     }
 
     impl Fake {
@@ -686,6 +814,9 @@ mod tests {
         }
         fn program_files_x86(&self) -> Option<PathBuf> {
             self.program_files.clone()
+        }
+        fn start_menu_programs(&self) -> Vec<PathBuf> {
+            self.start_menu.clone()
         }
     }
 
@@ -1043,6 +1174,108 @@ mod tests {
         let found = find_candidates(&fake, "W3DZH.big", STEAM_DIR);
         assert_eq!(paths(&found), [saved, steam_game]);
         assert_eq!(origins(&found), [Origin::Saved, Origin::Steam]);
+    }
+
+    const EA_ZH_KEY: &str =
+        r"SOFTWARE\Electronic Arts\EA Games\Command and Conquer Generals Zero Hour";
+
+    /// As GenPatcher decides it: an EA-key folder inside a Steam library is Steam's, even when the
+    /// library itself was not found (another drive, a renamed game folder).
+    #[test]
+    fn an_ea_key_folder_in_a_steam_library_is_steam() {
+        let tmp = tempfile::tempdir().unwrap();
+        let game = game_dir(
+            tmp.path(),
+            r"Other Library\SteamApps\common\Zero Hour renamed",
+        );
+        let mut fake = Fake::default();
+        fake.reg(
+            Hive::LocalMachine,
+            View::Registry32,
+            EA_ZH_KEY,
+            "InstallPath",
+            &game.to_string_lossy(),
+        );
+        let found = find_candidates(&fake, "W3DZH.big", STEAM_DIR);
+        assert_eq!(paths(&found), [game]);
+        assert_eq!(origins(&found), [Origin::Steam]);
+    }
+
+    /// Steam's app manifest names the folder of a renamed Steam install
+    /// (`appmanifest_2732960.acf`, `installdir`); a name that leaves `common` is ignored.
+    #[test]
+    fn the_steam_app_manifest_names_the_zero_hour_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let steam = tmp.path().join("Steam");
+        let game = game_dir(&steam, r"steamapps\common\ZH Renamed");
+        let manifest = steam.join("steamapps").join("appmanifest_2732960.acf");
+        fs::write(
+            &manifest,
+            "\"AppState\"\n{\n\t\"appid\"\t\t\"2732960\"\n\t\"installdir\"\t\t\"ZH Renamed\"\n}\n",
+        )
+        .unwrap();
+        let fake = Fake {
+            program_files: Some(tmp.path().to_path_buf()),
+            ..Default::default()
+        };
+        let found = find_candidates(&fake, "W3DZH.big", STEAM_DIR);
+        assert_eq!(paths(&found), [game]);
+        assert_eq!(origins(&found), [Origin::Steam]);
+
+        game_dir(tmp.path(), "outside");
+        fs::write(
+            &manifest,
+            "\"AppState\"\n{\n\t\"installdir\"\t\t\"..\\\\..\\\\..\\\\outside\"\n}\n",
+        )
+        .unwrap();
+        assert!(find_candidates(&fake, "W3DZH.big", STEAM_DIR).is_empty());
+    }
+
+    /// "Retail disc" needs the disc installer's Start menu shortcut, as in GenPatcher; a plain
+    /// EA-key folder without it is only "Windows registry".
+    #[test]
+    fn retail_disc_needs_the_disc_installers_shortcut() {
+        let tmp = tempfile::tempdir().unwrap();
+        let game = game_dir(tmp.path(), "EA Games");
+        let programs = tmp.path().join("Programs");
+        let mut fake = Fake {
+            start_menu: vec![tmp.path().join("Common Programs"), programs.clone()],
+            ..Default::default()
+        };
+        fake.reg(
+            Hive::LocalMachine,
+            View::Registry32,
+            EA_ZH_KEY,
+            "InstallPath",
+            &game.to_string_lossy(),
+        );
+        let found = find_candidates(&fake, "W3DZH.big", STEAM_DIR);
+        assert_eq!(origins(&found), [Origin::EaRegistry]);
+
+        let folder = programs.join(r"EA Games\Command & Conquer(TM) Generäle");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("Technischer Kundendienst.lnk"), "link").unwrap();
+        let found = find_candidates(&fake, "W3DZH.big", STEAM_DIR);
+        assert_eq!(paths(&found), [game]);
+        assert_eq!(origins(&found), [Origin::RetailDisc]);
+    }
+
+    /// The EA app names Zero Hour after the Generals folder: "<Generals folder> Zero Hour".
+    #[test]
+    fn zero_hour_beside_generals_is_found_by_the_generals_folders_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let generals = generals_dir(tmp.path(), "C&C Generals");
+        let zero_hour = game_dir(tmp.path(), "C&C Generals Zero Hour");
+        let mut fake = Fake::default();
+        fake.reg(
+            Hive::LocalMachine,
+            View::Registry32,
+            r"SOFTWARE\Electronic Arts\EA Games\Generals",
+            "InstallPath",
+            &generals.to_string_lossy(),
+        );
+        let found = find_candidates(&fake, "W3DZH.big", STEAM_DIR);
+        assert_eq!(paths(&found), [zero_hour]);
     }
 
     #[test]

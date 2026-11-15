@@ -807,6 +807,10 @@ msgid "Restore your installation before playing online"
 msgstr "Восстановите установку перед игрой онлайн"
 
 #: src/text.rs
+msgid "Windows registry"
+msgstr "Реестр Windows"
+
+#: src/text.rs
 msgid "Retail disc"
 msgstr "Розничный диск"
 

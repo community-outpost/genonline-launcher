@@ -803,6 +803,10 @@ msgid "Restore your installation before playing online"
 msgstr "Stelle deine Installation wieder her, bevor du online spielst"
 
 #: src/text.rs
+msgid "Windows registry"
+msgstr "Windows-Registrierung"
+
+#: src/text.rs
 msgid "Retail disc"
 msgstr "Original-Disc"
 

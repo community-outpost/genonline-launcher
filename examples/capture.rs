@@ -326,7 +326,7 @@ fn games_fixture(fix: GamesFix, language: Language) -> Vec<GameRow> {
     let generals = |enabled| {
         row(
             GENERALS_FOLDER,
-            FolderSource::Detected(Origin::EaRegistry),
+            FolderSource::Detected(Origin::RetailDisc),
             enabled,
             false,
         )

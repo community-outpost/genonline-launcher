@@ -276,6 +276,20 @@ the folder the player confirmed is kept in the launcher's `launcher.json`. GenDo
 whether the folder is backed by a record only administrators can write; the elevated helper should
 only write into a backed folder.
 
+*Implemented (`detect.rs`, checked against GenPatcher 2.15):* the folder order stays as before
+(launcher folder, saved path, the EA keys, current folder, Steam libraries); only the label changes.
+A folder the plain EA `InstallPath` names is labelled Steam when its path runs through a
+`steamapps` folder or a Steam library candidate is the same folder, the EA app or The First Decade
+when their records name it too, Retail disc only when the disc installer's Start menu shortcut
+exists ("Electronic Registration", "Technischer Kundendienst", "Inscription électronique",
+"전자 등록", in the user's or the all-users `Programs`), and otherwise "Windows registry". Each
+Steam library is also searched for the folder its `appmanifest_2732960.acf` (Zero Hour) or
+`appmanifest_2229870.acf` (Generals) names (`installdir`, a plain folder name only), and Zero Hour
+beside Generals also as "<Generals folder> Zero Hour". Not yet: Steam's `Installed` flags, telling
+Origin from the EA app (`EA Desktop\InstallSuccessful`), the half-finished EA app install, the
+Repack label, and resolving a GameRanger link in `InstallPath` (such a folder is still refused as a
+reparse point).
+
 ### 2.3 Removing the old launchers
 
 | Old piece | When | Rights |
