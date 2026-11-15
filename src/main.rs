@@ -20,12 +20,12 @@ use generals_online_prototype::{
     patch_watch::PatchWatcher,
     paths::AppPaths,
     process::{self, ProcessTable, SystemProcessTable, SystemSpawner},
-    restart, selfupdate,
+    restart, role, selfupdate,
     settings::{
         self,
         json::{GameSettingsFile, SettingsError},
     },
-    shell, shortcut, text, tr, unelevated, uninstall,
+    shell, shortcut, single_instance, text, tr, unelevated, uninstall,
     updater::{
         self, Cancel, ManifestCheck, Progress, Sources, UpdateClient, UpdateError,
         helper::{self, RunasElevator},
@@ -1878,26 +1878,55 @@ fn run_helper(args: &[OsString], dll_search: std::io::Result<bool>) -> i32 {
 }
 
 fn run() -> Result<(), String> {
-    let cli = parse_cli(std::env::args_os().skip(1).collect())?;
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let cli = parse_cli(args.clone())?;
     let paths = match &cli.data_dir {
         Some(dir) => AppPaths::with_data_dir(dir),
         None => AppPaths::system(),
     };
     log::init(&paths.logs_dir());
     install_panic_hook();
-    // The replaced exe and the staged copy of the last launcher update (LAUNCHER_LIFECYCLE §6).
+    // One launcher at a time per data root: a second start brings the running launcher's window
+    // to the front and exits (`single_instance`, which also explains the hand-offs).
+    if single_instance::claim(&paths) == single_instance::Claim::Running {
+        return Ok(());
+    }
+    // The replaced exe and the staged copy of the last launcher update (LAUNCHER_LIFECYCLE §6);
+    // an interrupted replacement's `.old` is put back first.
     selfupdate::clean_up(&paths);
-    // Once setup was completed: retire the old C# launcher (its folder, shortcuts and uninstall
-    // entry) and carry its Documents launcher.json over to LocalAppData. On a first run both wait
-    // for Install (LAUNCHER_LIFECYCLE §2.3). A `--data-dir` sandbox never touches the real
-    // machine. In the background: it must not delay the window.
-    app_state::startup_retirement(&paths, || {
-        if paths.override_root().is_none() {
-            std::thread::spawn(legacy::retire_user_installs);
+    // Every start ends in the one installed copy (LAUNCHER_LIFECYCLE §2.1 step 1, `role`). A
+    // `--data-dir` sandbox never reads the real uninstall entry.
+    let running = std::env::current_exe().unwrap_or_default();
+    let role = role::decide(&role::facts(&paths, &running, &uninstall::RegistryEntry));
+    log::info("Startup", &format!("Start-up role: {role:?}"));
+    let installed = match role::act(
+        role,
+        &paths,
+        &running,
+        &args,
+        &unelevated::SystemPlatform,
+        &single_instance::release,
+    ) {
+        role::Next::Exit => return Ok(()),
+        role::Next::Run { installed } => {
+            // A hand-off that failed released the claim: this launcher runs after all.
+            single_instance::reclaim();
+            installed
         }
-    });
+    };
+    // Once installed: retire the old C# launcher (its folder, shortcuts and uninstall entry) and
+    // carry its Documents launcher.json over to LocalAppData. While setup runs both wait for
+    // Install (LAUNCHER_LIFECYCLE §2.3). A `--data-dir` sandbox never touches the real machine.
+    // In the background: it must not delay the window.
+    if installed {
+        app_state::startup_retirement(&paths, || {
+            if paths.override_root().is_none() {
+                std::thread::spawn(legacy::retire_user_installs);
+            }
+        });
+    }
     let updater = UpdaterSettings::load_validated().map_err(|e| e.to_string())?;
-    let mut session = app_state::initial_session(&paths, &updater);
+    let mut session = app_state::initial_session(&paths, &updater, installed);
     if session.stage == Stage::Welcome && !app_state::setup_completed(&paths) {
         check_old_install(&mut session, &paths, &updater);
     }
@@ -2118,6 +2147,8 @@ fn select_renderer() -> &'static str {
 
 fn relaunch_with_software(error: &str) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    // The new process is the launcher of this data root now (`single_instance`).
+    single_instance::release();
     std::process::Command::new(exe)
         .args(std::env::args_os().skip(1))
         .env(RENDERER_ENV, "software")
@@ -2392,6 +2423,9 @@ fn wire_setup(ui: &App, state: &State) {
             if s.install_finished.is_none() {
                 return;
             }
+            // The installed copy becomes the launcher of this data root (`single_instance`):
+            // the claim is released before it starts and taken again when it does not.
+            single_instance::release();
             let opening = match std::env::current_exe() {
                 Ok(exe) => install::open_installed(&s.paths, &exe, &unelevated::SystemPlatform),
                 Err(error) => {
@@ -2399,6 +2433,9 @@ fn wire_setup(ui: &App, state: &State) {
                     install::Opening::InProcess
                 }
             };
+            if opening == install::Opening::InProcess {
+                single_instance::reclaim();
+            }
             if opening == install::Opening::Started {
                 s.install_finished = None;
                 let _ = ui.hide();

@@ -40,6 +40,7 @@ use crate::{
     eac::EacLocations,
     fsutil, jobpipe, legacy, log,
     paths::AppPaths,
+    selfupdate::Version,
     settings::{
         client,
         json::{GameSettingsFile, LauncherSettingsFile},
@@ -302,6 +303,20 @@ pub trait InstallSystem: Send + Sync {
     /// Deletes the Inno install's `GeneralsOnlineZH.exe` from the Zero Hour folder, unelevated
     /// (`legacy::remove_game_folder_launchers`); nothing under `--data-dir`.
     fn remove_old_game_launcher(&self, folder: &Path);
+    /// The installed launcher's version when it is newer than this one ([`newer_installed`]):
+    /// setup then keeps it (one-launcher S3).
+    fn newer_installed_launcher(&self, paths: &AppPaths) -> Option<Version> {
+        newer_installed(paths)
+    }
+}
+
+/// The version of the installed launcher (`AppPaths::installed_exe`, its PE version) when it is
+/// newer than the running one; `None` when there is none, it is the same or older, or its version
+/// cannot be read. Setup never replaces a newer launcher with this older copy (one-launcher S3).
+pub fn newer_installed(paths: &AppPaths) -> Option<Version> {
+    let bytes = fs::read(paths.installed_exe()).ok()?;
+    let installed = crate::selfupdate::exe_version(&bytes).ok()?;
+    (installed > crate::selfupdate::running_version()).then_some(installed)
 }
 
 /// The running elevated helper. Dropping it ends the session (and removes the staging folder).
@@ -701,13 +716,43 @@ fn save_launcher(
     let previous_entry = entry.map(|entry| entry.read()).transpose()?.flatten();
     let mut exe = None;
     let mut entry_written = false;
+    // Setup never downgrades (S3): a newer installed launcher stays, and the entry keeps its
+    // version (or gets that launcher's version when there is no entry yet).
+    let kept = system.newer_installed_launcher(paths);
     let written = (|| {
-        let installed = exe.insert(install_exe(&system.running_exe(), paths)?);
+        let installed = exe.insert(match kept {
+            Some(version) => {
+                log::info(
+                    AREA,
+                    &format!(
+                        "The installed launcher {} is newer than this one: it is kept",
+                        version.short()
+                    ),
+                );
+                InstalledExe::kept(paths)
+            }
+            None => install_exe(&system.running_exe(), paths)?,
+        });
         match entry {
             Some(entry) => {
                 let bytes = fs::metadata(&installed.installed)?.len();
+                let mut values = uninstall_entry::entry_values(paths, bytes);
+                if let Some(version) = kept {
+                    let previous = previous_entry.as_ref().and_then(|values| {
+                        values
+                            .iter()
+                            .find(|(name, _)| name == "DisplayVersion")
+                            .map(|(_, value)| value.clone())
+                    });
+                    let value = previous.unwrap_or(crate::registry::Value::String(version.short()));
+                    for (name, slot) in &mut values {
+                        if name == "DisplayVersion" {
+                            *slot = value.clone();
+                        }
+                    }
+                }
                 entry_written = true;
-                entry.write(&uninstall_entry::entry_values(paths, bytes))?;
+                entry.write(&values)?;
                 log::info(AREA, "Wrote the Apps & features entry");
             }
             None => log::info(
@@ -792,6 +837,16 @@ pub(crate) struct InstalledExe {
 }
 
 impl InstalledExe {
+    /// The installed exe stays as it is (a newer launcher setup does not replace, S3).
+    fn kept(paths: &AppPaths) -> Self {
+        Self {
+            installed: paths.installed_exe(),
+            replaced: paths.replaced_exe(),
+            copied: false,
+            moved_old: false,
+        }
+    }
+
     /// After the whole line succeeded: the replaced copy is no longer needed (when it is still
     /// running it stays until the next start, LAUNCHER_LIFECYCLE §6).
     pub(crate) fn finish(&self) {
@@ -1392,6 +1447,8 @@ mod tests {
         registry: FakeRegistry,
         /// The INI fix fails with this message.
         ini_fails: Option<String>,
+        /// The installed launcher is newer than the running one (S3).
+        newer_installed: Option<Version>,
     }
 
     /// The old launchers' uninstall entries in memory.
@@ -1491,6 +1548,7 @@ mod tests {
                 folders: legacy::Folders::default(),
                 registry: FakeRegistry::default(),
                 ini_fails: None,
+                newer_installed: None,
             }
         }
 
@@ -1618,6 +1676,9 @@ mod tests {
         /// The fixture's game folders are temporary, so the real removal runs.
         fn remove_old_game_launcher(&self, folder: &Path) {
             legacy::remove_game_folder_launchers(&[folder.to_path_buf()]);
+        }
+        fn newer_installed_launcher(&self, _paths: &AppPaths) -> Option<Version> {
+            self.newer_installed
         }
         fn fix_ini(&self, game: Game, folder: &Path) -> Result<usize, String> {
             self.record(Call::FixIni(game, folder.to_path_buf()));
@@ -2336,6 +2397,63 @@ mod tests {
         let (outcome, _) = install(&fx, &ready(&fx, AntiCheat::Easy, true), &system);
         assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
         assert_eq!(fs::read(fx.paths.installed_exe()).unwrap(), b"new launcher");
+    }
+
+    /// one-launcher S3: setup never downgrades. A newer installed launcher is kept (nothing is
+    /// copied, no `.old`), the shortcuts name it and the entry carries its version.
+    #[test]
+    fn a_newer_installed_launcher_is_kept() {
+        let fx = fixture();
+        fs::create_dir_all(fx.paths.local_root()).unwrap();
+        fs::write(fx.paths.installed_exe(), b"newer launcher").unwrap();
+        let mut system = FakeSystem::accepting();
+        system.newer_installed = Some(Version([9, 0, 1, 0]));
+        let (outcome, _) = install(&fx, &ready(&fx, AntiCheat::Easy, true), &system);
+        assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
+        assert_eq!(
+            fs::read(fx.paths.installed_exe()).unwrap(),
+            b"newer launcher"
+        );
+        assert!(!fx.paths.replaced_exe().exists());
+        assert_eq!(
+            system.shortcut_targets(),
+            [fx.paths.installed_exe(), fx.paths.installed_exe()]
+        );
+        let values = system.entry_values().unwrap();
+        assert!(
+            values.contains(&(
+                "DisplayVersion".to_owned(),
+                Value::String("9.0.1".to_owned())
+            )),
+            "{values:?}"
+        );
+        assert!(values.contains(&(
+            "DisplayIcon".to_owned(),
+            Value::String(fx.paths.installed_exe().to_string_lossy().into_owned())
+        )));
+    }
+
+    /// S3: an existing entry keeps its version when the newer installed launcher is kept.
+    #[test]
+    fn a_kept_launcher_leaves_the_entry_version_unchanged() {
+        let fx = fixture();
+        fs::create_dir_all(fx.paths.local_root()).unwrap();
+        fs::write(fx.paths.installed_exe(), b"newer launcher").unwrap();
+        let before = vec![(
+            "DisplayVersion".to_owned(),
+            Value::String("9.0.1".to_owned()),
+        )];
+        let mut system =
+            FakeSystem::accepting().with_entry(Some(FakeEntry::holding(before.clone())));
+        system.newer_installed = Some(Version([9, 0, 2, 0]));
+        let (outcome, _) = install(&fx, &ready(&fx, AntiCheat::Easy, true), &system);
+        assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
+        let values = system.entry_values().unwrap();
+        assert!(values.contains(&before[0]), "{values:?}");
+        assert_eq!(
+            fs::read(fx.paths.installed_exe()).unwrap(),
+            b"newer launcher"
+        );
     }
 
     /// S15: a later write that fails leaves no installed copy and no entry behind.

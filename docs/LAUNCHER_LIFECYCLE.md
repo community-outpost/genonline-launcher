@@ -114,6 +114,31 @@ next to the helper copy, applied in order:
    arguments and exit; when it is older, replace its exe exactly the way self-update does (6), then
    start it. The new launcher is only ever updated by itself; running setup again is not a way to
    update or repair it. Repair lives in the launcher (Options › Troubleshooting).
+
+   *Implemented (one-launcher T1):* every normal start (not the helper, `--replace-launcher` or
+   `--uninstall`) decides its role before the session is built (`src/role.rs`): the running exe
+   is compared with `AppPaths::installed_exe` by file identity, not spelling. The installed exe
+   itself runs as before; an installed copy of the same or a newer PE version is started
+   unelevated with the same arguments (`--data-dir` included) and this copy exits; an older (or
+   unreadable) one is replaced through the self-update path (6): this exe is staged into
+   `Updates\launcher-<version>\`, a failed attempt is recorded, and it is started as
+   `--replace-launcher --parent-pid <self>`, which puts it in place with `.old` rollback and starts
+   it. A start that fails is logged and this copy runs the launcher itself. "Installed" means the
+   uninstall entry and the installed exe both exist; a `--data-dir` sandbox, which has no entry
+   and never reads the real one, counts its own installed exe alone. With no installed launcher
+   setup runs even when `launcher-ui.json` exists, pre-filled from it (language, game, the Zero
+   Hour and Generals folders), so a download after an uninstall installs again; the old launchers
+   are retired at Install then, not at start-up. Setup never downgrades: when the installed exe is
+   newer than the running one, the launcher line keeps it (nothing copied, the entry keeps its
+   `DisplayVersion`, or gets the installed exe's version when there is no entry) and "Open
+   Generals Online" starts it. **One launcher at a time** per data root (`src/single_instance.rs`):
+   a named mutex `Local\GeneralsOnline.Launcher.<hash of the canonical data root>`; its owner
+   records its process id and creation time in `launcher-instance.txt`, and a second start brings
+   that launcher's window to the front (restoring it when minimised) and exits. A launcher that
+   hands over to another start (the role above, setup's "Open Generals Online", the restart on the
+   software renderer) releases the mutex right before it starts the copy; a start that finds the
+   mutex held by a launcher without a window waits for it, at most 10 s, so a copy that is exiting
+   never turns the started one away.
 2. Otherwise show onboarding (2.2) from the downloaded copy. Nothing is written, moved, downloaded
    or removed until the player clicks **Install** and accepts the UAC prompt when one is needed.
 3. Install copies the exe to `%LOCALAPPDATA%\GeneralsOnline\GenOnlineLauncher.exe` (through a
@@ -136,8 +161,9 @@ next to the helper copy, applied in order:
 
 ### 2.2 Onboarding steps
 
-Onboarding runs on this launcher's first run (no `launcher-ui.json`). It also runs again when the
-saved game folder lost its files (implemented). The window is the launcher's own size (960 × 600)
+Onboarding runs on this launcher's first run (no `launcher-ui.json`), and whenever no launcher is
+installed (2.1 step 1; pre-filled from a `launcher-ui.json` that exists). It also runs again when
+the saved game folder lost its files (implemented). The window is the launcher's own size (960 × 600)
 and uses the launcher's chrome: the 32 px title bar with the mark and the title centred, the tan
 primary button with its bronze bevel, outline buttons and plates. A sidebar holds the logo, the
 step list and a game screenshot below the logo. Scroll areas reserve their scrollbar lane, so
@@ -552,7 +578,8 @@ actions (Repair, the runtime) are refused there too, the plain settings are not.
    copy overwrites: a copy that never runs or dies first (antivirus, bad arguments) still counts
    as a failure at the next start, so the launcher is not closed for the same release again. A
    failed result for a version this launcher already has is ignored. The next start deletes
-   `.old` and the staged `Updates\launcher-*` folders.
+   `.old` and the staged `Updates\launcher-*` folders; a `.old` without an installed exe (a
+   replacement that was interrupted between the two renames) is put back instead (implemented).
 5. **While a game runs** nothing is downloaded or replaced: a newer release found then waits; the
    game exit checks again and the update starts.
 

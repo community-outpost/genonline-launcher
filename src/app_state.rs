@@ -908,8 +908,27 @@ pub fn save_setup_ui_state(
 /// The language is the saved one; on the very first run it is the Windows UI language when the
 /// launcher has that translation, else English. A malformed UI state is logged and ignored
 /// (English); it is never overwritten until setup finishes.
-pub fn initial_session(paths: &AppPaths, updater: &UpdaterSettings) -> Session {
-    initial_session_for(paths, updater, Language::system())
+///
+/// `installed` is the start-up's answer to "is a launcher installed" (`role`, LAUNCHER_LIFECYCLE
+/// §2.1 step 1): without an installed launcher setup runs even when `launcher-ui.json` exists,
+/// pre-filled from it ([`without_install`]).
+pub fn initial_session(paths: &AppPaths, updater: &UpdaterSettings, installed: bool) -> Session {
+    let session = initial_session_for(paths, updater, Language::system());
+    if installed {
+        session
+    } else {
+        without_install(session)
+    }
+}
+
+/// The session of a start with no installed launcher (one-launcher S2): setup, pre-filled with
+/// what was saved before (the language, the game to open on, the Zero Hour and Generals
+/// folders), so a download after an uninstall installs again instead of opening the home.
+pub fn without_install(session: Session) -> Session {
+    Session {
+        stage: Stage::default(),
+        ..session
+    }
 }
 
 /// [`initial_session`] with the first-run language given (the Windows UI language).
@@ -2137,6 +2156,39 @@ mod tests {
         let reopened = initial_session_for(&paths, &updater, Language::English);
         assert_eq!(reopened.stage, Stage::Launcher);
         assert_eq!(reopened.language, Language::German);
+    }
+
+    /// one-launcher S2: `launcher-ui.json` without an installed launcher gives setup, with the
+    /// saved language and game folders filled in.
+    #[test]
+    fn saved_settings_without_an_installed_launcher_give_a_prefilled_setup() {
+        let game = game();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let updater = updater();
+        let choice = SetupChoice {
+            language: Language::German,
+            game_directory: Some(game.path().to_path_buf()),
+            generals_directory: None,
+            send_crash_reports: true,
+        };
+        finish_setup(&paths, &updater, &choice).unwrap();
+        let saved = initial_session_for(&paths, &updater, Language::English);
+        assert_eq!(saved.stage, Stage::Launcher);
+
+        let session = without_install(saved);
+        assert_eq!(session.stage, Stage::Welcome);
+        assert_eq!(session.language, Language::German);
+        assert_eq!(session.game_directory, game.path().to_string_lossy());
+        // Setup goes on from there like a first run with a folder filled in.
+        let mut s = session;
+        s.advance().unwrap();
+        s.advance().unwrap();
+        past_anticheat(&mut s);
+        assert_eq!(
+            s.choice().unwrap().game_directory.as_deref(),
+            Some(game.path())
+        );
     }
 
     #[test]

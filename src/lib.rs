@@ -31,10 +31,12 @@ pub mod paths;
 pub mod process;
 pub mod registry;
 pub mod restart;
+pub mod role;
 pub mod selfupdate;
 pub mod settings;
 pub mod shell;
 pub mod shortcut;
+pub mod single_instance;
 #[cfg(test)]
 mod testutil;
 pub mod text;

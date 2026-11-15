@@ -592,7 +592,23 @@ pub fn take_last_result(paths: &AppPaths) -> Option<ReplaceResult> {
 
 /// At every launcher start: the replaced exe and the staging folders of earlier updates go. A
 /// file that is still in use (the replacing copy exiting) stays until the next start.
+///
+/// A replaced exe without an installed exe is an interrupted replacement (renamed to `.old`, the
+/// new copy never put in place): it is put back instead of deleted (one-launcher S5).
 pub fn clean_up(paths: &AppPaths) {
+    let (installed, replaced) = (paths.installed_exe(), paths.replaced_exe());
+    if !installed.exists() && replaced.is_file() {
+        match fs::rename(&replaced, &installed) {
+            Ok(()) => log::warning(
+                AREA,
+                &format!(
+                    "An interrupted launcher replacement left {}: put it back",
+                    replaced.display()
+                ),
+            ),
+            Err(error) => log::error(AREA, "Could not put the replaced launcher back", &error),
+        }
+    }
     match fs::remove_file(paths.replaced_exe()) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => log::info(
             AREA,

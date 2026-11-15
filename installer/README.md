@@ -35,7 +35,16 @@ Options: `-SkipCargoBuild` packages the existing `target/i686-win7-windows-msvc/
 
 `Cargo.toml` `[package] version` (`major.minor.patch`, currently 1.0.13) is the single source: `build.rs` generates the PE version resource of `GenOnlineLauncher.exe` from it (the Burn contract needs a worker version of at least 1.0.13), it names the release payload `GenOnlineLauncher-<version>.exe`, and the self-update requires the manifest version to equal the signed exe's PE version. Pre-release versions are never offered.
 
-## What gets installed where
+## What gets installed where (development NSIS Setup only)
+
+> **Development only.** This section, "Behaviour", "Command line" and "The NSIS template" describe
+> the unsigned NSIS Setup that `package.ps1 -Setup` builds for testing. It is **not** how players
+> install the launcher: the shipped launcher installs itself into
+> `%LOCALAPPDATA%\GeneralsOnline\GenOnlineLauncher.exe` (no space; uninstall entry
+> `HKCU\…\Uninstall\GeneralsOnline`), updates itself by replacing that exe and starts that one
+> copy from any other copy ([`docs/LAUNCHER_LIFECYCLE.md`](../docs/LAUNCHER_LIFECYCLE.md) §2.1,
+> §6). The folder below, `%LOCALAPPDATA%\Generals Online\` (with a space), is this development
+> Setup's own and is not the shipped install.
 
 | What | Where |
 |---|---|
@@ -63,7 +72,7 @@ Options: `-SkipCargoBuild` packages the existing `target/i686-win7-windows-msvc/
 |---|---|
 | `/S` | Silent: no window; does not start the launcher (unless `/R`) |
 | `/P` | Passive (progress window only, no message boxes); does not start the launcher (unless `/R`) |
-| `/R` | Start `GenOnlineLauncher.exe` after a silent or passive install (the self-update uses `/P /R`) |
+| `/R` | Start `GenOnlineLauncher.exe` after a silent or passive install |
 | `/NS` | No Start menu and desktop shortcuts |
 | `/D=<dir>` | Install folder; must be the **last** argument, unquoted |
 
