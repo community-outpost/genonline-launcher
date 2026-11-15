@@ -64,6 +64,13 @@ pub enum Origin {
     Steam,
 }
 
+impl Origin {
+    /// A store or collection that installed the folder itself (its records name it).
+    pub fn is_store(self) -> bool {
+        matches!(self, Origin::Steam | Origin::EaApp | Origin::FirstDecade)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Candidate {
     pub path: PathBuf,
@@ -352,14 +359,21 @@ fn collect(raw: Vec<(String, Origin)>, required: &str, game: Game) -> Vec<Candid
         let Some(directory) = normalize_directory(&value) else {
             continue;
         };
-        if directory.join(required).is_file()
-            && !found.iter().any(|c| same_path(&c.path, &directory))
-        {
-            found.push(Candidate {
+        if !directory.join(required).is_file() {
+            continue;
+        }
+        match found.iter_mut().find(|c| same_path(&c.path, &directory)) {
+            // Steam, the EA app and The First Decade also write the plain EA key: a folder a
+            // store names too is that store's, not a retail disc. Its place in the order stays.
+            Some(existing) if existing.origin == Origin::EaRegistry && origin.is_store() => {
+                existing.origin = origin;
+            }
+            Some(_) => {}
+            None => found.push(Candidate {
                 path: directory,
                 origin,
                 game,
-            });
+            }),
         }
     }
     found
@@ -1003,6 +1017,32 @@ mod tests {
                 Origin::Steam
             ]
         );
+    }
+
+    /// Steam's Zero Hour also writes the EA key's `InstallPath`: a folder both name is labelled
+    /// Steam, not "Retail disc", and stays where the EA key put it in the order.
+    #[test]
+    fn a_steam_folder_the_ea_key_also_names_is_labelled_steam() {
+        let tmp = tempfile::tempdir().unwrap();
+        let steam_root = tmp.path().join("Steam");
+        let steam_game = game_dir(&steam_root, &format!("steamapps/common/{STEAM_DIR}"));
+        let saved = game_dir(tmp.path(), "saved");
+        let mut fake = Fake {
+            saved: Some(saved.to_string_lossy().into_owned()),
+            program_files: Some(tmp.path().to_path_buf()),
+            ..Default::default()
+        };
+        fake.reg(
+            Hive::LocalMachine,
+            View::Registry32,
+            r"SOFTWARE\Electronic Arts\EA Games\Command and Conquer Generals Zero Hour",
+            "InstallPath",
+            // As the EA key often holds it: a trailing separator.
+            &format!("{}\\", steam_game.to_string_lossy()),
+        );
+        let found = find_candidates(&fake, "W3DZH.big", STEAM_DIR);
+        assert_eq!(paths(&found), [saved, steam_game]);
+        assert_eq!(origins(&found), [Origin::Saved, Origin::Steam]);
     }
 
     #[test]
