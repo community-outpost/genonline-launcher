@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::inicheck::engine::{Source, is_crc_relevant};
+use crate::inicheck::engine::{Source, is_crc_relevant_for};
 
 #[derive(Debug, Deserialize)]
 pub struct ArchiveFingerprint {
@@ -61,14 +61,30 @@ fn hex(d: &[u8]) -> String {
     d.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Compares the CRC-relevant files of `src` against the retail reference.
+/// Compares the CRC-relevant files of `src` against the retail reference (Zero Hour's list of
+/// INI files).
 pub fn verify(reference: Reference, src: &Source) -> Verification {
-    verify_against(reference_for(reference), src)
+    verify_for(Reference::ZeroHour, reference, src)
+}
+
+/// [`verify`] with the INI files `game` reads (a missing reference file counts only when `game`
+/// reads it).
+pub fn verify_for(game: Reference, reference: Reference, src: &Source) -> Verification {
+    verify_against_for(game, reference_for(reference), src)
 }
 
 /// [`verify`] against any fingerprint (the retail check takes its reference as a parameter, so
 /// tests can pass the fingerprint of synthetic files).
 pub fn verify_against(refp: &ArchiveFingerprint, src: &Source) -> Verification {
+    verify_against_for(Reference::ZeroHour, refp, src)
+}
+
+/// [`verify_against`] with the INI files `game` reads.
+pub fn verify_against_for(
+    game: Reference,
+    refp: &ArchiveFingerprint,
+    src: &Source,
+) -> Verification {
     let mut changed = Vec::new();
     let mut added = Vec::new();
     let mut same = 0;
@@ -82,7 +98,7 @@ pub fn verify_against(refp: &ArchiveFingerprint, src: &Source) -> Verification {
     let missing: Vec<String> = refp
         .files
         .keys()
-        .filter(|k| is_crc_relevant(k) && !src.files.contains_key(*k))
+        .filter(|k| is_crc_relevant_for(game, k) && !src.files.contains_key(*k))
         .cloned()
         .collect();
     if changed.is_empty() && added.is_empty() && missing.is_empty() {

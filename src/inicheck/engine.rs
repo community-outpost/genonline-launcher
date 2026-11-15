@@ -7,7 +7,8 @@
 //!   Zero Hour then appends the Generals install's `*.big` files (fallback).
 //!   GeneralsOnline (TheSuperHackers code) skips any `...\Data\INI\INIZH.big`.
 //!
-//! Only the GeneralsOnline Zero Hour rules are modelled.
+//! The GeneralsOnline Zero Hour rules and retail Generals 1.08 ([`Setup::game`]: Generals' load
+//! order has no Weather steps; the scanner gives it no fallback folder and no skip).
 //! * `Data\INI\Default\GameData` + `Data\INI\GameData` are CRC'd.
 //! * Phase B, `ArchiveFileSystem::loadMods`: the GeneralsOnline community patch
 //!   is inserted by archive base name (alphabetically first base name wins),
@@ -22,6 +23,7 @@ use std::sync::Arc;
 use serde::Serialize;
 
 use crate::inicheck::crc::{BlockCrc, add_ini_file};
+use crate::inicheck::known_good::Reference;
 use crate::inicheck::paths::normalize_key;
 
 /// Unmodified retail Zero Hour 1.04 INI CRC (GenVersion docs/api.md:31-32).
@@ -30,6 +32,14 @@ pub const RETAIL_CRC: u32 = 0xFEAA_E3F3;
 /// The engine's own retail-compatibility checkpoint after GameData + Water +
 /// Weather: GameEngine.cpp `if (xferCRC.getCRC() == ...)`.
 pub const RETAIL_CHECKPOINT_CRC: u32 = 0xA1E7_F8E6;
+
+/// Unmodified retail Generals 1.08 INI CRC (GenVersion docs/api.md:31-32), in Generals' load
+/// order ([`load_order_for`]).
+pub const GENERALS_RETAIL_CRC: u32 = 0x98FA_8CC7;
+
+/// Generals' retail-compatibility checkpoint after GameData + Water (Generals has no Weather
+/// step): Generals GameEngine.cpp `if (xferCRC.getCRC() == ...)`.
+pub const GENERALS_RETAIL_CHECKPOINT_CRC: u32 = 0x2E87_6341;
 
 /// Zero Hour's own INI archive.
 pub const STANDARD_INI_ARCHIVE: &str = "INIZH.big";
@@ -90,6 +100,8 @@ pub struct Setup {
     /// `-mod` archives in load order (each one is inserted in front).
     pub mods: Vec<usize>,
     pub loose: Option<usize>,
+    /// Which game's load order [`Setup::compute`] follows.
+    pub game: Reference,
 }
 
 /// Things to leave out when recomputing (differential analysis).
@@ -145,28 +157,44 @@ const ZH_ORDER: &[(&str, &str)] = &[
     ("Data\\INI\\Default\\Crate", "Data\\INI\\Crate"),
 ];
 
-/// The ordered list of `loadFileDirectory` names, with the index after which
-/// the engine's retail checkpoint is taken.
+/// The ordered list of Zero Hour's `loadFileDirectory` names, with the index after which the
+/// engine's retail checkpoint is taken.
 pub fn load_order() -> (Vec<&'static str>, usize) {
+    load_order_for(Reference::ZeroHour)
+}
+
+/// The ordered list of `loadFileDirectory` names of `game`, with the index after which the
+/// engine's retail checkpoint is taken. Generals is Zero Hour without the two Weather steps
+/// (Generals GameEngine.cpp has no Weather subsystem); its checkpoint follows Water.
+pub fn load_order_for(game: Reference) -> (Vec<&'static str>, usize) {
+    let generals = game == Reference::Generals;
     let mut out = Vec::new();
     let mut checkpoint = 0;
     for (i, (a, b)) in ZH_ORDER.iter().enumerate() {
+        if generals && (i == 3 || i == 4) {
+            continue;
+        }
         for p in [a, b] {
             if !p.is_empty() {
                 out.push(*p);
             }
         }
-        // The checkpoint is taken after GameData, Water and Weather.
-        if i == 4 {
+        // The checkpoint is taken after GameData, Water and (Zero Hour) Weather.
+        if i == if generals { 2 } else { 4 } {
             checkpoint = out.len();
         }
     }
     (out, checkpoint)
 }
 
-/// Is this lower-case key read by the CRC'd load sequence?
+/// Is this lower-case key read by Zero Hour's CRC'd load sequence?
 pub fn is_crc_relevant(key: &str) -> bool {
-    let (order, _) = load_order();
+    is_crc_relevant_for(Reference::ZeroHour, key)
+}
+
+/// Is this lower-case key read by the CRC'd load sequence of `game`?
+pub fn is_crc_relevant_for(game: Reference, key: &str) -> bool {
+    let (order, _) = load_order_for(game);
     order.iter().any(|d| {
         let d = normalize_key(d);
         key == format!("{d}.ini") || (key.starts_with(&format!("{d}\\")) && key.ends_with(".ini"))
@@ -284,7 +312,7 @@ impl Setup {
 
     /// Runs the CRC'd INI load sequence.
     pub fn compute(&self, ex: &Exclusions) -> Computation {
-        let (order, checkpoint_at) = load_order();
+        let (order, checkpoint_at) = load_order_for(self.game);
         let mut crc = BlockCrc::new();
         let mut checkpoint_crc = 0;
         let mut files = Vec::new();
@@ -408,6 +436,7 @@ mod tests {
             patch: None,
             mods: vec![],
             loose: None,
+            game: Reference::ZeroHour,
         }
     }
 
@@ -416,6 +445,13 @@ mod tests {
         let (zh, zc) = load_order();
         assert_eq!(zh[zc], "Data\\INI\\Default\\Science");
         assert!(zh.iter().any(|s| s.contains("Weather")));
+        assert_eq!(load_order_for(Reference::ZeroHour), (zh.clone(), zc));
+        let (g, gc) = load_order_for(Reference::Generals);
+        assert_eq!(g[gc], "Data\\INI\\Default\\Science");
+        assert_eq!(g[gc - 1], "Data\\INI\\Water");
+        assert!(!g.iter().any(|s| s.contains("Weather")));
+        let without: Vec<&str> = zh.into_iter().filter(|s| !s.contains("Weather")).collect();
+        assert_eq!(g, without);
     }
 
     #[test]
@@ -426,6 +462,19 @@ mod tests {
         assert!(!is_crc_relevant("data\\ini\\mappedimages\\x.ini"));
         assert!(!is_crc_relevant("data\\ini\\commandmap.ini"));
         assert!(!is_crc_relevant("data\\ini\\object\\x.txt"));
+        let zh = Reference::ZeroHour;
+        let generals = Reference::Generals;
+        assert!(is_crc_relevant_for(zh, "data\\ini\\default\\weather.ini"));
+        assert!(!is_crc_relevant_for(generals, "data\\ini\\weather.ini"));
+        assert!(!is_crc_relevant_for(
+            generals,
+            "data\\ini\\default\\weather.ini"
+        ));
+        assert!(is_crc_relevant_for(generals, "data\\ini\\water.ini"));
+        assert!(is_crc_relevant_for(
+            generals,
+            "data\\ini\\object\\sub\\x.ini"
+        ));
     }
 
     #[test]
@@ -494,6 +543,7 @@ mod tests {
             patch: Some(2),
             mods: vec![3],
             loose: Some(4),
+            game: Reference::ZeroHour,
         };
         let ex = Exclusions::default();
         assert_eq!(
@@ -543,6 +593,7 @@ mod tests {
             patch: Some(1),
             mods: vec![],
             loose: None,
+            game: Reference::ZeroHour,
         };
         assert_eq!(s.compute(&Exclusions::default()).crc, without);
     }

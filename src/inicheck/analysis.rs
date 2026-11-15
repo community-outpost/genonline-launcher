@@ -6,9 +6,10 @@ use std::path::PathBuf;
 use serde::Serialize;
 
 use crate::inicheck::engine::{
-    Computation, Exclusions, RETAIL_CHECKPOINT_CRC, RETAIL_CRC, STANDARD_INI_ARCHIVE, SourceKind,
+    Computation, Exclusions, GENERALS_RETAIL_CHECKPOINT_CRC, GENERALS_RETAIL_CRC,
+    RETAIL_CHECKPOINT_CRC, RETAIL_CRC, STANDARD_INI_ARCHIVE, SourceKind,
 };
-use crate::inicheck::known_good::{Reference, Verification, verify};
+use crate::inicheck::known_good::{Reference, Verification, verify_for};
 use crate::inicheck::paths::normalize_key;
 use crate::inicheck::scan::Scan;
 
@@ -155,10 +156,16 @@ struct Item {
     loose_count: usize,
 }
 
-/// Which retail reference an archive should equal, if it is a standard one.
+/// Which retail reference an archive should equal, if it is a standard one. In a Generals scan
+/// that is the game folder's own `INI.big`.
 pub(crate) fn standard_role(scan: &Scan, id: usize) -> Option<Reference> {
     let s = &scan.setup.sources[id];
     let label = normalize_key(&s.label);
+    if scan.setup.game == Reference::Generals {
+        return (s.kind == SourceKind::GameArchive
+            && label == normalize_key(crate::inicheck::retail::GENERALS_INI_ARCHIVE))
+        .then_some(Reference::Generals);
+    }
     match s.kind {
         SourceKind::GameArchive if label == "inizh.big" => Some(Reference::ZeroHour),
         SourceKind::GameArchive if label == "zh_generals\\ini.big" => Some(Reference::Generals),
@@ -176,7 +183,8 @@ pub(crate) fn standard_role(scan: &Scan, id: usize) -> Option<Reference> {
 /// engine ignores it, so the scanner skips it.
 fn is_duplicate_ini_zh(scan: &Scan, id: usize) -> bool {
     let s = &scan.setup.sources[id];
-    s.kind == SourceKind::GameArchive
+    scan.setup.game == Reference::ZeroHour
+        && s.kind == SourceKind::GameArchive
         && crate::inicheck::paths::base_name(&s.label).eq_ignore_ascii_case(STANDARD_INI_ARCHIVE)
         && normalize_key(&s.label) != normalize_key(STANDARD_INI_ARCHIVE)
         && standard_role(scan, id).is_none()
@@ -203,6 +211,7 @@ pub fn analyze_against(scan: &Scan, expected_crc: u32) -> Report {
 
 fn analyze_inner(scan: &Scan, expected_override: Option<u32>) -> Report {
     let setup = &scan.setup;
+    let game = setup.game;
     let none = Exclusions::default();
     let current = setup.compute(&none);
     let mut notes = Vec::new();
@@ -213,11 +222,11 @@ fn analyze_inner(scan: &Scan, expected_override: Option<u32>) -> Report {
         if setup.sources[id].error.is_none()
             && let Some(role) = standard_role(scan, id)
         {
-            verification.insert(id, verify(role, &setup.sources[id]));
+            verification.insert(id, verify_for(game, role, &setup.sources[id]));
         }
     }
     let standard_ok = setup.source_ids().any(|id| {
-        standard_role(scan, id) == Some(Reference::ZeroHour)
+        standard_role(scan, id) == Some(game)
             && matches!(verification.get(&id), Some(Verification::Original { .. }))
     });
 
@@ -312,16 +321,26 @@ fn analyze_inner(scan: &Scan, expected_override: Option<u32>) -> Report {
             .extend(it.exclusions.loose_files.iter().cloned());
     }
 
-    // ---- expected values: retail INIZH plus the local community patch
-    let retail = Expected {
-        label: "Zero Hour 1.04 without the community patch".into(),
-        crc: Some(hex(RETAIL_CRC)),
-        note: "what players with the community patch turned off have".into(),
+    // ---- expected values: retail INIZH plus the local community patch (Generals: retail only)
+    let retail = match game {
+        Reference::ZeroHour => Expected {
+            label: "Zero Hour 1.04 without the community patch".into(),
+            crc: Some(hex(RETAIL_CRC)),
+            note: "what players with the community patch turned off have".into(),
+        },
+        Reference::Generals => Expected {
+            label: "Generals 1.08".into(),
+            crc: Some(hex(GENERALS_RETAIL_CRC)),
+            note: "the unmodified retail game".into(),
+        },
     };
     let mut expected = Vec::new();
     let go = scan.go.as_ref();
     let patch_id = setup.patch.or(scan.patch_not_loaded);
-    let patch_state = if setup.patch.is_none() {
+    // Generals has no community patch.
+    let patch_state = if game == Reference::Generals {
+        None
+    } else if setup.patch.is_none() {
         Some(if scan.patch_not_loaded.is_some() {
             CulpritKind::PatchDisabled
         } else {
@@ -331,6 +350,7 @@ fn analyze_inner(scan: &Scan, expected_override: Option<u32>) -> Report {
         None
     };
     match patch_id {
+        _ if game == Reference::Generals => {}
         Some(p) => {
             let mut ex = clean.clone();
             ex.extra_patch = Some(p);
@@ -442,8 +462,8 @@ fn analyze_inner(scan: &Scan, expected_override: Option<u32>) -> Report {
             {
                 continue;
             }
-            let critical = standard_role(scan, id) == Some(Reference::ZeroHour)
-                || s.kind == SourceKind::CommunityPatch;
+            let critical =
+                standard_role(scan, id) == Some(game) || s.kind == SourceKind::CommunityPatch;
             if !critical && verdict == Verdict::Match {
                 continue;
             }
@@ -607,12 +627,19 @@ fn analyze_inner(scan: &Scan, expected_override: Option<u32>) -> Report {
         ));
     }
     match &scan.generals_root {
+        _ if game == Reference::Generals => notes.push(
+            "Generals loads .big archives from its own folder only (no second folder).".into(),
+        ),
         Some(r) => notes.push(format!("Zero Hour also loads .big archives from the Generals folder ({}) as found in the registry.", r.display())),
         None => notes.push("No Generals install path in the registry; Zero Hour loads no Generals-folder archives.".into()),
     }
-    if current.checkpoint_crc == RETAIL_CHECKPOINT_CRC {
+    let (checkpoint, steps) = match game {
+        Reference::ZeroHour => (RETAIL_CHECKPOINT_CRC, "GameData/Water/Weather"),
+        Reference::Generals => (GENERALS_RETAIL_CHECKPOINT_CRC, "GameData/Water"),
+    };
+    if current.checkpoint_crc == checkpoint {
         notes.push(format!(
-            "GameData/Water/Weather checkpoint {} equals the engine's retail constant, so those files are original.",
+            "{steps} checkpoint {} equals the engine's retail constant, so those files are original.",
             hex(current.checkpoint_crc)
         ));
     }

@@ -6,7 +6,7 @@
 
 This document records what `gen-ini-check` models and where each rule comes from. Scope is
 Zero Hour with GeneralsOnline rules; setup's retail mode (Zero Hour against `RETAIL_CRC`, Generals
-per file against the known-good fingerprints, no Generals checksum rules) is described in §7.
+against `GENERALS_RETAIL_CRC` in Generals' load order) is described in §7.
 **VERIFIED** means read in source and/or reproduced by a test on real data;
 **INFERRED** means reasoned from code or comments but not directly observed.
 
@@ -54,6 +54,17 @@ The engine itself checks the partial CRC after GameData+Water+Weather against th
 value (`ZH 0xA1E7F8E6`: `GameEngine.cpp:520`). `gen-ini-check` reproduces that constant from the
 retail archives (`tests/inicheck_retail.rs`) — this independently confirms algorithm and order.
 
+**Generals 1.08** (`engine::load_order_for(Reference::Generals)`, `GGC Generals/Code/GameEngine/Source/Common/GameEngine.cpp:387-508`)
+reads the same list without the two Weather steps (Generals has no Weather subsystem). Its retail
+CRC is `GENERALS_RETAIL_CRC` = `0x98FA8CC7` (`GV docs/api.md:31-32`); the engine's checkpoint
+after GameData+Water is `GENERALS_RETAIL_CHECKPOINT_CRC` = `0x2E876341`, and the CRC after
+`Object` is `0xD9A74E13`. All three are reproduced from the GenVersion Generals snapshot
+(`tests/inicheck_retail.rs`), and the Steam Generals install gives `98FA8CC7` too (ignored test
+`real_generals_install_is_retail`, `GENERALS_STEAM_DIR`). Weather files are therefore not
+CRC-relevant for Generals (`engine::is_crc_relevant_for`). The line rule is the Zero Hour one
+(`crc.rs`): EA's released Generals source has an older `INI::readLine` that does not reproduce the
+retail value, while the Zero Hour rule does (VERIFIED on both data sets above).
+
 ## 3. Where files come from (precedence) — VERIFIED
 
 1. **Loose files beat archives.** `FileSystem::openFile` tries `TheLocalFileSystem` first and only
@@ -100,6 +111,14 @@ retail archives (`tests/inicheck_retail.rs`) — this independently confirms alg
 6. **User data folder** = `Documents\<UserDataLeafName>\` (HKCU/HKLM `…\Command and Conquer Generals Zero Hour`
    value `UserDataLeafName`, default "Command and Conquer Generals Zero Hour Data";
    `GO GeneralsMD/.../GlobalData.cpp:1132-1146`).
+7. **Retail Generals** (`scan::scan_retail_for(Reference::Generals, …)`, `GGC Generals/.../Win32BIGFileSystem.cpp:54-71,219-227`):
+   the same rules 1 and 2 (loose files first, then the game folder's `*.big`, recursive,
+   case-insensitive path order, the alphabetically first archive wins), and nothing else. The
+   second-folder load of rule 3 is under `#ifdef RTS_ZEROHOUR`, so Generals reads no registry
+   fallback; the skip of rule 4 is a Zero Hour (TheSuperHackers) rule, so a Generals folder's
+   `Data\INI\INIZH.big` is an ordinary archive (it sorts before `INI.big` and wins); rules 5 and 6
+   do not apply to retail. The line rule is Zero Hour's (§2: EA's released Generals `readLine`
+   does not reproduce the retail value).
 
 Install discovery: EA registry keys from `GV internal/installpath/installpath.go:12-15` (32-bit view first),
 plus Steam `libraryfolders.vdf` + `appmanifest_2732960.acf` (Zero Hour). A folder counts as Zero Hour
@@ -145,6 +164,8 @@ Archives without a reference (add-ons, the community patch) are reported as "can
 | --- | --- | --- |
 | Real Steam ZH + community patch | 81FB5632 | 81FB5632 (with and without the Generals fallback) |
 | GV retail snapshot ZH | FEAAE3F3 | same (+ engine checkpoint A1E7F8E6), `tests/inicheck_retail.rs` |
+| GV retail snapshot Generals | 98FA8CC7 | same (+ checkpoint 2E876341, D9A74E13 after Object), `tests/inicheck_retail.rs` |
+| Steam Generals install | not run | 98FA8CC7, ignored test with `GENERALS_STEAM_DIR` |
 | Synthetic fixtures f1-f4 | 185DEF05, CA2401DF / CA24F9DE (-mod), 0E51AB83 / FE50AB83 (no patch), A07587BA | identical (`tests/inicheck_synthetic.rs`) |
 
 The synthetic fixtures use `INIZH.big` as the base archive. They contain no Weather files, so the
@@ -158,7 +179,7 @@ validates **retail**, the launcher checks the **Generals Online** state.
 - **Retail mode (setup).** `inicheck::retail::check(game_dir, game)` (`check_with` for any
   request) asks: are this folder's INI files the ones the retail game shipped? It has no
   GeneralsOnline gate and reads no user data folder, so no community patch, no `-mod` archive
-  and no GeneralsOnline file (`scan::scan_retail`); it works on a first install. It returns
+  and no GeneralsOnline file (`scan::scan_retail_for`); it works on a first install. It returns
   `Retail`, `Movable { files }` (extra or loose files that make the game differ from retail;
   moving exactly those aside makes it retail), `ArchiveChanged { archive }` (a standard retail
   archive itself differs) or `Unknown { reason }`.
@@ -170,17 +191,20 @@ validates **retail**, the launcher checks the **Generals Online** state.
     one that differs or cannot be read is `ArchiveChanged`. Else the differential analysis
     (`analyze_against(scan, RETAIL_CRC)`) names the movable extra archives and loose files; when
     taking all of them away gives `RETAIL_CRC` the result is `Movable`, otherwise `Unknown`.
-  - **Generals** — per file, no CRC. There are no Generals checksum rules in this repository:
-    Generals' load order and its retail CRC (`0x98FA8CC7`) exist only in the standalone tool's
-    commit 285388a (L13), and the Generals game-folder archive priority differs from Zero Hour's
-    (`RTS_ZEROHOUR`, L12). So Generals is validated against the `generals` fingerprints of
-    `data/known_good.json` instead: the folder's own `INI.big` must equal them file for file
-    (otherwise `ArchiveChanged`; missing: `Unknown`), and every other archive or loose INI file
-    that holds a file that differs from retail, or one retail does not have, is `Movable`,
-    whatever its place in the load order (an archive holding only retail-identical files is
-    harmless and not listed). "INI file" means the files the Zero Hour load list reads
-    (`engine::is_crc_relevant`), applied to Generals as an approximation (INFERRED: Generals reads
-    a subset of the same folders). No Generals fallback folder is read.
+  - **Generals** — CRC, like Zero Hour (ported from the standalone tool's commit 285388a). The
+    scan is the game folder only (`scan::scan_retail_for(Reference::Generals, …)`, §3.7: no
+    registry fallback, no `Data\INI\INIZH.big` skip), read in Generals' load order (§2: no
+    Weather steps), and its checksum is compared with `GENERALS_RETAIL_CRC` (`98FA8CC7`). The
+    folder's own `INI.big` must exist (otherwise `Unknown`). Equal: `Retail`. Otherwise an
+    `INI.big` the game uses that differs from the `generals` fingerprints of
+    `data/known_good.json` (only the files Generals reads count) or cannot be read is
+    `ArchiveChanged`; else `analyze_against(scan, GENERALS_RETAIL_CRC)` names the movable extra
+    archives and loose files (`INI.big` is the standard archive, never one of them) and the
+    result is `Movable` when taking all of them away gives `GENERALS_RETAIL_CRC`, otherwise
+    `Unknown`. Behaviour change from the earlier per-file Generals check: only what changes the
+    checksum counts now, so an extra archive that sorts after `INI.big` (it loses every file it
+    shares with it), or one that only adds Weather or other files Generals does not CRC, is no
+    longer `Movable` (`tests/inicheck_synthetic.rs` `generals_*`).
   - **Fix.** `inicheck::retail::fix(game_dir, game)` (`fix_with`) runs the retail check
     **again** right before it moves anything and moves only the files of that fresh `Movable`
     result, with the same rules as below (links, containment, undo restricted to the backup); it

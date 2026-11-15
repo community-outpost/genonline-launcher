@@ -2,20 +2,19 @@
 //! ones the retail game shipped? Unlike [`crate::inicheck::health`] (the Generals Online check,
 //! with the community patch) it needs no Generals Online files: it reads no user data folder, no
 //! community patch and no `-mod` archive, only the game folder (and, for Zero Hour, the Generals
-//! folder the game also loads).
+//! folder the game also loads). Both games are judged by the game's own INI checksum.
 
 use std::path::{Path, PathBuf};
 
 use crate::inicheck::analysis::{analyze_against, hex, standard_role};
 use crate::inicheck::check::movable_files;
-use crate::inicheck::engine::{Exclusions, Source, SourceKind};
+use crate::inicheck::engine::Exclusions;
 use crate::inicheck::fix::{self, Move};
 use crate::inicheck::install;
 use crate::inicheck::known_good::{
-    ArchiveFingerprint, Reference, Verification, reference_for, verify_against,
+    ArchiveFingerprint, Reference, Verification, reference_for, verify_against_for,
 };
-use crate::inicheck::paths::normalize_key;
-use crate::inicheck::scan::{Fallback, scan_retail};
+use crate::inicheck::scan::{Fallback, Scan, scan_retail_for};
 
 /// Generals' own INI archive, in the game folder itself.
 pub const GENERALS_INI_ARCHIVE: &str = "INI.big";
@@ -39,16 +38,19 @@ pub enum RetailHealth {
 pub struct RetailReference<'a> {
     /// The retail Zero Hour INI checksum.
     pub zero_hour_crc: u32,
+    /// The retail Generals INI checksum (Generals' load order).
+    pub generals_crc: u32,
     /// The per-file fingerprints of the retail `INIZH.big` and Generals' `INI.big`.
     pub zero_hour: &'a ArchiveFingerprint,
     pub generals: &'a ArchiveFingerprint,
 }
 
 impl RetailReference<'static> {
-    /// The real reference: `RETAIL_CRC` and `data/known_good.json`.
+    /// The real reference: `RETAIL_CRC`, `GENERALS_RETAIL_CRC` and `data/known_good.json`.
     pub fn known_good() -> Self {
         Self {
             zero_hour_crc: crate::inicheck::engine::RETAIL_CRC,
+            generals_crc: crate::inicheck::engine::GENERALS_RETAIL_CRC,
             zero_hour: reference_for(Reference::ZeroHour),
             generals: reference_for(Reference::Generals),
         }
@@ -124,9 +126,8 @@ fn examine(req: &RetailRequest) -> Examined {
     }
 }
 
-/// Zero Hour: the checksum of what the game loads against `RETAIL_CRC`. A standard archive that
-/// differs from its fingerprint is ArchiveChanged; otherwise the differential analysis names the
-/// extra and loose files whose removal gives the retail checksum.
+/// Zero Hour: the checksum of what the game loads (with the Generals folder from `fallback`)
+/// against `zero_hour_crc`; see [`by_checksum`].
 fn zero_hour(req: &RetailRequest) -> Examined {
     if !install::looks_like_install(&req.game_dir) {
         return unknown(format!(
@@ -134,21 +135,47 @@ fn zero_hour(req: &RetailRequest) -> Examined {
             req.game_dir.display()
         ));
     }
-    let scan = scan_retail(&req.game_dir, req.fallback.clone());
+    let scan = scan_retail_for(Reference::ZeroHour, &req.game_dir, req.fallback.clone());
     let extra_roots: Vec<PathBuf> = scan.generals_root.iter().cloned().collect();
-    let setup = &scan.setup;
-    let expected = req.reference.zero_hour_crc;
-    let current = setup.compute(&Exclusions::default());
-    let examined = |health| Examined {
+    let health = by_checksum(req, &scan, req.reference.zero_hour_crc);
+    Examined {
         health,
-        extra_roots: extra_roots.clone(),
-    };
+        extra_roots,
+    }
+}
+
+/// Generals: the checksum of what the game loads, in Generals' load order, against
+/// `generals_crc`, like Zero Hour. The archives come from the game folder only (no second
+/// folder, no `Data\INI\INIZH.big` skip); its own `INI.big` is the standard archive.
+fn generals(req: &RetailRequest) -> Examined {
+    let scan = scan_retail_for(Reference::Generals, &req.game_dir, Fallback::None);
+    let has_ini_big = scan
+        .setup
+        .phase_a
+        .iter()
+        .any(|&id| standard_role(&scan, id).is_some());
+    if !has_ini_big {
+        return unknown(format!(
+            "{} doesn't look like a Generals folder ({GENERALS_INI_ARCHIVE} is missing).",
+            req.game_dir.display()
+        ));
+    }
+    by_checksum(req, &scan, req.reference.generals_crc).into()
+}
+
+/// The verdict of a scan whose checksum should be `expected`: equal is Retail. Otherwise a
+/// standard archive the game uses that differs from its fingerprint (or cannot be read) is
+/// ArchiveChanged; else the differential analysis names the extra and loose files whose removal
+/// gives `expected` (Movable), or nothing explains it (Unknown).
+fn by_checksum(req: &RetailRequest, scan: &Scan, expected: u32) -> RetailHealth {
+    let setup = &scan.setup;
+    let current = setup.compute(&Exclusions::default());
     if current.crc == expected {
-        return examined(RetailHealth::Retail);
+        return RetailHealth::Retail;
     }
     let mut standard = Vec::new();
     for &id in &setup.phase_a {
-        let Some(role) = standard_role(&scan, id) else {
+        let Some(role) = standard_role(scan, id) else {
             continue;
         };
         let source = &setup.sources[id];
@@ -160,88 +187,29 @@ fn zero_hour(req: &RetailRequest) -> Examined {
         let in_use = current.files.iter().any(|file| file.winner == id);
         let modified = in_use
             && matches!(
-                verify_against(fingerprint, source),
+                verify_against_for(setup.game, fingerprint, source),
                 Verification::Modified { .. }
             );
         if source.error.is_some() || modified {
-            return examined(RetailHealth::ArchiveChanged {
+            return RetailHealth::ArchiveChanged {
                 archive: source.location.clone(),
-            });
+            };
         }
     }
-    let report = analyze_against(&scan, expected);
+    let report = analyze_against(scan, expected);
     let files: Vec<PathBuf> = movable_files(&report)
         .into_iter()
         .filter(|file| !standard.contains(file))
         .collect();
     if !files.is_empty() && report.all_removed_crc.as_deref() == Some(hex(expected).as_str()) {
-        return examined(RetailHealth::Movable { files });
+        return RetailHealth::Movable { files };
     }
-    examined(RetailHealth::Unknown {
+    RetailHealth::Unknown {
         reason: format!(
             "The INI checksum is {}, retail is {}, and no file setup can move aside explains it.",
             report.crc,
             hex(expected)
         ),
-    })
-}
-
-/// Generals: there are no Generals checksum rules here (they exist only in the standalone tool's
-/// history), so each file is compared with the retail `INI.big` fingerprint instead. `INI.big`
-/// must equal it; every other archive and loose INI file that holds a file differing from it, or
-/// one retail does not have, is movable, whatever its place in the load order.
-fn generals(req: &RetailRequest) -> Examined {
-    let scan = scan_retail(&req.game_dir, Fallback::None);
-    let setup = &scan.setup;
-    let fingerprint = req.reference.generals;
-    let standard = setup.phase_a.iter().copied().find(|&id| {
-        let source = &setup.sources[id];
-        source.kind == SourceKind::GameArchive
-            && normalize_key(&source.label) == normalize_key(GENERALS_INI_ARCHIVE)
-    });
-    let Some(standard) = standard else {
-        return unknown(format!(
-            "{} doesn't look like a Generals folder ({GENERALS_INI_ARCHIVE} is missing).",
-            req.game_dir.display()
-        ));
-    };
-    let source = &setup.sources[standard];
-    if source.error.is_some()
-        || matches!(
-            verify_against(fingerprint, source),
-            Verification::Modified { .. }
-        )
-    {
-        return RetailHealth::ArchiveChanged {
-            archive: source.location.clone(),
-        }
-        .into();
-    }
-    let differs = |source: &Source| match verify_against(fingerprint, source) {
-        Verification::Modified { changed, added, .. } => {
-            changed.into_iter().chain(added).collect::<Vec<_>>()
-        }
-        Verification::Original { .. } => Vec::new(),
-    };
-    let mut files = Vec::new();
-    for &id in &setup.phase_a {
-        let source = &setup.sources[id];
-        if id != standard
-            && source.error.is_none()
-            && !source.files.is_empty()
-            && !differs(source).is_empty()
-        {
-            files.push(source.location.clone());
-        }
-    }
-    if let Some(loose) = setup.loose {
-        let loose = &setup.sources[loose];
-        files.extend(differs(loose).iter().map(|path| loose.location.join(path)));
-    }
-    if files.is_empty() {
-        RetailHealth::Retail.into()
-    } else {
-        RetailHealth::Movable { files }.into()
     }
 }
 

@@ -491,8 +491,10 @@ fn retail_request<'a>(
         game_dir: dir.to_path_buf(),
         fallback: Fallback::None,
         reference: RetailReference {
-            // GenVersion parity vector of the plain fixture (f1).
+            // GenVersion parity vector of the plain fixture (f1); the base files hold no Weather
+            // file, so Generals' load order gives the same value.
             zero_hour_crc: 0x185D_EF05,
+            generals_crc: 0x185D_EF05,
             zero_hour: fingerprint,
             generals: fingerprint,
         },
@@ -674,5 +676,119 @@ fn the_retail_fix_moves_only_freshly_found_files_and_undo_restores_them() {
         assert!(added.exists());
         assert!(!can_undo(&dir));
     }
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// S2/S3: Generals is judged by its checksum, so an extra archive that sorts after `INI.big` loses
+/// every file it shares with it and changes nothing: Retail (per file it used to be Movable).
+#[test]
+fn generals_extra_archive_sorting_after_ini_big_is_retail() {
+    let root = tmp("generals-after");
+    let fp = fixtures::fingerprint(&fixtures::base_files());
+    let dir = root.join("game");
+    fixtures::generals_plain(&dir);
+    std::fs::write(
+        dir.join("zz_Late.big"),
+        big::build(&[("Data\\INI\\Weapon.ini", b"Weapon Gun\n  Damage = 99\nEnd\n")]),
+    )
+    .unwrap();
+    assert_eq!(
+        retail::check_with(&retail_request(Reference::Generals, &dir, &fp)),
+        RetailHealth::Retail
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// S2: Generals has no Weather step, so Weather files (in an extra archive or loose) do not
+/// change its checksum: Retail.
+#[test]
+fn generals_weather_only_extras_are_retail() {
+    let root = tmp("generals-weather");
+    let fp = fixtures::fingerprint(&fixtures::base_files());
+    let dir = root.join("game");
+    fixtures::generals_plain(&dir);
+    std::fs::write(
+        dir.join("!Weather.big"),
+        big::build(&[(
+            "Data\\INI\\Default\\Weather.ini",
+            b"Weather\n  SnowEnabled = Yes\nEnd\n",
+        )]),
+    )
+    .unwrap();
+    let loose = dir.join("Data").join("INI").join("Weather.ini");
+    std::fs::create_dir_all(loose.parent().unwrap()).unwrap();
+    std::fs::write(&loose, b"Weather\n  SnowEnabled = No\nEnd\n").unwrap();
+    assert_eq!(
+        retail::check_with(&retail_request(Reference::Generals, &dir, &fp)),
+        RetailHealth::Retail
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// S2: retail Generals has no `Data\INI\INIZH.big` skip: such an archive sorts before `INI.big`,
+/// wins and is Movable like any other extra archive.
+#[test]
+fn generals_does_not_skip_a_data_ini_inizh_copy() {
+    let root = tmp("generals-inizh");
+    let fp = fixtures::fingerprint(&fixtures::base_files());
+    let dir = root.join("game");
+    fixtures::generals_plain(&dir);
+    let copy = dir.join("Data").join("INI").join("INIZH.big");
+    std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+    std::fs::write(
+        &copy,
+        big::build(&[("Data\\INI\\Weapon.ini", b"Weapon Gun\n  Damage = 5\nEnd\n")]),
+    )
+    .unwrap();
+    assert_eq!(
+        retail::check_with(&retail_request(Reference::Generals, &dir, &fp)),
+        RetailHealth::Movable { files: vec![copy] }
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// S1/S2: the Generals checksum uses Generals' load order (Zero Hour's minus Weather). The base
+/// fixture has no Weather files, so it gives the Zero Hour vector `185DEF05`; a Weather file in
+/// `INI.big` changes the Zero Hour checksum but not the Generals one.
+#[test]
+fn generals_checksum_skips_the_weather_steps() {
+    use generals_online_prototype::inicheck::scan::{scan_retail, scan_retail_for};
+    let root = tmp("generals-crc");
+    let dir = root.join("game");
+    fixtures::generals_plain(&dir);
+    let generals = |dir: &Path| {
+        let s = scan_retail_for(Reference::Generals, dir, Fallback::None);
+        assert!(s.skipped.is_empty());
+        assert!(s.generals_root.is_none());
+        format!("{:08X}", s.setup.compute(&Exclusions::default()).crc)
+    };
+    let zero_hour = |dir: &Path| crc(&scan_retail(dir, Fallback::None));
+    assert_eq!(generals(&dir), "185DEF05");
+    let mut files = fixtures::base_files();
+    files.push((
+        "Data\\INI\\Weather.ini",
+        b"Weather\n  SnowEnabled = Yes\nEnd\n",
+    ));
+    std::fs::write(dir.join("INI.big"), big::build(&files)).unwrap();
+    assert_eq!(generals(&dir), "185DEF05");
+    assert_ne!(zero_hour(&dir), "185DEF05");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// S3: a Generals mismatch that no extra or loose file explains, with an unchanged `INI.big`, is
+/// Unknown (here: the reference checksum is not the folder's).
+#[test]
+fn generals_mismatch_without_a_movable_cause_is_unknown() {
+    let root = tmp("generals-unknown");
+    let fp = fixtures::fingerprint(&fixtures::base_files());
+    let dir = root.join("game");
+    fixtures::generals_plain(&dir);
+    let mut req = retail_request(Reference::Generals, &dir, &fp);
+    req.reference.generals_crc = 0x1234_5678;
+    let health = retail::check_with(&req);
+    assert!(
+        matches!(&health, RetailHealth::Unknown { reason } if reason.contains("12345678")),
+        "{health:?}"
+    );
     std::fs::remove_dir_all(&root).ok();
 }
