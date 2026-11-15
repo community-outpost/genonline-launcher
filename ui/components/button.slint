@@ -56,7 +56,9 @@ export component GoButton inherits Rectangle {
             font-weight: 700;
         }
     }
-    if focus.has-focus: Rectangle {
+    // The ring marks keyboard focus only (Tab), not the focus a click leaves behind.
+    private property <bool> keyboard-focus;
+    if focus.has-focus && root.keyboard-focus: Rectangle {
         x: -3px;
         y: -3px;
         width: parent.width + 6px;
@@ -67,6 +69,12 @@ export component GoButton inherits Rectangle {
     }
     focus := FocusScope {
         enabled: root.enabled;
+        focus-gained(reason) => {
+            root.keyboard-focus = reason == FocusReason.tab-navigation;
+        }
+        focus-lost => {
+            root.keyboard-focus = false;
+        }
         key-pressed(event) => {
             if (event.text == " " || event.text == "\n") {
                 root.clicked();
