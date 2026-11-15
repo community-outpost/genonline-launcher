@@ -91,7 +91,7 @@ msgstr "فشل"
 msgid "GAME SERVER"
 msgstr "خادم اللعبة"
 
-#: src/diagnostics/view.rs ui/screens/options.slint
+#: src/diagnostics/view.rs ui/screens/installer.slint ui/screens/options.slint
 msgid "Game folder"
 msgstr "مجلد اللعبة"
 
@@ -546,7 +546,7 @@ msgstr "تعذّر تشغيل اللعبة"
 msgid "Could not verify"
 msgstr "تعذّر التحقق"
 
-#: src/text.rs
+#: src/text.rs ui/screens/installer.slint
 msgid "Done"
 msgstr "تم"
 
@@ -819,10 +819,6 @@ msgid "Restore your installation before playing online"
 msgstr "استعد التثبيت قبل اللعب عبر الإنترنت"
 
 #: src/text.rs
-msgid "Windows registry"
-msgstr "سجل Windows"
-
-#: src/text.rs
 msgid "Retail disc"
 msgstr "قرص أصلي"
 
@@ -1045,6 +1041,10 @@ msgstr "بانتظار الإذن"
 #: src/text.rs
 msgid "Windows must restart before {component} protected play is available. Restart Windows, then reopen Generals Online."
 msgstr "يجب إعادة تشغيل Windows قبل توفر اللعب المحمي بـ {component}. أعد تشغيل Windows ثم افتح Generals Online مجددًا."
+
+#: src/text.rs
+msgid "Windows registry"
+msgstr "سجل Windows"
 
 #: src/text.rs
 msgid "Working…"
@@ -1270,6 +1270,10 @@ msgstr "المشغّل {}"
 #: ui/screens/installer.slint
 msgid "Next"
 msgstr "التالي"
+
+#: ui/screens/installer.slint
+msgid "No folder yet"
+msgstr "لا يوجد مجلد بعد"
 
 #: ui/screens/installer.slint
 msgid "Not found"

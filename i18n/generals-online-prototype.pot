@@ -86,7 +86,7 @@ msgstr ""
 msgid "GAME SERVER"
 msgstr ""
 
-#: src/diagnostics/view.rs ui/screens/options.slint
+#: src/diagnostics/view.rs ui/screens/installer.slint ui/screens/options.slint
 msgid "Game folder"
 msgstr ""
 
@@ -529,7 +529,7 @@ msgstr ""
 msgid "Could not verify"
 msgstr ""
 
-#: src/text.rs
+#: src/text.rs ui/screens/installer.slint
 msgid "Done"
 msgstr ""
 
@@ -802,10 +802,6 @@ msgid "Restore your installation before playing online"
 msgstr ""
 
 #: src/text.rs
-msgid "Windows registry"
-msgstr ""
-
-#: src/text.rs
 msgid "Retail disc"
 msgstr ""
 
@@ -1027,6 +1023,10 @@ msgstr ""
 
 #: src/text.rs
 msgid "Windows must restart before {component} protected play is available. Restart Windows, then reopen Generals Online."
+msgstr ""
+
+#: src/text.rs
+msgid "Windows registry"
 msgstr ""
 
 #: src/text.rs
@@ -1252,6 +1252,10 @@ msgstr ""
 
 #: ui/screens/installer.slint
 msgid "Next"
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "No folder yet"
 msgstr ""
 
 #: ui/screens/installer.slint

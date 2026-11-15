@@ -183,7 +183,7 @@ fn games(rows: Vec<GameRow>) -> (App, Rc<std::cell::RefCell<Calls>>) {
 fn both_found() -> Vec<GameRow> {
     vec![
         found(GENERALS_PATH, "Retail disc", "disc"),
-        found(ZERO_HOUR_PATH, "Steam", "download"),
+        found(ZERO_HOUR_PATH, "Steam", "steam"),
     ]
 }
 
@@ -253,7 +253,7 @@ fn a_found_game_shows_its_source_and_full_path() {
 
 #[test]
 fn a_missing_game_is_a_browse_box_for_that_game() {
-    let (app, calls) = games(vec![missing(), found(ZERO_HOUR_PATH, "Steam", "download")]);
+    let (app, calls) = games(vec![missing(), found(ZERO_HOUR_PATH, "Steam", "steam")]);
     assert!(has_text(&app, "Not found"));
     assert!(has_text(
         &app,
@@ -270,8 +270,146 @@ fn a_missing_game_is_a_browse_box_for_that_game() {
     assert!(next_enabled(&app));
 }
 
+/// The dialogs a cog opened for `game`: a group named for the game, described as its settings.
+fn dialogs(app: &App, game: &str) -> Vec<ElementHandle> {
+    labelled(app, AccessibleRole::Groupbox, game)
+        .into_iter()
+        .filter(|e| e.accessible_description().as_deref() == Some("Game settings"))
+        .collect()
+}
+
+fn dialog(app: &App, game: &str) -> ElementHandle {
+    let found = dialogs(app, game);
+    assert_eq!(found.len(), 1, "one settings dialog for {game}");
+    found.into_iter().next().unwrap()
+}
+
+fn key(app: &App, key: slint::platform::Key) {
+    let text: slint::SharedString = key.into();
+    app.window()
+        .dispatch_event(slint::platform::WindowEvent::KeyPressed { text: text.clone() });
+    app.window()
+        .dispatch_event(slint::platform::WindowEvent::KeyReleased { text });
+    slint::platform::update_timers_and_animations();
+}
+
+fn click(app: &App, x: f32, y: f32) {
+    let position = slint::LogicalPosition::new(x, y);
+    let button = slint::platform::PointerEventButton::Left;
+    app.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerPressed { position, button });
+    app.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerReleased { position, button });
+    slint::platform::update_timers_and_animations();
+}
+
 #[test]
-fn the_cog_menu_switches_a_game_off_and_the_summary_follows() {
+fn the_cog_opens_a_centred_dialog_for_its_game() {
+    let (app, _) = games(both_found());
+    assert!(dialogs(&app, "Zero Hour").is_empty());
+    assert!(labelled(&app, AccessibleRole::Button, "Done").is_empty());
+    row_button(&app, "Game settings", "Zero Hour").invoke_accessible_default_action();
+    assert_eq!(app.get_game_menu(), 1);
+    let dialog = dialog(&app, "Zero Hour");
+    assert!(dialogs(&app, "Generals").is_empty());
+    // The game's name as the title, its switch, its folder in full and the two buttons.
+    assert!(has_text(&app, "Zero Hour"));
+    assert_eq!(
+        one(&app, AccessibleRole::Switch, "Set up this game").accessible_checked(),
+        Some(true)
+    );
+    assert_eq!(
+        labelled(&app, AccessibleRole::Text, ZERO_HOUR_PATH).len(),
+        2
+    );
+    one(&app, AccessibleRole::Button, "Change folder…");
+    one(&app, AccessibleRole::Button, "Done");
+    // Centred over the setup window, in both reading directions.
+    let centre = |d: &ElementHandle| {
+        let (p, s) = (d.absolute_position(), d.size());
+        (p.x + s.width / 2., p.y + s.height / 2.)
+    };
+    let (x, y) = centre(&dialog);
+    assert!((x - 480.).abs() <= 1. && (y - 300.).abs() <= 1., "{x},{y}");
+    app.global::<Locale>().set_rtl(true);
+    slint::platform::update_timers_and_animations();
+    let (x, y) = centre(&self::dialog(&app, "Zero Hour"));
+    assert!((x - 480.).abs() <= 1. && (y - 300.).abs() <= 1., "{x},{y}");
+}
+
+#[test]
+fn the_dialog_switch_and_change_folder_report_their_row() {
+    let (app, calls) = games(both_found());
+    row_button(&app, "Game settings", "Zero Hour").invoke_accessible_default_action();
+    one(&app, AccessibleRole::Switch, "Set up this game").invoke_accessible_default_action();
+    // Row 1 (Zero Hour) was switched off; the dialog stays open on it.
+    use slint::Model;
+    assert!(!app.get_games().row_data(1).unwrap().enabled);
+    assert!(app.get_games().row_data(0).unwrap().enabled);
+    assert_eq!(
+        one(&app, AccessibleRole::Switch, "Set up this game").accessible_checked(),
+        Some(false)
+    );
+    dialog(&app, "Zero Hour");
+    assert!(has_text(&app, "Generals will be set up."));
+    // Change folder asks for row 1's folder and closes the dialog.
+    one(&app, AccessibleRole::Button, "Change folder…").invoke_accessible_default_action();
+    assert_eq!(calls.borrow().browsed, [1]);
+    assert!(dialogs(&app, "Zero Hour").is_empty());
+    assert_eq!(app.get_game_menu(), -1);
+}
+
+#[test]
+fn done_escape_and_the_backdrop_close_the_dialog() {
+    let (app, _) = games(both_found());
+    row_button(&app, "Game settings", "Generals").invoke_accessible_default_action();
+    dialog(&app, "Generals");
+    one(&app, AccessibleRole::Button, "Done").invoke_accessible_default_action();
+    assert!(dialogs(&app, "Generals").is_empty());
+    assert_eq!(app.get_game_menu(), -1);
+
+    row_button(&app, "Game settings", "Generals").invoke_accessible_default_action();
+    dialog(&app, "Generals");
+    key(&app, slint::platform::Key::Escape);
+    assert!(dialogs(&app, "Generals").is_empty());
+    assert_eq!(app.get_game_menu(), -1);
+
+    row_button(&app, "Game settings", "Generals").invoke_accessible_default_action();
+    dialog(&app, "Generals");
+    // A click on the panel keeps it open; one on the dimmed backdrop closes it.
+    click(&app, 480., 300.);
+    dialog(&app, "Generals");
+    click(&app, 20., 580.);
+    assert!(dialogs(&app, "Generals").is_empty());
+    assert_eq!(app.get_game_menu(), -1);
+}
+
+#[test]
+fn tab_stays_inside_the_dialog_and_space_works_its_controls() {
+    let (app, _) = games(both_found());
+    row_button(&app, "Game settings", "Zero Hour").invoke_accessible_default_action();
+    use slint::Model;
+    // Tab: the switch first; Space toggles it.
+    key(&app, slint::platform::Key::Tab);
+    app.window()
+        .dispatch_event(slint::platform::WindowEvent::KeyPressed { text: " ".into() });
+    app.window()
+        .dispatch_event(slint::platform::WindowEvent::KeyReleased { text: " ".into() });
+    assert!(!app.get_games().row_data(1).unwrap().enabled);
+    // Change folder…, Done, then back to the switch: the focus never leaves the dialog.
+    for _ in 0..3 {
+        key(&app, slint::platform::Key::Tab);
+    }
+    key(&app, slint::platform::Key::Return);
+    assert!(app.get_games().row_data(1).unwrap().enabled);
+    // Shift+Tab from the switch wraps to Done; Enter closes the dialog.
+    key(&app, slint::platform::Key::Backtab);
+    key(&app, slint::platform::Key::Return);
+    assert!(dialogs(&app, "Zero Hour").is_empty());
+}
+
+#[test]
+fn the_cog_dialog_switches_a_game_off_and_the_summary_follows() {
     let (app, _) = games(both_found());
     row_button(&app, "Game settings", "Generals").invoke_accessible_default_action();
     let switch = one(&app, AccessibleRole::Switch, "Set up this game");
@@ -584,7 +722,7 @@ fn ready_shows_the_summary_and_every_line_with_its_admin_badge() {
 #[test]
 fn ready_without_easy_anticheat_lists_no_eac_line_and_no_admin() {
     let app = ready(
-        vec![missing(), found(ZERO_HOUR_PATH, "Steam", "download")],
+        vec![missing(), found(ZERO_HOUR_PATH, "Steam", "steam")],
         go_zero_hour(),
     );
     assert!(has_text(&app, "Setup will set up Zero Hour."));

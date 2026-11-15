@@ -88,7 +88,7 @@ msgstr "Ошибка"
 msgid "GAME SERVER"
 msgstr "ИГРОВОЙ СЕРВЕР"
 
-#: src/diagnostics/view.rs ui/screens/options.slint
+#: src/diagnostics/view.rs ui/screens/installer.slint ui/screens/options.slint
 msgid "Game folder"
 msgstr "Папка игры"
 
@@ -534,7 +534,7 @@ msgstr "Не удалось запустить игру"
 msgid "Could not verify"
 msgstr "Не проверено"
 
-#: src/text.rs
+#: src/text.rs ui/screens/installer.slint
 msgid "Done"
 msgstr "Готово"
 
@@ -807,10 +807,6 @@ msgid "Restore your installation before playing online"
 msgstr "Восстановите установку перед игрой онлайн"
 
 #: src/text.rs
-msgid "Windows registry"
-msgstr "Реестр Windows"
-
-#: src/text.rs
 msgid "Retail disc"
 msgstr "Розничный диск"
 
@@ -1033,6 +1029,10 @@ msgstr "Ожидание разрешения"
 #: src/text.rs
 msgid "Windows must restart before {component} protected play is available. Restart Windows, then reopen Generals Online."
 msgstr "Для игры с защитой {component} нужно перезагрузить Windows. Перезагрузите систему и снова откройте Generals Online."
+
+#: src/text.rs
+msgid "Windows registry"
+msgstr "Реестр Windows"
 
 #: src/text.rs
 msgid "Working…"
@@ -1258,6 +1258,10 @@ msgstr "Лаунчер {}"
 #: ui/screens/installer.slint
 msgid "Next"
 msgstr "Далее"
+
+#: ui/screens/installer.slint
+msgid "No folder yet"
+msgstr "Папка ещё не выбрана"
 
 #: ui/screens/installer.slint
 msgid "Not found"

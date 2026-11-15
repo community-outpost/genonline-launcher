@@ -78,12 +78,13 @@ pub fn launch_error_text(error: &LaunchError, language: Language) -> String {
 }
 
 /// Name and icon of where a setup game folder came from (the Games step's info box). The icon is
-/// `download` for a download store, `disc` for a disc or disc collection and `folder` otherwise.
+/// the store's logo (`steam`, `ea`: ui/assets/sources/), `disc` for a disc or disc collection and
+/// `folder` otherwise.
 /// Store and collection names are product names and stay untranslated.
 pub fn folder_source(source: FolderSource, language: Language) -> (&'static str, &'static str) {
     match source {
-        FolderSource::Detected(Origin::Steam) => ("Steam", "download"),
-        FolderSource::Detected(Origin::EaApp) => ("EA app", "download"),
+        FolderSource::Detected(Origin::Steam) => ("Steam", "steam"),
+        FolderSource::Detected(Origin::EaApp) => ("EA app", "ea"),
         FolderSource::Detected(Origin::FirstDecade) => ("The First Decade", "disc"),
         FolderSource::Detected(Origin::RetailDisc) => (tr!(language, "Retail disc"), "disc"),
         FolderSource::Detected(Origin::EaRegistry) => (tr!(language, "Windows registry"), "folder"),
@@ -1912,11 +1913,19 @@ mod tests {
         for source in sources.into_iter().chain([FolderSource::Picked]) {
             let (name, icon) = folder_source(source, Language::German);
             assert!(!name.is_empty(), "{source:?}");
-            assert!(["download", "disc", "folder"].contains(&icon), "{source:?}");
+            assert!(
+                ["steam", "ea", "disc", "folder"].contains(&icon),
+                "{source:?}"
+            );
         }
+        // The stores show their own logo (ui/assets/sources/).
         assert_eq!(
             folder_source(FolderSource::Detected(Origin::Steam), Language::German),
-            ("Steam", "download")
+            ("Steam", "steam")
+        );
+        assert_eq!(
+            folder_source(FolderSource::Detected(Origin::EaApp), Language::German),
+            ("EA app", "ea")
         );
         assert_eq!(
             folder_source(FolderSource::Picked, Language::English).0,

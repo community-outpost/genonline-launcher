@@ -87,7 +87,7 @@ msgstr "Fehlgeschlagen"
 msgid "GAME SERVER"
 msgstr "SPIELSERVER"
 
-#: src/diagnostics/view.rs ui/screens/options.slint
+#: src/diagnostics/view.rs ui/screens/installer.slint ui/screens/options.slint
 msgid "Game folder"
 msgstr "Spielordner"
 
@@ -530,7 +530,7 @@ msgstr "Das Spiel konnte nicht gestartet werden"
 msgid "Could not verify"
 msgstr "Nicht prüfbar"
 
-#: src/text.rs
+#: src/text.rs ui/screens/installer.slint
 msgid "Done"
 msgstr "Fertig"
 
@@ -803,10 +803,6 @@ msgid "Restore your installation before playing online"
 msgstr "Stelle deine Installation wieder her, bevor du online spielst"
 
 #: src/text.rs
-msgid "Windows registry"
-msgstr "Windows-Registrierung"
-
-#: src/text.rs
 msgid "Retail disc"
 msgstr "Original-Disc"
 
@@ -1029,6 +1025,10 @@ msgstr "Warte auf Freigabe"
 #: src/text.rs
 msgid "Windows must restart before {component} protected play is available. Restart Windows, then reopen Generals Online."
 msgstr "Windows muss neu gestartet werden, bevor das Spielen mit {component} möglich ist. Starte Windows neu und öffne Generals Online erneut."
+
+#: src/text.rs
+msgid "Windows registry"
+msgstr "Windows-Registrierung"
 
 #: src/text.rs
 msgid "Working…"
@@ -1254,6 +1254,10 @@ msgstr "Launcher {}"
 #: ui/screens/installer.slint
 msgid "Next"
 msgstr "Weiter"
+
+#: ui/screens/installer.slint
+msgid "No folder yet"
+msgstr "Noch kein Ordner"
 
 #: ui/screens/installer.slint
 msgid "Not found"
