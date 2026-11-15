@@ -1272,6 +1272,15 @@ fn run_job(
             // A `--data-dir` sandbox never touches the real machine.
             if data_dir.is_none() {
                 system.retire_legacy_installs();
+                // The Inno install's own launcher in the Zero Hour folders the machine's
+                // administrator-only records name (never a folder from setup or the pipe).
+                let folders: Vec<PathBuf> =
+                    crate::detect::machine_game_folders(system.machine_records())
+                        .into_iter()
+                        .filter(|candidate| candidate.game == crate::detect::Game::ZeroHour)
+                        .map(|candidate| candidate.path)
+                        .collect();
+                crate::legacy::remove_game_folder_launchers(&folders);
             }
             JobResult::succeeded(job, false)
         }
@@ -2668,6 +2677,42 @@ mod tests {
             assert_eq!((job.as_str(), Job::parse(name)), (name, Some(job)));
         }
         assert!(validate_jobs(&[Job::InstallRuntime, Job::InstallEac]).is_ok());
+    }
+
+    /// LAUNCHER_LIFECYCLE 2.3: the job removes `GeneralsOnlineZH.exe` from the Zero Hour folders
+    /// the `HKLM` records name, never from a folder only `HKCU` names.
+    #[test]
+    fn retiring_the_machine_install_removes_the_old_launcher_from_hklm_game_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(dir.path(), &[Job::RetireOldLauncherMachine]);
+        let games = dir.path().join("Games");
+        let zero_hour = game_folder(&games.join("Zero Hour"), "W3DZH.big");
+        let user_only = game_folder(&games.join("User Zero Hour"), "W3DZH.big");
+        for folder in [&zero_hour, &user_only] {
+            std::fs::write(folder.join(crate::legacy::GAME_FOLDER_LAUNCHER), "old").unwrap();
+        }
+        let mut system = JobSystem::new(&staging);
+        let records = &mut system.records;
+        records.set(
+            Hive::LocalMachine,
+            View::Registry32,
+            ZH_RECORD,
+            "InstallPath",
+            &zero_hour,
+        );
+        records.set(
+            Hive::CurrentUser,
+            View::Default,
+            ZH_RECORD,
+            "InstallPath",
+            &user_only,
+        );
+        let system = system.wired();
+        assert_eq!(run_jobs(&staging, None, &system), EXIT_OK);
+        assert_eq!(system.calls.list(), ["retire"]);
+        assert!(!zero_hour.join(crate::legacy::GAME_FOLDER_LAUNCHER).exists());
+        assert!(zero_hour.join("W3DZH.big").exists());
+        assert!(user_only.join(crate::legacy::GAME_FOLDER_LAUNCHER).exists());
     }
 
     #[test]

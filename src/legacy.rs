@@ -5,8 +5,11 @@
 //! files, the Documents data folders and the launcher settings. Inno's deletes game files this
 //! launcher now manages. So only their program files, shortcuts and uninstall entries go. Player
 //! data stays where it is, because this launcher reads the same locations. The Inno install's
-//! in-folder launcher (`GeneralsOnlineZH.exe`) is not removed here but by the game update itself
-//! (`delete_before_update` in the embedded configuration), so it goes through the journal.
+//! in-folder launcher (`GeneralsOnlineZH.exe`) goes at Install ([`remove_game_folder_launchers`]):
+//! from the chosen Zero Hour folder when the player may write there, and from the folders the
+//! machine's administrator-only records name in the `retire_old_launcher_machine` job. One that
+//! cannot be deleted is left to the game update (`delete_before_update` in the embedded
+//! configuration).
 //!
 //! Each step is idempotent. The uninstall entry is removed last, so a step that fails (a file in
 //! use, a key that needs administrator rights) is retried on the next run.
@@ -78,6 +81,34 @@ pub const TASKBAR_PINS: &str = r"Microsoft\Internet Explorer\Quick Launch\User P
 
 /// The Inno install's own launcher in the game folder.
 pub const GAME_FOLDER_LAUNCHER: &str = "GeneralsOnlineZH.exe";
+
+/// Deletes the Inno install's own launcher, exactly `<folder>\GeneralsOnlineZH.exe` and only a
+/// regular file, from each of `folders`. A missing file is fine; one that cannot be deleted (in
+/// use, no rights) is logged and left to the game update (`delete_before_update`). Returns the
+/// files deleted.
+pub fn remove_game_folder_launchers(folders: &[PathBuf]) -> Vec<PathBuf> {
+    let mut removed = Vec::new();
+    for folder in folders {
+        let exe = folder.join(GAME_FOLDER_LAUNCHER);
+        if !fs::symlink_metadata(&exe).is_ok_and(|meta| meta.is_file()) {
+            continue;
+        }
+        match fs::remove_file(&exe) {
+            Ok(()) => {
+                crate::log::info(AREA, &format!("Removed the old launcher {}", exe.display()));
+                removed.push(exe);
+            }
+            Err(error) => crate::log::warning(
+                AREA,
+                &format!(
+                    "Could not remove the old launcher {} ({error}); the game update removes it",
+                    exe.display()
+                ),
+            ),
+        }
+    }
+    removed
+}
 
 /// What of an old Generals Online install is on this machine. Any of it makes setup offer the
 /// upgrade (LAUNCHER_LIFECYCLE §2.2).
@@ -655,6 +686,34 @@ mod tests {
             b"eac",
         );
         (install, game)
+    }
+
+    /// LAUNCHER_LIFECYCLE 2.3: exactly the in-folder launcher goes, nothing else in the folder; a
+    /// folder without it, or with a folder of that name, is left as it is.
+    #[test]
+    fn only_the_game_folders_old_launcher_is_removed() {
+        let m = machine();
+        let (_, game) = inno_install(&m);
+        write(&game.join("GeneralsOnlineZH_60.exe"), b"client");
+        let empty = m.root.join("Empty");
+        fs::create_dir_all(&empty).unwrap();
+        let squatter = m.root.join("Squatter");
+        fs::create_dir_all(squatter.join(GAME_FOLDER_LAUNCHER)).unwrap();
+
+        let removed = remove_game_folder_launchers(&[game.clone(), empty, squatter.clone()]);
+
+        assert_eq!(removed, [game.join(GAME_FOLDER_LAUNCHER)]);
+        assert!(!game.join(GAME_FOLDER_LAUNCHER).exists());
+        assert!(game.join("GeneralsOnlineZH_60.exe").exists());
+        assert!(
+            game.join("plugins")
+                .join("easyanticheat")
+                .join("easyanticheat.dll")
+                .exists()
+        );
+        assert!(squatter.join(GAME_FOLDER_LAUNCHER).is_dir());
+        // Idempotent.
+        assert!(remove_game_folder_launchers(&[game]).is_empty());
     }
 
     #[test]

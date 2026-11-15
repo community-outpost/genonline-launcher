@@ -291,8 +291,11 @@ retirement of Velopack and the `launcher.json` move wait until Install. (Impleme
 `app_state::startup_retirement` runs them at start-up only once `launcher-ui.json` exists; at
 Install the `launcher.json` move is part of the launcher line, snapshotted with it, and the Velopack
 launcher is retired right after the launcher line succeeded, for a fresh install and an upgrade
-alike. Removing `GeneralsOnlineZH.exe` from a writable game folder is still left to the game
-update's `delete_before_update` rule.)
+alike. Right after it, `GeneralsOnlineZH.exe` is deleted from the chosen Zero Hour folder when the
+player may write there; the `retire_old_launcher_machine` job deletes it from the Zero Hour
+folders the `HKLM` records name (`detect::machine_game_folders`, never a folder from setup or the
+pipe). Only that exact regular file goes. One that cannot be deleted is logged and left to the game
+update's `delete_before_update` rule. A `--data-dir` sandbox never touches a game folder.)
 
 **Shortcuts carry over.** An upgrade does not ask about shortcuts: it keeps the ones the old
 launcher left and points them at the new exe. A shortcut in the player's own Start menu, desktop

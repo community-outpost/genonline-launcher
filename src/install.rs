@@ -299,6 +299,9 @@ pub trait InstallSystem: Send + Sync {
     /// The retail INI fix of `game`'s folder, unelevated: runs the retail check again and moves
     /// aside what that check names (with undo). Returns how many files were moved.
     fn fix_ini(&self, game: Game, folder: &Path) -> Result<usize, String>;
+    /// Deletes the Inno install's `GeneralsOnlineZH.exe` from the Zero Hour folder, unelevated
+    /// (`legacy::remove_game_folder_launchers`); nothing under `--data-dir`.
+    fn remove_old_game_launcher(&self, folder: &Path);
 }
 
 /// The running elevated helper. Dropping it ends the session (and removes the staging folder).
@@ -611,6 +614,12 @@ pub fn run(
     // §2.3); on a first run it was left alone at start-up. Not undone with the line: it only
     // runs after the line succeeded, and a step that fails is retried at the next start.
     legacy::retire_user_installs_in(system.legacy_folders(), system.legacy_registry());
+    // So does the Inno install's own launcher in the Zero Hour folder, when the player may write
+    // there (Steam libraries); under Program Files the administrator job removed it, else the
+    // game update does. Its shortcuts were already pointed at the new launcher.
+    if let Some(folder) = &plan.choice.game_directory {
+        system.remove_old_game_launcher(folder);
+    }
 
     // 4. The games continue in the launcher (its home installs Generals Online for them).
     for (index, step) in plan.steps.iter().enumerate() {
@@ -1160,6 +1169,18 @@ impl InstallSystem for SystemInstall {
         crate::inicheck::retail::fix(folder, app_state::retail_reference(game))
             .map(|moves| moves.len())
     }
+
+    /// A `--data-dir` sandbox never changes a game folder.
+    fn remove_old_game_launcher(&self, folder: &Path) {
+        if self.paths.override_root().is_some() {
+            log::info(
+                AREA,
+                "Sandbox (--data-dir): the old launcher in the game folder stays",
+            );
+            return;
+        }
+        legacy::remove_game_folder_launchers(&[folder.to_path_buf()]);
+    }
 }
 
 /// The running `--serve-jobs` helper of [`SystemInstall`].
@@ -1593,6 +1614,10 @@ mod tests {
         }
         fn legacy_registry(&self) -> &dyn legacy::Registry {
             &self.registry
+        }
+        /// The fixture's game folders are temporary, so the real removal runs.
+        fn remove_old_game_launcher(&self, folder: &Path) {
+            legacy::remove_game_folder_launchers(&[folder.to_path_buf()]);
         }
         fn fix_ini(&self, game: Game, folder: &Path) -> Result<usize, String> {
             self.record(Call::FixIni(game, folder.to_path_buf()));
@@ -2506,6 +2531,24 @@ mod tests {
             .collect();
         names.sort();
         names
+    }
+
+    /// LAUNCHER_LIFECYCLE 2.3: Install removes the Inno install's `GeneralsOnlineZH.exe` from the
+    /// writable Zero Hour folder once the new launcher is in place; the game files stay.
+    #[test]
+    fn an_upgrade_removes_the_old_launcher_from_the_zero_hour_folder() {
+        let fx = fixture();
+        let old = fx.zero_hour.join(legacy::GAME_FOLDER_LAUNCHER);
+        fs::write(&old, b"old launcher").unwrap();
+        let game_files = files_in(&fx.zero_hour);
+
+        let (outcome, _) = install(&fx, &upgrade(&fx, false, None), &FakeSystem::accepting());
+
+        assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
+        assert!(!old.exists());
+        let mut left = game_files;
+        left.retain(|name| name != legacy::GAME_FOLDER_LAUNCHER);
+        assert_eq!(files_in(&fx.zero_hour), left);
     }
 
     /// S3: an upgrade only replaces the launcher: no game, runtime or Easy Anti-Cheat line or job,
