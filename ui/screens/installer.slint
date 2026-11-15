@@ -127,6 +127,10 @@ component GameCard inherits Rectangle {
     in property <string> title;
     in property <string> name;
     in property <image> emblem;
+    // The game's key art behind the emblem: in colour while the game will be set up, grey while
+    // it has no folder or is switched off (ui/assets/games/README.md).
+    in property <image> banner;
+    in property <image> banner-grey;
     in property <bool> menu-open;
     callback browse();
     callback menu();
@@ -144,12 +148,25 @@ component GameCard inherits Rectangle {
     accessible-role: groupbox;
     accessible-label: root.name;
 
-    // The art panel at the start edge.
+    // The art panel at the start edge: the key art, fading into the card towards the text.
     Rectangle {
         x: Locale.start-x(0px, self.width, parent.width);
         width: root.art;
         height: parent.height;
         background: @linear-gradient(180deg, #142024 0%, #0A1114 100%);
+        clip: true;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.data.found && root.data.enabled ? root.banner : root.banner-grey;
+            image-fit: cover;
+        }
+        Rectangle {
+            // art
+            background: Locale.rtl
+                ? @linear-gradient(270deg, #121A1D1A 0%, #121A1D59 55%, #121A1D 100%)
+                : @linear-gradient(90deg, #121A1D1A 0%, #121A1D59 55%, #121A1D 100%);
+        }
         Image {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
@@ -1182,6 +1199,8 @@ export component InstallerScreen inherits Rectangle {
                                         title: "GENERALS";
                                         name: "Generals";
                                         emblem: @image-url("../assets/games/generals.png");
+                                        banner: @image-url("../assets/games/generals-banner-colour.jpg");
+                                        banner-grey: @image-url("../assets/games/generals-banner-grey.jpg");
                                         menu-open: root.game-menu == 0;
                                         browse => {
                                             root.game-menu = -1;
@@ -1194,6 +1213,8 @@ export component InstallerScreen inherits Rectangle {
                                         title: "GENERALS – ZERO HOUR";
                                         name: "Zero Hour";
                                         emblem: @image-url("../assets/games/zero-hour.png");
+                                        banner: @image-url("../assets/games/zero-hour-banner-colour.jpg");
+                                        banner-grey: @image-url("../assets/games/zero-hour-banner-grey.jpg");
                                         menu-open: root.game-menu == 1;
                                         browse => {
                                             root.game-menu = -1;

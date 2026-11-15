@@ -12,3 +12,17 @@ game rail (`ui/screens/launcher.slint`, `GameRail`):
 
 They are the Command & Conquer Generals and Zero Hour emblems (Electronic Arts artwork); their use here
 is cleared.
+
+# Game banners
+
+The key art behind each emblem on setup's Games step (`GameCard` in `ui/screens/installer.slint`),
+from the setup mockup ("Generals Online installer" design, 720 x 240 JPEG). Slint draws images
+without filters, so the mockup's CSS filters are baked into two variants per game:
+
+| File | Variant |
+|---|---|
+| `zero-hour-banner-colour.jpg`, `generals-banner-colour.jpg` | the game will be set up: saturation 0.85, brightness 0.8 |
+| `zero-hour-banner-grey.jpg`, `generals-banner-grey.jpg` | no folder yet, or switched off: greyscale, brightness 0.5 |
+
+They are Command & Conquer Generals and Zero Hour key art (Electronic Arts artwork); their use here
+was cleared by the project on 2026-11-15.
