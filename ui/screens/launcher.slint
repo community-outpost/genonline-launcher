@@ -159,16 +159,19 @@ component GameRail inherits Rectangle {
     // The home is shown (a game tile is current) or Options (the Options tile is).
     in property <bool> home;
     in property <bool> options-enabled: true;
+    // Whether the rail shows the Generals tile (`app_state::GENERALS_ENABLED`).
+    in property <bool> generals-offered: true;
     callback game-selected(int);
     callback options();
     // The tooltip of the hovered tile (empty: none): its name, a second line, and the tile's centre
     // line in the rail.
+    private property <bool> generals-hovered: root.generals-offered && generals.hovered;
     out property <string> tip: zero-hour.hovered ? zero-hour.name
-        : generals.hovered ? generals.name
+        : root.generals-hovered ? generals.name
         : options.hovered ? options.name : "";
-    out property <string> tip-detail: generals.hovered ? @tr("Coming soon") : "";
+    out property <string> tip-detail: root.generals-hovered ? @tr("Coming soon") : "";
     out property <length> tip-y: zero-hour.hovered ? games.y + zero-hour.y + zero-hour.height / 2
-        : generals.hovered ? games.y + generals.y + generals.height / 2
+        : root.generals-hovered ? games.y + generals.y + generals.height / 2
         : options.y + options.height / 2;
     background: Theme.topbar;
     DragArea { }
@@ -196,6 +199,8 @@ component GameRail inherits Rectangle {
             description: @tr("Command & Conquer Generals (coming soon)");
             current: root.home && root.game == 1;
             available: false;
+            // The last tile, so hiding it leaves no gap.
+            visible: root.generals-offered;
             clicked => { root.game-selected(1); }
         }
     }
@@ -1038,6 +1043,8 @@ export component LauncherScreen inherits FocusScope {
     // The secondary action is "Cancel download" (offered on hover of the progress button).
     in property <bool> cancel-available;
     in property <bool> options-enabled: true;
+    // Off hides the Generals tile of the rail (`app_state::GENERALS_ENABLED`).
+    in property <bool> generals-offered: true;
     // Off hides the "Patch notes" tab and the home card whatever the state.
     in property <bool> patch-notes-enabled: false;
     in property <bool> patch-notes-available;
@@ -1134,14 +1141,26 @@ export component LauncherScreen inherits FocusScope {
     title-bar := TitleBar {
         y: 0px;
         z: 5;
-        Text {
-            x: (parent.width - self.width) / 2;
+        // The mark and the name, as in setup's title bar ("Generals Online Setup").
+        HorizontalLayout {
+            width: parent.width;
             height: parent.height;
-            text: "Generals Online";
-            color: Theme.legal;
-            font-size: 12px;
-            font-weight: 600;
-            vertical-alignment: center;
+            alignment: center;
+            spacing: 8px;
+            Image {
+                y: (parent.height - self.height) / 2;
+                width: 16px;
+                height: 17px;
+                source: @image-url("../assets/generals-online-mark.svg");
+                image-fit: contain;
+            }
+            Text {
+                text: "Generals Online Launcher";
+                color: Theme.nav;
+                font-size: 12px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
         }
     }
 
@@ -1155,6 +1174,7 @@ export component LauncherScreen inherits FocusScope {
         game: root.game;
         home: root.home;
         options-enabled: root.options-enabled;
+        generals-offered: root.generals-offered;
         game-selected(index) => {
             root.channel-menu-open = false;
             root.game = index;

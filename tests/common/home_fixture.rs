@@ -8,7 +8,7 @@ use crate::App;
 use generals_online_prototype::{
     Language,
     api::BasicStats,
-    app_state::Home,
+    app_state::{GENERALS_ENABLED, Home},
     eac::EacStatus,
     main_page::{Event, MainPage, Offer, PATCH_NOTES_ENABLED, PatchNotes, RecoveryCheck},
     process::{EAC_EXE, EacLauncherFile, LaunchError},
@@ -436,6 +436,7 @@ pub fn apply_home(app: &App, fixture: &HomeFixture) -> MainPage {
     );
     app.set_launcher_update_enabled(fixture.launcher_update.clickable());
     app.set_options_enabled(page.options_enabled());
+    app.set_generals_offered(GENERALS_ENABLED);
     app.set_patch_notes_enabled(PATCH_NOTES_ENABLED || fixture.patch_notes);
     app.set_patch_notes_available(page.patch_notes.is_some());
     app.set_patch_notes_release(

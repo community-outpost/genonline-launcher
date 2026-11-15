@@ -97,16 +97,17 @@ fn caption_buttons_are_windows_11_sized_and_flush_with_the_corner() {
 #[test]
 fn the_title_bar_names_the_window_in_its_centre() {
     let app = home();
-    let texts: Vec<ElementHandle> = texts_labelled(&app, "Generals Online");
+    let texts: Vec<ElementHandle> = texts_labelled(&app, "Generals Online Launcher");
     let title = texts.first().expect("the title is in the title bar");
     let (at, size) = (title.absolute_position(), title.size());
     assert!(
         at.y >= 0. && at.y + size.height <= 32.,
         "in the title bar: {at:?} {size:?}"
     );
+    // The mark (16 px) and an 8 px gap come first; the pair is centred, as in setup.
     assert!(
-        (at.x + size.width / 2. - 480.).abs() < 1.,
-        "centred in the window: {at:?} {size:?}"
+        (at.x - 24. + (size.width + 24.) / 2. - 480.).abs() < 1.,
+        "centred in the window with the mark: {at:?} {size:?}"
     );
 }
 
@@ -496,6 +497,25 @@ fn texts_labelled(app: &App, label: &str) -> Vec<ElementHandle> {
         .match_accessible_role(AccessibleRole::Text)
         .match_predicate(move |e| e.accessible_label().is_some_and(|l| l == wanted))
         .find_all()
+}
+
+/// Generals switched off (`app_state::GENERALS_ENABLED`): the rail has only the Zero Hour tile and
+/// Options; where the Generals tile was, nothing reacts to the pointer.
+#[test]
+fn without_generals_the_rail_has_no_generals_tile() {
+    let app = home();
+    let (x, y) = centre(&element(&app, AccessibleRole::Tab, "Generals"));
+    app.set_generals_offered(false);
+    slint::platform::update_timers_and_animations();
+    assert!(elements(&app, AccessibleRole::Tab, "Generals").is_empty());
+    element(&app, AccessibleRole::Tab, "Zero Hour");
+    element(&app, AccessibleRole::Tab, "Options");
+    app.window().dispatch_event(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(x, y),
+    });
+    slint::platform::update_timers_and_animations();
+    assert!(texts_labelled(&app, "Generals").is_empty(), "no tooltip");
+    assert!(texts_labelled(&app, "Coming soon").is_empty(), "no tooltip");
 }
 
 #[test]

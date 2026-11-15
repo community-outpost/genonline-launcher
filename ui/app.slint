@@ -42,7 +42,7 @@ export component App inherits Window {
     in property <string> launcher-version;
     // Setup, Games step: one row per game (Generals, Zero Hour) and the row whose cog menu is open.
     in property <[GameRow]> games;
-    // Whether the Games step offers Generals (`app_state::GENERALS_ENABLED`).
+    // Whether setup's Games step and the home's rail offer Generals (`app_state::GENERALS_ENABLED`).
     in property <bool> generals-offered: true;
     in-out property <int> game-menu: -1;
     // Setup, anti-cheat step: the card picked (0 Easy Anti-Cheat, 1 Generals Online Anti-Cheat),
@@ -284,6 +284,7 @@ export component App inherits Window {
         secondary-enabled: root.secondary-enabled;
         cancel-available: root.cancel-available;
         options-enabled: root.options-enabled;
+        generals-offered: root.generals-offered;
         patch-notes-enabled: root.patch-notes-enabled;
         patch-notes-available: root.patch-notes-available;
         patch-notes-release: root.patch-notes-release;
