@@ -493,9 +493,17 @@ impl MainPage {
     }
 
     /// The launcher's own update failed, and the game check did not say this launcher is too old
-    /// for the release: the installed game may still start ("Play anyway", audit M9).
-    fn launcher_failed_softly(&self) -> bool {
+    /// for the release. The game update check still runs then.
+    fn launcher_failed(&self) -> bool {
         !self.launcher_too_old && matches!(self.launcher, LauncherUpdate::Failed { .. })
+    }
+
+    /// [`Self::launcher_failed`], and the game check found no game update pending (up to date, or
+    /// the update service is unreachable): the installed game may still start ("Play anyway",
+    /// audit M9). A pending game update keeps online play blocked, as before.
+    fn launcher_failed_softly(&self) -> bool {
+        self.launcher_failed()
+            && matches!(self.update, Update::UpToDate | Update::ServiceUnavailable)
     }
 
     /// The launcher update can be started (or the too-old launcher checked again) by a click.
@@ -626,7 +634,13 @@ impl MainPage {
     }
 
     fn start_check(&mut self, effects: &mut Vec<Effect>) {
-        if self.check_in_flight || self.game_running || self.busy() || self.launcher_blocks() {
+        // A failed launcher update does not stop the game check: whether a game update is pending
+        // decides whether "Play anyway" is offered.
+        if self.check_in_flight
+            || self.game_running
+            || self.busy()
+            || (self.launcher_blocks() && !self.launcher_failed())
+        {
             return;
         }
         self.check_in_flight = true;
@@ -997,7 +1011,7 @@ impl MainPage {
                         LauncherUpdate::Failed {
                             version: failed, ..
                         },
-                    ) if *failed == version && !retry => {}
+                    ) if *failed == version && !retry => self.start_check(&mut effects),
                     (Some(version), _) => self.start_launcher_update(version, &mut effects),
                     (None, _) => {
                         self.launcher = LauncherUpdate::UpToDate;
@@ -1062,6 +1076,7 @@ impl MainPage {
             Event::LauncherUpdateFailed { message } => {
                 if let LauncherUpdate::Updating { version, .. } = self.launcher {
                     self.launcher = LauncherUpdate::Failed { version, message };
+                    self.start_check(&mut effects);
                 }
             }
             Event::LastLauncherUpdateFailed { version, message } => {
@@ -1782,15 +1797,52 @@ mod tests {
         assert_eq!(page.primary(), (Primary::PlayOffline, true));
     }
 
+    /// A failed launcher update never skips a pending game update: with one found, online play
+    /// stays blocked (only offline while the server is unreachable). A failure from the previous
+    /// run still lets the game check run, so the launcher knows.
+    #[test]
+    fn a_failed_launcher_update_does_not_skip_a_pending_game_update() {
+        let mut page = checking_launcher();
+        page.reduce(Event::LauncherChecked(Some(v("1.0.14"))));
+        page.reduce(Event::LauncherUpdateFailed {
+            message: "The signature does not match.".into(),
+        });
+        page.reduce(Event::UpdateChecked(Some(offer())));
+        page.reduce(stats());
+        assert_eq!(page.primary(), (Primary::RetryLauncher, true));
+        assert_eq!(page.secondary(), (Secondary::None, false));
+        assert!(!page.can_play());
+        page.reduce(Event::StatsFailed);
+        assert_eq!(page.secondary(), (Secondary::PlayOffline, true));
+        assert!(page.can_play() && page.offline());
+
+        // The previous run's failure: this run's check finds the same release, which is not
+        // retried by itself, and the game check runs.
+        let mut page = checking_launcher();
+        page.reduce(Event::LastLauncherUpdateFailed {
+            version: v("1.0.14"),
+            message: "The signature does not match.".into(),
+        });
+        assert_eq!(
+            page.reduce(Event::LauncherChecked(Some(v("1.0.14")))),
+            [Effect::CheckUpdates]
+        );
+        page.reduce(Event::UpdateChecked(Some(offer())));
+        page.reduce(stats());
+        assert_eq!(page.secondary(), (Secondary::None, false));
+        assert!(!page.can_play());
+    }
+
     #[test]
     fn a_failed_launcher_update_offers_play_anyway() {
         let mut page = checking_launcher();
         page.reduce(Event::LauncherChecked(Some(v("1.0.14"))));
-        assert!(
+        // The game check still runs: whether a game update is pending decides "Play anyway".
+        assert_eq!(
             page.reduce(Event::LauncherUpdateFailed {
                 message: "The signature does not match.".into(),
-            })
-            .is_empty()
+            }),
+            [Effect::CheckUpdates]
         );
         assert_eq!(
             page.launcher,
@@ -1799,6 +1851,7 @@ mod tests {
                 message: "The signature does not match.".into(),
             }
         );
+        page.reduce(Event::UpdateChecked(None));
         assert_eq!(page.primary(), (Primary::RetryLauncher, true));
         assert!(!page.busy() && page.options_enabled());
         // Game updates and repairs still wait for a current launcher.
@@ -1884,7 +1937,11 @@ mod tests {
             version: v("1.0.14"),
             message: String::new(),
         });
-        assert!(page.reduce(Event::LauncherCheckFailed).is_empty());
+        // The game check still runs after the failed launcher update.
+        assert_eq!(
+            page.reduce(Event::LauncherCheckFailed),
+            [Effect::CheckUpdates]
+        );
         assert_eq!(page.primary(), (Primary::RetryLauncher, true));
         assert_eq!(
             page.reduce(Event::LauncherUpdateRequested),
@@ -1925,10 +1982,10 @@ mod tests {
             })
             .is_empty()
         );
-        // The same release is still offered: no loop, a Retry instead.
-        assert!(
-            page.reduce(Event::LauncherChecked(Some(v("1.0.14"))))
-                .is_empty()
+        // The same release is still offered: no loop, a Retry instead; the game check runs.
+        assert_eq!(
+            page.reduce(Event::LauncherChecked(Some(v("1.0.14")))),
+            [Effect::CheckUpdates]
         );
         assert_eq!(page.primary(), (Primary::RetryLauncher, true));
         // A newer release than the failed one starts by itself.

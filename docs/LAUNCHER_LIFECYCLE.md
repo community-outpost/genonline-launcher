@@ -590,7 +590,8 @@ check, game update, Repair, Visual C++ runtime install or Play, so an online ins
 ever updated and started by the newest launcher (`client.json` `schema_version`, PATCH_FORMAT 8,
 is the other safeguard: a launcher never breaks on a damaged or newer client file). There is no
 click and no way to skip it while it can succeed; once it has failed, "Play anyway" starts the
-installed game (table below), unless the game check said this launcher is too old. Options stays open while the launcher is not current; its game
+installed game (table below), unless the game check said this launcher is too old or found a
+game update pending (the game check still runs after a failed launcher update). Options stays open while the launcher is not current; its game
 actions (Repair, the runtime) are refused there too, the plain settings are not.
 
 1. **Manifest.** `installer-release.json` at `launcher_updates.source_url`, signed with the
@@ -627,7 +628,7 @@ actions (Repair, the runtime) are refused there too, the plain settings are not.
 |---|---|---|
 | Release service unreachable (DNS, TLS, timeout, HTTP error) or its answer invalid (wrong format, bad JSON, other origin) | Nothing about the launcher; the game update check runs | As today: Play, or Play offline when the server is unreachable (PATCH_FORMAT 6.6) |
 | Newer release | The download and "Restarting to update the launcher…", then the new launcher | Blocked until the new launcher runs |
-| Download, signature, version or staging failed, or the replacing copy failed | "Launcher update failed · Try again" with the reason, and **Retry launcher update** | Not blocked (no dead end): **Play anyway** starts the installed game online, "Play offline" while the server is unreachable. Game updates and Repair still wait for a current launcher |
+| Download, signature, version or staging failed, or the replacing copy failed | "Launcher update failed · Try again" with the reason, and **Retry launcher update** | Not blocked (no dead end) when the game check found no game update: **Play anyway** starts the installed game online, "Play offline" while the server is unreachable. A pending game update keeps online play blocked ("Play offline" only while the server is unreachable). Game updates and Repair still wait for a current launcher |
 | The previous run's replacement failed for version X | The same failure; X is **not** retried automatically (no restart loop), a newer release is | As above |
 | Launcher too old (PATCH_FORMAT 6.7) | The update as above; when no newer release can be found, "Launcher update required" and **Retry launcher update**, which checks again | Blocked online; "Play offline" only while the server is unreachable |
 | Launcher too old and its update failed | "Launcher update required": "This game release needs a newer launcher. Download the latest launcher from the Generals Online website." | Blocked online (no "Play anyway"); "Play offline" only while the server is unreachable |
