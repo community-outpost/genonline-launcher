@@ -13,13 +13,13 @@ use url::Url;
 
 // ---- keys and signatures ---------------------------------------------------------------------
 
-struct Key {
+pub(super) struct Key {
     secret: minisign::SecretKey,
     public: minisign::PublicKey,
 }
 
 impl Key {
-    fn generate() -> Self {
+    pub(super) fn generate() -> Self {
         let pair = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
         Self {
             secret: pair.sk,
@@ -33,7 +33,7 @@ impl Key {
     }
 
     /// A detached `.minisig` over the exact bytes.
-    fn sign(&self, data: &[u8]) -> Vec<u8> {
+    pub(super) fn sign(&self, data: &[u8]) -> Vec<u8> {
         minisign::sign(
             Some(&self.public),
             &self.secret,
@@ -47,33 +47,33 @@ impl Key {
     }
 }
 
-struct Keys {
-    release: Key,
-    channel: Key,
+pub(super) struct Keys {
+    pub(super) release: Key,
+    pub(super) channel: Key,
 }
 
 impl Keys {
-    fn generate() -> Self {
+    pub(super) fn generate() -> Self {
         Self {
             release: Key::generate(),
             channel: Key::generate(),
         }
     }
 
-    fn trusted(&self) -> TrustedKeys {
+    pub(super) fn trusted(&self) -> TrustedKeys {
         TrustedKeys::from_lists(&self.release.list(), &self.channel.list()).unwrap()
     }
 }
 
-fn launcher() -> Version {
+pub(super) fn launcher() -> Version {
     Version::parse("1.0.15").unwrap()
 }
 
-fn now() -> DateTime<Utc> {
+pub(super) fn now() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 11, 20, 12, 0, 0).unwrap()
 }
 
-fn sha(bytes: &[u8]) -> String {
+pub(super) fn sha(bytes: &[u8]) -> String {
     crate::fsutil::sha256_hex_upper(bytes).to_ascii_lowercase()
 }
 
@@ -113,7 +113,7 @@ fn pack_json(name: &str, id: &str, data_format: u64) -> Value {
     })
 }
 
-fn bytes(value: &Value) -> Vec<u8> {
+pub(super) fn bytes(value: &Value) -> Vec<u8> {
     serde_json::to_vec_pretty(value).unwrap()
 }
 
@@ -581,11 +581,12 @@ fn launcher_too_old_maps_to_the_home_event_only() {
 
 // ---- over the network (S3, S4, S5) -----------------------------------------------------------
 
-fn fast() -> Timing {
+pub(super) fn fast() -> Timing {
     Timing {
         connect: Duration::from_secs(2),
         pointer: Duration::from_millis(1500),
         release: Duration::from_secs(3),
+        object_idle: Duration::from_millis(1500),
     }
 }
 
@@ -882,4 +883,203 @@ fn real_bases_must_be_plain_https() {
         V2Client::from_settings(&settings).unwrap().bases().len(),
         settings.content_base_uris().len()
     );
+}
+
+// ---- phase A advisories (phase B1, S1) -------------------------------------------------------
+
+#[test]
+fn concurrent_sequence_records_lose_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = AppPaths::with_data_dir(dir.path());
+    let threads: Vec<_> = (0..6)
+        .map(|thread| {
+            let paths = paths.clone();
+            std::thread::spawn(move || {
+                let store = SequenceStore::new(&paths);
+                for sequence in 1..=20 {
+                    store.record(&format!("c{thread}"), sequence).unwrap();
+                }
+            })
+        })
+        .collect();
+    for thread in threads {
+        thread.join().unwrap();
+    }
+    let store = SequenceStore::new(&paths);
+    for thread in 0..6 {
+        assert_eq!(store.get(&format!("c{thread}")), 20, "channel c{thread}");
+    }
+}
+
+#[test]
+fn a_corrupt_sequence_file_reads_as_zero_and_is_logged() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = AppPaths::with_data_dir(dir.path());
+    std::fs::create_dir_all(paths.local_root()).unwrap();
+    std::fs::write(paths.content_channels(), b"{ not json").unwrap();
+    let store = SequenceStore::new(&paths);
+    assert_eq!(store.get("live"), 0);
+    let log = crate::log::global().recent_for_report();
+    assert!(
+        log.lines()
+            .any(|line| line.contains("content-channels.json") && line.contains("not valid")),
+        "{log}"
+    );
+    // Recording still works and replaces the corrupt file.
+    store.record("live", 5).unwrap();
+    assert_eq!(store.get("live"), 5);
+}
+
+#[test]
+fn windows_reserved_names_and_trailing_dots_or_spaces_are_refused() {
+    for bad in [
+        "CON",
+        "con.txt",
+        "nul.txt",
+        "Nul",
+        "PRN.big",
+        "aux",
+        "COM1",
+        "com9.dll",
+        "LPT1.txt",
+        "lpt9",
+        "COM\u{b9}",
+        "CONIN$",
+        "Data/AUX/x.ini",
+        "data\\con\\x.ini",
+        "a.exe.",
+        "a.exe ",
+        "dir./a.ini",
+        "dir /a.ini",
+        "CON .txt",
+        "../x",
+    ] {
+        assert!(v2_checked_name(bad).is_err(), "{bad:?} must be refused");
+    }
+    for good in [
+        "console.txt",
+        "COM10.dll",
+        "auxiliary.big",
+        "nul_x.ini",
+        "Data/conf/x.ini",
+        "a.exe",
+        ".hidden",
+    ] {
+        assert!(v2_checked_name(good).is_ok(), "{good:?} must be accepted");
+    }
+    // The name Windows uses: separators and case do not matter.
+    assert_eq!(windows_key("Data/A.exe"), windows_key("data\\a.EXE"));
+}
+
+#[test]
+fn client_paths_that_name_a_device_or_alias_another_are_invalid() {
+    let keys = Keys::generate();
+    for path in ["CON", "Data/nul.txt", "genonline_zerohour.exe.", "a.dll "] {
+        let mut value = client_json();
+        value["files"][1] = file(path);
+        let (set, body) = repinned(&value);
+        let verdict = client(&set, &body, &keys.release.sign(&body), &keys.trusted());
+        assert!(is_invalid(&verdict), "{path:?}: {verdict:?}");
+    }
+}
+
+fn sized(path: &str, size: u64, zsize: u64) -> Value {
+    json!({ "path": path, "size": size, "zsize": zsize, "sha256": "ab".repeat(32) })
+}
+
+#[test]
+fn file_sizes_are_range_checked_and_a_release_is_capped_at_16_gib() {
+    let keys = Keys::generate();
+    let gib = 1024 * 1024 * 1024u64;
+    for files in [
+        // No object for a non-empty file.
+        vec![sized("a.big", 10, 0)],
+        // An object far larger than the file it holds.
+        vec![sized("a.big", 1000, 100_000)],
+        // Over 16 GiB in total.
+        vec![
+            sized("a.big", 9 * gib, 9 * gib),
+            sized("b.big", 8 * gib, 8 * gib),
+        ],
+    ] {
+        let mut value = client_json();
+        value["files"] = Value::Array(files.clone());
+        let (set, body) = repinned(&value);
+        let verdict = client(&set, &body, &keys.release.sign(&body), &keys.trusted());
+        assert!(is_invalid(&verdict), "{files:?}: {verdict:?}");
+    }
+    // Incompressible data costs a little more than its size; an empty file needs no object.
+    let mut value = client_json();
+    value["files"] = json!([
+        sized("a.big", 1_000_000, 1_000_100),
+        sized("empty.ini", 0, 0)
+    ]);
+    let (set, body) = repinned(&value);
+    let verdict = client(&set, &body, &keys.release.sign(&body), &keys.trusted());
+    assert!(matches!(verdict, Verdict::Valid(_)), "{verdict:?}");
+}
+
+#[test]
+fn an_unparsable_newer_min_launcher_means_the_launcher_is_too_old() {
+    let keys = Keys::generate();
+    for version in ["2.1.0-beta", "99999.0.0", "1.1", "3.0.0+build.7"] {
+        let mut value = client_json();
+        value["min_launcher"] = version.into();
+        let (set, body) = repinned(&value);
+        let verdict = client(&set, &body, &keys.release.sign(&body), &keys.trusted());
+        assert!(
+            matches!(verdict, Verdict::LauncherTooOld(_)),
+            "{version}: {verdict:?}"
+        );
+    }
+    // Not a version at all, or an older one this launcher cannot read: invalid.
+    for version in ["banana", "", "v2.0.0", "1.0.0-beta", "-1.0.0"] {
+        let mut value = client_json();
+        value["min_launcher"] = version.into();
+        let (set, body) = repinned(&value);
+        let verdict = client(&set, &body, &keys.release.sign(&body), &keys.trusted());
+        assert!(is_invalid(&verdict), "{version:?}: {verdict:?}");
+    }
+}
+
+#[test]
+fn bad_stack_crc_or_legacy_identity_values_are_invalid() {
+    let keys = Keys::generate();
+    for edit in [
+        (|p: &mut Value| p["stack_crc"]["ini"] = "XYZ".into()) as fn(&mut Value),
+        |p| p["stack_crc"]["ini"] = "81FB563".into(),
+        |p| p["stack_crc"]["ini"] = 5.into(),
+        |p| p["legacy_identity"] = "".into(),
+        |p| p["legacy_identity"] = "../250214".into(),
+        |p| p["legacy_identity"] = "a b".into(),
+    ] {
+        let mut set = Set::new();
+        edit(&mut set.pointer);
+        let body = set.pointer_bytes();
+        let verdict = classify(&body, &keys.channel.sign(&body), &keys.trusted(), 0);
+        assert!(is_invalid(&verdict), "{verdict:?}");
+    }
+    // Lowercase hex and a missing identity are fine.
+    let mut set = Set::new();
+    set.pointer["stack_crc"]["ini"] = "81fb5632".into();
+    set.pointer
+        .as_object_mut()
+        .unwrap()
+        .remove("legacy_identity");
+    let body = set.pointer_bytes();
+    let verdict = classify(&body, &keys.channel.sign(&body), &keys.trusted(), 0);
+    assert!(matches!(verdict, Verdict::Valid(_)), "{verdict:?}");
+}
+
+#[test]
+fn a_rejected_configured_base_is_logged_once() {
+    let base = Url::parse("http://rejected-base-a6.example.com/").unwrap();
+    V2Client::new(std::slice::from_ref(&base)).unwrap();
+    V2Client::new(std::slice::from_ref(&base)).unwrap();
+    let log = crate::log::global().recent_for_report();
+    let lines = log
+        .lines()
+        .filter(|line| line.contains("rejected-base-a6.example.com"))
+        .count();
+    assert_eq!(lines, 1, "{log}");
 }

@@ -156,6 +156,16 @@ pub fn is_game_image(file_name: &str) -> bool {
     lower == "generals.exe" || lower == "game.dat" || is_game_process_name(stem)
 }
 
+/// Whether a process runs from `folder` (PATCH_FORMAT 6.3 step 2): its image lies below it. A
+/// game process whose path cannot be read ([`is_game_image`]) counts too, since it may run from
+/// there.
+pub fn any_runs_from(images: &[RunningImage], folder: &Path) -> bool {
+    images.iter().any(|image| match &image.path {
+        Some(path) => crate::fsutil::is_strictly_within(folder, path),
+        None => is_game_image(&image.file_name),
+    })
+}
+
 /// Every running process with its image path where it can be read (Toolhelp snapshot, then
 /// `QueryFullProcessImageNameW` with `PROCESS_QUERY_LIMITED_INFORMATION`, Windows Vista and later).
 #[cfg(windows)]
@@ -726,6 +736,31 @@ mod tests {
 
     fn os(args: &[&str]) -> Vec<OsString> {
         args.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn a_process_runs_from_a_client_folder_by_its_image_path() {
+        let image = |name: &str, path: Option<&str>| RunningImage {
+            pid: 1,
+            file_name: name.into(),
+            path: path.map(PathBuf::from),
+        };
+        let folder = Path::new(r"C:\Users\p\AppData\Local\GeneralsOnline\client\live");
+        let inside = image(
+            "generalsonline.exe",
+            Some(r"C:\Users\p\AppData\Local\GeneralsOnline\CLIENT\Live\generalsonline.exe"),
+        );
+        let elsewhere = image("generals.exe", Some(r"C:\Games\Zero Hour\generals.exe"));
+        let sibling = image(
+            "generalsonline.exe",
+            Some(r"C:\Users\p\AppData\Local\GeneralsOnline\client\live-old\generalsonline.exe"),
+        );
+        let unreadable_game = image("generals.exe", None);
+        let unreadable_other = image("explorer.exe", None);
+        assert!(any_runs_from(&[elsewhere.clone(), inside], folder));
+        assert!(!any_runs_from(&[elsewhere.clone(), sibling], folder));
+        assert!(any_runs_from(&[unreadable_game], folder));
+        assert!(!any_runs_from(&[elsewhere, unreadable_other], folder));
     }
 
     fn game_folder(files: &[&str]) -> tempfile::TempDir {

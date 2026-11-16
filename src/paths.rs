@@ -212,6 +212,18 @@ impl AppPaths {
         self.local_root.join("content-channels.json")
     }
 
+    /// `store\`: the PATCH_FORMAT v2 hard-link store (7.1): `files\<aa>\<sha256>` bodies,
+    /// `manifests\` and `tmp\` (`updater::v2::store`).
+    pub fn content_store(&self) -> PathBuf {
+        self.local_root.join("store")
+    }
+
+    /// `client\`: the PATCH_FORMAT v2 client folders (3.1, 6.3): `<channel>\`, `<channel>.json`,
+    /// `.<channel>-new\` and `releases\<id>\` (`updater::v2::client_folder`).
+    pub fn client_folders(&self) -> PathBuf {
+        self.local_root.join("client")
+    }
+
     /// `control-bar-pro.json`: which Control Bar Pro files the launcher installed.
     pub fn control_bar_state(&self) -> PathBuf {
         self.local_root.join("control-bar-pro.json")

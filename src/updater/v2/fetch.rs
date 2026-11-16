@@ -4,13 +4,13 @@
 
 use super::{
     AREA, MAX_POINTER_BYTES, MAX_RELEASE_BYTES, MAX_SIGNATURE_BYTES, Outcome, PackPin, Pointer,
-    SequenceStore, Target, TrustedKeys, Verdict, classify_pointer, parse_client, parse_pack,
-    pointer_shaped, safe_segment, sha256_matches,
+    SequenceStore, SignedBytes, Target, TrustedKeys, Verdict, classify_pointer, parse_client,
+    parse_pack, pointer_shaped, safe_segment, sha256_matches,
 };
 use crate::{config::UpdaterSettings, selfupdate::Version, updater::client::USER_AGENT};
 use chrono::{DateTime, Utc};
 use reqwest::{Client, StatusCode, redirect};
-use std::{fmt, time::Duration};
+use std::{collections::BTreeSet, fmt, sync::Mutex, time::Duration};
 use url::Url;
 
 /// Time limits of the v2 requests.
@@ -22,6 +22,9 @@ pub struct Timing {
     pub pointer: Duration,
     /// A whole release manifest request (up to 16 MiB).
     pub release: Duration,
+    /// An object download that receives nothing for this long (headers or body) gives up on that
+    /// base (objects can be gigabytes, so there is no total time).
+    pub object_idle: Duration,
 }
 
 impl Default for Timing {
@@ -30,6 +33,7 @@ impl Default for Timing {
             connect: Duration::from_secs(10),
             pointer: Duration::from_secs(20),
             release: Duration::from_secs(60),
+            object_idle: Duration::from_secs(30),
         }
     }
 }
@@ -50,10 +54,11 @@ impl fmt::Display for Failure {
 }
 
 /// The v2 content check over the configured content bases.
+#[derive(Clone)]
 pub struct V2Client {
-    http: Client,
-    bases: Vec<Url>,
-    timing: Timing,
+    pub(super) http: Client,
+    pub(super) bases: Vec<Url>,
+    pub(super) timing: Timing,
 }
 
 /// A base the check may use: https (http only to 127.0.0.1 in tests), a host, no credentials,
@@ -70,8 +75,22 @@ fn base_allowed(base: &Url, loopback_http: bool) -> bool {
         && base.path().ends_with('/')
 }
 
+/// Logs a configured base that [`base_allowed`] rejects, once per process.
+fn log_rejected_once(base: &Url) {
+    static LOGGED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    let mut logged = LOGGED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if logged.insert(base.as_str().to_owned()) {
+        crate::log::warning(
+            AREA,
+            &format!("The content base {base} is not a plain https URL; it is not used"),
+        );
+    }
+}
+
 /// `base` plus `path`, which must stay on the base's origin and below its path.
-fn below(base: &Url, path: &str) -> Option<Url> {
+pub(super) fn below(base: &Url, path: &str) -> Option<Url> {
     let url = base.join(path).ok()?;
     (url.origin() == base.origin()
         && url.as_str().starts_with(base.as_str())
@@ -83,8 +102,12 @@ fn below(base: &Url, path: &str) -> Option<Url> {
 impl V2Client {
     /// The bases that are plain https URLs (others are dropped), with the default timing.
     pub fn new(bases: &[Url]) -> Result<Self, String> {
-        let allowed = bases.iter().filter(|base| base_allowed(base, false));
-        Self::build(allowed.cloned().collect(), Timing::default())
+        let (allowed, rejected): (Vec<Url>, Vec<Url>) = bases
+            .iter()
+            .cloned()
+            .partition(|base| base_allowed(base, false));
+        rejected.iter().for_each(log_rejected_once);
+        Self::build(allowed, Timing::default())
     }
 
     /// The content bases of `updater.settings.json` (`content_sources.base_urls`).
@@ -242,7 +265,7 @@ impl V2Client {
         launcher: Version,
     ) -> Outcome {
         let path = format!("v2/releases/client/{}.json", pointer.client.id);
-        let client = match self
+        let (client, client_manifest) = match self
             .release(&path, &pointer.client.sha256, true, |body, signature| {
                 parse_client(
                     body,
@@ -254,7 +277,13 @@ impl V2Client {
             })
             .await
         {
-            Verdict::Valid(client) => client,
+            Verdict::Valid((client, body, signature)) => (
+                client,
+                SignedBytes {
+                    body,
+                    signature: signature.unwrap_or_default(),
+                },
+            ),
             verdict => return verdict.into_outcome(|_| unreachable!("handled above")),
         };
         let mut packs = Vec::with_capacity(pointer.packs.len());
@@ -267,7 +296,7 @@ impl V2Client {
                 })
                 .await
             {
-                Verdict::Valid(pack) => packs.push(pack),
+                Verdict::Valid((pack, _, _)) => packs.push(pack),
                 verdict => return verdict.into_outcome(|_| unreachable!("handled above")),
             }
         }
@@ -275,6 +304,7 @@ impl V2Client {
             source: source.clone(),
             pointer,
             client,
+            client_manifest,
             packs,
         }))
     }
@@ -289,7 +319,7 @@ impl V2Client {
         sha256: &str,
         signature_required: bool,
         verify: impl Fn(&[u8], Option<&[u8]>) -> Verdict<T>,
-    ) -> Verdict<T> {
+    ) -> Verdict<(T, Vec<u8>, Option<Vec<u8>>)> {
         let mut invalid: Option<String> = None;
         let mut unreachable = format!("{path}: no content base");
         for base in &self.bases {
@@ -323,11 +353,13 @@ impl V2Client {
                 }
             };
             match verify(&body, signature.as_deref()) {
+                Verdict::Valid(value) => return Verdict::Valid((value, body, signature)),
                 Verdict::Invalid(detail) => invalid = Some(format!("{url}: {detail}")),
                 Verdict::LauncherTooOld(detail) => {
                     return Verdict::LauncherTooOld(format!("{url}: {detail}"));
                 }
-                other => return other,
+                Verdict::Stale(detail) => return Verdict::Stale(detail),
+                Verdict::Unreachable(detail) => return Verdict::Unreachable(detail),
             }
         }
         match invalid {

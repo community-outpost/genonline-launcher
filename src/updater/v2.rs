@@ -12,19 +12,30 @@
 //! Phase A builds the check only: nothing in the home or the install calls it, the legacy
 //! `manifest.json` path is unchanged, and `content_format` stays `legacy` in the shipped
 //! configuration. v2 is [`enabled`] only when the configuration says `v2` **and** both
-//! compiled-in key lists ([`RELEASE_KEYS`], [`CHANNEL_KEYS`]) hold a key; they ship empty. Not
-//! built yet (phase B): the manifest cache, objects (zstd), release folders, the swap, packs on
-//! disk, user pack sources and the `execrc_60` consistency check (13.3), which this check never
-//! consults.
+//! compiled-in key lists ([`RELEASE_KEYS`], [`CHANNEL_KEYS`]) hold a key; they ship empty.
+//!
+//! Phase B1 adds, still as a library nobody calls: the hard-link store and the manifest cache
+//! ([`store`]), the object download ([`V2Client::fetch_objects`], zstd), and the client release
+//! folder build, swap and start-up recovery ([`client_folder`]). Not built yet: packs on disk, the
+//! channel switch, user pack sources, starting the game from the client folder and the
+//! `execrc_60` consistency check (13.3), which this check never consults.
 //!
 //! The parsing and classification functions are pure (bytes, trusted keys, stored sequence, the
 //! current time and this launcher's version); [`V2Client`] does the HTTP part.
 
+pub mod client_folder;
 mod fetch;
+mod objects;
+pub mod store;
+#[cfg(test)]
+mod store_tests;
 #[cfg(test)]
 mod tests;
 
+pub use client_folder::{ClientFolders, ClientProcesses, Installed, Recovery, Swapped};
 pub use fetch::{Timing, V2Client};
+pub use objects::ObjectReport;
+pub use store::{CachedManifest, InstallError, ObjectStore};
 
 use crate::{
     config::{ContentFormat, UpdaterSettings},
@@ -59,6 +70,8 @@ pub const MAX_POINTER_BYTES: u64 = 64 * 1024;
 pub const MAX_RELEASE_BYTES: u64 = 16 * 1024 * 1024;
 /// A `.minisig` file is a few hundred bytes; anything above this is not one.
 pub const MAX_SIGNATURE_BYTES: u64 = 16 * 1024;
+/// A release holds at most 16 GiB of files (6.2 step 2).
+pub const MAX_RELEASE_TOTAL: u64 = 16 * 1024 * 1024 * 1024;
 
 // ---- trusted keys --------------------------------------------------------------------------
 
@@ -260,7 +273,16 @@ pub struct Target {
     pub source: Url,
     pub pointer: Pointer,
     pub client: ClientRelease,
+    /// The client manifest's exact bytes and signature, for the manifest cache (7.1).
+    pub client_manifest: SignedBytes,
     pub packs: Vec<PackRelease>,
+}
+
+/// A document's exact bytes and its detached `.minisig`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignedBytes {
+    pub body: Vec<u8>,
+    pub signature: Vec<u8>,
 }
 
 // ---- classification -------------------------------------------------------------------------
@@ -449,6 +471,20 @@ fn pointer_fields(body: &[u8], channel: &str, stored: u64) -> Result<Pointer, Re
             )));
         }
     }
+    if let Some((name, value)) = raw.stack_crc.iter().find(|(_, value)| !is_hex(value, 8)) {
+        return Err(invalid(format!(
+            "the pointer's stack_crc {name} {value:?} is not 8 hex digits"
+        )));
+    }
+    if let Some(identity) = raw
+        .legacy_identity
+        .as_ref()
+        .filter(|identity| !safe_segment(identity))
+    {
+        return Err(invalid(format!(
+            "the pointer's legacy_identity {identity:?} is not a safe token"
+        )));
+    }
     let lower = |pin: Pin| Pin {
         sha256: pin.sha256.to_ascii_lowercase(),
         ..pin
@@ -505,20 +541,10 @@ fn release_fields(
             raw.kind, raw.component, raw.id
         )));
     }
-    let min_launcher =
-        match &raw.min_launcher {
-            None => None,
-            Some(text) => Some(Version::parse(text).ok_or_else(|| {
-                invalid(format!("{what}: min_launcher {text:?} is not a version"))
-            })?),
-        };
-    if let Some(required) = min_launcher.filter(|required| *required > launcher) {
-        return Err(Reject::TooOld(format!(
-            "{what} needs launcher {} (this is {})",
-            required.short(),
-            launcher.short()
-        )));
-    }
+    let min_launcher = match &raw.min_launcher {
+        None => None,
+        Some(text) => Some(check_min_launcher(text, launcher, &what)?),
+    };
     if let Some((name, value)) = raw.crc.iter().find(|(_, value)| !is_hex(value, 8)) {
         return Err(invalid(format!(
             "{what}: crc {name} {value:?} is not 8 hex digits"
@@ -527,18 +553,98 @@ fn release_fields(
     Ok((raw, min_launcher))
 }
 
-/// Every path passes [`checked_name`], no two are equal ignoring case, and every sha256 is 64
-/// hex digits (`size` and `zsize` are required by the schema).
+/// `min_launcher` (5.1): `MAJOR.MINOR.PATCH[.REVISION]`, decimal parts of at most 65535. A
+/// higher one than this launcher means "launcher too old" (6.7). A version this launcher cannot
+/// read but that is still version-shaped (decimal parts separated by dots, optionally followed by
+/// `-` or `+` and a suffix of letters, digits, `.` and `-`; `2.1.0-beta`, `99999.0.0`, `1.1`) is
+/// compared by its numeric parts: newer means launcher too old, otherwise it is invalid.
+fn check_min_launcher(text: &str, launcher: Version, what: &str) -> Result<Version, Reject> {
+    let too_old = || {
+        Reject::TooOld(format!(
+            "{what} needs launcher {text} (this is {})",
+            launcher.short()
+        ))
+    };
+    if let Some(required) = Version::parse(text) {
+        return if required > launcher {
+            Err(too_old())
+        } else {
+            Ok(required)
+        };
+    }
+    match version_shaped_is_newer(text, launcher) {
+        Some(true) => Err(too_old()),
+        _ => Err(invalid(format!(
+            "{what}: min_launcher {text:?} is not a version this launcher reads"
+        ))),
+    }
+}
+
+/// For a version-shaped text (see [`check_min_launcher`]): whether its numeric parts are above
+/// `launcher`. `None` when the text is not version-shaped.
+fn version_shaped_is_newer(text: &str, launcher: Version) -> Option<bool> {
+    let (numbers, suffix) = match text.find(['-', '+']) {
+        Some(at) => (&text[..at], Some(&text[at + 1..])),
+        None => (text, None),
+    };
+    if let Some(suffix) = suffix
+        && (suffix.is_empty()
+            || !suffix
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+')))
+    {
+        return None;
+    }
+    let parts: Vec<&str> = numbers.split('.').collect();
+    if parts
+        .iter()
+        .any(|part| part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return None;
+    }
+    // Compare part by part as unbounded decimals (no leading zeros: longer is larger).
+    let ours = launcher.0.map(|part| part.to_string());
+    for index in 0..parts.len().max(ours.len()) {
+        let theirs = parts.get(index).map_or("0", |part| {
+            let trimmed = part.trim_start_matches('0');
+            if trimmed.is_empty() { "0" } else { trimmed }
+        });
+        let mine = ours.get(index).map_or("0", String::as_str);
+        match (theirs.len(), theirs).cmp(&(mine.len(), mine)) {
+            std::cmp::Ordering::Equal => {}
+            ordering => return Some(ordering.is_gt()),
+        }
+    }
+    Some(false)
+}
+
+/// Every path passes [`v2_checked_name`], no two name the same file for Windows
+/// ([`windows_key`]), every sha256 is 64 hex digits, a non-empty file has an object no larger
+/// than [`max_object_size`], and the files total at most [`MAX_RELEASE_TOTAL`] (`size` and
+/// `zsize` are required by the schema).
 fn check_files<'a>(
     files: impl IntoIterator<Item = &'a FileEntry>,
     what: &str,
 ) -> Result<(), Reject> {
     let mut seen = HashSet::new();
+    let mut total = 0u64;
     for file in files {
-        let name = checked_name(&file.path)
-            .map_err(|_| invalid(format!("{what}: unsafe path {:?}", file.path)))?;
-        if !seen.insert(name.to_lowercase()) {
+        let name = v2_checked_name(&file.path).map_err(|e| invalid(format!("{what}: {e}")))?;
+        if !seen.insert(windows_key(&name)) {
             return Err(invalid(format!("{what}: {:?} is listed twice", file.path)));
+        }
+        if file.size > 0 && file.zsize == 0 {
+            return Err(invalid(format!("{what}: {:?} has no object", file.path)));
+        }
+        if file.zsize > max_object_size(file.size) {
+            return Err(invalid(format!(
+                "{what}: the object of {:?} ({} bytes) is too large for {} bytes",
+                file.path, file.zsize, file.size
+            )));
+        }
+        total = total.saturating_add(file.size);
+        if total > MAX_RELEASE_TOTAL {
+            return Err(invalid(format!("{what} is larger than 16 GiB")));
         }
         if !is_hex(&file.sha256, 64) {
             return Err(invalid(format!(
@@ -548,6 +654,64 @@ fn check_files<'a>(
         }
     }
     Ok(())
+}
+
+/// A device name Windows reserves in every folder, with or without an extension and with
+/// trailing spaces before the extension (`CON`, `nul.txt`, `COM1 .dat`, `LPT²`).
+fn reserved_device(component: &str) -> bool {
+    let stem = component
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches(' ')
+        .to_lowercase();
+    if matches!(
+        stem.as_str(),
+        "con" | "prn" | "aux" | "nul" | "conin$" | "conout$"
+    ) {
+        return true;
+    }
+    let number = stem
+        .strip_prefix("com")
+        .or_else(|| stem.strip_prefix("lpt"));
+    let mut chars = number.unwrap_or_default().chars();
+    matches!(
+        (chars.next(), chars.next()),
+        (Some('0'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'), None)
+    )
+}
+
+/// A release file path (PATCH_FORMAT 5.1, 11.4): [`checked_name`] (containment, no drive or
+/// stream, no control characters), and no component that is a Windows reserved device name or
+/// ends with a dot or a space (Windows would strip those and alias another name). Returns the
+/// normalized relative path with `\` separators.
+pub fn v2_checked_name(name: &str) -> Result<String, String> {
+    let checked = checked_name(name).map_err(|_| format!("unsafe path {name:?}"))?;
+    for component in checked.split('\\') {
+        if component.ends_with(['.', ' ']) {
+            return Err(format!("{name:?} ends a name with a dot or a space"));
+        }
+        if reserved_device(component) {
+            return Err(format!("{name:?} names a Windows device"));
+        }
+    }
+    Ok(checked)
+}
+
+/// The name Windows uses for a relative path, for uniqueness: `\` separators, no empty or `.`
+/// components, trailing dots and spaces stripped, case-insensitive.
+pub fn windows_key(name: &str) -> String {
+    name.split(['/', '\\'])
+        .filter(|segment| !segment.is_empty() && *segment != ".")
+        .map(|segment| segment.trim_end_matches(['.', ' ']).to_lowercase())
+        .collect::<Vec<_>>()
+        .join("\\")
+}
+
+/// The largest object accepted for a file of `size` bytes: zstd's worst case for incompressible
+/// data is a little above the size, plus the frame header and checksum.
+pub fn max_object_size(size: u64) -> u64 {
+    size.saturating_add(size / 128).saturating_add(1024)
 }
 
 fn lowercase_hashes(files: Vec<FileEntry>) -> Vec<FileEntry> {
@@ -669,11 +833,32 @@ impl SequenceStore {
         }
     }
 
+    /// The stored map; a missing file is empty, and an unreadable or corrupt one too (logged).
     fn read(&self) -> BTreeMap<String, u64> {
-        fsutil::read_limited(&self.path, MAX_POINTER_BYTES)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+        let bytes = match fsutil::read_limited(&self.path, MAX_POINTER_BYTES) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return BTreeMap::new(),
+            Err(error) => {
+                crate::log::warning(
+                    AREA,
+                    &format!(
+                        "{} is not valid ({error}); every channel reads as 0",
+                        self.path.display()
+                    ),
+                );
+                return BTreeMap::new();
+            }
+        };
+        serde_json::from_slice(&bytes).unwrap_or_else(|error| {
+            crate::log::warning(
+                AREA,
+                &format!(
+                    "{} is not valid JSON ({error}); every channel reads as 0",
+                    self.path.display()
+                ),
+            );
+            BTreeMap::new()
+        })
     }
 
     /// The highest accepted sequence of `channel`, 0 when none was stored.
@@ -681,8 +866,29 @@ impl SequenceStore {
         self.read().get(channel).copied().unwrap_or(0)
     }
 
-    /// Raises the stored sequence of `channel` to `sequence` (never lowers it), atomically.
+    /// An exclusive lock over the read-modify-write of [`Self::record`], across threads and
+    /// processes (`content-channels.json.lock`, `LockFileEx`; released when the handle closes,
+    /// also when the process dies).
+    fn lock(&self) -> io::Result<std::fs::File> {
+        if let Some(parent) = self.path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut path = self.path.clone().into_os_string();
+        path.push(".lock");
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(PathBuf::from(path))?;
+        file.lock()?;
+        Ok(file)
+    }
+
+    /// Raises the stored sequence of `channel` to `sequence` (never lowers it), atomically. The
+    /// file is re-read under [`Self::lock`], so records of other channels are never lost.
     pub fn record(&self, channel: &str, sequence: u64) -> io::Result<()> {
+        let _lock = self.lock()?;
         let mut channels = self.read();
         let stored = channels.entry(channel.to_owned()).or_insert(0);
         if *stored >= sequence && self.path.is_file() {

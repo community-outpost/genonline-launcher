@@ -41,6 +41,10 @@ notify = { version = "8", default-features = false }
 # until the NSIS packaging and its third-party notices go (installer/README.md).
 cargo-packager-updater = { version = "0.2.3", default-features = false, features = ["rustls-tls"] }
 minisign-verify = "0.3"
+# Pure-Rust zstd decoder for PATCH_FORMAT v2 objects (updater::v2::objects; 128 MiB window by
+# default, enough for `--long=27`). No `hash` feature: the content checksum is not needed, every
+# object is checked by its SHA-256.
+ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
 base64 = "0.23"
 # Reads the version resource of a downloaded launcher exe (binds the offered version to the signed bytes).
 pelite = { version = "0.10", default-features = false, features = ["std"] }

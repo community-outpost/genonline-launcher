@@ -327,6 +327,19 @@ file's exact bytes; there is no JSON canonicalization.
 | `files` | The complete file list, in the client scope (3.1). Paths pass `extract::checked_name` and are unique case-insensitively. `size` is the uncompressed size, `zsize` the object size. |
 | `notes` | Structured notes (5.3), optional. |
 
+**Implemented (phase B1):** `min_launcher` is `MAJOR.MINOR.PATCH[.REVISION]`, decimal parts of at
+most 65535 (`2.1.0`, `2.1.0.3`). A version this launcher cannot read but that is still
+version-shaped (decimal parts separated by dots, optionally followed by `-` or `+` and a suffix of
+letters, digits, `.` and `-`: `2.1.0-beta`, `99999.0.0`, `1.1`) is compared by its numeric parts:
+above this launcher it is "launcher too old" (6.7), otherwise the manifest is invalid; anything
+else is invalid. File paths also refuse Windows device names (`CON`, `PRN`, `AUX`, `NUL`,
+`CONIN$`, `CONOUT$`, `COM0`-`COM9`, `LPT0`-`LPT9`, superscript digits included, with or without
+an extension) in any component, and components ending with a dot or a space; uniqueness compares
+the names Windows uses (trailing dots and spaces stripped, case-insensitive). `zsize` is at most
+`size + size / 128 + 1024`, a non-empty file needs a non-empty object, and a release lists at
+most 16 GiB of files. The pointer's `stack_crc` values must be 8 hex digits and
+`legacy_identity` a safe token (letters, digits, `_`, `-`, `.`).
+
 ### 5.2 Pack release manifest (signature optional)
 
 ```json
@@ -492,8 +505,9 @@ is read. Release manifest checks: the pinned `sha256`, the release-key signature
 options together), a 64-digit `sha256` per file, and each pack's `data_format` in the client's
 `data_formats`. The highest accepted `sequence` per channel is stored in
 `%LOCALAPPDATA%\GeneralsOnline\content-channels.json` (atomically, only after a fully valid
-check). Not built: the manifest cache (each check fetches the manifests), the scope check of 3.1
-and 3.2, steps 1, 5 and 6, and everything from 6.2 on (phase B).
+check). Not built: reading the manifest cache (each check fetches the manifests; phase B1 caches
+and re-verifies them, 7.1), the scope check of 3.1 and 3.2, and steps 1, 5 and 6. Phase B1 builds
+6.2 and 6.3 as a library; 6.4 on is phase B2 and B3.
 
 ### 6.2 Download
 
@@ -505,6 +519,20 @@ and 3.2, steps 1, 5 and 6, and everything from 6.2 on (phase B).
 3. Each object streams to `tmp\<token>.part` while being decompressed and hashed in one pass; on
    a mismatch it is deleted and the next base is tried; after all bases it is an **integrity
    failure** (6.6). Downloads run 4 at a time, resumable per object.
+
+**Implemented (phase B1):** `updater::v2::V2Client::fetch_objects` for the client's files, as a
+library (not called by the home yet). Identical bodies are fetched once, bodies already in the
+store (a plain file of the right size) are reused, an empty file needs no object (its body is
+written locally when the hash is the empty hash), and free space for the missing bodies is
+checked first. Each object is `<base>/v2/objects/<aa>/<sha256>.zst` with fallback per object over
+all bases (https only, no redirects, no proxy, connect 10 s, 30 s without data instead of a total
+time). The response streams into `store\tmp\<token>.part` through the pure-Rust `ruzstd` decoder
+(128 MiB window, enough for `--long=27`) while it is hashed: more than `zsize` received bytes
+(also by `Content-Length`), more than `size` decompressed bytes, data after the frame, a
+different size or SHA-256 delete the part and try the next base; when every base that answered
+served a wrong object it is an integrity failure, when none answered it is unreachable. The first
+failure stops the other downloads; cancel stops at once. Not built: resuming an object (an
+interrupted object starts over), packs (B2).
 
 ### 6.3 Client: build and swap (no elevation)
 
@@ -521,6 +549,23 @@ and 3.2, steps 1, 5 and 6, and everything from 6.2 on (phase B).
 5. The Visual C++ runtime and the Easy Anti-Cheat service, when a client release needs a newer one,
    are still installed through the elevated helper, which verifies their signatures as today.
    They are the only elevated steps of an update.
+
+**Implemented (phase B1):** steps 1 to 4 as a library, `updater::v2::ClientFolders` and
+`client_folder::install_client` (cache the manifest, download, build, swap); nothing calls them
+yet and the game still starts from the retail folder (B3). The build deletes an earlier
+`client\.<channel>-new\`, hard-links each file from its store body (a copy when linking fails,
+whose SHA-256 is then checked), checks every size, marks files read-only and writes
+`.genonline-release.json` (release id and manifest sha256) last: a folder is complete exactly when
+that file is valid, and it travels with the folder through the renames (a release may not list a
+file of that name). The swap is refused while any process runs from `client\<channel>\` (by image
+path; a game process whose path cannot be read counts too). When `client\releases\<old id>\`
+already exists the old folder is renamed to `client\releases\.trash-<token>\` and deleted after
+the second rename. `client\<channel>.json` holds `{"id", "manifest_sha256"}`. Recovery also
+rewrites a record that disagrees with the installed folder's identity file (a crash between the
+second rename and the record), deletes trash folders and an incomplete staging folder, and keeps a
+complete staging folder whose swap was refused. Deleting a folder clears the read-only attribute
+of its files, which hard links share with the store bodies; the store bodies are made read-only
+again afterwards.
 
 ### 6.4 Packs: install a release folder (no elevation)
 
@@ -745,6 +790,18 @@ inode in every release folder that has them. Since the client now lives on the s
 shares the store with the packs, and compressed objects are no longer kept locally. Files in the
 store and in release folders are read-only; the health check (8) catches a file that was modified
 anyway and repairs it from the CDN.
+
+**Implemented (phase B1):** `updater::v2::ObjectStore` for `store\files\`, `store\tmp\` and
+`store\manifests\client\` (`AppPaths::content_store`, below the `--data-dir` sandbox when one is
+active), and `ClientFolders` for `client\` (`AppPaths::client_folders`). A body enters
+`store\files\<aa>\<sha256>` only as a verified part (the download hashed every byte), read-only, by
+a rename from `store\tmp\`. A cached client manifest is read back through the same checks as a
+downloaded one (pinned sha256, release-key signature, every manifest check) and deleted when it
+fails. Every write, rename and delete goes through a guard: the path lies below the data root and
+no existing component between them is a link or junction; links inside a folder being deleted
+are removed, never followed. The check (6.1) does not read the cache yet. Not built: `packs\`,
+`index\`, `state.json` (the sequence stays in `content-channels.json`), clearing `tmp\` at
+start-up is a function (`ObjectStore::clear_tmp`) nothing calls yet, retention (7.2).
 
 ### 7.2 Retention
 
