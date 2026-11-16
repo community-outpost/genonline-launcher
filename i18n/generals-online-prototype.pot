@@ -714,6 +714,10 @@ msgid "Needs restart"
 msgstr ""
 
 #: src/text.rs
+msgid "Not enough free space on {drive}: {needed} MB needed, {free} MB free."
+msgstr ""
+
+#: src/text.rs
 msgid "Not installed"
 msgstr ""
 
@@ -911,6 +915,10 @@ msgstr ""
 
 #: src/text.rs
 msgid "The Visual C++ runtime is up to date."
+msgstr ""
+
+#: src/text.rs
+msgid "The disk is full. Free up some space and try again."
 msgstr ""
 
 #: src/text.rs

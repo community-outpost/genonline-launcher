@@ -61,9 +61,6 @@ mod selfupdate_ui;
 mod win7_compat;
 mod window_ui;
 
-/// The whole update check (manifest, gate, identity) gives up after this: Play stays disabled
-/// while it runs.
-const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(20);
 /// While another process holds the update lock the check runs again after this (audit M7).
 const BUSY_RECHECK_DELAY: Duration = Duration::from_secs(5);
 /// How long "Installing update" stays on screen before the launcher exits for the helper.
@@ -855,7 +852,10 @@ fn spawn_update_check(ui: &App, state: &State) {
         let Some(client) = client else {
             return (recovery, None);
         };
-        let check = match tokio::time::timeout(UPDATE_CHECK_TIMEOUT, client.fetch_manifest()).await
+        // The whole check (manifest, gate) gives up after the client's budget: every CDN's
+        // budget plus the gate's plus a margin, larger than the worst failover path (30 s with
+        // the two CDNs, `updater::client::SOURCE_BUDGET`). Play stays disabled while it runs.
+        let check = match tokio::time::timeout(client.check_budget(), client.fetch_manifest()).await
         {
             Ok(Ok(check)) => check,
             Ok(Err(error)) => {
@@ -1060,6 +1060,10 @@ fn spawn_update(ui: &App, state: &State, repair: bool) {
             &updates_root,
             &current_exe,
             kept.as_deref(),
+            Some(&prepare::SpaceCheck {
+                probe: &updater::diskspace::SystemFreeSpace,
+                game_dir: &game_dir,
+            }),
             &progress,
             &cancel,
         )

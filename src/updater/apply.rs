@@ -236,7 +236,7 @@ pub fn apply_staged_with(
                 &format!("The update journal cannot be used ({detail}); the repair sets it aside"),
             );
             journal::set_aside(&target)
-                .map_err(|error| ApplyFailure::untouched(UpdateError::Io(error)))?;
+                .map_err(|error| ApplyFailure::untouched(UpdateError::from(error)))?;
             Recovery::Nothing
         }
         other => other.map_err(|error| ApplyFailure::after_change(error, false))?,
@@ -285,7 +285,7 @@ pub fn apply_staged_with(
     let previous = inventory::load(&target);
 
     let mut transaction = Transaction::begin(&target, &documents, env.faults.clone())
-        .map_err(|e| ApplyFailure::untouched(UpdateError::Io(e)))?;
+        .map_err(|e| ApplyFailure::untouched(UpdateError::from(e)))?;
     let body = run(
         &mut transaction,
         Inputs {

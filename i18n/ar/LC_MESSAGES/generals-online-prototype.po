@@ -731,6 +731,10 @@ msgid "Needs restart"
 msgstr "يتطلب إعادة التشغيل"
 
 #: src/text.rs
+msgid "Not enough free space on {drive}: {needed} MB needed, {free} MB free."
+msgstr "لا توجد مساحة خالية كافية على {drive}: المطلوب {needed} ميغابايت، والمتاح {free} ميغابايت."
+
+#: src/text.rs
 msgid "Not installed"
 msgstr "غير مثبّت"
 
@@ -929,6 +933,10 @@ msgstr "يجب أن يحتوي مجلد Generals على ⁦generals.exe⁩ و⁦
 #: src/text.rs
 msgid "The Visual C++ runtime is up to date."
 msgstr "بيئة تشغيل ⁦Visual C++⁩ محدّثة."
+
+#: src/text.rs
+msgid "The disk is full. Free up some space and try again."
+msgstr "القرص ممتلئ. حرّر بعض المساحة ثم حاول مرة أخرى."
 
 #: src/text.rs
 msgid "The download was damaged (size or checksum mismatch). Try again."

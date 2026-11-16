@@ -1265,11 +1265,31 @@ pub fn update_error_text(error: &UpdateError, language: Language) -> String {
         .to_owned(),
         UpdateError::Busy => tr!(language, "Another update is being installed.").to_owned(),
         UpdateError::Cancelled => tr!(language, "Cancelled.").to_owned(),
+        UpdateError::NotEnoughSpace {
+            volume,
+            needed,
+            free,
+        } => tr!(
+            language,
+            "Not enough free space on {drive}: {needed} MB needed, {free} MB free.",
+            // "D:" or "D:\": the message adds its own colon after the drive.
+            drive = volume.trim_end_matches(['\\', '/', ':']),
+            needed = format_mb(*needed, language),
+            free = format_mb(*free, language)
+        ),
+        UpdateError::DiskFull(_) => disk_full_text(language).to_owned(),
         other => format!(
             "{}: {other}",
             tr!(language, "The update could not be installed")
         ),
     }
+}
+
+fn disk_full_text(language: Language) -> &'static str {
+    tr!(
+        language,
+        "The disk is full. Free up some space and try again."
+    )
 }
 
 /// The helper's English failure message from the previous run, introduced in the language.
@@ -1490,6 +1510,7 @@ pub fn runtime_error_text(error: &UpdateError, language: Language) -> String {
             "Close Zero Hour before installing the game runtime."
         )
         .to_owned(),
+        UpdateError::DiskFull(_) => disk_full_text(language).to_owned(),
         UpdateError::Cancelled => tr!(language, "Cancelled.").to_owned(),
         other => format!(
             "{}: {other}",
@@ -2973,6 +2994,31 @@ mod tests {
                 .contains("beschädigt")
         );
         assert_eq!(format_mb(1_572_864, Language::German), "1,5");
+    }
+
+    #[test]
+    fn a_short_or_full_disk_reads_as_such() {
+        const MIB: u64 = 1024 * 1024;
+        let short = UpdateError::NotEnoughSpace {
+            volume: "D:".into(),
+            needed: 600 * MIB,
+            free: 512 * MIB,
+        };
+        assert_eq!(
+            update_error_text(&short, Language::English),
+            "Not enough free space on D: 600.0 MB needed, 512.0 MB free."
+        );
+        let full = UpdateError::DiskFull("os error 112".into());
+        assert_eq!(
+            update_error_text(&full, Language::English),
+            "The disk is full. Free up some space and try again."
+        );
+        assert_eq!(
+            runtime_error_text(&full, Language::English),
+            "The disk is full. Free up some space and try again."
+        );
+        // Never the "unsafe archive" sentence.
+        assert!(!update_error_text(&full, Language::English).contains("outside"));
     }
 
     // ---- Visual C++ runtime -----------------------------------------------------------------

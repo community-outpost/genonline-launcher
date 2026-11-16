@@ -19,6 +19,7 @@
 pub mod apply;
 pub mod check;
 pub mod client;
+pub mod diskspace;
 pub mod extract;
 pub mod helper;
 pub mod inprocess;
@@ -78,6 +79,22 @@ pub enum UpdateError {
     /// The journal of an interrupted update cannot be used (corrupt, written for other folders,
     /// or refused): no recovery can undo it, only a repair that sets it aside.
     JournalUnusable(String),
+    /// A volume ran full while downloading, extracting or applying (audit M10).
+    DiskFull(String),
+    /// The free-space check before the download: `volume` (`C:`) has `free` of the `needed`
+    /// bytes.
+    NotEnoughSpace {
+        volume: String,
+        needed: u64,
+        free: u64,
+    },
+}
+
+/// Bytes as mebibytes with one decimal ("179.2").
+fn mebibytes(bytes: u64) -> String {
+    #[allow(clippy::cast_precision_loss)]
+    let value = bytes as f64 / 1024.0 / 1024.0;
+    format!("{value:.1}")
 }
 
 impl std::fmt::Display for UpdateError {
@@ -112,6 +129,17 @@ impl std::fmt::Display for UpdateError {
             Self::JournalUnusable(detail) => {
                 write!(f, "The update journal cannot be used: {detail}")
             }
+            Self::DiskFull(detail) => write!(f, "The disk is full: {detail}"),
+            Self::NotEnoughSpace {
+                volume,
+                needed,
+                free,
+            } => write!(
+                f,
+                "Not enough free space on {volume}: {} MB needed, {} MB free",
+                mebibytes(*needed),
+                mebibytes(*free)
+            ),
         }
     }
 }
@@ -125,9 +153,14 @@ impl std::error::Error for UpdateError {
     }
 }
 
+/// A full volume becomes [`UpdateError::DiskFull`], everything else [`UpdateError::Io`].
 impl From<io::Error> for UpdateError {
     fn from(error: io::Error) -> Self {
-        Self::Io(error)
+        if diskspace::is_disk_full(&error) {
+            Self::DiskFull(error.to_string())
+        } else {
+            Self::Io(error)
+        }
     }
 }
 
@@ -236,5 +269,17 @@ mod tests {
         assert!(matches!(cancel.check(), Err(UpdateError::Cancelled)));
         // Already cancelled: returns at once.
         cancel.cancelled().await;
+    }
+
+    #[test]
+    fn a_full_disk_is_never_a_plain_io_error() {
+        let full: UpdateError = io::Error::from_raw_os_error(112).into();
+        assert!(matches!(full, UpdateError::DiskFull(_)), "{full:?}");
+        assert!(full.to_string().starts_with("The disk is full: "));
+        let handle_full: UpdateError = io::Error::from_raw_os_error(39).into();
+        assert!(matches!(handle_full, UpdateError::DiskFull(_)));
+        // Others stay what they were.
+        let denied: UpdateError = io::Error::from(io::ErrorKind::PermissionDenied).into();
+        assert!(matches!(denied, UpdateError::Io(_)));
     }
 }

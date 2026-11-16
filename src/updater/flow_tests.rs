@@ -759,6 +759,7 @@ fn client(server: &Server) -> UpdateClient {
             manifest_retry: Duration::from_millis(5),
             download_retry: Duration::from_millis(5),
             probe_timeout: Duration::from_secs(2),
+            ..Timing::default()
         })
 }
 

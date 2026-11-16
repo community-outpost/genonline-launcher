@@ -85,8 +85,7 @@ pub fn extract_safely(
                 }
             })?;
         let expected = entry.size();
-        let written = io::copy(&mut entry, &mut file)
-            .map_err(|e| UpdateError::UnsafeArchive(format!("{raw}: {e}")))?;
+        let written = copy_entry(&mut entry, &mut file, &raw)?;
         if written != expected {
             return Err(UpdateError::UnsafeArchive(format!(
                 "{raw}: {written} bytes instead of {expected}"
@@ -96,6 +95,22 @@ pub fn extract_safely(
         files += 1;
     }
     Ok(files)
+}
+
+/// Copies one entry. A full volume is [`UpdateError::DiskFull`]; any other failure (a damaged
+/// entry, mostly) refuses the archive as before.
+fn copy_entry(
+    entry: &mut impl Read,
+    file: &mut impl Write,
+    name: &str,
+) -> Result<u64, UpdateError> {
+    io::copy(entry, file).map_err(|e| {
+        if super::diskspace::is_disk_full(&e) {
+            UpdateError::DiskFull(format!("{name}: {e}"))
+        } else {
+            UpdateError::UnsafeArchive(format!("{name}: {e}"))
+        }
+    })
 }
 
 /// The single entry whose normalized name equals `archive_path` (case-insensitive), written to
@@ -274,6 +289,57 @@ mod tests {
                 &dir.path().join("n.exe")
             )
             .is_err()
+        );
+    }
+
+    /// A volume that takes `room` bytes and then reports `error`.
+    struct FullVolume {
+        room: usize,
+        error: fn() -> io::Error,
+    }
+
+    impl Write for FullVolume {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if self.room == 0 {
+                return Err((self.error)());
+            }
+            let n = buf.len().min(self.room);
+            self.room -= n;
+            Ok(n)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_full_disk_during_extraction_is_a_full_disk_not_an_unsafe_archive() {
+        for error in [
+            || io::Error::from_raw_os_error(112),
+            || io::Error::from_raw_os_error(39),
+            || io::Error::from(io::ErrorKind::StorageFull),
+        ] {
+            let mut volume = FullVolume { room: 3, error };
+            let outcome = copy_entry(&mut &b"payload bytes"[..], &mut volume, "Data/big.big");
+            assert!(
+                matches!(&outcome, Err(UpdateError::DiskFull(detail)) if detail.starts_with("Data/big.big")),
+                "{outcome:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_damaged_entry_is_still_refused_as_unsafe() {
+        struct Damaged;
+        impl Read for Damaged {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::from(io::ErrorKind::InvalidData))
+            }
+        }
+        let outcome = copy_entry(&mut Damaged, &mut Vec::new(), "a.bin");
+        assert!(
+            matches!(outcome, Err(UpdateError::UnsafeArchive(_))),
+            "{outcome:?}"
         );
     }
 }

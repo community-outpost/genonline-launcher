@@ -715,6 +715,10 @@ msgid "Needs restart"
 msgstr "Neustart nötig"
 
 #: src/text.rs
+msgid "Not enough free space on {drive}: {needed} MB needed, {free} MB free."
+msgstr "Nicht genug freier Speicherplatz auf {drive}: {needed} MB benötigt, {free} MB frei."
+
+#: src/text.rs
 msgid "Not installed"
 msgstr "Nicht installiert"
 
@@ -913,6 +917,10 @@ msgstr "Der Generals-Ordner muss generals.exe und INI.big enthalten."
 #: src/text.rs
 msgid "The Visual C++ runtime is up to date."
 msgstr "Die Visual-C++-Laufzeit ist auf dem neuesten Stand."
+
+#: src/text.rs
+msgid "The disk is full. Free up some space and try again."
+msgstr "Der Datenträger ist voll. Gib etwas Speicherplatz frei und versuche es erneut."
 
 #: src/text.rs
 msgid "The download was damaged (size or checksum mismatch). Try again."

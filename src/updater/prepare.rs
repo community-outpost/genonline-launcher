@@ -3,8 +3,9 @@
 //! Anti-Cheat setup download (spec 4.7).
 
 use super::{
-    AREA, Cancel, ManifestCheck, Progress, UpdateClient, UpdateError,
+    AREA, Cancel, ManifestCheck, Progress, UpdateClient, UpdateError, UpdateManifest,
     apply::{ApplyRequest, Mode},
+    diskspace::{self, FreeSpace, SystemFreeSpace},
     extract,
     helper::{self, Elevator, HELPER_EXE},
     runtime::{self, RuntimePackage},
@@ -140,8 +141,35 @@ pub fn reuse(
     }
 }
 
+/// The free-space check before an update downloads anything (audit M10).
+#[derive(Clone, Copy)]
+pub struct SpaceCheck<'a> {
+    pub probe: &'a dyn FreeSpace,
+    /// The game folder: the payload is copied there.
+    pub game_dir: &'a Path,
+}
+
+impl SpaceCheck<'_> {
+    /// `download`: the package and its payload still go to the staging folder.
+    fn ensure(
+        &self,
+        manifest: &UpdateManifest,
+        updates_root: &Path,
+        download: bool,
+    ) -> Result<(), UpdateError> {
+        let needs = diskspace::update_needs(
+            manifest.size,
+            download.then_some(updates_root),
+            self.game_dir,
+        );
+        diskspace::ensure(self.probe, &needs)
+    }
+}
+
 /// [`prepare`], unless `kept` (the staging of an attempt whose UAC prompt was declined) is the
-/// same release and verifies again ([`reuse`]): then nothing is downloaded.
+/// same release and verifies again ([`reuse`]): then nothing is downloaded. With `space`, the
+/// free space is checked first (the game volume only for a reused download) and a short volume
+/// stops it with [`UpdateError::NotEnoughSpace`] before anything is downloaded.
 #[allow(clippy::too_many_arguments)]
 pub async fn prepare_or_reuse(
     client: &UpdateClient,
@@ -150,6 +178,7 @@ pub async fn prepare_or_reuse(
     updates_root: &Path,
     current_exe: &Path,
     kept: Option<&Path>,
+    space: Option<&SpaceCheck<'_>>,
     progress: &(dyn Fn(Progress) + Send + Sync),
     cancel: &Cancel,
 ) -> Result<Prepared, UpdateError> {
@@ -169,9 +198,15 @@ pub async fn prepare_or_reuse(
         .map_err(|e| UpdateError::Io(std::io::Error::other(e)))?;
         cancel.check()?;
         if let Some(prepared) = reused {
+            if let Some(space) = space {
+                space.ensure(&check.manifest, updates_root, false)?;
+            }
             log::info(AREA, "Reusing the verified update download");
             return Ok(prepared);
         }
+    }
+    if let Some(space) = space {
+        space.ensure(&check.manifest, updates_root, true)?;
     }
     prepare(
         client,
@@ -242,11 +277,16 @@ pub async fn prepare(
     fs::create_dir_all(&staging)?;
     let result = async {
         let archive = staging.join("package.zip");
+        // Outside the staging folder, so a failed attempt's partial download survives the
+        // staging clean-up and the next attempt resumes it (audit M4).
+        let partial = partial_download(updates_root, &check.manifest);
+        discard_other_partials(updates_root, &partial);
         client
-            .download(
+            .download_via(
                 &check.manifest,
                 Some(&check.source),
                 &archive,
+                &partial,
                 progress,
                 cancel,
             )
@@ -278,6 +318,45 @@ pub async fn prepare(
         delete_staging(updates_root, &staging);
     }
     result
+}
+
+const PARTIAL_PREFIX: &str = "package-";
+const PARTIAL_SUFFIX: &str = ".zip.partial";
+
+/// `<updates>\package-<first 16 hex digits of the SHA-256>.zip.partial`: where a game package
+/// download is streamed (its record says which release it belongs to, `client::download_via`).
+pub fn partial_download(updates_root: &Path, manifest: &UpdateManifest) -> PathBuf {
+    let sha = manifest.sha256.to_ascii_uppercase();
+    let key: String = sha
+        .chars()
+        .filter(char::is_ascii_hexdigit)
+        .take(16)
+        .collect();
+    updates_root.join(format!("{PARTIAL_PREFIX}{key}{PARTIAL_SUFFIX}"))
+}
+
+/// Removes partial downloads (and their records) of other releases from the updates folder.
+fn discard_other_partials(updates_root: &Path, keep: &Path) {
+    let Ok(entries) = fs::read_dir(updates_root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        let is_partial = name.starts_with(PARTIAL_PREFIX)
+            && (name.ends_with(PARTIAL_SUFFIX) || name.ends_with(".zip.partial.json"));
+        let ours = path
+            .file_name()
+            .zip(keep.file_name())
+            .is_some_and(|(a, b)| {
+                a.to_string_lossy()
+                    .to_ascii_lowercase()
+                    .starts_with(&b.to_string_lossy().to_ascii_lowercase())
+            });
+        if is_partial && !ours && entry.file_type().is_ok_and(|t| t.is_file()) {
+            let _ = fs::remove_file(&path);
+        }
+    }
 }
 
 /// Copies `current_exe` to `<staging>\helper\GenOnlineLauncher.exe`.
@@ -525,6 +604,11 @@ pub async fn download_eac_setup(
     cancel: &Cancel,
 ) -> Result<PathBuf, UpdateError> {
     let check = client.fetch_manifest().await?;
+    // The whole package lands in the temporary folder (the setup entry itself is small).
+    diskspace::ensure(
+        &SystemFreeSpace,
+        &[(temp_root.to_path_buf(), check.manifest.size)],
+    )?;
     let staging = temp_root.join(format!("GeneralsOnline-EAC-{}", fsutil::unique_token()));
     fs::create_dir_all(&staging)?;
     let result = async {
@@ -612,6 +696,7 @@ mod tests {
                 manifest_retry: Duration::from_millis(5),
                 download_retry: Duration::from_millis(5),
                 probe_timeout: Duration::from_secs(2),
+                ..Timing::default()
             })
     }
 
@@ -677,6 +762,7 @@ mod tests {
             &updates,
             &exe,
             None,
+            None,
             &|_| {},
             &Cancel::new(),
         )
@@ -702,6 +788,7 @@ mod tests {
             &updates,
             &exe,
             Some(&prepared.staging),
+            None,
             &|p| phases.lock().unwrap().push(p),
             &Cancel::new(),
         )
@@ -758,6 +845,7 @@ mod tests {
                 &updates,
                 &exe,
                 None,
+                None,
                 &|_| {},
                 &cancel,
             )
@@ -772,6 +860,7 @@ mod tests {
             &updates,
             &exe,
             Some(&tampered.staging),
+            None,
             &|_| {},
             &Cancel::new(),
         )
@@ -840,5 +929,122 @@ mod tests {
         .unwrap_err();
         assert!(matches!(error, UpdateError::UacCancelled));
         assert!(!prepared.staging.exists());
+    }
+
+    #[tokio::test]
+    async fn too_little_free_space_stops_before_any_download() {
+        use crate::updater::diskspace::tests::FakeSpace;
+        let server = Server::start().await;
+        let zip = package();
+        serve(&server, &zip, "1.0.240117");
+        let dir = tempfile::tempdir().unwrap();
+        // Two "volumes" told apart by path prefix: the staging one and the game one.
+        let staging_volume = dir.path().join("local");
+        let game_volume = dir.path().join("games");
+        let updates = staging_volume.join("Updates");
+        let game = game_volume.join("ZH");
+        let exe = dir.path().join("GenOnlineLauncher.exe");
+        fs::write(&exe, b"launcher").unwrap();
+        let settings = UpdaterSettings::load_validated().unwrap();
+        let client = client(&server, &settings);
+        let check = client.fetch_manifest().await.unwrap();
+        let size = zip.len() as u64;
+        let leak =
+            |p: &Path| -> &'static str { Box::leak(p.display().to_string().into_boxed_str()) };
+        let (local, games) = (leak(&staging_volume), leak(&game_volume));
+        let attempt = |space: FakeSpace| {
+            let (client, check, settings, updates, exe, game) =
+                (&client, &check, &settings, &updates, &exe, &game);
+            async move {
+                prepare_or_reuse(
+                    client,
+                    check,
+                    settings,
+                    updates,
+                    exe,
+                    None,
+                    Some(&SpaceCheck {
+                        probe: &space,
+                        game_dir: game,
+                    }),
+                    &|_| {},
+                    &Cancel::new(),
+                )
+                .await
+            }
+        };
+        // The staging volume needs the package and its payload.
+        let error = attempt(FakeSpace([(local, 2 * size - 1), (games, size)].into()))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&error, UpdateError::NotEnoughSpace { needed, .. } if *needed == 2 * size),
+            "{error:?}"
+        );
+        // The game volume needs the payload.
+        let error = attempt(FakeSpace([(local, 2 * size), (games, size - 1)].into()))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&error, UpdateError::NotEnoughSpace { volume, needed, free }
+                if *needed == size && *free == size - 1 && volume.ends_with("games")),
+            "{error:?}"
+        );
+        // Nothing was downloaded and no staging folder was made.
+        assert_eq!(downloads(&server), 0);
+        assert!(!updates.exists());
+        // Enough on both: the update is prepared.
+        let prepared = attempt(FakeSpace([(local, 2 * size), (games, size)].into()))
+            .await
+            .unwrap();
+        assert_eq!(downloads(&server), 1);
+        assert!(prepared.staging.join("payload").is_dir());
+    }
+
+    #[tokio::test]
+    async fn a_failed_attempt_keeps_its_partial_download_for_the_next_one() {
+        let server = Server::start().await;
+        let zip = package();
+        serve(&server, &zip, "1.0.240117");
+        // The package is not there yet.
+        server.route(ZIP_ROUTE, Reply::status(503));
+        let dir = tempfile::tempdir().unwrap();
+        let updates = dir.path().join("Updates");
+        let exe = dir.path().join("GenOnlineLauncher.exe");
+        fs::write(&exe, b"launcher").unwrap();
+        let settings = UpdaterSettings::load_validated().unwrap();
+        let client = client(&server, &settings);
+        let check = client.fetch_manifest().await.unwrap();
+        let partial = partial_download(&updates, &check.manifest);
+        // Another release's leftovers are removed, ours is kept.
+        fs::create_dir_all(&updates).unwrap();
+        let other = updates.join("package-0123456789ABCDEF.zip.partial");
+        fs::write(&other, b"old").unwrap();
+        fs::write(
+            updates.join("package-0123456789ABCDEF.zip.partial.json"),
+            b"{}",
+        )
+        .unwrap();
+        let cancel = Cancel::new();
+        let prepare_once = || prepare(&client, &check, &settings, &updates, &exe, &|_| {}, &cancel);
+        prepare_once().await.unwrap_err();
+        assert!(!other.exists());
+        assert!(
+            !updates
+                .join("package-0123456789ABCDEF.zip.partial.json")
+                .exists()
+        );
+        // The failed attempt's staging folder is gone; only the record of our release is left.
+        let names: Vec<_> = fs::read_dir(&updates)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names.len(), 1, "{names:?}");
+        assert!(names[0].ends_with(".zip.partial.json"));
+        // The package is back: prepared, and the partial download is used up.
+        server.route(ZIP_ROUTE, Reply::ok(zip.clone()));
+        let prepared = prepare_once().await.unwrap();
+        assert!(prepared.staging.join("payload").is_dir());
+        assert!(!partial.exists());
     }
 }

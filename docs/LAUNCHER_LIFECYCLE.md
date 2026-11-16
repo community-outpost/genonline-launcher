@@ -470,6 +470,27 @@ change, so it survives a restart, and `ready` items are applied after one.
 - **Resume.** A paused or interrupted download continues with HTTP `Range` requests into its partial
   file (`Updates\…` for legacy packages, `store\tmp\` for rev. 3 objects). A server without range
   support restarts that file from zero. Every file is verified (size and SHA-256) before `ready`.
+  *Implemented for the game package:* it is streamed into
+  `Updates\package-<first 16 hex digits of its SHA-256>.zip.partial`, next to a record
+  (`….partial.json`) naming the release's SHA-256, size and asset hosts; only a partial file whose
+  record matches is continued (`Range: bytes=<length>-`), anything else starts from zero. A `200`
+  reply to a `Range` request, a `Content-Range` that does not start at the partial length or names
+  another total, or more bytes than the manifest's size restart from zero. A resumed file that
+  fails verification is deleted and downloaded once more from zero. The partial file survives a
+  network failure (so Retry resumes it) and is removed after a verification failure, a full disk,
+  a cancel, or when a download of another release starts. A download gives up on a source after
+  20 s without data (no limit on the whole download). The launcher's own self-update download
+  keeps its own rules (no redirects, size cap, signature) and is not resumed.
+- **Free space.** Before a game update downloads anything, the launcher checks each volume:
+  the staging volume needs the package plus its extracted payload, the game volume the payload
+  again (the package size stands in for the payload; needs on one volume add up, about 3x the
+  package). A short volume stops with "Not enough free space on <drive>: <needed> MB needed,
+  <free> MB free." A volume that fills up anyway during download, extraction or apply is reported
+  as a full disk, never as an unsafe archive or path.
+- **Update check budget.** Manifest and gate requests have a 6 s connect and 8 s whole-request
+  limit; each CDN gets 10 s for both attempts (one that times out is not asked again) and the
+  server gate 5 s, after which the manifest is used alone. The check gives up after
+  2 x 10 + 5 + 5 = 30 s with the two CDNs, longer than the worst failover path (25 s).
 - **Mandatory updates.** A required game update blocks Play until applied, as today; "Play offline"
   stays when the update server cannot be reached.
 
