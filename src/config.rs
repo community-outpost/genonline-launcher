@@ -28,6 +28,11 @@ fn invalid<T>(message: impl Into<String>) -> Result<T, ConfigError> {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct UpdaterSettings {
+    /// Which content format the game updater uses (PATCH_FORMAT 13.2): `legacy` (the unsigned
+    /// `manifest.json` and zip, what the shipped configuration says) or `v2` (the signed content
+    /// check, `updater::v2`). Nothing but [`crate::updater::v2::enabled`] reads it yet.
+    #[serde(default)]
+    pub content_format: ContentFormat,
     pub content_sources: ContentSources,
     pub service_endpoints: ServiceEndpoints,
     pub installed_version_file: String,
@@ -48,6 +53,15 @@ pub struct UpdaterSettings {
     pub game_runtime: GameRuntime,
     pub uninstall_cleanup: UninstallCleanup,
     pub community_patch: CommunityPatch,
+}
+
+/// `content_format` in `updater.settings.json`; any other value is a configuration error.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ContentFormat {
+    #[default]
+    Legacy,
+    V2,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -683,6 +697,28 @@ mod tests {
                 .validate()
                 .is_err()
         );
+    }
+
+    /// The current CDN serves only the legacy format: the shipped switch stays `legacy`, and the
+    /// switch accepts `legacy` or `v2` only.
+    #[test]
+    fn the_shipped_content_format_is_legacy_and_only_two_values_parse() {
+        assert_eq!(settings().content_format, ContentFormat::Legacy);
+        assert!(EMBEDDED.contains("\"content_format\": \"legacy\""));
+        let with = |value: serde_json::Value| {
+            let mut json: serde_json::Value = serde_json::from_str(EMBEDDED).unwrap();
+            json["content_format"] = value;
+            UpdaterSettings::from_json(&json.to_string())
+        };
+        assert_eq!(with("v2".into()).unwrap().content_format, ContentFormat::V2);
+        assert_eq!(
+            with("legacy".into()).unwrap().content_format,
+            ContentFormat::Legacy
+        );
+        for bad in ["v3", "V2", "", "zip"] {
+            assert!(with(bad.into()).is_err(), "{bad}");
+        }
+        assert!(with(serde_json::json!(2)).is_err());
     }
 
     #[test]

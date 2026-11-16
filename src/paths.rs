@@ -206,6 +206,12 @@ impl AppPaths {
         self.local_root.join("pending-system-restart.json")
     }
 
+    /// `content-channels.json`: the highest channel pointer `sequence` the signed content check
+    /// accepted, per channel (PATCH_FORMAT 5.4, `updater::v2`).
+    pub fn content_channels(&self) -> PathBuf {
+        self.local_root.join("content-channels.json")
+    }
+
     /// `control-bar-pro.json`: which Control Bar Pro files the launcher installed.
     pub fn control_bar_state(&self) -> PathBuf {
         self.local_root.join("control-bar-pro.json")
@@ -359,6 +365,7 @@ mod tests {
             p.community_patch_cache(),
             p.pending_restart(),
             p.control_bar_state(),
+            p.content_channels(),
             p.installed_exe(),
             p.replaced_exe(),
         ] {

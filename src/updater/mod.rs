@@ -30,6 +30,7 @@ pub mod plan;
 pub mod prepare;
 pub mod result;
 pub mod runtime;
+pub mod v2;
 
 use std::{
     io,

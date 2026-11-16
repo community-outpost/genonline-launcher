@@ -480,6 +480,21 @@ list every release ever published, append-only:
 6. An update is required for each component whose installed release differs from the target, or
    whose quick verify (8) finds a managed file changed.
 
+**Implemented (phase A):** steps 2 to 4 as a library, `updater::v2` (`V2Client::check`), not yet
+called by the home or the install. The pointer and its `.minisig`, then the client manifest
+(`.minisig` required) and each official pack manifest (`.minisig` verified when served, a 404
+means none) are fetched with fallback per request over all bases: https only, no redirects, no
+proxy, 64 KiB for pointers, 16 MiB for manifests, connect 10 s, total 20 s per pointer or
+signature request and 60 s per manifest. The signature is verified before anything in a pointer
+is read. Release manifest checks: the pinned `sha256`, the release-key signature, `format`,
+`type`, `component`, `id`, `min_launcher`, 8-digit hex `crc` values, every path through
+`extract::checked_name`, case-insensitive uniqueness (for packs over `files`, variants and
+options together), a 64-digit `sha256` per file, and each pack's `data_format` in the client's
+`data_formats`. The highest accepted `sequence` per channel is stored in
+`%LOCALAPPDATA%\GeneralsOnline\content-channels.json` (atomically, only after a fully valid
+check). Not built: the manifest cache (each check fetches the manifests), the scope check of 3.1
+and 3.2, steps 1, 5 and 6, and everything from 6.2 on (phase B).
+
 ### 6.2 Download
 
 1. Plan: for each file of each target release, skip it if its body is already in the hard-link
@@ -533,6 +548,15 @@ Removing it is a button in Options.
 
 Each base's answer is classified; the overall result is the best one over all bases.
 
+**Implemented (phase A):** `updater::v2::Outcome`. The ranking, best first, is valid, launcher too
+old (6.7), stale, unreachable, invalid, so an invalid answer from one base and no answer from
+another means unreachable. The check stops at the first valid pointer; the result of its client
+and pack manifests (each with fallback over all bases) is the result of the check. A pointer
+whose `.minisig` cannot be fetched counts as unreachable; a pointer signed by a trusted key that
+fails a field rule (ids or names outside `[A-Za-z0-9._-]`, a `sha256` that is not 64 hex digits,
+a malformed `expires`, a pack named twice) is invalid. An object that fails its hash belongs to
+phase B. Nothing reacts to the outcome yet.
+
 | Class | Cases | Launcher behaviour |
 |---|---|---|
 | **valid** | 6.1 step 3 holds | Update if needed (mandatory), then Play. |
@@ -559,6 +583,11 @@ no newer launcher release can be found, the home offers **Retry launcher update*
 and an explicit "Play offline" only while the server is unreachable, the rule of mandatory updates.
 A signature by an unknown key id is **invalid** too; the launcher also checks for a self-update
 then, since key rotation (11.1) ships through it.
+
+**Implemented (phase A):** an unknown `format` (pointer or manifest, read only after its signature
+or pin verified) or a `min_launcher` above this launcher is `Outcome::LauncherTooOld`;
+`Outcome::launcher_event` maps it to `main_page::Event::LauncherTooOld`, which nothing dispatches
+yet.
 
 Since the launcher's own release is checked before every game check anyway, 6.7 is normally only
 reached when a client release requires a launcher that is not published yet, or when the launcher
@@ -923,6 +952,11 @@ patch_pack verify --publish <dir>                              # full self-check
   `installer/content-channel.key.pub`), each as a list of trusted key ids. Rotation: ship a
   launcher that trusts the current and the next key, then sign with the next key. Revocation is a
   launcher update that drops a key id.
+- **Implemented (phase A):** both files exist and are compiled in (`updater::v2::RELEASE_KEYS`,
+  `CHANNEL_KEYS`). Each holds minisign public keys, one per line (a `minisign.pub` can be pasted
+  whole: its `untrusted comment:` line and `#` lines are skipped). They ship with no key, which
+  keeps v2 off whatever the configuration says. A signature must be a prehashed minisign
+  signature by a key of the right list; another key id is invalid.
 
 ### 11.2 What must be signed
 
@@ -1030,6 +1064,10 @@ need administrator rights into one prompt is in [`LAUNCHER_LIFECYCLE.md`](LAUNCH
 - The Rust launcher uses v2 when `content_format` in `updater.settings.json` is `v2` **and** the
   installed client reports the pack-aware data layer and `-setCwd` support (its `-describe`
   output, 6.8); the legacy code path stays until cutover, behind that switch.
+- **Implemented (phase A):** `content_format` exists, `"legacy"` in the shipped configuration;
+  `legacy` and `v2` are the only values that parse. Only `updater::v2::enabled` reads it, and it
+  also needs both key lists (11.1) to hold a key; the `-describe` condition belongs to phase B.
+  The legacy check, download and install do not read it and are unchanged.
 - The C# launcher only knows the retail game folder. A player who goes back to it gets a full
   legacy reinstall there, which is safe: old clients ignore the folders under `%LOCALAPPDATA%`,
   and a new client never reads `settings.json`: without `client.json` it uses its built-in
@@ -1040,7 +1078,7 @@ need administrator rights into one prompt is in [`LAUNCHER_LIFECYCLE.md`](LAUNCH
 The pointer decides what to install. The gate (IEEE CRC-32 of `genonline_zerohour.exe`) becomes a
 consistency check: if it differs from the live client release's `exe_file_crc32`, the launcher
 re-fetches the pointer once (bypassing caches) and then shows "the server expects a different
-version, try again shortly". See open question 3.
+version, try again shortly". See open question 3. Phase A: the v2 check does not consult the gate.
 
 ## 14. Open questions
 

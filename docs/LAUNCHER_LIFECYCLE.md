@@ -598,7 +598,7 @@ shipped, so nothing is migrated from it.)
 
 | Path | Owner |
 |---|---|
-| `%LOCALAPPDATA%\GeneralsOnline\` | one folder for the launcher exe (`GenOnlineLauncher.exe`) and its data: `launcher.json` (implemented), `launcher-ui.json`, `queue.json`, `Logs\`, `Updates\`, and rev. 3 `client\`, `packs\`, `store\` |
+| `%LOCALAPPDATA%\GeneralsOnline\` | one folder for the launcher exe (`GenOnlineLauncher.exe`) and its data: `launcher.json` (implemented), `launcher-ui.json`, `queue.json`, `Logs\`, `Updates\`, `content-channels.json` (the highest v2 channel pointer `sequence` accepted per channel, PATCH_FORMAT 5.4; implemented, written only by the v2 check, which nothing calls yet), and rev. 3 `client\`, `packs\`, `store\` |
 | `HKCU\…\Uninstall\GeneralsOnline` | the uninstall entry |
 | `launcher.json` `game_folder` | the game folder the player confirmed (planned; `HKCU\Software\GeneralsOnline\InstallPath` is no longer read) |
 | Retail game folder, Documents data folder | the game and the player; the launcher writes there only as today |
@@ -651,7 +651,7 @@ actions (Repair, the runtime) are refused there too, the plain settings are not.
 | Newer release | The download and "Restarting to update the launcher…", then the new launcher | Blocked until the new launcher runs |
 | Download, signature, version or staging failed, or the replacing copy failed | "Launcher update failed · Try again" with the reason, and **Retry launcher update** | Not blocked (no dead end) when the game check found no game update: **Play anyway** starts the installed game online, "Play offline" while the server is unreachable. A pending game update keeps online play blocked ("Play offline" only while the server is unreachable). Game updates and Repair still wait for a current launcher |
 | The previous run's replacement failed for version X | The same failure; X is **not** retried automatically (no restart loop), a newer release is | As above |
-| Launcher too old (PATCH_FORMAT 6.7) | The update as above; when no newer release can be found, "Launcher update required" and **Retry launcher update**, which checks again | Blocked online; "Play offline" only while the server is unreachable |
+| Launcher too old (PATCH_FORMAT 6.7; the v2 check reports it as `updater::v2::Outcome::LauncherTooOld`, not dispatched until v2 is wired in) | The update as above; when no newer release can be found, "Launcher update required" and **Retry launcher update**, which checks again | Blocked online; "Play offline" only while the server is unreachable |
 | Launcher too old and its update failed | "Launcher update required": "This game release needs a newer launcher. Download the latest launcher from the Generals Online website." | Blocked online (no "Play anyway"); "Play offline" only while the server is unreachable |
 
 - **No UAC prompt, ever.** The launcher, its staging folder and the uninstall entry are per user

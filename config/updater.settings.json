@@ -1,4 +1,5 @@
 {
+  "content_format": "legacy",
   "content_sources": {
     "base_urls": [
       "https://cdn.playgenerals.online/",
