@@ -114,7 +114,13 @@ impl ShortcutWriter for SystemShortcuts {
                 format!("{} is not in the shortcut folders", link.display()),
             ));
         }
-        write_link(link, target)
+        // An existing link keeps its arguments, description, hotkey and window state; only a
+        // missing one is created from scratch.
+        if link.is_file() {
+            retarget_link(link, target)
+        } else {
+            write_link(link, target)
+        }
     }
 
     fn link_folders(&self) -> Vec<PathBuf> {
@@ -162,8 +168,8 @@ mod com {
         pub set_description: unsafe extern "system" fn(*mut c_void, *const u16) -> HRESULT,
         pub get_working_directory: usize,
         pub set_working_directory: unsafe extern "system" fn(*mut c_void, *const u16) -> HRESULT,
-        pub get_arguments: usize,
-        pub set_arguments: usize,
+        pub get_arguments: unsafe extern "system" fn(*mut c_void, *mut u16, i32) -> HRESULT,
+        pub set_arguments: unsafe extern "system" fn(*mut c_void, *const u16) -> HRESULT,
         pub get_hotkey: usize,
         pub set_hotkey: usize,
         pub get_show_cmd: usize,
@@ -325,6 +331,94 @@ pub fn read_link(link: &Path) -> io::Result<Option<PathBuf>> {
     })
 }
 
+/// Points the existing shell link at `link` at `target` (its folder as the working directory,
+/// its icon) and keeps everything else the link holds: the command-line arguments (`-win`,
+/// `-quickstart`, …), the description, the hotkey and the window state.
+#[cfg(windows)]
+pub fn retarget_link(link: &Path, target: &Path) -> io::Result<()> {
+    use com::check;
+
+    /// `STGM_READWRITE`.
+    const READ_WRITE: u32 = 2;
+    let target_w = wide(target.as_os_str());
+    let folder_w = wide(target.parent().unwrap_or(target).as_os_str());
+    let link_w = wide(link.as_os_str());
+    com::with_shell_link(|link_obj, vtbl, file_obj, file_vtbl| {
+        // SAFETY: the pointers and vtables come from `with_shell_link`; every string is a
+        // NUL-terminated buffer that outlives the call using it.
+        unsafe {
+            check(
+                (file_vtbl.load)(file_obj, link_w.as_ptr(), READ_WRITE),
+                "Load",
+            )?;
+            check((vtbl.set_path)(link_obj, target_w.as_ptr()), "SetPath")?;
+            check(
+                (vtbl.set_working_directory)(link_obj, folder_w.as_ptr()),
+                "SetWorkingDirectory",
+            )?;
+            check(
+                (vtbl.set_icon_location)(link_obj, target_w.as_ptr(), 0),
+                "SetIconLocation",
+            )?;
+            check((file_vtbl.save)(file_obj, link_w.as_ptr(), 1), "Save")
+        }
+    })
+}
+
+/// The command-line arguments the shell link at `link` passes (`IShellLinkW::GetArguments`).
+#[cfg(windows)]
+pub fn link_arguments(link: &Path) -> io::Result<String> {
+    use com::check;
+
+    /// `STGM_READ`.
+    const READ: u32 = 0;
+    /// `INFOTIPSIZE`, the most a link's arguments hold.
+    const CAPACITY: usize = 1024;
+    let link_w = wide(link.as_os_str());
+    com::with_shell_link(|link_obj, vtbl, file_obj, file_vtbl| {
+        let mut buffer = vec![0u16; CAPACITY];
+        // SAFETY: as in `read_link`; `buffer` holds `CAPACITY` characters, the size passed.
+        unsafe {
+            check((file_vtbl.load)(file_obj, link_w.as_ptr(), READ), "Load")?;
+            check(
+                (vtbl.get_arguments)(link_obj, buffer.as_mut_ptr(), CAPACITY as i32),
+                "GetArguments",
+            )?;
+        }
+        let len = buffer.iter().position(|&c| c == 0).unwrap_or(0);
+        Ok(String::from_utf16_lossy(&buffer[..len]))
+    })
+}
+
+/// Sets the command-line arguments of the existing shell link at `link`.
+#[cfg(windows)]
+pub fn set_link_arguments(link: &Path, arguments: &str) -> io::Result<()> {
+    use com::check;
+
+    const READ_WRITE: u32 = 2;
+    let link_w = wide(link.as_os_str());
+    let arguments_w = wide(std::ffi::OsStr::new(arguments));
+    com::with_shell_link(|link_obj, vtbl, file_obj, file_vtbl| {
+        // SAFETY: as in `retarget_link`.
+        unsafe {
+            check(
+                (file_vtbl.load)(file_obj, link_w.as_ptr(), READ_WRITE),
+                "Load",
+            )?;
+            check(
+                (vtbl.set_arguments)(link_obj, arguments_w.as_ptr()),
+                "SetArguments",
+            )?;
+            check((file_vtbl.save)(file_obj, link_w.as_ptr(), 1), "Save")
+        }
+    })
+}
+
+#[cfg(not(windows))]
+pub fn retarget_link(_link: &Path, _target: &Path) -> io::Result<()> {
+    write_link(_link, _target)
+}
+
 #[cfg(not(windows))]
 pub fn write_link(_link: &Path, _target: &Path) -> io::Result<()> {
     Err(io::Error::new(
@@ -421,7 +515,11 @@ mod tests {
         };
         same(shortcuts.target(&link).unwrap(), &old);
 
+        // The old shortcut's command-line flags (windowed mode, quick start) are the player's:
+        // the takeover keeps every one of them.
+        set_link_arguments(&link, "-win -quickstart").unwrap();
         shortcuts.write_at(&link, &new).unwrap();
+        assert_eq!(link_arguments(&link).unwrap(), "-win -quickstart");
         // Same name and place, the new target.
         assert!(link.is_file());
         same(shortcuts.target(&link).unwrap(), &new);

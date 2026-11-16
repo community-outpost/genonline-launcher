@@ -2865,6 +2865,32 @@ mod tests {
         assert!(system.shortcuts_written().is_empty());
     }
 
+    /// The old C# launcher's launcher.json, exactly as its Options page wrote it
+    /// (`SaveWindowedToLauncherJson`: System.Text.Json, indented): windowed mode and the
+    /// windowed resolution carry over to the new launcher.
+    #[test]
+    fn an_upgrade_keeps_the_old_launchers_windowed_mode() {
+        let fx = fixture();
+        fs::create_dir_all(fx.paths.old_launcher_json().parent().unwrap()).unwrap();
+        fs::write(
+            fx.paths.old_launcher_json(),
+            "{\r\n  \"prefer_experiemental_client\": true,\r\n  \"windowed\": true,\r\n  \"windowed_width\": 1600,\r\n  \"windowed_height\": 900\r\n}",
+        )
+        .unwrap();
+        let (outcome, _) = install(&fx, &upgrade(&fx, false, None), &FakeSystem::accepting());
+        assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
+        let launcher = LauncherSettingsFile::load_or_create(&fx.paths.launcher_json()).unwrap();
+        assert!(
+            launcher.windowed,
+            "{}",
+            fs::read_to_string(fx.paths.launcher_json()).unwrap()
+        );
+        assert_eq!(
+            (launcher.resolution_width, launcher.resolution_height),
+            (1600, 900)
+        );
+    }
+
     /// S3: the game folder and the anti-cheat choice carry over: the Zero Hour folder is saved
     /// again, settings.json stays byte for byte, and the old launcher.json moves at Install.
     #[test]

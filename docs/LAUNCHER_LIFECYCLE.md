@@ -339,7 +339,7 @@ update's `delete_before_update` rule. A `--data-dir` sandbox never touches a gam
 
 **Shortcuts carry over.** An upgrade does not ask about shortcuts: it keeps the ones the old
 launcher left and points them at the new exe. A shortcut in the player's own Start menu, desktop
-or pinned taskbar is rewritten in place (same name and location, new target, the new icon), so a
+or pinned taskbar is rewritten in place (same name and location, new target, the new icon; its command-line flags such as `-win`, its description, hotkey and window state stay), so a
 pinned taskbar icon stays pinned and opens the new launcher. An all-users shortcut
 from the Inno install is replaced by a per-user shortcut in the same place (desktop or Start menu)
 and the all-users one is removed in the `retire_old_launcher_machine` job, because other accounts
