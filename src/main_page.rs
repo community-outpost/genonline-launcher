@@ -82,8 +82,14 @@ pub enum Update {
     Verifying(Offer),
     /// The UAC prompt for the helper is open.
     WaitingForPermission(Offer),
-    /// The helper is applying (started by this launcher, or found holding the update lock).
+    /// The elevated helper is applying (started by this launcher): the launcher closes for it.
     Applying(Option<Offer>),
+    /// The launcher applies the update itself, unelevated (a writable game folder, nothing that
+    /// needs an administrator): it stays open and checks again afterwards.
+    Installing(Option<Offer>),
+    /// Another process holds the update lock (an update helper is applying): checked again every
+    /// few seconds until it is free.
+    OtherUpdateRunning,
     /// The last attempt failed. `restored`: the installation is exactly as before.
     Failed {
         offer: Option<Offer>,
@@ -93,6 +99,9 @@ pub enum Update {
     },
     /// An interrupted update left a journal that needs administrator rights to undo.
     RecoveryNeeded,
+    /// An interrupted update left a journal that cannot be used (corrupt, for other folders, or
+    /// refused): "Repair the game" sets it aside and reinstalls the release.
+    JournalUnusable,
 }
 
 impl Update {
@@ -104,6 +113,8 @@ impl Update {
                 | Self::Verifying(_)
                 | Self::WaitingForPermission(_)
                 | Self::Applying(_)
+                | Self::Installing(_)
+                | Self::OtherUpdateRunning
         )
     }
 
@@ -113,7 +124,9 @@ impl Update {
             | Self::Downloading { offer, .. }
             | Self::Verifying(offer)
             | Self::WaitingForPermission(offer) => Some(offer),
-            Self::Applying(offer) | Self::Failed { offer, .. } => offer.as_ref(),
+            Self::Applying(offer) | Self::Installing(offer) | Self::Failed { offer, .. } => {
+                offer.as_ref()
+            }
             _ => None,
         }
     }
@@ -231,6 +244,8 @@ pub enum Primary {
     Retry,
     /// "Restore installation".
     Restore,
+    /// "Repair the game": the interrupted update's journal cannot be used.
+    RepairGame,
     /// "Update launcher": a newer launcher is required and could not start by itself yet.
     UpdateLauncher,
     /// "Retry launcher update": the launcher update failed, or the launcher is too old and no
@@ -277,6 +292,8 @@ pub enum RecoveryCheck {
     Busy,
     /// The journal could not be undone without administrator rights.
     NeedsElevation,
+    /// The journal cannot be used at all (corrupt, written for other folders, or refused).
+    Unusable,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -332,6 +349,12 @@ pub enum Event {
     UpdateProgress(Progress),
     /// The helper was started; the launcher exits so it can apply.
     HelperStarted,
+    /// No elevation is needed: the launcher applies the prepared update itself now.
+    InstallingHere,
+    /// The launcher applied the update itself and it succeeded.
+    UpdateInstalled,
+    /// The timer after a held update lock (`Effect::ScheduleBusyRecheck`).
+    BusyRecheck,
     /// Preparing failed or was cancelled (`cancelled`: back to the offer, no error).
     UpdateFailed {
         message: String,
@@ -403,6 +426,8 @@ pub enum Effect {
     ExitForHelper,
     /// Start the elevated helper in recovery mode.
     StartRecovery,
+    /// Another update holds the lock: send `Event::BusyRecheck` in a few seconds.
+    ScheduleBusyRecheck,
     /// Download and verify the runtime installer, then start the elevated helper for it.
     StartRuntimeInstall(RuntimeAction),
     /// Read the launcher release manifest (`selfupdate`).
@@ -467,6 +492,12 @@ impl MainPage {
             )
     }
 
+    /// The launcher's own update failed, and the game check did not say this launcher is too old
+    /// for the release: the installed game may still start ("Play anyway", audit M9).
+    fn launcher_failed_softly(&self) -> bool {
+        !self.launcher_too_old && matches!(self.launcher, LauncherUpdate::Failed { .. })
+    }
+
     /// The launcher update can be started (or the too-old launcher checked again) by a click.
     fn launcher_retry(&self) -> bool {
         matches!(
@@ -492,7 +523,9 @@ impl MainPage {
             && self.network != Network::Checking
             && !self.busy()
             && self.launcher != LauncherUpdate::Checking
-            && (!self.launcher_blocks() || self.network == Network::Unavailable)
+            && (!self.launcher_blocks()
+                || self.network == Network::Unavailable
+                || self.launcher_failed_softly())
     }
 
     /// The primary button and whether it is enabled (spec 13.5 "Primary button").
@@ -512,6 +545,7 @@ impl MainPage {
             Update::Available(_) => (Primary::Update, true),
             Update::Failed { .. } => (Primary::Retry, true),
             Update::RecoveryNeeded => (Primary::Restore, true),
+            Update::JournalUnusable => (Primary::RepairGame, true),
             // Play waits for the update check.
             Update::Checking => (Primary::Play, false),
             update if update.in_progress() => (Primary::Busy, false),
@@ -534,6 +568,8 @@ impl MainPage {
             // unreachable (never during the check or the update itself).
             return if self.launcher_retry() && self.network == Network::Unavailable {
                 (Secondary::PlayOffline, self.can_play())
+            } else if self.launcher_failed_softly() {
+                (Secondary::PlayAnyway, self.can_play())
             } else {
                 (Secondary::None, false)
             };
@@ -546,7 +582,9 @@ impl MainPage {
             }
             Update::Available(_) | Update::Failed { .. } => (Secondary::None, false),
             Update::Downloading { .. } | Update::Verifying(_) => (Secondary::Cancel, true),
-            Update::RecoveryNeeded => (Secondary::PlayAnyway, self.can_play()),
+            Update::RecoveryNeeded | Update::JournalUnusable => {
+                (Secondary::PlayAnyway, self.can_play())
+            }
             _ => match self.runtime {
                 RuntimeState::Installing {
                     stage: RuntimeStage::Downloading { .. } | RuntimeStage::Verifying,
@@ -707,7 +745,7 @@ impl MainPage {
                 match (&mut self.update, offer) {
                     // Keep showing a failure (with its retry) or a pending recovery.
                     (Update::Failed { offer: slot, .. }, offer) => *slot = offer,
-                    (Update::RecoveryNeeded, _) => {}
+                    (Update::RecoveryNeeded | Update::JournalUnusable, _) => {}
                     (update, _) if update.in_progress() => {}
                     (update, Some(offer)) => *update = Update::Available(offer),
                     (update, None) => *update = Update::UpToDate,
@@ -740,7 +778,19 @@ impl MainPage {
                 }
             }
             Event::UpdateProgress(progress) => {
-                if !self.update.in_progress() || matches!(self.update, Update::Applying(_)) {
+                // The launcher's own apply goes on to the prompt only when a file needed
+                // administrator rights after all; nothing else steps back from it.
+                let to_prompt = matches!(
+                    (&self.update, &progress),
+                    (Update::Installing(_), Progress::WaitingForPermission)
+                );
+                if !self.update.in_progress()
+                    || matches!(
+                        self.update,
+                        Update::Applying(_) | Update::OtherUpdateRunning
+                    )
+                    || (matches!(self.update, Update::Installing(_)) && !to_prompt)
+                {
                     return effects;
                 }
                 let Some(offer) = self.update.offer().cloned() else {
@@ -760,6 +810,38 @@ impl MainPage {
                 if self.update.in_progress() {
                     self.update = Update::Applying(self.update.offer().cloned());
                     effects.push(Effect::ExitForHelper);
+                }
+            }
+            Event::InstallingHere => {
+                // Only from the preparing steps of this launcher's own attempt.
+                if matches!(
+                    self.update,
+                    Update::Downloading { .. }
+                        | Update::Verifying(_)
+                        | Update::WaitingForPermission(_)
+                        | Update::Installing(_)
+                ) {
+                    self.update = Update::Installing(self.update.offer().cloned());
+                }
+            }
+            Event::UpdateInstalled => {
+                if matches!(self.update, Update::Installing(_)) {
+                    // The files changed: read the facts again, then the check confirms the
+                    // release (and "Update and play" waits for it).
+                    self.update = Update::Idle;
+                    effects.push(Effect::RefreshHome);
+                    self.start_check(&mut effects);
+                }
+            }
+            Event::BusyRecheck => {
+                if self.update == Update::OtherUpdateRunning {
+                    if self.game_running || self.check_in_flight {
+                        effects.push(Effect::ScheduleBusyRecheck);
+                    } else {
+                        self.check_in_flight = true;
+                        self.update = Update::Checking;
+                        effects.push(Effect::CheckUpdates);
+                    }
                 }
             }
             Event::UpdateFailed { message, cancelled } => {
@@ -815,8 +897,12 @@ impl MainPage {
                         };
                     }
                 }
-                RecoveryCheck::Busy => self.update = Update::Applying(None),
+                RecoveryCheck::Busy => {
+                    self.update = Update::OtherUpdateRunning;
+                    effects.push(Effect::ScheduleBusyRecheck);
+                }
                 RecoveryCheck::NeedsElevation => self.update = Update::RecoveryNeeded,
+                RecoveryCheck::Unusable => self.update = Update::JournalUnusable,
             },
             Event::RecoveryRequested => {
                 if self.update == Update::RecoveryNeeded && !self.game_running {
@@ -1330,6 +1416,160 @@ mod tests {
         assert_eq!(page.primary(), (Primary::Busy, false));
     }
 
+    #[test]
+    fn an_unusable_journal_offers_a_repair_instead_of_restore() {
+        let mut page = checking_updates();
+        page.reduce(stats());
+        assert!(
+            page.reduce(Event::Recovery(RecoveryCheck::Unusable))
+                .is_empty()
+        );
+        page.reduce(Event::UpdateChecked(Some(offer())));
+        assert_eq!(page.update, Update::JournalUnusable);
+        assert_eq!(page.primary(), (Primary::RepairGame, true));
+        assert_eq!(page.secondary(), (Secondary::PlayAnyway, true));
+        assert_eq!(page.auto_launch(), AutoLaunch::Cancel);
+        // Restore (the elevated recovery) is not offered for it: it would fail again.
+        assert!(page.reduce(Event::RecoveryRequested).is_empty());
+        // "Repair the game" is the repair flow (which sets the journal aside).
+        assert_eq!(
+            page.reduce(Event::RepairRequested),
+            [Effect::StartUpdate { repair: true }]
+        );
+        assert!(matches!(
+            page.update,
+            Update::Downloading {
+                offer: Offer { repair: true, .. },
+                ..
+            }
+        ));
+        // A repair that fails to download keeps a retry that repairs again.
+        page.reduce(Event::UpdateFailed {
+            message: "offline".into(),
+            cancelled: false,
+        });
+        assert_eq!(
+            page.reduce(Event::UpdateRequested),
+            [Effect::StartUpdate { repair: true }]
+        );
+        // A journal that needs administrator rights still offers Restore.
+        let mut elevated = checking_updates();
+        elevated.reduce(Event::Recovery(RecoveryCheck::NeedsElevation));
+        assert_eq!(elevated.primary(), (Primary::Restore, true));
+    }
+
+    #[test]
+    fn a_held_update_lock_is_checked_again_until_it_is_free() {
+        let mut page = checking_updates();
+        page.reduce(stats());
+        assert_eq!(
+            page.reduce(Event::Recovery(RecoveryCheck::Busy)),
+            [Effect::ScheduleBusyRecheck]
+        );
+        page.reduce(Event::UpdateChecked(None));
+        assert_eq!(page.update, Update::OtherUpdateRunning);
+        assert_eq!(page.primary(), (Primary::Busy, false));
+        assert!(!page.can_play());
+        // The timer: the check runs again (the recovery first).
+        assert_eq!(page.reduce(Event::BusyRecheck), [Effect::CheckUpdates]);
+        assert_eq!(page.update, Update::Checking);
+        // Still held: wait again.
+        assert_eq!(
+            page.reduce(Event::Recovery(RecoveryCheck::Busy)),
+            [Effect::ScheduleBusyRecheck]
+        );
+        page.reduce(Event::UpdateChecked(None));
+        // While the game runs the timer only waits again.
+        page.reduce(Event::GameRunning(true));
+        assert_eq!(
+            page.reduce(Event::BusyRecheck),
+            [Effect::ScheduleBusyRecheck]
+        );
+        page.reduce(Event::GameRunning(false));
+        page.reduce(Event::LauncherChecked(None));
+        page.reduce(stats());
+        assert_eq!(page.reduce(Event::BusyRecheck), [Effect::CheckUpdates]);
+        // Free: the normal result.
+        assert!(
+            page.reduce(Event::Recovery(RecoveryCheck::Clean))
+                .is_empty()
+        );
+        page.reduce(Event::UpdateChecked(None));
+        assert_eq!(page.update, Update::UpToDate);
+        assert_eq!(page.primary(), (Primary::Play, true));
+        // A stray tick after that does nothing.
+        assert!(page.reduce(Event::BusyRecheck).is_empty());
+    }
+
+    #[test]
+    fn an_update_applied_by_the_launcher_itself_checks_again_without_closing() {
+        let mut page = checking_updates();
+        page.reduce(stats());
+        page.reduce(Event::UpdateChecked(Some(offer())));
+        page.reduce(Event::UpdateRequested);
+        page.reduce(Event::UpdateProgress(Progress::Verifying));
+        // No UAC prompt: installing here, never "exit for the helper".
+        assert!(page.reduce(Event::InstallingHere).is_empty());
+        assert_eq!(page.update, Update::Installing(Some(offer())));
+        assert_eq!(page.primary(), (Primary::Busy, false));
+        assert_eq!(page.secondary(), (Secondary::None, false));
+        assert!(page.busy() && !page.can_play());
+        // Nothing cancels the apply itself.
+        assert!(page.reduce(Event::CancelRequested).is_empty());
+        assert_eq!(
+            page.reduce(Event::UpdateInstalled),
+            [Effect::RefreshHome, Effect::CheckUpdates]
+        );
+        page.reduce(Event::Recovery(RecoveryCheck::Clean));
+        page.reduce(Event::UpdateChecked(None));
+        assert_eq!(page.update, Update::UpToDate);
+        assert_eq!(page.primary(), (Primary::Play, true));
+        // A failed in-process apply is reported like the helper's.
+        let mut failed = checking_updates();
+        failed.reduce(Event::UpdateChecked(Some(offer())));
+        failed.reduce(Event::UpdateRequested);
+        failed.reduce(Event::InstallingHere);
+        failed.reduce(Event::LastUpdateFailed {
+            message: "disk full".into(),
+            restored: true,
+        });
+        assert!(matches!(
+            failed.update,
+            Update::Failed {
+                stage: FailureStage::Install,
+                restored: true,
+                ..
+            }
+        ));
+        assert_eq!(failed.primary(), (Primary::Retry, true));
+        assert_eq!(
+            failed.reduce(Event::UpdateRequested),
+            [Effect::StartUpdate { repair: false }]
+        );
+        // A file needed administrator rights after all: the prompt, then the helper as before.
+        let mut fallback = checking_updates();
+        fallback.reduce(Event::UpdateChecked(Some(offer())));
+        fallback.reduce(Event::UpdateRequested);
+        fallback.reduce(Event::InstallingHere);
+        fallback.reduce(Event::UpdateProgress(Progress::Downloading {
+            received: 1,
+            total: 2,
+        }));
+        assert_eq!(fallback.update, Update::Installing(Some(offer())));
+        fallback.reduce(Event::UpdateProgress(Progress::WaitingForPermission));
+        assert_eq!(fallback.update, Update::WaitingForPermission(offer()));
+        assert_eq!(
+            fallback.reduce(Event::HelperStarted),
+            [Effect::ExitForHelper]
+        );
+        // A late step of an earlier attempt never turns another update's lock into this one.
+        let mut other = checking_updates();
+        other.reduce(Event::Recovery(RecoveryCheck::Busy));
+        other.reduce(Event::InstallingHere);
+        assert_eq!(other.update, Update::OtherUpdateRunning);
+        assert!(other.reduce(Event::UpdateInstalled).is_empty());
+    }
+
     /// The relaunch after "Update and play": entered, checks running.
     fn relaunched() -> MainPage {
         let mut page = MainPage::default();
@@ -1543,7 +1783,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_launcher_update_cannot_be_skipped_while_online() {
+    fn a_failed_launcher_update_offers_play_anyway() {
         let mut page = checking_launcher();
         page.reduce(Event::LauncherChecked(Some(v("1.0.14"))));
         assert!(
@@ -1560,18 +1800,22 @@ mod tests {
             }
         );
         assert_eq!(page.primary(), (Primary::RetryLauncher, true));
-        assert_eq!(page.secondary(), (Secondary::None, false));
         assert!(!page.busy() && page.options_enabled());
+        // Game updates and repairs still wait for a current launcher.
         assert!(page.reduce(Event::UpdateRequested).is_empty());
         assert!(page.reduce(Event::RepairRequested).is_empty());
         assert_eq!(page.auto_launch(), AutoLaunch::Cancel);
-        // Server unreachable: the installed game may start offline, never online.
+        // Online: the installed game starts online through "Play anyway" (no dead end).
+        page.reduce(stats());
+        assert_eq!(page.secondary(), (Secondary::PlayAnyway, true));
+        assert!(page.can_play() && !page.offline());
+        // Server unreachable: the installed game starts offline.
         page.reduce(Event::StatsFailed);
         assert_eq!(page.primary(), (Primary::RetryLauncher, true));
         assert_eq!(page.secondary(), (Secondary::PlayOffline, true));
         assert!(page.can_play() && page.offline());
         page.reduce(stats());
-        assert_eq!(page.secondary(), (Secondary::None, false));
+        assert_eq!(page.secondary(), (Secondary::PlayAnyway, true));
         // Retry reads the release again (it may not be known in this run), then installs it,
         // even though that version failed before.
         assert_eq!(
@@ -1585,15 +1829,34 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_launcher_update_of_a_too_old_launcher_still_blocks_online_play() {
+        // The game check said this launcher cannot apply the release (PATCH_FORMAT 6.7) and the
+        // newer launcher failed to install: no online start, the player is sent to the website.
+        let mut page = entered();
+        page.reduce(stats());
+        page.reduce(Event::LauncherTooOld);
+        page.reduce(Event::LauncherChecked(Some(v("1.0.14"))));
+        page.reduce(Event::LauncherUpdateFailed {
+            message: String::new(),
+        });
+        assert!(page.launcher_too_old);
+        assert_eq!(page.primary(), (Primary::RetryLauncher, true));
+        assert_eq!(page.secondary(), (Secondary::None, false));
+        assert!(!page.can_play());
+        page.reduce(Event::StatsFailed);
+        assert_eq!(page.secondary(), (Secondary::PlayOffline, true));
+    }
+
+    #[test]
     fn nothing_starts_the_game_online_over_a_blocked_launcher() {
         // Every launch path (Play, the Retry of a launch error, Update and play) goes through
-        // `can_play`: online it stays false while the launcher is not current.
+        // `can_play`: online it stays false while the launcher is being checked, updated or is
+        // waiting. A failed launcher update is the exception: "Play anyway" (above).
         let mut failed = checking_launcher();
         failed.reduce(Event::LauncherChecked(Some(v("1.0.14"))));
         failed.reduce(Event::LauncherUpdateFailed {
             message: String::new(),
         });
-        assert!(!failed.can_play());
         let mut waiting = checking_launcher();
         waiting.reduce(Event::GameRunning(true));
         waiting.reduce(Event::LauncherChecked(Some(v("1.0.14"))));

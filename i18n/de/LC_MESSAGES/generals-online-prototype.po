@@ -431,8 +431,16 @@ msgid "An update was interrupted"
 msgstr "Ein Update wurde unterbrochen"
 
 #: src/text.rs
+msgid "Another update is being installed"
+msgstr "Ein anderes Update wird installiert"
+
+#: src/text.rs
 msgid "Another update is being installed."
 msgstr "Ein anderes Update wird gerade installiert."
+
+#: src/text.rs
+msgid "Another update is running"
+msgstr "Ein anderes Update läuft"
 
 #: src/text.rs
 msgid "Anti-cheat files missing"
@@ -659,6 +667,14 @@ msgid "Installs a small Windows service."
 msgstr "Installiert einen kleinen Windows-Dienst."
 
 #: src/text.rs
+msgid "Its record is unusable. Repair the game reinstalls the current release; the record is kept next to the game."
+msgstr "Sein Protokoll ist unbrauchbar. „Spiel reparieren“ installiert die aktuelle Version neu; das Protokoll bleibt neben dem Spiel erhalten."
+
+#: src/text.rs
+msgid "Keep the launcher open until it is done"
+msgstr "Lass den Launcher geöffnet, bis es fertig ist"
+
+#: src/text.rs
 msgid "Launch failed"
 msgstr "Start fehlgeschlagen"
 
@@ -761,6 +777,10 @@ msgstr "Reparieren"
 #: src/text.rs
 msgid "Repair is not available while the game runs or an update is being installed."
 msgstr "Die Reparatur ist nicht möglich, solange das Spiel läuft oder ein Update installiert wird."
+
+#: src/text.rs
+msgid "Repair the game"
+msgstr "Spiel reparieren"
 
 #: src/text.rs
 msgid "Repairing · {percent}%"
@@ -919,6 +939,14 @@ msgid "The game runtime download was damaged (size or checksum mismatch). Try ag
 msgstr "Der Download der Spiel-Laufzeit war beschädigt (Größe oder Prüfsumme falsch). Versuche es erneut."
 
 #: src/text.rs
+msgid "The interrupted update cannot be undone"
+msgstr "Das unterbrochene Update kann nicht rückgängig gemacht werden"
+
+#: src/text.rs
+msgid "The launcher checks again every few seconds and continues when it is done."
+msgstr "Der Launcher prüft alle paar Sekunden erneut und macht weiter, sobald es fertig ist."
+
+#: src/text.rs
 msgid "The launcher restarts when it is done"
 msgstr "Der Launcher startet danach neu"
 
@@ -957,6 +985,10 @@ msgstr "Das Update wurde abgelehnt, weil es außerhalb der Spielordner schreiben
 #: src/text.rs
 msgid "This action is not available on this page."
 msgstr "Diese Aktion ist auf dieser Seite nicht verfügbar."
+
+#: src/text.rs
+msgid "This game release needs a newer launcher. Download the latest launcher from the Generals Online website."
+msgstr "Diese Spielversion braucht einen neueren Launcher. Lade den neuesten Launcher von der Generals-Online-Website herunter."
 
 #: src/text.rs
 msgid "This game release needs a newer launcher. Retry checks for it again."

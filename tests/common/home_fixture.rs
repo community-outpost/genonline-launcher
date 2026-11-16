@@ -47,6 +47,12 @@ pub enum Upd {
     Recovery,
     /// The manifest could not be loaded.
     ServiceDown,
+    /// The launcher applies the update itself (writable game folder, no prompt).
+    InstallingHere,
+    /// Another update holds the update lock.
+    OtherUpdate,
+    /// An interrupted update left a journal that cannot be used: "Repair the game".
+    Unusable,
 }
 
 impl Upd {
@@ -103,6 +109,17 @@ impl Upd {
             }
             Self::Recovery => {
                 page.reduce(Event::Recovery(RecoveryCheck::NeedsElevation));
+            }
+            Self::InstallingHere => {
+                page.reduce(Event::UpdateRequested);
+                page.reduce(Event::UpdateProgress(Progress::Verifying));
+                page.reduce(Event::InstallingHere);
+            }
+            Self::OtherUpdate => {
+                page.reduce(Event::Recovery(RecoveryCheck::Busy));
+            }
+            Self::Unusable => {
+                page.reduce(Event::Recovery(RecoveryCheck::Unusable));
             }
             _ => {}
         }
@@ -556,6 +573,27 @@ pub fn home_states() -> Vec<(&'static str, HomeFixture)> {
             "update-service-down",
             HomeFixture {
                 update: Upd::ServiceDown,
+                ..base()
+            },
+        ),
+        (
+            "update-installing-here",
+            HomeFixture {
+                update: Upd::InstallingHere,
+                ..base()
+            },
+        ),
+        (
+            "update-other-running",
+            HomeFixture {
+                update: Upd::OtherUpdate,
+                ..base()
+            },
+        ),
+        (
+            "update-journal-unusable",
+            HomeFixture {
+                update: Upd::Unusable,
                 ..base()
             },
         ),

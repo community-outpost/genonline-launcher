@@ -29,6 +29,7 @@ use generals_online_prototype::{
     updater::{
         self, Cancel, ManifestCheck, Progress, Sources, UpdateClient, UpdateError,
         helper::{self, RunasElevator},
+        inprocess,
         journal::Recovery,
         manifest, prepare, result,
         runtime::{self as vcdownload, RuntimePackage},
@@ -63,6 +64,8 @@ mod window_ui;
 /// The whole update check (manifest, gate, identity) gives up after this: Play stays disabled
 /// while it runs.
 const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(20);
+/// While another process holds the update lock the check runs again after this (audit M7).
+const BUSY_RECHECK_DELAY: Duration = Duration::from_secs(5);
 /// How long "Installing update" stays on screen before the launcher exits for the helper.
 const EXIT_FOR_HELPER_DELAY: Duration = Duration::from_millis(1200);
 /// Sandbox only: serve the manifest and package from this base URL (honoured only together
@@ -136,6 +139,10 @@ struct Shared {
     updates: Option<Arc<UpdateClient>>,
     manifest: Option<ManifestCheck>,
     update_cancel: Option<Cancel>,
+    /// The verified staging of an update whose UAC prompt was declined (or whose helper did not
+    /// start): Retry reuses it when it is the same release and verifies again
+    /// (`prepare::prepare_or_reuse`); the next start's clean-up removes it otherwise.
+    kept_staging: Option<PathBuf>,
     /// The previous helper's report, shown once the home is entered.
     last_result: Option<result::UpdateResult>,
     /// The relaunch after a successful "Update and play": start the game as soon as the home
@@ -716,6 +723,14 @@ fn dispatch(ui: &App, state: &State, event: Event) {
             }
             Effect::ExitForHelper => exit_for_helper(),
             Effect::StartRecovery => spawn_recovery(ui, state),
+            Effect::ScheduleBusyRecheck => {
+                let (weak, state) = (ui.as_weak(), state.clone());
+                Timer::single_shot(BUSY_RECHECK_DELAY, move || {
+                    if let Some(ui) = weak.upgrade() {
+                        dispatch(&ui, &state, Event::BusyRecheck);
+                    }
+                });
+            }
             Effect::StartRuntimeInstall(action) => spawn_runtime_install(ui, state, action),
             Effect::CheckLauncher => selfupdate_ui::check(ui, state),
             Effect::StartLauncherUpdate(version) => selfupdate_ui::start(ui, state, version),
@@ -824,6 +839,11 @@ fn spawn_update_check(ui: &App, state: &State) {
             Ok(Recovery::Nothing | Recovery::Completed) => RecoveryCheck::Clean,
             Ok(Recovery::RolledBack) => RecoveryCheck::RolledBack,
             Err(UpdateError::Busy) => RecoveryCheck::Busy,
+            // No recovery can undo it: "Repair the game" sets it aside (audit M8).
+            Err(error @ UpdateError::JournalUnusable(_)) => {
+                log::warning(updater::AREA, &format!("{error}"));
+                RecoveryCheck::Unusable
+            }
             Err(error) => {
                 log::warning(
                     updater::AREA,
@@ -937,8 +957,35 @@ fn eos_p2p_on(paths: &AppPaths) -> bool {
     )
 }
 
-/// Update or repair: download, verify, extract, copy the helper, then start
-/// it elevated. Progress arrives through a watch channel; the result ends the attempt.
+/// What a game update attempt reports to the home while it runs.
+#[derive(Clone)]
+enum UpdateStep {
+    Progress(Progress),
+    /// No elevation is needed: the launcher applies the update itself now.
+    InstallingHere,
+}
+
+/// How a prepared update was started.
+enum UpdateStart {
+    /// The elevated helper runs it; the launcher closes for it.
+    Helper,
+    /// The launcher applied it itself (`updater::inprocess`), with the helper's report.
+    Applied(result::UpdateResult),
+}
+
+/// The old Inno Setup install's per-machine pieces are on this machine (the elevated helper
+/// retires them after an update). Never looked at in a `--data-dir` sandbox, where the helper
+/// does not retire anything either.
+fn old_machine_install(data_dir: Option<&std::path::Path>) -> bool {
+    data_dir.is_none()
+        && legacy::find_old_install(&legacy::Folders::system(), &legacy::SystemRegistry, &[]).inno
+}
+
+/// Update or repair: download, verify, extract (or reuse the verified download a declined
+/// prompt kept), then apply it here when the game and Documents folders are writable and nothing
+/// needs an administrator (`updater::inprocess`), else start the elevated helper. Progress
+/// arrives through a watch channel; the result ends the attempt. A repair sets an unusable
+/// journal aside.
 fn spawn_update(ui: &App, state: &State, repair: bool) {
     let cancel = Cancel::new();
     let (
@@ -946,13 +993,12 @@ fn spawn_update(ui: &App, state: &State, repair: bool) {
         settings,
         manifest,
         game_dir,
-        documents,
-        local_root,
-        data_dir,
+        paths,
         table,
         runtime,
         with_runtime,
         install_eos,
+        kept,
     ) = {
         let mut s = state.borrow_mut();
         s.update_cancel = Some(cancel.clone());
@@ -962,18 +1008,30 @@ fn spawn_update(ui: &App, state: &State, repair: bool) {
             s.updater.clone(),
             if repair { None } else { s.manifest.clone() },
             launcher,
-            s.paths.documents_data().to_path_buf(),
-            s.paths.local_root().to_path_buf(),
-            s.paths.override_root().map(PathBuf::from),
+            s.paths.clone(),
             s.table.clone(),
             s.runtime.clone(),
             // A missing runtime is staged with the update: one UAC prompt covers both.
             s.page.runtime_needed(),
             eos_p2p_on(&s.paths),
+            s.kept_staging.take(),
         )
     };
-    let (sender, mut receiver) = tokio::sync::watch::channel(None::<Progress>);
+    let documents = paths.documents_data().to_path_buf();
+    let local_root = paths.local_root().to_path_buf();
+    let data_dir = paths.override_root().map(PathBuf::from);
+    let (sender, mut receiver) = tokio::sync::watch::channel(None::<UpdateStep>);
+    // The staging folder the attempt leaves for a retry (set when it is not used up).
+    let leftover = Arc::new(std::sync::Mutex::new(None::<PathBuf>));
+    let keep = leftover.clone();
     let task = runtime.spawn(async move {
+        let set_keep = |staging: Option<PathBuf>| {
+            if let Ok(mut slot) = keep.lock() {
+                *slot = staging;
+            }
+        };
+        // Until it is looked at, a kept download stays kept.
+        set_keep(kept.clone());
         let client = client.ok_or_else(|| UpdateError::Download("no HTTP client".into()))?;
         let game_dir =
             game_dir.ok_or_else(|| UpdateError::InvalidArguments("no game folder".into()))?;
@@ -990,15 +1048,18 @@ fn spawn_update(ui: &App, state: &State, repair: bool) {
         let progress = {
             let sender = sender.clone();
             move |p: Progress| {
-                let _ = sender.send(Some(p));
+                let _ = sender.send(Some(UpdateStep::Progress(p)));
             }
         };
-        let prepared = prepare::prepare(
+        // Reused (verified again) or deleted here; a fresh download otherwise.
+        set_keep(None);
+        let prepared = prepare::prepare_or_reuse(
             &client,
             &check,
             &settings,
             &updates_root,
             &current_exe,
+            kept.as_deref(),
             &progress,
             &cancel,
         )
@@ -1039,38 +1100,108 @@ fn spawn_update(ui: &App, state: &State, repair: bool) {
             prepare::delete_staging(&updates_root, &prepared.staging);
             return Err(UpdateError::GameRunning);
         }
+        // "Update and play": a repair is started from Options and never plays.
+        let play_after = !repair;
+        // Where it runs: here when both folders are writable and nothing needs an administrator
+        // (LAUNCHER_LIFECYCLE §4); any doubt keeps the elevated helper.
+        let needs = inprocess::Needs {
+            install_eac: false,
+            runtime: runtime_action.is_some(),
+            old_machine_install: old_machine_install(data_dir.as_deref()),
+        };
+        let facts = inprocess::probe(
+            &game_dir,
+            &documents,
+            &prepared.staging,
+            data_dir.as_deref(),
+            needs,
+        );
+        let route = inprocess::route(&facts);
+        log::info(
+            updater::AREA,
+            &format!("Update route: {route:?} ({facts:?})"),
+        );
+        if route == inprocess::Route::InProcess {
+            let _ = sender.send(Some(UpdateStep::InstallingHere));
+            let request = prepare::apply_request(&prepared, &game_dir, &documents, install_eos);
+            let (apply_settings, apply_paths, apply_table) =
+                (settings.clone(), paths.clone(), table.clone());
+            let applied = tokio::task::spawn_blocking(move || {
+                inprocess::apply(
+                    &request,
+                    &apply_settings,
+                    &apply_paths,
+                    &updater::apply::SystemEacInstaller,
+                    &|| process::is_game_running(apply_table.as_ref()),
+                    play_after,
+                    repair,
+                )
+            })
+            .await
+            .map_err(|e| UpdateError::Io(std::io::Error::other(e)))?;
+            if applied.report.ok {
+                prepare::delete_staging(&updates_root, &prepared.staging);
+                return Ok(UpdateStart::Applied(applied.report));
+            }
+            // The verified download stays for the retry.
+            set_keep(Some(prepared.staging.clone()));
+            if !applied.needs_elevation {
+                return Ok(UpdateStart::Applied(applied.report));
+            }
+            log::warning(
+                updater::AREA,
+                "A file could not be replaced without administrator rights; asking for them",
+            );
+        }
         progress(Progress::WaitingForPermission);
         log::info(
             updater::AREA,
             "Starting the update helper (administrator permission)",
         );
-        tokio::task::spawn_blocking(move || {
-            prepare::start_helper_with_runtime(
+        let staging = prepared.staging.clone();
+        let started = tokio::task::spawn_blocking(move || {
+            prepare::start_update_helper(
                 &prepared,
-                &game_dir,
-                &documents,
-                false,
-                install_eos,
-                // "Update and play": a repair is started from Options and never plays.
-                !repair,
-                runtime_action,
-                &current_exe,
-                std::process::id(),
-                data_dir.as_deref(),
+                &prepare::UpdateHelper {
+                    target: &game_dir,
+                    documents: &documents,
+                    install_eac: false,
+                    install_eos,
+                    play_after,
+                    runtime: runtime_action,
+                    restart_executable: &current_exe,
+                    parent_pid: std::process::id(),
+                    data_dir: data_dir.as_deref(),
+                    set_aside_journal: repair,
+                },
                 &RunasElevator,
                 &updates_root,
             )
         })
         .await
-        .map_err(|e| UpdateError::Io(std::io::Error::other(e)))?
+        .map_err(|e| UpdateError::Io(std::io::Error::other(e)))?;
+        match started {
+            Ok(()) => Ok(UpdateStart::Helper),
+            Err(error) => {
+                // A declined prompt or a failed start keeps the verified download (audit H2).
+                set_keep(Some(staging));
+                Err(error)
+            }
+        }
     });
     let (weak, shared) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
         while receiver.changed().await.is_ok() {
-            let progress = receiver.borrow_and_update().clone();
+            let step = receiver.borrow_and_update().clone();
             let Some(ui) = weak.upgrade() else { return };
-            if let Some(progress) = progress {
-                dispatch(&ui, &shared, Event::UpdateProgress(progress));
+            match step {
+                Some(UpdateStep::Progress(progress)) => {
+                    dispatch(&ui, &shared, Event::UpdateProgress(progress));
+                }
+                Some(UpdateStep::InstallingHere) => {
+                    dispatch(&ui, &shared, Event::InstallingHere);
+                }
+                None => {}
             }
         }
     });
@@ -1079,9 +1210,36 @@ fn spawn_update(ui: &App, state: &State, repair: bool) {
         let outcome = task.await;
         let Some(ui) = weak.upgrade() else { return };
         let language = state.borrow().session.language;
-        state.borrow_mut().update_cancel = None;
+        {
+            let mut s = state.borrow_mut();
+            s.update_cancel = None;
+            s.kept_staging = leftover.lock().ok().and_then(|mut slot| slot.take());
+        }
+        if matches!(outcome, Ok(Ok(UpdateStart::Applied(_)))) {
+            // The progress task may not have shown this step yet: the result needs it.
+            dispatch(&ui, &state, Event::InstallingHere);
+        }
         let event = match outcome {
-            Ok(Ok(())) => Event::HelperStarted,
+            Ok(Ok(UpdateStart::Helper)) => Event::HelperStarted,
+            Ok(Ok(UpdateStart::Applied(report))) if report.ok => {
+                log::info(
+                    updater::AREA,
+                    &format!("Installed release {} without elevation", report.version),
+                );
+                if report.should_auto_launch() {
+                    // "Update and play": once the check confirms the release (no relaunch).
+                    state.borrow_mut().auto_launch = true;
+                }
+                Event::UpdateInstalled
+            }
+            Ok(Ok(UpdateStart::Applied(report))) => Event::LastUpdateFailed {
+                message: report
+                    .message
+                    .as_deref()
+                    .map(|m| text::helper_failure_text(m, language))
+                    .unwrap_or_default(),
+                restored: report.restored,
+            },
             Ok(Err(UpdateError::Cancelled)) => {
                 log::info(updater::AREA, "Update cancelled");
                 Event::UpdateFailed {
@@ -2057,6 +2215,7 @@ fn run() -> Result<(), String> {
         updates,
         manifest: None,
         update_cancel: None,
+        kept_staging: None,
         last_result,
         auto_launch: false,
         patch_watcher: None,
@@ -2862,6 +3021,8 @@ fn press_primary(ui: &App, shared: &State) {
         Primary::Play | Primary::PlayOffline => launch_game(ui, shared),
         Primary::Update | Primary::Retry => dispatch(ui, shared, Event::UpdateRequested),
         Primary::Restore => dispatch(ui, shared, Event::RecoveryRequested),
+        // The repair sets the unusable journal aside (`spawn_update`).
+        Primary::RepairGame => dispatch(ui, shared, Event::RepairRequested),
         Primary::UpdateLauncher | Primary::RetryLauncher => {
             dispatch(ui, shared, Event::LauncherUpdateRequested)
         }

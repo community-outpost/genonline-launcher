@@ -603,7 +603,40 @@ pub enum Recovery {
 }
 
 fn corrupt(detail: impl std::fmt::Display) -> UpdateError {
-    UpdateError::UnsafePath(format!("the update journal cannot be used: {detail}"))
+    UpdateError::JournalUnusable(detail.to_string())
+}
+
+/// Reads and checks the journal without changing anything: `Err(UpdateError::JournalUnusable)`
+/// when it is corrupt, written for other folders or refused, which no recovery (elevated or not)
+/// can change. Used where the update lock cannot be taken (a folder this account cannot write).
+pub fn check(install: &Path, documents: &Path) -> Result<(), UpdateError> {
+    if !journal_exists(install) {
+        return Ok(());
+    }
+    read_journal(install, documents).map(drop)
+}
+
+/// Moves an unusable journal out of the way (`<journal>.unusable-<token>` next to it; never
+/// deleted, so it can still be looked at) so a repair can start a new one. Run it while holding
+/// the `UpdateLock`. The backup folders it names are left as they are.
+pub fn set_aside(install: &Path) -> io::Result<PathBuf> {
+    let journal = journal_path(install);
+    if !journal_exists(install) {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "there is no update journal",
+        ));
+    }
+    let kept = with_suffix(&journal, &format!(".unusable-{}", fsutil::unique_token()));
+    fs::rename(&journal, &kept)?;
+    log::warning(
+        super::AREA,
+        &format!(
+            "Set the unusable update journal aside as {}",
+            kept.display()
+        ),
+    );
+    Ok(kept)
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {
@@ -619,7 +652,14 @@ type JournalContents = (Vec<Record>, [PathBuf; 2], u64);
 /// helper died before its first change).
 fn read_journal(install: &Path, documents: &Path) -> Result<Option<JournalContents>, UpdateError> {
     let path = journal_path(install);
-    let bytes = fsutil::read_limited(&path, MAXIMUM_JOURNAL_BYTES)?;
+    let bytes = fsutil::read_limited(&path, MAXIMUM_JOURNAL_BYTES).map_err(|error| {
+        // Too large to be one of ours.
+        if error.kind() == io::ErrorKind::InvalidData {
+            corrupt(error)
+        } else {
+            UpdateError::Io(error)
+        }
+    })?;
     let mut records = Vec::new();
     // Bytes up to the end of the last complete record.
     let mut valid_len = 0usize;
@@ -1065,6 +1105,49 @@ mod tests {
         // Wrong roots are refused too.
         fs::write(journal_path(&install), format!("{begin}\n")).unwrap();
         assert!(recover(&install, &dir.path().join("other"), None).is_err());
+    }
+
+    #[test]
+    fn an_unusable_journal_is_told_apart_and_set_aside_never_deleted() {
+        let (dir, install, documents) = roots();
+        // Corrupt.
+        fs::write(journal_path(&install), "{not json}\n{\"also\":1}\n").unwrap();
+        assert!(matches!(
+            recover(&install, &documents, None),
+            Err(UpdateError::JournalUnusable(_))
+        ));
+        assert!(matches!(
+            check(&install, &documents),
+            Err(UpdateError::JournalUnusable(_))
+        ));
+        // Written for other folders (the roots changed).
+        let begin = serde_json::to_string(&Record::Begin {
+            format: FORMAT,
+            id: "abc".into(),
+            install: install.clone(),
+            documents: documents.clone(),
+        })
+        .unwrap();
+        fs::write(journal_path(&install), format!("{begin}\n")).unwrap();
+        assert!(matches!(
+            recover(&install, &dir.path().join("other"), None),
+            Err(UpdateError::JournalUnusable(_))
+        ));
+        // A usable journal passes the read-only check and changes nothing.
+        assert!(check(&install, &documents).is_ok());
+        assert!(journal_exists(&install));
+        // Set aside: renamed next to the game, the bytes kept.
+        fs::write(journal_path(&install), "garbage\n{}\n").unwrap();
+        let kept = set_aside(&install).unwrap();
+        assert!(!journal_exists(&install));
+        assert_eq!(kept.parent(), Some(install.as_path()));
+        assert_eq!(fs::read_to_string(&kept).unwrap(), "garbage\n{}\n");
+        assert_eq!(
+            recover(&install, &documents, None).unwrap(),
+            Recovery::Nothing
+        );
+        // Without a journal there is nothing to set aside.
+        assert!(set_aside(&install).is_err());
     }
 
     #[test]

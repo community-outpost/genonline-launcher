@@ -21,6 +21,7 @@ pub mod check;
 pub mod client;
 pub mod extract;
 pub mod helper;
+pub mod inprocess;
 pub mod journal;
 pub mod manifest;
 pub mod pack;
@@ -74,6 +75,9 @@ pub enum UpdateError {
     Io(io::Error),
     /// The helper was started with invalid arguments.
     InvalidArguments(String),
+    /// The journal of an interrupted update cannot be used (corrupt, written for other folders,
+    /// or refused): no recovery can undo it, only a repair that sets it aside.
+    JournalUnusable(String),
 }
 
 impl std::fmt::Display for UpdateError {
@@ -105,6 +109,9 @@ impl std::fmt::Display for UpdateError {
             Self::AntiCheat(detail) => write!(f, "{detail}"),
             Self::Io(error) => write!(f, "{error}"),
             Self::InvalidArguments(detail) => write!(f, "{detail}"),
+            Self::JournalUnusable(detail) => {
+                write!(f, "The update journal cannot be used: {detail}")
+            }
         }
     }
 }

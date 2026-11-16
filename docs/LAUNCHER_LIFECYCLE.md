@@ -488,11 +488,50 @@ change, so it survives a restart, and `ready` items are applied after one.
 - Once rev. 3 moves the client and packs to LocalAppData, game updates need no rights at all; what
   remains is the runtime, Easy Anti-Cheat and the one-time cleanup.
 
+**Game updates without a prompt (implemented, no dead ends slice 2).** A game update or Repair
+from the home runs in the launcher's own process, unelevated and with no UAC prompt, when all of
+these hold (`updater::inprocess::route`, a pure decision over probed facts):
+
+1. the game folder and the Documents data folder are both writable by this user, probed for real
+   (a file is created and removed again, never guessed from the path);
+2. neither folder is, or lies below, a junction or symbolic link (any probe error counts as "not
+   writable");
+3. nothing in the run needs an administrator: no Easy Anti-Cheat service install, no Visual C++
+   runtime staged with the update, no folder access grant, and no old Inno Setup per-machine
+   install left to retire (the helper's jobs, 1.1);
+4. with `--data-dir`, the Documents data folder and the staging folder lie inside the sandbox.
+
+Anything else, or any doubt, starts the elevated helper exactly as before. The in-process apply is
+the helper's own (`helper::apply_request`: the same update lock, write-ahead journal, rollback,
+inventory and version marker written last, Control Bar Pro clean-up and restart marker), so a
+launcher killed while applying leaves the same journal a killed helper leaves and the next start
+recovers it the same way. The home shows "Installing update" with "Keep the launcher open until it
+is done"; afterwards it checks again (an "Update and play" then starts the game) without a
+restart. When a file in a writable folder still refuses to be replaced, the apply rolls back
+completely and the elevated helper is asked for it.
+
+**A declined prompt keeps the download.** When the UAC prompt is declined or the helper does not
+start, the verified staging folder is kept for this run. Retry reuses it only when its
+`staged.json` names the same release (identity, package SHA-256 and size) and the extracted
+payload's digest (SHA-256 over every path and file) still matches; otherwise it is deleted and
+downloaded again. The next start's clean-up removes it as before.
+
+**Recovery without loops.** The start-up recovery tells three cases apart: another process holds
+the update lock (the home says another update is being installed and checks again every 5
+seconds until the lock is free), the journal needs administrator rights to undo ("Restore", the
+elevated `--recover-update` as before), and the journal cannot be used at all (corrupt, written for
+other folders, or refused). The last one offers **Repair the game**: a full repair that renames the
+journal to `.generalsonline-update-journal.jsonl.unusable-<token>` next to it (never deleted) under the
+update lock, then installs the release (`--set-aside-journal True` for the elevated helper). A
+plain update never sets a journal aside.
+
 ### 4.1 Game folder write access
 
 As part of the one install prompt, the helper gives the Windows `Users` group Modify rights on the
 Generals and Zero Hour folders, the way Steam opens its own folder. Later legacy updates and
-game-folder fixes then need no prompt, for any account on the PC. The rules that keep this safe:
+game-folder fixes then need no prompt, for any account on the PC, under the conditions of 4 ("Game
+updates without a prompt": both folders writable, no link, no administrator job). The rules that
+keep this safe:
 
 1. Only the two game folders, and only Modify for `Users` (not `Everyone`).
 2. **Nothing elevated ever executes a file from those folders.** The helper runs from its own
@@ -550,7 +589,8 @@ release before it does anything to the game: a newer release is installed before
 check, game update, Repair, Visual C++ runtime install or Play, so an online install is only
 ever updated and started by the newest launcher (`client.json` `schema_version`, PATCH_FORMAT 8,
 is the other safeguard: a launcher never breaks on a damaged or newer client file). There is no
-click and no way to skip it. Options stays open while the launcher is not current; its game
+click and no way to skip it while it can succeed; once it has failed, "Play anyway" starts the
+installed game (table below), unless the game check said this launcher is too old. Options stays open while the launcher is not current; its game
 actions (Repair, the runtime) are refused there too, the plain settings are not.
 
 1. **Manifest.** `installer-release.json` at `launcher_updates.source_url`, signed with the
@@ -587,9 +627,10 @@ actions (Repair, the runtime) are refused there too, the plain settings are not.
 |---|---|---|
 | Release service unreachable (DNS, TLS, timeout, HTTP error) or its answer invalid (wrong format, bad JSON, other origin) | Nothing about the launcher; the game update check runs | As today: Play, or Play offline when the server is unreachable (PATCH_FORMAT 6.6) |
 | Newer release | The download and "Restarting to update the launcher…", then the new launcher | Blocked until the new launcher runs |
-| Download, signature, version or staging failed, or the replacing copy failed | "Launcher update failed · Try again" with the reason, and **Retry launcher update** | Blocked online. "Play offline" only while the server is unreachable (the rule of mandatory game updates) |
+| Download, signature, version or staging failed, or the replacing copy failed | "Launcher update failed · Try again" with the reason, and **Retry launcher update** | Not blocked (no dead end): **Play anyway** starts the installed game online, "Play offline" while the server is unreachable. Game updates and Repair still wait for a current launcher |
 | The previous run's replacement failed for version X | The same failure; X is **not** retried automatically (no restart loop), a newer release is | As above |
 | Launcher too old (PATCH_FORMAT 6.7) | The update as above; when no newer release can be found, "Launcher update required" and **Retry launcher update**, which checks again | Blocked online; "Play offline" only while the server is unreachable |
+| Launcher too old and its update failed | "Launcher update required": "This game release needs a newer launcher. Download the latest launcher from the Generals Online website." | Blocked online (no "Play anyway"); "Play offline" only while the server is unreachable |
 
 - **No UAC prompt, ever.** The launcher, its staging folder and the uninstall entry are per user
   (`%LOCALAPPDATA%`, HKCU), so the update runs unelevated and there is no prompt to decline. A

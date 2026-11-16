@@ -435,8 +435,16 @@ msgid "An update was interrupted"
 msgstr "Обновление было прервано"
 
 #: src/text.rs
+msgid "Another update is being installed"
+msgstr "Устанавливается другое обновление"
+
+#: src/text.rs
 msgid "Another update is being installed."
 msgstr "Уже устанавливается другое обновление."
+
+#: src/text.rs
+msgid "Another update is running"
+msgstr "Выполняется другое обновление"
 
 #: src/text.rs
 msgid "Anti-cheat files missing"
@@ -663,6 +671,14 @@ msgid "Installs a small Windows service."
 msgstr "Устанавливает небольшую службу Windows."
 
 #: src/text.rs
+msgid "Its record is unusable. Repair the game reinstalls the current release; the record is kept next to the game."
+msgstr "Его журнал непригоден. «Восстановить игру» заново установит текущую версию; журнал сохранится рядом с игрой."
+
+#: src/text.rs
+msgid "Keep the launcher open until it is done"
+msgstr "Не закрывайте лаунчер до завершения"
+
+#: src/text.rs
 msgid "Launch failed"
 msgstr "Не удалось запустить"
 
@@ -765,6 +781,10 @@ msgstr "Восстановить"
 #: src/text.rs
 msgid "Repair is not available while the game runs or an update is being installed."
 msgstr "Восстановление недоступно, пока игра запущена или устанавливается обновление."
+
+#: src/text.rs
+msgid "Repair the game"
+msgstr "Восстановить игру"
 
 #: src/text.rs
 msgid "Repairing · {percent}%"
@@ -923,6 +943,14 @@ msgid "The game runtime download was damaged (size or checksum mismatch). Try ag
 msgstr "Загрузка игровой среды повреждена (не совпал размер или контрольная сумма). Повторите попытку."
 
 #: src/text.rs
+msgid "The interrupted update cannot be undone"
+msgstr "Прерванное обновление нельзя отменить"
+
+#: src/text.rs
+msgid "The launcher checks again every few seconds and continues when it is done."
+msgstr "Лаунчер проверяет снова каждые несколько секунд и продолжит, когда оно завершится."
+
+#: src/text.rs
 msgid "The launcher restarts when it is done"
 msgstr "Лаунчер перезапустится по завершении"
 
@@ -961,6 +989,10 @@ msgstr "Обновление отклонено: оно записывало б�
 #: src/text.rs
 msgid "This action is not available on this page."
 msgstr "Это действие недоступно на этой странице."
+
+#: src/text.rs
+msgid "This game release needs a newer launcher. Download the latest launcher from the Generals Online website."
+msgstr "Для этой версии игры нужен более новый лаунчер. Скачайте последний лаунчер с сайта Generals Online."
 
 #: src/text.rs
 msgid "This game release needs a newer launcher. Retry checks for it again."

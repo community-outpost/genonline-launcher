@@ -447,8 +447,16 @@ msgid "An update was interrupted"
 msgstr "توقّف تحديث قبل اكتماله"
 
 #: src/text.rs
+msgid "Another update is being installed"
+msgstr "يجري تثبيت تحديث آخر"
+
+#: src/text.rs
 msgid "Another update is being installed."
 msgstr "يجري تثبيت تحديث آخر."
+
+#: src/text.rs
+msgid "Another update is running"
+msgstr "يجري تحديث آخر"
 
 #: src/text.rs
 msgid "Anti-cheat files missing"
@@ -675,6 +683,14 @@ msgid "Installs a small Windows service."
 msgstr "يثبّت خدمة Windows صغيرة."
 
 #: src/text.rs
+msgid "Its record is unusable. Repair the game reinstalls the current release; the record is kept next to the game."
+msgstr "سجله غير صالح للاستخدام. يعيد «إصلاح اللعبة» تثبيت الإصدار الحالي، ويُحتفظ بالسجل بجانب اللعبة."
+
+#: src/text.rs
+msgid "Keep the launcher open until it is done"
+msgstr "أبقِ المشغّل مفتوحًا حتى ينتهي"
+
+#: src/text.rs
 msgid "Launch failed"
 msgstr "فشل التشغيل"
 
@@ -777,6 +793,10 @@ msgstr "إصلاح"
 #: src/text.rs
 msgid "Repair is not available while the game runs or an update is being installed."
 msgstr "الإصلاح غير متاح أثناء تشغيل اللعبة أو تثبيت تحديث."
+
+#: src/text.rs
+msgid "Repair the game"
+msgstr "إصلاح اللعبة"
 
 #: src/text.rs
 msgid "Repairing · {percent}%"
@@ -935,6 +955,14 @@ msgid "The game runtime download was damaged (size or checksum mismatch). Try ag
 msgstr "تنزيل بيئة تشغيل اللعبة تالف (عدم تطابق الحجم أو المجموع الاختباري). حاول مجددًا."
 
 #: src/text.rs
+msgid "The interrupted update cannot be undone"
+msgstr "لا يمكن التراجع عن التحديث المتوقف"
+
+#: src/text.rs
+msgid "The launcher checks again every few seconds and continues when it is done."
+msgstr "يتحقق المشغّل مجددًا كل بضع ثوانٍ ويتابع عند انتهائه."
+
+#: src/text.rs
 msgid "The launcher restarts when it is done"
 msgstr "يعاد تشغيل المشغّل عند الانتهاء"
 
@@ -973,6 +1001,10 @@ msgstr "رُفض التحديث لأنه سيكتب خارج مجلدات الل
 #: src/text.rs
 msgid "This action is not available on this page."
 msgstr "هذا الإجراء غير متاح في هذه الصفحة."
+
+#: src/text.rs
+msgid "This game release needs a newer launcher. Download the latest launcher from the Generals Online website."
+msgstr "يحتاج إصدار اللعبة هذا إلى مشغّل أحدث. نزّل أحدث مشغّل من موقع Generals Online."
 
 #: src/text.rs
 msgid "This game release needs a newer launcher. Retry checks for it again."

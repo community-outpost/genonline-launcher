@@ -102,6 +102,9 @@ pub enum HelperCommand {
         play_after: bool,
         /// Run the staged Visual C++ runtime after the files committed (interactive only).
         runtime: Option<RuntimeAction>,
+        /// A repair: a leftover journal that cannot be used is set aside instead of stopping
+        /// the update (`--set-aside-journal`, interactive only).
+        set_aside_journal: bool,
     },
     /// Only the Visual C++ runtime, from `<staging>\runtime\`.
     InstallRuntime {
@@ -406,6 +409,7 @@ pub fn parse(args: &[OsString]) -> Result<HelperCommand, UpdateError> {
             data_dir: None,
             play_after: false,
             runtime: None,
+            set_aside_journal: false,
         });
     }
     let options = parse_options(&args[1..]);
@@ -433,6 +437,8 @@ pub fn parse(args: &[OsString]) -> Result<HelperCommand, UpdateError> {
             runtime: options
                 .get("--runtime-action")
                 .and_then(|value| RuntimeAction::parse(&value.to_string_lossy())),
+            // Absent in every plain update and in launchers before it.
+            set_aside_journal: flag(&options, "--set-aside-journal"),
         });
     }
     if first.eq_ignore_ascii_case(INSTALL_RUNTIME) {
@@ -533,6 +539,12 @@ pub fn apply_arguments_with_runtime(
         add("--runtime-action", action.as_str().into());
     }
     args
+}
+
+/// The optional `--set-aside-journal True` pair a repair appends to the `--apply-update`
+/// arguments (after everything else, so the base list keeps its shape).
+pub fn set_aside_journal_arguments() -> [OsString; 2] {
+    ["--set-aside-journal".into(), "True".into()]
 }
 
 /// `--install-runtime` arguments.
@@ -1022,13 +1034,17 @@ pub fn execute(command: HelperCommand, system: &dyn HelperSystem) -> i32 {
             data_dir,
             play_after,
             runtime,
+            set_aside_journal,
         } => execute_apply(
             &request,
-            restart_executable.as_deref(),
-            parent_pid,
-            data_dir.as_deref(),
-            play_after,
-            runtime,
+            ApplyRun {
+                restart_executable: restart_executable.as_deref(),
+                parent_pid,
+                data_dir: data_dir.as_deref(),
+                play_after,
+                runtime,
+                set_aside_journal,
+            },
             system,
         ),
         HelperCommand::InstallRuntime {
@@ -1504,55 +1520,54 @@ fn execute_install_runtime(
     }
 }
 
-fn execute_apply(
-    request: &ApplyRequest,
-    restart_executable: Option<&Path>,
+/// How one `--apply-update` run was asked to behave (besides the request itself).
+struct ApplyRun<'a> {
+    restart_executable: Option<&'a Path>,
     parent_pid: Option<u32>,
-    data_dir: Option<&Path>,
+    data_dir: Option<&'a Path>,
     play_after: bool,
     runtime: Option<RuntimeAction>,
-    system: &dyn HelperSystem,
-) -> i32 {
-    if let Some(pid) = parent_pid {
-        system.wait_for_exit(pid);
-    }
-    let paths = data_dir.map_or_else(AppPaths::system, AppPaths::with_data_dir);
-    let outcome = validate_helper_location(&request.staging, system.current_exe().as_deref(), true)
-        .and_then(|()| UpdaterSettings::load_validated().map_err(|e| invalid(e.to_string())))
-        .map_err(|error| apply::ApplyFailure {
-            error,
-            changed: false,
-            restored: true,
-        })
-        .and_then(|settings| {
-            let control_bar = ControlBarPro::new(paths.control_bar_state());
-            let managed = control_bar.managed_files(&request.target);
-            let env = ApplyEnv {
-                settings: &settings,
-                eac: system.eac(),
-                game_running: &|| system.game_running(),
-                control_bar_files: managed.clone().unwrap_or_default(),
-                restart_marker: Some(paths.pending_restart()),
-                faults: None,
-            };
-            let outcome = apply::apply_staged(request, &env)?;
-            if managed.is_some() {
-                control_bar.forget();
-            }
-            Ok(outcome)
-        });
-    if should_retire_legacy(outcome.is_ok(), data_dir) {
-        system.retire_legacy_installs();
-    }
-    // The runtime runs only after the file changes committed and never undoes them: its failure
-    // is reported next to a successful update.
-    let runtime_report = match (&outcome, runtime) {
-        (Ok(_), Some(action)) if request.mode == Mode::Interactive => {
-            Some(run_runtime(&request.staging, action, &paths, system))
-        }
-        _ => None,
+    set_aside_journal: bool,
+}
+
+/// The apply itself, shared by the elevated helper and the launcher's own unelevated apply
+/// (`inprocess`): Control Bar Pro's managed files go first, a required restart is marked in
+/// `paths.pending_restart()`, then `apply::apply_staged_with` (lock, journal, rollback,
+/// inventory, marker last).
+pub(crate) fn apply_request(
+    request: &ApplyRequest,
+    settings: &UpdaterSettings,
+    paths: &AppPaths,
+    eac: &dyn EacInstaller,
+    game_running: &dyn Fn() -> bool,
+    set_aside_journal: bool,
+) -> Result<apply::ApplyOutcome, apply::ApplyFailure> {
+    let control_bar = ControlBarPro::new(paths.control_bar_state());
+    let managed = control_bar.managed_files(&request.target);
+    let env = ApplyEnv {
+        settings,
+        eac,
+        game_running,
+        control_bar_files: managed.clone().unwrap_or_default(),
+        restart_marker: Some(paths.pending_restart()),
+        faults: None,
     };
-    let report = match &outcome {
+    let outcome = apply::apply_staged_with(request, &env, set_aside_journal)?;
+    if managed.is_some() {
+        control_bar.forget();
+    }
+    Ok(outcome)
+}
+
+/// The report of one apply (`last-update-result.json` for the helper; the launcher's own apply
+/// reads it directly). `runtime_report` is the runtime step that ran after the files committed.
+pub(crate) fn update_report(
+    request: &ApplyRequest,
+    outcome: &Result<apply::ApplyOutcome, apply::ApplyFailure>,
+    play_after: bool,
+    runtime_report: Option<RuntimeReport>,
+) -> UpdateResult {
+    match outcome {
         Ok(applied) => UpdateResult {
             ok: true,
             version: request.version.trim().to_owned(),
@@ -1568,7 +1583,7 @@ fn execute_apply(
                 && runtime_report
                     .as_ref()
                     .is_none_or(|r| r.outcome.succeeded()),
-            runtime: runtime_report.clone(),
+            runtime: runtime_report,
             runtime_only: false,
         },
         Err(failure) => {
@@ -1585,7 +1600,52 @@ fn execute_apply(
                 runtime_only: false,
             }
         }
+    }
+}
+
+fn execute_apply(request: &ApplyRequest, run: ApplyRun<'_>, system: &dyn HelperSystem) -> i32 {
+    let ApplyRun {
+        restart_executable,
+        parent_pid,
+        data_dir,
+        play_after,
+        runtime,
+        set_aside_journal,
+    } = run;
+    if let Some(pid) = parent_pid {
+        system.wait_for_exit(pid);
+    }
+    let paths = data_dir.map_or_else(AppPaths::system, AppPaths::with_data_dir);
+    let outcome = validate_helper_location(&request.staging, system.current_exe().as_deref(), true)
+        .and_then(|()| UpdaterSettings::load_validated().map_err(|e| invalid(e.to_string())))
+        .map_err(|error| apply::ApplyFailure {
+            error,
+            changed: false,
+            restored: true,
+        })
+        .and_then(|settings| {
+            apply_request(
+                request,
+                &settings,
+                &paths,
+                system.eac(),
+                &|| system.game_running(),
+                // Only an interactive repair asks for it.
+                set_aside_journal && request.mode == Mode::Interactive,
+            )
+        });
+    if should_retire_legacy(outcome.is_ok(), data_dir) {
+        system.retire_legacy_installs();
+    }
+    // The runtime runs only after the file changes committed and never undoes them: its failure
+    // is reported next to a successful update.
+    let runtime_report = match (&outcome, runtime) {
+        (Ok(_), Some(action)) if request.mode == Mode::Interactive => {
+            Some(run_runtime(&request.staging, action, &paths, system))
+        }
+        _ => None,
     };
+    let report = update_report(request, &outcome, play_after, runtime_report.clone());
     if request.mode == Mode::Interactive
         && let Some(updates) = result::updates_root_of(&request.staging)
         && let Err(error) = result::write(&updates, &report)
@@ -1620,12 +1680,23 @@ fn execute_apply(
 }
 
 /// Recovery the launcher runs itself at start-up: only when no helper holds the lock. Returns
-/// `Ok(Recovery::Nothing)` when there is no journal.
+/// `Ok(Recovery::Nothing)` when there is no journal, `Err(UpdateError::Busy)` while a helper
+/// holds the lock and `Err(UpdateError::JournalUnusable)` for a journal no recovery can undo
+/// (audit M8: a repair is offered then, not the elevated restore). Any other error means the
+/// rollback needs rights this account does not have.
 pub fn recover_in_process(target: &Path, documents: &Path) -> Result<Recovery, UpdateError> {
     if !journal::journal_exists(target) {
         return Ok(Recovery::Nothing);
     }
-    let _lock = UpdateLock::acquire(target)?;
+    let _lock = match UpdateLock::acquire(target) {
+        Ok(lock) => lock,
+        Err(UpdateError::Busy) => return Err(UpdateError::Busy),
+        Err(error) => {
+            // The folder cannot be written here; reading tells whether elevation would help.
+            journal::check(target, documents)?;
+            return Err(error);
+        }
+    };
     journal::recover(target, documents, None)
 }
 
@@ -1695,6 +1766,7 @@ mod tests {
                 data_dir: None,
                 play_after: false,
                 runtime: None,
+                set_aside_journal: false,
             }
         );
         let with_dir = apply_arguments(
@@ -1709,6 +1781,76 @@ mod tests {
             panic!()
         };
         assert_eq!(data_dir, Some(PathBuf::from(r"D:\s")));
+    }
+
+    #[test]
+    fn the_repair_asks_the_helper_to_set_an_unusable_journal_aside() {
+        let exe = Path::new(r"C:\L\GenOnlineLauncher.exe");
+        let plain = apply_arguments(&request(), exe, 42, None, false);
+        let HelperCommand::Apply {
+            set_aside_journal, ..
+        } = parse(&plain).unwrap()
+        else {
+            panic!()
+        };
+        // Absent (every launcher before it, and every plain update): off.
+        assert!(!set_aside_journal);
+        let mut repair = plain.clone();
+        repair.extend(set_aside_journal_arguments());
+        let HelperCommand::Apply {
+            set_aside_journal,
+            request: parsed,
+            ..
+        } = parse(&repair).unwrap()
+        else {
+            panic!()
+        };
+        assert!(set_aside_journal);
+        assert_eq!(parsed, request());
+        // The tracked setup never sets anything aside.
+        let tracked = os(&[
+            APPLY_INITIAL_SETUP,
+            "--staging",
+            r"C:\S",
+            "--target",
+            r"C:\T",
+            "--documents",
+            r"C:\D\Command and Conquer Generals Zero Hour Data",
+            "--version",
+            "1",
+            "--install-eac",
+            "False",
+        ]);
+        let HelperCommand::Apply {
+            set_aside_journal, ..
+        } = parse(&tracked).unwrap()
+        else {
+            panic!()
+        };
+        assert!(!set_aside_journal);
+    }
+
+    #[test]
+    fn the_start_up_recovery_tells_an_unusable_journal_from_one_that_needs_rights() {
+        let dir = tempfile::tempdir().unwrap();
+        let (game, docs) = (dir.path().join("game"), dir.path().join("docs"));
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::create_dir_all(&docs).unwrap();
+        assert_eq!(recover_in_process(&game, &docs).unwrap(), Recovery::Nothing);
+        std::fs::write(journal::journal_path(&game), "garbage\n{}\n").unwrap();
+        assert!(matches!(
+            recover_in_process(&game, &docs),
+            Err(UpdateError::JournalUnusable(_))
+        ));
+        // Never changed by the check.
+        assert!(journal::journal_exists(&game));
+        // A held lock is reported as busy, before anything is read.
+        let lock = UpdateLock::acquire(&game).unwrap();
+        assert!(matches!(
+            recover_in_process(&game, &docs),
+            Err(UpdateError::Busy)
+        ));
+        drop(lock);
     }
 
     #[test]

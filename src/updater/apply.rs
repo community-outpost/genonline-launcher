@@ -193,6 +193,17 @@ pub fn apply_staged(
     request: &ApplyRequest,
     env: &ApplyEnv<'_>,
 ) -> Result<ApplyOutcome, ApplyFailure> {
+    apply_staged_with(request, env, false)
+}
+
+/// [`apply_staged`]; with `set_aside_unusable_journal` (a repair, audit M8) a leftover journal
+/// that cannot be used is set aside (`journal::set_aside`, under the update lock) instead of
+/// stopping the update. A usable journal is recovered first as always.
+pub fn apply_staged_with(
+    request: &ApplyRequest,
+    env: &ApplyEnv<'_>,
+    set_aside_unusable_journal: bool,
+) -> Result<ApplyOutcome, ApplyFailure> {
     log::info(AREA, "Applying staged update");
     let target = absolute(&request.target).map_err(ApplyFailure::untouched)?;
     let documents = absolute(&request.documents).map_err(ApplyFailure::untouched)?;
@@ -218,8 +229,18 @@ pub fn apply_staged(
     }
     let _lock = UpdateLock::acquire(&target).map_err(ApplyFailure::untouched)?;
     // A helper that was killed earlier left its journal: restore first.
-    let recovered = journal::recover(&target, &documents, None)
-        .map_err(|error| ApplyFailure::after_change(error, false))?;
+    let recovered = match journal::recover(&target, &documents, None) {
+        Err(UpdateError::JournalUnusable(detail)) if set_aside_unusable_journal => {
+            log::warning(
+                AREA,
+                &format!("The update journal cannot be used ({detail}); the repair sets it aside"),
+            );
+            journal::set_aside(&target)
+                .map_err(|error| ApplyFailure::untouched(UpdateError::Io(error)))?;
+            Recovery::Nothing
+        }
+        other => other.map_err(|error| ApplyFailure::after_change(error, false))?,
+    };
     let planned = plan::plan_files_with_eos(
         &payload,
         &target,

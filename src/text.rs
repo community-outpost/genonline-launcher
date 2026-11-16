@@ -705,6 +705,7 @@ fn primary_label(page: &MainPage, primary: Primary, language: Language) -> Strin
         Primary::Update => tr!(language, "Update and play").to_owned(),
         Primary::Retry => tr!(language, "Retry update").to_owned(),
         Primary::Restore => tr!(language, "Restore").to_owned(),
+        Primary::RepairGame => tr!(language, "Repair the game").to_owned(),
         Primary::InstallRuntime => tr!(language, "Install game runtime").to_owned(),
         Primary::UpdateLauncher => tr!(language, "Update launcher").to_owned(),
         Primary::RetryLauncher => tr!(language, "Retry launcher update").to_owned(),
@@ -788,6 +789,21 @@ fn launcher_bar(
         } => (
             Bar::new(tr!(language, "Restarting to update the launcher…")).progress(1.0),
             None,
+        ),
+        // The game check said this launcher is too old and the newer one failed: no "Play
+        // anyway", the player is sent to the website instead.
+        LauncherUpdate::Failed { version, .. } if page.launcher_too_old => (
+            Bar::new(failed(*version)),
+            Some(notice(
+                "danger",
+                "alert",
+                tr!(language, "Launcher update required"),
+                tr!(
+                    language,
+                    "This game release needs a newer launcher. Download the latest launcher from the Generals Online website."
+                ),
+                Some(primary_button()),
+            )),
         ),
         LauncherUpdate::Failed { version, message } => (
             Bar::new(failed(*version)),
@@ -1090,6 +1106,30 @@ pub fn home_view(page: &MainPage, facts: &HomeFacts<'_>, language: Language) -> 
                     None,
                 )),
             ),
+            // Applied by the launcher itself: no prompt and no restart.
+            Update::Installing(_) => (
+                Bar::new(tr!(language, "Installing update")).progress(1.0),
+                Some(notice(
+                    "muted",
+                    "info",
+                    tr!(language, "Keep the launcher open until it is done"),
+                    "",
+                    None,
+                )),
+            ),
+            Update::OtherUpdateRunning => (
+                Bar::new(tr!(language, "Another update is running")).progress(1.0),
+                Some(notice(
+                    "muted",
+                    "info",
+                    tr!(language, "Another update is being installed"),
+                    tr!(
+                        language,
+                        "The launcher checks again every few seconds and continues when it is done."
+                    ),
+                    None,
+                )),
+            ),
             Update::Failed {
                 message,
                 stage,
@@ -1128,6 +1168,19 @@ pub fn home_view(page: &MainPage, facts: &HomeFacts<'_>, language: Language) -> 
                     "alert",
                     tr!(language, "Restore your installation before playing online"),
                     "",
+                    Some(primary_button()),
+                )),
+            ),
+            Update::JournalUnusable => (
+                Bar::new(tr!(language, "An update was interrupted")),
+                Some(notice(
+                    "danger",
+                    "alert",
+                    tr!(language, "The interrupted update cannot be undone"),
+                    tr!(
+                        language,
+                        "Its record is unusable. Repair the game reinstalls the current release; the record is kept next to the game."
+                    ),
                     Some(primary_button()),
                 )),
             ),
@@ -2124,6 +2177,24 @@ mod tests {
         assert_eq!(notice.tone, "danger");
         assert_eq!(notice.body, "The downloaded launcher was rejected");
         assert_eq!(notice.action.map(|a| a.action), Some(NoticeAction::Primary));
+        // The failure is no dead end: the installed game starts through "Play anyway".
+        assert_eq!(view.secondary, "Play anyway");
+        assert!(view.secondary_enabled);
+        // Too old for the release and the update failed: no way around it, the website instead.
+        let view = with(
+            LauncherUpdate::Failed {
+                version,
+                message: "The downloaded launcher was rejected".into(),
+            },
+            true,
+        );
+        assert_eq!(view.secondary, "");
+        let notice = view.notice.unwrap();
+        assert_eq!(notice.title, "Launcher update required");
+        assert_eq!(
+            notice.body,
+            "This game release needs a newer launcher. Download the latest launcher from the Generals Online website."
+        );
         // PATCH_FORMAT 6.7 without a newer launcher in sight.
         let view = with(LauncherUpdate::UpToDate, true);
         assert_eq!(view.bar_title, "Launcher update required");
@@ -2385,6 +2456,28 @@ mod tests {
             ("tan", "Restore your installation before playing online", "")
         );
         assert_eq!(notice.action.unwrap().label, "Restore");
+
+        // No dead ends (audit slice 2): an unusable journal offers a repair, another update's
+        // lock says so, and the launcher's own apply never mentions a restart.
+        let unusable = view_of(&with_update(Update::JournalUnusable));
+        assert_eq!(unusable.primary, "Repair the game");
+        assert_eq!(unusable.secondary, "Play anyway");
+        let notice = unusable.notice.unwrap();
+        assert_eq!(notice.title, "The interrupted update cannot be undone");
+        assert_eq!(notice.action.unwrap().label, "Repair the game");
+        let other = view_of(&with_update(Update::OtherUpdateRunning));
+        assert_eq!(other.bar_title, "Another update is running");
+        assert_eq!(
+            other.notice.unwrap().title,
+            "Another update is being installed"
+        );
+        assert!(!other.primary_enabled);
+        let here = view_of(&with_update(Update::Installing(Some(offer(false)))));
+        assert_eq!(here.bar_title, "Installing update");
+        assert_eq!(
+            here.notice.unwrap().title,
+            "Keep the launcher open until it is done"
+        );
 
         // The update service is down while the network is fine: play stays available.
         let down = table(&with_update(Update::ServiceUnavailable));
@@ -2712,6 +2805,9 @@ mod tests {
                 restored: true,
             },
             Update::RecoveryNeeded,
+            Update::Installing(Some(offer(false))),
+            Update::OtherUpdateRunning,
+            Update::JournalUnusable,
         ];
         let runtimes = [
             RuntimeState::Unknown,

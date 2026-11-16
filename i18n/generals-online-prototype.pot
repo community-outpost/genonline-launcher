@@ -430,7 +430,15 @@ msgid "An update was interrupted"
 msgstr ""
 
 #: src/text.rs
+msgid "Another update is being installed"
+msgstr ""
+
+#: src/text.rs
 msgid "Another update is being installed."
+msgstr ""
+
+#: src/text.rs
+msgid "Another update is running"
 msgstr ""
 
 #: src/text.rs
@@ -658,6 +666,14 @@ msgid "Installs a small Windows service."
 msgstr ""
 
 #: src/text.rs
+msgid "Its record is unusable. Repair the game reinstalls the current release; the record is kept next to the game."
+msgstr ""
+
+#: src/text.rs
+msgid "Keep the launcher open until it is done"
+msgstr ""
+
+#: src/text.rs
 msgid "Launch failed"
 msgstr ""
 
@@ -759,6 +775,10 @@ msgstr ""
 
 #: src/text.rs
 msgid "Repair is not available while the game runs or an update is being installed."
+msgstr ""
+
+#: src/text.rs
+msgid "Repair the game"
 msgstr ""
 
 #: src/text.rs
@@ -918,6 +938,14 @@ msgid "The game runtime download was damaged (size or checksum mismatch). Try ag
 msgstr ""
 
 #: src/text.rs
+msgid "The interrupted update cannot be undone"
+msgstr ""
+
+#: src/text.rs
+msgid "The launcher checks again every few seconds and continues when it is done."
+msgstr ""
+
+#: src/text.rs
 msgid "The launcher restarts when it is done"
 msgstr ""
 
@@ -955,6 +983,10 @@ msgstr ""
 
 #: src/text.rs
 msgid "This action is not available on this page."
+msgstr ""
+
+#: src/text.rs
+msgid "This game release needs a newer launcher. Download the latest launcher from the Generals Online website."
 msgstr ""
 
 #: src/text.rs
