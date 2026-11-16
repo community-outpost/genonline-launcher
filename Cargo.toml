@@ -46,7 +46,7 @@ base64 = "0.23"
 pelite = { version = "0.10", default-features = false, features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
-winreg = "0.55"
+winreg = "0.56"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Globalization",
