@@ -1663,7 +1663,7 @@ dependencies = [
 
 [[package]]
 name = "generals-online-prototype"
-version = "1.0.16"
+version = "2026.11.0"
 dependencies = [
  "arboard",
  "base64 0.23.1",

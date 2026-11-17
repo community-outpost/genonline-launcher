@@ -113,7 +113,7 @@ Do **not** point `--data-dir` at your game folder. Pressing Play in a `--data-di
 
 Registry, known folders, process creation, process enumeration and the Easy Anti-Cheat setup runner are behind small traits, so no test starts the real game or reads the machine. Tests that must read the real machine are `#[ignore]`d.
 
-Embedded manifest (`resources/app.manifest`): `asInvoker`, PerMonitorV2 DPI, long paths. `build.rs` stamps the PE FileVersion from the Cargo package version (`Cargo.toml`, 1.0.16; the Burn installer requires a worker version of at least 1.0.13). That one version is also what cargo-packager puts on Setup and what the self-update compares; the build embeds the app icon (`installer/generals-online.ico`). Release builds use the Windows GUI subsystem (no console window).
+Embedded manifest (`resources/app.manifest`): `asInvoker`, PerMonitorV2 DPI, long paths. `build.rs` stamps the PE FileVersion from the Cargo package version (`Cargo.toml`, 2026.11.0, CalVer `YYYY.MM.N`; the Burn installer requires a worker version of at least 1.0.13). That one version is also what cargo-packager puts on Setup and what the self-update compares; the build embeds the app icon (`installer/generals-online.ico`). Release builds use the Windows GUI subsystem (no console window).
 
 ## Installer and self-update
 

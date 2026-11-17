@@ -34,7 +34,7 @@ Options: `-SkipCargoBuild` packages the existing `target/i686-win7-windows-msvc/
 
 ### Version
 
-`Cargo.toml` `[package] version` (`major.minor.patch`, currently 1.0.16) is the single source: `build.rs` generates the PE version resource of `GenOnlineLauncher.exe` from it (the Burn contract needs a worker version of at least 1.0.13), it names the release payload `GenOnlineLauncher-<version>.exe`, and the self-update requires the manifest version to equal the signed exe's PE version. Pre-release versions are never offered.
+`Cargo.toml` `[package] version` (`major.minor.patch`, CalVer `YYYY.MM.N`, currently 2026.11.0) is the single source: `build.rs` generates the PE version resource of `GenOnlineLauncher.exe` from it (the Burn contract needs a worker version of at least 1.0.13), it names the release payload `GenOnlineLauncher-<version>.exe`, and the self-update requires the manifest version to equal the signed exe's PE version. Pre-release versions are never offered.
 
 ## What gets installed where (development NSIS Setup only)
 

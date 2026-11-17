@@ -1475,7 +1475,7 @@ and the next launcher run offers it again. Play waits while the cleanup moves fi
 - **Implemented (phase B3, T2):** `updater::v2::use_v2` is the gate: `Gate::V2` needs v2
   `enabled` and a client that described itself (6.8) with a `requires_launcher` not above this
   launcher; a higher one, or one this launcher cannot read, is `Gate::LauncherTooOld` (compared
-  as `min_launcher` is, 6.7; the client's `"2026.11.0"` against launcher 1.0.16 is too old).
+  as `min_launcher` is, 6.7; the client's `"2026.11.0"` needs launcher 2026.11.0 or later; 1.0.16 was too old).
   Not enabled, no client, an old client or a failed `-describe` is `Gate::Legacy`. The gate only
   decides what to start: with no client yet the home still offers the first v2 install.
 - The C# launcher only knows the retail game folder. A player who goes back to it gets a full
