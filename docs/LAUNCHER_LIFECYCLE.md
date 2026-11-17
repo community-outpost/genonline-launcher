@@ -49,6 +49,7 @@ next to the helper copy, applied in order:
 | `apply_update` | today's `--apply-update` (legacy game update, journaled) | when the game folder is not writable |
 | `install_eac` | the Easy Anti-Cheat setup | yes |
 | `retire_old_launcher_machine` | the Inno entry, the all-users shortcuts, `<game>\GeneralsOnlineZH.exe` (2.3) | yes |
+| `quarantine_legacy_files` | the once-only move of the legacy Generals Online files out of a retail game folder this user cannot write (PATCH_FORMAT 13.1 step 5); the list is staged in `<staging>\quarantine.json`; always last | when the game folder is not writable |
 
 - The helper keeps its existing checks: it must run as `<staging>\helper\GenOnlineLauncher.exe` with
   no links, takes paths and hashes from its embedded configuration, and re-verifies staged files.
@@ -64,8 +65,8 @@ next to the helper copy, applied in order:
   and verified, so the prompt never appears before the work is ready.
 - **Implemented so far (onboarding):** `--apply-jobs --staging S [--data-dir X]` with the jobs
   `install_runtime`, `grant_generals_folder_access` and `grant_zero_hour_folder_access` (T7b),
-  `install_eac` and
-  `retire_old_launcher_machine`. The list is read from
+  `install_eac`,
+  `retire_old_launcher_machine` and `quarantine_legacy_files` (phase B3, T7). The list is read from
   `<staging>\jobs.json` (never from the command line) and must name known jobs, each once, in the
   order above; the results go to `<staging>\jobs-result.json` (not `last-update-result.json`). It
   stays for the batch after onboarding. Onboarding uses `--serve-jobs --staging S --pipe P

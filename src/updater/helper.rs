@@ -150,6 +150,12 @@ pub enum Job {
     InstallEac,
     /// The old launcher's per-machine install (`legacy::retire_machine_installs`).
     RetireOldLauncherMachine,
+    /// The once-only cleanup of legacy Generals Online files from a retail game folder that needs
+    /// administrator rights (PATCH_FORMAT 13.1 step 5): the list is staged in
+    /// `<staging>\quarantine.json` (`updater::v2::cleanup::stage_request`), the folder must be one
+    /// the machine's records name for that game, every file is checked again to be a legacy file
+    /// of it, and the files are moved to the quarantine. Always last.
+    QuarantineLegacyFiles,
 }
 
 /// `jobs.json`: the job names as plain strings (no other shape of a job is accepted).
@@ -167,6 +173,7 @@ impl Job {
             Job::GrantZeroHourFolderAccess => "grant_zero_hour_folder_access",
             Job::InstallEac => "install_eac",
             Job::RetireOldLauncherMachine => "retire_old_launcher_machine",
+            Job::QuarantineLegacyFiles => "quarantine_legacy_files",
         }
     }
 
@@ -194,6 +201,7 @@ impl Job {
             Job::GrantZeroHourFolderAccess,
             Job::InstallEac,
             Job::RetireOldLauncherMachine,
+            Job::QuarantineLegacyFiles,
         ]
         .into_iter()
         .find(|job| job.as_str() == name)
@@ -1300,6 +1308,61 @@ fn run_job(
             }
             JobResult::succeeded(job, false)
         }
+        Job::QuarantineLegacyFiles => quarantine_job(job, staging, data_dir, paths, system),
+    }
+}
+
+/// `quarantine_legacy_files` (PATCH_FORMAT 13.1 step 5): moves the staged legacy files of one
+/// retail game folder to the quarantine through `updater::v2::cleanup::apply_staged`. The folder
+/// must be one of that game's folders in the machine's administrator-only records, or, in a
+/// `--data-dir` sandbox, a folder inside the sandbox (never the real machine's).
+fn quarantine_job(
+    job: Job,
+    staging: &Path,
+    data_dir: Option<&Path>,
+    paths: &AppPaths,
+    system: &dyn HelperSystem,
+) -> JobResult {
+    use crate::updater::v2::{V2Game, cleanup};
+    let settings = match UpdaterSettings::load_validated() {
+        Ok(settings) => settings,
+        Err(error) => {
+            return JobResult {
+                ok: false,
+                message: Some(error.to_string()),
+                ..JobResult::succeeded(job, false)
+            };
+        }
+    };
+    let allowed = |folder: &Path, game: V2Game| match data_dir {
+        Some(root) => fsutil::is_strictly_within(root, folder),
+        None => crate::detect::machine_game_folders(system.machine_records())
+            .into_iter()
+            .any(|candidate| {
+                V2Game::from(candidate.game) == game && same_file_path(&candidate.path, folder)
+            }),
+    };
+    match cleanup::apply_staged(staging, paths, &settings, &allowed) {
+        Ok(result) if result.failed.is_empty() => JobResult::succeeded(job, false),
+        Ok(result) => JobResult {
+            ok: false,
+            message: Some(format!(
+                "{} legacy file(s) could not be moved: {}",
+                result.failed.len(),
+                result
+                    .failed
+                    .iter()
+                    .map(|failed| format!("{} ({})", failed.path, failed.error))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            )),
+            ..JobResult::succeeded(job, false)
+        },
+        Err(message) => JobResult {
+            ok: false,
+            message: Some(message),
+            ..JobResult::succeeded(job, false)
+        },
     }
 }
 
@@ -3395,5 +3458,115 @@ mod tests {
         });
         assert_eq!(code, EXIT_FAILED);
         assert!(system.calls.list().is_empty(), "{:?}", system.calls.list());
+    }
+
+    // ---- quarantine_legacy_files (PATCH_FORMAT 13.1 step 5) ----------------------------------
+
+    #[test]
+    fn the_quarantine_job_comes_last_and_the_other_jobs_keep_their_order() {
+        let all = [
+            Job::InstallRuntime,
+            Job::GrantGeneralsFolderAccess,
+            Job::GrantZeroHourFolderAccess,
+            Job::InstallEac,
+            Job::RetireOldLauncherMachine,
+            Job::QuarantineLegacyFiles,
+        ];
+        assert!(all.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(validate_jobs(&all).is_ok());
+        assert!(validate_jobs(&[Job::QuarantineLegacyFiles, Job::InstallEac]).is_err());
+        for job in all {
+            assert_eq!(Job::parse(job.as_str()), Some(job));
+        }
+        assert_eq!(
+            Job::QuarantineLegacyFiles.as_str(),
+            "quarantine_legacy_files"
+        );
+    }
+
+    #[test]
+    fn an_existing_job_list_serializes_as_before() {
+        let dir = tempfile::tempdir().unwrap();
+        write_jobs(dir.path(), &[Job::InstallRuntime, Job::InstallEac]).unwrap();
+        let written = std::fs::read_to_string(dir.path().join(JOBS_FILE)).unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&written).unwrap(),
+            serde_json::json!({ "jobs": ["install_runtime", "install_eac"] })
+        );
+        let result = serde_json::to_value(JobResult::succeeded(Job::InstallEac, false)).unwrap();
+        assert_eq!(
+            result,
+            serde_json::json!({
+                "job": "install_eac", "ok": true, "restart_required": false, "message": null
+            })
+        );
+    }
+
+    /// A sandboxed retail folder with one legacy file and the staged request for it.
+    fn quarantine_staging(dir: &Path, retail: &Path) -> PathBuf {
+        use crate::updater::v2::cleanup::{QuarantineRequest, stage_request};
+        std::fs::create_dir_all(retail.join("GeneralsOnlineGameData")).unwrap();
+        std::fs::write(retail.join(r"GeneralsOnlineGameData\500_go.big"), "legacy").unwrap();
+        std::fs::write(retail.join("game.dat"), "retail").unwrap();
+        let staging = job_staging(dir, &[Job::QuarantineLegacyFiles]);
+        stage_request(
+            &staging,
+            &QuarantineRequest {
+                game: "zerohour".into(),
+                retail: retail.to_path_buf(),
+                date: "2026-11-17".into(),
+                files: vec![
+                    r"GeneralsOnlineGameData\500_go.big".into(),
+                    "game.dat".into(),
+                ],
+            },
+        )
+        .unwrap();
+        staging
+    }
+
+    #[test]
+    fn the_quarantine_job_moves_only_legacy_files_of_an_allowed_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let sandbox = dir.path().join("sandbox");
+        let retail = sandbox.join("retail");
+        let staging = quarantine_staging(&sandbox, &retail);
+        let system = JobSystem::new(&staging);
+
+        let code = run_jobs(&staging, Some(&sandbox), &system);
+        // `game.dat` is no legacy file (delete_before_update lists `GeneralsOnlineGameData\`).
+        assert_eq!(code, EXIT_FAILED);
+        let report = read_jobs_report(&staging).unwrap();
+        assert_eq!(report.jobs.len(), 1);
+        assert!(!report.jobs[0].ok);
+        assert!(
+            report.jobs[0]
+                .message
+                .as_deref()
+                .unwrap()
+                .contains("game.dat")
+        );
+        let moved = AppPaths::with_data_dir(&sandbox)
+            .quarantine()
+            .join(r"2026-11-17\GeneralsOnlineGameData\500_go.big");
+        assert_eq!(std::fs::read_to_string(moved).unwrap(), "legacy");
+        assert!(!retail.join(r"GeneralsOnlineGameData\500_go.big").exists());
+        assert!(retail.join("game.dat").is_file());
+        assert!(staging.join("quarantine-result.json").is_file());
+    }
+
+    #[test]
+    fn the_quarantine_job_refuses_a_folder_outside_the_sandbox() {
+        let dir = tempfile::tempdir().unwrap();
+        let sandbox = dir.path().join("sandbox");
+        let retail = dir.path().join("elsewhere");
+        let staging = quarantine_staging(&sandbox, &retail);
+        let system = JobSystem::new(&staging);
+
+        assert_eq!(run_jobs(&staging, Some(&sandbox), &system), EXIT_FAILED);
+        let report = read_jobs_report(&staging).unwrap();
+        assert!(!report.jobs[0].ok);
+        assert!(retail.join(r"GeneralsOnlineGameData\500_go.big").is_file());
+        assert!(!AppPaths::with_data_dir(&sandbox).quarantine().exists());
     }
 }

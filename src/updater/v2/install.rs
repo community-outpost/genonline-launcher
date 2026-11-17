@@ -17,6 +17,7 @@ use super::{
     windows_key,
 };
 use crate::{fsutil, log, paths::AppPaths, updater::Cancel};
+
 use std::{
     collections::{BTreeMap, HashSet},
     fs,

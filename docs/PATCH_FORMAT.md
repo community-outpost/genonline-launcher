@@ -747,6 +747,18 @@ Starting the game:
   `Data\Scripts\SkirmishScripts.scb` and `MultiplayerScripts.scb` through its file system,
   relative to the working directory first, so with `-setCwd` it reads them from the retail game
   folder as today. No client change is needed for them.
+
+Implemented (phase B3, T5): `process::plan_launch_v2` starts the client from
+`client\<channel>\<game>\` of the active profile's channel: `genonline_<game>_protected.exe` with
+Easy Anti-Cheat (`client.json` anti-cheat `genonline_eos`) and online, otherwise
+`genonline_<game>.exe` (`genonline_anticheat`, or offline). The arguments are the forwarded
+ones, then `-setCwd "<retail game folder>"` and `-packs "<absolute profile file>"` (each only when
+not already given), then `-win`/`-xres`/`-yres`. No `-launcher-token` is passed (not agreed).
+The working directory is the client folder, an assumption until the Easy Anti-Cheat test with the
+retail folder as working directory reports. The legacy executables (`GeneralsOnlineZH*.exe`,
+`EAC_LaunchGeneralsOnline.exe`) are never renamed; the legacy launch is unchanged.
+`process::v2_client_running` tells whether a client of the game runs from any channel's folder.
+
 Settings files (proposed 2026-11-11; replaces the `genonline.json` design of 2026-11-08 and
 still needs the client team's agreement). Each file has one job:
 
@@ -839,6 +851,15 @@ Describing a client (`-describe`):
   `plugins.providers` and a top-level `requires_launcher`.
 - The data layer description (`data_layer`) is deferred until the launcher's CRC code (8) is
   ported and the archive tiers of #648 are settled; it will be designed with the client team.
+- **Implemented (phase B3, T2):** `updater::v2::describe` runs
+  `client\<channel>\<game>\genonline_<game>.exe -describe` (`V2Game::client_exe`; the Easy
+  Anti-Cheat launcher beside it is `V2Game::protected_exe`) with stdout piped, stdin and stderr
+  null, no console window and the client folder as working directory, and reads at most 64 KiB
+  within 10 s; a client still running then is killed. `DescribeOutcome::Described` needs exit 0
+  and JSON with `schema_version` 1, `requires_launcher` (a string), `plugins.anticheat_interface`
+  and `plugins.providers`; other keys are ignored. No exe is `NoClient`, any other exit or output
+  (more than 64 KiB included) is `Old`, a start error or the timeout is `Failed`. Nothing calls it
+  yet (the home wiring is a later B3 task).
 
 ## 7. Local storage, retention and replays
 
@@ -897,6 +918,14 @@ partial build that is a link or junction is logged and skipped, never followed.
 
 **Implemented (phase B3):** `client\` and `packs\` are keyed by game as above (3.1, 3.2), and
 `content-channels.json` stores the sequence per channel and game (6.1).
+
+**Implemented (phase B3, T7):** `quarantine\<YYYY-MM-DD>\<relative path>` (`AppPaths::quarantine`)
+holds the legacy files the migration cleanup moved out of the retail game folder (13.1 step 5),
+at their paths relative to it; nothing there is deleted by the launcher. `cleanup.json`
+(`AppPaths::cleanup_record`) is the once-only record of that cleanup:
+`{"<game>": {"date", "retail", "moved": [...], "failed": [{"path", "error"}]}}`, keyed by
+`zerohour` / `generals`. Every write below the data root passes the same guard as the store (no
+link or junction on the way).
 
 ### 7.2 Retention
 
@@ -1206,6 +1235,19 @@ need administrator rights into one prompt is in [`LAUNCHER_LIFECYCLE.md`](LAUNCH
    `GeneralsOnlineGameData/`. Files matching the target client or an official pack release are
    copied into the store (hard-linked only if they happen to be on the same volume), so they never
    download.
+
+   **Implemented (phase B3, T7):** `updater::v2::adopt::adopt` as a library; the home calls it
+   before `install_target` (T6). Only the paths the target lists are looked at: every file of the
+   client release and of each official pack release (variants and options included), each at the
+   same relative path below the retail game folder (client files in its root, pack files at their
+   data paths such as `GeneralsOnlineGameData\...`), looked up case-insensitively. A file whose
+   size and SHA-256 match one the target lists for that path is copied, never hard-linked (a link
+   would share the store's read-only attribute with the retail file), into `store\tmp\` while it
+   is hashed, and enters `store\files\` through the store's one verified insert; the install's
+   object plan (6.2) then finds the body in the store and does not download it. The retail folder
+   is only opened for reading; a link or junction below it, or a file that is one, is skipped and
+   never followed. The report counts the adopted files and bytes, the bodies already in the store
+   and the absent paths, and lists the skipped files (size, hash, link, not a file, unreadable).
 3. Build the client folder (6.3) and the official pack release folders (6.4); download what is
    missing.
 4. **Settings import:** split `settings.json` (6.8): keys that move to `Options.ini` are written
@@ -1233,6 +1275,30 @@ need administrator rights into one prompt is in [`LAUNCHER_LIFECYCLE.md`](LAUNCH
    pack release lists, and moved to the quarantine rather than deleted). When the game folder needs
    administrator rights this is one elevated step; if the player declines, the launcher still
    works and the health check (8) keeps listing them as unmanaged overrides.
+
+   **Implemented (phase B3, T7):** `updater::v2::cleanup::run_cleanup` as a library; the caller
+   supplies whether the v2 client launched successfully once (assumption of S9: until then nothing
+   is touched, so the legacy client still works). The candidates are the files the legacy install
+   placed in the retail folder (root `install` of `.generalsonline-files.json`, and the `install`
+   rules of `delete_before_update`, recursive ones included) that a v2 client or official pack
+   release of the target lists, present as plain files; never `Data\Scripts\SkirmishScripts.scb`
+   or `MultiplayerScripts.scb`, never a documents-root entry, nothing outside the retail folder,
+   nothing through a link. Legacy names no v2 release lists (`GeneralsOnlineZH*.exe`,
+   `EAC_LaunchGeneralsOnline.exe`) are therefore never moved. Each file is moved by one rename to
+   `quarantine\<YYYY-MM-DD>\<relative path>` (7.1); when the quarantine is on another volume, by a
+   copy, a flush, a size check and then the delete of the source (the copy is removed again if the
+   source cannot be deleted). Nothing is renamed in place, a file already in the quarantine is not
+   overwritten, and one file failing never stops the others. When the retail folder is not
+   writable (`inprocess::probe_folder`), `run_cleanup` returns the request instead: the caller
+   stages it (`cleanup::stage_request`, `<staging>\quarantine.json`) and adds the helper job
+   `quarantine_legacy_files`, always last in the batch ([`LAUNCHER_LIFECYCLE.md`](LAUNCHER_LIFECYCLE.md)).
+   The helper accepts only a folder the machine's records name for that game (or, with
+   `--data-dir`, a folder inside the sandbox), checks every file again against the folder's
+   inventory and `delete_before_update` (it cannot re-derive the v2 lists), moves them with the
+   same function and writes `<staging>\quarantine-result.json`; `cleanup::finish_elevated` then
+   records it. A declined prompt leaves the files and the record untouched, so the cleanup is
+   offered again. After a run, `cleanup.json` records the date, the retail folder, the moved and
+   the failed files per game, and that game is never cleaned up again.
 6. Files Control Bar Pro installed through an earlier launcher are removed as today
    (`controlbar.rs`); Control Bar Pro returns as an interface pack once published in this format.
 
@@ -1247,6 +1313,12 @@ need administrator rights into one prompt is in [`LAUNCHER_LIFECYCLE.md`](LAUNCH
   `legacy` and `v2` are the only values that parse. Only `updater::v2::enabled` reads it, and it
   also needs both key lists (11.1) to hold a key; the `-describe` condition belongs to phase B.
   The legacy check, download and install do not read it and are unchanged.
+- **Implemented (phase B3, T2):** `updater::v2::use_v2` is the gate: `Gate::V2` needs v2
+  `enabled` and a client that described itself (6.8) with a `requires_launcher` not above this
+  launcher; a higher one, or one this launcher cannot read, is `Gate::LauncherTooOld` (compared
+  as `min_launcher` is, 6.7; the client's `"2026.11.0"` against launcher 1.0.16 is too old).
+  Not enabled, no client, an old client or a failed `-describe` is `Gate::Legacy`. The gate only
+  decides what to start: with no client yet the home still offers the first v2 install.
 - The C# launcher only knows the retail game folder. A player who goes back to it gets a full
   legacy reinstall there, which is safe: old clients ignore the folders under `%LOCALAPPDATA%`,
   and a new client never reads `settings.json`: without `client.json` it uses its built-in

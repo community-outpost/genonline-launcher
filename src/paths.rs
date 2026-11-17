@@ -237,6 +237,19 @@ impl AppPaths {
         self.local_root.join("profiles")
     }
 
+    /// `quarantine\`: files moved out of the retail game folder, never deleted, one
+    /// `<date>\<relative path>` folder per run (PATCH_FORMAT 7.1, 8, 13.1 step 5,
+    /// `updater::v2::cleanup`).
+    pub fn quarantine(&self) -> PathBuf {
+        self.local_root.join("quarantine")
+    }
+
+    /// `cleanup.json`: the once-only record of the legacy file cleanup per game (PATCH_FORMAT 13.1
+    /// step 5, `updater::v2::cleanup`).
+    pub fn cleanup_record(&self) -> PathBuf {
+        self.local_root.join("cleanup.json")
+    }
+
     /// `control-bar-pro.json`: which Control Bar Pro files the launcher installed.
     pub fn control_bar_state(&self) -> PathBuf {
         self.local_root.join("control-bar-pro.json")
