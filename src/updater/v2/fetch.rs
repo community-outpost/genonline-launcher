@@ -271,13 +271,15 @@ impl V2Client {
         keys: &TrustedKeys,
         launcher: Version,
     ) -> Outcome {
-        let path = format!("v2/releases/client/{}.json", pointer.client.id);
+        let game = pointer.game.machine_name();
+        let path = format!("v2/releases/{game}/client/{}.json", pointer.client.id);
         let (client, client_manifest) = match self
             .release(&path, &pointer.client.sha256, true, |body, signature| {
                 parse_client(
                     body,
                     signature.unwrap_or_default(),
                     &pointer.client,
+                    pointer.game,
                     keys,
                     launcher,
                 )
@@ -297,10 +299,18 @@ impl V2Client {
         let mut pack_manifests = Vec::with_capacity(pointer.packs.len());
         for pin in &pointer.packs {
             let PackPin { name, id, .. } = pin;
-            let path = format!("v2/releases/pack/{name}/{id}.json");
+            let path = format!("v2/releases/{game}/pack/{name}/{id}.json");
             match self
                 .release(&path, &pin.sha256, false, |body, signature| {
-                    parse_pack(body, signature, pin, keys, launcher, &client.data_formats)
+                    parse_pack(
+                        body,
+                        signature,
+                        pin,
+                        pointer.game,
+                        keys,
+                        launcher,
+                        &client.data_formats,
+                    )
                 })
                 .await
             {

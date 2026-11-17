@@ -120,7 +120,7 @@ fn is_short_name(component: &str) -> bool {
 /// The pack scope (3.2, 3.4, 5.2) of every file of a pack release and its `exclude` entries
 /// (exact paths, or `dir/**`). Excludes are refused for every pack but [`GENERALS_ONLINE`].
 /// Returns the normalized excludes (`dir\**`).
-pub(super) fn check_scope<'a>(
+pub fn check_scope<'a>(
     pack: &str,
     files: impl IntoIterator<Item = &'a FileEntry>,
     exclude: &[String],
@@ -152,7 +152,7 @@ pub(super) fn check_scope<'a>(
 
 /// Variant and option ids are safe segments, unique among the variants (and among the options);
 /// a variant's `fits` has `min_height <= max_height`.
-pub(super) fn check_sets(variants: &[FileSet], options: &[FileSet]) -> Result<(), String> {
+pub fn check_sets(variants: &[FileSet], options: &[FileSet]) -> Result<(), String> {
     for (what, sets) in [("variant", variants), ("option", options)] {
         let mut ids = HashSet::new();
         for set in sets {

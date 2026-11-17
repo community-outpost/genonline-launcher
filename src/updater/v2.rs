@@ -31,6 +31,14 @@
 //! `crate::v2_home` (T6): the check, the install, the start-up recovery, adopt and the cleanup;
 //! the game starts from the client folder (`process::plan_launch_v2`).
 //!
+//! Release manifests are per game too (for the publisher): the check fetches
+//! `v2/releases/<game>/client/<id>.json` and `v2/releases/<game>/pack/<name>/<id>.json`, each
+//! manifest's `game` must be the pointer's, a client lists `genonline_<game>.exe` and only files in
+//! the client scope ([`packs::client_scope`]), and the manifest cache is
+//! `store\manifests\<game>\…`. Objects stay shared. [`TrustedKeys::verify_release`],
+//! [`TrustedKeys::verify_channel`], [`packs::check_scope`], [`packs::check_sets`] and
+//! [`decode_object`] let the publisher's `verify` run the same checks.
+//!
 //! The parsing and classification functions are pure (bytes, trusted keys, stored sequence, the
 //! current time and this launcher's version); [`V2Client`] does the HTTP part.
 
@@ -60,7 +68,7 @@ pub use install::{
     PackInstalled, PackSettings, StartupRecovery, TargetInstalled, install_target,
     recover_at_startup,
 };
-pub use objects::ObjectReport;
+pub use objects::{ObjectReport, decode_object};
 pub use packs::{PackChoice, PackFolders, PackRecord, Selection, select};
 pub use store::{CachedManifest, InstallError, ObjectStore};
 
@@ -127,6 +135,18 @@ impl TrustedKeys {
     /// Both lists hold at least one key; otherwise v2 stays off.
     pub fn is_configured(&self) -> bool {
         !self.release.is_empty() && !self.channel.is_empty()
+    }
+
+    /// A detached signature (`.minisig` text) over the exact bytes by a release key, as the
+    /// check verifies a client manifest or a signed pack manifest.
+    pub fn verify_release(&self, data: &[u8], signature: &[u8]) -> Result<(), String> {
+        verify_detached(data, signature, &self.release)
+    }
+
+    /// A detached signature over the exact bytes by a channel key, as the check verifies a
+    /// channel pointer.
+    pub fn verify_channel(&self, data: &[u8], signature: &[u8]) -> Result<(), String> {
+        verify_detached(data, signature, &self.channel)
     }
 }
 
@@ -346,6 +366,8 @@ struct RawRelease {
     #[serde(rename = "type")]
     kind: String,
     component: String,
+    #[serde(default)]
+    game: Option<String>,
     id: String,
     #[serde(default)]
     min_launcher: Option<String>,
@@ -631,11 +653,13 @@ fn pointer_fields(
 }
 
 /// Hash, signature, `format`, then the fields of a release manifest; `type` must be `release`,
-/// `component` and `id` the ones asked for, `min_launcher` not above this launcher.
+/// `component`, `game` and `id` the ones asked for, `min_launcher` not above this launcher.
+#[allow(clippy::too_many_arguments)]
 fn release_fields(
     body: &[u8],
     signature: Option<&[u8]>,
     keys: &TrustedKeys,
+    expected_game: V2Game,
     expected_component: &str,
     expected_id: &str,
     expected_sha256: &str,
@@ -662,6 +686,13 @@ fn release_fields(
         return Err(invalid(format!(
             "{what}: the file is {} {} {}",
             raw.kind, raw.component, raw.id
+        )));
+    }
+    if raw.game.as_deref().and_then(V2Game::parse) != Some(expected_game) {
+        return Err(invalid(format!(
+            "{what}: the release is for game {:?}, not {:?}",
+            raw.game.as_deref().unwrap_or("(none)"),
+            expected_game.machine_name()
         )));
     }
     let min_launcher = match &raw.min_launcher {
@@ -848,11 +879,13 @@ fn lowercase_hashes(files: Vec<FileEntry>) -> Vec<FileEntry> {
 }
 
 /// The client release manifest a pointer pins (5.1, 6.1 step 4): the pinned bytes, signed by a
-/// trusted release key.
+/// trusted release key, for `game` (the pointer's), listing `genonline_<game>.exe` and only files
+/// in the client scope ([`packs::client_scope`]).
 pub fn parse_client(
     body: &[u8],
     signature: &[u8],
     pin: &Pin,
+    game: V2Game,
     keys: &TrustedKeys,
     launcher: Version,
 ) -> Verdict<ClientRelease> {
@@ -861,6 +894,7 @@ pub fn parse_client(
             body,
             Some(signature),
             keys,
+            game,
             "client",
             &pin.id,
             &pin.sha256,
@@ -871,6 +905,24 @@ pub fn parse_client(
             return Err(invalid(format!("{what} lists no files")));
         }
         check_files(&raw.files, &what)?;
+        if let Some(file) = raw
+            .files
+            .iter()
+            .find(|file| packs::client_scope(&file.path).is_none())
+        {
+            return Err(invalid(format!(
+                "{what}: {:?} is not in the client scope",
+                file.path
+            )));
+        }
+        let exe = game.client_exe();
+        if !raw
+            .files
+            .iter()
+            .any(|file| windows_key(&file.path) == windows_key(&exe))
+        {
+            return Err(invalid(format!("{what} does not list {exe}")));
+        }
         Ok(ClientRelease {
             id: raw.id,
             min_launcher,
@@ -882,13 +934,14 @@ pub fn parse_client(
     checked().map_or_else(Verdict::from, Verdict::Valid)
 }
 
-/// An official pack release manifest a pointer pins (5.2, 6.1 step 4): the pinned bytes; a
-/// signature, when served, must verify with a trusted release key; its `data_format` must be one
-/// the client loads.
+/// An official pack release manifest a pointer pins (5.2, 6.1 step 4): the pinned bytes, for
+/// `game` (the pointer's); a signature, when served, must verify with a trusted release key; its
+/// `data_format` must be one the client loads.
 pub fn parse_pack(
     body: &[u8],
     signature: Option<&[u8]>,
     pin: &PackPin,
+    game: V2Game,
     keys: &TrustedKeys,
     launcher: Version,
     client_formats: &[u64],
@@ -899,6 +952,7 @@ pub fn parse_pack(
             body,
             signature,
             keys,
+            game,
             &component,
             &pin.id,
             &pin.sha256,

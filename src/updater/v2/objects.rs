@@ -85,8 +85,7 @@ impl Read for ChannelReader {
     }
 }
 
-/// Decompresses the frame arriving on `receiver` into a new file at `part`, refusing more than
-/// `size` bytes, then checks the exact size, the SHA-256 and that nothing follows the frame.
+/// Decompresses the frame arriving on `receiver` into a new file at `part` ([`decode_stream`]).
 fn decode_into(
     receiver: mpsc::Receiver<Vec<u8>>,
     part: PathBuf,
@@ -103,6 +102,20 @@ fn decode_into(
         chunk: Vec::new(),
         position: 0,
     };
+    decode_stream(reader, &mut writer, size, &sha256)?;
+    let file = writer.into_inner().map_err(|e| e.into_error())?;
+    file.sync_all()?;
+    Ok(())
+}
+
+/// Decompresses one zstd frame from `reader` into `writer`, refusing more than `size` bytes, then
+/// checks the exact size, the SHA-256 and that nothing follows the frame.
+fn decode_stream(
+    reader: impl Read,
+    writer: &mut impl Write,
+    size: u64,
+    sha256: &str,
+) -> Result<(), Attempt> {
     // The decoder's window never needs to exceed the file it produces: bound it by `size`
     // (1 MiB floor, ruzstd's 128 MiB ceiling), so 4 parallel decodes of small objects cannot
     // claim large windows in the 32-bit launcher. A frame asking for more is refused.
@@ -138,14 +151,32 @@ fn decode_into(
         )));
     }
     let actual = crate::fsutil::hex_upper(&hasher.finalize());
-    if !actual.eq_ignore_ascii_case(&sha256) {
+    if !actual.eq_ignore_ascii_case(sha256) {
         return Err(Attempt::Corrupt(format!(
             "the object's SHA-256 is {actual}, not {sha256}"
         )));
     }
-    let file = writer.into_inner().map_err(|e| e.into_error())?;
-    file.sync_all()?;
     Ok(())
+}
+
+/// One whole object (`v2/objects/<aa>/<sha256>.zst`) decoded in memory exactly as the download
+/// admits it (6.2): at most `zsize` bytes, one zstd frame with the same window bound, exactly
+/// `size` bytes out with the SHA-256 `sha256` (hex, any case), nothing after the frame. A panic
+/// inside the decoder is an error. Returns the file body.
+pub fn decode_object(bytes: &[u8], size: u64, zsize: u64, sha256: &str) -> Result<Vec<u8>, String> {
+    if bytes.len() as u64 > zsize {
+        return Err(format!("the object is larger than its {zsize} bytes"));
+    }
+    let mut body = Vec::new();
+    let decoded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        decode_stream(bytes, &mut body, size, sha256)
+    }))
+    .map_err(|_| "the zstd decoder failed on the object".to_owned())?;
+    match decoded {
+        Ok(()) => Ok(body),
+        Err(Attempt::Corrupt(detail) | Attempt::Unreachable(detail)) => Err(detail),
+        Err(Attempt::Stop(error)) => Err(error.to_string()),
+    }
 }
 
 /// [`decode_into`], with a panic inside the decoder (ruzstd panics on some malformed frames

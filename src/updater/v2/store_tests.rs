@@ -324,6 +324,7 @@ fn release(id: &str, files: &[FileEntry]) -> Release {
         "format": 2,
         "type": "release",
         "component": "client",
+        "game": "zerohour",
         "id": id,
         "min_launcher": "1.0.15",
         "data_formats": [7],
@@ -351,17 +352,14 @@ fn a_cached_manifest_is_reverified_on_every_read_and_a_tampered_one_is_refused()
     let sandbox = Sandbox::new();
     let store = sandbox.store();
     let data = body(8, 100);
-    let r = release("250101_QFE2", &[entry("game.exe", &data)]);
+    let r = release("250101_QFE2", &[entry("genonline_zerohour.exe", &data)]);
     let trusted = r.keys.trusted();
-    assert_eq!(
-        store.cached_client_manifest(&r.pin, &trusted, launcher()),
-        CachedManifest::Missing
-    );
+    let read = || store.cached_client_manifest(&r.pin, V2Game::ZeroHour, &trusted, launcher());
+    assert_eq!(read(), CachedManifest::Missing);
     store
-        .cache_client_manifest(&r.pin.id, &r.body, &r.signature)
+        .cache_client_manifest(V2Game::ZeroHour, &r.pin.id, &r.body, &r.signature)
         .unwrap();
-    let CachedManifest::Valid(cached) = store.cached_client_manifest(&r.pin, &trusted, launcher())
-    else {
+    let CachedManifest::Valid(cached) = read() else {
         panic!("expected the cached manifest");
     };
     assert_eq!(cached.files[0].sha256, sha(&data));
@@ -369,29 +367,35 @@ fn a_cached_manifest_is_reverified_on_every_read_and_a_tampered_one_is_refused()
         .paths
         .content_store()
         .join("manifests")
+        .join("zerohour")
         .join("client")
         .join("250101_QFE2.json");
+    assert!(cached_path.is_file());
+    // The cache is per game: the Generals cache does not hold it.
+    assert_eq!(
+        store.cached_client_manifest(&r.pin, V2Game::Generals, &trusted, launcher()),
+        CachedManifest::Missing
+    );
     assert!(cached_path.is_file());
     // Tampered bytes (still parseable JSON) and a signature by another key are both refused.
     let mut tampered = r.body.clone();
     tampered.push(b'\n');
     fs::write(&cached_path, &tampered).unwrap();
-    assert!(matches!(
-        store.cached_client_manifest(&r.pin, &trusted, launcher()),
-        CachedManifest::Refused(_)
-    ));
+    assert!(matches!(read(), CachedManifest::Refused(_)));
     assert!(!cached_path.exists(), "a refused manifest is deleted");
     store
-        .cache_client_manifest(&r.pin.id, &r.body, &Keys::generate().release.sign(&r.body))
+        .cache_client_manifest(
+            V2Game::ZeroHour,
+            &r.pin.id,
+            &r.body,
+            &Keys::generate().release.sign(&r.body),
+        )
         .unwrap();
-    assert!(matches!(
-        store.cached_client_manifest(&r.pin, &trusted, launcher()),
-        CachedManifest::Refused(_)
-    ));
+    assert!(matches!(read(), CachedManifest::Refused(_)));
     // An unsafe id is never a path.
     assert!(
         store
-            .cache_client_manifest("../evil", &r.body, &r.signature)
+            .cache_client_manifest(V2Game::ZeroHour, "../evil", &r.body, &r.signature)
             .is_err()
     );
 }
@@ -950,8 +954,8 @@ async fn a_checked_release_is_downloaded_built_and_swapped_in() {
     let exe = body(30, 120_000);
     let ini = body(31, 4_000);
     let files = [
-        entry("generalsonline.exe", &exe),
-        entry("Data/INI/x.ini", &ini),
+        entry("genonline_zerohour.exe", &exe),
+        entry("plugins/genonline_eos/x.ini", &ini),
     ];
     serve_object(&server, "/a/", &exe);
     serve_object(&server, "/a/", &ini);
@@ -971,9 +975,12 @@ async fn a_checked_release_is_downloaded_built_and_swapped_in() {
             "v2/channels/live/zerohour.json.minisig",
             r.keys.channel.sign(&pointer),
         ),
-        ("v2/releases/client/250101_QFE2.json", r.body.clone()),
         (
-            "v2/releases/client/250101_QFE2.json.minisig",
+            "v2/releases/zerohour/client/250101_QFE2.json",
+            r.body.clone(),
+        ),
+        (
+            "v2/releases/zerohour/client/250101_QFE2.json.minisig",
             r.signature.clone(),
         ),
     ];
@@ -1009,17 +1016,27 @@ async fn a_checked_release_is_downloaded_built_and_swapped_in() {
     assert_eq!(swapped.installed.manifest_sha256, r.pin.sha256);
     let folders = sandbox.folders();
     assert_eq!(
-        fs::read(folders.current().join("generalsonline.exe")).unwrap(),
+        fs::read(folders.current().join("genonline_zerohour.exe")).unwrap(),
         exe
     );
     assert_eq!(
-        fs::read(folders.current().join("Data").join("INI").join("x.ini")).unwrap(),
+        fs::read(
+            folders
+                .current()
+                .join("plugins")
+                .join("genonline_eos")
+                .join("x.ini")
+        )
+        .unwrap(),
         ini
     );
     assert!(matches!(
-        sandbox
-            .store()
-            .cached_client_manifest(&r.pin, &r.keys.trusted(), launcher()),
+        sandbox.store().cached_client_manifest(
+            &r.pin,
+            V2Game::ZeroHour,
+            &r.keys.trusted(),
+            launcher()
+        ),
         CachedManifest::Valid(_)
     ));
 }

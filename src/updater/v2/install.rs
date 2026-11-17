@@ -198,7 +198,9 @@ fn restore(switched: &[(&PackFolders, Option<PackRecord>)]) {
 /// Caches the client manifest and every pack manifest (7.1); a failure is logged only.
 fn cache_manifests(store: &ObjectStore, target: &Target) {
     let pin = &target.pointer.client;
+    let game = target.pointer.game;
     if let Err(error) = store.cache_client_manifest(
+        game,
         &pin.id,
         &target.client_manifest.body,
         &target.client_manifest.signature,
@@ -210,6 +212,7 @@ fn cache_manifests(store: &ObjectStore, target: &Target) {
     }
     for (release, manifest) in target.packs.iter().zip(&target.pack_manifests) {
         if let Err(error) = store.cache_pack_manifest(
+            game,
             &release.name,
             &release.id,
             &manifest.body,

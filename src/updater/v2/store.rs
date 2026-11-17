@@ -1,8 +1,9 @@
 //! The hard-link store (PATCH_FORMAT 7.1, phase B1): `store\files\<aa>\<sha256>` holds
 //! uncompressed, read-only bodies; a body enters only after its hash verified, by an atomic
-//! rename from `store\tmp\`; `store\manifests\client\<id>.json(+.minisig)` caches verified client
-//! manifests and `store\manifests\pack\<name>\<id>.json(+.minisig)` official pack manifests
-//! (phase B2); both are re-verified against their pin on every read.
+//! rename from `store\tmp\`; `store\manifests\<game>\client\<id>.json(+.minisig)` caches verified
+//! client manifests and `store\manifests\<game>\pack\<name>\<id>.json(+.minisig)` official pack
+//! manifests (phase B2, per game since the publisher); both are re-verified against their pin on
+//! every read.
 //!
 //! Every path is the data root ([`AppPaths::local_root`]) plus fixed names, checked ids and hex
 //! hashes, and every write, rename or delete first passes [`guard`]: the path lies below the data
@@ -10,7 +11,7 @@
 
 use super::{
     AREA, ClientRelease, MAX_RELEASE_BYTES, MAX_SIGNATURE_BYTES, PackPin, PackRelease, Pin,
-    TrustedKeys, Verdict, parse_client, parse_pack, safe_segment,
+    TrustedKeys, V2Game, Verdict, parse_client, parse_pack, safe_segment,
 };
 use crate::{
     fsutil,
@@ -352,14 +353,18 @@ impl ObjectStore {
 
     // ---- manifest cache (7.1) -----------------------------------------------------------------
 
-    fn client_manifest_paths(&self, id: &str) -> io::Result<(PathBuf, PathBuf)> {
+    fn client_manifest_paths(&self, game: V2Game, id: &str) -> io::Result<(PathBuf, PathBuf)> {
         if !safe_segment(id) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!("{id:?} is not a release id"),
             ));
         }
-        let dir = self.dir.join("manifests").join("client");
+        let dir = self
+            .dir
+            .join("manifests")
+            .join(game.machine_name())
+            .join("client");
         let body = dir.join(format!("{id}.json"));
         let signature = dir.join(format!("{id}.json.minisig"));
         guard(&self.root, &body)?;
@@ -367,22 +372,31 @@ impl ObjectStore {
         Ok((body, signature))
     }
 
-    /// Caches a client manifest the check verified (its exact bytes and signature), atomically.
-    pub fn cache_client_manifest(&self, id: &str, body: &[u8], signature: &[u8]) -> io::Result<()> {
-        let (body_path, signature_path) = self.client_manifest_paths(id)?;
+    /// Caches a client manifest of `game` the check verified (its exact bytes and signature),
+    /// atomically.
+    pub fn cache_client_manifest(
+        &self,
+        game: V2Game,
+        id: &str,
+        body: &[u8],
+        signature: &[u8],
+    ) -> io::Result<()> {
+        let (body_path, signature_path) = self.client_manifest_paths(game, id)?;
         fsutil::atomic_write(&signature_path, signature)?;
         fsutil::atomic_write(&body_path, body)
     }
 
-    /// The cached manifest of `pin`, re-verified like a downloaded one (pinned sha256, release-key
-    /// signature and every phase A check). A cached pair that fails is deleted and refused.
+    /// The cached manifest of `pin` for `game`, re-verified like a downloaded one (pinned sha256,
+    /// release-key signature, the game and every other check). A cached pair that fails is deleted
+    /// and refused.
     pub fn cached_client_manifest(
         &self,
         pin: &Pin,
+        game: V2Game,
         keys: &TrustedKeys,
         launcher: Version,
     ) -> CachedManifest {
-        let Ok((body_path, signature_path)) = self.client_manifest_paths(&pin.id) else {
+        let Ok((body_path, signature_path)) = self.client_manifest_paths(game, &pin.id) else {
             return CachedManifest::Refused(format!("{:?} is not a release id", pin.id));
         };
         let body = match fsutil::read_limited(&body_path, MAX_RELEASE_BYTES) {
@@ -396,7 +410,7 @@ impl ObjectStore {
             Ok(signature) => signature,
             Err(error) => return self.refuse(pin, &body_path, &signature_path, error.to_string()),
         };
-        match parse_client(&body, &signature, pin, keys, launcher) {
+        match parse_client(&body, &signature, pin, game, keys, launcher) {
             Verdict::Valid(release) => CachedManifest::Valid(release),
             Verdict::LauncherTooOld(detail)
             | Verdict::Stale(detail)
@@ -430,14 +444,24 @@ impl ObjectStore {
         CachedManifest::Refused(detail)
     }
 
-    fn pack_manifest_paths(&self, name: &str, id: &str) -> io::Result<(PathBuf, PathBuf)> {
+    fn pack_manifest_paths(
+        &self,
+        game: V2Game,
+        name: &str,
+        id: &str,
+    ) -> io::Result<(PathBuf, PathBuf)> {
         if !safe_segment(name) || !safe_segment(id) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!("{name:?} {id:?} is not a pack release"),
             ));
         }
-        let dir = self.dir.join("manifests").join("pack").join(name);
+        let dir = self
+            .dir
+            .join("manifests")
+            .join(game.machine_name())
+            .join("pack")
+            .join(name);
         let body = dir.join(format!("{id}.json"));
         let signature = dir.join(format!("{id}.json.minisig"));
         guard(&self.root, &body)?;
@@ -449,12 +473,13 @@ impl ObjectStore {
     /// when one was served; a stale signature file is removed when none was), atomically.
     pub fn cache_pack_manifest(
         &self,
+        game: V2Game,
         name: &str,
         id: &str,
         body: &[u8],
         signature: Option<&[u8]>,
     ) -> io::Result<()> {
-        let (body_path, signature_path) = self.pack_manifest_paths(name, id)?;
+        let (body_path, signature_path) = self.pack_manifest_paths(game, name, id)?;
         match signature {
             Some(signature) => fsutil::atomic_write(&signature_path, signature)?,
             None => remove_tree(&self.root, &signature_path)?,
@@ -469,12 +494,14 @@ impl ObjectStore {
     pub fn cached_pack_manifest(
         &self,
         pin: &PackPin,
+        game: V2Game,
         keys: &TrustedKeys,
         launcher: Version,
         client_formats: &[u64],
     ) -> CachedManifest<PackRelease> {
         let what = format!("pack manifest {} {}", pin.name, pin.id);
-        let Ok((body_path, signature_path)) = self.pack_manifest_paths(&pin.name, &pin.id) else {
+        let Ok((body_path, signature_path)) = self.pack_manifest_paths(game, &pin.name, &pin.id)
+        else {
             return CachedManifest::Refused(format!("{what}: not a pack release"));
         };
         let body = match fsutil::read_limited(&body_path, MAX_RELEASE_BYTES) {
@@ -497,6 +524,7 @@ impl ObjectStore {
             &body,
             signature.as_deref(),
             pin,
+            game,
             keys,
             launcher,
             client_formats,

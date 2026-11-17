@@ -53,8 +53,8 @@ archives, maps, interface art). Each has its own **release manifests**: a comple
    |  client:  {id, sha256 of manifest}
    |  packs:   [{name, id, sha256, mandatory}]
    v
- releases/client/<id>.json (+.minisig)          signed by the release key: REQUIRED
- releases/pack/<name>/<id>.json (+.minisig?)    official: pinned by the pointer's sha256
+ releases/zerohour/client/<id>.json (+.minisig)        signed by the release key: REQUIRED
+ releases/zerohour/pack/<name>/<id>.json (+.minisig?)  official: pinned by the pointer's sha256
    files: [{path, size, sha256}], notes, crc    user packs: signature optional
    |
    v
@@ -279,16 +279,19 @@ Each content base (`content_sources.base_urls`) serves the same tree:
 ```text
 <base>/v2/channels/<channel>/<game>.json      <game>.json.minisig   no-cache, max 64 KiB
                                               (live/zerohour.json, stage/generals.json, ...)
-<base>/v2/releases/client/<id>.json           <id>.json.minisig     immutable, max 16 MiB
-<base>/v2/releases/client/index.json          index.json.minisig    no-cache
-<base>/v2/releases/pack/<name>/<id>.json      (signature optional)  immutable, max 16 MiB
-<base>/v2/releases/pack/<name>/index.json     (signature optional)  no-cache
-<base>/v2/objects/<aa>/<sha256>.zst                                 immutable
+<base>/v2/releases/<game>/client/<id>.json        <id>.json.minisig     immutable, max 16 MiB
+<base>/v2/releases/<game>/client/index.json       index.json.minisig    no-cache
+<base>/v2/releases/<game>/pack/<name>/<id>.json   (signature optional)  immutable, max 16 MiB
+<base>/v2/releases/<game>/pack/<name>/index.json  (signature optional)  no-cache
+<base>/v2/objects/<aa>/<sha256>.zst                                     immutable, shared by games
 <base>/manifest.json, <base>/GeneralsOnline_portable_<id>.zip       legacy, unchanged
 ```
 
 - `<aa>` is the first two hex digits of the lowercase `sha256`. Hex is lowercase in all v2 files
   and compared case-insensitively.
+- `<game>` is `zerohour` or `generals`, the game of the pointer that names the release. Release
+  manifests are per game; objects are shared by both games, so an identical file body is stored
+  once.
 - No official file contains a URL to content. Every URL is `<base>` plus a path derived from ids
   and hashes, so the same-origin rule (as in `selfupdate.rs`: https, no credentials, query or
   fragment, no redirects) holds by construction. Notes may contain one https link for "Full
@@ -298,6 +301,10 @@ Each content base (`content_sources.base_urls`) serves the same tree:
   fallback per request as today.
 - Publishing order: objects, then release manifests and indexes, then the pointer (and the
   legacy `manifest.json`) last.
+
+**Implemented (publisher, T1):** the check fetches `v2/releases/<game>/client/<id>.json` (+
+`.minisig`) and `v2/releases/<game>/pack/<name>/<id>.json` (+ optional `.minisig`) for the
+pointer's game; objects stay at `v2/objects/<aa>/<sha256>.zst`. Indexes are not read yet.
 
 ### 4.2 User pack sources
 
@@ -335,6 +342,7 @@ file's exact bytes; there is no JSON canonicalization.
   "format": 2,
   "type": "release",
   "component": "client",
+  "game": "zerohour",
   "id": "250101_QFE2",
   "created": "2026-10-29T12:00:00Z",
   "min_launcher": "2.1.0",
@@ -351,10 +359,11 @@ file's exact bytes; there is no JSON canonicalization.
 | Field | Rule |
 |---|---|
 | `type`, `component`, `id` | Must equal what the pointer (or index) asked for, so a signed file cannot be served in place of another. |
+| `game` | Required: `zerohour` or `generals`, the game of the pointer that names it. A missing, unknown or other game is invalid. |
 | `min_launcher` | Lowest launcher version that may apply it; higher than ours means 6.7. |
 | `crc` | Hex, 8 digits. `game_exe` is supplied by the game build (it needs the compiled-in version number); `exe_file_crc32` is computed by the packer. |
 | `data_formats` | The INI format levels this client can load; see 5.2 `data_format`. |
-| `files` | The complete file list, in the client scope (3.1). Paths pass `extract::checked_name` and are unique case-insensitively. `size` is the uncompressed size, `zsize` the object size. |
+| `files` | The complete file list, in the client scope (3.1), including `genonline_<game>.exe`. Paths pass `extract::checked_name` and are unique case-insensitively. `size` is the uncompressed size, `zsize` the object size. |
 | `notes` | Structured notes (5.3), optional. |
 
 **Implemented (phase B1):** `min_launcher` is `MAJOR.MINOR.PATCH[.REVISION]`, decimal parts of at
@@ -370,6 +379,11 @@ the names Windows uses (trailing dots and spaces stripped, case-insensitive). `z
 most 16 GiB of files. The pointer's `stack_crc` values must be 8 hex digits and
 `legacy_identity` a safe token (letters, digits, `_`, `-`, `.`).
 
+**Implemented (publisher, T1):** `game` is required and must be the pointer's game. Every file
+must be in the client scope that 3.2 keeps out of packs (`packs::client_scope`: executable code,
+`plugins/`, the anti-cheat files), and the list must hold `genonline_<game>.exe` (compared as
+Windows compares names); otherwise the manifest is invalid. The publisher enforces the same rules.
+
 ### 5.2 Pack release manifest (signature optional)
 
 ```json
@@ -377,6 +391,7 @@ most 16 GiB of files. The pointer's `stack_crc` values must be 8 hex digits and
   "format": 2,
   "type": "release",
   "component": "pack/community_patch",
+  "game": "zerohour",
   "id": "1.0.2",
   "created": "2026-11-20T12:00:00Z",
   "name": "Community patch",
@@ -400,7 +415,8 @@ A Control Bar Pro style interface pack with variants and options:
 
 ```json
 {
-  "format": 2, "type": "release", "component": "pack/controlbarpro", "id": "1.2",
+  "format": 2, "type": "release", "component": "pack/controlbarpro", "game": "zerohour",
+  "id": "1.2",
   "name": "Control Bar Pro", "kind": "interface",
   "files": [ { "path": "340_ControlBarProZH.big", "size": 0, "zsize": 0, "sha256": "..." } ],
   "variants": [
@@ -419,6 +435,7 @@ A Control Bar Pro style interface pack with variants and options:
 | Field | Rule |
 |---|---|
 | `component` | `pack/<name>`; for a user pack the launcher prefixes its source id. Must match the index or pointer entry. |
+| `game` | Required for an official pack: `zerohour` or `generals`, the game of the pointer that names it. A missing, unknown or other game is invalid. |
 | `name`, `author` | Shown in the launcher. |
 | `kind` | A hint only; the launcher classifies (3.3). |
 | `data_format` | The INI format level this pack was written for. A pack is usable only with a client whose `data_formats` lists it. |
@@ -437,6 +454,9 @@ pinned id that exists wins; else the first whose `fits` holds the height; else t
 height (the first on a tie; a variant without `fits` only when none has one); a release with
 variants always gets one. Options are the player's choice, else `default`; unknown ids are
 ignored.
+
+**Implemented (publisher, T1):** an official pack manifest's `game` is required and must be the
+pointer's game.
 
 ### 5.3 Notes
 
@@ -903,8 +923,10 @@ Describing a client (`-describe`):
   store\
     files\<aa>\<sha256>                  uncompressed file bodies, read-only, hard-linked into
                                          client and pack release folders (same volume)
-    manifests\client\<id>.json(+.minisig) cached client manifests, re-verified on every read
-    manifests\pack\<component>\<id>.json cached pack manifests, re-checked against their pin
+    manifests\<game>\client\<id>.json(+.minisig)
+                                         cached client manifests, re-verified on every read
+    manifests\<game>\pack\<name>\<id>.json(+.minisig)
+                                         cached pack manifests, re-checked against their pin
     index\...                            cached indexes
     state.json                           highest accepted sequence per channel and game, index
                                          and source
@@ -948,6 +970,12 @@ partial build that is a link or junction is logged and skipped, never followed.
 
 **Implemented (phase B3):** `client\` and `packs\` are keyed by game as above (3.1, 3.2), and
 `content-channels.json` stores the sequence per channel and game (6.1).
+
+**Implemented (publisher, T1):** the manifest cache is per game,
+`store\manifests\<game>\client\<id>.json(+.minisig)` and
+`store\manifests\<game>\pack\<name>\<id>.json(+.minisig)`; `store\files\` stays shared by both
+games. Manifests cached before under `store\manifests\client\` and `store\manifests\pack\` are no
+longer read.
 
 **Implemented (phase B3, T7):** `quarantine\<YYYY-MM-DD>\<relative path>` (`AppPaths::quarantine`)
 holds the legacy files the migration cleanup moved out of the retail game folder (13.1 step 5),

@@ -86,16 +86,22 @@ fn file(path: &str) -> Value {
 const CLIENT_ID: &str = "250101_QFE2";
 
 fn client_json() -> Value {
+    client_json_for(V2Game::ZeroHour)
+}
+
+/// The client release of `game`: its `game` field and its `genonline_<game>.exe`.
+fn client_json_for(game: V2Game) -> Value {
     json!({
         "format": 2,
         "type": "release",
         "component": "client",
+        "game": game.machine_name(),
         "id": CLIENT_ID,
         "created": "2026-10-29T12:00:00Z",
         "min_launcher": "1.0.15",
         "crc": { "exe_file_crc32": "6F3A01C2", "game_exe": "1A2B3C4D" },
         "data_formats": [6, 7],
-        "files": [file("genonline_zerohour.exe"), file("GameNetworkingSockets.dll")]
+        "files": [file(&game.client_exe()), file("GameNetworkingSockets.dll")]
     })
 }
 
@@ -104,6 +110,7 @@ fn pack_json(name: &str, id: &str, data_format: u64) -> Value {
         "format": 2,
         "type": "release",
         "component": format!("pack/{name}"),
+        "game": "zerohour",
         "id": id,
         "name": "Community patch",
         "data_format": data_format,
@@ -126,13 +133,20 @@ struct Set {
 
 impl Set {
     fn new() -> Self {
-        let client = bytes(&client_json());
-        let pack = bytes(&pack_json("community_patch", "1.0.2", 7));
+        Self::for_game(V2Game::ZeroHour)
+    }
+
+    /// A release set of `game`: the pointer, the client and the pack all name it.
+    fn for_game(game: V2Game) -> Self {
+        let client = bytes(&client_json_for(game));
+        let mut pack = pack_json("community_patch", "1.0.2", 7);
+        pack["game"] = game.machine_name().into();
+        let pack = bytes(&pack);
         let pointer = json!({
             "format": 2,
             "type": "channel",
             "channel": "live",
-            "game": "zerohour",
+            "game": game.machine_name(),
             "sequence": 1042,
             "created": "2026-11-20T00:00:00Z",
             "expires": "2027-02-18T12:00:00Z",
@@ -405,7 +419,14 @@ fn a_signed_pointer_with_unsafe_ids_or_hashes_is_invalid() {
 // ---- client release manifest (S4) ------------------------------------------------------------
 
 fn client(set: &Set, body: &[u8], signature: &[u8], keys: &TrustedKeys) -> Verdict<ClientRelease> {
-    parse_client(body, signature, &set.client_pin(), keys, launcher())
+    parse_client(
+        body,
+        signature,
+        &set.client_pin(),
+        V2Game::ZeroHour,
+        keys,
+        launcher(),
+    )
 }
 
 /// Re-pins the pointer to a changed client manifest, as a publisher would.
@@ -540,6 +561,189 @@ fn a_client_for_a_newer_launcher_or_format_means_the_launcher_is_too_old() {
     assert!(matches!(verdict, Verdict::Valid(_)), "{verdict:?}");
 }
 
+#[test]
+fn a_release_manifest_without_its_game_or_for_an_unknown_or_other_game_is_invalid() {
+    let keys = Keys::generate();
+    let edits = [
+        (|v: &mut Value| {
+            v.as_object_mut().unwrap().remove("game");
+        }) as fn(&mut Value),
+        |v| v["game"] = "ra3".into(),
+        |v| v["game"] = "ZeroHour".into(),
+        |v| v["game"] = 1.into(),
+        |v| v["game"] = "generals".into(),
+    ];
+    for edit in edits {
+        // The client: a Generals client keeps a Generals exe, so only the game differs.
+        let mut value = client_json();
+        edit(&mut value);
+        let (set, body) = repinned(&value);
+        let verdict = client(&set, &body, &keys.release.sign(&body), &keys.trusted());
+        assert!(is_invalid(&verdict), "client {value}: {verdict:?}");
+        // The pack.
+        let mut value = pack_json("community_patch", "1.0.2", 7);
+        edit(&mut value);
+        let mut set = Set::new();
+        set.pack = bytes(&value);
+        let verdict = pack(&set, &set.pack.clone(), None, &keys.trusted());
+        assert!(is_invalid(&verdict), "pack {value}: {verdict:?}");
+    }
+    // A complete Generals set is valid for Generals and invalid for Zero Hour.
+    let set = Set::for_game(V2Game::Generals);
+    let signature = keys.release.sign(&set.client);
+    let pin = set.client_pin();
+    let parse = |game| {
+        parse_client(
+            &set.client,
+            &signature,
+            &pin,
+            game,
+            &keys.trusted(),
+            launcher(),
+        )
+    };
+    assert!(matches!(parse(V2Game::Generals), Verdict::Valid(_)));
+    assert!(is_invalid(&parse(V2Game::ZeroHour)));
+    let parse = |game| {
+        parse_pack(
+            &set.pack,
+            None,
+            &set.pack_pin(),
+            game,
+            &keys.trusted(),
+            launcher(),
+            &[7],
+        )
+    };
+    assert!(matches!(parse(V2Game::Generals), Verdict::Valid(_)));
+    assert!(is_invalid(&parse(V2Game::ZeroHour)));
+}
+
+#[test]
+fn a_client_without_the_exe_of_its_game_is_invalid() {
+    let keys = Keys::generate();
+    for files in [
+        json!([file("GameNetworkingSockets.dll")]),
+        json!([
+            file("genonline_generals.exe"),
+            file("GameNetworkingSockets.dll")
+        ]),
+        json!([file("plugins/genonline_zerohour.exe"), file("a.dll")]),
+        json!([file("genonline_zerohour_protected.exe"), file("a.dll")]),
+    ] {
+        let mut value = client_json();
+        value["files"] = files.clone();
+        let (set, body) = repinned(&value);
+        let verdict = client(&set, &body, &keys.release.sign(&body), &keys.trusted());
+        assert!(is_invalid(&verdict), "{files}: {verdict:?}");
+    }
+    // Compared as Windows compares names.
+    let mut value = client_json();
+    value["files"][0] = file("GenOnline_ZeroHour.EXE");
+    let (set, body) = repinned(&value);
+    let verdict = client(&set, &body, &keys.release.sign(&body), &keys.trusted());
+    assert!(matches!(verdict, Verdict::Valid(_)), "{verdict:?}");
+}
+
+#[test]
+fn a_client_file_outside_the_client_scope_is_invalid() {
+    let keys = Keys::generate();
+    for path in [
+        "Data/INI/GameData.ini",
+        "readme.txt",
+        "GeneralsOnlineGameData/500_go.big",
+        "Data/Scripts/SkirmishScripts.scb",
+    ] {
+        let mut value = client_json();
+        value["files"][1] = file(path);
+        let (set, body) = repinned(&value);
+        let verdict = client(&set, &body, &keys.release.sign(&body), &keys.trusted());
+        assert!(is_invalid(&verdict), "{path}: {verdict:?}");
+    }
+    // Code, the plugins folder and the anti-cheat are the client's.
+    for path in [
+        "sentry.dll",
+        "crashpad_handler.exe",
+        "plugins/genonline_eos/deployment.json",
+        "EasyAntiCheat/Settings.json",
+        "EasyAntiCheat_EOS_Setup.exe",
+    ] {
+        let mut value = client_json();
+        value["files"][1] = file(path);
+        let (set, body) = repinned(&value);
+        let verdict = client(&set, &body, &keys.release.sign(&body), &keys.trusted());
+        assert!(matches!(verdict, Verdict::Valid(_)), "{path}: {verdict:?}");
+    }
+}
+
+#[test]
+fn a_client_of_the_right_game_is_still_invalid_when_its_bytes_differ_from_the_pin() {
+    let keys = Keys::generate();
+    let set = Set::new();
+    let mut value = client_json();
+    value["created"] = "2026-10-30T12:00:00Z".into();
+    let other = bytes(&value);
+    let verdict = client(&set, &other, &keys.release.sign(&other), &keys.trusted());
+    assert!(is_invalid(&verdict), "{verdict:?}");
+}
+
+// ---- verification helpers for the publisher ------------------------------------------------
+
+#[test]
+fn trusted_keys_verify_release_and_channel_signatures_from_key_file_text() {
+    let keys = Keys::generate();
+    let trusted = keys.trusted();
+    let data = b"some exact bytes";
+    assert_eq!(
+        trusted.verify_release(data, &keys.release.sign(data)),
+        Ok(())
+    );
+    assert_eq!(
+        trusted.verify_channel(data, &keys.channel.sign(data)),
+        Ok(())
+    );
+    // Each list verifies only its own key; other bytes or garbage fail.
+    assert!(
+        trusted
+            .verify_release(data, &keys.channel.sign(data))
+            .is_err()
+    );
+    assert!(
+        trusted
+            .verify_channel(data, &keys.release.sign(data))
+            .is_err()
+    );
+    assert!(
+        trusted
+            .verify_release(b"other", &keys.release.sign(data))
+            .is_err()
+    );
+    assert!(trusted.verify_release(data, b"not a signature").is_err());
+}
+
+#[test]
+fn objects_decode_exactly_as_the_launcher_admits_them() {
+    let data = b"0123456789".repeat(1000);
+    let object = super::store_tests::zst(&data);
+    let zsize = object.len() as u64;
+    let sha256 = sha(&data);
+    assert_eq!(
+        decode_object(&object, data.len() as u64, zsize, &sha256).unwrap(),
+        data
+    );
+    // Uppercase hex is the same hash.
+    assert!(decode_object(&object, data.len() as u64, zsize, &sha256.to_uppercase()).is_ok());
+    // A larger object than `zsize`, another size, another hash, trailing data or no frame fail.
+    assert!(decode_object(&object, data.len() as u64, zsize - 1, &sha256).is_err());
+    assert!(decode_object(&object, data.len() as u64 - 1, zsize, &sha256).is_err());
+    assert!(decode_object(&object, data.len() as u64 + 1, zsize, &sha256).is_err());
+    assert!(decode_object(&object, data.len() as u64, zsize, &"ab".repeat(32)).is_err());
+    let mut trailing = object.clone();
+    trailing.push(0);
+    assert!(decode_object(&trailing, data.len() as u64, zsize + 1, &sha256).is_err());
+    assert!(decode_object(b"not zstd", data.len() as u64, 8, &sha256).is_err());
+}
+
 // ---- official pack manifest (S4) -------------------------------------------------------------
 
 fn pack(
@@ -548,7 +752,15 @@ fn pack(
     signature: Option<&[u8]>,
     keys: &TrustedKeys,
 ) -> Verdict<PackRelease> {
-    parse_pack(body, signature, &set.pack_pin(), keys, launcher(), &[6, 7])
+    parse_pack(
+        body,
+        signature,
+        &set.pack_pin(),
+        V2Game::ZeroHour,
+        keys,
+        launcher(),
+        &[6, 7],
+    )
 }
 
 #[test]
@@ -684,16 +896,15 @@ fn serve(server: &Server, prefix: &str, set: &Set, keys: &Keys) {
         set.pointer["game"].as_str().unwrap()
     );
     let signature_path = format!("{path}.minisig");
+    let game = set.pointer["game"].as_str().unwrap();
+    let client = format!("v2/releases/{game}/client/250101_QFE2.json");
     let routes = [
-        (path.as_str(), pointer.clone()),
-        (signature_path.as_str(), keys.channel.sign(&pointer)),
-        ("v2/releases/client/250101_QFE2.json", set.client.clone()),
+        (path, pointer.clone()),
+        (signature_path, keys.channel.sign(&pointer)),
+        (client.clone(), set.client.clone()),
+        (format!("{client}.minisig"), keys.release.sign(&set.client)),
         (
-            "v2/releases/client/250101_QFE2.json.minisig",
-            keys.release.sign(&set.client),
-        ),
-        (
-            "v2/releases/pack/community_patch/1.0.2.json",
+            format!("v2/releases/{game}/pack/community_patch/1.0.2.json"),
             set.pack.clone(),
         ),
     ];
@@ -774,9 +985,8 @@ async fn the_check_reads_the_pointer_of_its_channel_and_game_and_keys_the_sequen
     use V2Game::{Generals, ZeroHour};
     let server = Server::start().await;
     let keys = Keys::generate();
-    let mut set = Set::new();
+    let mut set = Set::for_game(Generals);
     set.pointer["channel"] = "stage".into();
-    set.pointer["game"] = "generals".into();
     serve(&server, "/a/", &set, &keys);
     let client = client_for(&server, &["/a/"]);
     let trusted = keys.trusted();
@@ -814,6 +1024,37 @@ async fn the_check_reads_the_pointer_of_its_channel_and_game_and_keys_the_sequen
     let outcome = check("stage", Generals, &other.store()).await;
     assert!(matches!(outcome, Outcome::Invalid(_)), "{outcome:?}");
     assert_eq!(other.store().get("stage", Generals), 5000);
+}
+
+#[tokio::test]
+async fn the_check_fetches_the_release_manifests_of_its_game() {
+    let server = Server::start().await;
+    let keys = Keys::generate();
+    let set = Set::for_game(V2Game::Generals);
+    serve(&server, "/a/", &set, &keys);
+    let run = Run::new();
+    let outcome = client_for(&server, &["/a/"])
+        .check(
+            "live",
+            V2Game::Generals,
+            &keys.trusted(),
+            &run.store(),
+            now(),
+            launcher(),
+        )
+        .await;
+    assert!(matches!(outcome, Outcome::Valid(_)), "{outcome:?}");
+    assert_eq!(
+        server.requests(),
+        [
+            "GET /a/v2/channels/live/generals.json",
+            "GET /a/v2/channels/live/generals.json.minisig",
+            "GET /a/v2/releases/generals/client/250101_QFE2.json",
+            "GET /a/v2/releases/generals/client/250101_QFE2.json.minisig",
+            "GET /a/v2/releases/generals/pack/community_patch/1.0.2.json",
+            "GET /a/v2/releases/generals/pack/community_patch/1.0.2.json.minisig",
+        ]
+    );
 }
 
 #[tokio::test]
@@ -946,11 +1187,11 @@ async fn release_manifests_fall_back_per_request_and_a_mismatch_everywhere_is_in
     let mut tampered = set.client.clone();
     tampered.extend_from_slice(b"\n");
     server.route(
-        "GET /a/v2/releases/client/250101_QFE2.json",
+        "GET /a/v2/releases/zerohour/client/250101_QFE2.json",
         Reply::ok(tampered.clone()),
     );
     server.route(
-        "GET /a/v2/releases/client/250101_QFE2.json.minisig",
+        "GET /a/v2/releases/zerohour/client/250101_QFE2.json.minisig",
         Reply::ok(keys.release.sign(&tampered)),
     );
     let run = Run::new();
@@ -971,7 +1212,7 @@ async fn a_pack_manifest_that_differs_from_the_pointer_fails_the_whole_check() {
     let set = Set::new();
     serve(&server, "/a/", &set, &keys);
     server.route(
-        "GET /a/v2/releases/pack/community_patch/1.0.2.json",
+        "GET /a/v2/releases/zerohour/pack/community_patch/1.0.2.json",
         Reply::ok(bytes(&pack_json("community_patch", "1.0.2", 6))),
     );
     let run = Run::new();
@@ -1174,8 +1415,8 @@ fn file_sizes_are_range_checked_and_a_release_is_capped_at_16_gib() {
     // Incompressible data costs a little more than its size; an empty file needs no object.
     let mut value = client_json();
     value["files"] = json!([
-        sized("a.big", 1_000_000, 1_000_100),
-        sized("empty.ini", 0, 0)
+        sized("genonline_zerohour.exe", 1_000_000, 1_000_100),
+        sized("empty.dll", 0, 0)
     ]);
     let (set, body) = repinned(&value);
     let verdict = client(&set, &body, &keys.release.sign(&body), &keys.trusted());

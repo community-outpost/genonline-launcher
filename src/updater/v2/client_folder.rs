@@ -485,6 +485,7 @@ pub async fn install_client(
     let folders = ClientFolders::new(paths, &target.pointer.channel, target.pointer.game)?;
     let pin = &target.pointer.client;
     if let Err(error) = store.cache_client_manifest(
+        target.pointer.game,
         &pin.id,
         &target.client_manifest.body,
         &target.client_manifest.signature,

@@ -44,6 +44,7 @@ fn pack_value(name: &str, id: &str, files: &[FileEntry], extra: Value) -> Value 
         "format": 2,
         "type": "release",
         "component": format!("pack/{name}"),
+        "game": "zerohour",
         "id": id,
         "data_format": 7,
         "files": files.iter().map(file_json).collect::<Vec<_>>(),
@@ -66,6 +67,7 @@ fn parse(name: &str, value: &Value) -> Verdict<PackRelease> {
         &body,
         None,
         &pin,
+        V2Game::ZeroHour,
         &Keys::generate().trusted(),
         launcher(),
         &[7],
@@ -555,17 +557,17 @@ fn a_running_game_blocks_the_pack_switch_for_every_client_folder() {
         clients
             .join("live")
             .join("zerohour")
-            .join("generalsonline.exe"),
+            .join("genonline_zerohour.exe"),
         clients
             .join("stage")
             .join("generals")
-            .join("generalsonline.exe"),
+            .join("genonline_zerohour.exe"),
         clients
             .join("live")
             .join("releases")
             .join("zerohour")
             .join("r1")
-            .join("generalsonline.exe"),
+            .join("genonline_zerohour.exe"),
     ] {
         let running = Images::new(vec![image]);
         assert!(matches!(
@@ -787,18 +789,25 @@ fn a_cached_pack_manifest_is_rechecked_against_its_pin_and_a_tampered_one_is_del
         sha256: sha(&body),
         mandatory: true,
     };
-    let read = || store.cached_pack_manifest(&pin, &keys.trusted(), launcher(), &[7]);
+    let read =
+        || store.cached_pack_manifest(&pin, V2Game::ZeroHour, &keys.trusted(), launcher(), &[7]);
     assert_eq!(read(), CachedManifest::Missing);
     store
-        .cache_pack_manifest("community_patch", "1.0.2", &body, None)
+        .cache_pack_manifest(V2Game::ZeroHour, "community_patch", "1.0.2", &body, None)
         .unwrap();
     let path = store
         .dir()
         .join("manifests")
+        .join("zerohour")
         .join("pack")
         .join("community_patch")
         .join("1.0.2.json");
     assert_eq!(fs::read(&path).unwrap(), body);
+    // The cache is per game: the Generals cache does not hold it.
+    assert_eq!(
+        store.cached_pack_manifest(&pin, V2Game::Generals, &keys.trusted(), launcher(), &[7]),
+        CachedManifest::Missing
+    );
     let CachedManifest::Valid(release) = read() else {
         panic!("expected valid");
     };
@@ -814,7 +823,13 @@ fn a_cached_pack_manifest_is_rechecked_against_its_pin_and_a_tampered_one_is_del
     // A cached signature must verify with a release key.
     let signature = keys.release.sign(&body);
     store
-        .cache_pack_manifest("community_patch", "1.0.2", &body, Some(&signature))
+        .cache_pack_manifest(
+            V2Game::ZeroHour,
+            "community_patch",
+            "1.0.2",
+            &body,
+            Some(&signature),
+        )
         .unwrap();
     assert!(matches!(read(), CachedManifest::Valid(_)));
     let signature_path = path.with_file_name("1.0.2.json.minisig");
@@ -824,10 +839,16 @@ fn a_cached_pack_manifest_is_rechecked_against_its_pin_and_a_tampered_one_is_del
     assert!(!signature_path.exists());
     // Caching without a signature removes a stale one.
     store
-        .cache_pack_manifest("community_patch", "1.0.2", &body, Some(&signature))
+        .cache_pack_manifest(
+            V2Game::ZeroHour,
+            "community_patch",
+            "1.0.2",
+            &body,
+            Some(&signature),
+        )
         .unwrap();
     store
-        .cache_pack_manifest("community_patch", "1.0.2", &body, None)
+        .cache_pack_manifest(V2Game::ZeroHour, "community_patch", "1.0.2", &body, None)
         .unwrap();
     assert!(!signature_path.exists());
 }
@@ -849,17 +870,18 @@ fn serve_target(
     let (client_id, client_files) = client;
     let entries: Vec<FileEntry> = client_files.iter().map(|(p, d)| entry(p, d)).collect();
     let manifest = bytes(&json!({
-        "format": 2, "type": "release", "component": "client", "id": client_id,
+        "format": 2, "type": "release", "component": "client", "game": "zerohour",
+        "id": client_id,
         "min_launcher": "1.0.15", "data_formats": [7],
         "files": entries.iter().map(file_json).collect::<Vec<_>>(),
     }));
     let mut routes = vec![
         (
-            format!("v2/releases/client/{client_id}.json"),
+            format!("v2/releases/zerohour/client/{client_id}.json"),
             manifest.clone(),
         ),
         (
-            format!("v2/releases/client/{client_id}.json.minisig"),
+            format!("v2/releases/zerohour/client/{client_id}.json.minisig"),
             keys.release.sign(&manifest),
         ),
     ];
@@ -868,7 +890,7 @@ fn serve_target(
         let entries: Vec<FileEntry> = files.iter().map(|(p, d)| entry(p, d)).collect();
         let pack = bytes(&pack_value(name, id, &entries, json!({})));
         pins.push(json!({ "name": name, "id": id, "sha256": sha(&pack), "mandatory": true }));
-        routes.push((format!("v2/releases/pack/{name}/{id}.json"), pack));
+        routes.push((format!("v2/releases/zerohour/pack/{name}/{id}.json"), pack));
         for (_, data) in *files {
             serve_object(server, prefix, data);
         }
@@ -935,7 +957,7 @@ async fn install(
 }
 
 fn exe_of(folder: &Path) -> Vec<u8> {
-    fs::read(folder.join("generalsonline.exe")).unwrap()
+    fs::read(folder.join("genonline_zerohour.exe")).unwrap()
 }
 
 /// Installs a first target: client `c1`, `generals_online` `g1`.
@@ -945,7 +967,7 @@ async fn first_install(server: &Server, keys: &Keys, sandbox: &Sandbox) {
         "/a/",
         keys,
         1,
-        ("c1", &[("generalsonline.exe", b"exe c1")]),
+        ("c1", &[("genonline_zerohour.exe", b"exe c1")]),
         &[("generals_online", "g1", &[("Data/INI/go.ini", b"go g1")])],
     );
     let (client, target) = check(server, "/a/", keys, sandbox).await;
@@ -968,7 +990,7 @@ async fn second_target(
         "/b/",
         keys,
         2,
-        ("c2", &[("generalsonline.exe", b"exe c2")]),
+        ("c2", &[("genonline_zerohour.exe", b"exe c2")]),
         &packs,
     );
     check(server, "/b/", keys, sandbox).await
@@ -988,8 +1010,8 @@ async fn the_whole_target_installs_every_pack_then_swaps_the_client() {
         (
             "c1",
             &[
-                ("generalsonline.exe", b"exe c1"),
-                ("Data/INI/shared.ini", &shared),
+                ("genonline_zerohour.exe", b"exe c1"),
+                ("plugins/shared.ini", &shared),
             ],
         ),
         &[
@@ -1038,9 +1060,13 @@ async fn the_whole_target_installs_every_pack_then_swaps_the_client() {
     );
     // The manifests are cached.
     for (release, pin) in target.packs.iter().zip(&target.pointer.packs) {
-        let cached = sandbox
-            .store()
-            .cached_pack_manifest(pin, &keys.trusted(), launcher(), &[7]);
+        let cached = sandbox.store().cached_pack_manifest(
+            pin,
+            V2Game::ZeroHour,
+            &keys.trusted(),
+            launcher(),
+            &[7],
+        );
         assert_eq!(cached, CachedManifest::Valid(release.clone()));
     }
     // Installing the same target again changes nothing.
@@ -1084,7 +1110,9 @@ async fn a_running_game_blocks_the_whole_install_and_switches_nothing() {
     let go = PackFolders::new(&sandbox.paths, V2Game::ZeroHour, "generals_online").unwrap();
     let old_go = fs::read(go.current_file()).unwrap();
     let (client, target) = second_target(&server, &keys, &sandbox, false).await;
-    let running = Images::new(vec![sandbox.folders().current().join("generalsonline.exe")]);
+    let running = Images::new(vec![
+        sandbox.folders().current().join("genonline_zerohour.exe"),
+    ]);
     let result = install(&client, &target, &sandbox, &running).await;
     assert!(
         matches!(result, Err(InstallError::GameRunning)),
@@ -1141,7 +1169,7 @@ async fn a_target_with_a_pack_out_of_scope_is_refused_before_any_download() {
             stack_crc: Default::default(),
             legacy_identity: None,
         },
-        client: client_release("c1", &[("generalsonline.exe", exe)]),
+        client: client_release("c1", &[("genonline_zerohour.exe", exe)]),
         client_manifest: SignedBytes {
             body: Vec::new(),
             signature: Vec::new(),
