@@ -7,12 +7,22 @@
 //! cargo run --example patch_pack -- <input folder> --version <ver> [--url-base <https://cdn/>]
 //!     [--notes <file|text>] [--name <zip file name>] --out <output dir>
 //! ```
+//!
+//! The v2 publisher (PATCH_FORMAT 10) is the commands `keygen`, `client`, `pack`, `promote` and
+//! `verify` (`v2.rs`, usage there). A first argument naming one of them starts it, unless the
+//! arguments hold `--version`: that is always the legacy form above.
 
 mod gui;
+#[path = "../../src/updater/v2/publish/tools.rs"]
+mod tools;
+mod v2;
 
 use generals_online_prototype::{
     config::UpdaterSettings,
-    updater::pack::{PackRequest, pack},
+    updater::{
+        pack::{PackRequest, pack},
+        v2::publish,
+    },
 };
 use std::{env, fs, path::PathBuf, process::ExitCode};
 
@@ -66,7 +76,11 @@ fn main() -> ExitCode {
             }
         };
     }
-    let request = match parse(env::args().skip(1).collect()) {
+    let args: Vec<String> = env::args().skip(1).collect();
+    if publish::is_v2_command(&args) {
+        return v2::run(&args);
+    }
+    let request = match parse(args) {
         Ok(request) => request,
         Err(message) => {
             eprintln!("error: {message}\n{USAGE}");

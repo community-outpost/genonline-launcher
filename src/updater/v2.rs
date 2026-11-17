@@ -37,7 +37,9 @@
 //! the client scope ([`packs::client_scope`]), and the manifest cache is
 //! `store\manifests\<game>\…`. Objects stay shared. [`TrustedKeys::verify_release`],
 //! [`TrustedKeys::verify_channel`], [`packs::check_scope`], [`packs::check_sets`] and
-//! [`decode_object`] let the publisher's `verify` run the same checks.
+//! [`decode_object`] let the publisher's `verify` run the same checks; [`parse_pointer`] is the
+//! pointer check without a stored sequence or expiry. The publisher itself is [`publish`]
+//! (`examples/patch_pack`).
 //!
 //! The parsing and classification functions are pure (bytes, trusted keys, stored sequence, the
 //! current time and this launcher's version); [`V2Client`] does the HTTP part.
@@ -52,6 +54,7 @@ mod objects;
 pub mod packs;
 #[cfg(test)]
 mod packs_tests;
+pub mod publish;
 pub mod store;
 #[cfg(test)]
 mod store_tests;
@@ -649,6 +652,23 @@ fn pointer_fields(
             .collect(),
         stack_crc: raw.stack_crc,
         legacy_identity: raw.legacy_identity,
+    })
+}
+
+/// A channel pointer as the check reads it (5.4), for the publisher's `promote` and `verify`: the
+/// signature by a trusted channel key, then every field ([`classify_pointer`] without the stored
+/// sequence and the expiry). The error says why it is refused.
+pub fn parse_pointer(
+    body: &[u8],
+    signature: &[u8],
+    keys: &TrustedKeys,
+    channel: &str,
+    game: V2Game,
+) -> Result<Pointer, String> {
+    verify_detached(body, signature, &keys.channel)
+        .map_err(|error| format!("channel pointer: {error}"))?;
+    pointer_fields(body, channel, game, 0).map_err(|reject| match reject {
+        Reject::TooOld(detail) | Reject::Invalid(detail) => detail,
     })
 }
 

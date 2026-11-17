@@ -305,6 +305,7 @@ Each content base (`content_sources.base_urls`) serves the same tree:
 **Implemented (publisher, T1):** the check fetches `v2/releases/<game>/client/<id>.json` (+
 `.minisig`) and `v2/releases/<game>/pack/<name>/<id>.json` (+ optional `.minisig`) for the
 pointer's game; objects stay at `v2/objects/<aa>/<sha256>.zst`. Indexes are not read yet.
+The publisher (10) writes this tree, without indexes, into a publish folder.
 
 ### 4.2 User pack sources
 
@@ -456,7 +457,8 @@ variants always gets one. Options are the player's choice, else `default`; unkno
 ignored.
 
 **Implemented (publisher, T1):** an official pack manifest's `game` is required and must be the
-pointer's game.
+pointer's game. `patch_pack pack` (10) writes it, and `exclude`, `variants` and `options` only when
+given; it does not write `name`, `author`, `kind`, `crc`, `base` or `notes` yet.
 
 ### 5.3 Notes
 
@@ -516,6 +518,9 @@ file downloads.
 - `expires` bounds a freeze attack (default 90 days after `created`). Behaviour on expiry: 6.6.
 - `legacy_identity` is written to `.generalsonline-version` for the C# launcher and must change
   whenever the live set changes.
+
+**Implemented (publisher, T2):** `patch_pack promote` (10) writes the pointer with `sequence`,
+`created`, `expires`, `client`, `packs` and `legacy_identity`; it writes no `stack_crc` yet.
 
 ### 5.5 Release and pack indexes
 
@@ -1163,36 +1168,66 @@ this version** (pins the releases, 7.2) and **Show in folder**.
 ## 10. Packing tool
 
 `patch_pack` (the existing example, `src/updater/pack.rs`) grows into a publisher that writes a
-**publish folder** mirroring the `v2/` tree, so uploading is a plain sync.
+**publish folder** mirroring the `v2/` tree (4.1), so uploading is a plain sync. Run it as
+`cargo run --example patch_pack -- <command> ...`. Without arguments it still opens the legacy
+window, and `patch_pack <input folder> --version <ver> ...` is still the legacy packer: a
+first argument naming a command below starts that command unless `--version` is given.
 
 ```text
-patch_pack client <client files> --publish <dir> --id <id> --game-exe-crc <hex>
-                  [--data-formats 6,7] [--notes notes.json] --release-key <file>
-patch_pack pack <pack files> --publish <dir> --name <name> --id <id> --data-format <n>
-                [--kind map|interface|gameplay] [--base <pack> --base-versions <range>]
-                [--exclude <path>]... [--variants variants.json] [--options options.json]
-                [--notes notes.json] [--sign <key file>]
-patch_pack promote --publish <dir> --channel live|test --client <id>
-                   --pack generals_online=<id> --pack community_patch=<id> [--optional <name>]
-                   [--legacy-identity <id>] [--expires 90d] --channel-key <file>
-patch_pack legacy --publish <dir> --channel live --out <dir>   # zip + manifest.json for C#
-patch_pack genhub --publish <dir> --out <dir>                  # GenHub publisher and catalog (12)
-patch_pack verify --publish <dir>                              # full self-check
+patch_pack keygen --out <dir> --name release|channel [--password-env <VAR>]
+patch_pack client <client folder> --publish <dir> --game zerohour|generals --id <id>
+                  --game-exe-crc <hex> [--data-formats 6,7] [--min-launcher <ver>]
+                  [--created <RFC 3339>] --release-key <file> [--password-env <VAR>]
+patch_pack pack <pack folder> --publish <dir> --game zerohour|generals --name <name> --id <id>
+                --data-format <n> [--exclude <path>]... [--variants variants.json]
+                [--options options.json] [--created <RFC 3339>] [--sign <key file>]
+                [--password-env <VAR>]
+patch_pack promote --publish <dir> --channel live|stage|dev --game zerohour|generals
+                   --client <id> [--pack <name>=<id>]... [--optional <name>]...
+                   [--legacy-identity <id>] [--created <RFC 3339>] [--expires 90d|<RFC 3339>]
+                   --release-pub <file> --channel-key <file> [--password-env <VAR>]
+patch_pack verify --publish <dir> --release-pub <file> --channel-pub <file>
 ```
 
-- `client` and `pack` write new objects, the manifest and the updated index; `client` signs, `pack`
-  signs only with `--sign`. Both refuse files outside the component's scope. `pack` computes the
-  pack's own INI CRC contribution only with `--retail`; official packs get the stack CRC at
-  `promote`.
-- `promote` checks that every release exists and that every official pack's `data_format` is in
-  the client's `data_formats`, computes `stack_crc` with `--retail`, then writes and signs the
-  pointer, printing the difference against the channel's current set.
+- `keygen` writes `<name>.key` (a password-encrypted minisign secret key) and `<name>.pub`, and
+  prints the key id and the line for `installer/content-<name>.key.pub` (11.1). It asks for the
+  password twice without echo, or reads it from the variable `--password-env` names; it never
+  replaces a key and refuses to write into `installer/`. Every signing command decrypts its key
+  the same way.
+- `client` publishes every file of the folder as `v2/releases/<game>/client/<id>.json` (5.1),
+  signed with the release key. It refuses files outside the client scope (3.1,
+  `packs::client_scope`) and the launcher's identity files (`.genonline-release.json`,
+  `.genonline-pack.json`), requires `genonline_<game>.exe` and computes `crc.exe_file_crc32`
+  from it; `crc.game_exe` is `--game-exe-crc`.
+- `pack` publishes `v2/releases/<game>/pack/<name>/<id>.json` (5.2) under the launcher's pack
+  scope rules (`packs::check_scope`, `packs::check_sets`); it signs only with `--sign`.
+  `--variants` and `--options` are JSON arrays of `{"id", "label", "fits" (variants) or
+  "default" (options), "files": [paths in the pack folder]}`; the files they name leave the
+  release's own `files`.
+- Both store each new file body as one object (4.3: zstd level 19, the content size in the
+  frame header, the window at most `next_pow2(size)` within the launcher decoder's 1 MiB to
+  128 MiB, long-distance matching), checked with the launcher's decoder before it is written.
+  An object that exists is checked, never rewritten. The manifest passes the launcher's own
+  `parse_client` / `parse_pack` before anything is written. A release id is never replaced:
+  publishing the same bytes again changes nothing, other bytes are refused.
+- Output is deterministic: files in a fixed order, pretty JSON in a fixed key order, and
+  `created` only from `--created` or `SOURCE_DATE_EPOCH`, never the clock (omitted with
+  neither; `promote` requires one). Signatures are randomized by minisign, so an unchanged
+  release keeps its signature.
+- `promote` checks that every release exists and passes the launcher's own checks with the
+  release public keys (`--release-pub`), and that every pack's `data_format` is in the client's
+  `data_formats`; packs are mandatory unless `--optional`. The sequence is the previous
+  pointer's plus one (1 without one); `expires` defaults to 90 days after `created`. It writes
+  and signs `v2/channels/<channel>/<game>.json` (5.4), checks it with the launcher's pointer
+  code and prints the difference against the previous pointer.
+- `verify` re-runs the launcher's own parsing, signature, pin, scope and expiry checks on every
+  pointer (`v2/channels/*/*.json`) and every release manifest, decodes every object they name,
+  reports per item and exits non-zero on any problem.
 - User pack authors run the same `pack` command with their own publish folder and host it
   anywhere over https; no Generals Online key is involved.
-- `legacy` produces the C# launcher's zip (the union of the client and official packs' files,
-  deterministic) named after `legacy_identity`, and its `manifest.json`.
-- `verify` re-runs the launcher's own parsing, signature, hash, scope, classification and
-  planning code on the publish folder in a temporary sandbox.
+- **Deferred:** release and pack indexes (5.5), `stack_crc` and the `--retail` INI CRC,
+  `--kind`, `--base` and `--notes`, `legacy` (the C# launcher's zip and `manifest.json` from a
+  v2 publish folder) and `genhub` (12).
 
 ## 11. Security
 
@@ -1205,7 +1240,11 @@ patch_pack verify --publish <dir>                              # full self-check
   Stealing only the channel key lets an attacker re-point to existing releases (no new code);
   stealing only the release key installs nothing without a pointer.
 - Both are kept offline (encrypted minisign secret keys on the maintainers' machines, never on
-  the CDN or the upload runners).
+  the CDN or the upload runners). Create each with `patch_pack keygen --out <folder outside the
+  repository> --name release|channel` (10): it asks for the password twice, writes the
+  encrypted `<name>.key` and `<name>.pub`, and prints the key id and the line to append to
+  `installer/content-<name>.key.pub`. Keep a backup of each `.key` and its password apart; a
+  lost channel or release key is replaced by rotation (below).
 - The public keys are compiled in (`include_str!` of `installer/content-release.key.pub` and
   `installer/content-channel.key.pub`), each as a list of trusted key ids. Rotation: ship a
   launcher that trusts the current and the next key, then sign with the next key. Revocation is a

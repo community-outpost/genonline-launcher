@@ -98,8 +98,14 @@ tokio = { version = "1", features = ["net", "io-util", "macros", "rt-multi-threa
 image = { version = "0.25", default-features = false, features = ["png"] }
 # Reads and writes the gettext catalogs (examples/i18n_extract.rs, tests/i18n_catalog.rs).
 rspolib = "0.1.2"
-# Self-update tests sign a throwaway release with a generated key pair.
+# Self-update tests sign a throwaway release with a generated key pair; the v2 publisher
+# (examples/patch_pack) signs manifests and pointers with it.
 minisign = "0.7"
+# The v2 publisher's objects (examples/patch_pack, PATCH_FORMAT 4.3): zstd level 19 with the
+# content size in the frame header. Development only: the launcher decodes with ruzstd.
+zstd = { version = "0.13", default-features = false }
+# The publisher's key password prompt without echo (already in the tree through minisign).
+rpassword = "7"
 
 # ---- Installer: cargo-packager (NSIS) -------------------------------------------------------
 # Development only: `installer/package.ps1 -Setup` builds an unsigned Setup from this. Releases
