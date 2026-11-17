@@ -223,6 +223,10 @@ fn a_pack_listing_code_anti_cheat_or_client_paths_is_refused_at_parse_time() {
         ".genonline-release.json",
         "Data/a*.big",
         "Data/a?.big",
+        "PLUGIN~1/x.ini",
+        "EASYAN~1/x.ini",
+        "Data/INI~12/x.ini",
+        "Data/SKIRMI~1.SCB",
         "../escape.big",
         "C:/abs.big",
     ];
@@ -577,6 +581,59 @@ fn a_reused_id_with_other_content_is_rebuilt_unless_it_is_the_current_one() {
         "{result:?}"
     );
     assert_eq!(packs.complete("1.0.2"), Some(record));
+}
+
+#[test]
+fn an_id_windows_reads_as_the_current_folder_never_replaces_it() {
+    let sandbox = Sandbox::new();
+    let store = sandbox.store();
+    let packs = PackFolders::new(&sandbox.paths, "community_patch").unwrap();
+    let (_, record) = build_pack(&sandbox, "community_patch", "rel-a");
+    packs.switch("rel-a", &IDLE).unwrap();
+    for alias in ["REL-A", "rel-a.", "Rel-A.."] {
+        let data = format!("community_patch {alias}").into_bytes();
+        let files: [(&str, &[u8]); 2] = [("Data/INI/pack.ini", &data), ("empty.txt", b"")];
+        stock(&store, &files);
+        let release = pack_release("community_patch", alias, &files);
+        let result = packs.build(&store, &release, &plain(), &Cancel::new());
+        assert!(
+            matches!(result, Err(InstallError::Integrity(_))),
+            "{alias}: {result:?}"
+        );
+        assert_eq!(packs.complete("rel-a"), Some(record.clone()), "{alias}");
+        assert_eq!(packs.current(), Some(record.clone()), "{alias}");
+        assert_eq!(
+            ini_of(&packs.folder("rel-a")),
+            "community_patch rel-a",
+            "{alias}"
+        );
+    }
+}
+
+#[test]
+fn a_junction_named_like_a_partial_is_skipped_by_recovery() {
+    let sandbox = Sandbox::new();
+    let store = sandbox.store();
+    let (_, record) = build_pack(&sandbox, "community_patch", "1.0.2");
+    let packs = PackFolders::new(&sandbox.paths, "community_patch").unwrap();
+    packs.switch("1.0.2", &IDLE).unwrap();
+    let outside = sandbox.dir.path().join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("keep.txt"), b"keep").unwrap();
+    if !junction(&packs.partial("evil"), &outside) {
+        return;
+    }
+    fs::create_dir_all(packs.partial("1.0.3")).unwrap();
+    fs::write(packs.partial("1.0.3").join("half.big"), b"half").unwrap();
+    assert_eq!(packs.recover(&store).unwrap(), 1);
+    assert!(!packs.partial("1.0.3").exists());
+    assert_eq!(fs::read(outside.join("keep.txt")).unwrap(), b"keep");
+    assert_eq!(packs.current(), Some(record));
+    // Start-up recovery goes on past it too.
+    fs::create_dir_all(packs.partial("1.0.4")).unwrap();
+    assert_eq!(recover_at_startup(&sandbox.paths).unwrap().partial_packs, 1);
+    assert!(!packs.partial("1.0.4").exists());
+    assert_eq!(fs::read(outside.join("keep.txt")).unwrap(), b"keep");
 }
 
 #[test]

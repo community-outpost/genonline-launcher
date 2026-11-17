@@ -198,7 +198,8 @@ exclude is, case-insensitively: a file whose extension is `exe`, `dll`, `asi`, `
 `ocx`, `cpl`, `scr`, `com`, `msi`, `bat`, `cmd`, `ps1`, `vbs` or `lnk` at any depth; anything
 below a top-level `plugins/`; any path component starting with `easyanticheat` or `eossdk`; the
 launcher's identity files `.genonline-release.json` and `.genonline-pack.json`. A wildcard or a
-character Windows forbids in a name is refused too. The check runs when the manifest is parsed
+character Windows forbids in a name is refused too, and so is a component shaped like an 8.3
+short name (`PLUGIN~1`, `SKIRMI~1.SCB`), which could alias a client folder or file. The check runs when the manifest is parsed
 (the check of 6.1 then fails as invalid) and again before an install downloads anything. A
 release folder is `packs\<name>\<id>\` for the plain choice (no variant, no option on) and
 `packs\<name>\<id>+<12 hex>\` otherwise, the hex being the start of the SHA-256 of the chosen
@@ -613,7 +614,8 @@ deletes an earlier `.<folder>.partial\`, fills it from the store exactly as the 
 does (hard link, else a copy whose SHA-256 is checked; sizes checked; read-only), writes the
 identity file `.genonline-pack.json` last and renames the folder. A complete folder with the same
 identity is reused untouched; a folder of the same name holding something else is rebuilt, unless
-`current.json` names it (then the install fails as an integrity failure). `current.json` is
+`current.json` names it, compared as Windows compares names (case and trailing dots ignored): then
+the install fails as an integrity failure. `current.json` is
 written atomically and only for a complete folder, and refused while any process runs from
 `client\` (every channel and kept release: the packs are loaded by the client; a process whose
 path cannot be read counts as running, as for the swap). Rollback is the same switch to a kept
@@ -852,7 +854,8 @@ start-up is a function (`ObjectStore::clear_tmp`) nothing calls yet, retention (
 the check verified (a signature file only when one was served) and read back through the same
 checks as a downloaded manifest (pinned sha256, a cached signature must verify with a release key,
 every phase A and B2 pack check); a failing copy is deleted and refused. Start-up recovery of
-`store\tmp\` and pack builds is one function, `install::recover_at_startup`, for B3 to call.
+`store\tmp\` and pack builds is one function, `install::recover_at_startup`, for B3 to call; a
+partial build that is a link or junction is logged and skipped, never followed.
 
 ### 7.2 Retention
 

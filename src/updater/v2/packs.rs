@@ -19,7 +19,7 @@
 //! Every path passes [`guard`]: below the data root, through no link or junction (11.4).
 
 use super::{
-    FileEntry, FileSet, PackRelease,
+    AREA, FileEntry, FileSet, PackRelease,
     client_folder::{
         BuildReport, ClientProcesses, IDENTITY_FILE, Linker, exists, is_folder, populate,
     },
@@ -27,7 +27,7 @@ use super::{
     store::{InstallError, ObjectStore, check_cancel, guard, make_read_only, remove_tree},
     v2_checked_name, windows_key,
 };
-use crate::{fsutil, paths::AppPaths, updater::Cancel};
+use crate::{fsutil, log, paths::AppPaths, updater::Cancel};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
@@ -94,10 +94,25 @@ fn pack_path(path: &str) -> Result<String, String> {
             "{path:?} holds a wildcard or a forbidden character"
         ));
     }
+    if name.split('\\').any(is_short_name) {
+        return Err(format!(
+            "{path:?} holds an 8.3 short name, which can alias another file"
+        ));
+    }
     match client_scope(&name) {
         Some(reason) => Err(format!("{path:?} {reason}: not allowed in a pack")),
         None => Ok(name),
     }
+}
+
+/// A component shaped like a Windows 8.3 short name (`PLUGIN~1`, `SKIRMI~1.SCB`): its stem ends
+/// in `~` and digits, so it can name another folder or file (`plugins\`, `EasyAntiCheat\`).
+fn is_short_name(component: &str) -> bool {
+    let stem = component
+        .rsplit_once('.')
+        .map_or(component, |(stem, _)| stem);
+    stem.rsplit_once('~')
+        .is_some_and(|(_, digits)| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The pack scope (3.2, 3.4, 5.2) of every file of a pack release and its `exclude` entries
@@ -443,9 +458,10 @@ impl PackFolders {
             if self.complete(&record.folder).as_ref() == Some(&record) {
                 return Ok((record, BuildReport::default()));
             }
+            // Windows reads `REL-A` and `rel-a.` as the folder `rel-a`: compare as it does.
             if self
                 .current()
-                .is_some_and(|current| current.folder == record.folder)
+                .is_some_and(|current| windows_key(&current.folder) == windows_key(&record.folder))
             {
                 return Err(InstallError::Integrity(format!(
                     "the installed pack folder {} holds other content than {} {}",
@@ -521,7 +537,15 @@ impl PackFolders {
             let entry = entry?;
             let name = entry.file_name().to_string_lossy().into_owned();
             if name.starts_with('.') && name.ends_with(".partial") {
-                self.remove(&entry.path(), store)?;
+                let path = entry.path();
+                if fsutil::is_reparse_point(&path)? {
+                    log::warning(
+                        AREA,
+                        &format!("{} is a link; it is not recovered", path.display()),
+                    );
+                    continue;
+                }
+                self.remove(&path, store)?;
                 removed += 1;
             }
         }
