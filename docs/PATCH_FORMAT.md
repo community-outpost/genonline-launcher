@@ -524,7 +524,7 @@ file downloads.
 
 ### 5.5 Release and pack indexes
 
-`releases/client/index.json`, `releases/pack/<name>/index.json` and a user source's `index.json`
+`releases/<game>/client/index.json`, `releases/<game>/pack/<name>/index.json` and a user source's `index.json`
 list every release ever published, append-only:
 
 ```json

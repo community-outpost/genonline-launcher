@@ -145,6 +145,7 @@ fn promote_request(client: &str, packs: &[(&str, &str)]) -> PromoteRequest {
         legacy_identity: None,
         created: created(),
         expires: expires_time(None, created()).unwrap(),
+        now: created(),
     }
 }
 
@@ -544,6 +545,55 @@ fn promote_refuses_a_missing_or_invalid_release_and_a_data_format_mismatch() {
         .is_err()
     );
     assert!(!pointer.exists());
+}
+
+#[test]
+fn promote_refuses_an_optional_name_in_another_case_and_an_already_expired_pointer() {
+    let fixture = Fixture::new();
+    publish_set(&fixture);
+    let pointer = pointer_path(&fixture.publish(), "stage", V2Game::ZeroHour);
+    // An --optional name must be one of the --pack names exactly: a name that differs only in
+    // case is refused, never silently left mandatory.
+    let mut request = promote_request("c1", &[("generals_online", "g1")]);
+    request.optional = vec!["Generals_Online".into()];
+    let error = promote(
+        &fixture.publish(),
+        &request,
+        &fixture.keys(),
+        &fixture.channel,
+    )
+    .unwrap_err();
+    assert!(error.contains("Generals_Online"), "{error}");
+    // A pointer that would already be expired when it is published.
+    let mut request = promote_request("c1", &[("generals_online", "g1")]);
+    request.now = request.expires;
+    let error = promote(
+        &fixture.publish(),
+        &request,
+        &fixture.keys(),
+        &fixture.channel,
+    )
+    .unwrap_err();
+    assert!(error.contains("expire"), "{error}");
+    assert!(!pointer.exists());
+}
+
+#[test]
+fn an_optional_pack_is_pinned_as_not_mandatory() {
+    let fixture = Fixture::new();
+    publish_set(&fixture);
+    let mut request = promote_request("c1", &[("generals_online", "g1")]);
+    request.optional = vec!["generals_online".into()];
+    promote(
+        &fixture.publish(),
+        &request,
+        &fixture.keys(),
+        &fixture.channel,
+    )
+    .unwrap();
+    let pointer = pointer_path(&fixture.publish(), "stage", V2Game::ZeroHour);
+    let value: serde_json::Value = serde_json::from_slice(&fs::read(pointer).unwrap()).unwrap();
+    assert_eq!(value["packs"][0]["mandatory"], serde_json::json!(false));
 }
 
 // ---- verify -----------------------------------------------------------------------------------

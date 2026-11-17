@@ -324,6 +324,7 @@ fn promote(args: &[String]) -> Result<(), Failure> {
         legacy_identity: flags.one("--legacy-identity").map(str::to_owned),
         created,
         expires: publish::expires_time(flags.one("--expires"), created)?,
+        now: chrono::Utc::now(),
     };
     let publish = flags.path("--publish")?;
     let release_keys = TrustedKeys::from_lists(&public_keys(&flags.path("--release-pub")?)?, "")?;

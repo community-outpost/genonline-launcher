@@ -740,6 +740,9 @@ pub struct PromoteRequest {
     pub legacy_identity: Option<String>,
     pub created: DateTime<Utc>,
     pub expires: DateTime<Utc>,
+    /// The current time: a pointer that would already be expired is refused (the command passes
+    /// the clock; it never goes into the pointer).
+    pub now: DateTime<Utc>,
 }
 
 /// What `promote` wrote.
@@ -861,16 +864,26 @@ pub fn promote(
         pinned_pack(publish, game, &pin, release_keys, &client.data_formats)?;
         pins.push(pin);
     }
+    // Exactly as given to --pack: a name that differs only in case would otherwise be accepted
+    // here and still pinned as mandatory.
     if let Some(name) =
-        (request.optional.iter()).find(|name| !names.contains(&name.to_ascii_lowercase()))
+        (request.optional.iter()).find(|name| !request.packs.iter().any(|(pack, _)| pack == *name))
     {
-        return Err(format!("--optional {name} is not one of the --pack names"));
+        return Err(format!(
+            "--optional {name} is not one of the --pack names (names are compared exactly)"
+        ));
     }
     if let Some(identity) = &request.legacy_identity {
         safe(identity, "--legacy-identity")?;
     }
     if request.expires <= request.created {
         return Err("--expires must be after --created".into());
+    }
+    if request.expires <= request.now {
+        return Err(format!(
+            "the pointer would already have expired at {}; give a later --created or --expires",
+            rfc3339(request.expires)
+        ));
     }
 
     let path = pointer_path(publish, &request.channel, game);
