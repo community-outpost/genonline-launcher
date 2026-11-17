@@ -13,7 +13,7 @@ The release scripts of the Rust launcher, the signing key of its self-update (`s
 | `package.ps1` | Builds the launcher, copies it to `GenOnlineLauncher-<version>.exe`, signs that exe for the updater and writes the release manifest; `-Authenticode` adds the Certum signature (ssign) first; `-Setup` also builds an unsigned development Setup |
 | `release.ps1`, `release.sh` | The release: checks, signed build, upload to R2 (Windows and Linux; see "Release") |
 | `updater.key.pub` | The updater **public** key; compiled into `GenOnlineLauncher.exe` (`selfupdate::PUBLIC_KEY`) |
-| `content-release.key.pub`, `content-channel.key.pub` | The trusted **public** keys of the v2 game content (PATCH_FORMAT 11.1); compiled in (`updater::v2`); ship without a key, see "Content signing keys" |
+| `content-release.key.pub`, `content-channel.key.pub` | The trusted **public** keys of the v2 game content (PATCH_FORMAT 11.1); compiled in (`updater::v2`); one key each, see "Content signing keys" |
 | `generals-online.ico` | App and Setup icon; also embedded in `GenOnlineLauncher.exe` (`build.rs`) |
 
 ## Build
@@ -108,7 +108,7 @@ The v2 game content format (`docs/PATCH_FORMAT.md` 11.1) is signed with two mini
 
 - `content-release.key.pub`: the release keys; `content-channel.key.pub`: the channel keys.
 - Format: one minisign public key per line, the base64 line of a `minisign.pub` (the `RW...` line). A whole `minisign.pub` can be pasted: its `untrusted comment:` line is skipped, as are blank lines and lines starting with `#`. Any other line must be a valid key, or the list is refused and v2 stays off.
-- **No key yet.** Both files hold only `#` comments. The launcher uses v2 only when `content_format` in `config/updater.settings.json` is `"v2"` **and** both lists hold a key; with either list empty the v2 check reports "not configured" and fetches nothing, whatever the configuration says. The shipped configuration says `"legacy"`.
+- **Current keys.** `content-release.key.pub` holds key id `87DA456536EEA68E` and `content-channel.key.pub` key id `C7D44DEAD229EC6F`; their encrypted secret keys and passwords are kept offline (1Password, "Community Outpost"). The launcher uses v2 only when `content_format` in `config/updater.settings.json` is `"v2"` **and** both lists hold a key; with either list empty the v2 check reports "not configured" and fetches nothing, whatever the configuration says. The shipped configuration says `"legacy"`.
 - **Adding a key:** generate it offline with `cargo run --example patch_pack -- keygen --out <folder outside the repository> --name release|channel` (it asks for a password twice and encrypts the secret key; `--password-env <VAR>` for automation; it refuses `installer/` and never replaces a key). It prints the key id and the line to append to `content-<name>.key.pub`. The secret key never goes to the repository, the CDN or an upload runner. Release a launcher with the new line before anything is signed with that key.
 - **Rotation and revocation:** ship a launcher that trusts the current and the next key, then sign with the next key; revoking is a launcher release that drops a line. A signature by a key that is not listed is treated as invalid.
 

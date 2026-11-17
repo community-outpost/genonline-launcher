@@ -203,13 +203,17 @@ fn is_invalid<T: std::fmt::Debug>(verdict: &Verdict<T>) -> bool {
 // ---- trusted key lists (S2) ------------------------------------------------------------------
 
 #[test]
-fn the_shipped_key_files_hold_no_key_so_v2_is_off_whatever_the_config_says() {
+fn the_shipped_key_files_hold_a_key_each_and_the_config_decides() {
     let compiled = TrustedKeys::compiled_in().unwrap();
-    assert!(!compiled.is_configured());
+    assert!(compiled.is_configured());
     let mut settings = UpdaterSettings::load().unwrap();
-    assert!(!enabled(&settings));
+    assert!(!enabled(&settings), "the shipped config is legacy");
     settings.content_format = ContentFormat::V2;
-    assert!(!enabled(&settings), "no trusted key: v2 stays off");
+    assert!(enabled(&settings));
+    assert!(
+        !enabled_with(&settings, &TrustedKeys::default()),
+        "no trusted key: v2 stays off"
+    );
     let keys = Keys::generate();
     assert!(enabled_with(&settings, &keys.trusted()));
     settings.content_format = ContentFormat::Legacy;
@@ -1247,7 +1251,7 @@ async fn without_trusted_keys_nothing_is_fetched() {
     let keys = Keys::generate();
     serve(&server, "/a/", &Set::new(), &keys);
     let run = Run::new();
-    let none = TrustedKeys::compiled_in().unwrap();
+    let none = TrustedKeys::default();
     let outcome = check(&client_for(&server, &["/a/"]), &none, &run).await;
     assert!(matches!(outcome, Outcome::NotConfigured), "{outcome:?}");
     assert!(server.requests().is_empty());

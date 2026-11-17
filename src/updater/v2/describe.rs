@@ -637,14 +637,6 @@ mod tests {
         let mut settings = v2_settings();
         // `enabled` itself is unchanged: v2 config and keys on, legacy config or no keys off.
         assert!(super::super::enabled_with(&settings, &keys));
-        assert!(
-            !super::super::enabled(&settings),
-            "the shipped key lists are empty"
-        );
-        assert_eq!(
-            use_v2(&settings, described("1.0.0"), launcher()),
-            Gate::Legacy
-        );
         assert_eq!(
             use_v2_with(
                 &settings,
