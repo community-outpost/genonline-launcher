@@ -26,12 +26,16 @@
 //!
 //! Phase B3 makes everything per channel and game: the pointer path and its `game` field, the
 //! stored sequence and the client folders (`client\<channel>\<game>\`). Channel names are any
-//! safe segment (`live`, `stage`, `dev`).
+//! safe segment (`live`, `stage`, `dev`). [`describe()`] runs the client's `-describe` and
+//! [`use_v2`] is the 13.2 gate that picks the client to start.
 //!
 //! The parsing and classification functions are pure (bytes, trusted keys, stored sequence, the
 //! current time and this launcher's version); [`V2Client`] does the HTTP part.
 
+pub mod adopt;
+pub mod cleanup;
 pub mod client_folder;
+pub mod describe;
 mod fetch;
 pub mod install;
 mod objects;
@@ -45,6 +49,10 @@ mod store_tests;
 mod tests;
 
 pub use client_folder::{ClientFolders, ClientProcesses, Installed, Recovery, Swapped};
+pub use describe::{
+    DescribeOutcome, DescribeRunner, Description, Gate, describe, describe_with, use_v2,
+    use_v2_with,
+};
 pub use fetch::{Timing, V2Client};
 pub use install::{
     PackInstalled, PackSettings, StartupRecovery, TargetInstalled, install_target,
@@ -191,6 +199,17 @@ impl V2Game {
             Self::ZeroHour => "zerohour",
             Self::Generals => "generals",
         }
+    }
+
+    /// The client exe in its client folder, `genonline_<game>.exe` (6.8): started without Easy
+    /// Anti-Cheat, and the one asked for `-describe`.
+    pub fn client_exe(self) -> String {
+        format!("genonline_{}.exe", self.machine_name())
+    }
+
+    /// Its Easy Anti-Cheat launcher beside it, `genonline_<game>_protected.exe` (6.8).
+    pub fn protected_exe(self) -> String {
+        format!("genonline_{}_protected.exe", self.machine_name())
     }
 
     /// The game of an exact machine name.
