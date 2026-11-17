@@ -207,7 +207,7 @@ impl AppPaths {
     }
 
     /// `content-channels.json`: the highest channel pointer `sequence` the signed content check
-    /// accepted, per channel (PATCH_FORMAT 5.4, `updater::v2`).
+    /// accepted, per channel and game (PATCH_FORMAT 5.4, `updater::v2`).
     pub fn content_channels(&self) -> PathBuf {
         self.local_root.join("content-channels.json")
     }
@@ -218,16 +218,23 @@ impl AppPaths {
         self.local_root.join("store")
     }
 
-    /// `client\`: the PATCH_FORMAT v2 client folders (3.1, 6.3): `<channel>\`, `<channel>.json`,
-    /// `.<channel>-new\` and `releases\<id>\` (`updater::v2::client_folder`).
+    /// `client\`: the PATCH_FORMAT v2 client folders (3.1, 6.3), per channel and game:
+    /// `<channel>\<game>\`, `<channel>\<game>.json`, `<channel>\.<game>-new\` and
+    /// `<channel>\releases\<game>\<id>\` (`updater::v2::client_folder`).
     pub fn client_folders(&self) -> PathBuf {
         self.local_root.join("client")
     }
 
-    /// `packs\`: the PATCH_FORMAT v2 pack release folders (3.2, 6.4): `<name>\<folder>\`,
-    /// `<name>\.<folder>.partial\` and `<name>\current.json` (`updater::v2::packs`).
+    /// `packs\`: the PATCH_FORMAT v2 pack release folders (3.2, 6.4), per game:
+    /// `<game>\<name>\<folder>\`, `<game>\<name>\.<folder>.partial\` and
+    /// `<game>\<name>\current.json` (`updater::v2::packs`).
     pub fn pack_folders(&self) -> PathBuf {
         self.local_root.join("packs")
+    }
+
+    /// `profiles\`: one `<id>.json` per profile (PATCH_FORMAT 9.2, `crate::profiles`).
+    pub fn profiles(&self) -> PathBuf {
+        self.local_root.join("profiles")
     }
 
     /// `control-bar-pro.json`: which Control Bar Pro files the launcher installed.

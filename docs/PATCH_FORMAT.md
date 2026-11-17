@@ -24,8 +24,8 @@ anti-cheat files) and any number of **data packs** (INI, `.big`
 archives, maps, interface art). Each has its own **release manifests**: a complete file list
 `{path, size, sha256}`. File bodies are fetched once, by hash.
 
-- The **client** installs into `%LOCALAPPDATA%\GeneralsOnline\client\<channel>\`, one fixed folder
-  per channel, replaced as a whole on update. It runs with the retail game folder as its working
+- The **client** installs into `%LOCALAPPDATA%\GeneralsOnline\client\<channel>\<game>\`, one
+  fixed folder per channel and game, replaced as a whole on update. It runs with the retail game folder as its working
   directory, so the engine still finds the retail archives. Its release manifests must be signed.
 - **Packs** install into their own folders under `%LOCALAPPDATA%\GeneralsOnline\packs\`, one
   complete, read-only folder per release, and switch atomically: a pack update never patches files
@@ -34,7 +34,8 @@ archives, maps, interface art). Each has its own **release manifests**: a comple
 - **Nothing is written to the retail game folder** and no content update needs elevation. The
   elevated helper remains only for the Visual C++ runtime, the Easy Anti-Cheat service and a
   one-time cleanup of legacy files (13.1).
-- A signed **channel pointer** (`live.json`, `test.json`) names one client release and the
+- A signed **channel pointer** per channel and game (`live/zerohour.json`,
+  `stage/generals.json`) names one client release and the
   official packs (`generals_online`, `community_patch`) by the SHA-256 of their manifests. Only
   what the pointer names can be mandatory, and the pointer's hashes authenticate the official
   pack manifests, which therefore need no signature of their own.
@@ -48,7 +49,7 @@ archives, maps, interface art). Each has its own **release manifests**: a comple
 - Release manifests carry structured **patch notes**, shown on the launcher's Patch notes tab.
 
 ```text
- channels/live.json (+.minisig)                 signed by the channel key: REQUIRED
+ channels/live/zerohour.json (+.minisig)        signed by the channel key: REQUIRED
    |  client:  {id, sha256 of manifest}
    |  packs:   [{name, id, sha256, mandatory}]
    v
@@ -59,8 +60,8 @@ archives, maps, interface art). Each has its own **release manifests**: a comple
    v
  objects/<aa>/<sha256>.zst                      one per distinct file body
    |
-   +--> client: %LOCALAPPDATA%\GeneralsOnline\client\<channel>\        (fixed folder, swapped)
-   +--> packs:  %LOCALAPPDATA%\GeneralsOnline\packs\<name>\<id>\       (one folder per release)
+   +--> client: %LOCALAPPDATA%\GeneralsOnline\client\<channel>\<game>\ (fixed folder, swapped)
+   +--> packs:  %LOCALAPPDATA%\GeneralsOnline\packs\<game>\<name>\<id>\ (one folder per release)
    +--> maps:   <Documents data>\Maps\<map>\                           (map packs only, copied)
 ```
 
@@ -110,11 +111,12 @@ Non-goals (v1):
 | **variant** | One of several mutually exclusive file sets in a pack, chosen by the launcher (for example Control Bar Pro's resolution). |
 | **option** | An optional file set in a pack the player can turn on (for example "Hide IP"). |
 | **profile** | A named combination of the client channel and gameplay packs in order. "Generals Online (official)" and "Test" are built in. Picked above Play, edited on the Mods tab. |
-| **channel** | `live` or `test`. |
+| **channel** | `live`, `stage` or `dev` (shown as "Live", "Stage"). Each channel has one pointer per game. |
+| **game** | `zerohour` or `generals`: the game a pointer, a client folder and the packs are for. |
 | **release** | One immutable version of one component, named by an **id**, unique per component and never reused. |
 | **release manifest** | The JSON describing a release: its full file list, expected CRCs and notes. |
-| **pointer** | The signed `channels/<channel>.json` naming one client release and the official pack releases. |
-| **release folder** | `packs\<name>\<id>\` or `client\releases\<id>\`, a complete, read-only copy of one release. |
+| **pointer** | The signed `channels/<channel>/<game>.json` naming one client release and the official pack releases. |
+| **release folder** | `packs\<game>\<name>\<id>\` or `client\<channel>\releases\<game>\<id>\`, a complete, read-only copy of one release. |
 | **object** | A file body stored by the sha256 of its uncompressed bytes, zstd-compressed on the CDN. |
 | **exe file CRC-32** | IEEE CRC-32 of the client exe (`genonline_zerohour.exe`, `GeneralsOnlineZH_60.exe` before the rename); what the server gate `execrc_60` compares. |
 | **game exe CRC** | `GlobalData::generateExeCRC`: the game's own CRC over the exe bytes, `TheVersion` number and the two `.scb` scripts as resolved through the data layer. Recorded in replays and compared by the lobby. |
@@ -131,19 +133,30 @@ Scope (logical paths, case-insensitive, normalized `/`):
 | `*.exe`, `*.dll` in the install root | The executable and what it loads. |
 | `EasyAntiCheat/**`, `plugins/genonline_eos/**` (with `EOSSDK-Win32-Shipping.dll`), `plugins/easyanticheat/**` and `plugins/goanticheat/**` (before the rename), `EasyAntiCheat_EOS_Setup.exe` | Tied to the exe build; the existing `easyanticheat` conditional group (either plugin folder) and `ignore_archive_paths` keep applying. Zero Hour, Generals and the shared files (such as `plugins/genonline_eos/`) ship as separate packages (decided by the user, 2026-11-14). |
 
-The client lives outside the retail game folder, one fixed folder per channel:
+The client lives outside the retail game folder, one fixed folder per channel and game
+(agreed by the user with the release session, 2026-11-17):
 
 ```text
 %LOCALAPPDATA%\GeneralsOnline\client\
-  live\                the client release Live runs: exe, DLLs, EasyAntiCheat\, plugins\
-  live.json            {"id":"250101_QFE2","sha256":"<manifest sha256>"}
-  test\                the Test client, side by side
-  test.json
-  releases\<id>\       earlier client releases, read-only, for replays and rollback (7.2)
-  .live-new\           an update being built (6.3)
+  live\
+    zerohour\          the Zero Hour client Live runs: genonline_zerohour_protected.exe (EAC
+                       launcher), genonline_zerohour.exe, DLLs, EasyAntiCheat\,
+                       plugins\genonline_eos\ (with deployment.json)
+    zerohour.json      {"id":"250101_QFE2","manifest_sha256":"<manifest sha256>"}
+    generals\          the Generals client of Live, genonline_generals*.exe
+    generals.json
+    .zerohour-new\     an update being built (6.3)
+    releases\
+      zerohour\<id>\   earlier Zero Hour releases of Live, read-only, for replays and rollback (7.2)
+      generals\<id>\
+  stage\               the Stage channel, side by side, same layout
+  dev\
 ```
 
-- The folder of a channel never moves. The Windows Firewall rule, and the trust antivirus and
+- The record and the staging folder sit next to the client folder inside `client\<channel>\`, so
+  the swap is a rename within one folder. Earlier releases are kept per channel and game, so a
+  rollback on one channel never takes a folder another channel kept under the same release id.
+- The folder of a channel and game never moves. The Windows Firewall rule, and the trust antivirus and
   anti-cheat software keep per executable, are tied to the exe's full path, so a new path per
   release would ask again after every update.
 - An update builds the complete new release next to it and swaps by renaming (6.3). There are no
@@ -158,10 +171,11 @@ The client lives outside the retail game folder, one fixed folder per channel:
 ### 3.2 Packs
 
 Each pack lives in its own folder under the launcher's data folder, on the same volume as the
-client folders:
+client folders, per game (`zerohour\`, `generals\`): packs are per game (6.8), and the two games'
+pointers may name the same pack and release id for different content. Shown for Zero Hour:
 
 ```text
-%LOCALAPPDATA%\GeneralsOnline\packs\
+%LOCALAPPDATA%\GeneralsOnline\packs\zerohour\
   generals_online\
     250103\            complete, read-only release folder
     250102\            kept for replays and rollback (7.2)
@@ -201,11 +215,12 @@ launcher's identity files `.genonline-release.json` and `.genonline-pack.json`. 
 character Windows forbids in a name is refused too, and so is a component shaped like an 8.3
 short name (`PLUGIN~1`, `SKIRMI~1.SCB`), which could alias a client folder or file. The check runs when the manifest is parsed
 (the check of 6.1 then fails as invalid) and again before an install downloads anything. A
-release folder is `packs\<name>\<id>\` for the plain choice (no variant, no option on) and
-`packs\<name>\<id>+<12 hex>\` otherwise, the hex being the start of the SHA-256 of the chosen
+release folder is `packs\<game>\<name>\<id>\` for the plain choice (no variant, no option on)
+and `packs\<game>\<name>\<id>+<12 hex>\` otherwise, the hex being the start of the SHA-256 of the chosen
 variant and sorted options, so another choice of the same release gets its own folder.
-`current.json` holds `{"id", "sha256", "folder", "variant", "options"}`. Not built: `user\`,
-`maps\` and the profile pack list.
+`current.json` holds `{"id", "sha256", "folder", "variant", "options"}`. Phase B3 keys the folders
+by game (`PackFolders::new` takes the pointer's game), so the same pack name and id for both games
+never share a folder or `current.json`. Not built: `user\`, `maps\` and the profile pack list.
 
 ### 3.3 Pack kinds
 
@@ -262,8 +277,8 @@ reads and writes on the player's behalf as today.
 Each content base (`content_sources.base_urls`) serves the same tree:
 
 ```text
-<base>/v2/channels/live.json                  live.json.minisig     no-cache, max 64 KiB
-<base>/v2/channels/test.json                  test.json.minisig
+<base>/v2/channels/<channel>/<game>.json      <game>.json.minisig   no-cache, max 64 KiB
+                                              (live/zerohour.json, stage/generals.json, ...)
 <base>/v2/releases/client/<id>.json           <id>.json.minisig     immutable, max 16 MiB
 <base>/v2/releases/client/index.json          index.json.minisig    no-cache
 <base>/v2/releases/pack/<name>/<id>.json      (signature optional)  immutable, max 16 MiB
@@ -453,6 +468,7 @@ file downloads.
   "format": 2,
   "type": "channel",
   "channel": "live",
+  "game": "zerohour",
   "sequence": 1042,
   "created": "2026-11-20T12:00:00Z",
   "expires": "2027-02-18T12:00:00Z",
@@ -466,14 +482,17 @@ file downloads.
 }
 ```
 
+- There is one pointer per channel and game, served as `v2/channels/<channel>/<game>.json`, each
+  with its own client, packs, `stack_crc`, `sequence` and `expires`. `game` is `zerohour` or
+  `generals` and must match the pointer the launcher asked for, as `channel` must.
 - `sha256` is over each manifest's exact bytes. The pointer pins every official manifest, and
   the manifests pin every object, so official packs are authentic without their own signatures.
 - `mandatory: true` is honoured only here. Play requires exactly these releases. A pack that is
   not mandatory may be turned off by the player (it stays installed).
 - `stack_crc` is the CRC of the full official setup (client plus all official packs), computed by
   the packer; the health check (8) and replay lookup (7.3) use it.
-- `sequence` increases on every publish of that channel; the launcher stores the highest it
-  accepted per channel and refuses lower ones.
+- `sequence` increases on every publish of that pointer; the launcher stores the highest it
+  accepted per channel and game and refuses lower ones.
 - `expires` bounds a freeze attack (default 90 days after `created`). Behaviour on expiry: 6.6.
 - `legacy_identity` is written to `.generalsonline-version` for the C# launcher and must change
   whenever the live set changes.
@@ -502,11 +521,12 @@ list every release ever published, append-only:
 ### 6.1 Check
 
 1. Read the channel from the active profile (`live` unless the profile uses the test client).
-2. For each base in order: GET `v2/channels/<channel>.json` and its `.minisig` (no redirects,
+2. For each base in order: GET `v2/channels/<channel>/<game>.json` (the selected game) and its
+   `.minisig` (no redirects,
    64 KiB cap, connect timeout 10 s, total 20 s). Classify the result (6.6). Stop at the first
    **valid** pointer whose `sequence` is not lower than the stored one.
-3. Valid means: signature verifies with a trusted channel key; `type`, `format`, `channel` match;
-   `sequence` ≥ stored; not expired.
+3. Valid means: signature verifies with a trusted channel key; `type`, `format`, `channel` and
+   `game` match; `sequence` ≥ the one stored for that channel and game; not expired.
 4. Fetch the client manifest and each official pack manifest (from the cache by `sha256`, else
    from the bases); check every `sha256` against the pointer, the client manifest's signature
    against the release key, `type`, `component`, `id`, scope, `min_launcher`, and that each
@@ -529,7 +549,11 @@ is read. Release manifest checks: the pinned `sha256`, the release-key signature
 options together), a 64-digit `sha256` per file, and each pack's `data_format` in the client's
 `data_formats`. The highest accepted `sequence` per channel is stored in
 `%LOCALAPPDATA%\GeneralsOnline\content-channels.json` (atomically, only after a fully valid
-check). Not built: reading the manifest cache (each check fetches the manifests; phase B1 caches
+check). Phase B3 makes the check per channel and game (`V2Client::check(channel, game, ...)`,
+`updater::v2::V2Game`): the pointer is `v2/channels/<channel>/<game>.json`, its `game` must match
+(a missing, unknown or other game is invalid), and `content-channels.json` holds
+`{"<channel>": {"<game>": <sequence>}}`. Any safe channel name is accepted (`live`, `stage`,
+`dev`). Not built: reading the manifest cache (each check fetches the manifests; phase B1 caches
 and re-verifies them, 7.1), the scope check of 3.1 and 3.2, and steps 1, 5 and 6. Phase B1 builds
 6.2 and 6.3 as a library; 6.4 on is phase B2 and B3.
 
@@ -562,16 +586,17 @@ plan (`install_target`).
 
 ### 6.3 Client: build and swap (no elevation)
 
-1. Build the new release in `client\.<channel>-new\`: hard-link every file from the store (7.1),
+1. Build the new release in `client\<channel>\.<game>-new\`: hard-link every file from the store (7.1),
    falling back to a copy; verify sizes, and hashes of anything copied; mark files read-only.
 2. Refuse to swap while a game process from that client folder runs; the update waits for it to
    exit.
-3. Swap by two renames: `client\<channel>\` to `client\releases\<old id>\` (unless that release
-   folder already exists, then the old folder is deleted), then `client\.<channel>-new\` to
-   `client\<channel>\`. Then replace `client\<channel>.json` atomically.
-4. Recovery at start-up: if `client\<channel>\` is missing and `client\.<channel>-new\` is
-   complete, finish the second rename; if the new folder is incomplete, rename the old release
-   back. The launcher never leaves a channel without a runnable client.
+3. Swap by two renames: `client\<channel>\<game>\` to `client\<channel>\releases\<game>\<old id>\`
+   (unless that release folder already exists, then the old folder is deleted), then
+   `client\<channel>\.<game>-new\` to `client\<channel>\<game>\`. Then replace
+   `client\<channel>\<game>.json` atomically.
+4. Recovery at start-up: if `client\<channel>\<game>\` is missing and `client\<channel>\.<game>-new\`
+   is complete, finish the second rename; if the new folder is incomplete, rename the old release
+   back. The launcher never leaves a channel and game without a runnable client.
 5. The Visual C++ runtime and the Easy Anti-Cheat service, when a client release needs a newer one,
    are still installed through the elevated helper, which verifies their signatures as today.
    They are the only elevated steps of an update.
@@ -592,6 +617,15 @@ second rename and the record), deletes trash folders and an incomplete staging f
 complete staging folder whose swap was refused. Deleting a folder clears the read-only attribute
 of its files, which hard links share with the store bodies; the store bodies are made read-only
 again afterwards.
+
+**Implemented (phase B3):** the folders are per channel and game, `ClientFolders::new(paths,
+channel, game)`: `client\<channel>\<game>\`, the record `client\<channel>\<game>.json`, the
+staging folder `client\<channel>\.<game>-new\` and earlier releases in
+`client\<channel>\releases\<game>\<id>\` (trash folders there too), so every rename stays inside
+`client\<channel>\` and each game swaps and recovers on its own. `install_client` and
+`install_target` take the channel and game from the checked pointer. The guards, the identity
+file, the process check and recovery are unchanged; a channel folder that is a link or junction is
+refused like any other.
 
 ### 6.4 Packs: install a release folder (no elevation)
 
@@ -625,14 +659,16 @@ folder and the new client folder, refuses while a process runs from `client\`, s
 pack's `current.json`, then swaps the client; when a switch or the client swap fails, every
 `current.json` it switched is put back, so the old client keeps its old packs. A target whose
 client is already installed is not swapped again. `install::recover_at_startup` clears
-`store\tmp\` and every `.<folder>.partial\` (a pack folder that is a link is skipped); B3 calls
-it at start-up.
+`store\tmp\` and every `.<folder>.partial\` of both games (a pack folder that is a link is
+skipped); B3 calls it at start-up. Phase B3 installs the packs of a target in
+`packs\<game>\<name>\` for the pointer's game.
 
 ### 6.5 Channel switch
 
-Live and Test are installed side by side, each in its own client folder. Picking a profile on
-the other channel only selects the other client folder and that profile's pack list; the Test client
-is downloaded the first time it is picked and kept up to date from then on while it is installed.
+Live and Stage (and `dev`) are installed side by side, each with its own client folder per game
+(`client\<channel>\<game>\`) and its own pointer per game. Picking a profile on the other channel
+only selects the other client folder and that profile's pack list; the Stage client is downloaded
+the first time it is picked and kept up to date from then on while it is installed.
 Removing it is a button in Options.
 
 ### 6.6 Unreachable versus invalid
@@ -811,15 +847,17 @@ Describing a client (`-describe`):
 ```text
 %LOCALAPPDATA%\Generals Online\          the launcher itself (installed here today)
 %LOCALAPPDATA%\GeneralsOnline\
-  client\                                client folders and releases (3.1)
-  packs\                                 pack release folders (3.2)
+  client\<channel>\<game>\               client folders and, in client\<channel>\, their records,
+                                         staging folders and releases\<game>\<id>\ (3.1)
+  packs\<game>\<name>\                   pack release folders (3.2)
   store\
     files\<aa>\<sha256>                  uncompressed file bodies, read-only, hard-linked into
                                          client and pack release folders (same volume)
     manifests\client\<id>.json(+.minisig) cached client manifests, re-verified on every read
     manifests\pack\<component>\<id>.json cached pack manifests, re-checked against their pin
     index\...                            cached indexes
-    state.json                           highest accepted sequence per channel, index and source
+    state.json                           highest accepted sequence per channel and game, index
+                                         and source
     tmp\                                 partial downloads, cleared at start-up
   client.json                            Generals Online settings that do not fit Options.ini (6.8)
   profiles<id>.json                     one profile and its pack list, launcher-owned (6.8, 9.2)
@@ -856,6 +894,9 @@ checks as a downloaded manifest (pinned sha256, a cached signature must verify w
 every phase A and B2 pack check); a failing copy is deleted and refused. Start-up recovery of
 `store\tmp\` and pack builds is one function, `install::recover_at_startup`, for B3 to call; a
 partial build that is a link or junction is logged and skipped, never followed.
+
+**Implemented (phase B3):** `client\` and `packs\` are keyed by game as above (3.1, 3.2), and
+`content-channels.json` stores the sequence per channel and game (6.1).
 
 ### 7.2 Retention
 
@@ -995,6 +1036,21 @@ session 2026-11-14):
   skipped but must still be a valid entry. An empty `packs` list, or one with no enabled pack, is
   valid: retail with nothing above it. Excludes and pack files take effect together when the
   packs mount, after the engine's early GameData reads. (Client e1fb276dae, 2026-11-14.)
+
+**Implemented (phase B3, T3):** the profile model and its files as a library, `profiles`; nothing
+calls it yet. Each function takes the profiles directory (`AppPaths::profiles()`). Files are
+written atomically; unknown keys, at the top level and in each pack entry, are kept on save. The
+built-in profiles are "Generals Online (official)" (channel `live`) and "Stage" (channel `stage`)
+per game, ids `official-<game>` and `stage-<game>`, written or refreshed by `write_builtins` from
+the installed official packs: every pack enabled, `order` its position within its tier, `exclude`
+empty. A `folder` that is not absolute or has a `.` or `..` part is refused and nothing is
+written, so the launcher never writes a file the client would refuse. `rewrite_pack_folder` is
+6.4 step 4: it points every profile's entry for one pack, built-in or not, at the pack's new
+release folder and leaves the other packs alone. `duplicate` writes a player profile
+(`builtin: false`, id `player-<game>-<n>`) from an existing one with per-pack `enabled`
+overrides. `launcher.json` keeps `active_profile` as `{"generalsmd": "<id>", "generals": "<id>"}`;
+a missing block or entry means the official profile (`profiles::active_profile_id`). The Mods tab
+is not built.
 
 ### 9.3 Patch notes tab
 
@@ -1158,6 +1214,18 @@ need administrator rights into one prompt is in [`LAUNCHER_LIFECYCLE.md`](LAUNCH
    other key; write the built-in profiles and make
    "Generals Online (official)" active. This is the step that switches the player to
    `client.json`. `settings.json` is left in place for the C# launcher (13.2).
+
+   **Implemented (phase B3, T4):** `settings::import::import_settings` as a library; nothing
+   calls it yet. Nothing moves to `Options.ini` while question 13 is open: every section and
+   unknown key goes into `client.json` under the same names, merged key by key into objects
+   `client.json` already has, and every key it already has is kept. `plugins.anticheat`
+   `easyanticheat` becomes `["genonline_eos"]` (and adds `genonline_eos` to `transport`),
+   `goanticheat` becomes `["genonline_anticheat"]`; `data_packs` and `schema_version` are not
+   imported. It follows the `client.json` rules of 6.8: a newer `schema_version` is not written,
+   an unusable file is an error and stays byte-identical (no backup), and the atomic save happens
+   only when a key was imported. The report lists the imported and the skipped keys and whether
+   `data_packs.use_community_data_patch` was false, for the imported profile (9.2). A missing
+   `settings.json` is a no-op, and `settings.json` is only read.
 5. **Cleanup, once:** remove the legacy Generals Online files from the retail game folder (the
    exe, DLLs, anti-cheat files and data files, never the retail `.scb` scripts; deletion baseline:
    the legacy

@@ -136,11 +136,25 @@ fn plain() -> Selection {
 
 /// Stocks and builds a plain pack release whose one file names the release.
 fn build_pack(sandbox: &Sandbox, name: &str, id: &str) -> (PackRelease, PackRecord) {
-    let data = format!("{name} {id}").into_bytes();
+    build_game_pack(sandbox, V2Game::ZeroHour, name, id)
+}
+
+/// [`build_pack`] for `game`; the file also names the game.
+fn build_game_pack(
+    sandbox: &Sandbox,
+    game: V2Game,
+    name: &str,
+    id: &str,
+) -> (PackRelease, PackRecord) {
+    let data = if game == V2Game::ZeroHour {
+        format!("{name} {id}").into_bytes()
+    } else {
+        format!("{} {name} {id}", game.machine_name()).into_bytes()
+    };
     let files: [(&str, &[u8]); 2] = [("Data/INI/pack.ini", &data), ("empty.txt", b"")];
     stock(&sandbox.store(), &files);
     let release = pack_release(name, id, &files);
-    let packs = PackFolders::new(&sandbox.paths, name).unwrap();
+    let packs = PackFolders::new(&sandbox.paths, game, name).unwrap();
     let (record, _) = packs
         .build(&sandbox.store(), &release, &plain(), &Cancel::new())
         .unwrap();
@@ -381,12 +395,13 @@ fn options_follow_the_players_choice_else_their_default() {
 fn a_pack_installs_into_its_id_read_only_and_current_json_names_it() {
     let sandbox = Sandbox::new();
     let (release, record) = build_pack(&sandbox, "community_patch", "1.0.2");
-    let packs = PackFolders::new(&sandbox.paths, "community_patch").unwrap();
+    let packs = PackFolders::new(&sandbox.paths, V2Game::ZeroHour, "community_patch").unwrap();
     assert_eq!(record.folder, "1.0.2");
     assert_eq!(record.sha256, release.manifest_sha256);
     let folder = sandbox
         .paths
         .pack_folders()
+        .join("zerohour")
         .join("community_patch")
         .join("1.0.2");
     assert_eq!(packs.folder("1.0.2"), folder);
@@ -411,7 +426,7 @@ fn a_pack_installs_into_its_id_read_only_and_current_json_names_it() {
 fn an_interrupted_install_leaves_the_old_release_and_recovery_removes_the_partial() {
     let sandbox = Sandbox::new();
     let store = sandbox.store();
-    let packs = PackFolders::new(&sandbox.paths, "community_patch").unwrap();
+    let packs = PackFolders::new(&sandbox.paths, V2Game::ZeroHour, "community_patch").unwrap();
     build_pack(&sandbox, "community_patch", "1.0.1");
     packs.switch("1.0.1", &IDLE).unwrap();
     let old = packs.current().unwrap();
@@ -456,7 +471,7 @@ fn an_interrupted_install_leaves_the_old_release_and_recovery_removes_the_partia
 #[test]
 fn rollback_points_current_json_back_to_a_kept_folder() {
     let sandbox = Sandbox::new();
-    let packs = PackFolders::new(&sandbox.paths, "generals_online").unwrap();
+    let packs = PackFolders::new(&sandbox.paths, V2Game::ZeroHour, "generals_online").unwrap();
     let (_, first) = build_pack(&sandbox, "generals_online", "250102");
     packs.switch("250102", &IDLE).unwrap();
     let (_, second) = build_pack(&sandbox, "generals_online", "250103");
@@ -476,7 +491,7 @@ fn a_different_choice_gets_its_own_folder_and_a_complete_one_is_never_modified()
     let sandbox = Sandbox::new();
     let store = sandbox.store();
     let release = cbp(&store);
-    let packs = PackFolders::new(&sandbox.paths, "controlbarpro").unwrap();
+    let packs = PackFolders::new(&sandbox.paths, V2Game::ZeroHour, "controlbarpro").unwrap();
     let at_1080 = select(&release, 1080, &PackChoice::default());
     let at_1440 = select(&release, 1440, &PackChoice::default());
     let (first, report) = packs
@@ -530,17 +545,25 @@ fn a_different_choice_gets_its_own_folder_and_a_complete_one_is_never_modified()
 #[test]
 fn a_running_game_blocks_the_pack_switch_for_every_client_folder() {
     let sandbox = Sandbox::new();
-    let packs = PackFolders::new(&sandbox.paths, "community_patch").unwrap();
+    let packs = PackFolders::new(&sandbox.paths, V2Game::ZeroHour, "community_patch").unwrap();
     build_pack(&sandbox, "community_patch", "1.0.1");
     packs.switch("1.0.1", &IDLE).unwrap();
     let old = fs::read(packs.current_file()).unwrap();
     build_pack(&sandbox, "community_patch", "1.0.2");
     let clients = sandbox.paths.client_folders();
     for image in [
-        clients.join("live").join("generalsonline.exe"),
-        clients.join("test").join("generalsonline.exe"),
         clients
+            .join("live")
+            .join("zerohour")
+            .join("generalsonline.exe"),
+        clients
+            .join("stage")
+            .join("generals")
+            .join("generalsonline.exe"),
+        clients
+            .join("live")
             .join("releases")
+            .join("zerohour")
             .join("r1")
             .join("generalsonline.exe"),
     ] {
@@ -566,7 +589,7 @@ fn a_running_game_blocks_the_pack_switch_for_every_client_folder() {
 fn a_reused_id_with_other_content_is_rebuilt_unless_it_is_the_current_one() {
     let sandbox = Sandbox::new();
     let store = sandbox.store();
-    let packs = PackFolders::new(&sandbox.paths, "community_patch").unwrap();
+    let packs = PackFolders::new(&sandbox.paths, V2Game::ZeroHour, "community_patch").unwrap();
     let (mut release, _) = build_pack(&sandbox, "community_patch", "1.0.2");
     release.manifest_sha256 = sha(b"another manifest");
     let (record, _) = packs
@@ -587,7 +610,7 @@ fn a_reused_id_with_other_content_is_rebuilt_unless_it_is_the_current_one() {
 fn an_id_windows_reads_as_the_current_folder_never_replaces_it() {
     let sandbox = Sandbox::new();
     let store = sandbox.store();
-    let packs = PackFolders::new(&sandbox.paths, "community_patch").unwrap();
+    let packs = PackFolders::new(&sandbox.paths, V2Game::ZeroHour, "community_patch").unwrap();
     let (_, record) = build_pack(&sandbox, "community_patch", "rel-a");
     packs.switch("rel-a", &IDLE).unwrap();
     for alias in ["REL-A", "rel-a.", "Rel-A.."] {
@@ -615,7 +638,7 @@ fn a_junction_named_like_a_partial_is_skipped_by_recovery() {
     let sandbox = Sandbox::new();
     let store = sandbox.store();
     let (_, record) = build_pack(&sandbox, "community_patch", "1.0.2");
-    let packs = PackFolders::new(&sandbox.paths, "community_patch").unwrap();
+    let packs = PackFolders::new(&sandbox.paths, V2Game::ZeroHour, "community_patch").unwrap();
     packs.switch("1.0.2", &IDLE).unwrap();
     let outside = sandbox.dir.path().join("outside");
     fs::create_dir_all(&outside).unwrap();
@@ -637,15 +660,71 @@ fn a_junction_named_like_a_partial_is_skipped_by_recovery() {
 }
 
 #[test]
+fn the_same_pack_name_and_id_for_both_games_do_not_collide() {
+    let sandbox = Sandbox::new();
+    let store = sandbox.store();
+    let zero_hour = PackFolders::new(&sandbox.paths, V2Game::ZeroHour, "generals_online").unwrap();
+    let generals = PackFolders::new(&sandbox.paths, V2Game::Generals, "generals_online").unwrap();
+    let packs = sandbox.paths.pack_folders();
+    assert_eq!(
+        zero_hour.dir(),
+        packs.join("zerohour").join("generals_online")
+    );
+    assert_eq!(
+        generals.dir(),
+        packs.join("generals").join("generals_online")
+    );
+    assert_eq!(zero_hour.game(), V2Game::ZeroHour);
+
+    let (_, zh_record) = build_game_pack(&sandbox, V2Game::ZeroHour, "generals_online", "250103");
+    zero_hour.switch(&zh_record.folder, &IDLE).unwrap();
+    let (_, gen_record) = build_game_pack(&sandbox, V2Game::Generals, "generals_online", "250103");
+    generals.switch(&gen_record.folder, &IDLE).unwrap();
+
+    // Each game keeps its own folder and current.json with the same name and id.
+    assert_eq!(zero_hour.current(), Some(zh_record.clone()));
+    assert_eq!(generals.current(), Some(gen_record.clone()));
+    assert_eq!(
+        ini_of(&zero_hour.folder("250103")),
+        "generals_online 250103"
+    );
+    assert_eq!(
+        ini_of(&generals.folder("250103")),
+        "generals generals_online 250103"
+    );
+    // Building Zero Hour's again reuses its folder and leaves Generals' untouched.
+    build_game_pack(&sandbox, V2Game::ZeroHour, "generals_online", "250103");
+    assert_eq!(
+        ini_of(&generals.folder("250103")),
+        "generals generals_online 250103"
+    );
+    assert_eq!(generals.current(), Some(gen_record));
+
+    // Start-up recovery visits the packs of both games.
+    for folders in [&zero_hour, &generals] {
+        fs::create_dir_all(folders.partial("250104")).unwrap();
+    }
+    assert_eq!(recover_at_startup(&sandbox.paths).unwrap().partial_packs, 2);
+    assert!(!zero_hour.partial("250104").exists());
+    assert!(!generals.partial("250104").exists());
+    assert_eq!(zero_hour.current(), Some(zh_record));
+    let _ = store;
+}
+
+#[test]
 fn a_junction_inside_packs_is_never_followed() {
     let sandbox = Sandbox::new();
     let store = sandbox.store();
     let outside = sandbox.dir.path().join("outside");
     fs::create_dir_all(outside.join(".1.0.2.partial")).unwrap();
     fs::write(outside.join(".1.0.2.partial").join("keep.txt"), b"keep").unwrap();
-    fs::create_dir_all(sandbox.paths.pack_folders()).unwrap();
+    fs::create_dir_all(sandbox.paths.pack_folders().join("zerohour")).unwrap();
     if !junction(
-        &sandbox.paths.pack_folders().join("community_patch"),
+        &sandbox
+            .paths
+            .pack_folders()
+            .join("zerohour")
+            .join("community_patch"),
         &outside,
     ) {
         return;
@@ -653,7 +732,7 @@ fn a_junction_inside_packs_is_never_followed() {
     let files: [(&str, &[u8]); 1] = [("a.big", b"a")];
     stock(&store, &files);
     let release = pack_release("community_patch", "1.0.2", &files);
-    let packs = PackFolders::new(&sandbox.paths, "community_patch").unwrap();
+    let packs = PackFolders::new(&sandbox.paths, V2Game::ZeroHour, "community_patch").unwrap();
     let result = packs.build(&store, &release, &plain(), &Cancel::new());
     assert!(matches!(result, Err(InstallError::Unsafe(_))), "{result:?}");
     assert!(matches!(
@@ -679,7 +758,7 @@ fn a_junction_inside_packs_is_never_followed() {
         return;
     }
     stock(&sandbox.store(), &files);
-    let packs = PackFolders::new(&sandbox.paths, "community_patch").unwrap();
+    let packs = PackFolders::new(&sandbox.paths, V2Game::ZeroHour, "community_patch").unwrap();
     let result = packs.build(&sandbox.store(), &release, &plain(), &Cancel::new());
     assert!(matches!(result, Err(InstallError::Unsafe(_))), "{result:?}");
     assert!(matches!(
@@ -798,14 +877,15 @@ fn serve_target(
         serve_object(server, prefix, data);
     }
     let pointer = bytes(&json!({
-        "format": 2, "type": "channel", "channel": "live", "sequence": sequence,
+        "format": 2, "type": "channel", "channel": "live", "game": "zerohour",
+        "sequence": sequence,
         "expires": "2027-02-18T12:00:00Z",
         "client": { "id": client_id, "sha256": sha(&manifest) },
         "packs": pins,
     }));
-    routes.push(("v2/channels/live.json".into(), pointer.clone()));
+    routes.push(("v2/channels/live/zerohour.json".into(), pointer.clone()));
     routes.push((
-        "v2/channels/live.json.minisig".into(),
+        "v2/channels/live/zerohour.json.minisig".into(),
         keys.channel.sign(&pointer),
     ));
     for (path, reply) in routes {
@@ -823,6 +903,7 @@ async fn check(
     let outcome = client
         .check(
             "live",
+            V2Game::ZeroHour,
             &keys.trusted(),
             &SequenceStore::new(&sandbox.paths),
             now(),
@@ -933,8 +1014,8 @@ async fn the_whole_target_installs_every_pack_then_swaps_the_client() {
     assert_eq!(done.client.id, "c1");
     assert!(done.swapped);
     assert_eq!(done.packs.len(), 2);
-    let go = PackFolders::new(&sandbox.paths, "generals_online").unwrap();
-    let cp = PackFolders::new(&sandbox.paths, "community_patch").unwrap();
+    let go = PackFolders::new(&sandbox.paths, V2Game::ZeroHour, "generals_online").unwrap();
+    let cp = PackFolders::new(&sandbox.paths, V2Game::ZeroHour, "community_patch").unwrap();
     assert_eq!(go.current().unwrap().id, "g1");
     assert_eq!(cp.current().unwrap().id, "cp1");
     assert_eq!(
@@ -945,7 +1026,11 @@ async fn the_whole_target_installs_every_pack_then_swaps_the_client() {
     // Packs were switched (asking about every client folder) before the client swap.
     let clients = sandbox.paths.client_folders();
     let asked = processes.asked();
-    assert_eq!(asked.last(), Some(&clients.join("live")), "{asked:?}");
+    assert_eq!(
+        asked.last(),
+        Some(&clients.join("live").join("zerohour")),
+        "{asked:?}"
+    );
     assert_eq!(
         asked.iter().filter(|p| **p == clients).count(),
         3,
@@ -970,12 +1055,16 @@ async fn a_pack_failure_leaves_the_old_client_and_every_old_pack_record() {
     let keys = Keys::generate();
     let sandbox = Sandbox::new();
     first_install(&server, &keys, &sandbox).await;
-    let go = PackFolders::new(&sandbox.paths, "generals_online").unwrap();
+    let go = PackFolders::new(&sandbox.paths, V2Game::ZeroHour, "generals_online").unwrap();
     let old_go = fs::read(go.current_file()).unwrap();
     let (client, target) = second_target(&server, &keys, &sandbox, true).await;
     // community_patch cannot be built: its folder is a file.
     fs::write(
-        sandbox.paths.pack_folders().join("community_patch"),
+        sandbox
+            .paths
+            .pack_folders()
+            .join("zerohour")
+            .join("community_patch"),
         b"in the way",
     )
     .unwrap();
@@ -992,7 +1081,7 @@ async fn a_running_game_blocks_the_whole_install_and_switches_nothing() {
     let keys = Keys::generate();
     let sandbox = Sandbox::new();
     first_install(&server, &keys, &sandbox).await;
-    let go = PackFolders::new(&sandbox.paths, "generals_online").unwrap();
+    let go = PackFolders::new(&sandbox.paths, V2Game::ZeroHour, "generals_online").unwrap();
     let old_go = fs::read(go.current_file()).unwrap();
     let (client, target) = second_target(&server, &keys, &sandbox, false).await;
     let running = Images::new(vec![sandbox.folders().current().join("generalsonline.exe")]);
@@ -1013,7 +1102,7 @@ async fn a_failed_client_swap_puts_every_pack_record_back() {
     let keys = Keys::generate();
     let sandbox = Sandbox::new();
     first_install(&server, &keys, &sandbox).await;
-    let go = PackFolders::new(&sandbox.paths, "generals_online").unwrap();
+    let go = PackFolders::new(&sandbox.paths, V2Game::ZeroHour, "generals_online").unwrap();
     let old_go = go.current();
     let (client, target) = second_target(&server, &keys, &sandbox, true).await;
     let swap_refused = OnlyFrom(sandbox.folders().current());
@@ -1024,7 +1113,7 @@ async fn a_failed_client_swap_puts_every_pack_record_back() {
     );
     assert_eq!(exe_of(&sandbox.folders().current()), b"exe c1");
     assert_eq!(go.current(), old_go);
-    let cp = PackFolders::new(&sandbox.paths, "community_patch").unwrap();
+    let cp = PackFolders::new(&sandbox.paths, V2Game::ZeroHour, "community_patch").unwrap();
     assert_eq!(cp.current(), None);
     assert!(!cp.current_file().exists());
 }
@@ -1041,6 +1130,7 @@ async fn a_target_with_a_pack_out_of_scope_is_refused_before_any_download() {
         source: url::Url::parse(&server.url("/a/")).unwrap(),
         pointer: Pointer {
             channel: "live".into(),
+            game: V2Game::ZeroHour,
             sequence: 1,
             expires: now(),
             client: Pin {

@@ -1,9 +1,10 @@
 //! PATCH_FORMAT v2, phase A: the signed content check (6.1 steps 1-4, 6.6, 6.7, 11.1, 11.2).
 //!
-//! The check reads `<base>/v2/channels/<channel>.json` and its `.minisig` from each content base
-//! in order, and accepts the first pointer whose detached minisign signature verifies with a
-//! trusted channel key, whose `format`, `type` and `channel` match, whose `sequence` is not
-//! lower than the highest one stored for that channel and that has not expired. It then fetches
+//! The check reads `<base>/v2/channels/<channel>/<game>.json` and its `.minisig` from each content
+//! base in order (one pointer per channel and game, [`V2Game`]), and accepts the first pointer
+//! whose detached minisign signature verifies with a trusted channel key, whose `format`, `type`,
+//! `channel` and `game` match, whose `sequence` is not lower than the highest one stored for that
+//! channel and game and that has not expired. It then fetches
 //! the client release manifest the pointer names (pinned by its sha256 and signed by a trusted
 //! release key) and every official pack manifest (pinned by its sha256; a signature, when one is
 //! served, must verify with a release key), with fallback per request over all bases. Only a
@@ -22,6 +23,10 @@
 //! (packs first, the client last) with the start-up recovery entry point ([`install`]). Not built
 //! yet: the channel switch, user and map packs, profiles, starting the game from the client folder
 //! and the `execrc_60` consistency check (13.3), which this check never consults.
+//!
+//! Phase B3 makes everything per channel and game: the pointer path and its `game` field, the
+//! stored sequence and the client folders (`client\<channel>\<game>\`). Channel names are any
+//! safe segment (`live`, `stage`, `dev`).
 //!
 //! The parsing and classification functions are pure (bytes, trusted keys, stored sequence, the
 //! current time and this launcher's version); [`V2Client`] does the HTTP part.
@@ -167,6 +172,44 @@ fn verify_detached(data: &[u8], signature: &[u8], keys: &[PublicKey]) -> Result<
     })
 }
 
+// ---- games ----------------------------------------------------------------------------------
+
+/// The game a channel pointer and a client folder are for (PATCH_FORMAT 5.4, 3.1). Its machine
+/// name is used in URLs, folder names, the pointer's `game` and `content-channels.json`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum V2Game {
+    ZeroHour,
+    Generals,
+}
+
+impl V2Game {
+    pub const ALL: [Self; 2] = [Self::ZeroHour, Self::Generals];
+
+    /// `zerohour` or `generals`.
+    pub fn machine_name(self) -> &'static str {
+        match self {
+            Self::ZeroHour => "zerohour",
+            Self::Generals => "generals",
+        }
+    }
+
+    /// The game of an exact machine name.
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|game| game.machine_name() == name)
+    }
+}
+
+impl From<crate::detect::Game> for V2Game {
+    fn from(game: crate::detect::Game) -> Self {
+        match game {
+            crate::detect::Game::ZeroHour => Self::ZeroHour,
+            crate::detect::Game::Generals => Self::Generals,
+        }
+    }
+}
+
 // ---- documents ------------------------------------------------------------------------------
 
 /// One file of a release (5.1, 5.2).
@@ -225,6 +268,7 @@ pub struct PackPin {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pointer {
     pub channel: String,
+    pub game: V2Game,
     pub sequence: u64,
     pub expires: DateTime<Utc>,
     pub client: Pin,
@@ -236,6 +280,7 @@ pub struct Pointer {
 #[derive(Deserialize)]
 struct RawPointer {
     channel: String,
+    game: String,
     sequence: u64,
     expires: String,
     client: Pin,
@@ -448,6 +493,7 @@ pub fn classify_pointer(
     signature: &[u8],
     keys: &TrustedKeys,
     channel: &str,
+    game: V2Game,
     stored: u64,
     now: DateTime<Utc>,
 ) -> Verdict<Pointer> {
@@ -457,10 +503,11 @@ pub fn classify_pointer(
     if let Err(error) = verify_detached(body, signature, &keys.channel) {
         return Verdict::Invalid(format!("channel pointer: {error}"));
     }
-    match pointer_fields(body, channel, stored) {
+    match pointer_fields(body, channel, game, stored) {
         Err(reject) => reject.into(),
         Ok(pointer) if pointer.expires <= now => Verdict::Stale(format!(
-            "the {channel} channel pointer {} expired at {}",
+            "the {channel} {} pointer {} expired at {}",
+            game.machine_name(),
             pointer.sequence,
             pointer.expires.to_rfc3339()
         )),
@@ -468,7 +515,12 @@ pub fn classify_pointer(
     }
 }
 
-fn pointer_fields(body: &[u8], channel: &str, stored: u64) -> Result<Pointer, Reject> {
+fn pointer_fields(
+    body: &[u8],
+    channel: &str,
+    game: V2Game,
+    stored: u64,
+) -> Result<Pointer, Reject> {
     let value: Value =
         serde_json::from_slice(body).map_err(|e| invalid(format!("channel pointer: {e}")))?;
     check_format(&value, "the channel pointer")?;
@@ -480,9 +532,17 @@ fn pointer_fields(body: &[u8], channel: &str, stored: u64) -> Result<Pointer, Re
             raw.channel
         )));
     }
+    if V2Game::parse(&raw.game) != Some(game) {
+        return Err(invalid(format!(
+            "the pointer is for game {:?}, not {:?}",
+            raw.game,
+            game.machine_name()
+        )));
+    }
     if raw.sequence < stored {
         return Err(invalid(format!(
-            "the {channel} pointer has sequence {}, lower than the accepted {stored}",
+            "the {channel} {} pointer has sequence {}, lower than the accepted {stored}",
+            game.machine_name(),
             raw.sequence
         )));
     }
@@ -532,6 +592,7 @@ fn pointer_fields(body: &[u8], channel: &str, stored: u64) -> Result<Pointer, Re
     };
     Ok(Pointer {
         channel: raw.channel,
+        game,
         sequence: raw.sequence,
         expires,
         client: lower(raw.client),
@@ -870,9 +931,10 @@ pub fn parse_pack(
 
 // ---- stored sequence -------------------------------------------------------------------------
 
-/// The highest pointer `sequence` accepted per channel (5.4), in `content-channels.json` under
-/// the launcher data root ([`AppPaths::content_channels`]). A missing or unreadable file reads
-/// as 0 for every channel.
+/// The highest pointer `sequence` accepted per channel and game (5.4), in `content-channels.json`
+/// under the launcher data root ([`AppPaths::content_channels`]) as
+/// `{"<channel>": {"<game>": <sequence>}}`. A missing or unreadable file reads as 0 for every
+/// channel and game.
 #[derive(Clone, Debug)]
 pub struct SequenceStore {
     path: PathBuf,
@@ -886,7 +948,7 @@ impl SequenceStore {
     }
 
     /// The stored map; a missing file is empty, and an unreadable or corrupt one too (logged).
-    fn read(&self) -> BTreeMap<String, u64> {
+    fn read(&self) -> BTreeMap<String, BTreeMap<String, u64>> {
         let bytes = match fsutil::read_limited(&self.path, MAX_POINTER_BYTES) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return BTreeMap::new(),
@@ -913,9 +975,13 @@ impl SequenceStore {
         })
     }
 
-    /// The highest accepted sequence of `channel`, 0 when none was stored.
-    pub fn get(&self, channel: &str) -> u64 {
-        self.read().get(channel).copied().unwrap_or(0)
+    /// The highest accepted sequence of `game` on `channel`, 0 when none was stored.
+    pub fn get(&self, channel: &str, game: V2Game) -> u64 {
+        self.read()
+            .get(channel)
+            .and_then(|games| games.get(game.machine_name()))
+            .copied()
+            .unwrap_or(0)
     }
 
     /// An exclusive lock over the read-modify-write of [`Self::record`], across threads and
@@ -937,12 +1003,17 @@ impl SequenceStore {
         Ok(file)
     }
 
-    /// Raises the stored sequence of `channel` to `sequence` (never lowers it), atomically. The
-    /// file is re-read under [`Self::lock`], so records of other channels are never lost.
-    pub fn record(&self, channel: &str, sequence: u64) -> io::Result<()> {
+    /// Raises the stored sequence of `game` on `channel` to `sequence` (never lowers it),
+    /// atomically. The file is re-read under [`Self::lock`], so records of other channels and
+    /// games are never lost.
+    pub fn record(&self, channel: &str, game: V2Game, sequence: u64) -> io::Result<()> {
         let _lock = self.lock()?;
         let mut channels = self.read();
-        let stored = channels.entry(channel.to_owned()).or_insert(0);
+        let stored = channels
+            .entry(channel.to_owned())
+            .or_default()
+            .entry(game.machine_name().to_owned())
+            .or_insert(0);
         if *stored >= sequence && self.path.is_file() {
             return Ok(());
         }

@@ -89,7 +89,7 @@ impl Sandbox {
     }
 
     pub(super) fn folders(&self) -> ClientFolders {
-        ClientFolders::new(&self.paths, "live").unwrap()
+        ClientFolders::new(&self.paths, "live", V2Game::ZeroHour).unwrap()
     }
 
     pub(super) fn parts(&self) -> usize {
@@ -427,6 +427,11 @@ fn manifest_sha(id: &str) -> String {
 
 /// Stocks and builds release `id` with an exe whose content names the release.
 fn build(sandbox: &Sandbox, id: &str) -> ClientRelease {
+    build_for(sandbox, &sandbox.folders(), id)
+}
+
+/// [`build`] for the client folders of another channel or game.
+fn build_for(sandbox: &Sandbox, folders: &ClientFolders, id: &str) -> ClientRelease {
     let exe = format!("exe of {id}").into_bytes();
     let files: [(&str, &[u8]); 3] = [
         ("generalsonline.exe", &exe),
@@ -435,8 +440,7 @@ fn build(sandbox: &Sandbox, id: &str) -> ClientRelease {
     ];
     stock(&sandbox.store(), &files);
     let release = client_release(id, &files);
-    sandbox
-        .folders()
+    folders
         .build(
             &sandbox.store(),
             &release,
@@ -475,7 +479,14 @@ fn building_the_new_folder_hard_links_verifies_and_marks_it_complete_last() {
         }
     );
     let staging = folders.staging();
-    assert_eq!(staging, sandbox.paths.client_folders().join(".live-new"));
+    assert_eq!(
+        staging,
+        sandbox
+            .paths
+            .client_folders()
+            .join("live")
+            .join(".zerohour-new")
+    );
     for (path, data) in files {
         let file = staging.join(path);
         assert_eq!(fs::read(&file).unwrap(), data);
@@ -588,7 +599,11 @@ fn the_swap_moves_the_old_release_aside_and_records_the_new_one() {
     assert_eq!(exe_of(&folders.current()), "exe of r2");
     assert_eq!(exe_of(&folders.release_dir("r1").unwrap()), "exe of r1");
     assert!(!folders.staging().exists());
-    let record = sandbox.paths.client_folders().join("live.json");
+    let record = sandbox
+        .paths
+        .client_folders()
+        .join("live")
+        .join("zerohour.json");
     assert!(record.is_file());
     assert_eq!(folders.installed().unwrap().id, "r2");
     // Swapping r1 in again when releases\r2 already exists deletes the old folder instead, and
@@ -599,9 +614,16 @@ fn the_swap_moves_the_old_release_aside_and_records_the_new_one() {
     folders.swap(&store, &IDLE).unwrap();
     assert_eq!(exe_of(&folders.current()), "exe of r2");
     assert_eq!(
-        fs::read_dir(sandbox.paths.client_folders().join("releases"))
-            .unwrap()
-            .count(),
+        fs::read_dir(
+            sandbox
+                .paths
+                .client_folders()
+                .join("live")
+                .join("releases")
+                .join("zerohour")
+        )
+        .unwrap()
+        .count(),
         2,
         "releases\\r1 and releases\\r2, no trash left"
     );
@@ -761,8 +783,118 @@ fn a_fresh_data_root_has_no_client_and_an_interrupted_first_build_is_cleared() {
     fs::write(folders.staging().join("Data").join("half.big"), b"x").unwrap();
     assert_eq!(folders.recover(&store).unwrap(), Recovery::NoClient);
     assert!(!folders.staging().exists());
-    assert!(ClientFolders::new(&sandbox.paths, ".live").is_err());
-    assert!(ClientFolders::new(&sandbox.paths, "a/b").is_err());
+    assert!(ClientFolders::new(&sandbox.paths, ".live", V2Game::ZeroHour).is_err());
+    assert!(ClientFolders::new(&sandbox.paths, "a/b", V2Game::ZeroHour).is_err());
+}
+
+#[test]
+fn client_folders_are_per_channel_and_game_with_their_record_staging_and_releases_in_the_channel() {
+    let sandbox = Sandbox::new();
+    let clients = sandbox.paths.client_folders();
+    for channel in ["live", "stage", "dev"] {
+        for game in V2Game::ALL {
+            let folders = ClientFolders::new(&sandbox.paths, channel, game).unwrap();
+            let dir = clients.join(channel);
+            let name = game.machine_name();
+            assert_eq!(folders.current(), dir.join(name));
+            assert_eq!(folders.staging(), dir.join(format!(".{name}-new")));
+            assert_eq!(folders.record(), dir.join(format!("{name}.json")));
+            assert_eq!(
+                folders.release_dir("r1").unwrap(),
+                dir.join("releases").join(name).join("r1")
+            );
+            assert!(folders.release_dir("../r1").is_err());
+        }
+    }
+}
+
+#[test]
+fn the_games_of_a_channel_swap_and_recover_independently() {
+    let sandbox = Sandbox::new();
+    let store = sandbox.store();
+    let zero_hour = sandbox.folders();
+    let generals = ClientFolders::new(&sandbox.paths, "live", V2Game::Generals).unwrap();
+    let stage = ClientFolders::new(&sandbox.paths, "stage", V2Game::Generals).unwrap();
+    build_for(&sandbox, &zero_hour, "z1");
+    zero_hour.swap(&store, &IDLE).unwrap();
+    build_for(&sandbox, &generals, "g1");
+    generals.swap(&store, &IDLE).unwrap();
+    build_for(&sandbox, &stage, "g1");
+    stage.swap(&store, &IDLE).unwrap();
+    assert_eq!(exe_of(&zero_hour.current()), "exe of z1");
+    assert_eq!(exe_of(&generals.current()), "exe of g1");
+    assert_eq!(generals.installed().unwrap().id, "g1");
+    assert_eq!(stage.installed().unwrap().id, "g1");
+
+    // The same release id on two channels: each keeps its own earlier release.
+    build_for(&sandbox, &generals, "g2");
+    assert_eq!(
+        generals.swap(&store, &IDLE).unwrap().previous.as_deref(),
+        Some("g1")
+    );
+    build_for(&sandbox, &stage, "g2");
+    stage.swap(&store, &IDLE).unwrap();
+    assert_eq!(exe_of(&generals.release_dir("g1").unwrap()), "exe of g1");
+    assert_eq!(exe_of(&stage.release_dir("g1").unwrap()), "exe of g1");
+    assert!(!zero_hour.release_dir("g1").unwrap().exists());
+
+    // A crash in the Generals swap leaves Zero Hour alone; recovery finishes Generals only.
+    build_for(&sandbox, &generals, "g3");
+    assert!(generals.swap_until(&store, &IDLE, true).is_err());
+    assert!(!generals.current().exists());
+    assert_eq!(zero_hour.recover(&store).unwrap(), Recovery::Intact);
+    assert_eq!(exe_of(&zero_hour.current()), "exe of z1");
+    assert!(generals.staging().exists(), "Zero Hour's recovery kept it");
+    assert_eq!(
+        generals.recover(&store).unwrap(),
+        Recovery::Finished("g3".into())
+    );
+    assert_eq!(exe_of(&generals.current()), "exe of g3");
+    assert_eq!(generals.installed().unwrap().id, "g3");
+    assert_eq!(exe_of(&generals.release_dir("g2").unwrap()), "exe of g2");
+    assert_eq!(zero_hour.installed().unwrap().id, "z1");
+
+    // An interrupted Generals swap whose new folder is incomplete rolls back to g3.
+    build_for(&sandbox, &generals, "g4");
+    assert!(generals.swap_until(&store, &IDLE, true).is_err());
+    fs::remove_file(generals.staging().join(client_folder::IDENTITY_FILE)).unwrap();
+    assert_eq!(
+        generals.recover(&store).unwrap(),
+        Recovery::RolledBack("g3".into())
+    );
+    assert_eq!(exe_of(&generals.current()), "exe of g3");
+    assert!(!generals.staging().exists());
+    assert_eq!(stage.recover(&store).unwrap(), Recovery::Intact);
+    assert_eq!(exe_of(&stage.current()), "exe of g2");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_channel_junction_out_of_the_data_root_is_never_followed() {
+    let sandbox = Sandbox::new();
+    let store = sandbox.store();
+    let files: [(&str, &[u8]); 1] = [("game.exe", b"exe")];
+    stock(&store, &files);
+    let outside = sandbox.dir.path().join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::create_dir_all(sandbox.paths.client_folders()).unwrap();
+    if !junction(&sandbox.paths.client_folders().join("live"), &outside) {
+        return;
+    }
+    let folders = sandbox.folders();
+    let result = folders.build(
+        &store,
+        &client_release("r1", &files),
+        &manifest_sha("r1"),
+        &Cancel::new(),
+    );
+    assert!(matches!(result, Err(InstallError::Unsafe(_))), "{result:?}");
+    assert!(matches!(
+        folders.recover(&store),
+        Err(InstallError::Unsafe(_))
+    ));
+    assert_eq!(folders.installed(), None);
+    assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
 }
 
 #[cfg(windows)]
@@ -828,14 +960,15 @@ async fn a_checked_release_is_downloaded_built_and_swapped_in() {
         "format": 2,
         "type": "channel",
         "channel": "live",
+        "game": "zerohour",
         "sequence": 7,
         "expires": "2027-02-18T12:00:00Z",
         "client": { "id": "250101_QFE2", "sha256": r.pin.sha256 },
     }));
     let routes = [
-        ("v2/channels/live.json", pointer.clone()),
+        ("v2/channels/live/zerohour.json", pointer.clone()),
         (
-            "v2/channels/live.json.minisig",
+            "v2/channels/live/zerohour.json.minisig",
             r.keys.channel.sign(&pointer),
         ),
         ("v2/releases/client/250101_QFE2.json", r.body.clone()),
@@ -852,6 +985,7 @@ async fn a_checked_release_is_downloaded_built_and_swapped_in() {
     let outcome = client
         .check(
             "live",
+            V2Game::ZeroHour,
             &r.keys.trusted(),
             &SequenceStore::new(&sandbox.paths),
             now(),

@@ -132,6 +132,7 @@ impl Set {
             "format": 2,
             "type": "channel",
             "channel": "live",
+            "game": "zerohour",
             "sequence": 1042,
             "created": "2026-11-20T00:00:00Z",
             "expires": "2027-02-18T12:00:00Z",
@@ -170,7 +171,15 @@ impl Set {
 }
 
 fn classify(body: &[u8], signature: &[u8], keys: &TrustedKeys, stored: u64) -> Verdict<Pointer> {
-    classify_pointer(body, signature, keys, "live", stored, now())
+    classify_pointer(
+        body,
+        signature,
+        keys,
+        "live",
+        V2Game::ZeroHour,
+        stored,
+        now(),
+    )
 }
 
 fn is_invalid<T: std::fmt::Debug>(verdict: &Verdict<T>) -> bool {
@@ -273,6 +282,66 @@ fn a_pointer_for_another_channel_or_a_lower_sequence_is_invalid() {
     let body = Set::new().pointer_bytes();
     let verdict = classify(&body, &keys.channel.sign(&body), &keys.trusted(), 1043);
     assert!(is_invalid(&verdict), "{verdict:?}");
+}
+
+#[test]
+fn a_pointer_for_another_game_without_one_or_with_an_unknown_one_is_invalid() {
+    let keys = Keys::generate();
+    let mut set = Set::new();
+    set.pointer["game"] = "generals".into();
+    let body = set.pointer_bytes();
+    let verdict = classify(&body, &keys.channel.sign(&body), &keys.trusted(), 0);
+    let Verdict::Invalid(detail) = &verdict else {
+        panic!("expected invalid: {verdict:?}");
+    };
+    assert!(detail.contains("generals"), "{detail}");
+
+    // The same pointer is valid when the Generals pointer is asked for.
+    let verdict = classify_pointer(
+        &body,
+        &keys.channel.sign(&body),
+        &keys.trusted(),
+        "live",
+        V2Game::Generals,
+        0,
+        now(),
+    );
+    let Verdict::Valid(pointer) = verdict else {
+        panic!("expected valid: {verdict:?}");
+    };
+    assert_eq!(pointer.game, V2Game::Generals);
+    assert_eq!(pointer.channel, "live");
+
+    for game in [Value::Null, "ra2".into(), "ZeroHour".into(), 1.into()] {
+        let mut set = Set::new();
+        if game.is_null() {
+            set.pointer.as_object_mut().unwrap().remove("game");
+        } else {
+            set.pointer["game"] = game.clone();
+        }
+        let body = set.pointer_bytes();
+        let verdict = classify(&body, &keys.channel.sign(&body), &keys.trusted(), 0);
+        assert!(is_invalid(&verdict), "{game}: {verdict:?}");
+    }
+}
+
+#[test]
+fn games_have_fixed_machine_names() {
+    assert_eq!(V2Game::ZeroHour.machine_name(), "zerohour");
+    assert_eq!(V2Game::Generals.machine_name(), "generals");
+    for game in V2Game::ALL {
+        assert_eq!(V2Game::parse(game.machine_name()), Some(game));
+    }
+    assert_eq!(V2Game::parse("ZeroHour"), None);
+    assert_eq!(V2Game::parse("zero_hour"), None);
+    assert_eq!(
+        V2Game::from(crate::detect::Game::ZeroHour),
+        V2Game::ZeroHour
+    );
+    assert_eq!(
+        V2Game::from(crate::detect::Game::Generals),
+        V2Game::Generals
+    );
 }
 
 #[test]
@@ -542,22 +611,38 @@ fn a_pack_manifest_for_another_pack_or_with_duplicate_files_is_invalid() {
 // ---- stored sequence (S3) --------------------------------------------------------------------
 
 #[test]
-fn the_stored_sequence_is_per_channel_never_lowered_and_survives_a_restart() {
+fn the_stored_sequence_is_per_channel_and_game_never_lowered_and_survives_a_restart() {
+    use V2Game::{Generals, ZeroHour};
     let dir = tempfile::tempdir().unwrap();
     let paths = AppPaths::with_data_dir(dir.path());
     let store = SequenceStore::new(&paths);
-    assert_eq!(store.get("live"), 0);
-    store.record("live", 1042).unwrap();
-    store.record("test", 7).unwrap();
-    store.record("live", 1000).unwrap();
+    assert_eq!(store.get("live", ZeroHour), 0);
+    store.record("live", ZeroHour, 1042).unwrap();
+    store.record("live", Generals, 7).unwrap();
+    store.record("stage", ZeroHour, 3).unwrap();
+    store.record("dev", Generals, 9).unwrap();
+    store.record("live", ZeroHour, 1000).unwrap();
     let restarted = SequenceStore::new(&paths);
-    assert_eq!(restarted.get("live"), 1042);
-    assert_eq!(restarted.get("test"), 7);
+    assert_eq!(restarted.get("live", ZeroHour), 1042);
+    assert_eq!(restarted.get("live", Generals), 7);
+    assert_eq!(restarted.get("stage", ZeroHour), 3);
+    assert_eq!(restarted.get("stage", Generals), 0);
+    assert_eq!(restarted.get("dev", Generals), 9);
+    assert_eq!(restarted.get("dev", ZeroHour), 0);
+    let saved: Value =
+        serde_json::from_slice(&std::fs::read(paths.content_channels()).unwrap()).unwrap();
+    assert_eq!(
+        saved,
+        json!({
+            "dev": { "generals": 9 },
+            "live": { "generals": 7, "zerohour": 1042 },
+            "stage": { "zerohour": 3 }
+        })
+    );
     assert!(crate::fsutil::is_strictly_within(
         dir.path(),
         &paths.content_channels()
     ));
-    assert!(paths.content_channels().is_file());
 }
 
 // ---- classes and the home's event (S5) -------------------------------------------------------
@@ -593,9 +678,15 @@ pub(super) fn fast() -> Timing {
 /// Serves `set` below `prefix` (`/a/`), signed by `keys`.
 fn serve(server: &Server, prefix: &str, set: &Set, keys: &Keys) {
     let pointer = set.pointer_bytes();
+    let path = format!(
+        "v2/channels/{}/{}.json",
+        set.pointer["channel"].as_str().unwrap(),
+        set.pointer["game"].as_str().unwrap()
+    );
+    let signature_path = format!("{path}.minisig");
     let routes = [
-        ("v2/channels/live.json", pointer.clone()),
-        ("v2/channels/live.json.minisig", keys.channel.sign(&pointer)),
+        (path.as_str(), pointer.clone()),
+        (signature_path.as_str(), keys.channel.sign(&pointer)),
         ("v2/releases/client/250101_QFE2.json", set.client.clone()),
         (
             "v2/releases/client/250101_QFE2.json.minisig",
@@ -638,7 +729,14 @@ impl Run {
 
 async fn check(client: &V2Client, keys: &TrustedKeys, run: &Run) -> Outcome {
     client
-        .check("live", keys, &run.store(), now(), launcher())
+        .check(
+            "live",
+            V2Game::ZeroHour,
+            keys,
+            &run.store(),
+            now(),
+            launcher(),
+        )
         .await
 }
 
@@ -660,7 +758,7 @@ async fn a_valid_set_names_the_target_release_and_advances_the_stored_sequence()
     assert_eq!(target.packs.len(), 1);
     assert_eq!(target.packs[0].name, "community_patch");
     assert!(target.packs[0].mandatory);
-    assert_eq!(run.store().get("live"), 1042);
+    assert_eq!(run.store().get("live", V2Game::ZeroHour), 1042);
 
     // After a restart, a server that rolls back to an older pointer is refused.
     let mut older = Set::new();
@@ -668,33 +766,89 @@ async fn a_valid_set_names_the_target_release_and_advances_the_stored_sequence()
     serve(&server, "/a/", &older, &keys);
     let outcome = check(&client_for(&server, &["/a/"]), &keys.trusted(), &run).await;
     assert!(matches!(outcome, Outcome::Invalid(_)), "{outcome:?}");
-    assert_eq!(run.store().get("live"), 1042);
+    assert_eq!(run.store().get("live", V2Game::ZeroHour), 1042);
+}
+
+#[tokio::test]
+async fn the_check_reads_the_pointer_of_its_channel_and_game_and_keys_the_sequence_by_both() {
+    use V2Game::{Generals, ZeroHour};
+    let server = Server::start().await;
+    let keys = Keys::generate();
+    let mut set = Set::new();
+    set.pointer["channel"] = "stage".into();
+    set.pointer["game"] = "generals".into();
+    serve(&server, "/a/", &set, &keys);
+    let client = client_for(&server, &["/a/"]);
+    let trusted = keys.trusted();
+    let check = async |channel: &str, game: V2Game, store: &SequenceStore| {
+        client
+            .check(channel, game, &trusted, store, now(), launcher())
+            .await
+    };
+    let run = Run::new();
+    let outcome = check("stage", Generals, &run.store()).await;
+    let Outcome::Valid(target) = outcome else {
+        panic!("expected valid: {outcome:?}");
+    };
+    assert_eq!(target.pointer.channel, "stage");
+    assert_eq!(target.pointer.game, Generals);
+    assert_eq!(run.store().get("stage", Generals), 1042);
+    assert_eq!(run.store().get("stage", ZeroHour), 0);
+    assert_eq!(run.store().get("live", Generals), 0);
+
+    // Only v2/channels/stage/generals.json is served: the Zero Hour pointer of the channel and the
+    // dev channel are not there.
+    let outcome = check("stage", ZeroHour, &run.store()).await;
+    assert!(matches!(outcome, Outcome::Unreachable(_)), "{outcome:?}");
+    let outcome = check("dev", Generals, &run.store()).await;
+    assert!(matches!(outcome, Outcome::Unreachable(_)), "{outcome:?}");
+
+    // A higher sequence stored for the other game of the channel, or for the same game on another
+    // channel, does not refuse this pointer; one stored for this (channel, game) does.
+    let other = Run::new();
+    other.store().record("stage", ZeroHour, 5000).unwrap();
+    other.store().record("live", Generals, 5000).unwrap();
+    let outcome = check("stage", Generals, &other.store()).await;
+    assert!(matches!(outcome, Outcome::Valid(_)), "{outcome:?}");
+    other.store().record("stage", Generals, 5000).unwrap();
+    let outcome = check("stage", Generals, &other.store()).await;
+    assert!(matches!(outcome, Outcome::Invalid(_)), "{outcome:?}");
+    assert_eq!(other.store().get("stage", Generals), 5000);
 }
 
 #[tokio::test]
 async fn http_errors_and_bodies_that_are_no_pointer_are_unreachable() {
     let server = Server::start().await;
     let keys = Keys::generate();
-    server.route("GET /e500/v2/channels/live.json", Reply::status(500));
-    server.route("GET /e503/v2/channels/live.json", Reply::status(503));
-    server.route("GET /e429/v2/channels/live.json", Reply::status(429));
     server.route(
-        "GET /html/v2/channels/live.json",
+        "GET /e500/v2/channels/live/zerohour.json",
+        Reply::status(500),
+    );
+    server.route(
+        "GET /e503/v2/channels/live/zerohour.json",
+        Reply::status(503),
+    );
+    server.route(
+        "GET /e429/v2/channels/live/zerohour.json",
+        Reply::status(429),
+    );
+    server.route(
+        "GET /html/v2/channels/live/zerohour.json",
         Reply::ok("<html>Just a moment...</html>"),
     );
     server.route(
-        "GET /moved/v2/channels/live.json",
-        Reply::status(302).header("Location", &server.url("/a/v2/channels/live.json")),
+        "GET /moved/v2/channels/live/zerohour.json",
+        Reply::status(302).header("Location", &server.url("/a/v2/channels/live/zerohour.json")),
     );
     server.route(
-        "GET /huge/v2/channels/live.json",
+        "GET /huge/v2/channels/live/zerohour.json",
         Reply::ok(vec![b' '; MAX_POINTER_BYTES as usize + 1]),
     );
     // A signed pointer whose signature file is missing.
     let set = Set::new();
     serve(&server, "/a/", &set, &keys);
     server.route(
-        "GET /nosig/v2/channels/live.json",
+        "GET /nosig/v2/channels/live/zerohour.json",
         Reply::ok(set.pointer_bytes()),
     );
     let run = Run::new();
@@ -716,7 +870,7 @@ async fn http_errors_and_bodies_that_are_no_pointer_are_unreachable() {
     }
     // The redirect was not followed.
     assert!(!server.requests().iter().any(|r| r.starts_with("GET /a/")));
-    assert_eq!(run.store().get("live"), 0);
+    assert_eq!(run.store().get("live", V2Game::ZeroHour), 0);
     assert!(!run.paths.content_channels().exists());
 }
 
@@ -749,9 +903,12 @@ async fn the_best_class_over_the_bases_wins() {
     serve(&server, "/good/", &set, &keys);
     // The first base serves a pointer with a broken signature.
     let pointer = set.pointer_bytes();
-    server.route("GET /bad/v2/channels/live.json", Reply::ok(pointer.clone()));
     server.route(
-        "GET /bad/v2/channels/live.json.minisig",
+        "GET /bad/v2/channels/live/zerohour.json",
+        Reply::ok(pointer.clone()),
+    );
+    server.route(
+        "GET /bad/v2/channels/live/zerohour.json.minisig",
         Reply::ok(Key::generate().sign(&pointer)),
     );
     let run = Run::new();
@@ -775,7 +932,7 @@ async fn the_best_class_over_the_bases_wins() {
     // Every base invalid: invalid.
     let outcome = check(&client_for(&server, &["/bad/"]), &keys.trusted(), &run).await;
     assert!(matches!(outcome, Outcome::Invalid(_)), "{outcome:?}");
-    assert_eq!(run.store().get("live"), 0);
+    assert_eq!(run.store().get("live", V2Game::ZeroHour), 0);
 }
 
 #[tokio::test]
@@ -804,7 +961,7 @@ async fn release_manifests_fall_back_per_request_and_a_mismatch_everywhere_is_in
     let run = Run::new();
     let outcome = check(&client_for(&server, &["/a/"]), &keys.trusted(), &run).await;
     assert!(matches!(outcome, Outcome::Invalid(_)), "{outcome:?}");
-    assert_eq!(run.store().get("live"), 0);
+    assert_eq!(run.store().get("live", V2Game::ZeroHour), 0);
 }
 
 #[tokio::test]
@@ -820,7 +977,7 @@ async fn a_pack_manifest_that_differs_from_the_pointer_fails_the_whole_check() {
     let run = Run::new();
     let outcome = check(&client_for(&server, &["/a/"]), &keys.trusted(), &run).await;
     assert!(matches!(outcome, Outcome::Invalid(_)), "{outcome:?}");
-    assert_eq!(run.store().get("live"), 0);
+    assert_eq!(run.store().get("live", V2Game::ZeroHour), 0);
 }
 
 #[tokio::test]
@@ -840,7 +997,7 @@ async fn a_client_for_a_newer_launcher_is_reported_and_not_stored() {
         outcome.launcher_event(),
         Some(crate::main_page::Event::LauncherTooOld)
     );
-    assert_eq!(run.store().get("live"), 0);
+    assert_eq!(run.store().get("live", V2Game::ZeroHour), 0);
 }
 
 #[tokio::test]
@@ -897,7 +1054,9 @@ fn concurrent_sequence_records_lose_nothing() {
             std::thread::spawn(move || {
                 let store = SequenceStore::new(&paths);
                 for sequence in 1..=20 {
-                    store.record(&format!("c{thread}"), sequence).unwrap();
+                    store
+                        .record(&format!("c{thread}"), V2Game::ZeroHour, sequence)
+                        .unwrap();
                 }
             })
         })
@@ -907,7 +1066,11 @@ fn concurrent_sequence_records_lose_nothing() {
     }
     let store = SequenceStore::new(&paths);
     for thread in 0..6 {
-        assert_eq!(store.get(&format!("c{thread}")), 20, "channel c{thread}");
+        assert_eq!(
+            store.get(&format!("c{thread}"), V2Game::ZeroHour),
+            20,
+            "channel c{thread}"
+        );
     }
 }
 
@@ -918,7 +1081,7 @@ fn a_corrupt_sequence_file_reads_as_zero_and_is_logged() {
     std::fs::create_dir_all(paths.local_root()).unwrap();
     std::fs::write(paths.content_channels(), b"{ not json").unwrap();
     let store = SequenceStore::new(&paths);
-    assert_eq!(store.get("live"), 0);
+    assert_eq!(store.get("live", V2Game::ZeroHour), 0);
     let log = crate::log::global().recent_for_report();
     assert!(
         log.lines()
@@ -926,8 +1089,8 @@ fn a_corrupt_sequence_file_reads_as_zero_and_is_logged() {
         "{log}"
     );
     // Recording still works and replaces the corrupt file.
-    store.record("live", 5).unwrap();
-    assert_eq!(store.get("live"), 5);
+    store.record("live", V2Game::ZeroHour, 5).unwrap();
+    assert_eq!(store.get("live", V2Game::ZeroHour), 5);
 }
 
 #[test]

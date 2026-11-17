@@ -1,14 +1,17 @@
-//! The client release folder (PATCH_FORMAT 6.3 steps 1-4, phase B1): `client\.<channel>-new\` is
-//! built from the store, then swapped in by two renames, and recovered at start-up.
+//! The client release folder (PATCH_FORMAT 3.1, 6.3 steps 1-4, phases B1 and B3), one per channel
+//! and game: `client\<channel>\.<game>-new\` is built from the store, then swapped in as
+//! `client\<channel>\<game>\` by two renames within `client\<channel>\`, and recovered at
+//! start-up.
 //!
 //! - Build: every file is hard-linked from its store body (7.1), falling back to a copy whose
 //!   SHA-256 is checked; every size is checked; files are read-only. The release identity file
 //!   [`IDENTITY_FILE`] is written last: a folder is "complete" exactly when it holds a valid one.
-//! - Swap: refused while any process runs from `client\<channel>\`; `client\<channel>\` moves to
-//!   `client\releases\<old id>\` (when that exists, to a trash folder deleted afterwards), then
-//!   `client\.<channel>-new\` becomes `client\<channel>\`, then `client\<channel>.json` is replaced
-//!   atomically.
-//! - Recovery: `client\<channel>\` missing and the new folder complete finishes the second rename;
+//! - Swap: refused while any process runs from `client\<channel>\<game>\`; that folder moves to
+//!   `client\<channel>\releases\<game>\<old id>\` (when that exists, to a trash folder deleted
+//!   afterwards), then `client\<channel>\.<game>-new\` becomes `client\<channel>\<game>\`, then
+//!   `client\<channel>\<game>.json` is replaced atomically.
+//! - Recovery: `client\<channel>\<game>\` missing and the new folder complete finishes the second
+//!   rename;
 //!   otherwise the old release is renamed back. A record that does not match the folder's
 //!   identity (a crash between the rename and the record) is rewritten.
 //!
@@ -16,7 +19,7 @@
 
 use super::AREA;
 use super::{
-    ClientRelease, is_hex, safe_segment,
+    ClientRelease, V2Game, is_hex, safe_segment,
     store::{InstallError, ObjectStore, check_cancel, guard, make_read_only, remove_tree},
     v2_checked_name, windows_key,
 };
@@ -30,7 +33,7 @@ use std::{
 /// Written last into a built client folder; it travels with the folder through the renames.
 pub const IDENTITY_FILE: &str = ".genonline-release.json";
 
-/// Which client release a folder or `client\<channel>.json` holds.
+/// Which client release a folder or `client\<channel>\<game>.json` holds.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Installed {
     pub id: String,
@@ -55,16 +58,17 @@ pub struct BuildReport {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Swapped {
     pub installed: Installed,
-    /// The release that was moved to `client\releases\`, if a client was installed.
+    /// The release that was moved to `client\<channel>\releases\<game>\`, if a client was
+    /// installed.
     pub previous: Option<String>,
 }
 
 /// What start-up recovery found and did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Recovery {
-    /// Nothing to do: the channel's folder and record agree.
+    /// Nothing to do: the folder and the record of the channel and game agree.
     Intact,
-    /// No client is installed for the channel (and none could be restored).
+    /// No client is installed for the channel and game (and none could be restored).
     NoClient,
     /// An interrupted swap was completed: the new release is installed.
     Finished(String),
@@ -92,12 +96,13 @@ impl ClientProcesses for SystemProcesses {
 /// How a file is linked from the store; tests replace it to force the copy fallback.
 pub(super) type Linker<'a> = &'a dyn Fn(&Path, &Path) -> io::Result<()>;
 
-/// The client folders of one channel.
+/// The client folders of one channel and game.
 #[derive(Clone, Debug)]
 pub struct ClientFolders {
     root: PathBuf,
+    /// `client\<channel>\`.
     dir: PathBuf,
-    channel: String,
+    game: V2Game,
 }
 
 fn read_identity(path: &Path) -> Option<Installed> {
@@ -121,8 +126,9 @@ pub(super) fn exists(path: &Path) -> bool {
 }
 
 impl ClientFolders {
-    /// `channel` must be a safe segment (letters, digits, `_`, `-`, `.`, not starting with `.`).
-    pub fn new(paths: &AppPaths, channel: &str) -> Result<Self, InstallError> {
+    /// `channel` must be a safe segment (letters, digits, `_`, `-`, `.`, not starting with `.`),
+    /// such as `live`, `stage` or `dev`.
+    pub fn new(paths: &AppPaths, channel: &str, game: V2Game) -> Result<Self, InstallError> {
         if !safe_segment(channel) {
             return Err(InstallError::Unsafe(format!(
                 "{channel:?} is not a channel"
@@ -130,27 +136,32 @@ impl ClientFolders {
         }
         Ok(Self {
             root: paths.local_root().to_path_buf(),
-            dir: paths.client_folders(),
-            channel: channel.to_owned(),
+            dir: paths.client_folders().join(channel),
+            game,
         })
     }
 
-    /// `client\<channel>\`: the installed, runnable client.
+    /// The game these folders are for.
+    pub fn game(&self) -> V2Game {
+        self.game
+    }
+
+    /// `client\<channel>\<game>\`: the installed, runnable client.
     pub fn current(&self) -> PathBuf {
-        self.dir.join(&self.channel)
+        self.dir.join(self.game.machine_name())
     }
 
-    /// `client\.<channel>-new\`: the folder being built.
+    /// `client\<channel>\.<game>-new\`: the folder being built.
     pub fn staging(&self) -> PathBuf {
-        self.dir.join(format!(".{}-new", self.channel))
+        self.dir.join(format!(".{}-new", self.game.machine_name()))
     }
 
-    /// `client\<channel>.json`: the installed release id and its manifest sha256.
+    /// `client\<channel>\<game>.json`: the installed release id and its manifest sha256.
     pub fn record(&self) -> PathBuf {
-        self.dir.join(format!("{}.json", self.channel))
+        self.dir.join(format!("{}.json", self.game.machine_name()))
     }
 
-    /// `client\releases\<id>\`.
+    /// `client\<channel>\releases\<game>\<id>\`: an earlier release of this channel and game.
     pub fn release_dir(&self, id: &str) -> Result<PathBuf, InstallError> {
         if !safe_segment(id) {
             return Err(InstallError::Unsafe(format!("{id:?} is not a release id")));
@@ -159,7 +170,7 @@ impl ClientFolders {
     }
 
     fn releases(&self) -> PathBuf {
-        self.dir.join("releases")
+        self.dir.join("releases").join(self.game.machine_name())
     }
 
     fn guard(&self, path: &Path) -> Result<(), InstallError> {
@@ -174,7 +185,7 @@ impl ClientFolders {
         Ok(())
     }
 
-    /// The release `client\<channel>.json` names, if it is valid.
+    /// The release `client\<channel>\<game>.json` names, if it is valid.
     pub fn installed(&self) -> Option<Installed> {
         self.guard(&self.record()).ok()?;
         read_identity(&self.record())
@@ -187,18 +198,18 @@ impl ClientFolders {
         is_folder(folder).then(|| read_identity(&file)).flatten()
     }
 
-    /// The release `client\<channel>\` holds, from its identity file; `None` when there is no
-    /// complete client folder.
+    /// The release `client\<channel>\<game>\` holds, from its identity file; `None` when there
+    /// is no complete client folder.
     pub fn current_release(&self) -> Option<Installed> {
         self.identity(&self.current())
     }
 
-    /// `client\.<channel>-new\` is a complete build; the release it holds.
+    /// `client\<channel>\.<game>-new\` is a complete build; the release it holds.
     pub fn staged(&self) -> Option<Installed> {
         self.identity(&self.staging())
     }
 
-    /// Builds `client\.<channel>-new\` for `release` from the store (6.3 step 1): any earlier
+    /// Builds `client\<channel>\.<game>-new\` for `release` from the store (6.3 step 1): any earlier
     /// staging folder is deleted first; each file is hard-linked from its body, or copied and its
     /// SHA-256 checked; sizes are checked; files are read-only; the identity file comes last.
     pub fn build(
@@ -248,7 +259,7 @@ impl ClientFolders {
     }
 
     /// Swaps the complete staging folder in (6.3 steps 2-3). Refused, with nothing changed,
-    /// while a process runs from `client\<channel>\`.
+    /// while a process runs from `client\<channel>\<game>\`.
     pub fn swap(
         &self,
         store: &ObjectStore,
@@ -287,6 +298,7 @@ impl ClientFolders {
             let keep = self.release_dir(&old_id)?;
             self.guard(&keep)?;
             fs::create_dir_all(self.releases())?;
+            self.guard(&self.releases())?;
             if exists(&keep) {
                 let bin = self
                     .releases()
@@ -339,8 +351,8 @@ impl ClientFolders {
         })
     }
 
-    /// Start-up recovery (6.3 step 4). The channel never ends without a runnable client when one
-    /// was installed: a missing `client\<channel>\` is replaced by the complete new folder, else
+    /// Start-up recovery (6.3 step 4). A channel and game never end without a runnable client
+    /// when one was installed: a missing `client\<channel>\<game>\` is replaced by the complete new folder, else
     /// by the previous release. Trash folders of interrupted swaps and an incomplete staging
     /// folder are deleted.
     pub fn recover(&self, store: &ObjectStore) -> Result<Recovery, InstallError> {
@@ -459,7 +471,8 @@ pub(super) fn populate<'a>(
 }
 
 /// Everything for one client release after a valid check: cache the verified manifest (7.1),
-/// download the missing objects (6.2), build the new folder and swap it in (6.3).
+/// download the missing objects (6.2), build the new folder and swap it in (6.3). The channel
+/// and game are the target pointer's, which the check matched against the ones asked for.
 pub async fn install_client(
     client: &super::V2Client,
     target: &super::Target,
@@ -469,7 +482,7 @@ pub async fn install_client(
     cancel: &Cancel,
 ) -> Result<Swapped, InstallError> {
     let store = ObjectStore::new(paths);
-    let folders = ClientFolders::new(paths, &target.pointer.channel)?;
+    let folders = ClientFolders::new(paths, &target.pointer.channel, target.pointer.game)?;
     let pin = &target.pointer.client;
     if let Err(error) = store.cache_client_manifest(
         &pin.id,

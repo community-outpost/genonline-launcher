@@ -4,8 +4,8 @@
 
 use super::{
     AREA, MAX_POINTER_BYTES, MAX_RELEASE_BYTES, MAX_SIGNATURE_BYTES, Outcome, PackManifest,
-    PackPin, Pointer, SequenceStore, SignedBytes, Target, TrustedKeys, Verdict, classify_pointer,
-    parse_client, parse_pack, pointer_shaped, safe_segment, sha256_matches,
+    PackPin, Pointer, SequenceStore, SignedBytes, Target, TrustedKeys, V2Game, Verdict,
+    classify_pointer, parse_client, parse_pack, pointer_shaped, safe_segment, sha256_matches,
 };
 use crate::{config::UpdaterSettings, selfupdate::Version, updater::client::USER_AGENT};
 use chrono::{DateTime, Utc};
@@ -174,7 +174,9 @@ impl V2Client {
             .unwrap_or_else(|_| Err(Failure::Failed(format!("no answer within {total:?}"))))
     }
 
-    /// The signed content check of `channel` (PATCH_FORMAT 6.1 steps 2-4, 6.6, 6.7). Without
+    /// The signed content check of `game` on `channel` (PATCH_FORMAT 6.1 steps 2-4, 6.6, 6.7):
+    /// the pointer is `v2/channels/<channel>/<game>.json` and its sequence is stored per channel
+    /// and game. Without
     /// trusted keys nothing is fetched ([`Outcome::NotConfigured`]). Each base's pointer is
     /// classified and the check stops at the first valid one; its client and pack manifests may
     /// come from any base. The best class over all bases is returned. The pointer's sequence is
@@ -182,6 +184,7 @@ impl V2Client {
     pub async fn check(
         &self,
         channel: &str,
+        game: V2Game,
         keys: &TrustedKeys,
         store: &SequenceStore,
         now: DateTime<Utc>,
@@ -193,18 +196,21 @@ impl V2Client {
         if !safe_segment(channel) {
             return Outcome::Invalid(format!("{channel:?} is not a channel name"));
         }
-        let stored = store.get(channel);
+        let stored = store.get(channel, game);
         let mut best: Option<Outcome> = None;
         for base in &self.bases {
-            let outcome = match self.pointer(base, channel, keys, stored, now).await {
+            let outcome = match self.pointer(base, channel, game, keys, stored, now).await {
                 Verdict::Valid(pointer) => {
                     let outcome = self.releases(base, pointer, keys, launcher).await;
                     if let Outcome::Valid(target) = &outcome
-                        && let Err(error) = store.record(channel, target.pointer.sequence)
+                        && let Err(error) = store.record(channel, game, target.pointer.sequence)
                     {
                         crate::log::warning(
                             AREA,
-                            &format!("Could not store the {channel} channel sequence: {error}"),
+                            &format!(
+                                "Could not store the {channel} {} pointer sequence: {error}",
+                                game.machine_name()
+                            ),
                         );
                     }
                     return outcome;
@@ -218,16 +224,17 @@ impl V2Client {
         best.unwrap_or_else(|| Outcome::Unreachable("no content base is configured".into()))
     }
 
-    /// One base's channel pointer and its signature.
+    /// One base's channel pointer of `game` and its signature.
     async fn pointer(
         &self,
         base: &Url,
         channel: &str,
+        game: V2Game,
         keys: &TrustedKeys,
         stored: u64,
         now: DateTime<Utc>,
     ) -> Verdict<Pointer> {
-        let path = format!("v2/channels/{channel}.json");
+        let path = format!("v2/channels/{channel}/{}.json", game.machine_name());
         let (Some(url), Some(signature_url)) =
             (below(base, &path), below(base, &format!("{path}.minisig")))
         else {
@@ -247,7 +254,7 @@ impl V2Client {
             Ok(signature) => signature,
             Err(failure) => return Verdict::Unreachable(format!("{signature_url}: {failure}")),
         };
-        match classify_pointer(&body, &signature, keys, channel, stored, now) {
+        match classify_pointer(&body, &signature, keys, channel, game, stored, now) {
             Verdict::Valid(pointer) => Verdict::Valid(pointer),
             Verdict::LauncherTooOld(detail) => Verdict::LauncherTooOld(format!("{url}: {detail}")),
             Verdict::Stale(detail) => Verdict::Stale(format!("{url}: {detail}")),

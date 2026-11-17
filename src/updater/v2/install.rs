@@ -9,7 +9,7 @@
 //! and puts back every `current.json` it had already switched, and so does a failed client swap.
 
 use super::{
-    AREA, Installed, ObjectReport, Target, V2Client,
+    AREA, Installed, ObjectReport, Target, V2Client, V2Game,
     client_folder::{ClientFolders, ClientProcesses},
     packs::{PackChoice, PackFolders, PackRecord, check_scope, release_files, select},
     safe_segment,
@@ -37,7 +37,8 @@ pub struct PackInstalled {
 pub struct TargetInstalled {
     /// The client release the channel runs now.
     pub client: Installed,
-    /// The release that was moved to `client\releases\` by a swap; `None` when no client was
+    /// The release that was moved to `client\<channel>\releases\<game>\` by a swap; `None` when
+    /// no client was
     /// installed or the target's client already was (then there was no swap).
     pub previous_client: Option<String>,
     /// Whether the client folder was swapped.
@@ -57,7 +58,9 @@ pub struct PackSettings {
 /// Installs a whole valid target (6.4 step 5): plan (scope, selection), cache the manifests,
 /// download every missing object of the client and the official packs in one plan, build every
 /// pack folder and the client folder, refuse while a game process runs from any client folder,
-/// switch every pack's `current.json`, then swap the client.
+/// switch every pack's `current.json`, then swap the client. The channel and game are the target
+/// pointer's (the check matched them against the ones asked for): the client goes to
+/// `client\<channel>\<game>\`, the packs to `packs\<game>\<name>\`.
 pub async fn install_target(
     client: &V2Client,
     target: &Target,
@@ -68,13 +71,14 @@ pub async fn install_target(
     cancel: &Cancel,
 ) -> Result<TargetInstalled, InstallError> {
     let store = ObjectStore::new(paths);
-    let folders = ClientFolders::new(paths, &target.pointer.channel)?;
+    let game = target.pointer.game;
+    let folders = ClientFolders::new(paths, &target.pointer.channel, game)?;
 
     // Plan: nothing is downloaded or written before every pack passed its scope.
     let mut names = HashSet::new();
     let mut plan = Vec::with_capacity(target.packs.len());
     for release in &target.packs {
-        let packs = PackFolders::new(paths, &release.name)?;
+        let packs = PackFolders::new(paths, game, &release.name)?;
         if !names.insert(windows_key(&release.name)) {
             return Err(InstallError::Unsafe(format!(
                 "pack {} is listed twice",
@@ -224,22 +228,37 @@ fn cache_manifests(store: &ObjectStore, target: &Target) {
 /// What [`recover_at_startup`] did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StartupRecovery {
-    /// Interrupted pack builds (`packs\<name>\.<folder>.partial\`) deleted.
+    /// Interrupted pack builds (`packs\<game>\<name>\.<folder>.partial\`) deleted.
     pub partial_packs: usize,
 }
 
 /// Start-up recovery of the v2 store and pack folders (7.1, 6.4), for B3 to call before any
 /// install: clears `store\tmp\` ([`ObjectStore::clear_tmp`]) and deletes every interrupted pack
-/// build. A pack folder that is a link or junction is skipped (logged), never followed. Client
-/// folders recover per channel with [`ClientFolders::recover`].
+/// build of both games. A pack folder that is a link or junction is skipped (logged), never
+/// followed. Client folders recover per channel and game with [`ClientFolders::recover`].
 pub fn recover_at_startup(paths: &AppPaths) -> Result<StartupRecovery, InstallError> {
     let store = ObjectStore::new(paths);
     store.clear_tmp()?;
-    let dir = paths.pack_folders();
-    guard(paths.local_root(), &dir)?;
+    guard(paths.local_root(), &paths.pack_folders())?;
     let mut report = StartupRecovery::default();
+    for game in V2Game::ALL {
+        report.partial_packs += recover_game_packs(paths, &store, game)?;
+    }
+    store.protect()?;
+    Ok(report)
+}
+
+/// The interrupted pack builds of `game` (`packs\<game>\`) deleted; a link is skipped.
+fn recover_game_packs(
+    paths: &AppPaths,
+    store: &ObjectStore,
+    game: V2Game,
+) -> Result<usize, InstallError> {
+    let dir = paths.pack_folders().join(game.machine_name());
+    guard(paths.local_root(), &dir)?;
+    let mut partial = 0;
     let Ok(entries) = fs::read_dir(&dir) else {
-        return Ok(report);
+        return Ok(partial);
     };
     for entry in entries {
         let entry = entry?;
@@ -258,8 +277,7 @@ pub fn recover_at_startup(paths: &AppPaths) -> Result<StartupRecovery, InstallEr
         if !path.is_dir() {
             continue;
         }
-        report.partial_packs += PackFolders::new(paths, &name)?.recover(&store)?;
+        partial += PackFolders::new(paths, game, &name)?.recover(store)?;
     }
-    store.protect()?;
-    Ok(report)
+    Ok(partial)
 }

@@ -1,4 +1,6 @@
-//! Official pack release folders (PATCH_FORMAT 3.2, 3.4, 5.2, 6.4, phase B2).
+//! Official pack release folders (PATCH_FORMAT 3.2, 3.4, 5.2, 6.4, phases B2 and B3), per game:
+//! `packs\<game>\<name>\` (below written `packs\<name>\` for short), so the two games' pointers
+//! may name the same pack and release id without sharing a folder or `current.json`.
 //!
 //! - Scope ([`check_scope`], called by [`super::parse_pack`] and again before an install): a pack
 //!   is data only. Every file path, every variant's and option's file and every `exclude` entry
@@ -19,7 +21,7 @@
 //! Every path passes [`guard`]: below the data root, through no link or junction (11.4).
 
 use super::{
-    AREA, FileEntry, FileSet, PackRelease,
+    AREA, FileEntry, FileSet, PackRelease, V2Game,
     client_folder::{
         BuildReport, ClientProcesses, IDENTITY_FILE, Linker, exists, is_folder, populate,
     },
@@ -329,27 +331,34 @@ fn write_record(path: &Path, record: &PackRecord) -> io::Result<()> {
     fsutil::atomic_write(path, &json)
 }
 
-/// The release folders of one pack, `packs\<name>\`.
+/// The release folders of one pack of one game, `packs\<game>\<name>\`.
 #[derive(Clone, Debug)]
 pub struct PackFolders {
     root: PathBuf,
     dir: PathBuf,
     clients: PathBuf,
+    game: V2Game,
     name: String,
 }
 
 impl PackFolders {
-    /// `name` must be a safe segment (the pointer's pack name).
-    pub fn new(paths: &AppPaths, name: &str) -> Result<Self, InstallError> {
+    /// `name` must be a safe segment (the pointer's pack name); `game` is the pointer's game.
+    pub fn new(paths: &AppPaths, game: V2Game, name: &str) -> Result<Self, InstallError> {
         if !safe_segment(name) {
             return Err(InstallError::Unsafe(format!("{name:?} is not a pack name")));
         }
         Ok(Self {
             root: paths.local_root().to_path_buf(),
-            dir: paths.pack_folders().join(name),
+            dir: paths.pack_folders().join(game.machine_name()).join(name),
             clients: paths.client_folders(),
+            game,
             name: name.to_owned(),
         })
+    }
+
+    /// The game the pack belongs to.
+    pub fn game(&self) -> V2Game {
+        self.game
     }
 
     /// The pack's name.
@@ -357,7 +366,7 @@ impl PackFolders {
         &self.name
     }
 
-    /// `packs\<name>\`.
+    /// `packs\<game>\<name>\`.
     pub fn dir(&self) -> &Path {
         &self.dir
     }
