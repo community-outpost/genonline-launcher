@@ -3,13 +3,15 @@
 //! Process creation and enumeration sit behind [`Spawner`] and [`ProcessTable`] so tests never
 //! start or inspect real processes.
 
+use crate::paths::AppPaths;
 use crate::settings::{
     ini::IniValues,
     json::{
-        ClientConfig, ClientsConfig, DEFAULT_LIVE_EAC_LAUNCHER, DEFAULT_LIVE_EXE, DEFAULT_TEST_EXE,
-        GameSettingsFile, LauncherSettingsFile, RENAMED_CLIENT_FILES,
+        ANTICHEAT_EOS, ClientConfig, ClientsConfig, DEFAULT_LIVE_EAC_LAUNCHER, DEFAULT_LIVE_EXE,
+        DEFAULT_TEST_EXE, GameSettingsFile, LauncherSettingsFile, RENAMED_CLIENT_FILES,
     },
 };
+use crate::updater::v2::{ClientFolders, V2Game};
 use std::{
     ffi::{OsStr, OsString},
     io,
@@ -577,6 +579,91 @@ pub fn plan_launch(inputs: &LaunchInputs<'_>) -> Result<LaunchPlan, LaunchError>
         offline: inputs.offline,
         windowed: inputs.options.windowed,
     })
+}
+
+/// What a PATCH_FORMAT v2 launch (6.8) needs. The caller resolves the active profile: `client`
+/// is `ClientFolders::new(paths, <profile channel>, game)` and `profile_file` the absolute
+/// `profiles\<id>.json` ([`crate::profiles::profile_path`]).
+pub struct V2LaunchInputs<'a> {
+    /// The client folders of the active profile's channel and the game.
+    pub client: &'a ClientFolders,
+    /// The absolute path of the active profile file, passed with `-packs`.
+    pub profile_file: &'a Path,
+    /// The retail game folder, passed with `-setCwd`.
+    pub retail_dir: &'a Path,
+    /// client.json `plugins.anticheat`: `genonline_eos` (Easy Anti-Cheat) or
+    /// `genonline_anticheat`.
+    pub anticheat: &'a str,
+    /// Arguments the launcher itself received, forwarded verbatim and first.
+    pub incoming_args: &'a [OsString],
+    pub options: LaunchOptions,
+    /// Offline play starts the plain client, without Easy Anti-Cheat.
+    pub offline: bool,
+    /// The component name when a Windows restart is pending.
+    pub pending_restart: Option<String>,
+}
+
+/// The v2 launch (PATCH_FORMAT 6.8, phase B3 S5): with Easy Anti-Cheat (`genonline_eos`) and
+/// online, `client\<channel>\<game>\genonline_<game>_protected.exe`, otherwise
+/// `genonline_<game>.exe` from the same folder. Arguments: the forwarded ones, then
+/// `-setCwd "<retail folder>"` and `-packs "<profile file>"` unless already given, then
+/// [`build_args`] (`-win`, `-xres`, `-yres`). No `-launcher-token`.
+///
+/// The working directory is the client folder. This is an assumption until the release
+/// session's Easy Anti-Cheat test with the retail folder as working directory reports; the game
+/// itself resolves its data through `-setCwd`.
+pub fn plan_launch_v2(inputs: &V2LaunchInputs<'_>) -> Result<LaunchPlan, LaunchError> {
+    let easy_anticheat = !inputs.offline && inputs.anticheat.eq_ignore_ascii_case(ANTICHEAT_EOS);
+    if easy_anticheat && let Some(component) = &inputs.pending_restart {
+        return Err(LaunchError::RestartRequired(component.clone()));
+    }
+    let folder = inputs.client.current();
+    // The v2 client's own names (S3); the legacy names are never used or renamed here.
+    let game = inputs.client.game();
+    let exe_name = if easy_anticheat {
+        game.protected_exe()
+    } else {
+        game.client_exe()
+    };
+    let exe_path = folder.join(&exe_name);
+    if !exe_path.is_file() {
+        return Err(LaunchError::ExecutableMissing(exe_name));
+    }
+    let incoming = inputs.incoming_args;
+    let has = |flag: &str| incoming.iter().any(|a| eq_ci(a, flag));
+    let mut args = incoming.to_vec();
+    if !has("-setCwd") {
+        args.push("-setCwd".into());
+        args.push(inputs.retail_dir.as_os_str().to_owned());
+    }
+    if !has("-packs") {
+        args.push("-packs".into());
+        args.push(inputs.profile_file.as_os_str().to_owned());
+    }
+    Ok(LaunchPlan {
+        exe_name,
+        exe_path,
+        working_dir: folder,
+        args: build_args(&args, &inputs.options),
+        easy_anticheat,
+        offline: inputs.offline,
+        windowed: inputs.options.windowed,
+    })
+}
+
+/// Whether a v2 client of `game` runs from any channel's `client\<channel>\<game>\` folder
+/// ([`any_runs_from`]; a game process whose path cannot be read counts as running). Without a
+/// `client\` folder no v2 client is installed, so none runs.
+pub fn v2_client_running(images: &[RunningImage], paths: &AppPaths, game: V2Game) -> bool {
+    let Ok(channels) = std::fs::read_dir(paths.client_folders()) else {
+        return false;
+    };
+    channels
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter_map(|channel| ClientFolders::new(paths, &channel, game).ok())
+        .any(|folders| any_runs_from(images, &folders.current()))
 }
 
 /// A started game process.
@@ -1503,6 +1590,240 @@ mod tests {
         let err = launch(&sample_plan(), &spawner, &mut tracker).unwrap_err();
         assert!(matches!(err, LaunchError::Spawn(_)));
         assert!(!tracker.has_session());
+    }
+
+    /// A v2 install below a temp root: the client folder of the built-in profile of `builtin`
+    /// holds both v2 exes of `game`; the retail folder is separate.
+    struct V2Fixture {
+        _root: tempfile::TempDir,
+        paths: AppPaths,
+        client: ClientFolders,
+        profile_file: PathBuf,
+        retail: PathBuf,
+    }
+
+    fn v2_fixture(builtin: crate::profiles::Builtin, game: crate::detect::Game) -> V2Fixture {
+        let root = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(root.path());
+        let client = ClientFolders::new(&paths, builtin.channel(), game.into()).unwrap();
+        let current = client.current();
+        std::fs::create_dir_all(&current).unwrap();
+        let name = V2Game::from(game).machine_name();
+        for exe in [
+            format!("genonline_{name}.exe"),
+            format!("genonline_{name}_protected.exe"),
+        ] {
+            std::fs::write(current.join(exe), "inert test fixture").unwrap();
+        }
+        let profile_file =
+            crate::profiles::profile_path(&paths.profiles(), &builtin.id(game)).unwrap();
+        let retail = root.path().join("Zero Hour");
+        std::fs::create_dir_all(&retail).unwrap();
+        V2Fixture {
+            _root: root,
+            paths,
+            client,
+            profile_file,
+            retail,
+        }
+    }
+
+    fn v2_inputs<'a>(
+        fx: &'a V2Fixture,
+        anticheat: &'a str,
+        args: &'a [OsString],
+        offline: bool,
+    ) -> V2LaunchInputs<'a> {
+        V2LaunchInputs {
+            client: &fx.client,
+            profile_file: &fx.profile_file,
+            retail_dir: &fx.retail,
+            anticheat,
+            incoming_args: args,
+            options: opts(),
+            offline,
+            pending_restart: None,
+        }
+    }
+
+    fn count(args: &[OsString], flag: &str) -> usize {
+        args.iter().filter(|a| eq_ci(a, flag)).count()
+    }
+
+    #[test]
+    fn v2_eac_online_starts_the_protected_exe_from_the_stage_client_folder() {
+        use crate::{detect::Game, profiles::Builtin};
+        let fx = v2_fixture(Builtin::Stage, Game::ZeroHour);
+        let plan = plan_launch_v2(&v2_inputs(&fx, "genonline_eos", &[], false)).unwrap();
+        let folder = fx.paths.client_folders().join("stage").join("zerohour");
+        assert_eq!(plan.exe_name, "genonline_zerohour_protected.exe");
+        assert_eq!(
+            plan.exe_path,
+            folder.join("genonline_zerohour_protected.exe")
+        );
+        assert!(plan.easy_anticheat);
+        assert!(!plan.offline);
+    }
+
+    #[test]
+    fn v2_offline_or_built_in_anticheat_starts_the_plain_exe() {
+        use crate::{detect::Game, profiles::Builtin};
+        let fx = v2_fixture(Builtin::Official, Game::ZeroHour);
+        let plain = fx.client.current().join("genonline_zerohour.exe");
+        for (anticheat, offline) in [
+            ("genonline_anticheat", false),
+            ("genonline_anticheat", true),
+            ("genonline_eos", true),
+        ] {
+            let plan = plan_launch_v2(&v2_inputs(&fx, anticheat, &[], offline)).unwrap();
+            assert_eq!(
+                plan.exe_name, "genonline_zerohour.exe",
+                "{anticheat} {offline}"
+            );
+            assert_eq!(plan.exe_path, plain);
+            assert!(!plan.easy_anticheat);
+            assert_eq!(plan.offline, offline);
+            assert!(!plan.windowed);
+        }
+    }
+
+    #[test]
+    fn v2_args_pass_the_retail_folder_and_the_profile_once_with_the_resolution() {
+        use crate::{detect::Game, profiles::Builtin};
+        let fx = v2_fixture(Builtin::Official, Game::ZeroHour);
+        let incoming = os(&["-foo"]);
+        let plan = plan_launch_v2(&v2_inputs(&fx, "genonline_eos", &incoming, false)).unwrap();
+        let expected: Vec<OsString> = vec![
+            "-foo".into(),
+            "-setCwd".into(),
+            fx.retail.clone().into_os_string(),
+            "-packs".into(),
+            fx.profile_file.clone().into_os_string(),
+            "-xres".into(),
+            "1920".into(),
+            "-yres".into(),
+            "1080".into(),
+        ];
+        assert_eq!(plan.args, expected);
+        assert!(fx.profile_file.is_absolute());
+        assert!(!plan.args.iter().any(|a| eq_ci(a, "-launcher-token")));
+    }
+
+    #[test]
+    fn v2_incoming_set_cwd_or_packs_are_not_duplicated_and_windowed_is_kept() {
+        use crate::{detect::Game, profiles::Builtin};
+        let fx = v2_fixture(Builtin::Official, Game::ZeroHour);
+        let incoming = os(&["-SETCWD", r"D:\Other", "-packs", r"D:\p.json", "-win"]);
+        let mut inputs = v2_inputs(&fx, "genonline_anticheat", &incoming, false);
+        inputs.options.windowed = true;
+        let plan = plan_launch_v2(&inputs).unwrap();
+        assert_eq!(count(&plan.args, "-setCwd"), 1);
+        assert_eq!(count(&plan.args, "-packs"), 1);
+        assert_eq!(count(&plan.args, "-win"), 1);
+        assert_eq!(plan.args[..5], incoming[..]);
+        assert!(plan.windowed);
+    }
+
+    #[test]
+    fn v2_working_dir_is_the_client_folder() {
+        use crate::{detect::Game, profiles::Builtin};
+        let fx = v2_fixture(Builtin::Stage, Game::ZeroHour);
+        let plan = plan_launch_v2(&v2_inputs(&fx, "genonline_anticheat", &[], false)).unwrap();
+        assert_eq!(plan.working_dir, fx.client.current());
+        assert_ne!(plan.working_dir, fx.retail);
+    }
+
+    #[test]
+    fn v2_generals_starts_the_generals_client() {
+        use crate::{detect::Game, profiles::Builtin};
+        let fx = v2_fixture(Builtin::Official, Game::Generals);
+        let folder = fx.paths.client_folders().join("live").join("generals");
+        let eac = plan_launch_v2(&v2_inputs(&fx, "genonline_eos", &[], false)).unwrap();
+        assert_eq!(
+            eac.exe_path,
+            folder.join("genonline_generals_protected.exe")
+        );
+        let plain = plan_launch_v2(&v2_inputs(&fx, "genonline_anticheat", &[], false)).unwrap();
+        assert_eq!(plain.exe_path, folder.join("genonline_generals.exe"));
+    }
+
+    #[test]
+    fn v2_missing_client_and_pending_restart_are_reported() {
+        use crate::{detect::Game, profiles::Builtin};
+        let fx = v2_fixture(Builtin::Official, Game::ZeroHour);
+        let mut inputs = v2_inputs(&fx, "genonline_eos", &[], false);
+        inputs.pending_restart = Some("Easy Anti-Cheat".into());
+        assert!(matches!(
+            plan_launch_v2(&inputs),
+            Err(LaunchError::RestartRequired(_))
+        ));
+        inputs.offline = true;
+        assert!(plan_launch_v2(&inputs).is_ok());
+        std::fs::remove_file(fx.client.current().join("genonline_zerohour.exe")).unwrap();
+        assert!(matches!(
+            plan_launch_v2(&inputs),
+            Err(LaunchError::ExecutableMissing(name)) if name == "genonline_zerohour.exe"
+        ));
+    }
+
+    #[test]
+    fn a_v2_client_of_the_game_runs_from_any_channel_folder() {
+        use crate::{detect::Game, profiles::Builtin};
+        let fx = v2_fixture(Builtin::Stage, Game::ZeroHour);
+        let image = |path: PathBuf| RunningImage {
+            pid: 1,
+            file_name: path.file_name().unwrap().to_string_lossy().into_owned(),
+            path: Some(path),
+        };
+        let stage = image(fx.client.current().join("genonline_zerohour.exe"));
+        let generals = image(
+            fx.paths
+                .client_folders()
+                .join("stage")
+                .join("generals")
+                .join("genonline_generals.exe"),
+        );
+        let retail = image(fx.retail.join("generals.exe"));
+        assert!(v2_client_running(
+            &[retail.clone(), stage],
+            &fx.paths,
+            V2Game::ZeroHour
+        ));
+        assert!(!v2_client_running(
+            &[retail.clone(), generals],
+            &fx.paths,
+            V2Game::ZeroHour
+        ));
+        assert!(!v2_client_running(&[retail], &fx.paths, V2Game::ZeroHour));
+        // No client folder at all: nothing of the game runs from it.
+        let empty = AppPaths::with_data_dir(fx.retail.as_path());
+        assert!(!v2_client_running(&[], &empty, V2Game::ZeroHour));
+    }
+
+    /// The legacy plan is unchanged by v2 (S3): a legacy install still starts its own
+    /// `GeneralsOnlineZH_60.exe` from the game folder.
+    #[test]
+    fn legacy_plan_still_starts_the_legacy_client_from_the_game_folder() {
+        let dir = game_folder(&["GeneralsOnlineZH_60.exe", "EAC_LaunchGeneralsOnline.exe"]);
+        let incoming = os(&["-foo"]);
+        let plan = plan_launch(&LaunchInputs {
+            game_dir: dir.path(),
+            clients: &DEFAULTS,
+            incoming_args: &incoming,
+            options: opts(),
+            use_test_client: false,
+            settings: Some(&settings("goanticheat")),
+            offline: false,
+            pending_restart: None,
+        })
+        .unwrap();
+        let name = installed_name(dir.path(), LIVE_EXE);
+        assert_eq!(name, "GeneralsOnlineZH_60.exe");
+        assert_eq!(plan.exe_name, name);
+        assert_eq!(plan.exe_path, dir.path().join(&name));
+        assert_eq!(plan.working_dir, dir.path());
+        assert_eq!(plan.args, os(&["-foo", "-xres", "1920", "-yres", "1080"]));
+        assert!(!plan.easy_anticheat);
     }
 
     #[cfg(windows)]
