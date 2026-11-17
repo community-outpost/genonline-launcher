@@ -268,6 +268,487 @@ pub fn read_limited(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
     fs::read(path)
 }
 
+/// `ERROR_NOT_SAME_DEVICE`: a rename cannot leave its volume.
+const NOT_SAME_DEVICE: i32 = 17;
+
+/// True when a rename failed because the target is on another volume.
+pub fn crosses_volumes(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::CrossesDevices || error.raw_os_error() == Some(NOT_SAME_DEVICE)
+}
+
+/// Moves `source_root\source` to `target_root\target` (both relative paths of plain components)
+/// with every folder on both ways held open, so that no link swapped in can redirect it
+/// (PATCH_FORMAT 13.1 step 5, the elevated quarantine). Every folder below `source_root`, and
+/// `target_root` with every folder below it, is opened without following a link or junction,
+/// refused if it is one, and held without share-delete while the file moves: a held folder cannot
+/// be renamed, deleted or replaced. Missing target folders are created, each relative to its held
+/// parent. The file itself is opened the same way (a plain file with one name, not a link) and
+/// renamed by handle into the held target folder, never by path; when the target is on another
+/// volume (or `force_copy`), it is copied into a new file there, flushed, its size checked, and
+/// the source is then deleted by handle; on any failure the copy is removed and the source stays.
+/// `source_root` itself may be reached through a link (the game folder can be one); it is held
+/// too. A target that already exists is never replaced.
+#[cfg(windows)]
+pub fn move_held(
+    source_root: &Path,
+    source: &Path,
+    target_root: &Path,
+    target: &Path,
+    force_copy: bool,
+) -> io::Result<()> {
+    held::move_file(source_root, source, target_root, target, force_copy)
+}
+
+/// Outside Windows (unused there; the launcher is Windows only): a create and a rename by path.
+#[cfg(not(windows))]
+pub fn move_held(
+    source_root: &Path,
+    source: &Path,
+    target_root: &Path,
+    target: &Path,
+    force_copy: bool,
+) -> io::Result<()> {
+    let _ = force_copy;
+    let to = target_root.join(target);
+    if let Some(parent) = to.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    if fs::symlink_metadata(&to).is_ok() {
+        return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+    }
+    fs::rename(source_root.join(source), to)
+}
+
+#[cfg(windows)]
+mod held {
+    use super::{NOT_SAME_DEVICE, PathError, REPARSE_POINT};
+    use std::{
+        ffi::{OsStr, c_void},
+        fs,
+        io::{self, Write},
+        mem::{offset_of, size_of},
+        os::windows::{
+            ffi::OsStrExt,
+            fs::OpenOptionsExt,
+            io::{AsRawHandle, FromRawHandle, OwnedHandle},
+        },
+        path::{Component, Path},
+        ptr,
+    };
+    use windows_sys::{
+        Wdk::{
+            Foundation::OBJECT_ATTRIBUTES,
+            Storage::FileSystem::{
+                FILE_CREATE, FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_OPEN_IF,
+                FILE_OPEN_REPARSE_POINT, FILE_RENAME_INFORMATION, FILE_SYNCHRONOUS_IO_NONALERT,
+                FileRenameInformation, NtCreateFile, NtSetInformationFile,
+            },
+        },
+        Win32::{
+            Foundation::{HANDLE, OBJ_CASE_INSENSITIVE, RtlNtStatusToDosError, UNICODE_STRING},
+            Storage::FileSystem::{
+                DELETE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_READONLY,
+                FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO, FILE_DISPOSITION_INFO,
+                FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_WRITE,
+                FILE_INFO_BY_HANDLE_CLASS, FILE_READ_ATTRIBUTES, FILE_READ_DATA, FILE_SHARE_READ,
+                FILE_SHARE_WRITE, FILE_STANDARD_INFO, FILE_TRAVERSE, FILE_WRITE_ATTRIBUTES,
+                FileAttributeTagInfo, FileBasicInfo, FileDispositionInfo, FileStandardInfo,
+                GetFileInformationByHandleEx, SYNCHRONIZE, SetFileInformationByHandle,
+            },
+            System::IO::IO_STATUS_BLOCK,
+        },
+    };
+
+    /// What a held folder is opened for: its attributes and opening names below it.
+    const FOLDER_ACCESS: u32 = FILE_READ_ATTRIBUTES | FILE_TRAVERSE | SYNCHRONIZE;
+    /// Others may still read and write a held folder, never rename or delete it.
+    const HOLD: u32 = FILE_SHARE_READ | FILE_SHARE_WRITE;
+    /// No link is followed; I/O on the handle is synchronous (std reads and writes it).
+    const NO_LINK: u32 = FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT;
+
+    fn link_refused(name: &OsStr) -> io::Error {
+        io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("{}: {}", name.display(), PathError::ReparsePoint),
+        )
+    }
+
+    fn query<T: Default>(
+        handle: &impl AsRawHandle,
+        class: FILE_INFO_BY_HANDLE_CLASS,
+    ) -> io::Result<T> {
+        let mut info = T::default();
+        // SAFETY: `info` is a writable `T` of the size passed, the layout `class` fills.
+        let ok = unsafe {
+            GetFileInformationByHandleEx(
+                handle.as_raw_handle(),
+                class,
+                ptr::from_mut(&mut info).cast::<c_void>(),
+                size_of::<T>() as u32,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(info)
+    }
+
+    fn set<T>(
+        handle: &impl AsRawHandle,
+        class: FILE_INFO_BY_HANDLE_CLASS,
+        info: *const T,
+        size: usize,
+    ) -> io::Result<()> {
+        // SAFETY: `info` points to `size` readable bytes of the layout `class` expects.
+        let ok = unsafe {
+            SetFileInformationByHandle(
+                handle.as_raw_handle(),
+                class,
+                info.cast::<c_void>(),
+                size as u32,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    fn attributes(handle: &impl AsRawHandle) -> io::Result<u32> {
+        query::<FILE_ATTRIBUTE_TAG_INFO>(handle, FileAttributeTagInfo)
+            .map(|info| info.FileAttributes)
+    }
+
+    /// Refuses a link or junction, and anything but a folder.
+    fn plain_folder(handle: &impl AsRawHandle, name: &OsStr) -> io::Result<()> {
+        let attributes = attributes(handle)?;
+        if attributes & REPARSE_POINT != 0 {
+            return Err(link_refused(name));
+        }
+        if attributes & FILE_ATTRIBUTE_DIRECTORY == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{} is not a folder", name.display()),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Opens or creates `name` (one component) relative to the held folder `parent`: the name is
+    /// looked up in that very folder, whatever happens to the paths leading to it.
+    fn open_below(
+        parent: &impl AsRawHandle,
+        name: &OsStr,
+        access: u32,
+        share: u32,
+        disposition: u32,
+        options: u32,
+    ) -> io::Result<OwnedHandle> {
+        let mut wide: Vec<u16> = name.encode_wide().collect();
+        let length = u16::try_from(wide.len() * 2)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "the name is too long"))?;
+        let unicode = UNICODE_STRING {
+            Length: length,
+            MaximumLength: length,
+            Buffer: wide.as_mut_ptr(),
+        };
+        let object = OBJECT_ATTRIBUTES {
+            Length: size_of::<OBJECT_ATTRIBUTES>() as u32,
+            RootDirectory: parent.as_raw_handle(),
+            ObjectName: &unicode,
+            Attributes: OBJ_CASE_INSENSITIVE,
+            SecurityDescriptor: ptr::null(),
+            SecurityQualityOfService: ptr::null(),
+        };
+        let mut handle: HANDLE = ptr::null_mut();
+        // SAFETY: zero is a valid IO_STATUS_BLOCK; NtCreateFile fills it.
+        let mut status_block: IO_STATUS_BLOCK = unsafe { std::mem::zeroed() };
+        // SAFETY: every pointer refers to a live local for the duration of the call.
+        let status = unsafe {
+            NtCreateFile(
+                &mut handle,
+                access,
+                &object,
+                &mut status_block,
+                ptr::null(),
+                FILE_ATTRIBUTE_NORMAL,
+                share,
+                disposition,
+                options,
+                ptr::null(),
+                0,
+            )
+        };
+        nt_result(status)?;
+        // SAFETY: NtCreateFile succeeded, so `handle` is an open handle owned here.
+        Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
+    }
+
+    /// `root` and the folders below it, each held open (see [`super::move_held`]).
+    struct Held(Vec<OwnedHandle>);
+
+    impl Held {
+        fn walk(
+            root: &Path,
+            names: &[&OsStr],
+            root_may_be_link: bool,
+            create: bool,
+        ) -> io::Result<Self> {
+            if create {
+                fs::create_dir_all(root)?;
+            }
+            let mut flags = FILE_FLAG_BACKUP_SEMANTICS;
+            if !root_may_be_link {
+                flags |= FILE_FLAG_OPEN_REPARSE_POINT;
+            }
+            let root_handle = OwnedHandle::from(
+                fs::OpenOptions::new()
+                    .access_mode(FOLDER_ACCESS)
+                    .share_mode(HOLD)
+                    .custom_flags(flags)
+                    .open(root)?,
+            );
+            plain_folder(&root_handle, root.as_os_str())?;
+            let mut held = vec![root_handle];
+            let disposition = if create { FILE_OPEN_IF } else { FILE_OPEN };
+            for name in names {
+                let handle = open_below(
+                    held.last().expect("the root is held"),
+                    name,
+                    FOLDER_ACCESS,
+                    HOLD,
+                    disposition,
+                    FILE_DIRECTORY_FILE | NO_LINK,
+                )?;
+                plain_folder(&handle, name)?;
+                held.push(handle);
+            }
+            Ok(Self(held))
+        }
+
+        fn last(&self) -> &OwnedHandle {
+            self.0.last().expect("the root is held")
+        }
+    }
+
+    /// The folders and the file name of a relative path of plain components.
+    fn split(relative: &Path) -> io::Result<(Vec<&OsStr>, &OsStr)> {
+        let mut names = Vec::new();
+        for component in relative.components() {
+            let Component::Normal(name) = component else {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("{} is not a plain relative path", relative.display()),
+                ));
+            };
+            names.push(name);
+        }
+        let name = names
+            .pop()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the path is empty"))?;
+        Ok((names, name))
+    }
+
+    /// Renames the open file into the held folder `folder` as `name`, never replacing a file.
+    /// The name is resolved relative to the folder's handle (`NtSetInformationFile`; the Win32
+    /// `SetFileInformationByHandle` refuses a relative name).
+    fn rename_into(file: &impl AsRawHandle, folder: &OwnedHandle, name: &OsStr) -> io::Result<()> {
+        let wide: Vec<u16> = name.encode_wide().collect();
+        let size = offset_of!(FILE_RENAME_INFORMATION, FileName) + (wide.len() + 1) * 2;
+        let mut buffer = vec![0u64; size.div_ceil(8)];
+        let info = buffer.as_mut_ptr().cast::<FILE_RENAME_INFORMATION>();
+        // SAFETY: `buffer` is zeroed (`ReplaceIfExists` false), aligned for
+        // FILE_RENAME_INFORMATION and large enough for the name and its terminator.
+        unsafe {
+            (*info).RootDirectory = folder.as_raw_handle();
+            (*info).FileNameLength = (wide.len() * 2) as u32;
+            ptr::copy_nonoverlapping(
+                wide.as_ptr(),
+                ptr::addr_of_mut!((*info).FileName).cast::<u16>(),
+                wide.len(),
+            );
+        }
+        // SAFETY: zero is a valid IO_STATUS_BLOCK; NtSetInformationFile fills it.
+        let mut status_block: IO_STATUS_BLOCK = unsafe { std::mem::zeroed() };
+        // SAFETY: `info` points to `size` bytes of FILE_RENAME_INFORMATION, alive for the call.
+        let status = unsafe {
+            NtSetInformationFile(
+                file.as_raw_handle(),
+                &mut status_block,
+                info.cast_const().cast::<c_void>(),
+                size as u32,
+                FileRenameInformation,
+            )
+        };
+        nt_result(status)
+    }
+
+    /// An NTSTATUS as an `io::Error` (by its Win32 error code).
+    fn nt_result(status: i32) -> io::Result<()> {
+        if status < 0 {
+            // SAFETY: a plain status conversion.
+            let code = unsafe { RtlNtStatusToDosError(status) };
+            return Err(io::Error::from_raw_os_error(code as i32));
+        }
+        Ok(())
+    }
+
+    /// Deletes the open file when its last handle closes.
+    fn delete_on_close(file: &impl AsRawHandle) -> io::Result<()> {
+        let info = FILE_DISPOSITION_INFO { DeleteFile: true };
+        set(
+            file,
+            FileDispositionInfo,
+            &info,
+            size_of::<FILE_DISPOSITION_INFO>(),
+        )
+    }
+
+    fn clear_read_only(file: &impl AsRawHandle, attributes: u32) -> io::Result<()> {
+        if attributes & FILE_ATTRIBUTE_READONLY == 0 {
+            return Ok(());
+        }
+        let rest = attributes & !FILE_ATTRIBUTE_READONLY;
+        // Zero times leave them unchanged.
+        let info = FILE_BASIC_INFO {
+            FileAttributes: if rest == 0 {
+                FILE_ATTRIBUTE_NORMAL
+            } else {
+                rest
+            },
+            ..FILE_BASIC_INFO::default()
+        };
+        set(file, FileBasicInfo, &info, size_of::<FILE_BASIC_INFO>())
+    }
+
+    pub(super) fn move_file(
+        source_root: &Path,
+        source: &Path,
+        target_root: &Path,
+        target: &Path,
+        force_copy: bool,
+    ) -> io::Result<()> {
+        let (source_folders, source_name) = split(source)?;
+        let (target_folders, target_name) = split(target)?;
+        let source_held = Held::walk(source_root, &source_folders, true, false)?;
+        let file = fs::File::from(open_below(
+            source_held.last(),
+            source_name,
+            DELETE | FILE_READ_DATA | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES | SYNCHRONIZE,
+            FILE_SHARE_READ,
+            FILE_OPEN,
+            FILE_NON_DIRECTORY_FILE | NO_LINK,
+        )?);
+        let attributes = attributes(&file)?;
+        if attributes & REPARSE_POINT != 0 {
+            return Err(link_refused(source_name));
+        }
+        let standard: FILE_STANDARD_INFO = query(&file, FileStandardInfo)?;
+        if standard.NumberOfLinks != 1 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{} has other names (hard links)", source_name.display()),
+            ));
+        }
+        let target_held = Held::walk(target_root, &target_folders, false, true)?;
+        let renamed = if force_copy {
+            Err(io::Error::from_raw_os_error(NOT_SAME_DEVICE))
+        } else {
+            rename_into(&file, target_held.last(), target_name)
+        };
+        match renamed {
+            Err(error) if super::crosses_volumes(&error) => copy_then_delete(
+                &file,
+                attributes,
+                standard.EndOfFile as u64,
+                target_held.last(),
+                target_name,
+            ),
+            other => other,
+        }
+    }
+
+    /// The move to another volume: a new file in the held folder, the copy, a flush and a size
+    /// check, then the source is deleted by handle. On any failure the copy is removed again.
+    fn copy_then_delete(
+        source: &fs::File,
+        attributes: u32,
+        size: u64,
+        folder: &OwnedHandle,
+        name: &OsStr,
+    ) -> io::Result<()> {
+        let mut output = fs::File::from(open_below(
+            folder,
+            name,
+            FILE_GENERIC_WRITE | DELETE,
+            0,
+            FILE_CREATE,
+            FILE_NON_DIRECTORY_FILE | NO_LINK,
+        )?);
+        let copied = (|| {
+            let bytes = io::copy(&mut &*source, &mut output)?;
+            output.flush()?;
+            output.sync_all()?;
+            if bytes != size {
+                return Err(io::Error::other("the copy is incomplete"));
+            }
+            Ok(())
+        })();
+        let result = copied.and_then(|()| {
+            clear_read_only(source, attributes)?;
+            delete_on_close(source)
+        });
+        if result.is_err() {
+            let _ = delete_on_close(&output);
+        }
+        result
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_held_folder_cannot_be_renamed_or_deleted_until_released() {
+            let dir = tempfile::tempdir().unwrap();
+            let data = dir.path().join("retail").join("data");
+            fs::create_dir_all(&data).unwrap();
+            let held = Held::walk(
+                &dir.path().join("retail"),
+                &[OsStr::new("data")],
+                true,
+                false,
+            )
+            .unwrap();
+            assert!(fs::rename(&data, dir.path().join("retail").join("moved")).is_err());
+            assert!(fs::remove_dir(&data).is_err());
+            drop(held);
+            fs::rename(&data, dir.path().join("retail").join("moved")).unwrap();
+        }
+
+        #[test]
+        fn a_file_with_another_name_is_never_moved() {
+            let dir = tempfile::tempdir().unwrap();
+            let source = dir.path().join("retail");
+            fs::create_dir_all(&source).unwrap();
+            fs::write(source.join("a.dll"), b"data").unwrap();
+            fs::hard_link(source.join("a.dll"), dir.path().join("other.dll")).unwrap();
+            let target = dir.path().join("quarantine");
+            let error = super::super::move_held(
+                &source,
+                Path::new("a.dll"),
+                &target,
+                Path::new("a.dll"),
+                false,
+            )
+            .unwrap_err();
+            assert!(error.to_string().contains("hard links"), "{error}");
+            assert!(source.join("a.dll").is_file());
+            assert!(!target.join("a.dll").exists());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

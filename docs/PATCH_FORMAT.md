@@ -751,10 +751,11 @@ release service is unreachable while the content service is not.
 
 Starting the game:
 
-- The launcher starts `client\<channel>\genonline_zerohour.exe` with
-  `-setCwd "<retail game folder>"`, plus the launch token (`-launcher-token`, named event
-  `Local\GeneralsOnline.Launch.<hex>`) as agreed with the client team. It also sets the working
-  directory to the retail game folder.
+- The launcher starts `client\<channel>\<game>\genonline_<game>_protected.exe` with Easy
+  Anti-Cheat (otherwise `client\<channel>\<game>\genonline_<game>.exe`), with
+  `-setCwd "<retail game folder>"` and `-packs "<absolute profile file>"`, and sets the working
+  directory to the retail game folder. The launch token (`-launcher-token`, named event
+  `Local\GeneralsOnline.Launch.<hex>`) is still only proposed and is not passed.
 - `-setCwd <path>` is TheSuperHackers' working-directory option (GeneralsGameCode #3149, in
   upstream `main` since 2026-09-09; `-useCwd` keeps the directory the process was started in).
   Without either option the engine still sets its working directory to the exe's own folder, as
@@ -954,7 +955,11 @@ at their paths relative to it; nothing there is deleted by the launcher. `cleanu
 (`AppPaths::cleanup_record`) is the once-only record of that cleanup:
 `{"<game>": {"date", "retail", "moved": [...], "failed": [{"path", "error"}]}}`, keyed by
 `zerohour` / `generals`. Every write below the data root passes the same guard as the store (no
-link or junction on the way).
+link or junction on the way). The quarantine move itself does not rely on that check alone: it
+creates or opens the data root and every folder below it down to the file's folder, each relative
+to its held parent, refuses a link or junction among them, holds them open without share-delete
+(a held folder cannot be renamed, deleted or replaced) and renames the file by handle into the
+held folder (`fsutil::move_held`, 13.1 step 5).
 
 ### 7.2 Retention
 
@@ -1312,14 +1317,26 @@ need administrator rights into one prompt is in [`LAUNCHER_LIFECYCLE.md`](LAUNCH
    rules of `delete_before_update`, recursive ones included) that a v2 client or official pack
    release of the target lists, present as plain files; never `Data\Scripts\SkirmishScripts.scb`
    or `MultiplayerScripts.scb`, never a documents-root entry, nothing outside the retail folder,
-   nothing through a link. Legacy names no v2 release lists (`GeneralsOnlineZH*.exe`,
-   `EAC_LaunchGeneralsOnline.exe`) are therefore never moved. Each file is moved by one rename to
-   `quarantine\<YYYY-MM-DD>\<relative path>` (7.1); when the quarantine is on another volume, by a
-   copy, a flush, a size check and then the delete of the source (the copy is removed again if the
-   source cannot be deleted). Nothing is renamed in place, a file already in the quarantine is not
-   overwritten, and one file failing never stops the others. When the retail folder is not
-   writable (`inprocess::probe_folder`), `run_cleanup` returns the request instead: the caller
-   stages it (`cleanup::stage_request`, `<staging>\quarantine.json`) and adds the helper job
+   nothing through a link. The legacy launcher executables (`GeneralsOnlineZH.exe`,
+   `GeneralsOnlineZH_30.exe`, `GeneralsOnlineZH_60.exe`, `GeneralsOnlineZH_TestEnvironment.exe`,
+   `EAC_LaunchGeneralsOnline.exe`, compared like Windows, without regard to case) are excluded by
+   a fixed list, whatever a v2 release, the inventory or a staged request lists; the unelevated
+   candidates, the helper's re-check and the move itself each refuse them. Each file is moved by
+   one rename to `quarantine\<YYYY-MM-DD>\<relative path>` (7.1); when the quarantine is on another
+   volume, by a copy, a flush, a size check and then the delete of the source (the copy is removed
+   again if the source cannot be deleted). The move is the same code elevated or not
+   (`fsutil::move_held`): after the checks by path, every folder from the retail folder down to the
+   file and from the data root down to the target folder is opened relative to its held parent
+   (`NtCreateFile` with `FILE_OPEN_REPARSE_POINT`), refused if it is a link or junction, and held
+   without share-delete until the move is done, so it cannot be renamed, deleted or replaced by a
+   junction. The file is opened the same way (a plain file with one name; a hard-linked file is
+   refused), renamed by handle into the held target folder (`NtSetInformationFile`, relative name,
+   never replacing a file), or, across volumes, copied into a new file created in the held folder
+   and deleted by handle. A link swapped in after the checks fails that file and moves nothing.
+   Nothing is renamed in place, a file already in the quarantine is not overwritten, and one file
+   failing never stops the others. When the retail folder is not writable
+   (`inprocess::probe_folder`), `run_cleanup` returns the request instead: the caller stages it
+   (`cleanup::stage_request`, `<staging>\quarantine.json`) and adds the helper job
    `quarantine_legacy_files`, always last in the batch ([`LAUNCHER_LIFECYCLE.md`](LAUNCHER_LIFECYCLE.md)).
    The helper accepts only a folder the machine's records name for that game (or, with
    `--data-dir`, a folder inside the sandbox), checks every file again against the folder's

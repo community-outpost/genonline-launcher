@@ -7,9 +7,13 @@
 //! with root `install` by its `.generalsonline-files.json` ([`inventory`]) or matched by an
 //! `install` rule of `delete_before_update` — and, of those, only the paths a v2 client or
 //! official pack release of the target lists, never the retail `Data\Scripts\SkirmishScripts.scb`
-//! and `MultiplayerScripts.scb`, never anything outside the retail folder. Nothing is renamed in
-//! place: a file leaves the retail folder by one rename into the quarantine (by a copy, a flush and
-//! then the delete of the source when the quarantine is on another volume), or stays where it is.
+//! and `MultiplayerScripts.scb`, never the legacy launcher executables (`GeneralsOnlineZH*.exe`,
+//! `EAC_LaunchGeneralsOnline.exe`, whatever a release lists), never anything outside the retail
+//! folder. Nothing is renamed in place: a file leaves the retail folder by one rename into the
+//! quarantine (by a copy, a flush and then the delete of the source when the quarantine is on
+//! another volume), or stays where it is. The move holds every folder on both ways open and moves
+//! the file by handle ([`fsutil::move_held`]), so a link or junction swapped in after the checks,
+//! in the retail folder or in the quarantine, is refused rather than followed.
 //!
 //! When the retail folder is not writable for this user ([`probe_folder`]) the move is one
 //! elevated helper job ([`crate::updater::helper::Job::QuarantineLegacyFiles`]): the caller stages
@@ -33,8 +37,7 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
-    io::{self, Write},
+    fs, io,
     path::{Path, PathBuf},
 };
 
@@ -120,6 +123,25 @@ pub struct CleanupInput<'a> {
     pub today: NaiveDate,
 }
 
+/// The legacy launcher executables: never moved, whatever a v2 release or the inventory lists.
+const LEGACY_EXECUTABLES: [&str; 5] = [
+    "GeneralsOnlineZH.exe",
+    "GeneralsOnlineZH_30.exe",
+    "GeneralsOnlineZH_60.exe",
+    "GeneralsOnlineZH_TestEnvironment.exe",
+    "EAC_LaunchGeneralsOnline.exe",
+];
+
+const LEGACY_EXECUTABLE_REFUSED: &str = "the legacy Generals Online executables are never moved";
+
+/// True for a legacy launcher executable (by file name, compared like Windows).
+fn is_legacy_executable(key: &str) -> bool {
+    let name = key.rsplit('\\').next().unwrap_or(key);
+    LEGACY_EXECUTABLES
+        .iter()
+        .any(|exe| windows_key(exe) == name)
+}
+
 /// `windows_key` of the retail scripts.
 fn is_retail_script(key: &str) -> bool {
     RETAIL_SCRIPTS
@@ -156,6 +178,7 @@ impl Legacy {
     fn lists(&self, key: &str) -> bool {
         !key.is_empty()
             && !is_retail_script(key)
+            && !is_legacy_executable(key)
             && (self.inventory.contains(key)
                 || self.rules.iter().any(|(rule, recursive)| {
                     rule == key
@@ -331,6 +354,10 @@ pub fn apply_staged(
     let mut files = Vec::with_capacity(request.files.len());
     for file in &request.files {
         match v2_checked_name(file) {
+            Ok(name) if is_legacy_executable(&windows_key(&name)) => result.failed.push(Failed {
+                path: file.clone(),
+                error: LEGACY_EXECUTABLE_REFUSED.to_owned(),
+            }),
             Ok(name) if legacy.lists(&windows_key(&name)) => files.push(name),
             _ => result.failed.push(Failed {
                 path: file.clone(),
@@ -357,22 +384,29 @@ pub fn quarantine(
     local_root: &Path,
     destination: &Path,
 ) -> QuarantineResult {
-    quarantine_with(retail, files, local_root, destination, &|from, to| {
-        fs::rename(from, to)
-    })
+    quarantine_with(retail, files, local_root, destination, &Hooks::default())
 }
 
-/// [`quarantine`] with the rename it tries first (tests simulate another volume).
+/// Test seams of [`quarantine_with`].
+#[derive(Default)]
+pub(crate) struct Hooks<'a> {
+    /// Runs after a file's checks, right before it is moved (tests swap a link in here).
+    pub before_move: Option<&'a dyn Fn(&str)>,
+    /// Moves as if the quarantine were on another volume (copy, flush, delete).
+    pub cross_volume: bool,
+}
+
+/// [`quarantine`] with test seams.
 pub(crate) fn quarantine_with(
     retail: &Path,
     files: &[String],
     local_root: &Path,
     destination: &Path,
-    rename: &dyn Fn(&Path, &Path) -> io::Result<()>,
+    hooks: &Hooks<'_>,
 ) -> QuarantineResult {
     let mut result = QuarantineResult::default();
     for file in files {
-        match move_one(retail, file, local_root, destination, rename) {
+        match move_one(retail, file, local_root, destination, hooks) {
             Ok(Some(name)) => result.moved.push(name),
             Ok(None) => result.absent.push(file.clone()),
             Err(error) => result.failed.push(Failed {
@@ -388,20 +422,27 @@ fn refused(why: impl ToString) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, why.to_string())
 }
 
+/// One file: the checks by path (a plain legacy file below `retail`, a free place below the
+/// quarantine), then the move with every folder on both ways held open
+/// ([`fsutil::move_held`]), so a link swapped in after the checks is refused, never followed.
 fn move_one(
     retail: &Path,
     file: &str,
     local_root: &Path,
     destination: &Path,
-    rename: &dyn Fn(&Path, &Path) -> io::Result<()>,
+    hooks: &Hooks<'_>,
 ) -> io::Result<Option<String>> {
     let name = v2_checked_name(file).map_err(refused)?;
-    if is_retail_script(&windows_key(&name)) {
+    let key = windows_key(&name);
+    if is_retail_script(&key) {
         return Err(refused("the retail scripts are never moved"));
     }
-    let Some(source) = plain_file(retail, &name)? else {
+    if is_legacy_executable(&key) {
+        return Err(refused(LEGACY_EXECUTABLE_REFUSED));
+    }
+    if plain_file(retail, &name)?.is_none() {
         return Ok(None);
-    };
+    }
     let target = fsutil::resolve_below(destination, &name).map_err(refused)?;
     guard(local_root, &target)?;
     if fs::symlink_metadata(&target).is_ok() {
@@ -410,59 +451,20 @@ fn move_one(
             format!("{} is already in the quarantine", target.display()),
         ));
     }
-    fs::create_dir_all(target.parent().expect("below the quarantine"))?;
-    guard(local_root, &target)?;
-    match rename(&source, &target) {
-        Ok(()) => Ok(Some(name)),
-        Err(error) if crosses_volumes(&error) => {
-            copy_then_delete(&source, &target)?;
-            Ok(Some(name))
-        }
-        Err(error) => Err(error),
+    let below_root = target
+        .strip_prefix(fsutil::normalize_lexical(local_root))
+        .map_err(|_| refused(fsutil::PathError::Escapes))?;
+    if let Some(before_move) = hooks.before_move {
+        before_move(&name);
     }
-}
-
-/// `ERROR_NOT_SAME_DEVICE`: a rename cannot leave its volume.
-fn crosses_volumes(error: &io::Error) -> bool {
-    error.kind() == io::ErrorKind::CrossesDevices || error.raw_os_error() == Some(17)
-}
-
-/// The move to another volume: copy into a new file, flush it, check its size, then delete the
-/// source. When the source cannot be deleted the copy is removed again, so the file is in exactly
-/// one place.
-fn copy_then_delete(source: &Path, target: &Path) -> io::Result<()> {
-    let copied = (|| {
-        let mut input = fs::File::open(source)?;
-        let mut output = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(target)?;
-        let bytes = io::copy(&mut input, &mut output)?;
-        output.flush()?;
-        output.sync_all()?;
-        if bytes != fs::metadata(source)?.len() {
-            return Err(io::Error::other("the copy is incomplete"));
-        }
-        Ok(())
-    })();
-    if let Err(error) = copied {
-        let _ = fs::remove_file(target);
-        return Err(error);
-    }
-    let removed = (|| {
-        let mut permissions = fs::metadata(source)?.permissions();
-        if permissions.readonly() {
-            #[allow(clippy::permissions_set_readonly_false)]
-            permissions.set_readonly(false);
-            fs::set_permissions(source, permissions)?;
-        }
-        fs::remove_file(source)
-    })();
-    if let Err(error) = removed {
-        let _ = fs::remove_file(target);
-        return Err(error);
-    }
-    Ok(())
+    fsutil::move_held(
+        retail,
+        Path::new(&name),
+        local_root,
+        below_root,
+        hooks.cross_volume,
+    )?;
+    Ok(Some(name))
 }
 
 #[cfg(test)]
@@ -571,7 +573,7 @@ mod tests {
         let CleanupOutcome::Done(done) = outcome else {
             panic!("{outcome:?}");
         };
-        assert_eq!(done.moved, MOVED);
+        assert_eq!(done.moved, MOVED, "{done:?}");
         assert!(done.failed.is_empty());
         let quarantine = f.sandbox.paths.quarantine().join("2026-11-17");
         for path in MOVED {
@@ -605,15 +607,16 @@ mod tests {
     fn a_move_to_another_volume_copies_flushes_then_deletes_the_source() {
         let f = fixture();
         let destination = f.sandbox.paths.quarantine().join("2026-11-17");
-        let other_volume =
-            |_: &Path, _: &Path| -> io::Result<()> { Err(io::Error::from_raw_os_error(17)) };
         let files: Vec<String> = MOVED.iter().map(|s| s.to_string()).collect();
         let result = quarantine_with(
             &f.retail,
             &files,
             f.sandbox.paths.local_root(),
             &destination,
-            &other_volume,
+            &Hooks {
+                cross_volume: true,
+                ..Hooks::default()
+            },
         );
         assert_eq!(result.moved, MOVED);
         for path in MOVED {
@@ -770,5 +773,167 @@ mod tests {
         // A folder the helper may not change is refused before anything moves.
         let refuse = |_: &Path, _: V2Game| false;
         assert!(apply_staged(&staging, &f.sandbox.paths, &f.settings, &refuse).is_err());
+    }
+
+    // ---- B1: a link swapped in between the checks and the move ----------------------------
+
+    /// Replaces the folder `link` by a junction to `to`; false when `mklink /J` is unavailable.
+    fn swap_for_junction(link: &Path, to: &Path) -> bool {
+        fs::remove_dir_all(link).unwrap();
+        crate::updater::v2::store_tests::junction(link, to)
+    }
+
+    fn failed_paths(result: &QuarantineResult) -> Vec<&str> {
+        result.failed.iter().map(|f| f.path.as_str()).collect()
+    }
+
+    #[test]
+    fn a_source_folder_swapped_for_a_junction_before_the_move_is_never_followed() {
+        let f = fixture();
+        let outside = f.sandbox.dir.path().join("protected");
+        write(&outside.join("victim.sys"), b"protected");
+        write(
+            &f.retail.join(r"GeneralsOnlineGameData\victim.sys"),
+            b"legacy",
+        );
+        let data = f.retail.join("GeneralsOnlineGameData");
+        let swapped = std::cell::Cell::new(None);
+        let retail_after_swap = std::cell::RefCell::new(Vec::new());
+        let swap = |_: &str| {
+            swapped.set(Some(swap_for_junction(&data, &outside)));
+            *retail_after_swap.borrow_mut() = snapshot(&f.retail);
+        };
+        let outside_before = snapshot(&outside);
+        let destination = f.sandbox.paths.quarantine().join("2026-11-17");
+        let result = quarantine_with(
+            &f.retail,
+            &[r"GeneralsOnlineGameData\victim.sys".into()],
+            f.sandbox.paths.local_root(),
+            &destination,
+            &Hooks {
+                before_move: Some(&swap),
+                ..Hooks::default()
+            },
+        );
+        if swapped.get() != Some(true) {
+            eprintln!("mklink /J unavailable; skipped");
+            return;
+        }
+        assert!(result.moved.is_empty(), "{result:?}");
+        assert_eq!(
+            failed_paths(&result),
+            [r"GeneralsOnlineGameData\victim.sys"]
+        );
+        assert_eq!(snapshot(&outside), outside_before);
+        assert_eq!(snapshot(&f.retail), *retail_after_swap.borrow());
+        assert!(
+            !destination
+                .join(r"GeneralsOnlineGameData\victim.sys")
+                .exists()
+        );
+    }
+
+    #[test]
+    fn a_quarantine_folder_swapped_for_a_junction_is_refused_and_nothing_is_written_through_it() {
+        for cross_volume in [false, true] {
+            let f = fixture();
+            let outside = f.sandbox.dir.path().join("protected");
+            fs::create_dir_all(&outside).unwrap();
+            let destination = f.sandbox.paths.quarantine().join("2026-11-17");
+            let folder = destination.join("GeneralsOnlineGameData");
+            fs::create_dir_all(&folder).unwrap();
+            let swapped = std::cell::Cell::new(None);
+            let swap = |_: &str| swapped.set(Some(swap_for_junction(&folder, &outside)));
+            let retail_before = snapshot(&f.retail);
+            let result = quarantine_with(
+                &f.retail,
+                &[r"GeneralsOnlineGameData\500_go.big".into()],
+                f.sandbox.paths.local_root(),
+                &destination,
+                &Hooks {
+                    before_move: Some(&swap),
+                    cross_volume,
+                },
+            );
+            if swapped.get() != Some(true) {
+                eprintln!("mklink /J unavailable; skipped");
+                return;
+            }
+            assert!(result.moved.is_empty(), "{result:?}");
+            assert_eq!(
+                failed_paths(&result),
+                [r"GeneralsOnlineGameData\500_go.big"]
+            );
+            assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+            assert_eq!(snapshot(&f.retail), retail_before);
+        }
+    }
+
+    // ---- A2: the legacy executables are never moved ---------------------------------------
+
+    /// The legacy executables in another case than [`LEGACY_EXECUTABLES`], as a release or a
+    /// request could spell them.
+    const EXES: [&str; 5] = [
+        "generalsonlinezh.EXE",
+        "GeneralsOnlineZH_30.exe",
+        "GENERALSONLINEZH_60.exe",
+        "GeneralsOnlineZH_TestEnvironment.exe",
+        "eac_launchgeneralsonline.exe",
+    ];
+
+    /// The fixture with the legacy executables present and listed by `delete_before_update`.
+    fn fixture_with_exes() -> Fixture {
+        let mut f = fixture();
+        for exe in LEGACY_EXECUTABLES {
+            write(&f.retail.join(exe), b"legacy launcher exe");
+            f.settings.delete_before_update.push(DeleteRule {
+                root: "install".into(),
+                path: exe.into(),
+                recursive: false,
+            });
+        }
+        f
+    }
+
+    #[test]
+    fn the_legacy_executables_are_never_candidates_whatever_a_release_lists() {
+        let mut f = fixture_with_exes();
+        let listed: Vec<(&str, &[u8])> = EXES.iter().map(|exe| (*exe, &b"exe"[..])).collect();
+        f.target = target(&listed, &[]);
+        assert_eq!(
+            candidates(&f.retail, &f.target, &f.settings),
+            Vec::<String>::new()
+        );
+        let CleanupOutcome::Done(done) = run_cleanup(&f.sandbox.paths, &input(&f, true)).unwrap()
+        else {
+            panic!("nothing to move is done");
+        };
+        assert!(done.moved.is_empty(), "{done:?}");
+        for exe in LEGACY_EXECUTABLES {
+            assert!(f.retail.join(exe).is_file(), "{exe} stays");
+        }
+    }
+
+    #[test]
+    fn the_helper_never_moves_the_legacy_executables_whatever_the_request_lists() {
+        let f = fixture_with_exes();
+        let mut files: Vec<String> = EXES.iter().map(|exe| exe.to_string()).collect();
+        files.extend(MOVED.iter().map(|s| s.to_string()));
+        let request = QuarantineRequest {
+            game: "zerohour".into(),
+            retail: f.retail.clone(),
+            date: "2026-11-17".into(),
+            files,
+        };
+        let staging = f.sandbox.dir.path().join("staging");
+        fs::create_dir_all(&staging).unwrap();
+        stage_request(&staging, &request).unwrap();
+        let allowed = |folder: &Path, _: V2Game| fsutil::is_within_or_equal(&f.retail, folder);
+        let result = apply_staged(&staging, &f.sandbox.paths, &f.settings, &allowed).unwrap();
+        assert_eq!(result.moved, MOVED);
+        assert_eq!(failed_paths(&result), EXES);
+        for exe in LEGACY_EXECUTABLES {
+            assert!(f.retail.join(exe).is_file(), "{exe} stays");
+        }
     }
 }
