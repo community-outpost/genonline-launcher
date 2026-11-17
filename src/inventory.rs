@@ -45,6 +45,13 @@ pub fn load(install_dir: &Path) -> Option<GameContentInventory> {
     serde_json::from_slice(&bytes).ok()
 }
 
+/// [`load`] through a held folder ([`fsutil::HeldRoot`]): the file is opened relative to the held
+/// handle, never through the folder's path, and is no link.
+pub fn load_held(install_dir: &fsutil::HeldRoot) -> Option<GameContentInventory> {
+    let bytes = install_dir.read(Path::new(FILE_NAME), MAXIMUM_BYTES).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
 /// `NormalizePath`: `/` separators, no leading or trailing `/`.
 pub fn normalize_path(path: &str) -> String {
     path.replace('\\', "/").trim_matches('/').to_owned()

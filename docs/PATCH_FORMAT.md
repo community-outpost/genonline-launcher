@@ -1325,8 +1325,15 @@ need administrator rights into one prompt is in [`LAUNCHER_LIFECYCLE.md`](LAUNCH
    one rename to `quarantine\<YYYY-MM-DD>\<relative path>` (7.1); when the quarantine is on another
    volume, by a copy, a flush, a size check and then the delete of the source (the copy is removed
    again if the source cannot be deleted). The move is the same code elevated or not
-   (`fsutil::move_held`): after the checks by path, every folder from the retail folder down to the
-   file and from the data root down to the target folder is opened relative to its held parent
+   (`fsutil::move_held`). The retail folder is opened once per run (`fsutil::HeldRoot`) and held
+   without share-delete until the run ends, so it cannot be renamed aside or replaced by a junction;
+   the inventory is read through that handle, never by path. The elevated helper refuses a retail
+   folder that is itself a link or junction: the machine records hold only its path, so comparing
+   two opens of that path could not tell a folder swapped before both, while a refused link plus a
+   held handle means the folder used is the one at the recorded name. (A player's own, unelevated
+   run follows a game folder that is a junction.) After the checks by path, every folder from the
+   held retail folder down to the file and from the data root down to the target folder is opened
+   relative to its held parent
    (`NtCreateFile` with `FILE_OPEN_REPARSE_POINT`), refused if it is a link or junction, and held
    without share-delete until the move is done, so it cannot be renamed, deleted or replaced by a
    junction. The file is opened the same way (a plain file with one name; a hard-linked file is

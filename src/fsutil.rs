@@ -276,33 +276,89 @@ pub fn crosses_volumes(error: &io::Error) -> bool {
     error.kind() == io::ErrorKind::CrossesDevices || error.raw_os_error() == Some(NOT_SAME_DEVICE)
 }
 
+/// A folder opened once and held open for a whole run (PATCH_FORMAT 13.1 step 5): held without
+/// share-delete, it cannot be renamed, deleted or replaced by a junction while held, and every
+/// later read or move below it goes through this handle, never through its path again.
+pub struct HeldRoot {
+    path: PathBuf,
+    #[cfg(windows)]
+    handle: std::os::windows::io::OwnedHandle,
+}
+
+impl HeldRoot {
+    /// Opens `path` once. With `may_be_link` false a folder that is itself a link or junction is
+    /// refused (the elevated helper); with it true one is followed (the player's own run: a game
+    /// folder can be a junction) and its target is what is held.
+    #[cfg(windows)]
+    pub fn open(path: &Path, may_be_link: bool) -> io::Result<Self> {
+        Ok(Self {
+            path: path.to_path_buf(),
+            handle: held::open_root(path, may_be_link, false)?,
+        })
+    }
+
+    /// Outside Windows (unused there): the path only.
+    #[cfg(not(windows))]
+    pub fn open(path: &Path, may_be_link: bool) -> io::Result<Self> {
+        let metadata = fs::symlink_metadata(path)?;
+        if !may_be_link && metadata.file_type().is_symlink() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                PathError::ReparsePoint.to_string(),
+            ));
+        }
+        Ok(Self {
+            path: path.to_path_buf(),
+        })
+    }
+
+    /// The path the folder was opened by (for messages and checks by path only).
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Reads the plain file `relative` below the held folder, at most `limit` bytes, through the
+    /// held handle: every folder on the way and the file are opened relative to it, and none may
+    /// be a link or junction.
+    #[cfg(windows)]
+    pub fn read(&self, relative: &Path, limit: u64) -> io::Result<Vec<u8>> {
+        held::read_file(&self.handle, relative, limit)
+    }
+
+    /// Outside Windows (unused there): a read by path.
+    #[cfg(not(windows))]
+    pub fn read(&self, relative: &Path, limit: u64) -> io::Result<Vec<u8>> {
+        read_limited(&self.path.join(relative), limit)
+    }
+}
+
 /// Moves `source_root\source` to `target_root\target` (both relative paths of plain components)
 /// with every folder on both ways held open, so that no link swapped in can redirect it
-/// (PATCH_FORMAT 13.1 step 5, the elevated quarantine). Every folder below `source_root`, and
-/// `target_root` with every folder below it, is opened without following a link or junction,
-/// refused if it is one, and held without share-delete while the file moves: a held folder cannot
-/// be renamed, deleted or replaced. Missing target folders are created, each relative to its held
-/// parent. The file itself is opened the same way (a plain file with one name, not a link) and
-/// renamed by handle into the held target folder, never by path; when the target is on another
-/// volume (or `force_copy`), it is copied into a new file there, flushed, its size checked, and
-/// the source is then deleted by handle; on any failure the copy is removed and the source stays.
-/// `source_root` itself may be reached through a link (the game folder can be one); it is held
-/// too. A target that already exists is never replaced.
+/// (PATCH_FORMAT 13.1 step 5, the elevated quarantine). `source_root` is the folder held for the
+/// whole run ([`HeldRoot`]); every folder below it is opened relative to its held parent. The
+/// target root is opened without following a link and refused if it is one, and every folder below
+/// it is created or opened relative to its held parent. Each folder is refused if it is a link or
+/// junction and held without share-delete while the file moves: a held folder cannot be renamed,
+/// deleted or replaced. The file itself is opened the same way (a plain file with one name, not a
+/// link) and renamed by handle into the held target folder, never by path; when the target is on
+/// another volume (or `force_copy`), it is copied into a new file there, flushed, its size
+/// checked, and the source is then deleted by handle; on any failure the copy is removed and the
+/// source stays. A target that already exists is never replaced.
 #[cfg(windows)]
 pub fn move_held(
-    source_root: &Path,
+    source_root: &HeldRoot,
     source: &Path,
     target_root: &Path,
     target: &Path,
     force_copy: bool,
 ) -> io::Result<()> {
-    held::move_file(source_root, source, target_root, target, force_copy)
+    held::move_file(&source_root.handle, source, target_root, target, force_copy)
 }
 
 /// Outside Windows (unused there; the launcher is Windows only): a create and a rename by path.
 #[cfg(not(windows))]
 pub fn move_held(
-    source_root: &Path,
+    source_root: &HeldRoot,
     source: &Path,
     target_root: &Path,
     target: &Path,
@@ -316,7 +372,7 @@ pub fn move_held(
     if fs::symlink_metadata(&to).is_ok() {
         return Err(io::Error::from(io::ErrorKind::AlreadyExists));
     }
-    fs::rename(source_root.join(source), to)
+    fs::rename(source_root.path.join(source), to)
 }
 
 #[cfg(windows)]
@@ -484,36 +540,48 @@ mod held {
         Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
     }
 
-    /// `root` and the folders below it, each held open (see [`super::move_held`]).
-    struct Held(Vec<OwnedHandle>);
+    /// Opens the folder `root` by path and holds it (see [`super::HeldRoot::open`]); with
+    /// `create`, it is created first when missing.
+    pub(super) fn open_root(
+        root: &Path,
+        may_be_link: bool,
+        create: bool,
+    ) -> io::Result<OwnedHandle> {
+        if create {
+            fs::create_dir_all(root)?;
+        }
+        let mut flags = FILE_FLAG_BACKUP_SEMANTICS;
+        if !may_be_link {
+            flags |= FILE_FLAG_OPEN_REPARSE_POINT;
+        }
+        let handle = OwnedHandle::from(
+            fs::OpenOptions::new()
+                .access_mode(FOLDER_ACCESS)
+                .share_mode(HOLD)
+                .custom_flags(flags)
+                .open(root)?,
+        );
+        plain_folder(&handle, root.as_os_str())?;
+        Ok(handle)
+    }
 
-    impl Held {
-        fn walk(
-            root: &Path,
-            names: &[&OsStr],
-            root_may_be_link: bool,
-            create: bool,
-        ) -> io::Result<Self> {
-            if create {
-                fs::create_dir_all(root)?;
-            }
-            let mut flags = FILE_FLAG_BACKUP_SEMANTICS;
-            if !root_may_be_link {
-                flags |= FILE_FLAG_OPEN_REPARSE_POINT;
-            }
-            let root_handle = OwnedHandle::from(
-                fs::OpenOptions::new()
-                    .access_mode(FOLDER_ACCESS)
-                    .share_mode(HOLD)
-                    .custom_flags(flags)
-                    .open(root)?,
-            );
-            plain_folder(&root_handle, root.as_os_str())?;
-            let mut held = vec![root_handle];
+    /// The folders below a held `root`, each opened relative to its held parent and held open
+    /// (see [`super::move_held`]).
+    struct Held<'a> {
+        root: &'a OwnedHandle,
+        below: Vec<OwnedHandle>,
+    }
+
+    impl<'a> Held<'a> {
+        fn walk(root: &'a OwnedHandle, names: &[&OsStr], create: bool) -> io::Result<Self> {
+            let mut held = Self {
+                root,
+                below: Vec::with_capacity(names.len()),
+            };
             let disposition = if create { FILE_OPEN_IF } else { FILE_OPEN };
             for name in names {
                 let handle = open_below(
-                    held.last().expect("the root is held"),
+                    held.last(),
                     name,
                     FOLDER_ACCESS,
                     HOLD,
@@ -521,13 +589,13 @@ mod held {
                     FILE_DIRECTORY_FILE | NO_LINK,
                 )?;
                 plain_folder(&handle, name)?;
-                held.push(handle);
+                held.below.push(handle);
             }
-            Ok(Self(held))
+            Ok(held)
         }
 
         fn last(&self) -> &OwnedHandle {
-            self.0.last().expect("the root is held")
+            self.below.last().unwrap_or(self.root)
         }
     }
 
@@ -621,8 +689,58 @@ mod held {
         set(file, FileBasicInfo, &info, size_of::<FILE_BASIC_INFO>())
     }
 
+    /// Reads the plain file `relative` below the held `root`, at most `limit` bytes (see
+    /// [`super::HeldRoot::read`]).
+    pub(super) fn read_file(
+        root: &OwnedHandle,
+        relative: &Path,
+        limit: u64,
+    ) -> io::Result<Vec<u8>> {
+        let (folders, name) = split(relative)?;
+        let held = Held::walk(root, &folders, false)?;
+        let file = fs::File::from(open_below(
+            held.last(),
+            name,
+            FILE_READ_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+            FILE_SHARE_READ,
+            FILE_OPEN,
+            FILE_NON_DIRECTORY_FILE | NO_LINK,
+        )?);
+        if attributes(&file)? & REPARSE_POINT != 0 {
+            return Err(link_refused(name));
+        }
+        let standard: FILE_STANDARD_INFO = query(&file, FileStandardInfo)?;
+        if standard.EndOfFile as u64 > limit {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "File exceeds the size limit",
+            ));
+        }
+        let mut bytes = Vec::new();
+        io::Read::read_to_end(&mut io::Read::take(&file, limit + 1), &mut bytes)?;
+        if bytes.len() as u64 > limit {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "File exceeds the size limit",
+            ));
+        }
+        Ok(bytes)
+    }
+
+    /// Sets the attributes back to `attributes` when [`clear_read_only`] changed them.
+    fn restore_attributes(file: &impl AsRawHandle, attributes: u32) -> io::Result<()> {
+        if attributes & FILE_ATTRIBUTE_READONLY == 0 {
+            return Ok(());
+        }
+        let info = FILE_BASIC_INFO {
+            FileAttributes: attributes,
+            ..FILE_BASIC_INFO::default()
+        };
+        set(file, FileBasicInfo, &info, size_of::<FILE_BASIC_INFO>())
+    }
+
     pub(super) fn move_file(
-        source_root: &Path,
+        source_root: &OwnedHandle,
         source: &Path,
         target_root: &Path,
         target: &Path,
@@ -630,7 +748,7 @@ mod held {
     ) -> io::Result<()> {
         let (source_folders, source_name) = split(source)?;
         let (target_folders, target_name) = split(target)?;
-        let source_held = Held::walk(source_root, &source_folders, true, false)?;
+        let source_held = Held::walk(source_root, &source_folders, false)?;
         let file = fs::File::from(open_below(
             source_held.last(),
             source_name,
@@ -650,7 +768,8 @@ mod held {
                 format!("{} has other names (hard links)", source_name.display()),
             ));
         }
-        let target_held = Held::walk(target_root, &target_folders, false, true)?;
+        let target_handle = open_root(target_root, false, true)?;
+        let target_held = Held::walk(&target_handle, &target_folders, true)?;
         let renamed = if force_copy {
             Err(io::Error::from_raw_os_error(NOT_SAME_DEVICE))
         } else {
@@ -696,7 +815,10 @@ mod held {
         })();
         let result = copied.and_then(|()| {
             clear_read_only(source, attributes)?;
-            delete_on_close(source)
+            delete_on_close(source).inspect_err(|_| {
+                // N1: the source stays, so it keeps its read-only attribute.
+                let _ = restore_attributes(source, attributes);
+            })
         });
         if result.is_err() {
             let _ = delete_on_close(&output);
@@ -713,17 +835,16 @@ mod held {
             let dir = tempfile::tempdir().unwrap();
             let data = dir.path().join("retail").join("data");
             fs::create_dir_all(&data).unwrap();
-            let held = Held::walk(
-                &dir.path().join("retail"),
-                &[OsStr::new("data")],
-                true,
-                false,
-            )
-            .unwrap();
-            assert!(fs::rename(&data, dir.path().join("retail").join("moved")).is_err());
+            let retail = dir.path().join("retail");
+            let root = open_root(&retail, false, false).unwrap();
+            let held = Held::walk(&root, &[OsStr::new("data")], false).unwrap();
+            assert!(fs::rename(&data, retail.join("moved")).is_err());
             assert!(fs::remove_dir(&data).is_err());
+            assert!(fs::rename(&retail, dir.path().join("aside")).is_err());
             drop(held);
-            fs::rename(&data, dir.path().join("retail").join("moved")).unwrap();
+            drop(root);
+            fs::rename(&data, retail.join("moved")).unwrap();
+            fs::rename(&retail, dir.path().join("aside")).unwrap();
         }
 
         #[test]
@@ -735,7 +856,7 @@ mod held {
             fs::hard_link(source.join("a.dll"), dir.path().join("other.dll")).unwrap();
             let target = dir.path().join("quarantine");
             let error = super::super::move_held(
-                &source,
+                &super::super::HeldRoot::open(&source, false).unwrap(),
                 Path::new("a.dll"),
                 &target,
                 Path::new("a.dll"),
@@ -745,6 +866,35 @@ mod held {
             assert!(error.to_string().contains("hard links"), "{error}");
             assert!(source.join("a.dll").is_file());
             assert!(!target.join("a.dll").exists());
+        }
+
+        #[test]
+        fn a_file_is_read_through_the_held_folder_and_never_through_a_link() {
+            let dir = tempfile::tempdir().unwrap();
+            let retail = dir.path().join("retail");
+            fs::create_dir_all(retail.join("sub")).unwrap();
+            fs::write(retail.join("sub").join("a.json"), b"inventory").unwrap();
+            let root = super::super::HeldRoot::open(&retail, false).unwrap();
+            assert_eq!(
+                root.read(Path::new(r"sub\a.json"), 64).unwrap(),
+                b"inventory"
+            );
+            assert!(root.read(Path::new(r"sub\a.json"), 3).is_err());
+            assert!(root.read(Path::new("missing.json"), 64).is_err());
+            let outside = dir.path().join("outside");
+            fs::create_dir_all(&outside).unwrap();
+            fs::write(outside.join("a.json"), b"outside").unwrap();
+            assert!(
+                std::process::Command::new("cmd")
+                    .args(["/C", "mklink", "/J"])
+                    .arg(retail.join("link"))
+                    .arg(&outside)
+                    .output()
+                    .is_ok_and(|o| o.status.success()),
+                "this test needs mklink /J"
+            );
+            assert!(root.read(Path::new(r"link\a.json"), 64).is_err());
+            assert!(super::super::HeldRoot::open(&retail.join("link"), false).is_err());
         }
     }
 }

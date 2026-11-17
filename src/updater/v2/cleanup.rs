@@ -26,7 +26,8 @@
 
 use crate::{
     config::{DeleteRule, UpdaterSettings},
-    fsutil, inventory,
+    fsutil::{self, HeldRoot},
+    inventory,
     paths::AppPaths,
     updater::{
         inprocess::{Access, probe_folder},
@@ -157,8 +158,9 @@ struct Legacy {
 }
 
 impl Legacy {
-    fn read(retail: &Path, rules: &[DeleteRule]) -> Self {
-        let inventory = inventory::load(retail)
+    /// The inventory is read through the held retail folder, never by its path.
+    fn read(retail: &HeldRoot, rules: &[DeleteRule]) -> Self {
+        let inventory = inventory::load_held(retail)
             .map(|inventory| inventory.files)
             .unwrap_or_default()
             .into_iter()
@@ -210,6 +212,13 @@ fn plain_file(retail: &Path, relative: &str) -> io::Result<Option<PathBuf>> {
 /// `delete_before_update`) that a v2 client or official pack release of `target` lists, present
 /// as plain files, never the retail scripts. Relative paths with `\`, sorted.
 pub fn candidates(retail: &Path, target: &Target, settings: &UpdaterSettings) -> Vec<String> {
+    HeldRoot::open(retail, true)
+        .map(|held| held_candidates(&held, target, settings))
+        .unwrap_or_default()
+}
+
+/// [`candidates`] of the held retail folder.
+fn held_candidates(retail: &HeldRoot, target: &Target, settings: &UpdaterSettings) -> Vec<String> {
     let legacy = Legacy::read(retail, &settings.delete_before_update);
     let packs = target.packs.iter().flat_map(release_files);
     let mut out = BTreeMap::new();
@@ -218,7 +227,7 @@ pub fn candidates(retail: &Path, target: &Target, settings: &UpdaterSettings) ->
             continue;
         };
         let key = windows_key(&name);
-        if legacy.lists(&key) && matches!(plain_file(retail, &name), Ok(Some(_))) {
+        if legacy.lists(&key) && matches!(plain_file(retail.path(), &name), Ok(Some(_))) {
             out.entry(key).or_insert(name);
         }
     }
@@ -263,7 +272,13 @@ pub fn run_cleanup(paths: &AppPaths, input: &CleanupInput<'_>) -> io::Result<Cle
         return Ok(CleanupOutcome::NotYet);
     }
     let date = date_name(input.today);
-    let files = candidates(input.retail, input.target, input.settings);
+    // Opened once for the run: the candidates and the moves all go through this handle. The
+    // player's own run may follow a game folder that is a junction.
+    let held = HeldRoot::open(input.retail, true).ok();
+    let files = held
+        .as_ref()
+        .map(|held| held_candidates(held, input.target, input.settings))
+        .unwrap_or_default();
     if !files.is_empty() && probe_folder(input.retail) != Access::Writable {
         return Ok(CleanupOutcome::NeedsElevation(QuarantineRequest {
             game: game.machine_name().to_owned(),
@@ -273,7 +288,16 @@ pub fn run_cleanup(paths: &AppPaths, input: &CleanupInput<'_>) -> io::Result<Cle
         }));
     }
     let destination = paths.quarantine().join(&date);
-    let result = quarantine(input.retail, &files, paths.local_root(), &destination);
+    let result = match &held {
+        Some(held) => quarantine_held(
+            held,
+            &files,
+            paths.local_root(),
+            &destination,
+            &Hooks::default(),
+        ),
+        None => QuarantineResult::default(),
+    };
     let done = CleanupRecord {
         date,
         retail: input.retail.to_path_buf(),
@@ -349,7 +373,12 @@ pub fn apply_staged(
             game.machine_name()
         ));
     }
-    let legacy = Legacy::read(&retail, &settings.delete_before_update);
+    // Opened once, and refused if the folder itself is a link or junction: the held folder is the
+    // one at the recorded path, it cannot be renamed or replaced while held, and the inventory
+    // and every move go through it.
+    let held = HeldRoot::open(&retail, false)
+        .map_err(|error| format!("{} cannot be opened safely: {error}", retail.display()))?;
+    let legacy = Legacy::read(&held, &settings.delete_before_update);
     let mut result = QuarantineResult::default();
     let mut files = Vec::with_capacity(request.files.len());
     for file in &request.files {
@@ -366,7 +395,13 @@ pub fn apply_staged(
         }
     }
     let destination = paths.quarantine().join(&request.date);
-    let moved = quarantine(&retail, &files, paths.local_root(), &destination);
+    let moved = quarantine_held(
+        &held,
+        &files,
+        paths.local_root(),
+        &destination,
+        &Hooks::default(),
+    );
     result.moved = moved.moved;
     result.absent = moved.absent;
     result.failed.extend(moved.failed);
@@ -396,9 +431,33 @@ pub(crate) struct Hooks<'a> {
     pub cross_volume: bool,
 }
 
-/// [`quarantine`] with test seams.
+/// [`quarantine`] with test seams: the retail folder is opened once ([`HeldRoot`]) and held for
+/// the whole run; when it cannot be opened every file fails.
 pub(crate) fn quarantine_with(
     retail: &Path,
+    files: &[String],
+    local_root: &Path,
+    destination: &Path,
+    hooks: &Hooks<'_>,
+) -> QuarantineResult {
+    match HeldRoot::open(retail, true) {
+        Ok(held) => quarantine_held(&held, files, local_root, destination, hooks),
+        Err(error) => QuarantineResult {
+            failed: files
+                .iter()
+                .map(|file| Failed {
+                    path: file.clone(),
+                    error: error.to_string(),
+                })
+                .collect(),
+            ..QuarantineResult::default()
+        },
+    }
+}
+
+/// The moves of one run, all below the held retail folder.
+fn quarantine_held(
+    retail: &HeldRoot,
     files: &[String],
     local_root: &Path,
     destination: &Path,
@@ -423,10 +482,11 @@ fn refused(why: impl ToString) -> io::Error {
 }
 
 /// One file: the checks by path (a plain legacy file below `retail`, a free place below the
-/// quarantine), then the move with every folder on both ways held open
-/// ([`fsutil::move_held`]), so a link swapped in after the checks is refused, never followed.
+/// quarantine), then the move relative to the held retail folder with every folder on both ways
+/// held open ([`fsutil::move_held`]), so a link swapped in after the checks is refused, never
+/// followed.
 fn move_one(
-    retail: &Path,
+    retail: &HeldRoot,
     file: &str,
     local_root: &Path,
     destination: &Path,
@@ -440,7 +500,7 @@ fn move_one(
     if is_legacy_executable(&key) {
         return Err(refused(LEGACY_EXECUTABLE_REFUSED));
     }
-    if plain_file(retail, &name)?.is_none() {
+    if plain_file(retail.path(), &name)?.is_none() {
         return Ok(None);
     }
     let target = fsutil::resolve_below(destination, &name).map_err(refused)?;
@@ -709,10 +769,7 @@ mod tests {
         write(&outside.join("x.dll"), b"outside");
         let plugin = f.retail.join(r"plugins\genonline_eos");
         fs::remove_dir_all(&plugin).unwrap();
-        if !crate::updater::v2::store_tests::junction(&plugin, &outside) {
-            eprintln!("mklink /J unavailable; skipped");
-            return;
-        }
+        make_junction(&plugin, &outside);
         assert!(
             !candidates(&f.retail, &f.target, &f.settings)
                 .contains(&r"plugins\genonline_eos\x.dll".to_owned())
@@ -777,10 +834,22 @@ mod tests {
 
     // ---- B1: a link swapped in between the checks and the move ----------------------------
 
-    /// Replaces the folder `link` by a junction to `to`; false when `mklink /J` is unavailable.
+    /// Makes the junction `link` to `to`. A test that needs one fails, never passes silently,
+    /// when `mklink /J` is unavailable (junctions need no privilege on NTFS).
+    fn make_junction(link: &Path, to: &Path) {
+        assert!(
+            crate::updater::v2::store_tests::junction(link, to),
+            "mklink /J {} {} failed: this test needs a junction",
+            link.display(),
+            to.display()
+        );
+    }
+
+    /// Replaces the folder `link` by a junction to `to`; true once the junction is in place.
     fn swap_for_junction(link: &Path, to: &Path) -> bool {
         fs::remove_dir_all(link).unwrap();
-        crate::updater::v2::store_tests::junction(link, to)
+        make_junction(link, to);
+        true
     }
 
     fn failed_paths(result: &QuarantineResult) -> Vec<&str> {
@@ -815,10 +884,7 @@ mod tests {
                 ..Hooks::default()
             },
         );
-        if swapped.get() != Some(true) {
-            eprintln!("mklink /J unavailable; skipped");
-            return;
-        }
+        assert_eq!(swapped.get(), Some(true), "the swap ran");
         assert!(result.moved.is_empty(), "{result:?}");
         assert_eq!(
             failed_paths(&result),
@@ -855,10 +921,7 @@ mod tests {
                     cross_volume,
                 },
             );
-            if swapped.get() != Some(true) {
-                eprintln!("mklink /J unavailable; skipped");
-                return;
-            }
+            assert_eq!(swapped.get(), Some(true), "the swap ran");
             assert!(result.moved.is_empty(), "{result:?}");
             assert_eq!(
                 failed_paths(&result),
@@ -867,6 +930,81 @@ mod tests {
             assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
             assert_eq!(snapshot(&f.retail), retail_before);
         }
+    }
+
+    /// P7: the retail folder itself renamed aside and replaced by a junction to an outside folder
+    /// between the checks and the move. The retail folder is held for the whole run, so it
+    /// cannot be renamed; only its own file moves, never the outside one.
+    #[test]
+    fn the_retail_folder_swapped_for_a_junction_during_the_run_is_never_followed() {
+        for cross_volume in [false, true] {
+            let f = fixture();
+            let outside = f.sandbox.dir.path().join("protected");
+            write(
+                &outside.join(r"GeneralsOnlineGameData\victim.sys"),
+                b"protected",
+            );
+            write(
+                &f.retail.join(r"GeneralsOnlineGameData\victim.sys"),
+                b"legacy",
+            );
+            let aside = f.sandbox.dir.path().join("retail-aside");
+            let renamed = std::cell::RefCell::new(None);
+            let swap = |_: &str| {
+                let outcome = fs::rename(&f.retail, &aside);
+                if outcome.is_ok() {
+                    make_junction(&f.retail, &outside);
+                }
+                *renamed.borrow_mut() = Some(outcome.is_ok());
+            };
+            let outside_before = snapshot(&outside);
+            let destination = f.sandbox.paths.quarantine().join("2026-11-17");
+            let result = quarantine_with(
+                &f.retail,
+                &[r"GeneralsOnlineGameData\victim.sys".into()],
+                f.sandbox.paths.local_root(),
+                &destination,
+                &Hooks {
+                    before_move: Some(&swap),
+                    cross_volume,
+                },
+            );
+            assert_eq!(snapshot(&outside), outside_before, "{result:?}");
+            assert_eq!(
+                *renamed.borrow(),
+                Some(false),
+                "the held retail folder cannot be renamed"
+            );
+            assert_eq!(result.moved, [r"GeneralsOnlineGameData\victim.sys"]);
+            assert_eq!(
+                fs::read(destination.join(r"GeneralsOnlineGameData\victim.sys")).unwrap(),
+                b"legacy"
+            );
+        }
+    }
+
+    /// The elevated helper refuses a retail folder that is itself a link or junction: it cannot
+    /// tell where the recorded name pointed before, so it moves nothing and reads no inventory.
+    #[test]
+    fn the_helper_refuses_a_retail_folder_that_is_a_junction() {
+        let f = fixture();
+        let link = f.sandbox.dir.path().join("retail-link");
+        make_junction(&link, &f.retail);
+        let request = QuarantineRequest {
+            game: "zerohour".into(),
+            retail: link.clone(),
+            date: "2026-11-17".into(),
+            files: MOVED.iter().map(|s| s.to_string()).collect(),
+        };
+        let staging = f.sandbox.dir.path().join("staging");
+        fs::create_dir_all(&staging).unwrap();
+        stage_request(&staging, &request).unwrap();
+        let before = snapshot(&f.retail);
+        let allowed = |_: &Path, _: V2Game| true;
+        let error = apply_staged(&staging, &f.sandbox.paths, &f.settings, &allowed).unwrap_err();
+        assert!(error.contains("cannot be opened safely"), "{error}");
+        assert_eq!(snapshot(&f.retail), before);
+        assert!(!f.sandbox.paths.quarantine().exists());
     }
 
     // ---- A2: the legacy executables are never moved ---------------------------------------
