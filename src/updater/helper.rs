@@ -876,6 +876,13 @@ pub trait HelperSystem {
     fn machine_records(&self) -> &dyn crate::detect::Sources {
         &crate::detect::MachineRecords
     }
+    /// `quarantine_legacy_files` (PATCH_FORMAT 13.1 step 5): whether users without administrator
+    /// rights can rename the held retail folder or a folder above it
+    /// (`fsutil::renamable_by_non_admins`); such a folder is refused. The real check always, the
+    /// `--data-dir` sandbox included; tests substitute their own.
+    fn renamable_by_non_admins(&self, folder: &fsutil::HeldRoot) -> io::Result<bool> {
+        fsutil::renamable_by_non_admins(folder)
+    }
     /// Reads and changes game folder access (`acl`).
     fn folder_access(&self) -> &dyn crate::acl::FolderAccess {
         &crate::acl::SystemFolderAccess
@@ -1315,7 +1322,9 @@ fn run_job(
 /// `quarantine_legacy_files` (PATCH_FORMAT 13.1 step 5): moves the staged legacy files of one
 /// retail game folder to the quarantine through `updater::v2::cleanup::apply_staged`. The folder
 /// must be one of that game's folders in the machine's administrator-only records, or, in a
-/// `--data-dir` sandbox, a folder inside the sandbox (never the real machine's).
+/// `--data-dir` sandbox, a folder inside the sandbox (never the real machine's), and one users
+/// without administrator rights cannot rename (`HelperSystem::renamable_by_non_admins`, in the
+/// sandbox too).
 fn quarantine_job(
     job: Job,
     staging: &Path,
@@ -1342,7 +1351,8 @@ fn quarantine_job(
                 V2Game::from(candidate.game) == game && same_file_path(&candidate.path, folder)
             }),
     };
-    match cleanup::apply_staged(staging, paths, &settings, &allowed) {
+    let renamable = |folder: &fsutil::HeldRoot| system.renamable_by_non_admins(folder);
+    match cleanup::apply_staged(staging, paths, &settings, &allowed, &renamable) {
         Ok(result) if result.failed.is_empty() => JobResult::succeeded(job, false),
         Ok(result) => JobResult {
             ok: false,
@@ -2280,6 +2290,8 @@ mod tests {
         records: JobRecords,
         /// Folder access: never the real ACLs; grants are recorded in `calls`.
         access: JobAccess,
+        /// The quarantine's rename check: `None` reads the real ACLs, otherwise this answer.
+        renamable: Option<bool>,
     }
 
     #[derive(Default)]
@@ -2385,6 +2397,7 @@ mod tests {
         fn new(staging: &Path) -> Self {
             Self {
                 exe: Some(staging.join("helper").join(HELPER_EXE)),
+                renamable: Some(false),
                 ..Self::default()
             }
             .wired()
@@ -2453,6 +2466,12 @@ mod tests {
         }
         fn machine_records(&self) -> &dyn crate::detect::Sources {
             &self.records
+        }
+        fn renamable_by_non_admins(&self, folder: &fsutil::HeldRoot) -> io::Result<bool> {
+            match self.renamable {
+                Some(answer) => Ok(answer),
+                None => fsutil::renamable_by_non_admins(folder),
+            }
         }
         fn folder_access(&self) -> &dyn crate::acl::FolderAccess {
             &self.access
@@ -3553,6 +3572,30 @@ mod tests {
         assert!(!retail.join(r"GeneralsOnlineGameData\500_go.big").exists());
         assert!(retail.join("game.dat").is_file());
         assert!(staging.join("quarantine-result.json").is_file());
+    }
+
+    /// The real rename check runs in a `--data-dir` sandbox too: a sandboxed folder in the
+    /// user's temp folder is the user's own, so nothing moves.
+    #[cfg(windows)]
+    #[test]
+    fn the_quarantine_job_refuses_a_folder_users_without_administrator_rights_can_rename() {
+        let dir = tempfile::tempdir().unwrap();
+        let sandbox = dir.path().join("sandbox");
+        let retail = sandbox.join("retail");
+        let staging = quarantine_staging(&sandbox, &retail);
+        for renamable in [Some(true), None] {
+            let system = JobSystem {
+                renamable,
+                ..JobSystem::new(&staging)
+            };
+            assert_eq!(run_jobs(&staging, Some(&sandbox), &system), EXIT_FAILED);
+            let report = read_jobs_report(&staging).unwrap();
+            assert!(!report.jobs[0].ok);
+            let message = report.jobs[0].message.as_deref().unwrap();
+            assert!(message.contains("can be renamed by users"), "{message}");
+            assert!(retail.join(r"GeneralsOnlineGameData\500_go.big").is_file());
+            assert!(!AppPaths::with_data_dir(&sandbox).quarantine().exists());
+        }
     }
 
     #[test]

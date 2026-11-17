@@ -349,12 +349,17 @@ pub fn finish_elevated(
 /// helper may change (the machine's records of that game, or a folder in the `--data-dir`
 /// sandbox); every file is checked again to be a legacy file of that folder (inventory or
 /// `delete_before_update`, never the retail scripts). The bound to the v2 lists was applied by
-/// the launcher that staged it; the helper cannot re-derive the target.
+/// the launcher that staged it; the helper cannot re-derive the target. The folder is then held
+/// ([`HeldRoot`]) and `renamable` is asked about the held folder
+/// ([`fsutil::renamable_by_non_admins`] in the helper): a folder users without administrator
+/// rights can rename, or one whose security cannot be read, is refused before its inventory is
+/// read and nothing moves.
 pub fn apply_staged(
     staging: &Path,
     paths: &AppPaths,
     settings: &UpdaterSettings,
     allowed: &dyn Fn(&Path, V2Game) -> bool,
+    renamable: &dyn Fn(&HeldRoot) -> io::Result<bool>,
 ) -> Result<QuarantineResult, String> {
     let bytes = fsutil::read_limited(&staging.join(REQUEST_FILE), REQUEST_LIMIT)
         .map_err(|error| format!("The quarantine list cannot be read: {error}"))?;
@@ -378,6 +383,26 @@ pub fn apply_staged(
     // and every move go through it.
     let held = HeldRoot::open(&retail, false)
         .map_err(|error| format!("{} cannot be opened safely: {error}", retail.display()))?;
+    // The machine records hold no folder identity: a folder users without administrator rights
+    // can rename (or one above it) could have been swapped for one of theirs at the recorded
+    // path before it was held. Such a folder is the player's own to clean, unelevated.
+    match renamable(&held) {
+        Ok(false) => {}
+        Ok(true) => {
+            return Err(format!(
+                "{} can be renamed by users without administrator rights; its legacy files are \
+                 left in place",
+                retail.display()
+            ));
+        }
+        Err(error) => {
+            return Err(format!(
+                "{} cannot be checked to be administrator-only: {error}; its legacy files are \
+                 left in place",
+                retail.display()
+            ));
+        }
+    }
     let legacy = Legacy::read(&held, &settings.delete_before_update);
     let mut result = QuarantineResult::default();
     let mut files = Vec::with_capacity(request.files.len());
@@ -533,6 +558,11 @@ mod tests {
     // `super::super` is the module that holds both `adopt` and `cleanup`.
     use super::super::adopt::tests::{snapshot, target, write};
     use crate::updater::v2::store_tests::Sandbox;
+
+    /// The helper's check, as for a folder only administrators can rename.
+    fn not_renamable(_: &HeldRoot) -> io::Result<bool> {
+        Ok(false)
+    }
 
     const INVENTORY: &str = r#"{"files":[
         {"root":"install","path":"genonline_zerohour.exe"},
@@ -817,7 +847,14 @@ mod tests {
             .files
             .push(r"Data\Scripts\SkirmishScripts.scb".into());
         stage_request(&staging, &tampered).unwrap();
-        let result = apply_staged(&staging, &f.sandbox.paths, &f.settings, &allowed).unwrap();
+        let result = apply_staged(
+            &staging,
+            &f.sandbox.paths,
+            &f.settings,
+            &allowed,
+            &not_renamable,
+        )
+        .unwrap();
         assert_eq!(result.moved, MOVED);
         assert_eq!(result.failed.len(), 2, "{result:?}");
         assert!(f.retail.join("game.dat").is_file());
@@ -829,7 +866,16 @@ mod tests {
 
         // A folder the helper may not change is refused before anything moves.
         let refuse = |_: &Path, _: V2Game| false;
-        assert!(apply_staged(&staging, &f.sandbox.paths, &f.settings, &refuse).is_err());
+        assert!(
+            apply_staged(
+                &staging,
+                &f.sandbox.paths,
+                &f.settings,
+                &refuse,
+                &not_renamable
+            )
+            .is_err()
+        );
     }
 
     // ---- B1: a link swapped in between the checks and the move ----------------------------
@@ -1001,10 +1047,127 @@ mod tests {
         stage_request(&staging, &request).unwrap();
         let before = snapshot(&f.retail);
         let allowed = |_: &Path, _: V2Game| true;
-        let error = apply_staged(&staging, &f.sandbox.paths, &f.settings, &allowed).unwrap_err();
+        let error = apply_staged(
+            &staging,
+            &f.sandbox.paths,
+            &f.settings,
+            &allowed,
+            &not_renamable,
+        )
+        .unwrap_err();
         assert!(error.contains("cannot be opened safely"), "{error}");
         assert_eq!(snapshot(&f.retail), before);
         assert!(!f.sandbox.paths.quarantine().exists());
+    }
+
+    // ---- N4: a retail folder users without administrator rights can rename ---------------
+
+    /// The staged request for the fixture's legacy files.
+    fn staged_request(f: &Fixture) -> PathBuf {
+        let request = QuarantineRequest {
+            game: "zerohour".into(),
+            retail: f.retail.clone(),
+            date: "2026-11-17".into(),
+            files: MOVED.iter().map(|s| s.to_string()).collect(),
+        };
+        let staging = f.sandbox.dir.path().join("staging");
+        fs::create_dir_all(&staging).unwrap();
+        stage_request(&staging, &request).unwrap();
+        staging
+    }
+
+    #[test]
+    fn the_helper_refuses_a_retail_folder_users_without_administrator_rights_can_rename() {
+        let f = fixture();
+        let staging = staged_request(&f);
+        let before = snapshot(&f.retail);
+        let allowed = |folder: &Path, _: V2Game| fsutil::is_within_or_equal(&f.retail, folder);
+        let asked = std::cell::Cell::new(0);
+        let renamable = |held: &HeldRoot| {
+            asked.set(asked.get() + 1);
+            assert_eq!(held.path(), f.retail);
+            Ok(true)
+        };
+        let error = apply_staged(
+            &staging,
+            &f.sandbox.paths,
+            &f.settings,
+            &allowed,
+            &renamable,
+        )
+        .unwrap_err();
+        assert_eq!(asked.get(), 1);
+        assert_eq!(
+            error,
+            format!(
+                "{} can be renamed by users without administrator rights; its legacy files are \
+                 left in place",
+                f.retail.display()
+            )
+        );
+        assert_eq!(snapshot(&f.retail), before);
+        assert!(!f.sandbox.paths.quarantine().exists());
+        assert!(!staging.join(RESULT_FILE).exists());
+
+        // A folder whose security cannot be read is refused the same way.
+        let unreadable = |_: &HeldRoot| Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        let error = apply_staged(
+            &staging,
+            &f.sandbox.paths,
+            &f.settings,
+            &allowed,
+            &unreadable,
+        )
+        .unwrap_err();
+        assert!(error.contains("left in place"), "{error}");
+        assert_eq!(snapshot(&f.retail), before);
+        assert!(!f.sandbox.paths.quarantine().exists());
+
+        // A folder the helper may not change is refused before it is even checked.
+        let refuse = |_: &Path, _: V2Game| false;
+        asked.set(0);
+        assert!(
+            apply_staged(&staging, &f.sandbox.paths, &f.settings, &refuse, &renamable).is_err()
+        );
+        assert_eq!(asked.get(), 0);
+    }
+
+    #[test]
+    fn the_helper_moves_the_legacy_files_of_an_administrator_only_retail_folder() {
+        let f = fixture();
+        let staging = staged_request(&f);
+        let allowed = |folder: &Path, _: V2Game| fsutil::is_within_or_equal(&f.retail, folder);
+        let result = apply_staged(
+            &staging,
+            &f.sandbox.paths,
+            &f.settings,
+            &allowed,
+            &not_renamable,
+        )
+        .unwrap();
+        assert_eq!(result.moved, MOVED);
+        assert!(result.failed.is_empty(), "{result:?}");
+        assert!(staging.join(RESULT_FILE).is_file());
+    }
+
+    /// The real check refuses the fixture's temp folder, which the user owns.
+    #[cfg(windows)]
+    #[test]
+    fn the_real_check_refuses_a_retail_folder_in_the_users_temp_folder() {
+        let f = fixture();
+        let staging = staged_request(&f);
+        let before = snapshot(&f.retail);
+        let allowed = |folder: &Path, _: V2Game| fsutil::is_within_or_equal(&f.retail, folder);
+        let error = apply_staged(
+            &staging,
+            &f.sandbox.paths,
+            &f.settings,
+            &allowed,
+            &fsutil::renamable_by_non_admins,
+        )
+        .unwrap_err();
+        assert!(error.contains("can be renamed by users"), "{error}");
+        assert_eq!(snapshot(&f.retail), before);
     }
 
     // ---- A2: the legacy executables are never moved ---------------------------------------
@@ -1067,7 +1230,14 @@ mod tests {
         fs::create_dir_all(&staging).unwrap();
         stage_request(&staging, &request).unwrap();
         let allowed = |folder: &Path, _: V2Game| fsutil::is_within_or_equal(&f.retail, folder);
-        let result = apply_staged(&staging, &f.sandbox.paths, &f.settings, &allowed).unwrap();
+        let result = apply_staged(
+            &staging,
+            &f.sandbox.paths,
+            &f.settings,
+            &allowed,
+            &not_renamable,
+        )
+        .unwrap();
         assert_eq!(result.moved, MOVED);
         assert_eq!(failed_paths(&result), EXES);
         for exe in LEGACY_EXECUTABLES {

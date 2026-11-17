@@ -332,6 +332,125 @@ impl HeldRoot {
     }
 }
 
+/// One ACE of a folder's DACL, as [`renamable_chain`] reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AceEntry {
+    /// An ALLOW ACE (of any allow type); DENY and other ACEs are ignored, which only refuses more.
+    pub allow: bool,
+    /// The ACE flags (`INHERIT_ONLY_ACE` = 0x08: the ACE does not apply to the folder itself).
+    pub flags: u8,
+    /// The access mask, generic rights included.
+    pub mask: u32,
+    /// The trustee as a string SID (`S-1-5-32-544`); `None` when it cannot be read.
+    pub sid: Option<String>,
+}
+
+/// The owner and DACL of one folder, as [`renamable_chain`] reads them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ObjectSecurity {
+    /// The owner as a string SID; `None` when the folder has none or it cannot be read.
+    pub owner: Option<String>,
+    /// The DACL; `None` is a NULL DACL (everyone has every right).
+    pub dacl: Option<Vec<AceEntry>>,
+}
+
+/// The SIDs that may rename the retail folder or a folder above it: `BUILTIN\Administrators`,
+/// `LocalSystem` and `NT SERVICE\TrustedInstaller`. Every other SID (`CREATOR OWNER` included,
+/// when an ACE of it applies to the folder itself) counts as a user without administrator rights.
+const PRIVILEGED_SIDS: [&str; 3] = [
+    "S-1-5-32-544",
+    "S-1-5-18",
+    "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464",
+];
+
+const INHERIT_ONLY_ACE: u8 = 0x08;
+const DELETE_RIGHT: u32 = 0x0001_0000;
+const WRITE_DAC_RIGHT: u32 = 0x0004_0000;
+const WRITE_OWNER_RIGHT: u32 = 0x0008_0000;
+const FILE_DELETE_CHILD_RIGHT: u32 = 0x0000_0040;
+const GENERIC_READ_RIGHT: u32 = 0x8000_0000;
+const GENERIC_WRITE_RIGHT: u32 = 0x4000_0000;
+const GENERIC_EXECUTE_RIGHT: u32 = 0x2000_0000;
+const GENERIC_ALL_RIGHT: u32 = 0x1000_0000;
+
+/// `mask` with its generic rights mapped by the file generic mapping (`FILE_GENERIC_READ`,
+/// `FILE_GENERIC_WRITE`, `FILE_GENERIC_EXECUTE`, `FILE_ALL_ACCESS`).
+fn map_file_generic(mask: u32) -> u32 {
+    let mut mapped = mask
+        & !(GENERIC_READ_RIGHT | GENERIC_WRITE_RIGHT | GENERIC_EXECUTE_RIGHT | GENERIC_ALL_RIGHT);
+    if mask & GENERIC_READ_RIGHT != 0 {
+        mapped |= 0x0012_0089;
+    }
+    if mask & GENERIC_WRITE_RIGHT != 0 {
+        mapped |= 0x0012_0116;
+    }
+    if mask & GENERIC_EXECUTE_RIGHT != 0 {
+        mapped |= 0x0012_00A0;
+    }
+    if mask & GENERIC_ALL_RIGHT != 0 {
+        mapped |= 0x001F_01FF;
+    }
+    mapped
+}
+
+fn is_privileged(sid: Option<&str>) -> bool {
+    sid.is_some_and(|sid| PRIVILEGED_SIDS.iter().any(|p| p.eq_ignore_ascii_case(sid)))
+}
+
+/// True when an ALLOW ACE that applies to the folder itself gives a non-privileged SID one of
+/// `rights` (after the file generic mapping), or `GENERIC_WRITE` / `GENERIC_ALL` as such.
+fn grants_non_admins(security: &ObjectSecurity, rights: u32) -> bool {
+    let Some(dacl) = &security.dacl else {
+        return true;
+    };
+    dacl.iter().any(|ace| {
+        ace.allow
+            && ace.flags & INHERIT_ONLY_ACE == 0
+            && !is_privileged(ace.sid.as_deref())
+            && (map_file_generic(ace.mask) & rights != 0
+                || ace.mask & (GENERIC_WRITE_RIGHT | GENERIC_ALL_RIGHT) != 0)
+    })
+}
+
+/// Whether users without administrator rights can rename the folder `chain[0]` or one of the
+/// folders above it, so that another folder could take its place (PATCH_FORMAT 13.1 step 5,
+/// 11.4). `chain` runs from the folder up to its volume root (the last entry; a volume root
+/// cannot be renamed). True when, for the folder or any folder above it below the volume root,
+/// the owner is not privileged (an owner may always change the DACL), or an ALLOW ACE that
+/// applies to it gives a non-privileged SID `DELETE`, `WRITE_DAC` or `WRITE_OWNER`; or when, for
+/// any parent up to and including the volume root, one gives a non-privileged SID
+/// `FILE_DELETE_CHILD`. A NULL DACL counts as granting everything.
+pub fn renamable_chain(chain: &[ObjectSecurity]) -> bool {
+    let Some((_volume_root, below)) = chain.split_last() else {
+        return false;
+    };
+    let object = below.iter().any(|security| {
+        !is_privileged(security.owner.as_deref())
+            || grants_non_admins(security, DELETE_RIGHT | WRITE_DAC_RIGHT | WRITE_OWNER_RIGHT)
+    });
+    let parent = chain
+        .iter()
+        .skip(1)
+        .any(|security| grants_non_admins(security, FILE_DELETE_CHILD_RIGHT));
+    object || parent
+}
+
+/// Whether users without administrator rights can rename the held folder or a folder above it
+/// ([`renamable_chain`]): the folder's owner and DACL are read through the held handle, and the
+/// folders above it are those of the handle's final path, each opened by path to read its
+/// security only. Any folder whose security cannot be read fails the check.
+#[cfg(windows)]
+pub fn renamable_by_non_admins(held: &HeldRoot) -> io::Result<bool> {
+    held::renamable_by_non_admins(&held.handle)
+}
+
+/// Outside Windows (unused there): always renamable.
+#[cfg(not(windows))]
+pub fn renamable_by_non_admins(held: &HeldRoot) -> io::Result<bool> {
+    let _ = held;
+    Ok(true)
+}
+
 /// Moves `source_root\source` to `target_root\target` (both relative paths of plain components)
 /// with every folder on both ways held open, so that no link swapped in can redirect it
 /// (PATCH_FORMAT 13.1 step 5, the elevated quarantine). `source_root` is the folder held for the
@@ -377,18 +496,21 @@ pub fn move_held(
 
 #[cfg(windows)]
 mod held {
-    use super::{NOT_SAME_DEVICE, PathError, REPARSE_POINT};
+    use super::{
+        AceEntry, GENERIC_ALL_RIGHT, NOT_SAME_DEVICE, ObjectSecurity, PathError, REPARSE_POINT,
+        renamable_chain,
+    };
     use std::{
-        ffi::{OsStr, c_void},
+        ffi::{OsStr, OsString, c_void},
         fs,
         io::{self, Write},
         mem::{offset_of, size_of},
         os::windows::{
-            ffi::OsStrExt,
+            ffi::{OsStrExt, OsStringExt},
             fs::OpenOptionsExt,
             io::{AsRawHandle, FromRawHandle, OwnedHandle},
         },
-        path::{Component, Path},
+        path::{Component, Path, PathBuf},
         ptr,
     };
     use windows_sys::{
@@ -401,15 +523,26 @@ mod held {
             },
         },
         Win32::{
-            Foundation::{HANDLE, OBJ_CASE_INSENSITIVE, RtlNtStatusToDosError, UNICODE_STRING},
+            Foundation::{
+                ERROR_SUCCESS, HANDLE, LocalFree, OBJ_CASE_INSENSITIVE, RtlNtStatusToDosError,
+                UNICODE_STRING,
+            },
+            Security::{
+                ACL,
+                Authorization::{ConvertSidToStringSidW, GetSecurityInfo, SE_FILE_OBJECT},
+                DACL_SECURITY_INFORMATION, GetAce, OWNER_SECURITY_INFORMATION,
+                PSECURITY_DESCRIPTOR, PSID,
+            },
             Storage::FileSystem::{
                 DELETE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_READONLY,
                 FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO, FILE_DISPOSITION_INFO,
                 FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_WRITE,
-                FILE_INFO_BY_HANDLE_CLASS, FILE_READ_ATTRIBUTES, FILE_READ_DATA, FILE_SHARE_READ,
-                FILE_SHARE_WRITE, FILE_STANDARD_INFO, FILE_TRAVERSE, FILE_WRITE_ATTRIBUTES,
-                FileAttributeTagInfo, FileBasicInfo, FileDispositionInfo, FileStandardInfo,
-                GetFileInformationByHandleEx, SYNCHRONIZE, SetFileInformationByHandle,
+                FILE_INFO_BY_HANDLE_CLASS, FILE_NAME_NORMALIZED, FILE_READ_ATTRIBUTES,
+                FILE_READ_DATA, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+                FILE_STANDARD_INFO, FILE_TRAVERSE, FILE_WRITE_ATTRIBUTES, FileAttributeTagInfo,
+                FileBasicInfo, FileDispositionInfo, FileStandardInfo, GetFileInformationByHandleEx,
+                GetFinalPathNameByHandleW, READ_CONTROL, SYNCHRONIZE, SetFileInformationByHandle,
+                VOLUME_NAME_DOS,
             },
             System::IO::IO_STATUS_BLOCK,
         },
@@ -826,6 +959,172 @@ mod held {
         result
     }
 
+    /// Frees a buffer the system allocated with `LocalAlloc`.
+    struct LocalBuffer(*mut c_void);
+
+    impl Drop for LocalBuffer {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                // SAFETY: the pointer came from a system call that allocates with LocalAlloc.
+                unsafe { LocalFree(self.0) };
+            }
+        }
+    }
+
+    /// `sid` as a string SID (`S-1-5-32-544`); `None` when it is null or invalid.
+    fn sid_string(sid: PSID) -> Option<String> {
+        if sid.is_null() {
+            return None;
+        }
+        let mut text: *mut u16 = ptr::null_mut();
+        // SAFETY: `sid` points into a live security descriptor; `text` receives a LocalAlloc'd
+        // NUL-terminated string.
+        if unsafe { ConvertSidToStringSidW(sid, &mut text) } == 0 {
+            return None;
+        }
+        let _free = LocalBuffer(text.cast());
+        // SAFETY: `text` is NUL-terminated.
+        let length = (0..).take_while(|&i| unsafe { *text.add(i) } != 0).count();
+        // SAFETY: `length` u16s are readable at `text`.
+        let wide = unsafe { std::slice::from_raw_parts(text, length) };
+        Some(String::from_utf16_lossy(wide))
+    }
+
+    /// The ACE types that allow: `ACCESS_ALLOWED`, `ACCESS_ALLOWED_OBJECT`,
+    /// `ACCESS_ALLOWED_CALLBACK` and `ACCESS_ALLOWED_CALLBACK_OBJECT`.
+    const ALLOW_TYPES: [u8; 4] = [0, 5, 9, 11];
+    /// The object ACE types (a flags field and up to two GUIDs before the SID).
+    const OBJECT_TYPES: [u8; 6] = [5, 6, 7, 8, 11, 12];
+
+    /// Reads the ACEs of `dacl`.
+    fn read_dacl(dacl: *const ACL) -> Vec<AceEntry> {
+        // SAFETY: `dacl` points to a valid ACL inside a live security descriptor.
+        let count = unsafe { (*dacl).AceCount };
+        let mut entries = Vec::with_capacity(usize::from(count));
+        for index in 0..u32::from(count) {
+            let mut ace: *mut c_void = ptr::null_mut();
+            // SAFETY: `index` is below the ACL's ACE count.
+            if unsafe { GetAce(dacl, index, &mut ace) } == 0 || ace.is_null() {
+                // An ACE that cannot be read may allow anything.
+                entries.push(AceEntry {
+                    allow: true,
+                    flags: 0,
+                    mask: GENERIC_ALL_RIGHT,
+                    sid: None,
+                });
+                continue;
+            }
+            let bytes = ace.cast::<u8>();
+            // SAFETY: every ACE starts with an ACE_HEADER and an access mask.
+            let (kind, flags, size, mask) = unsafe {
+                (
+                    *bytes,
+                    *bytes.add(1),
+                    usize::from(ptr::read_unaligned(bytes.add(2).cast::<u16>())),
+                    ptr::read_unaligned(bytes.add(4).cast::<u32>()),
+                )
+            };
+            let sid_offset = if OBJECT_TYPES.contains(&kind) {
+                // SAFETY: an object ACE has its flags right after the mask.
+                let object_flags = unsafe { ptr::read_unaligned(bytes.add(8).cast::<u32>()) };
+                12 + 16 * usize::from(object_flags & 1 != 0)
+                    + 16 * usize::from(object_flags & 2 != 0)
+            } else {
+                8
+            };
+            let sid = if sid_offset + 8 <= size {
+                // SAFETY: the SID lies within the ACE's own size.
+                sid_string(unsafe { bytes.add(sid_offset) }.cast())
+            } else {
+                None
+            };
+            entries.push(AceEntry {
+                allow: ALLOW_TYPES.contains(&kind),
+                flags,
+                mask,
+                sid,
+            });
+        }
+        entries
+    }
+
+    /// The owner and DACL of the folder `handle` is open on (with `READ_CONTROL`).
+    fn security_of(handle: &impl AsRawHandle) -> io::Result<ObjectSecurity> {
+        let mut owner: PSID = ptr::null_mut();
+        let mut dacl: *mut ACL = ptr::null_mut();
+        let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
+        // SAFETY: every out pointer refers to a live local; the descriptor is freed below.
+        let status = unsafe {
+            GetSecurityInfo(
+                handle.as_raw_handle(),
+                SE_FILE_OBJECT,
+                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                &mut owner,
+                ptr::null_mut(),
+                &mut dacl,
+                ptr::null_mut(),
+                &mut descriptor,
+            )
+        };
+        if status != ERROR_SUCCESS {
+            return Err(io::Error::from_raw_os_error(status as i32));
+        }
+        let _free = LocalBuffer(descriptor);
+        Ok(ObjectSecurity {
+            owner: sid_string(owner),
+            dacl: (!dacl.is_null()).then(|| read_dacl(dacl)),
+        })
+    }
+
+    /// The final path of the folder `handle` is open on (`\\?\C:\...` or `\\?\UNC\...`).
+    fn final_path(handle: &impl AsRawHandle) -> io::Result<PathBuf> {
+        let mut buffer = vec![0u16; 512];
+        loop {
+            // SAFETY: `buffer` holds `buffer.len()` writable u16s.
+            let length = unsafe {
+                GetFinalPathNameByHandleW(
+                    handle.as_raw_handle(),
+                    buffer.as_mut_ptr(),
+                    buffer.len() as u32,
+                    FILE_NAME_NORMALIZED | VOLUME_NAME_DOS,
+                )
+            } as usize;
+            if length == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if length < buffer.len() {
+                buffer.truncate(length);
+                return Ok(PathBuf::from(OsString::from_wide(&buffer)));
+            }
+            buffer.resize(length + 1, 0);
+        }
+    }
+
+    /// See [`super::renamable_by_non_admins`]: the held folder's security is read through a
+    /// handle opened relative to the held one (the same folder, whatever its path now names),
+    /// the folders above it by the held handle's final path.
+    pub(super) fn renamable_by_non_admins(root: &OwnedHandle) -> io::Result<bool> {
+        let itself = open_below(
+            root,
+            OsStr::new(""),
+            READ_CONTROL | SYNCHRONIZE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            FILE_OPEN,
+            FILE_DIRECTORY_FILE | NO_LINK,
+        )?;
+        let mut chain = vec![security_of(&itself)?];
+        let path = final_path(root)?;
+        for above in path.ancestors().skip(1) {
+            let folder = fs::OpenOptions::new()
+                .access_mode(READ_CONTROL)
+                .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+                .open(above)?;
+            chain.push(security_of(&folder)?);
+        }
+        Ok(renamable_chain(&chain))
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -895,6 +1194,35 @@ mod held {
             );
             assert!(root.read(Path::new(r"link\a.json"), 64).is_err());
             assert!(super::super::HeldRoot::open(&retail.join("link"), false).is_err());
+        }
+
+        /// A folder in the user's temp folder is the user's own: renamable.
+        #[test]
+        fn a_folder_the_user_owns_is_renamable_by_non_admins() {
+            let dir = tempfile::tempdir().unwrap();
+            let retail = dir.path().join("retail");
+            fs::create_dir_all(&retail).unwrap();
+            let held = super::super::HeldRoot::open(&retail, false).unwrap();
+            assert!(super::super::renamable_by_non_admins(&held).unwrap());
+        }
+
+        /// System folders only administrators can rename are accepted (their security is only
+        /// read).
+        #[test]
+        fn an_administrator_only_system_folder_is_not_renamable_by_non_admins() {
+            let windows = std::env::var_os("SystemRoot").expect("SystemRoot is set");
+            let mut folders = vec![Path::new(&windows).join("System32")];
+            if let Some(program_files) = std::env::var_os("ProgramFiles") {
+                folders.push(Path::new(&program_files).to_path_buf());
+            }
+            for folder in folders.into_iter().filter(|folder| folder.is_dir()) {
+                let held = super::super::HeldRoot::open(&folder, false).unwrap();
+                assert!(
+                    !super::super::renamable_by_non_admins(&held).unwrap(),
+                    "{}",
+                    folder.display()
+                );
+            }
         }
     }
 }
@@ -1058,5 +1386,176 @@ mod tests {
         fs::write(&path, b"12345").unwrap();
         assert!(read_limited(&path, 5).is_ok());
         assert!(read_limited(&path, 4).is_err());
+    }
+
+    // ---- N4: a retail folder users without administrator rights can rename ---------------
+
+    const ADMINS: &str = "S-1-5-32-544";
+    const SYSTEM: &str = "S-1-5-18";
+    const TRUSTED_INSTALLER: &str =
+        "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
+    const USERS: &str = "S-1-5-32-545";
+    const AUTHENTICATED: &str = "S-1-5-11";
+    const CREATOR_OWNER: &str = "S-1-3-0";
+    const PLAYER: &str = "S-1-5-21-1-2-3-1001";
+    const READ_EXECUTE: u32 = 0x0012_00A9;
+    const FULL: u32 = 0x001F_01FF;
+
+    fn ace(sid: &str, mask: u32) -> AceEntry {
+        AceEntry {
+            allow: true,
+            flags: 0,
+            mask,
+            sid: Some(sid.to_owned()),
+        }
+    }
+
+    fn inherit_only(sid: &str, mask: u32) -> AceEntry {
+        AceEntry {
+            flags: 0x0B,
+            ..ace(sid, mask)
+        }
+    }
+
+    fn deny(sid: &str, mask: u32) -> AceEntry {
+        AceEntry {
+            allow: false,
+            ..ace(sid, mask)
+        }
+    }
+
+    /// An administrator-only folder: owned by TrustedInstaller, users may read it.
+    fn locked() -> ObjectSecurity {
+        ObjectSecurity {
+            owner: Some(TRUSTED_INSTALLER.to_owned()),
+            dacl: Some(vec![
+                ace(TRUSTED_INSTALLER, FULL),
+                ace(ADMINS, FULL),
+                ace(SYSTEM, FULL),
+                inherit_only(SYSTEM, GENERIC_ALL_RIGHT),
+                ace(USERS, READ_EXECUTE),
+                inherit_only(USERS, GENERIC_READ_RIGHT | GENERIC_EXECUTE_RIGHT),
+                inherit_only(CREATOR_OWNER, GENERIC_ALL_RIGHT),
+            ]),
+        }
+    }
+
+    /// A volume root as Windows sets it up: users may create folders, and change what they
+    /// create (inherit-only), never delete a child.
+    fn volume_root() -> ObjectSecurity {
+        ObjectSecurity {
+            owner: Some(TRUSTED_INSTALLER.to_owned()),
+            dacl: Some(vec![
+                ace(ADMINS, FULL),
+                ace(SYSTEM, FULL),
+                ace(USERS, READ_EXECUTE),
+                ace(AUTHENTICATED, 0x0000_0004),
+                inherit_only(AUTHENTICATED, 0x0001_0000 | 0x0000_0002 | 0x0000_0001),
+            ]),
+        }
+    }
+
+    /// The retail folder, one folder above it, and the volume root.
+    fn chain(root: ObjectSecurity, above: ObjectSecurity) -> Vec<ObjectSecurity> {
+        vec![root, above, volume_root()]
+    }
+
+    fn with_ace(mut security: ObjectSecurity, entry: AceEntry) -> ObjectSecurity {
+        security.dacl.as_mut().unwrap().push(entry);
+        security
+    }
+
+    #[test]
+    fn an_administrator_only_chain_is_not_renamable() {
+        assert!(!renamable_chain(&chain(locked(), locked())));
+        // Deny ACEs are ignored, and so is anything inherit-only.
+        let denied = with_ace(locked(), deny(PLAYER, FULL));
+        assert!(!renamable_chain(&chain(denied, locked())));
+        let inherited = with_ace(locked(), inherit_only(PLAYER, FULL));
+        assert!(!renamable_chain(&chain(locked(), inherited)));
+        // A volume root's own folder (nothing above it) cannot be renamed.
+        assert!(!renamable_chain(&[volume_root()]));
+    }
+
+    #[test]
+    fn a_folder_or_a_folder_above_it_owned_by_a_user_is_renamable() {
+        let owned = |owner: Option<&str>| ObjectSecurity {
+            owner: owner.map(str::to_owned),
+            ..locked()
+        };
+        assert!(renamable_chain(&chain(owned(Some(PLAYER)), locked())));
+        assert!(renamable_chain(&chain(locked(), owned(Some(PLAYER)))));
+        assert!(renamable_chain(&chain(owned(None), locked())));
+        assert!(!renamable_chain(&chain(
+            owned(Some(ADMINS)),
+            owned(Some(SYSTEM))
+        )));
+        // The volume root's owner does not count: it cannot be renamed.
+        let mut chain = chain(locked(), locked());
+        chain[2].owner = Some(PLAYER.to_owned());
+        assert!(!renamable_chain(&chain));
+    }
+
+    #[test]
+    fn delete_or_a_dacl_or_owner_change_for_users_on_the_folder_or_above_is_renamable() {
+        for mask in [
+            DELETE_RIGHT,
+            WRITE_DAC_RIGHT,
+            WRITE_OWNER_RIGHT,
+            GENERIC_ALL_RIGHT,
+            GENERIC_WRITE_RIGHT,
+            0x0013_01BF, // Modify
+        ] {
+            for sid in [USERS, AUTHENTICATED, PLAYER, CREATOR_OWNER] {
+                let open = with_ace(locked(), ace(sid, mask));
+                assert!(
+                    renamable_chain(&chain(open.clone(), locked())),
+                    "{sid} {mask:#x}"
+                );
+                assert!(renamable_chain(&chain(locked(), open)), "{sid} {mask:#x}");
+            }
+            for sid in [ADMINS, SYSTEM, TRUSTED_INSTALLER] {
+                let open = with_ace(locked(), ace(sid, mask));
+                assert!(!renamable_chain(&chain(open, locked())), "{sid} {mask:#x}");
+            }
+        }
+        // Writing into the folder alone is no rename.
+        let writable = with_ace(locked(), ace(USERS, 0x0012_0116));
+        assert!(!renamable_chain(&chain(writable, locked())));
+    }
+
+    #[test]
+    fn deleting_a_child_in_any_parent_up_to_the_volume_root_is_renamable() {
+        for mask in [FILE_DELETE_CHILD_RIGHT, GENERIC_ALL_RIGHT, FULL] {
+            let parent = with_ace(locked(), ace(USERS, mask));
+            assert!(renamable_chain(&chain(locked(), parent)), "{mask:#x}");
+            let mut chain = chain(locked(), locked());
+            chain[2] = with_ace(volume_root(), ace(AUTHENTICATED, mask));
+            assert!(renamable_chain(&chain), "{mask:#x}");
+        }
+        // On the retail folder itself, FILE_DELETE_CHILD only reaches its contents.
+        let root = with_ace(locked(), ace(USERS, FILE_DELETE_CHILD_RIGHT));
+        assert!(!renamable_chain(&chain(root, locked())));
+    }
+
+    #[test]
+    fn a_null_dacl_or_an_unreadable_trustee_is_renamable() {
+        let null = ObjectSecurity {
+            dacl: None,
+            ..locked()
+        };
+        assert!(renamable_chain(&chain(null.clone(), locked())));
+        assert!(renamable_chain(&chain(locked(), null.clone())));
+        let mut chain_null_root = chain(locked(), locked());
+        chain_null_root[2] = null;
+        assert!(renamable_chain(&chain_null_root));
+        let unknown = with_ace(
+            locked(),
+            AceEntry {
+                sid: None,
+                ..ace(ADMINS, DELETE_RIGHT)
+            },
+        );
+        assert!(renamable_chain(&chain(unknown, locked())));
     }
 }

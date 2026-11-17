@@ -1234,6 +1234,10 @@ sha256 and size.
   user" case below; the health check (8) catches accidental changes and the anti-cheat protects
   the running game. Code-signing the client exe matters more here, since antivirus heuristics are
   stricter about executables under `AppData`.
+- **A player swapping a folder of theirs in under the elevated quarantine**: the machine records
+  name the retail folder by path only, so the helper refuses a retail folder that users without
+  administrator rights can rename, or below a folder they can rename (13.1 step 5); the cleanup of
+  such a folder runs unelevated, with the player's own rights.
 - **Out of scope**: local administrators, malware running as the user, players modifying their
   own install on purpose (the health check and the lobby CRC check handle that).
 
@@ -1346,7 +1350,20 @@ need administrator rights into one prompt is in [`LAUNCHER_LIFECYCLE.md`](LAUNCH
    (`cleanup::stage_request`, `<staging>\quarantine.json`) and adds the helper job
    `quarantine_legacy_files`, always last in the batch ([`LAUNCHER_LIFECYCLE.md`](LAUNCHER_LIFECYCLE.md)).
    The helper accepts only a folder the machine's records name for that game (or, with
-   `--data-dir`, a folder inside the sandbox), checks every file again against the folder's
+   `--data-dir`, a folder inside the sandbox). It then holds the folder and refuses it, moving
+   nothing and reading no inventory, when users without administrator rights can rename it or a
+   folder above it (`fsutil::renamable_by_non_admins`, in the sandbox too): the machine records
+   hold no folder identity, so a folder of the player's could otherwise have been renamed into
+   the recorded path before it was held. It reads the owner and DACL of the held folder through
+   its handle, and of each folder above it up to the volume root by the handle's final path, and
+   refuses when a folder below the volume root has an owner other than Administrators, SYSTEM or
+   TrustedInstaller, or an ALLOW ACE applying to that folder itself (not inherit-only) gives
+   another SID `DELETE`, `WRITE_DAC`, `WRITE_OWNER`, `GENERIC_WRITE` or `GENERIC_ALL`; when a
+   parent up to and including the volume root gives another SID `FILE_DELETE_CHILD` (or
+   `GENERIC_WRITE` / `GENERIC_ALL`); on a NULL DACL; or when any of it cannot be read. DENY ACEs
+   are ignored, which only refuses more. Such a folder is the player's to clean: the elevated step
+   is only used when the player cannot write the folder. The helper then checks every file again
+   against the folder's
    inventory and `delete_before_update` (it cannot re-derive the v2 lists), moves them with the
    same function and writes `<staging>\quarantine-result.json`; `cleanup::finish_elevated` then
    records it. A declined prompt leaves the files and the record untouched, so the cleanup is
