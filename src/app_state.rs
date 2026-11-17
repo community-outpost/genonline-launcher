@@ -18,9 +18,12 @@ use crate::{
     },
     restart,
     settings::{
+        client::read_client_anticheat,
         ini::IniDocument,
         json::{Channel, ClientsConfig, GameSettingsFile, LauncherSettingsFile, SettingsError},
     },
+    updater::v2::{ClientFolders, V2Game},
+    v2_home::{self, ActiveProfile, HomePath},
     version::{self, PatchStatus},
 };
 use serde::{Deserialize, Serialize};
@@ -1196,6 +1199,51 @@ impl LauncherState {
             options: self.options,
             use_test_client: self.use_test_client(),
             settings: settings.as_ref(),
+            offline,
+            pending_restart: pending,
+        })
+    }
+}
+
+impl LauncherState {
+    /// Play by the home's path (PATCH_FORMAT 13.2): the v2 client of the active profile
+    /// ([`Self::plan_play_v2`]) for [`HomePath::V2`], else the legacy [`Self::plan_play`],
+    /// unchanged (a first v2 install still plays legacy until it finished).
+    pub fn plan_route(
+        &self,
+        paths: &AppPaths,
+        game_args: &[OsString],
+        offline: bool,
+        route: &HomePath,
+    ) -> Result<LaunchPlan, LaunchError> {
+        match route.v2_play() {
+            Some(profile) => self.plan_play_v2(paths, game_args, offline, profile),
+            None => self.plan_play(paths, game_args, offline),
+        }
+    }
+
+    /// The v2 launch (6.8): `client\<profile channel>\<game>\` of the home's game, the profile
+    /// file for `-packs`, this game folder for `-setCwd`, client.json's anti-cheat, and the
+    /// options, offline flag and pending restart of the legacy Play.
+    pub fn plan_play_v2(
+        &self,
+        paths: &AppPaths,
+        game_args: &[OsString],
+        offline: bool,
+        profile: &ActiveProfile,
+    ) -> Result<LaunchPlan, LaunchError> {
+        let game = V2Game::from(v2_home::HOME_GAME);
+        let client = ClientFolders::new(paths, &profile.channel, game)
+            .map_err(|_| LaunchError::ExecutableMissing(game.client_exe()))?;
+        let anticheat = read_client_anticheat(&paths.client_json());
+        let pending = restart::pending_now(&paths.pending_restart()).map(|p| p.component);
+        process::plan_launch_v2(&process::V2LaunchInputs {
+            client: &client,
+            profile_file: &profile.file,
+            retail_dir: &self.game_dir,
+            anticheat: &anticheat,
+            incoming_args: game_args,
+            options: self.options,
             offline,
             pending_restart: pending,
         })
@@ -2457,6 +2505,64 @@ mod tests {
         assert!(monitor.poll());
         assert!(monitor.poll());
         assert!(!monitor.poll(), "three quiet polls end the session");
+    }
+
+    /// With `content_format` `legacy` (the shipped configuration) the home's check and Play are
+    /// exactly the legacy ones: no v2 check, and Play plans the legacy client from the game
+    /// folder even when a v2 client is installed.
+    #[test]
+    fn the_legacy_content_format_keeps_the_legacy_check_and_play() {
+        let settings = UpdaterSettings::load().unwrap();
+        assert_eq!(
+            settings.content_format,
+            crate::config::ContentFormat::Legacy
+        );
+        let game = game();
+        fs::write(game.path().join("GeneralsOnlineZH_60.exe"), "inert").unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let v2_client = paths.client_folders().join("live").join("zerohour");
+        fs::create_dir_all(&v2_client).unwrap();
+        fs::write(v2_client.join("genonline_zerohour.exe"), "inert").unwrap();
+        let profile =
+            v2_home::active_profile(&paths, &LauncherSettingsFile::default(), v2_home::HOME_GAME);
+        let route = v2_home::decide(
+            crate::updater::v2::enabled(&settings),
+            &crate::updater::v2::DescribeOutcome::NoClient,
+            &crate::updater::v2::Gate::Legacy,
+            profile,
+        );
+        assert_eq!(route, HomePath::Legacy);
+        assert!(!route.runs_v2_check());
+        let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
+        let plan = state.plan_route(&paths, &[], false, &route).unwrap();
+        assert_eq!(plan, state.plan_play(&paths, &[], false).unwrap());
+        assert_eq!(plan.exe_name, "GeneralsOnlineZH_60.exe");
+        assert_eq!(plan.working_dir, game.path());
+    }
+
+    #[test]
+    fn a_v2_route_plays_the_client_of_the_profile_channel() {
+        let game = game();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let client = paths.client_folders().join("stage").join("zerohour");
+        fs::create_dir_all(&client).unwrap();
+        fs::write(client.join("genonline_zerohour.exe"), "inert").unwrap();
+        let profile = ActiveProfile {
+            id: "stage-generalsmd".into(),
+            channel: "stage".into(),
+            file: paths.profiles().join("stage-generalsmd.json"),
+        };
+        let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
+        let plan = state
+            .plan_route(&paths, &[], false, &HomePath::V2(profile.clone()))
+            .unwrap();
+        assert_eq!(plan.exe_name, "genonline_zerohour.exe");
+        assert_eq!(plan.exe_path, client.join("genonline_zerohour.exe"));
+        assert_eq!(plan.working_dir, game.path());
+        assert!(plan.args.iter().any(|a| a == profile.file.as_os_str()));
+        assert!(plan.args.iter().any(|a| a == game.path().as_os_str()));
     }
 
     #[test]

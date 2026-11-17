@@ -33,7 +33,9 @@ use generals_online_prototype::{
         journal::Recovery,
         manifest, prepare, result,
         runtime::{self as vcdownload, RuntimePackage},
+        v2::{self, InstallError, Outcome, Target, V2Client, V2Game},
     },
+    v2_home::{self, HomePath, UpdateInputs, V2UpdateError},
     vcruntime::{self, RuntimeAction, RuntimeStatus},
     version::{self, PatchStatus},
 };
@@ -159,6 +161,16 @@ struct Shared {
     install_cancel: Option<Cancel>,
     install_finished: Option<install::Finished>,
     install_error: String,
+    /// PATCH_FORMAT v2 (S8): the path the home's game takes, from the last check (`Legacy` until
+    /// then and whenever `content_format` is `legacy`).
+    v2_route: HomePath,
+    /// The last valid v2 target, for "Update and play" and the legacy cleanup.
+    v2_target: Option<Box<Target>>,
+    /// The legacy cleanup is running (Play waits for it).
+    v2_cleanup_running: bool,
+    /// The elevated legacy cleanup was offered in this run: it is not asked again until the next
+    /// start.
+    v2_cleanup_asked: bool,
 }
 
 type State = Rc<RefCell<Shared>>;
@@ -710,9 +722,17 @@ fn dispatch(ui: &App, state: &State, event: Event) {
                 spawn_home_refresh(ui, state);
                 spawn_runtime_check(ui, state);
                 spawn_eac_inspect(ui, state);
+                // After the game exited: the once-only legacy cleanup may be due (S9).
+                spawn_v2_cleanup(ui, state);
             }
             Effect::CheckUpdates => spawn_update_check(ui, state),
-            Effect::StartUpdate { repair } => spawn_update(ui, state, repair),
+            Effect::StartUpdate { repair } => {
+                if state.borrow().v2_route.runs_v2_check() {
+                    spawn_v2_update(ui, state, repair);
+                } else {
+                    spawn_update(ui, state, repair);
+                }
+            }
             Effect::CancelUpdate => {
                 if let Some(cancel) = &state.borrow().update_cancel {
                     cancel.cancel();
@@ -813,7 +833,7 @@ fn create_update_client(paths: &AppPaths, settings: &UpdaterSettings) -> Option<
 /// the server gate and the identities decide whether an update is required. Afterwards the
 /// patch-notes link is resolved.
 fn spawn_update_check(ui: &App, state: &State) {
-    let (client, settings, game_dir, documents, runtime) = {
+    let (client, settings, game_dir, documents, runtime, paths) = {
         let s = state.borrow();
         let Some(launcher) = &s.launcher else {
             return;
@@ -824,6 +844,7 @@ fn spawn_update_check(ui: &App, state: &State) {
             launcher.game_dir.clone(),
             s.paths.documents_data().to_path_buf(),
             s.runtime.clone(),
+            s.paths.clone(),
         )
     };
     let task = runtime.spawn(async move {
@@ -849,8 +870,30 @@ fn spawn_update_check(ui: &App, state: &State) {
                 RecoveryCheck::NeedsElevation
             }
         };
+        // PATCH_FORMAT 13.2: which path the home's game takes (`-describe` runs here).
+        let (route_paths, route_settings) = (paths.clone(), settings.clone());
+        let route =
+            tokio::task::spawn_blocking(move || v2_home::route(&route_paths, &route_settings))
+                .await
+                .unwrap_or(HomePath::Legacy);
+        let budget = client
+            .as_ref()
+            .map_or(V2_CHECK_BUDGET, |client| client.check_budget());
+        match &route {
+            HomePath::LauncherTooOld(_) => return (recovery, route, CheckDone::LauncherTooOld),
+            HomePath::V2(profile) | HomePath::FirstInstall(profile) => {
+                let outcome = v2_home::check(&settings, &paths, &profile.channel, budget).await;
+                let needed = match &outcome {
+                    Outcome::Valid(target) => v2_home::update_needed(&paths, target),
+                    _ => false,
+                };
+                return (recovery, route, CheckDone::V2(outcome, needed));
+            }
+            HomePath::Legacy => {}
+        }
+        let legacy = |check| (recovery, HomePath::Legacy, CheckDone::Legacy(check));
         let Some(client) = client else {
-            return (recovery, None);
+            return legacy(None);
         };
         // The whole check (manifest, gate) gives up after the client's budget: every CDN's
         // budget plus the gate's plus a margin, larger than the worst failover path (30 s with
@@ -860,11 +903,11 @@ fn spawn_update_check(ui: &App, state: &State) {
             Ok(Ok(check)) => check,
             Ok(Err(error)) => {
                 log::warning(updater::AREA, &format!("Update check failed: {error}"));
-                return (recovery, None);
+                return legacy(None);
             }
             Err(_) => {
                 log::warning(updater::AREA, "Update check timed out");
-                return (recovery, None);
+                return legacy(None);
             }
         };
         let (game, gate_settings, gate_check) = (game_dir.clone(), settings.clone(), check.clone());
@@ -907,19 +950,49 @@ fn spawn_update_check(ui: &App, state: &State) {
             }
             None => None,
         };
-        (recovery, Some((check, required, identity, patch_notes)))
+        legacy(Some(Box::new((check, required, identity, patch_notes))))
     });
     let (weak, state) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
         let outcome = task.await;
         let Some(ui) = weak.upgrade() else { return };
-        let Ok((recovery, check)) = outcome else {
+        let Ok((recovery, route, done)) = outcome else {
             dispatch(&ui, &state, Event::UpdateCheckFailed);
             return;
         };
         if recovery != RecoveryCheck::Clean {
             dispatch(&ui, &state, Event::Recovery(recovery));
         }
+        state.borrow_mut().v2_route = route;
+        let check = match done {
+            CheckDone::Legacy(check) => check.map(|check| *check),
+            CheckDone::LauncherTooOld => {
+                dispatch(&ui, &state, Event::LauncherTooOld);
+                return;
+            }
+            CheckDone::V2(outcome, needed) => {
+                let language = state.borrow().session.language;
+                state.borrow_mut().v2_target = match &outcome {
+                    Outcome::Valid(target) => Some(target.clone()),
+                    _ => None,
+                };
+                let event = v2_home::check_event(&outcome, |_| needed, language);
+                if let Some(Event::UpdateChecked(Some(offer))) = &event {
+                    log::info(
+                        v2_home::AREA,
+                        &format!("Update available: client {}", offer.version),
+                    );
+                }
+                // No trusted keys (never with v2 enabled): the legacy path.
+                let event = event.unwrap_or_else(|| {
+                    state.borrow_mut().v2_route = HomePath::Legacy;
+                    Event::UpdateCheckFailed
+                });
+                dispatch(&ui, &state, event);
+                spawn_v2_cleanup(&ui, &state);
+                return;
+            }
+        };
         match check {
             Some((check, required, identity, patch_notes)) => {
                 let size = check.manifest.size;
@@ -939,6 +1012,172 @@ fn spawn_update_check(ui: &App, state: &State) {
                 dispatch(&ui, &state, Event::PatchNotes(patch_notes));
             }
             None => dispatch(&ui, &state, Event::UpdateCheckFailed),
+        }
+    });
+}
+
+/// The v2 check's budget when there is no legacy update client to take it from.
+const V2_CHECK_BUDGET: Duration = Duration::from_secs(60);
+
+/// The legacy check: the manifest, whether an update is required, the release identity and the
+/// patch notes.
+type LegacyCheck = (ManifestCheck, bool, String, Option<PatchNotes>);
+
+/// What the update check found, by the home's path.
+enum CheckDone {
+    /// The legacy manifest check (`None`: it failed).
+    Legacy(Option<Box<LegacyCheck>>),
+    /// The v2 check and whether an update is needed (6.1 step 6).
+    V2(Outcome, bool),
+    /// The installed v2 client needs a newer launcher (13.2).
+    LauncherTooOld,
+}
+
+/// The v2 update (PATCH_FORMAT 6.2 to 6.4, 13.1): the last valid target (a repair or a retry
+/// checks again), then adopt, install, profiles and the first-run import (`v2_home::update`).
+/// Nothing needs elevation. It keeps "Downloading" (with Cancel) while it runs, then reports
+/// like the launcher's own install: `InstallingHere`, then `UpdateInstalled` (the check runs
+/// again), or `UpdateFailed`.
+fn spawn_v2_update(ui: &App, state: &State, repair: bool) {
+    let cancel = Cancel::new();
+    let (settings, paths, target, retail, channel, table, runtime, height, budget) = {
+        let mut s = state.borrow_mut();
+        s.update_cancel = Some(cancel.clone());
+        let channel = match &s.v2_route {
+            HomePath::V2(profile) | HomePath::FirstInstall(profile) => profile.channel.clone(),
+            _ => {
+                let launcher_json = v2_home::read_launcher_json(&s.paths);
+                v2_home::active_profile(&s.paths, &launcher_json, v2_home::HOME_GAME).channel
+            }
+        };
+        let launcher = s.launcher.as_ref();
+        (
+            s.updater.clone(),
+            s.paths.clone(),
+            if repair { None } else { s.v2_target.clone() },
+            launcher.map(|l| l.game_dir.clone()).unwrap_or_default(),
+            channel,
+            s.table.clone(),
+            s.runtime.clone(),
+            launcher.map_or(0, |l| u32::try_from(l.options.height).unwrap_or(0)),
+            s.updates
+                .as_ref()
+                .map_or(V2_CHECK_BUDGET, |client| client.check_budget()),
+        )
+    };
+    let handle = runtime.clone();
+    // `install_target` is not `Send` (it borrows the process check): it runs on a blocking
+    // thread that drives it on the runtime.
+    let task = runtime.spawn_blocking(move || {
+        handle.block_on(async {
+            if v2_home::any_game_running(table.as_ref(), &paths) {
+                return Err(V2UpdateError::Install(InstallError::GameRunning));
+            }
+            let client = V2Client::from_settings(&settings)
+                .map_err(|error| V2UpdateError::Install(InstallError::Unreachable(error)))?;
+            let target = match target {
+                Some(target) => target,
+                None => match v2_home::check(&settings, &paths, &channel, budget).await {
+                    Outcome::Valid(target) => target,
+                    other => return Err(V2UpdateError::Check(other)),
+                },
+            };
+            let inputs = UpdateInputs {
+                paths: &paths,
+                client: &client,
+                target: &target,
+                retail: &retail,
+                height,
+                processes: &v2::client_folder::SystemProcesses,
+                free_space: &updater::diskspace::SystemFreeSpace,
+                cancel: &cancel,
+            };
+            v2_home::update(&inputs)
+                .await
+                .map_err(V2UpdateError::Install)
+        })
+    });
+    let (weak, state) = (ui.as_weak(), state.clone());
+    let _ = slint::spawn_local(async move {
+        let outcome = task.await;
+        let Some(ui) = weak.upgrade() else { return };
+        let language = state.borrow().session.language;
+        state.borrow_mut().update_cancel = None;
+        let error = match outcome {
+            Ok(Ok(_)) => {
+                if !repair {
+                    // "Update and play": once the check confirms the release.
+                    state.borrow_mut().auto_launch = true;
+                }
+                dispatch(&ui, &state, Event::InstallingHere);
+                dispatch(&ui, &state, Event::UpdateInstalled);
+                return;
+            }
+            Ok(Err(error)) => error,
+            Err(error) => {
+                V2UpdateError::Install(InstallError::Io(std::io::Error::other(error.to_string())))
+            }
+        };
+        log::warning(v2_home::AREA, &format!("The v2 update failed: {error:?}"));
+        for event in v2_home::update_failure_events(&error, language) {
+            dispatch(&ui, &state, event);
+        }
+    });
+}
+
+/// The once-only legacy cleanup (PATCH_FORMAT 13.1 step 5, S9) on the v2 path, after the v2
+/// client started once and while no game runs nor an update installs (`v2_home::cleanup_now`).
+/// The elevated variant is offered at most once per launcher run.
+fn spawn_v2_cleanup(ui: &App, state: &State) {
+    let (paths, settings, target, retail, table, runtime, may_elevate) = {
+        let mut s = state.borrow_mut();
+        // Once the elevated cleanup was offered, the next one is at the next start.
+        if s.v2_cleanup_running || s.v2_cleanup_asked || s.page.game_running || s.page.busy() {
+            return;
+        }
+        if s.v2_route.v2_play().is_none() {
+            return;
+        }
+        let (Some(target), Some(launcher)) = (s.v2_target.clone(), s.launcher.as_ref()) else {
+            return;
+        };
+        let retail = launcher.game_dir.clone();
+        if !v2_home::launched_once(&s.paths, target.pointer.game)
+            || v2::cleanup::record(&s.paths, target.pointer.game).is_some()
+        {
+            return;
+        }
+        s.v2_cleanup_running = true;
+        (
+            s.paths.clone(),
+            s.updater.clone(),
+            target,
+            retail,
+            s.table.clone(),
+            s.runtime.clone(),
+            !s.v2_cleanup_asked,
+        )
+    };
+    let handle = runtime.spawn_blocking(move || {
+        v2_home::cleanup_now(
+            &paths,
+            &retail,
+            &target,
+            &settings,
+            table.as_ref(),
+            may_elevate,
+            &RunasElevator,
+        )
+    });
+    let (weak, state) = (ui.as_weak(), state.clone());
+    let _ = slint::spawn_local(async move {
+        let asked = handle.await.unwrap_or(false);
+        let mut s = state.borrow_mut();
+        s.v2_cleanup_running = false;
+        s.v2_cleanup_asked |= asked;
+        drop(s);
+        if let Some(ui) = weak.upgrade() {
+            apply_page(&ui, &state.borrow());
         }
     });
 }
@@ -1570,18 +1809,23 @@ fn enter_launcher(ui: &App, state: &State) {
     });
     state.borrow_mut().timers = vec![process_timer, refresh_timer];
     // First process check, then the page starts: it loads the stats unless the game runs.
-    let (monitor, runtime, minimum) = {
+    let (monitor, runtime, minimum, paths) = {
         let s = state.borrow();
         (
             s.monitor.clone(),
             s.runtime.clone(),
             s.updater.game_runtime.minimum_version.clone(),
+            s.paths.clone(),
         )
     };
     // The runtime is read with the first process check, so the home knows it from the start
-    // (and the previous helper's report below can attach to it).
-    let handle =
-        runtime.spawn_blocking(move || (monitor.poll(), vcruntime::detect_system(&minimum)));
+    // (and the previous helper's report below can attach to it). Before that, and so before the
+    // first check, the v2 store, pack and client folders recover from an interrupted update
+    // (PATCH_FORMAT 6.3 step 4; logged, never blocking).
+    let handle = runtime.spawn_blocking(move || {
+        v2_home::recover_at_startup(&paths);
+        (monitor.poll(), vcruntime::detect_system(&minimum))
+    });
     let (weak, shared) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
         let (running, runtime_status) = handle.await.unwrap_or((false, RuntimeStatus::Missing));
@@ -2230,6 +2474,10 @@ fn run() -> Result<(), String> {
         install_cancel: None,
         install_finished: None,
         install_error: String::new(),
+        v2_route: HomePath::Legacy,
+        v2_target: None,
+        v2_cleanup_running: false,
+        v2_cleanup_asked: false,
     }));
     refresh(&ui, &state.borrow());
     if start_in_launcher {
@@ -2988,19 +3236,28 @@ fn launch_game(ui: &App, shared: &State) {
         let s = shared.borrow();
         let language = s.session.language;
         let Some(launcher) = &s.launcher else { return };
-        if !s.page.can_play() {
+        // The legacy cleanup moves files of the game folder: Play waits for it.
+        if !s.page.can_play() || s.v2_cleanup_running {
             return;
         }
         // Spec 9.1: the map cache is checked before every launch (the game is not running here).
         mapcache::repair_automatically(s.paths.documents_data(), false);
-        // Offline (server unavailable) launches without Easy Anti-Cheat (spec 13.5).
-        launcher
-            .plan_play(&s.paths, &s.game_args, s.page.offline())
-            .and_then(|plan| s.monitor.launch(&plan, &SystemSpawner))
-            .map_err(|error| {
-                log::error("Game", "Game launch failed", &error);
-                text::HomeError::launch(&error, language)
-            })
+        // Offline (server unavailable) launches without Easy Anti-Cheat (spec 13.5). The v2
+        // client starts from its folder with the active profile (PATCH_FORMAT 6.8); legacy Play
+        // is unchanged.
+        let launched = launcher
+            .plan_route(&s.paths, &s.game_args, s.page.offline(), &s.v2_route)
+            .and_then(|plan| s.monitor.launch(&plan, &SystemSpawner));
+        v2_home::after_launch(
+            &s.paths,
+            &s.v2_route,
+            V2Game::from(v2_home::HOME_GAME),
+            &launched,
+        );
+        launched.map_err(|error| {
+            log::error("Game", "Game launch failed", &error);
+            text::HomeError::launch(&error, language)
+        })
     };
     match outcome {
         Ok(()) => {

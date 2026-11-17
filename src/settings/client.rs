@@ -36,6 +36,16 @@ pub fn read_eos_p2p(path: &Path) -> bool {
     }
 }
 
+/// The anti-cheat provider the client uses (6.8): the first entry of `plugins.anticheat`;
+/// `genonline_anticheat` when the file, the key or the list is missing, empty or unusable.
+pub fn read_client_anticheat(path: &Path) -> String {
+    let first = match read_at(path, &ANTICHEAT_PATH) {
+        Some(Value::Array(list)) => list.first().and_then(Value::as_str).map(str::to_owned),
+        _ => None,
+    };
+    first.unwrap_or_else(|| ANTICHEAT_BUILT_IN.to_owned())
+}
+
 /// Turns EOS P2P on (appends `genonline_eos` to `plugins.transport` when it is missing) or off
 /// (removes every `genonline_eos` entry), keeping the other entries, every other key and the key
 /// order. A missing file is created with `schema_version`. A file the launcher cannot safely edit

@@ -233,7 +233,7 @@ pub struct StartupRecovery {
     pub partial_packs: usize,
 }
 
-/// Start-up recovery of the v2 store and pack folders (7.1, 6.4), for B3 to call before any
+/// Start-up recovery of the v2 store and pack folders (7.1, 6.4), called by the home before any
 /// install: clears `store\tmp\` ([`ObjectStore::clear_tmp`]) and deletes every interrupted pack
 /// build of both games. A pack folder that is a link or junction is skipped (logged), never
 /// followed. Client folders recover per channel and game with [`ClientFolders::recover`].

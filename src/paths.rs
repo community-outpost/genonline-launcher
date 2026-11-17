@@ -250,6 +250,12 @@ impl AppPaths {
         self.local_root.join("cleanup.json")
     }
 
+    /// `v2-home.json`, beside `cleanup.json`: the home's once-only v2 facts per game, the first-run
+    /// settings import that ran and the v2 client that started once (`crate::v2_home`).
+    pub fn v2_home_state(&self) -> PathBuf {
+        self.local_root.join("v2-home.json")
+    }
+
     /// `control-bar-pro.json`: which Control Bar Pro files the launcher installed.
     pub fn control_bar_state(&self) -> PathBuf {
         self.local_root.join("control-bar-pro.json")

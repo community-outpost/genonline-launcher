@@ -1285,6 +1285,16 @@ pub fn update_error_text(error: &UpdateError, language: Language) -> String {
     }
 }
 
+/// PATCH_FORMAT 6.6: the v2 check's answer could not be verified (invalid), so Play is blocked
+/// until a Retry verifies it.
+pub fn update_unverified_text(language: Language) -> String {
+    tr!(
+        language,
+        "The update could not be verified. Retry, or try again later."
+    )
+    .to_owned()
+}
+
 fn disk_full_text(language: Language) -> &'static str {
     tr!(
         language,

@@ -10,24 +10,26 @@
 //! served, must verify with a release key), with fallback per request over all bases. Only a
 //! fully valid check stores the pointer's `sequence` ([`SequenceStore`]).
 //!
-//! Phase A builds the check only: nothing in the home or the install calls it, the legacy
-//! `manifest.json` path is unchanged, and `content_format` stays `legacy` in the shipped
-//! configuration. v2 is [`enabled`] only when the configuration says `v2` **and** both
-//! compiled-in key lists ([`RELEASE_KEYS`], [`CHANNEL_KEYS`]) hold a key; they ship empty.
+//! Phase A builds the check; `content_format` stays `legacy` in the shipped configuration, where
+//! the legacy `manifest.json` path is unchanged. v2 is [`enabled`] only when the configuration
+//! says `v2` **and** both compiled-in key lists ([`RELEASE_KEYS`], [`CHANNEL_KEYS`]) hold a key;
+//! they ship empty.
 //!
-//! Phase B1 adds, still as a library nobody calls: the hard-link store and the manifest cache
+//! Phase B1 adds the hard-link store and the manifest cache
 //! ([`store`]), the object download ([`V2Client::fetch_objects`], zstd), and the client release
 //! folder build, swap and start-up recovery ([`client_folder`]). Phase B2 adds the official packs:
 //! their scope (checked by [`parse_pack`]), the variant and option selection and the pack release
 //! folders with `current.json` ([`packs`]), the pack manifest cache, and the whole-target install
 //! (packs first, the client last) with the start-up recovery entry point ([`install`]). Not built
-//! yet: the channel switch, user and map packs, profiles, starting the game from the client folder
-//! and the `execrc_60` consistency check (13.3), which this check never consults.
+//! yet: the channel switch, user and map packs and the `execrc_60` consistency check (13.3), which
+//! this check never consults.
 //!
 //! Phase B3 makes everything per channel and game: the pointer path and its `game` field, the
 //! stored sequence and the client folders (`client\<channel>\<game>\`). Channel names are any
 //! safe segment (`live`, `stage`, `dev`). [`describe()`] runs the client's `-describe` and
-//! [`use_v2`] is the 13.2 gate that picks the client to start.
+//! [`use_v2`] is the 13.2 gate that picks the client to start. The home calls all of it through
+//! `crate::v2_home` (T6): the check, the install, the start-up recovery, adopt and the cleanup;
+//! the game starts from the client folder (`process::plan_launch_v2`).
 //!
 //! The parsing and classification functions are pure (bytes, trusted keys, stored sequence, the
 //! current time and this launcher's version); [`V2Client`] does the HTTP part.
@@ -148,7 +150,7 @@ pub fn parse_key_list(text: &str) -> Result<Vec<PublicKey>, String> {
 }
 
 /// v2 is used only when `content_format` is `v2` and both compiled-in key lists hold a key
-/// (PATCH_FORMAT 13.2; phase A: nothing calls the check yet).
+/// (PATCH_FORMAT 13.2).
 pub fn enabled(settings: &UpdaterSettings) -> bool {
     enabled_with(settings, &TrustedKeys::compiled_in().unwrap_or_default())
 }
@@ -462,7 +464,7 @@ impl Outcome {
     }
 
     /// The home's event for this outcome: only "launcher too old" has one
-    /// (`main_page::Event::LauncherTooOld`; phase A dispatches nothing).
+    /// (`main_page::Event::LauncherTooOld`; the home sends it through `v2_home::check_event`).
     pub fn launcher_event(&self) -> Option<crate::main_page::Event> {
         matches!(self, Self::LauncherTooOld(_)).then_some(crate::main_page::Event::LauncherTooOld)
     }

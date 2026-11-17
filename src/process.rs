@@ -609,9 +609,9 @@ pub struct V2LaunchInputs<'a> {
 /// `-setCwd "<retail folder>"` and `-packs "<profile file>"` unless already given, then
 /// [`build_args`] (`-win`, `-xres`, `-yres`). No `-launcher-token`.
 ///
-/// The working directory is the client folder. This is an assumption until the release
-/// session's Easy Anti-Cheat test with the retail folder as working directory reports; the game
-/// itself resolves its data through `-setCwd`.
+/// The working directory is the retail game folder, as 6.8 says. The Easy Anti-Cheat launcher
+/// resolves its `executable` against its own folder, not the working directory (tested with
+/// start_protected_game 1.9.4), and the game resolves its data through `-setCwd`.
 pub fn plan_launch_v2(inputs: &V2LaunchInputs<'_>) -> Result<LaunchPlan, LaunchError> {
     let easy_anticheat = !inputs.offline && inputs.anticheat.eq_ignore_ascii_case(ANTICHEAT_EOS);
     if easy_anticheat && let Some(component) = &inputs.pending_restart {
@@ -643,7 +643,7 @@ pub fn plan_launch_v2(inputs: &V2LaunchInputs<'_>) -> Result<LaunchPlan, LaunchE
     Ok(LaunchPlan {
         exe_name,
         exe_path,
-        working_dir: folder,
+        working_dir: inputs.retail_dir.to_path_buf(),
         args: build_args(&args, &inputs.options),
         easy_anticheat,
         offline: inputs.offline,
@@ -1725,12 +1725,14 @@ mod tests {
     }
 
     #[test]
-    fn v2_working_dir_is_the_client_folder() {
+    fn v2_working_dir_is_the_retail_folder_for_both_clients() {
         use crate::{detect::Game, profiles::Builtin};
         let fx = v2_fixture(Builtin::Stage, Game::ZeroHour);
-        let plan = plan_launch_v2(&v2_inputs(&fx, "genonline_anticheat", &[], false)).unwrap();
-        assert_eq!(plan.working_dir, fx.client.current());
-        assert_ne!(plan.working_dir, fx.retail);
+        for anticheat in ["genonline_anticheat", "genonline_eos"] {
+            let plan = plan_launch_v2(&v2_inputs(&fx, anticheat, &[], false)).unwrap();
+            assert_eq!(plan.working_dir, fx.retail, "{anticheat}");
+            assert_eq!(plan.exe_path.parent(), Some(fx.client.current().as_path()));
+        }
     }
 
     #[test]

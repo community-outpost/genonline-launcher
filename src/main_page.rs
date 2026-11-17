@@ -342,6 +342,12 @@ pub enum Event {
     UpdateChecked(Option<Offer>),
     /// The manifest could not be loaded.
     UpdateCheckFailed,
+    /// PATCH_FORMAT 6.6: the v2 check found an answer that could not be verified (invalid). Play
+    /// is blocked with Retry, which checks and installs again; the explicit "Play offline" stays
+    /// while the server is unreachable.
+    UpdateCheckInvalid {
+        message: String,
+    },
     /// "Update and play" or "Retry update".
     UpdateRequested,
     /// Options > Troubleshooting > Repair installation (spec 4.6).
@@ -771,6 +777,22 @@ impl MainPage {
                     self.update = Update::ServiceUnavailable;
                 }
             }
+            Event::UpdateCheckInvalid { message } => {
+                self.check_in_flight = false;
+                // A failure, a pending recovery or a running update keeps its own state.
+                if !matches!(
+                    self.update,
+                    Update::Failed { .. } | Update::RecoveryNeeded | Update::JournalUnusable
+                ) && !self.update.in_progress()
+                {
+                    self.update = Update::Failed {
+                        offer: None,
+                        message,
+                        stage: FailureStage::Prepare,
+                        restored: true,
+                    };
+                }
+            }
             Event::UpdateRequested => {
                 if self.game_running || self.busy() || self.launcher_blocks() {
                     return effects;
@@ -1086,6 +1108,11 @@ impl MainPage {
             }
             Event::LauncherTooOld => {
                 self.launcher_too_old = true;
+                // From the game check (PATCH_FORMAT 6.7): that check is over.
+                self.check_in_flight = false;
+                if self.update == Update::Checking {
+                    self.update = Update::Idle;
+                }
                 self.start_launcher_check(&mut effects);
             }
         }
@@ -2087,6 +2114,65 @@ mod tests {
         assert!(stuck.reduce(Event::LauncherCheckFailed).is_empty());
         stuck.reduce(Event::StatsFailed);
         assert_eq!(stuck.secondary(), (Secondary::PlayOffline, true));
+    }
+
+    #[test]
+    fn an_unverified_v2_answer_blocks_play_with_retry() {
+        // PATCH_FORMAT 6.6 "invalid": Play is blocked, Retry checks and installs again.
+        let mut page = entered();
+        page.reduce(stats());
+        assert_eq!(
+            page.reduce(Event::LauncherChecked(None)),
+            [Effect::CheckUpdates]
+        );
+        assert!(page.check_in_flight);
+        assert!(
+            page.reduce(Event::UpdateCheckInvalid {
+                message: "not verified".into(),
+            })
+            .is_empty()
+        );
+        assert!(!page.check_in_flight);
+        assert!(matches!(
+            &page.update,
+            Update::Failed {
+                offer: None,
+                message,
+                stage: FailureStage::Prepare,
+                restored: true,
+            } if message == "not verified"
+        ));
+        assert_eq!(page.primary(), (Primary::Retry, true));
+        // Online, nothing but Retry; never an automatic start.
+        assert_eq!(page.secondary(), (Secondary::None, false));
+        assert_eq!(page.auto_launch(), AutoLaunch::Cancel);
+        assert_eq!(
+            page.clone().reduce(Event::UpdateRequested),
+            [Effect::StartUpdate { repair: true }]
+        );
+        // The server unreachable: the explicit "Play offline".
+        page.reduce(Event::StatsFailed);
+        assert_eq!(page.secondary(), (Secondary::PlayOffline, true));
+        // A recovery state is not replaced.
+        let mut recovery = entered();
+        recovery.reduce(Event::Recovery(RecoveryCheck::NeedsElevation));
+        recovery.reduce(Event::UpdateCheckInvalid {
+            message: "x".into(),
+        });
+        assert_eq!(recovery.update, Update::RecoveryNeeded);
+    }
+
+    #[test]
+    fn launcher_too_old_from_the_game_check_ends_that_check() {
+        let mut page = entered();
+        page.reduce(stats());
+        page.reduce(Event::LauncherChecked(None));
+        assert!(page.check_in_flight);
+        assert_eq!(page.reduce(Event::LauncherTooOld), [Effect::CheckLauncher]);
+        assert!(!page.check_in_flight);
+        assert_eq!(page.update, Update::Idle);
+        page.reduce(Event::LauncherChecked(None));
+        assert_eq!(page.primary(), (Primary::RetryLauncher, true));
     }
 
     #[test]

@@ -982,6 +982,10 @@ msgid "The update could not be installed"
 msgstr ""
 
 #: src/text.rs
+msgid "The update could not be verified. Retry, or try again later."
+msgstr ""
+
+#: src/text.rs
 msgid "The update service is unavailable. Try again later."
 msgstr ""
 

@@ -599,7 +599,7 @@ shipped, so nothing is migrated from it.)
 
 | Path | Owner |
 |---|---|
-| `%LOCALAPPDATA%\GeneralsOnline\` | one folder for the launcher exe (`GenOnlineLauncher.exe`) and its data: `launcher.json` (implemented), `launcher-ui.json`, `queue.json`, `Logs\`, `Updates\`, `content-channels.json` (the highest v2 channel pointer `sequence` accepted per channel, PATCH_FORMAT 5.4; implemented, written only by the v2 check, which nothing calls yet), and rev. 3 `client\`, `packs\`, `store\` |
+| `%LOCALAPPDATA%\GeneralsOnline\` | one folder for the launcher exe (`GenOnlineLauncher.exe`) and its data: `launcher.json` (implemented), `launcher-ui.json`, `queue.json`, `Logs\`, `Updates\`, `content-channels.json` (the highest v2 channel pointer `sequence` accepted per channel, PATCH_FORMAT 5.4; implemented, written only by the v2 check, which the home runs when `content_format` is `v2`), and rev. 3 `client\`, `packs\`, `store\` |
 | `HKCU\…\Uninstall\GeneralsOnline` | the uninstall entry |
 | `launcher.json` `game_folder` | the game folder the player confirmed (planned; `HKCU\Software\GeneralsOnline\InstallPath` is no longer read) |
 | Retail game folder, Documents data folder | the game and the player; the launcher writes there only as today |

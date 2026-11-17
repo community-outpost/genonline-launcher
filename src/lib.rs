@@ -45,6 +45,7 @@ pub mod tls;
 pub mod unelevated;
 pub mod uninstall;
 pub mod updater;
+pub mod v2_home;
 pub mod vcruntime;
 pub mod version;
 

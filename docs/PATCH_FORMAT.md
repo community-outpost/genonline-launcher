@@ -537,8 +537,7 @@ list every release ever published, append-only:
 6. An update is required for each component whose installed release differs from the target, or
    whose quick verify (8) finds a managed file changed.
 
-**Implemented (phase A):** steps 2 to 4 as a library, `updater::v2` (`V2Client::check`), not yet
-called by the home or the install. The pointer and its `.minisig`, then the client manifest
+**Implemented (phase A):** steps 2 to 4 as a library, `updater::v2` (`V2Client::check`). The pointer and its `.minisig`, then the client manifest
 (`.minisig` required) and each official pack manifest (`.minisig` verified when served, a 404
 means none) are fetched with fallback per request over all bases: https only, no redirects, no
 proxy, 64 KiB for pointers, 16 MiB for manifests, connect 10 s, total 20 s per pointer or
@@ -554,8 +553,23 @@ check). Phase B3 makes the check per channel and game (`V2Client::check(channel,
 (a missing, unknown or other game is invalid), and `content-channels.json` holds
 `{"<channel>": {"<game>": <sequence>}}`. Any safe channel name is accepted (`live`, `stage`,
 `dev`). Not built: reading the manifest cache (each check fetches the manifests; phase B1 caches
-and re-verifies them, 7.1), the scope check of 3.1 and 3.2, and steps 1, 5 and 6. Phase B1 builds
-6.2 and 6.3 as a library; 6.4 on is phase B2 and B3.
+and re-verifies them, 7.1), the scope check of 3.1 and 3.2, step 5, and the quick verify of step
+6. Phase B1 builds 6.2 and 6.3 as a library; 6.4 on is phase B2 and B3.
+
+**Implemented (phase B3, T6):** the home runs the check (`crate::v2_home`). The home's game is
+Zero Hour (the home has no game picker). Before each check the home decides its path
+(`v2_home::route`, 13.2): with v2 enabled it reads the active profile (`launcher.json`
+`active_profile`, else the official built-in; a missing, unreadable or other-game profile falls
+back to the official one; no usable channel means `live`), runs the installed client's
+`-describe` and the gate. `Gate::V2` checks, updates and plays through v2 on the profile's
+channel; `Gate::LauncherTooOld` sends `Event::LauncherTooOld`; no client yet (`NoClient`) runs
+the v2 check and offers the first v2 install while Play stays legacy until it finished; any
+other legacy gate, and `content_format` `legacy`, keep the legacy check, update and Play
+unchanged. Step 1 is that profile's channel; step 6 compares the installed client release
+(`ClientFolders::installed`) and each official pack's `current.json` (id and manifest sha256)
+with the target: any difference is the offer "Update and play" (the client release id, the size
+of every listed file). The check runs off the UI thread within the legacy check's budget (a
+timeout is unreachable).
 
 ### 6.2 Download
 
@@ -602,8 +616,7 @@ plan (`install_target`).
    They are the only elevated steps of an update.
 
 **Implemented (phase B1):** steps 1 to 4 as a library, `updater::v2::ClientFolders` and
-`client_folder::install_client` (cache the manifest, download, build, swap); nothing calls them
-yet and the game still starts from the retail folder (B3). The build deletes an earlier
+`client_folder::install_client` (cache the manifest, download, build, swap). The build deletes an earlier
 `client\.<channel>-new\`, hard-links each file from its store body (a copy when linking fails,
 whose SHA-256 is then checked), checks every size, marks files read-only and writes
 `.genonline-release.json` (release id and manifest sha256) last: a folder is complete exactly when
@@ -643,7 +656,8 @@ refused like any other.
    so a client that needs a new `data_format` never starts against old packs.
 
 **Implemented (phase B2):** steps 1 to 3 and 5 as a library, `updater::v2::PackFolders` and
-`install::install_target`; nothing calls them yet (B3), and step 4 waits for profiles. The build
+`install::install_target`; the home's v2 update calls `install_target` (phase B3, T6), and step 4
+rewrites the profiles afterwards (`profiles::rewrite_pack_folder`). The build
 deletes an earlier `.<folder>.partial\`, fills it from the store exactly as the client build
 does (hard link, else a copy whose SHA-256 is checked; sizes checked; read-only), writes the
 identity file `.genonline-pack.json` last and renames the folder. A complete folder with the same
@@ -682,7 +696,17 @@ and pack manifests (each with fallback over all bases) is the result of the chec
 whose `.minisig` cannot be fetched counts as unreachable; a pointer signed by a trusted key that
 fails a field rule (ids or names outside `[A-Za-z0-9._-]`, a `sha256` that is not 64 hex digits,
 a malformed `expires`, a pack named twice) is invalid. An object that fails its hash belongs to
-phase B. Nothing reacts to the outcome yet.
+phase B.
+
+**Implemented (phase B3, T6):** `v2_home::check_event` maps the outcome to the home's events:
+valid is `UpdateChecked` (the offer, or up to date); unreachable and stale are
+`UpdateCheckFailed`, the "update service unavailable" state where Play stays available; invalid is
+`UpdateCheckInvalid`, the "update failed, nothing was changed" state with the message "The update
+could not be verified. Retry, or try again later.": Play is blocked, Retry checks again (and
+installs a valid target), and "Play offline" is offered only while the server is unreachable,
+never started by itself; a too-old launcher is `LauncherTooOld` (6.7). A download or install
+failure of the v2 update is `UpdateFailed` with the legacy update's messages; the installed set
+stays as it was (`install_target`).
 
 | Class | Cases | Launcher behaviour |
 |---|---|---|
@@ -703,8 +727,7 @@ installed set, so offline and invalid both mean "cannot play yet".
 ### 6.7 Launcher too old
 
 An unknown `format` or `min_launcher` above our version: the check reports `LauncherTooOld` to the
-home (`main_page`; the event and its handling exist, the revision 3 check that sends it is not
-built yet), which runs the launcher's required self-update (LAUNCHER_LIFECYCLE §6) before
+home (`main_page::Event::LauncherTooOld`), which runs the launcher's required self-update (LAUNCHER_LIFECYCLE §6) before
 anything is applied. The game update, Repair and Play are blocked until the new launcher runs; when
 no newer launcher release can be found, the home offers **Retry launcher update** (it checks again)
 and an explicit "Play offline" only while the server is unreachable, the rule of mandatory updates.
@@ -713,8 +736,12 @@ then, since key rotation (11.1) ships through it.
 
 **Implemented (phase A):** an unknown `format` (pointer or manifest, read only after its signature
 or pin verified) or a `min_launcher` above this launcher is `Outcome::LauncherTooOld`;
-`Outcome::launcher_event` maps it to `main_page::Event::LauncherTooOld`, which nothing dispatches
-yet.
+`Outcome::launcher_event` maps it to `main_page::Event::LauncherTooOld`.
+
+**Implemented (phase B3, T6):** the home dispatches `Event::LauncherTooOld` when the v2 check is
+`LauncherTooOld` and when the installed client's `requires_launcher` is above this launcher
+(`Gate::LauncherTooOld`, 13.2). The event also ends the game check that sent it, so the home goes
+straight to the launcher's required self-update.
 
 Since the launcher's own release is checked before every game check anyway, 6.7 is normally only
 reached when a client release requires a launcher that is not published yet, or when the launcher
@@ -754,8 +781,9 @@ Easy Anti-Cheat (`client.json` anti-cheat `genonline_eos`) and online, otherwise
 `genonline_<game>.exe` (`genonline_anticheat`, or offline). The arguments are the forwarded
 ones, then `-setCwd "<retail game folder>"` and `-packs "<absolute profile file>"` (each only when
 not already given), then `-win`/`-xres`/`-yres`. No `-launcher-token` is passed (not agreed).
-The working directory is the client folder, an assumption until the Easy Anti-Cheat test with the
-retail folder as working directory reports. The legacy executables (`GeneralsOnlineZH*.exe`,
+The working directory is the retail game folder: the Easy Anti-Cheat launcher resolves its
+`executable` against its own folder, not the working directory (tested with start_protected_game
+1.9.4, working directory a retail folder and `C:\Windows`, both load). The legacy executables (`GeneralsOnlineZH*.exe`,
 `EAC_LaunchGeneralsOnline.exe`) are never renamed; the legacy launch is unchanged.
 `process::v2_client_running` tells whether a client of the game runs from any channel's folder.
 
@@ -858,8 +886,8 @@ Describing a client (`-describe`):
   within 10 s; a client still running then is killed. `DescribeOutcome::Described` needs exit 0
   and JSON with `schema_version` 1, `requires_launcher` (a string), `plugins.anticheat_interface`
   and `plugins.providers`; other keys are ignored. No exe is `NoClient`, any other exit or output
-  (more than 64 KiB included) is `Old`, a start error or the timeout is `Failed`. Nothing calls it
-  yet (the home wiring is a later B3 task).
+  (more than 64 KiB included) is `Old`, a start error or the timeout is `Failed`. The home runs
+  it before each check (`v2_home::route`, phase B3 T6).
 
 ## 7. Local storage, retention and replays
 
@@ -905,15 +933,16 @@ downloaded one (pinned sha256, release-key signature, every manifest check) and 
 fails. Every write, rename and delete goes through a guard: the path lies below the data root and
 no existing component between them is a link or junction; links inside a folder being deleted
 are removed, never followed. The check (6.1) does not read the cache yet. Not built: `packs\`,
-`index\`, `state.json` (the sequence stays in `content-channels.json`), clearing `tmp\` at
-start-up is a function (`ObjectStore::clear_tmp`) nothing calls yet, retention (7.2).
+`index\`, `state.json` (the sequence stays in `content-channels.json`), retention (7.2). Clearing
+`tmp\` at start-up is part of `install::recover_at_startup`.
 
 **Implemented (phase B2):** `packs\` for the official packs (3.2, 6.4) and
 `store\manifests\pack\<name>\<id>.json(+.minisig)`, written by the install with the exact bytes
 the check verified (a signature file only when one was served) and read back through the same
 checks as a downloaded manifest (pinned sha256, a cached signature must verify with a release key,
 every phase A and B2 pack check); a failing copy is deleted and refused. Start-up recovery of
-`store\tmp\` and pack builds is one function, `install::recover_at_startup`, for B3 to call; a
+`store\tmp\` and pack builds is one function, `install::recover_at_startup`, which the home calls at
+start-up (phase B3, T6); a
 partial build that is a link or junction is logged and skipped, never followed.
 
 **Implemented (phase B3):** `client\` and `packs\` are keyed by game as above (3.1, 3.2), and
@@ -946,10 +975,10 @@ link or junction on the way).
      and its INI CRC is matched against `stack_crc` of the channel's pointer history and the
      `crc.ini` of the indexed official pack releases;
    - no match: "This replay was recorded with a version or mods the launcher doesn't know."
-2. Fetch any missing release: build `client\releases\<id>\` and the pack release folders as in
-   6.3 and 6.4, without swapping anything.
-3. Start `client\releases\<id>\genonline_zerohour.exe` (or the live folder, if it is that
-   release) with `-setCwd`, the replay, and a temporary pack list file of the profile format
+2. Fetch any missing release: build `client\<channel>\releases\<game>\<id>\` and the pack release
+   folders as in 6.3 and 6.4, without swapping anything.
+3. Start `client\<channel>\releases\<game>\<id>\genonline_<game>.exe` (or the channel's
+   `client\<channel>\<game>\` folder, if it is that release) with `-setCwd`, the replay, and a temporary pack list file of the profile format
    passed with `-packs` that points at the recorded pack folders. The replay uses the player's
    own `Options.ini` and `client.json`. A client release
    without `-setCwd` cannot run outside the game folder, so replays from those releases are
@@ -1229,7 +1258,7 @@ is best-effort.
 How the launcher installs itself, runs onboarding, queues these steps and batches the ones that
 need administrator rights into one prompt is in [`LAUNCHER_LIFECYCLE.md`](LAUNCHER_LIFECYCLE.md).
 
-1. No `client\live.json`. Fetch the pointer, the client manifest, the official pack manifests and
+1. No `client\<channel>\<game>.json`. Fetch the pointer, the client manifest, the official pack manifests and
    the indexes (online needed; offline, the legacy check and Play continue as today).
 2. **Adopt:** hash the Generals Online files in the retail game folder and in
    `GeneralsOnlineGameData/`. Files matching the target client or an official pack release are
@@ -1257,8 +1286,8 @@ need administrator rights into one prompt is in [`LAUNCHER_LIFECYCLE.md`](LAUNCH
    "Generals Online (official)" active. This is the step that switches the player to
    `client.json`. `settings.json` is left in place for the C# launcher (13.2).
 
-   **Implemented (phase B3, T4):** `settings::import::import_settings` as a library; nothing
-   calls it yet. Nothing moves to `Options.ini` while question 13 is open: every section and
+   **Implemented (phase B3, T4):** `settings::import::import_settings` as a library, called by
+   the home after the first v2 install (T6, below). Nothing moves to `Options.ini` while question 13 is open: every section and
    unknown key goes into `client.json` under the same names, merged key by key into objects
    `client.json` already has, and every key it already has is kept. `plugins.anticheat`
    `easyanticheat` becomes `["genonline_eos"]` (and adds `genonline_eos` to `transport`),
@@ -1301,6 +1330,28 @@ need administrator rights into one prompt is in [`LAUNCHER_LIFECYCLE.md`](LAUNCH
    the failed files per game, and that game is never cleaned up again.
 6. Files Control Bar Pro installed through an earlier launcher are removed as today
    (`controlbar.rs`); Control Bar Pro returns as an interface pack once published in this format.
+
+**Implemented (phase B3, T6):** the home runs these steps through `crate::v2_home` when v2 is in
+use (13.2) and its "Update and play" installs a target. Step 1 is the v2 check of 6.1; with no
+record `client\<channel>\<game>.json` the update first adopts (step 2), then installs the target
+(step 3, `install_target`), then writes both built-in profiles from the installed packs
+(`profiles::write_builtins`) and rewrites every profile entry of a pack whose folder changed
+(`profiles::rewrite_pack_folder`, 6.4 step 4). Step 4 runs once per game, after its first
+successful v2 install: `import_settings(settings.json, client.json)`; when
+`use_community_data_patch` was false there, a player profile "Imported settings" (a duplicate of
+the official one with `community_patch` off) is made and set active, but only when the game's
+target has a `community_patch` pack that the pointer does not mark mandatory (otherwise one line
+is logged); without it the official profile is made active. That the import ran is recorded per
+game in `%LOCALAPPDATA%\GeneralsOnline\v2-home.json` (`settings_imported`), beside
+`cleanup.json`, so it never runs again, even after a failure (logged). No step needs elevation.
+Step 5 waits for the v2 client: after a v2 Play whose process started, the home records the
+game in `v2-home.json` (`launched_once`); from then on, whenever the home has a valid target, no
+game process runs (by name, and any process from a v2 client folder) and no update installs, it
+calls `cleanup::run_cleanup` with `launched_once`. A writable retail folder is cleaned in the
+launcher; one that needs administrator rights is cleaned by setup's administrator job run
+(`--apply-jobs` with the one job `quarantine_legacy_files`), offered at most once per launcher
+run when the game has just closed or a check found the target; a declined prompt leaves the files
+and the next launcher run offers it again. Play waits while the cleanup moves files.
 
 ### 13.2 Coexistence with the legacy format
 
