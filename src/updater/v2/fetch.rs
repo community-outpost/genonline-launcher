@@ -3,9 +3,9 @@
 //! Content-Length and while streaming, a connect timeout and a total time per request.
 
 use super::{
-    AREA, MAX_POINTER_BYTES, MAX_RELEASE_BYTES, MAX_SIGNATURE_BYTES, Outcome, PackPin, Pointer,
-    SequenceStore, SignedBytes, Target, TrustedKeys, Verdict, classify_pointer, parse_client,
-    parse_pack, pointer_shaped, safe_segment, sha256_matches,
+    AREA, MAX_POINTER_BYTES, MAX_RELEASE_BYTES, MAX_SIGNATURE_BYTES, Outcome, PackManifest,
+    PackPin, Pointer, SequenceStore, SignedBytes, Target, TrustedKeys, Verdict, classify_pointer,
+    parse_client, parse_pack, pointer_shaped, safe_segment, sha256_matches,
 };
 use crate::{config::UpdaterSettings, selfupdate::Version, updater::client::USER_AGENT};
 use chrono::{DateTime, Utc};
@@ -287,6 +287,7 @@ impl V2Client {
             verdict => return verdict.into_outcome(|_| unreachable!("handled above")),
         };
         let mut packs = Vec::with_capacity(pointer.packs.len());
+        let mut pack_manifests = Vec::with_capacity(pointer.packs.len());
         for pin in &pointer.packs {
             let PackPin { name, id, .. } = pin;
             let path = format!("v2/releases/pack/{name}/{id}.json");
@@ -296,7 +297,10 @@ impl V2Client {
                 })
                 .await
             {
-                Verdict::Valid((pack, _, _)) => packs.push(pack),
+                Verdict::Valid((pack, body, signature)) => {
+                    packs.push(pack);
+                    pack_manifests.push(PackManifest { body, signature });
+                }
                 verdict => return verdict.into_outcome(|_| unreachable!("handled above")),
             }
         }
@@ -306,6 +310,7 @@ impl V2Client {
             client,
             client_manifest,
             packs,
+            pack_manifests,
         }))
     }
 

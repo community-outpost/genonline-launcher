@@ -90,7 +90,7 @@ impl ClientProcesses for SystemProcesses {
 }
 
 /// How a file is linked from the store; tests replace it to force the copy fallback.
-type Linker<'a> = &'a dyn Fn(&Path, &Path) -> io::Result<()>;
+pub(super) type Linker<'a> = &'a dyn Fn(&Path, &Path) -> io::Result<()>;
 
 /// The client folders of one channel.
 #[derive(Clone, Debug)]
@@ -111,12 +111,12 @@ fn write_identity(path: &Path, installed: &Installed) -> io::Result<()> {
 }
 
 /// A real folder (not a link or junction).
-fn is_folder(path: &Path) -> bool {
+pub(super) fn is_folder(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
         && !fsutil::is_reparse_point(path).unwrap_or(true)
 }
 
-fn exists(path: &Path) -> bool {
+pub(super) fn exists(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
 }
 
@@ -187,6 +187,12 @@ impl ClientFolders {
         is_folder(folder).then(|| read_identity(&file)).flatten()
     }
 
+    /// The release `client\<channel>\` holds, from its identity file; `None` when there is no
+    /// complete client folder.
+    pub fn current_release(&self) -> Option<Installed> {
+        self.identity(&self.current())
+    }
+
     /// `client\.<channel>-new\` is a complete build; the release it holds.
     pub fn staged(&self) -> Option<Installed> {
         self.identity(&self.staging())
@@ -227,47 +233,15 @@ impl ClientFolders {
         self.remove(&staging, store)?;
         fs::create_dir_all(&staging)?;
         self.guard(&staging)?;
-        let identity_key = windows_key(IDENTITY_FILE);
-        let mut report = BuildReport::default();
-        for file in &release.files {
-            check_cancel(cancel)?;
-            let name = v2_checked_name(&file.path).map_err(InstallError::Unsafe)?;
-            if windows_key(&name) == identity_key {
-                return Err(InstallError::Unsafe(format!(
-                    "{:?} is reserved for the launcher",
-                    file.path
-                )));
-            }
-            let body = store.verified_body(&file.sha256, file.size)?;
-            let target = staging.join(&name);
-            self.guard(&target)?;
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            self.guard(&target)?;
-            if link(&body, &target).is_ok() {
-                report.linked += 1;
-            } else {
-                fs::copy(&body, &target)?;
-                let actual = fsutil::sha256_file_hex_upper(&target)?;
-                if !actual.eq_ignore_ascii_case(&file.sha256) {
-                    remove_tree(&self.root, &target)?;
-                    return Err(InstallError::Integrity(format!(
-                        "the copy of {:?} has SHA-256 {actual}, not {}",
-                        file.path, file.sha256
-                    )));
-                }
-                report.copied += 1;
-            }
-            let length = fs::symlink_metadata(&target)?.len();
-            if length != file.size {
-                return Err(InstallError::Integrity(format!(
-                    "{:?} has {length} bytes, not {}",
-                    file.path, file.size
-                )));
-            }
-            make_read_only(&target)?;
-        }
+        let report = populate(
+            &self.root,
+            store,
+            &staging,
+            &release.files,
+            &[IDENTITY_FILE],
+            cancel,
+            link,
+        )?;
         check_cancel(cancel)?;
         write_identity(&staging.join(IDENTITY_FILE), &installed)?;
         Ok(report)
@@ -425,6 +399,63 @@ impl ClientFolders {
         }
         Ok(outcome)
     }
+}
+
+/// Fills `folder` (created, empty) with `files` from the store (6.3 step 1, 6.4 steps 1-2): each
+/// file is hard-linked from its body, or copied and its SHA-256 checked; every size is checked;
+/// files are read-only. A file named like one of `reserved` (the launcher's identity files) is
+/// refused. Every path passes [`guard`].
+pub(super) fn populate<'a>(
+    root: &Path,
+    store: &ObjectStore,
+    folder: &Path,
+    files: impl IntoIterator<Item = &'a super::FileEntry>,
+    reserved: &[&str],
+    cancel: &Cancel,
+    link: Linker<'_>,
+) -> Result<BuildReport, InstallError> {
+    let reserved: Vec<String> = reserved.iter().map(|name| windows_key(name)).collect();
+    let mut report = BuildReport::default();
+    for file in files {
+        check_cancel(cancel)?;
+        let name = v2_checked_name(&file.path).map_err(InstallError::Unsafe)?;
+        if reserved.contains(&windows_key(&name)) {
+            return Err(InstallError::Unsafe(format!(
+                "{:?} is reserved for the launcher",
+                file.path
+            )));
+        }
+        let body = store.verified_body(&file.sha256, file.size)?;
+        let target = folder.join(&name);
+        guard(root, &target)?;
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        guard(root, &target)?;
+        if link(&body, &target).is_ok() {
+            report.linked += 1;
+        } else {
+            fs::copy(&body, &target)?;
+            let actual = fsutil::sha256_file_hex_upper(&target)?;
+            if !actual.eq_ignore_ascii_case(&file.sha256) {
+                remove_tree(root, &target)?;
+                return Err(InstallError::Integrity(format!(
+                    "the copy of {:?} has SHA-256 {actual}, not {}",
+                    file.path, file.sha256
+                )));
+            }
+            report.copied += 1;
+        }
+        let length = fs::symlink_metadata(&target)?.len();
+        if length != file.size {
+            return Err(InstallError::Integrity(format!(
+                "{:?} has {length} bytes, not {}",
+                file.path, file.size
+            )));
+        }
+        make_read_only(&target)?;
+    }
+    Ok(report)
 }
 
 /// Everything for one client release after a valid check: cache the verified manifest (7.1),

@@ -16,16 +16,23 @@
 //!
 //! Phase B1 adds, still as a library nobody calls: the hard-link store and the manifest cache
 //! ([`store`]), the object download ([`V2Client::fetch_objects`], zstd), and the client release
-//! folder build, swap and start-up recovery ([`client_folder`]). Not built yet: packs on disk, the
-//! channel switch, user pack sources, starting the game from the client folder and the
-//! `execrc_60` consistency check (13.3), which this check never consults.
+//! folder build, swap and start-up recovery ([`client_folder`]). Phase B2 adds the official packs:
+//! their scope (checked by [`parse_pack`]), the variant and option selection and the pack release
+//! folders with `current.json` ([`packs`]), the pack manifest cache, and the whole-target install
+//! (packs first, the client last) with the start-up recovery entry point ([`install`]). Not built
+//! yet: the channel switch, user and map packs, profiles, starting the game from the client folder
+//! and the `execrc_60` consistency check (13.3), which this check never consults.
 //!
 //! The parsing and classification functions are pure (bytes, trusted keys, stored sequence, the
 //! current time and this launcher's version); [`V2Client`] does the HTTP part.
 
 pub mod client_folder;
 mod fetch;
+pub mod install;
 mod objects;
+pub mod packs;
+#[cfg(test)]
+mod packs_tests;
 pub mod store;
 #[cfg(test)]
 mod store_tests;
@@ -34,7 +41,12 @@ mod tests;
 
 pub use client_folder::{ClientFolders, ClientProcesses, Installed, Recovery, Swapped};
 pub use fetch::{Timing, V2Client};
+pub use install::{
+    PackInstalled, PackSettings, StartupRecovery, TargetInstalled, install_target,
+    recover_at_startup,
+};
 pub use objects::ObjectReport;
+pub use packs::{PackChoice, PackFolders, PackRecord, Selection, select};
 pub use store::{CachedManifest, InstallError, ObjectStore};
 
 use crate::{
@@ -171,9 +183,23 @@ pub struct FileEntry {
 /// A pack variant or option: an id and its files (5.2).
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct FileSet {
+    /// A safe segment, unique among the release's variants (or options).
     pub id: String,
     #[serde(default)]
     pub files: Vec<FileEntry>,
+    /// Variants: the vertical resolutions it fits (inclusive).
+    #[serde(default)]
+    pub fits: Option<Fits>,
+    /// Options: on unless the player turned it off.
+    #[serde(default)]
+    pub default: bool,
+}
+
+/// The game resolutions a variant fits (5.2), by height, inclusive.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub struct Fits {
+    pub min_height: u32,
+    pub max_height: u32,
 }
 
 /// The client release a pointer pins.
@@ -240,9 +266,13 @@ pub struct PackRelease {
     /// From the pointer (5.4: honoured only there).
     pub mandatory: bool,
     pub data_format: u64,
+    /// The pinned SHA-256 of the manifest's exact bytes (lowercase hex).
+    pub manifest_sha256: String,
     pub files: Vec<FileEntry>,
     pub variants: Vec<FileSet>,
     pub options: Vec<FileSet>,
+    /// Normalized (`\` separators): an exact path, or `dir\**` (3.4). Only `generals_online`.
+    pub exclude: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -264,6 +294,8 @@ struct RawRelease {
     variants: Vec<FileSet>,
     #[serde(default)]
     options: Vec<FileSet>,
+    #[serde(default)]
+    exclude: Vec<String>,
 }
 
 /// What the check found: the target client release and the official packs.
@@ -276,6 +308,15 @@ pub struct Target {
     /// The client manifest's exact bytes and signature, for the manifest cache (7.1).
     pub client_manifest: SignedBytes,
     pub packs: Vec<PackRelease>,
+    /// The exact bytes of each pack manifest, in the order of `packs`, for the cache (7.1).
+    pub pack_manifests: Vec<PackManifest>,
+}
+
+/// A pack manifest's exact bytes and its `.minisig`, when one was served.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackManifest {
+    pub body: Vec<u8>,
+    pub signature: Option<Vec<u8>>,
 }
 
 /// A document's exact bytes and its detached `.minisig`.
@@ -795,11 +836,20 @@ pub fn parse_pack(
             raw.files.iter().chain(sets.flat_map(|set| &set.files)),
             &what,
         )?;
+        packs::check_sets(&raw.variants, &raw.options)
+            .map_err(|e| invalid(format!("{what}: {e}")))?;
+        let sets = raw.variants.iter().chain(&raw.options);
+        let exclude = packs::check_scope(
+            &pin.name,
+            raw.files.iter().chain(sets.flat_map(|set| &set.files)),
+            &raw.exclude,
+        )
+        .map_err(|e| invalid(format!("{what}: {e}")))?;
         let lower = |sets: Vec<FileSet>| -> Vec<FileSet> {
             sets.into_iter()
                 .map(|set| FileSet {
-                    id: set.id,
                     files: lowercase_hashes(set.files),
+                    ..set
                 })
                 .collect()
         };
@@ -808,9 +858,11 @@ pub fn parse_pack(
             id: raw.id,
             mandatory: pin.mandatory,
             data_format,
+            manifest_sha256: pin.sha256.to_ascii_lowercase(),
             files: lowercase_hashes(raw.files),
             variants: lower(raw.variants),
             options: lower(raw.options),
+            exclude,
         })
     };
     checked().map_or_else(Verdict::from, Verdict::Valid)

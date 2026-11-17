@@ -5,7 +5,8 @@
 //! that base; a mismatch deletes the part and tries the next base; when every base that answered
 //! served a wrong body, it is an integrity failure (6.6). Four objects download at a time, with
 //! the phase A rules (https only, no redirects, no proxy, connect timeout) and an idle timeout
-//! instead of a total time. Not resumable per object yet: an interrupted object starts over.
+//! instead of a total time. Not resumable per object yet: an interrupted object starts over. A
+//! panic inside the decoder counts as a corrupt object on that base (phase B2).
 
 use super::{
     FileEntry, V2Client,
@@ -145,6 +146,33 @@ fn decode_into(
     let file = writer.into_inner().map_err(|e| e.into_error())?;
     file.sync_all()?;
     Ok(())
+}
+
+/// [`decode_into`], with a panic inside the decoder (ruzstd panics on some malformed frames
+/// instead of returning an error) turned into a corrupt object on this base, so the next base is
+/// tried and the other downloads go on. The part file is closed by the unwind; the caller deletes
+/// it like any failed attempt.
+fn decode_caught(
+    receiver: mpsc::Receiver<Vec<u8>>,
+    part: PathBuf,
+    size: u64,
+    sha256: String,
+) -> Result<(), Attempt> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        #[cfg(test)]
+        test_hooks::maybe_panic(&sha256);
+        decode_into(receiver, part, size, sha256.clone())
+    }))
+    .unwrap_or_else(|payload| {
+        let detail = payload
+            .downcast_ref::<&str>()
+            .map(|s| (*s).to_owned())
+            .or_else(|| payload.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "a panic".into());
+        Err(Attempt::Corrupt(format!(
+            "the zstd decoder failed on the object: {detail}"
+        )))
+    })
 }
 
 impl V2Client {
@@ -333,7 +361,7 @@ impl V2Client {
         let (sender, receiver) = mpsc::channel::<Vec<u8>>(8);
         let decoder = {
             let (part, sha256, size) = (part.to_path_buf(), sha256.to_owned(), file.size);
-            tokio::task::spawn_blocking(move || decode_into(receiver, part, size, sha256))
+            tokio::task::spawn_blocking(move || decode_caught(receiver, part, size, sha256))
         };
         let mut received = 0u64;
         let streamed: Result<(), Attempt> = loop {
@@ -361,11 +389,53 @@ impl V2Client {
         };
         // The end of the channel ends the decoder; wait for it so the part is closed.
         drop(sender);
-        let decoded = decoder
-            .await
-            .map_err(|join| Attempt::Stop(InstallError::Io(io::Error::other(join.to_string()))))?;
+        let decoded = decoder.await.map_err(|join| {
+            if join.is_panic() {
+                Attempt::Corrupt("the zstd decoder failed on the object".into())
+            } else {
+                Attempt::Stop(InstallError::Io(io::Error::other(join.to_string())))
+            }
+        })?;
         streamed?;
         decoded?;
         Ok(received)
+    }
+}
+
+/// Tests make the decoder panic for a chosen object a number of times.
+#[cfg(test)]
+pub(super) mod test_hooks {
+    use std::{
+        collections::HashMap,
+        sync::{Mutex, OnceLock},
+    };
+
+    fn panics() -> &'static Mutex<HashMap<String, usize>> {
+        static PANICS: OnceLock<Mutex<HashMap<String, usize>>> = OnceLock::new();
+        PANICS.get_or_init(Default::default)
+    }
+
+    /// The next `times` decodes of `sha256` panic.
+    pub fn panic_on(sha256: &str, times: usize) {
+        panics()
+            .lock()
+            .unwrap()
+            .insert(sha256.to_ascii_lowercase(), times);
+    }
+
+    pub(super) fn maybe_panic(sha256: &str) {
+        let fire = {
+            let mut panics = panics().lock().unwrap();
+            match panics.get_mut(sha256) {
+                Some(left) if *left > 0 => {
+                    *left -= 1;
+                    true
+                }
+                _ => false,
+            }
+        };
+        if fire {
+            panic!("simulated decoder panic");
+        }
     }
 }

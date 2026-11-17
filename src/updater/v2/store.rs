@@ -1,15 +1,16 @@
 //! The hard-link store (PATCH_FORMAT 7.1, phase B1): `store\files\<aa>\<sha256>` holds
 //! uncompressed, read-only bodies; a body enters only after its hash verified, by an atomic
 //! rename from `store\tmp\`; `store\manifests\client\<id>.json(+.minisig)` caches verified client
-//! manifests and is re-verified on every read.
+//! manifests and `store\manifests\pack\<name>\<id>.json(+.minisig)` official pack manifests
+//! (phase B2); both are re-verified against their pin on every read.
 //!
 //! Every path is the data root ([`AppPaths::local_root`]) plus fixed names, checked ids and hex
 //! hashes, and every write, rename or delete first passes [`guard`]: the path lies below the data
 //! root and no existing component between them is a link or junction (11.4).
 
 use super::{
-    AREA, ClientRelease, MAX_RELEASE_BYTES, MAX_SIGNATURE_BYTES, Pin, TrustedKeys, Verdict,
-    parse_client, safe_segment,
+    AREA, ClientRelease, MAX_RELEASE_BYTES, MAX_SIGNATURE_BYTES, PackPin, PackRelease, Pin,
+    TrustedKeys, Verdict, parse_client, parse_pack, safe_segment,
 };
 use crate::{
     fsutil,
@@ -186,10 +187,10 @@ impl VerifiedPart {
     }
 }
 
-/// What a cached client manifest read gave.
+/// What a cached client (or pack) manifest read gave.
 #[derive(Debug, PartialEq, Eq)]
-pub enum CachedManifest {
-    Valid(ClientRelease),
+pub enum CachedManifest<T = ClientRelease> {
+    Valid(T),
     Missing,
     /// It failed its pin, signature or checks (tampered or stale); it was deleted.
     Refused(String),
@@ -405,16 +406,109 @@ impl ObjectStore {
     }
 
     fn refuse(&self, pin: &Pin, body: &Path, signature: &Path, detail: String) -> CachedManifest {
+        self.refuse_cached(
+            &format!("client manifest {}", pin.id),
+            body,
+            signature,
+            detail,
+        )
+    }
+
+    fn refuse_cached<T>(
+        &self,
+        what: &str,
+        body: &Path,
+        signature: &Path,
+        detail: String,
+    ) -> CachedManifest<T> {
         crate::log::warning(
             AREA,
-            &format!(
-                "The cached client manifest {} is refused and deleted: {detail}",
-                pin.id
-            ),
+            &format!("The cached {what} is refused and deleted: {detail}"),
         );
         let _ = remove_tree(&self.root, body);
         let _ = remove_tree(&self.root, signature);
         CachedManifest::Refused(detail)
+    }
+
+    fn pack_manifest_paths(&self, name: &str, id: &str) -> io::Result<(PathBuf, PathBuf)> {
+        if !safe_segment(name) || !safe_segment(id) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{name:?} {id:?} is not a pack release"),
+            ));
+        }
+        let dir = self.dir.join("manifests").join("pack").join(name);
+        let body = dir.join(format!("{id}.json"));
+        let signature = dir.join(format!("{id}.json.minisig"));
+        guard(&self.root, &body)?;
+        guard(&self.root, &signature)?;
+        Ok((body, signature))
+    }
+
+    /// Caches an official pack manifest the check verified (its exact bytes, and its signature
+    /// when one was served; a stale signature file is removed when none was), atomically.
+    pub fn cache_pack_manifest(
+        &self,
+        name: &str,
+        id: &str,
+        body: &[u8],
+        signature: Option<&[u8]>,
+    ) -> io::Result<()> {
+        let (body_path, signature_path) = self.pack_manifest_paths(name, id)?;
+        match signature {
+            Some(signature) => fsutil::atomic_write(&signature_path, signature)?,
+            None => remove_tree(&self.root, &signature_path)?,
+        }
+        fsutil::atomic_write(&body_path, body)
+    }
+
+    /// The cached manifest of `pin`, re-checked like a downloaded one: the pinned sha256, the
+    /// signature when a cached one exists (a release key), and every phase A and B2 pack check
+    /// (scope included) for a client that loads `client_formats`. A failing copy is deleted and
+    /// refused.
+    pub fn cached_pack_manifest(
+        &self,
+        pin: &PackPin,
+        keys: &TrustedKeys,
+        launcher: Version,
+        client_formats: &[u64],
+    ) -> CachedManifest<PackRelease> {
+        let what = format!("pack manifest {} {}", pin.name, pin.id);
+        let Ok((body_path, signature_path)) = self.pack_manifest_paths(&pin.name, &pin.id) else {
+            return CachedManifest::Refused(format!("{what}: not a pack release"));
+        };
+        let body = match fsutil::read_limited(&body_path, MAX_RELEASE_BYTES) {
+            Ok(body) => body,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return CachedManifest::Missing;
+            }
+            Err(error) => {
+                return self.refuse_cached(&what, &body_path, &signature_path, error.to_string());
+            }
+        };
+        let signature = match fsutil::read_limited(&signature_path, MAX_SIGNATURE_BYTES) {
+            Ok(signature) => Some(signature),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => {
+                return self.refuse_cached(&what, &body_path, &signature_path, error.to_string());
+            }
+        };
+        match parse_pack(
+            &body,
+            signature.as_deref(),
+            pin,
+            keys,
+            launcher,
+            client_formats,
+        ) {
+            Verdict::Valid(release) => CachedManifest::Valid(release),
+            Verdict::LauncherTooOld(detail)
+            | Verdict::Stale(detail)
+            | Verdict::Unreachable(detail)
+            | Verdict::Invalid(detail) => {
+                self.refuse_cached(&what, &body_path, &signature_path, detail)
+            }
+        }
     }
 }
 

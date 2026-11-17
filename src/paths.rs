@@ -224,6 +224,12 @@ impl AppPaths {
         self.local_root.join("client")
     }
 
+    /// `packs\`: the PATCH_FORMAT v2 pack release folders (3.2, 6.4): `<name>\<folder>\`,
+    /// `<name>\.<folder>.partial\` and `<name>\current.json` (`updater::v2::packs`).
+    pub fn pack_folders(&self) -> PathBuf {
+        self.local_root.join("packs")
+    }
+
     /// `control-bar-pro.json`: which Control Bar Pro files the launcher installed.
     pub fn control_bar_state(&self) -> PathBuf {
         self.local_root.join("control-bar-pro.json")

@@ -192,6 +192,20 @@ The hard-link store that release folders link from is shared with the client (7.
   that lists `*.exe`, `*.dll`, `*.asi`, anti-cheat files or any path that escapes its folder is
   rejected.
 
+**Implemented (phase B2):** `updater::v2::packs` for the official packs (`AppPaths::pack_folders`,
+below the `--data-dir` sandbox when one is active). The client scope a pack may neither ship nor
+exclude is, case-insensitively: a file whose extension is `exe`, `dll`, `asi`, `sys`, `drv`,
+`ocx`, `cpl`, `scr`, `com`, `msi`, `bat`, `cmd`, `ps1`, `vbs` or `lnk` at any depth; anything
+below a top-level `plugins/`; any path component starting with `easyanticheat` or `eossdk`; the
+launcher's identity files `.genonline-release.json` and `.genonline-pack.json`. A wildcard or a
+character Windows forbids in a name is refused too. The check runs when the manifest is parsed
+(the check of 6.1 then fails as invalid) and again before an install downloads anything. A
+release folder is `packs\<name>\<id>\` for the plain choice (no variant, no option on) and
+`packs\<name>\<id>+<12 hex>\` otherwise, the hex being the start of the SHA-256 of the chosen
+variant and sorted options, so another choice of the same release gets its own folder.
+`current.json` holds `{"id", "sha256", "folder", "variant", "options"}`. Not built: `user\`,
+`maps\` and the profile pack list.
+
 ### 3.3 Pack kinds
 
 The launcher classifies every pack release from its **contents**, never from what its manifest
@@ -399,6 +413,15 @@ A Control Bar Pro style interface pack with variants and options:
 | `options` | Optional file sets the player turns on; `default` is the initial state. |
 | `files` | The files always in the release. `files`, every variant's and every option's files together must be unique case-insensitively and lie in pack scope (3.2). |
 
+**Implemented (phase B2):** `parse_pack` refuses a release whose paths leave the pack scope (3.2),
+an `exclude` on any official pack but `generals_online` (entries are exact paths or `dir/**`,
+under the same path rules), variant or option ids that are not safe names or repeat (ignoring
+case), and a `fits` with `min_height` above `max_height`. `packs::select` picks the variant: a
+pinned id that exists wins; else the first whose `fits` holds the height; else the nearest by
+height (the first on a tie; a variant without `fits` only when none has one); a release with
+variants always gets one. Options are the player's choice, else `default`; unknown ids are
+ignored.
+
 ### 5.3 Notes
 
 Notes are part of the manifest, so they are as authentic as the release and arrive before any
@@ -532,7 +555,9 @@ time). The response streams into `store\tmp\<token>.part` through the pure-Rust 
 different size or SHA-256 delete the part and try the next base; when every base that answered
 served a wrong object it is an integrity failure, when none answered it is unreachable. The first
 failure stops the other downloads; cancel stops at once. Not built: resuming an object (an
-interrupted object starts over), packs (B2).
+interrupted object starts over). Phase B2: a panic inside the decoder counts as a corrupt object
+on that base (the next base is tried), and the official packs' files join the client's in one
+plan (`install_target`).
 
 ### 6.3 Client: build and swap (no elevation)
 
@@ -581,6 +606,25 @@ again afterwards.
    writes pack state while a game process runs.
 5. Official packs are installed before the client is swapped, and the client is swapped last,
    so a client that needs a new `data_format` never starts against old packs.
+
+**Implemented (phase B2):** steps 1 to 3 and 5 as a library, `updater::v2::PackFolders` and
+`install::install_target`; nothing calls them yet (B3), and step 4 waits for profiles. The build
+deletes an earlier `.<folder>.partial\`, fills it from the store exactly as the client build
+does (hard link, else a copy whose SHA-256 is checked; sizes checked; read-only), writes the
+identity file `.genonline-pack.json` last and renames the folder. A complete folder with the same
+identity is reused untouched; a folder of the same name holding something else is rebuilt, unless
+`current.json` names it (then the install fails as an integrity failure). `current.json` is
+written atomically and only for a complete folder, and refused while any process runs from
+`client\` (every channel and kept release: the packs are loaded by the client; a process whose
+path cannot be read counts as running, as for the swap). Rollback is the same switch to a kept
+folder. `install_target` plans first (scope, selection), caches the client and pack manifests,
+downloads every missing object of the client and the packs in one plan (6.2), builds every pack
+folder and the new client folder, refuses while a process runs from `client\`, switches every
+pack's `current.json`, then swaps the client; when a switch or the client swap fails, every
+`current.json` it switched is put back, so the old client keeps its old packs. A target whose
+client is already installed is not swapped again. `install::recover_at_startup` clears
+`store\tmp\` and every `.<folder>.partial\` (a pack folder that is a link is skipped); B3 calls
+it at start-up.
 
 ### 6.5 Channel switch
 
@@ -802,6 +846,13 @@ no existing component between them is a link or junction; links inside a folder 
 are removed, never followed. The check (6.1) does not read the cache yet. Not built: `packs\`,
 `index\`, `state.json` (the sequence stays in `content-channels.json`), clearing `tmp\` at
 start-up is a function (`ObjectStore::clear_tmp`) nothing calls yet, retention (7.2).
+
+**Implemented (phase B2):** `packs\` for the official packs (3.2, 6.4) and
+`store\manifests\pack\<name>\<id>.json(+.minisig)`, written by the install with the exact bytes
+the check verified (a signature file only when one was served) and read back through the same
+checks as a downloaded manifest (pinned sha256, a cached signature must verify with a release key,
+every phase A and B2 pack check); a failing copy is deleted and refused. Start-up recovery of
+`store\tmp\` and pack builds is one function, `install::recover_at_startup`, for B3 to call.
 
 ### 7.2 Retention
 

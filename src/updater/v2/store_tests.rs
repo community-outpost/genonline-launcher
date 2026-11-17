@@ -21,7 +21,7 @@ use url::Url;
 
 // ---- fixtures --------------------------------------------------------------------------------
 
-struct Space(u64);
+pub(super) struct Space(pub(super) u64);
 
 impl FreeSpace for Space {
     fn volume(&self, _: &Path) -> io::Result<PathBuf> {
@@ -33,20 +33,20 @@ impl FreeSpace for Space {
     }
 }
 
-const PLENTY: Space = Space(u64::MAX);
+pub(super) const PLENTY: Space = Space(u64::MAX);
 
-fn zst(data: &[u8]) -> Vec<u8> {
+pub(super) fn zst(data: &[u8]) -> Vec<u8> {
     compress_to_vec(data, CompressionLevel::Fastest)
 }
 
 /// Some bytes that differ per seed and compress a little.
-fn body(seed: u8, len: usize) -> Vec<u8> {
+pub(super) fn body(seed: u8, len: usize) -> Vec<u8> {
     (0..len)
         .map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed) % 7 + seed)
         .collect()
 }
 
-fn entry(path: &str, data: &[u8]) -> FileEntry {
+pub(super) fn entry(path: &str, data: &[u8]) -> FileEntry {
     FileEntry {
         path: path.into(),
         size: data.len() as u64,
@@ -59,11 +59,11 @@ fn object_route(prefix: &str, sha256: &str) -> String {
     format!("GET {prefix}v2/objects/{}/{sha256}.zst", &sha256[..2])
 }
 
-fn serve_object(server: &Server, prefix: &str, data: &[u8]) {
+pub(super) fn serve_object(server: &Server, prefix: &str, data: &[u8]) {
     server.route(&object_route(prefix, &sha(data)), Reply::ok(zst(data)));
 }
 
-fn client_for(server: &Server, prefixes: &[&str]) -> V2Client {
+pub(super) fn client_for(server: &Server, prefixes: &[&str]) -> V2Client {
     let bases: Vec<Url> = prefixes
         .iter()
         .map(|p| Url::parse(&server.url(p)).unwrap())
@@ -71,34 +71,34 @@ fn client_for(server: &Server, prefixes: &[&str]) -> V2Client {
     V2Client::loopback(&bases, fast())
 }
 
-struct Sandbox {
-    dir: tempfile::TempDir,
-    paths: AppPaths,
+pub(super) struct Sandbox {
+    pub(super) dir: tempfile::TempDir,
+    pub(super) paths: AppPaths,
 }
 
 impl Sandbox {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let paths = AppPaths::with_data_dir(dir.path());
         fs::create_dir_all(paths.local_root()).unwrap();
         Self { dir, paths }
     }
 
-    fn store(&self) -> ObjectStore {
+    pub(super) fn store(&self) -> ObjectStore {
         ObjectStore::new(&self.paths)
     }
 
-    fn folders(&self) -> ClientFolders {
+    pub(super) fn folders(&self) -> ClientFolders {
         ClientFolders::new(&self.paths, "live").unwrap()
     }
 
-    fn parts(&self) -> usize {
+    pub(super) fn parts(&self) -> usize {
         fs::read_dir(self.paths.content_store().join("tmp")).map_or(0, |entries| entries.count())
     }
 }
 
 /// A junction `link` to `target` (no privilege needed); `false` when mklink is unavailable.
-fn junction(link: &Path, target: &Path) -> bool {
+pub(super) fn junction(link: &Path, target: &Path) -> bool {
     std::process::Command::new("cmd")
         .args(["/C", "mklink", "/J"])
         .arg(link)
@@ -107,7 +107,7 @@ fn junction(link: &Path, target: &Path) -> bool {
         .is_ok_and(|o| o.status.success())
 }
 
-fn is_read_only(path: &Path) -> bool {
+pub(super) fn is_read_only(path: &Path) -> bool {
     fs::metadata(path).unwrap().permissions().readonly()
 }
 
@@ -398,7 +398,7 @@ fn a_cached_manifest_is_reverified_on_every_read_and_a_tampered_one_is_refused()
 
 // ---- client folder build (S4) ----------------------------------------------------------------
 
-fn client_release(id: &str, files: &[(&str, &[u8])]) -> ClientRelease {
+pub(super) fn client_release(id: &str, files: &[(&str, &[u8])]) -> ClientRelease {
     ClientRelease {
         id: id.into(),
         min_launcher: None,
@@ -409,7 +409,7 @@ fn client_release(id: &str, files: &[(&str, &[u8])]) -> ClientRelease {
 }
 
 /// Puts the bodies of `files` into the store, as a download would.
-fn stock(store: &ObjectStore, files: &[(&str, &[u8])]) {
+pub(super) fn stock(store: &ObjectStore, files: &[(&str, &[u8])]) {
     for (_, data) in files {
         let part = store.new_part().unwrap();
         fs::write(&part, data).unwrap();
@@ -555,7 +555,7 @@ fn a_body_missing_from_the_store_or_a_reserved_name_stops_the_build() {
 
 // ---- swap and recovery (S4) ------------------------------------------------------------------
 
-struct Running(bool);
+pub(super) struct Running(pub(super) bool);
 
 impl ClientProcesses for Running {
     fn runs_from(&self, _: &Path) -> bool {
@@ -563,7 +563,7 @@ impl ClientProcesses for Running {
     }
 }
 
-const IDLE: Running = Running(false);
+pub(super) const IDLE: Running = Running(false);
 
 #[test]
 fn the_swap_moves_the_old_release_aside_and_records_the_new_one() {
