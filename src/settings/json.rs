@@ -261,6 +261,11 @@ pub struct LauncherSettingsFile {
     /// [`Self::send_crash_reports`]: a file without the key means on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     send_crash_reports: Option<bool>,
+    /// The active profile per game (PATCH_FORMAT 9.2), `{"generalsmd": "<id>", ...}`. Use
+    /// [`Self::active_profile`]: a missing block or entry means the official profile. Left out
+    /// when never set, so older files are saved as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    active_profile: Option<Map<String, Value>>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -372,6 +377,7 @@ impl Default for LauncherSettingsFile {
             old_height: 0,
             clients: ClientsConfig::default(),
             send_crash_reports: None,
+            active_profile: None,
             extra: Map::new(),
         }
     }
@@ -395,6 +401,29 @@ impl LauncherSettingsFile {
 
     pub fn set_channel(&mut self, channel: Channel) {
         self.channel = Some(channel);
+    }
+
+    /// The active profile id of `game` (`"generalsmd"` or `"generals"`, PATCH_FORMAT 9.2);
+    /// `None` means the official built-in profile (`profiles::active_profile_id`).
+    pub fn active_profile(&self, game: &str) -> Option<&str> {
+        self.active_profile.as_ref()?.get(game)?.as_str()
+    }
+
+    /// Sets `game`'s active profile; `None` removes the entry (the official profile again).
+    /// Other games' entries and unknown keys of the block are kept.
+    pub fn set_active_profile(&mut self, game: &str, id: Option<&str>) {
+        match id {
+            Some(id) => {
+                self.active_profile
+                    .get_or_insert_with(Map::new)
+                    .insert(game.to_owned(), Value::String(id.to_owned()));
+            }
+            None => {
+                if let Some(block) = &mut self.active_profile {
+                    block.remove(game);
+                }
+            }
+        }
     }
 
     /// Parses the file and carries the old C# launcher's keys over: its channel key into
@@ -455,7 +484,7 @@ fn parse_object<T: serde::de::DeserializeOwned + Default>(text: &str) -> Result<
     Ok(serde_json::from_value(value)?)
 }
 
-fn save_pretty<T: Serialize>(path: &Path, value: &T) -> Result<(), SettingsError> {
+pub(crate) fn save_pretty<T: Serialize>(path: &Path, value: &T) -> Result<(), SettingsError> {
     fsutil::atomic_write(path, pretty(value).as_bytes())?;
     Ok(())
 }
@@ -800,6 +829,77 @@ mod tests {
         assert_eq!(out["clients"]["live"]["note"], 1);
         assert_eq!(out["clients"]["beta"]["exe"], "B.exe");
         assert_eq!(out["future"], true);
+    }
+
+    #[test]
+    fn launcher_json_existing_fields_serialize_as_before() {
+        let expected = r#"{
+  "channel": "live",
+  "windowed": false,
+  "resolution_width": 0,
+  "resolution_height": 0,
+  "clients": {
+    "live": {
+      "exe": "genonline_zerohour.exe",
+      "eac_launcher": "eac_launch_genonline.exe"
+    },
+    "test": {
+      "exe": "genonline_zerohour_test.exe",
+      "eac_launcher": null
+    }
+  }
+}"#;
+        let text = LauncherSettingsFile::default()
+            .to_pretty_json()
+            .replace("\r\n", "\n");
+        assert_eq!(text, expected);
+        // A file with every current key keeps them, and gains no key, when saved again.
+        let full = r#"{"channel":"test","windowed":true,"resolution_width":1280,"resolution_height":720,"clients":{"live":{"exe":"L.exe","eac_launcher":null},"test":{"exe":"T.exe","eac_launcher":"E.exe"}},"send_crash_reports":false,"future":[1]}"#;
+        let saved: Value =
+            serde_json::from_str(&LauncherSettingsFile::parse(full).unwrap().to_pretty_json())
+                .unwrap();
+        assert_eq!(saved, serde_json::from_str::<Value>(full).unwrap());
+    }
+
+    #[test]
+    fn active_profile_is_optional_per_game_and_round_trips() {
+        // A file from before profiles: parses, every other field unchanged, no entry per game.
+        let old = r#"{"channel":"test","windowed":true,"resolution_width":1280,"resolution_height":720,"future":{"x":1}}"#;
+        let file = LauncherSettingsFile::parse(old).unwrap();
+        assert_eq!(file.active_profile("generalsmd"), None);
+        assert_eq!(file.active_profile("generals"), None);
+        assert_eq!(file.channel(), Channel::Test);
+        assert!(file.windowed);
+        assert_eq!(file.saved_resolution(), Some((1280, 720)));
+        assert_eq!(file.extra["future"]["x"], 1);
+        assert!(!file.to_pretty_json().contains("active_profile"));
+        // Set per game; other games and unknown keys inside the block are kept.
+        let mut file = LauncherSettingsFile::parse(
+            r#"{"active_profile":{"generals":"stage-generals","later":{"k":true}},"future":2}"#,
+        )
+        .unwrap();
+        assert_eq!(file.active_profile("generals"), Some("stage-generals"));
+        file.set_active_profile("generalsmd", Some("player-generalsmd-1"));
+        let saved: Value = serde_json::from_str(&file.to_pretty_json()).unwrap();
+        assert_eq!(
+            saved["active_profile"],
+            serde_json::json!({
+                "generals": "stage-generals",
+                "later": {"k": true},
+                "generalsmd": "player-generalsmd-1"
+            })
+        );
+        assert_eq!(saved["future"], 2);
+        let again = LauncherSettingsFile::parse(&file.to_pretty_json()).unwrap();
+        assert_eq!(again, file);
+        assert_eq!(
+            again.active_profile("generalsmd"),
+            Some("player-generalsmd-1")
+        );
+        // Clearing an entry means "the official profile" again.
+        file.set_active_profile("generalsmd", None);
+        assert_eq!(file.active_profile("generalsmd"), None);
+        assert_eq!(file.active_profile("generals"), Some("stage-generals"));
     }
 
     #[test]

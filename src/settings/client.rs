@@ -202,6 +202,42 @@ fn editable(bytes: &[u8]) -> Result<Value, Unsafe> {
     Ok(root)
 }
 
+/// `client.json` as the launcher found it, for an edit.
+pub(super) enum Existing {
+    /// No file.
+    Missing,
+    /// The file's JSON; [`editable`].
+    Editable(Value),
+    /// A newer `schema_version`: never written.
+    Newer,
+}
+
+/// Reads `client.json` for an edit. A damaged file is an `InvalidData` error and stays as it is.
+pub(super) fn read_for_edit(path: &Path) -> io::Result<Existing> {
+    match fs::read(path) {
+        Ok(bytes) => match editable(&bytes) {
+            Ok(root) => Ok(Existing::Editable(root)),
+            Err(Unsafe::Newer) => Ok(Existing::Newer),
+            Err(why) => Err(refuse(path, why.why())),
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Existing::Missing),
+        Err(error) => Err(error),
+    }
+}
+
+/// The root of a new `client.json`.
+pub(super) fn new_root() -> Value {
+    serde_json::json!({ "schema_version": CLIENT_JSON_SCHEMA_VERSION })
+}
+
+/// Writes `root` atomically, pretty-printed, after checking it is still a file the launcher
+/// would edit; otherwise nothing is written.
+pub(super) fn write_root(path: &Path, root: &Value) -> io::Result<()> {
+    let text = pretty(root);
+    editable(text.as_bytes()).map_err(|why| refuse(path, why.why()))?;
+    fsutil::atomic_write(path, text.as_bytes())
+}
+
 /// Applies `edit` to the value at `keys` (`null` when absent), creating missing objects on the
 /// way, and writes the file atomically. Nothing is written when the file is not [`editable`], a
 /// value on the way is not an object, or `edit` refuses the value it finds.
@@ -213,12 +249,10 @@ fn update_at(
     let (last, parents) = keys
         .split_last()
         .expect("a client.json key path is not empty");
-    let mut root = match fs::read(path) {
-        Ok(bytes) => editable(&bytes).map_err(|why| refuse(path, why.why()))?,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            serde_json::json!({ "schema_version": CLIENT_JSON_SCHEMA_VERSION })
-        }
-        Err(error) => return Err(error),
+    let mut root = match read_for_edit(path)? {
+        Existing::Editable(root) => root,
+        Existing::Missing => new_root(),
+        Existing::Newer => return Err(refuse(path, Unsafe::Newer.why())),
     };
     let Some(mut object) = root.as_object_mut() else {
         return Err(refuse(path, "its top level is not an object"));
@@ -231,7 +265,7 @@ fn update_at(
             .ok_or_else(|| refuse(path, &format!("\"{key}\" is not an object")))?;
     }
     edit(object.entry(*last).or_insert(Value::Null)).map_err(|why| refuse(path, why))?;
-    fsutil::atomic_write(path, pretty(&root).as_bytes())
+    write_root(path, &root)
 }
 
 #[cfg(test)]

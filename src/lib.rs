@@ -29,6 +29,7 @@ pub mod patch;
 pub mod patch_watch;
 pub mod paths;
 pub mod process;
+pub mod profiles;
 pub mod registry;
 pub mod restart;
 pub mod role;
