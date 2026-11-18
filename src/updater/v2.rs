@@ -26,7 +26,7 @@
 //!
 //! Phase B3 makes everything per channel and game: the pointer path and its `game` field, the
 //! stored sequence and the client folders (`client\<channel>\<game>\`). Channel names are any
-//! safe segment (`live`, `stage`, `dev`). [`describe()`] runs the client's `-describe` and
+//! safe segment (`live`, `test`, `dev`). [`describe()`] runs the client's `-describe` and
 //! [`use_v2`] is the 13.2 gate that picks the client to start. The home calls all of it through
 //! `crate::v2_home` (T6): the check, the install, the start-up recovery, adopt and the cleanup;
 //! the game starts from the client folder (`process::plan_launch_v2`).

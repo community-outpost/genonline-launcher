@@ -50,7 +50,7 @@ pub(crate) mod tools;
 pub const COMMANDS: [&str; 5] = ["keygen", "client", "pack", "promote", "verify"];
 
 /// The channels `promote` writes.
-pub const CHANNELS: [&str; 3] = ["live", "stage", "dev"];
+pub const CHANNELS: [&str; 3] = ["live", "test", "dev"];
 
 /// `expires` defaults to this many days after `created` (5.4).
 pub const DEFAULT_EXPIRY_DAYS: i64 = 90;
@@ -729,7 +729,7 @@ pub fn publish_pack(
 
 /// `patch_pack promote` (PATCH_FORMAT 10).
 pub struct PromoteRequest {
-    /// `live`, `stage` or `dev`.
+    /// `live`, `test` or `dev`.
     pub channel: String,
     pub game: V2Game,
     pub client: String,

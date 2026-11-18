@@ -35,7 +35,7 @@ archives, maps, interface art). Each has its own **release manifests**: a comple
   elevated helper remains only for the Visual C++ runtime, the Easy Anti-Cheat service and a
   one-time cleanup of legacy files (13.1).
 - A signed **channel pointer** per channel and game (`live/zerohour.json`,
-  `stage/generals.json`) names one client release and the
+  `test/generals.json`) names one client release and the
   official packs (`generals_online`, `community_patch`) by the SHA-256 of their manifests. Only
   what the pointer names can be mandatory, and the pointer's hashes authenticate the official
   pack manifests, which therefore need no signature of their own.
@@ -111,7 +111,7 @@ Non-goals (v1):
 | **variant** | One of several mutually exclusive file sets in a pack, chosen by the launcher (for example Control Bar Pro's resolution). |
 | **option** | An optional file set in a pack the player can turn on (for example "Hide IP"). |
 | **profile** | A named combination of the client channel and gameplay packs in order. "Generals Online (official)" and "Test" are built in. Picked above Play, edited on the Mods tab. |
-| **channel** | `live`, `stage` or `dev` (shown as "Live", "Stage"). Each channel has one pointer per game. |
+| **channel** | `live`, `test` or `dev` (shown as "Live", "Test"). Each channel has one pointer per game. |
 | **game** | `zerohour` or `generals`: the game a pointer, a client folder and the packs are for. |
 | **release** | One immutable version of one component, named by an **id**, unique per component and never reused. |
 | **release manifest** | The JSON describing a release: its full file list, expected CRCs and notes. |
@@ -149,7 +149,7 @@ The client lives outside the retail game folder, one fixed folder per channel an
     releases\
       zerohour\<id>\   earlier Zero Hour releases of Live, read-only, for replays and rollback (7.2)
       generals\<id>\
-  stage\               the Stage channel, side by side, same layout
+  test\                the Test channel, side by side, same layout
   dev\
 ```
 
@@ -278,7 +278,7 @@ Each content base (`content_sources.base_urls`) serves the same tree:
 
 ```text
 <base>/v2/channels/<channel>/<game>.json      <game>.json.minisig   no-cache, max 64 KiB
-                                              (live/zerohour.json, stage/generals.json, ...)
+                                              (live/zerohour.json, test/generals.json, ...)
 <base>/v2/releases/<game>/client/<id>.json        <id>.json.minisig     immutable, max 16 MiB
 <base>/v2/releases/<game>/client/index.json       index.json.minisig    no-cache
 <base>/v2/releases/<game>/pack/<name>/<id>.json   (signature optional)  immutable, max 16 MiB
@@ -576,7 +576,7 @@ options together), a 64-digit `sha256` per file, and each pack's `data_format` i
 check). Phase B3 makes the check per channel and game (`V2Client::check(channel, game, ...)`,
 `updater::v2::V2Game`): the pointer is `v2/channels/<channel>/<game>.json`, its `game` must match
 (a missing, unknown or other game is invalid), and `content-channels.json` holds
-`{"<channel>": {"<game>": <sequence>}}`. Any safe channel name is accepted (`live`, `stage`,
+`{"<channel>": {"<game>": <sequence>}}`. Any safe channel name is accepted (`live`, `test`,
 `dev`). Not built: reading the manifest cache (each check fetches the manifests; phase B1 caches
 and re-verifies them, 7.1), the scope check of 3.1 and 3.2, step 5, and the quick verify of step
 6. Phase B1 builds 6.2 and 6.3 as a library; 6.4 on is phase B2 and B3.
@@ -704,9 +704,9 @@ skipped); B3 calls it at start-up. Phase B3 installs the packs of a target in
 
 ### 6.5 Channel switch
 
-Live and Stage (and `dev`) are installed side by side, each with its own client folder per game
+Live and Test (and `dev`) are installed side by side, each with its own client folder per game
 (`client\<channel>\<game>\`) and its own pointer per game. Picking a profile on the other channel
-only selects the other client folder and that profile's pack list; the Stage client is downloaded
+only selects the other client folder and that profile's pack list; the Test client is downloaded
 the first time it is picked and kept up to date from then on while it is installed.
 Removing it is a button in Options.
 
@@ -1136,8 +1136,8 @@ session 2026-11-14):
 **Implemented (phase B3, T3):** the profile model and its files as a library, `profiles`; nothing
 calls it yet. Each function takes the profiles directory (`AppPaths::profiles()`). Files are
 written atomically; unknown keys, at the top level and in each pack entry, are kept on save. The
-built-in profiles are "Generals Online (official)" (channel `live`) and "Stage" (channel `stage`)
-per game, ids `official-<game>` and `stage-<game>`, written or refreshed by `write_builtins` from
+built-in profiles are "Generals Online (official)" (channel `live`) and "Test" (channel `test`)
+per game, ids `official-<game>` and `test-<game>`, written or refreshed by `write_builtins` from
 the installed official packs: every pack enabled, `order` its position within its tier, `exclude`
 empty. A `folder` that is not absolute or has a `.` or `..` part is refused and nothing is
 written, so the launcher never writes a file the client would refuse. `rewrite_pack_folder` is
@@ -1182,7 +1182,7 @@ patch_pack pack <pack folder> --publish <dir> --game zerohour|generals --name <n
                 --data-format <n> [--exclude <path>]... [--variants variants.json]
                 [--options options.json] [--created <RFC 3339>] [--sign <key file>]
                 [--password-env <VAR>]
-patch_pack promote --publish <dir> --channel live|stage|dev --game zerohour|generals
+patch_pack promote --publish <dir> --channel live|test|dev --game zerohour|generals
                    --client <id> [--pack <name>=<id>]... [--optional <name>]...
                    [--legacy-identity <id>] [--created <RFC 3339>] [--expires 90d|<RFC 3339>]
                    --release-pub <file> --channel-key <file> [--password-env <VAR>]

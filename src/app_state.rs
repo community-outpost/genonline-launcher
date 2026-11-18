@@ -2546,13 +2546,13 @@ mod tests {
         let game = game();
         let scratch = tempfile::tempdir().unwrap();
         let paths = AppPaths::with_data_dir(scratch.path());
-        let client = paths.client_folders().join("stage").join("zerohour");
+        let client = paths.client_folders().join("test").join("zerohour");
         fs::create_dir_all(&client).unwrap();
         fs::write(client.join("genonline_zerohour.exe"), "inert").unwrap();
         let profile = ActiveProfile {
-            id: "stage-generalsmd".into(),
-            channel: "stage".into(),
-            file: paths.profiles().join("stage-generalsmd.json"),
+            id: "test-generalsmd".into(),
+            channel: "test".into(),
+            file: paths.profiles().join("test-generalsmd.json"),
         };
         let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
         let plan = state

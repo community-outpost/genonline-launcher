@@ -27,7 +27,7 @@ usage: patch_pack keygen --out <dir> --name release|channel [--password-env <VAR
                   --id <id> --data-format <n> [--exclude <path>]... [--variants <file>]
                   [--options <file>] [--created <RFC 3339>] [--sign <key file>]
                   [--password-env <VAR>]
-       patch_pack promote --publish <dir> --channel live|stage|dev --game zerohour|generals
+       patch_pack promote --publish <dir> --channel live|test|dev --game zerohour|generals
                   --client <id> [--pack <name>=<id>]... [--optional <name>]...
                   [--legacy-identity <id>] [--created <RFC 3339>] [--expires 90d|<RFC 3339>]
                   --release-pub <file> --channel-key <file> [--password-env <VAR>]

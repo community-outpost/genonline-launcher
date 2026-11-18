@@ -559,7 +559,7 @@ fn a_running_game_blocks_the_pack_switch_for_every_client_folder() {
             .join("zerohour")
             .join("genonline_zerohour.exe"),
         clients
-            .join("stage")
+            .join("test")
             .join("generals")
             .join("genonline_zerohour.exe"),
         clients

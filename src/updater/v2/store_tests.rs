@@ -795,7 +795,7 @@ fn a_fresh_data_root_has_no_client_and_an_interrupted_first_build_is_cleared() {
 fn client_folders_are_per_channel_and_game_with_their_record_staging_and_releases_in_the_channel() {
     let sandbox = Sandbox::new();
     let clients = sandbox.paths.client_folders();
-    for channel in ["live", "stage", "dev"] {
+    for channel in ["live", "test", "dev"] {
         for game in V2Game::ALL {
             let folders = ClientFolders::new(&sandbox.paths, channel, game).unwrap();
             let dir = clients.join(channel);
@@ -818,17 +818,17 @@ fn the_games_of_a_channel_swap_and_recover_independently() {
     let store = sandbox.store();
     let zero_hour = sandbox.folders();
     let generals = ClientFolders::new(&sandbox.paths, "live", V2Game::Generals).unwrap();
-    let stage = ClientFolders::new(&sandbox.paths, "stage", V2Game::Generals).unwrap();
+    let test_client = ClientFolders::new(&sandbox.paths, "test", V2Game::Generals).unwrap();
     build_for(&sandbox, &zero_hour, "z1");
     zero_hour.swap(&store, &IDLE).unwrap();
     build_for(&sandbox, &generals, "g1");
     generals.swap(&store, &IDLE).unwrap();
-    build_for(&sandbox, &stage, "g1");
-    stage.swap(&store, &IDLE).unwrap();
+    build_for(&sandbox, &test_client, "g1");
+    test_client.swap(&store, &IDLE).unwrap();
     assert_eq!(exe_of(&zero_hour.current()), "exe of z1");
     assert_eq!(exe_of(&generals.current()), "exe of g1");
     assert_eq!(generals.installed().unwrap().id, "g1");
-    assert_eq!(stage.installed().unwrap().id, "g1");
+    assert_eq!(test_client.installed().unwrap().id, "g1");
 
     // The same release id on two channels: each keeps its own earlier release.
     build_for(&sandbox, &generals, "g2");
@@ -836,10 +836,10 @@ fn the_games_of_a_channel_swap_and_recover_independently() {
         generals.swap(&store, &IDLE).unwrap().previous.as_deref(),
         Some("g1")
     );
-    build_for(&sandbox, &stage, "g2");
-    stage.swap(&store, &IDLE).unwrap();
+    build_for(&sandbox, &test_client, "g2");
+    test_client.swap(&store, &IDLE).unwrap();
     assert_eq!(exe_of(&generals.release_dir("g1").unwrap()), "exe of g1");
-    assert_eq!(exe_of(&stage.release_dir("g1").unwrap()), "exe of g1");
+    assert_eq!(exe_of(&test_client.release_dir("g1").unwrap()), "exe of g1");
     assert!(!zero_hour.release_dir("g1").unwrap().exists());
 
     // A crash in the Generals swap leaves Zero Hour alone; recovery finishes Generals only.
@@ -868,8 +868,8 @@ fn the_games_of_a_channel_swap_and_recover_independently() {
     );
     assert_eq!(exe_of(&generals.current()), "exe of g3");
     assert!(!generals.staging().exists());
-    assert_eq!(stage.recover(&store).unwrap(), Recovery::Intact);
-    assert_eq!(exe_of(&stage.current()), "exe of g2");
+    assert_eq!(test_client.recover(&store).unwrap(), Recovery::Intact);
+    assert_eq!(exe_of(&test_client.current()), "exe of g2");
 }
 
 #[cfg(windows)]

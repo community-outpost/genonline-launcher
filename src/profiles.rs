@@ -18,10 +18,10 @@ use std::{
 pub const SCHEMA_VERSION: u32 = 1;
 /// The built-in profiles' names (9.2).
 pub const OFFICIAL_NAME: &str = "Generals Online (official)";
-pub const STAGE_NAME: &str = "Stage";
+pub const TEST_NAME: &str = "Test";
 /// The channels the built-in profiles use (S1 machine names).
 pub const OFFICIAL_CHANNEL: &str = "live";
-pub const STAGE_CHANNEL: &str = "stage";
+pub const TEST_CHANNEL: &str = "test";
 
 /// The `game` value of a profile and of `launcher.json` `active_profile` (the Sentry game tag).
 pub fn game_tag(game: Game) -> &'static str {
@@ -115,16 +115,16 @@ pub struct InstalledPack {
 pub enum Builtin {
     /// "Generals Online (official)", channel `live`.
     Official,
-    /// "Stage", channel `stage`.
-    Stage,
+    /// "Test", channel `test`.
+    Test,
 }
 
 impl Builtin {
-    /// The stable id, for example `official-generalsmd` or `stage-generals`.
+    /// The stable id, for example `official-generalsmd` or `test-generals`.
     pub fn id(self, game: Game) -> String {
         let prefix = match self {
             Builtin::Official => "official",
-            Builtin::Stage => "stage",
+            Builtin::Test => "test",
         };
         format!("{prefix}-{}", game_tag(game))
     }
@@ -132,14 +132,14 @@ impl Builtin {
     pub fn name(self) -> &'static str {
         match self {
             Builtin::Official => OFFICIAL_NAME,
-            Builtin::Stage => STAGE_NAME,
+            Builtin::Test => TEST_NAME,
         }
     }
 
     pub fn channel(self) -> &'static str {
         match self {
             Builtin::Official => OFFICIAL_CHANNEL,
-            Builtin::Stage => STAGE_CHANNEL,
+            Builtin::Test => TEST_CHANNEL,
         }
     }
 }
@@ -302,7 +302,7 @@ pub fn write_builtin(
 /// so a refused folder writes neither.
 pub fn write_builtins(dir: &Path, game: Game, packs: &[InstalledPack]) -> Result<(), ProfileError> {
     builtin_packs(packs)?;
-    for builtin in [Builtin::Official, Builtin::Stage] {
+    for builtin in [Builtin::Official, Builtin::Test] {
         write_builtin(dir, game, builtin, packs)?;
     }
     Ok(())
@@ -470,18 +470,18 @@ mod tests {
                 ]
             })
         );
-        let stage = read_value(&dir.join("stage-generalsmd.json"));
-        assert_eq!(stage["name"], "Stage");
-        assert_eq!(stage["channel"], "stage");
-        assert_eq!(stage["builtin"], true);
-        assert_eq!(stage["packs"], official["packs"]);
+        let test = read_value(&dir.join("test-generalsmd.json"));
+        assert_eq!(test["name"], "Test");
+        assert_eq!(test["channel"], "test");
+        assert_eq!(test["builtin"], true);
+        assert_eq!(test["packs"], official["packs"]);
         // Per game: Generals gets its own ids and `game`.
         write_builtins(&dir, Game::Generals, &[]).unwrap();
         let generals = read_value(&dir.join("official-generals.json"));
         assert_eq!(generals["game"], "generals");
         assert_eq!(generals["packs"], serde_json::json!([]));
         assert_eq!(Builtin::Official.id(Game::ZeroHour), "official-generalsmd");
-        assert_eq!(Builtin::Stage.id(Game::Generals), "stage-generals");
+        assert_eq!(Builtin::Test.id(Game::Generals), "test-generals");
         // The file reads back as the same profile.
         let loaded = load(&dir, "official-generalsmd").unwrap().unwrap();
         assert!(loaded.builtin);
@@ -508,7 +508,7 @@ mod tests {
                 "{bad:?}: {err}"
             );
             assert!(!dir.join("official-generalsmd.json").exists());
-            assert!(!dir.join("stage-generalsmd.json").exists());
+            assert!(!dir.join("test-generalsmd.json").exists());
         }
         // The folder rewrite refuses one too, and leaves the files as they were.
         write_builtins(&dir, Game::ZeroHour, &good).unwrap();
@@ -548,11 +548,11 @@ mod tests {
         let mut expected = vec![
             "official-generalsmd".to_owned(),
             player.clone(),
-            "stage-generalsmd".to_owned(),
+            "test-generalsmd".to_owned(),
         ];
         expected.sort();
         assert_eq!(changed, expected);
-        for id in ["official-generalsmd", "stage-generalsmd", player.as_str()] {
+        for id in ["official-generalsmd", "test-generalsmd", player.as_str()] {
             let p = load(&dir, id).unwrap().unwrap();
             assert_eq!(p.packs[1].folder, new_folder.to_str().unwrap(), "{id}");
             assert_eq!(p.packs[0].folder, packs[0].folder.to_str().unwrap(), "{id}");
@@ -660,10 +660,10 @@ mod tests {
             active_profile_id(&settings, Game::ZeroHour),
             "official-generalsmd"
         );
-        settings.set_active_profile("generals", Some("stage-generals"));
+        settings.set_active_profile("generals", Some("test-generals"));
         assert_eq!(
             active_profile_id(&settings, Game::Generals),
-            "stage-generals"
+            "test-generals"
         );
         assert_eq!(
             active_profile_id(&settings, Game::ZeroHour),

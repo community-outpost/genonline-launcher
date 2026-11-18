@@ -134,7 +134,7 @@ fn pack_request(input: &Path, name: &str, id: &str, data_format: u64) -> PackReq
 
 fn promote_request(client: &str, packs: &[(&str, &str)]) -> PromoteRequest {
     PromoteRequest {
-        channel: "stage".into(),
+        channel: "test".into(),
         game: V2Game::ZeroHour,
         client: client.into(),
         packs: packs
@@ -468,18 +468,12 @@ fn promote_numbers_the_sequence_from_the_previous_pointer() {
     assert_eq!(first.sequence, 1);
     assert_eq!(
         first.pointer,
-        fixture.publish().join("v2/channels/stage/zerohour.json")
+        fixture.publish().join("v2/channels/test/zerohour.json")
     );
     let body = fs::read(&first.pointer).unwrap();
     let signature = fs::read(signature_path(&first.pointer)).unwrap();
-    let pointer = parse_pointer(
-        &body,
-        &signature,
-        &fixture.keys(),
-        "stage",
-        V2Game::ZeroHour,
-    )
-    .unwrap();
+    let pointer =
+        parse_pointer(&body, &signature, &fixture.keys(), "test", V2Game::ZeroHour).unwrap();
     assert_eq!(pointer.client.id, "c1");
     assert_eq!(pointer.packs[0].id, "g1");
     assert!(pointer.packs[0].mandatory);
@@ -506,7 +500,7 @@ fn promote_numbers_the_sequence_from_the_previous_pointer() {
 fn promote_refuses_a_missing_or_invalid_release_and_a_data_format_mismatch() {
     let fixture = Fixture::new();
     publish_set(&fixture);
-    let pointer = pointer_path(&fixture.publish(), "stage", V2Game::ZeroHour);
+    let pointer = pointer_path(&fixture.publish(), "test", V2Game::ZeroHour);
     // Missing releases.
     let error = fixture
         .promote("c9", &[("generals_online", "g1")])
@@ -551,7 +545,7 @@ fn promote_refuses_a_missing_or_invalid_release_and_a_data_format_mismatch() {
 fn promote_refuses_an_optional_name_in_another_case_and_an_already_expired_pointer() {
     let fixture = Fixture::new();
     publish_set(&fixture);
-    let pointer = pointer_path(&fixture.publish(), "stage", V2Game::ZeroHour);
+    let pointer = pointer_path(&fixture.publish(), "test", V2Game::ZeroHour);
     // An --optional name must be one of the --pack names exactly: a name that differs only in
     // case is refused, never silently left mandatory.
     let mut request = promote_request("c1", &[("generals_online", "g1")]);
@@ -591,7 +585,7 @@ fn an_optional_pack_is_pinned_as_not_mandatory() {
         &fixture.channel,
     )
     .unwrap();
-    let pointer = pointer_path(&fixture.publish(), "stage", V2Game::ZeroHour);
+    let pointer = pointer_path(&fixture.publish(), "test", V2Game::ZeroHour);
     let value: serde_json::Value = serde_json::from_slice(&fs::read(pointer).unwrap()).unwrap();
     assert_eq!(value["packs"][0]["mandatory"], serde_json::json!(false));
 }
@@ -606,7 +600,7 @@ fn verify_catches_a_tampered_object_and_a_tampered_manifest() {
     let now = created();
     let findings = verify(&fixture.publish(), &fixture.keys(), now);
     assert_eq!(problems(&findings), Vec::<String>::new());
-    assert!(findings.iter().any(|f| f.item.contains("stage/zerohour")));
+    assert!(findings.iter().any(|f| f.item.contains("test/zerohour")));
 
     // An object replaced by another valid frame.
     let pack = client_path(&fixture.publish(), V2Game::ZeroHour, "c1");
@@ -693,7 +687,7 @@ async fn a_published_folder_installs_through_the_launcher() {
     let now = Utc.with_ymd_and_hms(2026, 11, 20, 12, 0, 0).unwrap();
     let outcome = v2
         .check(
-            "stage",
+            "test",
             V2Game::ZeroHour,
             &fixture.keys(),
             &SequenceStore::new(&paths),
@@ -716,7 +710,7 @@ async fn a_published_folder_installs_through_the_launcher() {
     .await
     .unwrap();
 
-    let folders = ClientFolders::new(&paths, "stage", V2Game::ZeroHour).unwrap();
+    let folders = ClientFolders::new(&paths, "test", V2Game::ZeroHour).unwrap();
     let mut installed = tree(&folders.current());
     installed.remove(IDENTITY_FILE);
     assert_eq!(installed, tree(&client));

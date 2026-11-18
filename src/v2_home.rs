@@ -58,7 +58,7 @@ pub const AREA: &str = "Content (v2)";
 /// The home's game.
 pub const HOME_GAME: Game = Game::ZeroHour;
 /// The channels whose client folders the start-up recovery looks at (S1 machine names).
-pub const CHANNELS: [&str; 3] = ["live", "stage", "dev"];
+pub const CHANNELS: [&str; 3] = ["live", "test", "dev"];
 /// The official pack the imported profile turns off (13.1 step 4, 9.2).
 pub const COMMUNITY_PATCH: &str = "community_patch";
 /// The official Generals Online pack.
@@ -971,11 +971,11 @@ mod tests {
             true,
             &DescribeOutcome::Described(described()),
             &Gate::V2(described()),
-            profile("stage"),
+            profile("test"),
         );
-        assert_eq!(v2, HomePath::V2(profile("stage")));
+        assert_eq!(v2, HomePath::V2(profile("test")));
         assert!(v2.runs_v2_check());
-        assert_eq!(v2.v2_play(), Some(&profile("stage")));
+        assert_eq!(v2.v2_play(), Some(&profile("test")));
         assert_eq!(
             decide(
                 true,
@@ -1015,13 +1015,13 @@ mod tests {
             official.file,
             paths.profiles().join("official-generalsmd.json")
         );
-        // The stage built-in chosen: its channel.
+        // The test built-in chosen: its channel.
         profiles::write_builtins(&paths.profiles(), Game::ZeroHour, &[]).unwrap();
-        launcher.set_active_profile("generalsmd", Some("stage-generalsmd"));
-        let stage = active_profile(&paths, &launcher, Game::ZeroHour);
+        launcher.set_active_profile("generalsmd", Some("test-generalsmd"));
+        let test = active_profile(&paths, &launcher, Game::ZeroHour);
         assert_eq!(
-            (stage.id.as_str(), stage.channel.as_str()),
-            ("stage-generalsmd", "stage")
+            (test.id.as_str(), test.channel.as_str()),
+            ("test-generalsmd", "test")
         );
         // A chosen profile that does not exist: the official one.
         launcher.set_active_profile("generalsmd", Some("player-generalsmd-9"));
@@ -1157,7 +1157,7 @@ mod tests {
         let target = target(&[("a.dll", b"a")], &[("b.big", b"b")]);
         let done = after_install(&paths, &target, &installed(&target, None));
         assert!(done.builtins);
-        for id in ["official-generalsmd", "stage-generalsmd"] {
+        for id in ["official-generalsmd", "test-generalsmd"] {
             let profile = profiles::load(&paths.profiles(), id).unwrap().unwrap();
             assert!(profile.builtin);
             assert_eq!(profile.packs.len(), 1);
@@ -1349,8 +1349,8 @@ mod tests {
         let client = paths.client_folders();
         fs::create_dir_all(client.join("live").join("zerohour")).unwrap();
         write(&client.join("dev").join("generals.json"), "{}");
-        fs::create_dir_all(client.join("stage")).unwrap();
-        fs::create_dir_all(client.join("stage").join(".generals-new")).unwrap();
+        fs::create_dir_all(client.join("test")).unwrap();
+        fs::create_dir_all(client.join("test").join(".generals-new")).unwrap();
         // Not a known channel: skipped.
         fs::create_dir_all(client.join("other").join("zerohour")).unwrap();
         let mut visited = Vec::new();
@@ -1366,7 +1366,7 @@ mod tests {
             vec![
                 ("dev".to_owned(), V2Game::Generals),
                 ("live".to_owned(), V2Game::ZeroHour),
-                ("stage".to_owned(), V2Game::Generals),
+                ("test".to_owned(), V2Game::Generals),
             ]
         );
         assert_eq!(visited.len(), 3);

@@ -835,14 +835,14 @@ fn the_stored_sequence_is_per_channel_and_game_never_lowered_and_survives_a_rest
     assert_eq!(store.get("live", ZeroHour), 0);
     store.record("live", ZeroHour, 1042).unwrap();
     store.record("live", Generals, 7).unwrap();
-    store.record("stage", ZeroHour, 3).unwrap();
+    store.record("test", ZeroHour, 3).unwrap();
     store.record("dev", Generals, 9).unwrap();
     store.record("live", ZeroHour, 1000).unwrap();
     let restarted = SequenceStore::new(&paths);
     assert_eq!(restarted.get("live", ZeroHour), 1042);
     assert_eq!(restarted.get("live", Generals), 7);
-    assert_eq!(restarted.get("stage", ZeroHour), 3);
-    assert_eq!(restarted.get("stage", Generals), 0);
+    assert_eq!(restarted.get("test", ZeroHour), 3);
+    assert_eq!(restarted.get("test", Generals), 0);
     assert_eq!(restarted.get("dev", Generals), 9);
     assert_eq!(restarted.get("dev", ZeroHour), 0);
     let saved: Value =
@@ -852,7 +852,7 @@ fn the_stored_sequence_is_per_channel_and_game_never_lowered_and_survives_a_rest
         json!({
             "dev": { "generals": 9 },
             "live": { "generals": 7, "zerohour": 1042 },
-            "stage": { "zerohour": 3 }
+            "test": { "zerohour": 3 }
         })
     );
     assert!(crate::fsutil::is_strictly_within(
@@ -990,7 +990,7 @@ async fn the_check_reads_the_pointer_of_its_channel_and_game_and_keys_the_sequen
     let server = Server::start().await;
     let keys = Keys::generate();
     let mut set = Set::for_game(Generals);
-    set.pointer["channel"] = "stage".into();
+    set.pointer["channel"] = "test".into();
     serve(&server, "/a/", &set, &keys);
     let client = client_for(&server, &["/a/"]);
     let trusted = keys.trusted();
@@ -1000,19 +1000,19 @@ async fn the_check_reads_the_pointer_of_its_channel_and_game_and_keys_the_sequen
             .await
     };
     let run = Run::new();
-    let outcome = check("stage", Generals, &run.store()).await;
+    let outcome = check("test", Generals, &run.store()).await;
     let Outcome::Valid(target) = outcome else {
         panic!("expected valid: {outcome:?}");
     };
-    assert_eq!(target.pointer.channel, "stage");
+    assert_eq!(target.pointer.channel, "test");
     assert_eq!(target.pointer.game, Generals);
-    assert_eq!(run.store().get("stage", Generals), 1042);
-    assert_eq!(run.store().get("stage", ZeroHour), 0);
+    assert_eq!(run.store().get("test", Generals), 1042);
+    assert_eq!(run.store().get("test", ZeroHour), 0);
     assert_eq!(run.store().get("live", Generals), 0);
 
-    // Only v2/channels/stage/generals.json is served: the Zero Hour pointer of the channel and the
+    // Only v2/channels/test/generals.json is served: the Zero Hour pointer of the channel and the
     // dev channel are not there.
-    let outcome = check("stage", ZeroHour, &run.store()).await;
+    let outcome = check("test", ZeroHour, &run.store()).await;
     assert!(matches!(outcome, Outcome::Unreachable(_)), "{outcome:?}");
     let outcome = check("dev", Generals, &run.store()).await;
     assert!(matches!(outcome, Outcome::Unreachable(_)), "{outcome:?}");
@@ -1020,14 +1020,14 @@ async fn the_check_reads_the_pointer_of_its_channel_and_game_and_keys_the_sequen
     // A higher sequence stored for the other game of the channel, or for the same game on another
     // channel, does not refuse this pointer; one stored for this (channel, game) does.
     let other = Run::new();
-    other.store().record("stage", ZeroHour, 5000).unwrap();
+    other.store().record("test", ZeroHour, 5000).unwrap();
     other.store().record("live", Generals, 5000).unwrap();
-    let outcome = check("stage", Generals, &other.store()).await;
+    let outcome = check("test", Generals, &other.store()).await;
     assert!(matches!(outcome, Outcome::Valid(_)), "{outcome:?}");
-    other.store().record("stage", Generals, 5000).unwrap();
-    let outcome = check("stage", Generals, &other.store()).await;
+    other.store().record("test", Generals, 5000).unwrap();
+    let outcome = check("test", Generals, &other.store()).await;
     assert!(matches!(outcome, Outcome::Invalid(_)), "{outcome:?}");
-    assert_eq!(other.store().get("stage", Generals), 5000);
+    assert_eq!(other.store().get("test", Generals), 5000);
 }
 
 #[tokio::test]

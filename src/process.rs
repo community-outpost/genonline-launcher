@@ -1651,11 +1651,11 @@ mod tests {
     }
 
     #[test]
-    fn v2_eac_online_starts_the_protected_exe_from_the_stage_client_folder() {
+    fn v2_eac_online_starts_the_protected_exe_from_the_test_client_folder() {
         use crate::{detect::Game, profiles::Builtin};
-        let fx = v2_fixture(Builtin::Stage, Game::ZeroHour);
+        let fx = v2_fixture(Builtin::Test, Game::ZeroHour);
         let plan = plan_launch_v2(&v2_inputs(&fx, "genonline_eos", &[], false)).unwrap();
-        let folder = fx.paths.client_folders().join("stage").join("zerohour");
+        let folder = fx.paths.client_folders().join("test").join("zerohour");
         assert_eq!(plan.exe_name, "genonline_zerohour_protected.exe");
         assert_eq!(
             plan.exe_path,
@@ -1727,7 +1727,7 @@ mod tests {
     #[test]
     fn v2_working_dir_is_the_retail_folder_for_both_clients() {
         use crate::{detect::Game, profiles::Builtin};
-        let fx = v2_fixture(Builtin::Stage, Game::ZeroHour);
+        let fx = v2_fixture(Builtin::Test, Game::ZeroHour);
         for anticheat in ["genonline_anticheat", "genonline_eos"] {
             let plan = plan_launch_v2(&v2_inputs(&fx, anticheat, &[], false)).unwrap();
             assert_eq!(plan.working_dir, fx.retail, "{anticheat}");
@@ -1771,23 +1771,23 @@ mod tests {
     #[test]
     fn a_v2_client_of_the_game_runs_from_any_channel_folder() {
         use crate::{detect::Game, profiles::Builtin};
-        let fx = v2_fixture(Builtin::Stage, Game::ZeroHour);
+        let fx = v2_fixture(Builtin::Test, Game::ZeroHour);
         let image = |path: PathBuf| RunningImage {
             pid: 1,
             file_name: path.file_name().unwrap().to_string_lossy().into_owned(),
             path: Some(path),
         };
-        let stage = image(fx.client.current().join("genonline_zerohour.exe"));
+        let test_client = image(fx.client.current().join("genonline_zerohour.exe"));
         let generals = image(
             fx.paths
                 .client_folders()
-                .join("stage")
+                .join("test")
                 .join("generals")
                 .join("genonline_generals.exe"),
         );
         let retail = image(fx.retail.join("generals.exe"));
         assert!(v2_client_running(
-            &[retail.clone(), stage],
+            &[retail.clone(), test_client],
             &fx.paths,
             V2Game::ZeroHour
         ));

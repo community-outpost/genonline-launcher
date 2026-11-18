@@ -127,7 +127,7 @@ pub(super) fn exists(path: &Path) -> bool {
 
 impl ClientFolders {
     /// `channel` must be a safe segment (letters, digits, `_`, `-`, `.`, not starting with `.`),
-    /// such as `live`, `stage` or `dev`.
+    /// such as `live`, `test` or `dev`.
     pub fn new(paths: &AppPaths, channel: &str, game: V2Game) -> Result<Self, InstallError> {
         if !safe_segment(channel) {
             return Err(InstallError::Unsafe(format!(

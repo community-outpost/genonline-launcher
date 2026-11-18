@@ -875,16 +875,16 @@ mod tests {
         assert!(!file.to_pretty_json().contains("active_profile"));
         // Set per game; other games and unknown keys inside the block are kept.
         let mut file = LauncherSettingsFile::parse(
-            r#"{"active_profile":{"generals":"stage-generals","later":{"k":true}},"future":2}"#,
+            r#"{"active_profile":{"generals":"test-generals","later":{"k":true}},"future":2}"#,
         )
         .unwrap();
-        assert_eq!(file.active_profile("generals"), Some("stage-generals"));
+        assert_eq!(file.active_profile("generals"), Some("test-generals"));
         file.set_active_profile("generalsmd", Some("player-generalsmd-1"));
         let saved: Value = serde_json::from_str(&file.to_pretty_json()).unwrap();
         assert_eq!(
             saved["active_profile"],
             serde_json::json!({
-                "generals": "stage-generals",
+                "generals": "test-generals",
                 "later": {"k": true},
                 "generalsmd": "player-generalsmd-1"
             })
@@ -899,7 +899,7 @@ mod tests {
         // Clearing an entry means "the official profile" again.
         file.set_active_profile("generalsmd", None);
         assert_eq!(file.active_profile("generalsmd"), None);
-        assert_eq!(file.active_profile("generals"), Some("stage-generals"));
+        assert_eq!(file.active_profile("generals"), Some("test-generals"));
     }
 
     #[test]
