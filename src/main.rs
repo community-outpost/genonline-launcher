@@ -1767,7 +1767,7 @@ fn enter_launcher(ui: &App, state: &State) {
         let game_dir = PathBuf::from(&s.session.game_directory);
         let launcher = LauncherState::load(&s.paths, game_dir.clone(), &s.game_args);
         ui.set_channel(i32::from(launcher.use_test_client()));
-        ui.set_has_test_client(launcher.has_test_client());
+        ui.set_has_test_client(launcher.has_test_client(&s.updater));
         s.launcher = Some(launcher);
         s.page = MainPage::default();
         s.home = None;
@@ -3220,10 +3220,16 @@ fn wire_launcher(ui: &App, state: &State) {
                 // Show what is actually saved.
                 ui.set_channel(i32::from(launcher.use_test_client()));
             }
+            let saved_ok = saved.is_ok();
             s.home_error = saved
                 .err()
                 .map(|error| text::HomeError::channel(&error, language));
             apply_home_view(&ui, &s);
+            // The v2 channel follows the profile: the home's path is decided again.
+            if saved_ok && app_state::channel_switch_changes_route(&s.updater) {
+                drop(s);
+                dispatch(&ui, &shared, Event::ChannelChanged);
+            }
         }
         // The other client may use another Easy Anti-Cheat launcher.
         spawn_home_refresh(&ui, &shared);

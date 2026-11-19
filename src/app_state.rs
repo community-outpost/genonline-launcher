@@ -16,6 +16,7 @@ use crate::{
         self, LaunchError, LaunchInputs, LaunchOptions, LaunchPlan, ProcessTable, SessionTracker,
         Spawner,
     },
+    profiles::{self, Builtin},
     restart,
     settings::{
         client::read_client_anticheat,
@@ -1147,9 +1148,11 @@ impl LauncherState {
         }
     }
 
-    /// The channel selector is only offered when the test executable exists.
-    pub fn has_test_client(&self) -> bool {
+    /// The channel selector is offered when the legacy test executable exists, or when the test
+    /// channel uses v2 (its client comes through the v2 update).
+    pub fn has_test_client(&self, updater: &UpdaterSettings) -> bool {
         process::has_test_client(&self.game_dir, &self.launcher.clients)
+            || crate::updater::v2::enabled(updater, profiles::TEST_CHANNEL)
     }
 
     /// `channel` (or the legacy key) selects the test environment.
@@ -1157,8 +1160,11 @@ impl LauncherState {
         self.launcher.channel() == Channel::Test
     }
 
-    /// Persists the channel choice. Only `channel` and its legacy mirror change: the file is
-    /// read again first so edits made elsewhere survive, and unknown fields are kept.
+    /// Persists the channel choice: `channel` and its legacy mirror, and the home game's active
+    /// profile, the built-in Test profile for Test and the official one for Live (the v2 channel,
+    /// PATCH_FORMAT 9.2). A missing built-in Test profile is written without packs; the next v2
+    /// install fills them in. A missing official profile needs no file: it is the fallback. The file is read again first so edits made elsewhere survive, and
+    /// unknown fields are kept.
     pub fn set_use_test_client(
         &mut self,
         paths: &AppPaths,
@@ -1166,11 +1172,27 @@ impl LauncherState {
     ) -> Result<(), SettingsError> {
         let path = paths.launcher_json();
         let mut latest = LauncherSettingsFile::load_or_create(&path)?;
+        let game = v2_home::HOME_GAME;
+        let builtin = if use_test {
+            Builtin::Test
+        } else {
+            Builtin::Official
+        };
+        let dir = paths.profiles();
+        if use_test
+            && profiles::load(&dir, &builtin.id(game))
+                .ok()
+                .flatten()
+                .is_none()
+        {
+            profiles::write_builtin(&dir, game, builtin, &[]).map_err(profile_error)?;
+        }
         latest.set_channel(if use_test {
             Channel::Test
         } else {
             Channel::Live
         });
+        latest.set_active_profile(profiles::game_tag(game), Some(&builtin.id(game)));
         latest.save(&path)?;
         self.launcher = latest;
         Ok(())
@@ -1203,6 +1225,23 @@ impl LauncherState {
             pending_restart: pending,
         })
     }
+}
+
+/// A profile file that could not be written, as a settings error.
+fn profile_error(error: profiles::ProfileError) -> SettingsError {
+    match error {
+        profiles::ProfileError::Io(error) => SettingsError::Io(error),
+        profiles::ProfileError::Json(error) => SettingsError::Json(error),
+        other => SettingsError::Io(std::io::Error::other(other.to_string())),
+    }
+}
+
+/// A Live/Test switch can change the home's path (and so needs a new game check) only when one of
+/// the two channels uses v2.
+pub fn channel_switch_changes_route(updater: &UpdaterSettings) -> bool {
+    [profiles::OFFICIAL_CHANNEL, profiles::TEST_CHANNEL]
+        .iter()
+        .any(|channel| crate::updater::v2::enabled(updater, channel))
 }
 
 impl LauncherState {
@@ -2402,7 +2441,71 @@ mod tests {
         assert_eq!((state.options.width, state.options.height), (1600, 900));
         assert!(state.options.windowed);
         assert!(!state.use_test_client());
-        assert!(!state.has_test_client());
+        let mut legacy_only = UpdaterSettings::load().unwrap();
+        legacy_only.content_format = crate::config::ContentFormats::default();
+        assert!(!state.has_test_client(&legacy_only));
+    }
+
+    /// The Live/Test menu is offered without a legacy test executable when the test channel uses
+    /// v2, and picking an entry selects that channel's built-in profile, which the home's v2
+    /// route reads.
+    #[test]
+    fn the_channel_menu_selects_the_v2_profile() {
+        let settings = UpdaterSettings::load().unwrap();
+        let game = game();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let mut state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
+        assert!(!process::has_test_client(
+            game.path(),
+            &state.launcher.clients
+        ));
+        assert!(state.has_test_client(&settings));
+        assert!(channel_switch_changes_route(&settings));
+        let active = || {
+            v2_home::active_profile(
+                &paths,
+                &v2_home::read_launcher_json(&paths),
+                v2_home::HOME_GAME,
+            )
+        };
+        assert_eq!(active().channel, "live");
+        state.set_use_test_client(&paths, true).unwrap();
+        assert!(state.use_test_client());
+        let test = active();
+        assert_eq!(
+            (test.id.as_str(), test.channel.as_str()),
+            ("test-generalsmd", "test")
+        );
+        assert!(test.file.is_file());
+        assert!(crate::updater::v2::enabled(&settings, &test.channel));
+        state.set_use_test_client(&paths, false).unwrap();
+        assert!(!state.use_test_client());
+        let live = active();
+        assert_eq!(
+            (live.id.as_str(), live.channel.as_str()),
+            ("official-generalsmd", "live")
+        );
+        assert!(!crate::updater::v2::enabled(&settings, &live.channel));
+        // An installed Test profile keeps its packs.
+        let pack = crate::profiles::InstalledPack {
+            name: "official-data".into(),
+            folder: scratch.path().join("packs").join("official-data"),
+            tier: crate::profiles::Tier::GeneralsOnline,
+        };
+        let zero_hour = v2_home::HOME_GAME;
+        crate::profiles::write_builtin(&paths.profiles(), zero_hour, Builtin::Test, &[pack])
+            .unwrap();
+        state.set_use_test_client(&paths, true).unwrap();
+        let kept = crate::profiles::load(&paths.profiles(), "test-generalsmd")
+            .unwrap()
+            .unwrap();
+        assert_eq!(kept.packs.len(), 1);
+        // Without v2 on either channel the switch keeps the legacy path and no new check runs.
+        let mut legacy_only = settings.clone();
+        legacy_only.content_format = crate::config::ContentFormats::default();
+        assert!(!channel_switch_changes_route(&legacy_only));
+        assert!(!state.has_test_client(&legacy_only));
     }
 
     #[test]
@@ -2418,7 +2521,9 @@ mod tests {
         )
         .unwrap();
         let mut state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
-        assert!(state.has_test_client());
+        let mut legacy_only = UpdaterSettings::load().unwrap();
+        legacy_only.content_format = crate::config::ContentFormats::default();
+        assert!(state.has_test_client(&legacy_only));
         state.set_use_test_client(&paths, true).unwrap();
         assert!(state.use_test_client());
         let saved =

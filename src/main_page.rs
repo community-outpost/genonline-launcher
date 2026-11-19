@@ -320,6 +320,8 @@ pub struct MainPage {
     /// "Retry launcher update" was clicked on a failure: the check it starts installs the release
     /// even when it is the version that failed (a check of its own never retries that one).
     pub launcher_retry_requested: bool,
+    /// The channel changed while a game check ran: another check follows when it ends.
+    pub recheck_after_check: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -411,6 +413,9 @@ pub enum Event {
     },
     /// PATCH_FORMAT 6.7: an unknown format or a `min_launcher` above this launcher.
     LauncherTooOld,
+    /// The Live/Test choice changed and one of the channels uses v2: the home's path may change,
+    /// so the game check runs again.
+    ChannelChanged,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -459,6 +464,7 @@ impl Default for MainPage {
             launcher_check_in_flight: false,
             launcher_too_old: false,
             launcher_retry_requested: false,
+            recheck_after_check: false,
         }
     }
 }
@@ -1115,6 +1121,27 @@ impl MainPage {
                 }
                 self.start_launcher_check(&mut effects);
             }
+            Event::ChannelChanged => {
+                if self.check_in_flight {
+                    self.recheck_after_check = true;
+                    return effects;
+                }
+                // The other channel's check failure is not this channel's.
+                if matches!(
+                    self.update,
+                    Update::Failed {
+                        stage: FailureStage::Prepare,
+                        ..
+                    }
+                ) {
+                    self.update = Update::Idle;
+                }
+                self.start_check(&mut effects);
+            }
+        }
+        if self.recheck_after_check && !self.check_in_flight {
+            self.recheck_after_check = false;
+            effects.extend(self.reduce(Event::ChannelChanged));
         }
         effects
     }
@@ -2160,6 +2187,33 @@ mod tests {
             message: "x".into(),
         });
         assert_eq!(recovery.update, Update::RecoveryNeeded);
+    }
+
+    #[test]
+    fn a_channel_change_checks_again() {
+        let mut page = entered();
+        page.reduce(stats());
+        page.reduce(Event::LauncherChecked(None));
+        page.reduce(Event::UpdateChecked(None));
+        assert_eq!(page.update, Update::UpToDate);
+        assert_eq!(page.reduce(Event::ChannelChanged), [Effect::CheckUpdates]);
+        assert_eq!(page.update, Update::Checking);
+        assert_eq!(page.primary(), (Primary::Play, false));
+        // During a check: one more check once it ends, with the new channel.
+        assert!(page.reduce(Event::ChannelChanged).is_empty());
+        assert_eq!(
+            page.reduce(Event::UpdateCheckInvalid {
+                message: "not verified".into(),
+            }),
+            [Effect::CheckUpdates]
+        );
+        assert_eq!(page.update, Update::Checking);
+        assert!(page.check_in_flight);
+        page.reduce(Event::UpdateChecked(None));
+        assert_eq!(page.update, Update::UpToDate);
+        // Never while the game runs or an update runs.
+        page.reduce(Event::GameRunning(true));
+        assert!(page.reduce(Event::ChannelChanged).is_empty());
     }
 
     #[test]
