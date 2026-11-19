@@ -132,6 +132,7 @@ Scope (logical paths, case-insensitive, normalized `/`):
 |---|---|
 | `*.exe`, `*.dll` in the install root | The executable and what it loads. |
 | `EasyAntiCheat/**`, `plugins/genonline_eos/**` (with `EOSSDK-Win32-Shipping.dll`), `plugins/easyanticheat/**` and `plugins/goanticheat/**` (before the rename), `EasyAntiCheat_EOS_Setup.exe` | Tied to the exe build; the existing `easyanticheat` conditional group (either plugin folder) and `ignore_archive_paths` keep applying. Zero Hour, Generals and the shared files (such as `plugins/genonline_eos/`) ship as separate packages (decided by the user, 2026-11-14). |
+| `*.txt` in the install root whose name holds `license` or `notice` (`LICENSE-GPL3.txt`, `THIRD_PARTY_NOTICES.txt`, `audio-libraries-NOTICE.txt`, `ffmpeg-LICENSE.txt`, `openal-soft-LICENSE.txt`, `openal-soft-pffft-LICENSE.txt`, `discord-rpc-LICENSE.txt`, `IBMPlex-LICENSE.txt`); the texts under `EasyAntiCheat/Licenses/` are already covered above | The license and notice texts of the code the client ships (GPL and LGPL texts included) travel with that code. Other root `.txt` files stay pack paths. |
 
 The client lives outside the retail game folder, one fixed folder per channel and game
 (agreed by the user with the release session, 2026-11-17):
@@ -274,7 +275,10 @@ reads and writes on the player's behalf as today.
 
 ### 4.1 Official content bases
 
-Each content base (`content_sources.base_urls`) serves the same tree:
+Each v2 content base (`content_sources.v2_base_urls`, today `https://cdn.generals.online/`, the R2
+bucket `online-generals-cdn`) serves the same tree. Only the v2 check and download read that list;
+the legacy `manifest.json` and zip stay on the legacy bases (`content_sources.base_urls`), which
+the v2 updater never reads, and no legacy lookup goes to a v2 base:
 
 ```text
 <base>/v2/channels/<channel>/<game>.json      <game>.json.minisig   no-cache, max 64 KiB
@@ -284,7 +288,7 @@ Each content base (`content_sources.base_urls`) serves the same tree:
 <base>/v2/releases/<game>/pack/<name>/<id>.json   (signature optional)  immutable, max 16 MiB
 <base>/v2/releases/<game>/pack/<name>/index.json  (signature optional)  no-cache
 <base>/v2/objects/<aa>/<sha256>.zst                                     immutable, shared by games
-<base>/manifest.json, <base>/GeneralsOnline_portable_<id>.zip       legacy, unchanged
+<legacy base>/manifest.json, <legacy base>/GeneralsOnline_portable_<id>.zip   legacy, unchanged
 ```
 
 - `<aa>` is the first two hex digits of the lowercase `sha256`. Hex is lowercase in all v2 files
@@ -583,14 +587,14 @@ and re-verifies them, 7.1), the scope check of 3.1 and 3.2, step 5, and the quic
 
 **Implemented (phase B3, T6):** the home runs the check (`crate::v2_home`). The home's game is
 Zero Hour (the home has no game picker). Before each check the home decides its path
-(`v2_home::route`, 13.2): with v2 enabled it reads the active profile (`launcher.json`
-`active_profile`, else the official built-in; a missing, unreadable or other-game profile falls
-back to the official one; no usable channel means `live`), runs the installed client's
-`-describe` and the gate. `Gate::V2` checks, updates and plays through v2 on the profile's
+(`v2_home::route`, 13.2): it reads the active profile (`launcher.json` `active_profile`, else the
+official built-in; a missing, unreadable or other-game profile falls back to the official one; no
+usable channel means `live`); with v2 enabled for that profile's channel it runs the installed
+client's `-describe` and the gate. `Gate::V2` checks, updates and plays through v2 on the profile's
 channel; `Gate::LauncherTooOld` sends `Event::LauncherTooOld`; no client yet (`NoClient`) runs
 the v2 check and offers the first v2 install while Play stays legacy until it finished; any
-other legacy gate, and `content_format` `legacy`, keep the legacy check, update and Play
-unchanged. Step 1 is that profile's channel; step 6 compares the installed client release
+other legacy gate, and `content_format` `legacy` for the channel, keep the legacy check, update
+and Play unchanged. Step 1 is that profile's channel; step 6 compares the installed client release
 (`ClientFolders::installed`) and each official pack's `current.json` (id and manifest sha256)
 with the target: any difference is the offer "Update and play" (the client release id, the size
 of every listed file). The check runs off the UI thread within the legacy check's budget (a
@@ -1465,13 +1469,29 @@ and the next launcher run offers it again. Play waits while the cleanup moves fi
 
 - The CDN keeps serving `manifest.json` and the zip, produced by `patch_pack legacy`, until the C#
   launcher is retired.
-- The Rust launcher uses v2 when `content_format` in `updater.settings.json` is `v2` **and** the
-  installed client reports the pack-aware data layer and `-setCwd` support (its `-describe`
-  output, 6.8); the legacy code path stays until cutover, behind that switch.
-- **Implemented (phase A):** `content_format` exists, `"legacy"` in the shipped configuration;
-  `legacy` and `v2` are the only values that parse. Only `updater::v2::enabled` reads it, and it
-  also needs both key lists (11.1) to hold a key; the `-describe` condition belongs to phase B.
-  The legacy check, download and install do not read it and are unchanged.
+- The Rust launcher uses v2 on a channel when `content_format` in `updater.settings.json` is `v2`
+  for that channel **and** the installed client reports the pack-aware data layer and `-setCwd`
+  support (its `-describe` output, 6.8); the legacy code path stays until cutover, behind that
+  switch.
+- **Implemented (phase A, per channel since 2026.11):** `content_format` maps each channel to its
+  format: `{ "live": "legacy", "test": "v2" }` in the shipped configuration, so live keeps the
+  legacy check, update and Play until a live v2 release exists and only the test channel uses v2.
+  A channel it does not name is `legacy`; `legacy` and `v2` are the only values that parse, and
+  the older single value (`"legacy"` or `"v2"`) still parses for every channel. Only
+  `updater::v2::enabled(settings, channel)` reads it, and it also needs both key lists (11.1) to
+  hold a key. The legacy check, download and install do not read it and are unchanged.
+- **The Live/Test choice:** the home's channel menu is offered when the legacy test executable
+  exists or the test channel uses v2. Picking Test selects the game's built-in Test profile
+  (`test-<game>`, written without packs when missing; the next v2 install fills them in) and
+  Live the official one (`official-<game>`), besides the legacy `channel` key; when either channel
+  uses v2 the game check runs again, so the home's path follows the choice.
+- **Anti-cheat on a v2 channel:** with v2 enabled for the active profile's channel and its client
+  installed, Options' anti-cheat choice, the EOS plugin check, the Easy Anti-Cheat launcher check
+  and the Easy Anti-Cheat setup lookup use `client\<channel>\<game>\` (its
+  `genonline_<game>_protected.exe`, `plugins\genonline_eos\` and
+  `EasyAntiCheat\EasyAntiCheat_EOS_Setup.exe`) instead of the retail folder. Without a setup in
+  any searched folder the launcher still extracts `easy_anticheat.installer_archive_path` from
+  the legacy release zip.
 - **Implemented (phase B3, T2):** `updater::v2::use_v2` is the gate: `Gate::V2` needs v2
   `enabled` and a client that described itself (6.8) with a `requires_launcher` not above this
   launcher; a higher one, or one this launcher cannot read, is `Gate::LauncherTooOld` (compared
