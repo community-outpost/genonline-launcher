@@ -2,6 +2,7 @@
 //! data-dir override that redirects all of it into one scratch folder for tests and the
 //! screenshot example.
 
+use crate::detect::Game;
 use crate::registry;
 use std::{
     fs, io,
@@ -9,6 +10,8 @@ use std::{
 };
 
 const DOCUMENTS_DATA_NAME: &str = "Command and Conquer Generals Zero Hour Data";
+/// The user data folder of Generals. Its `GameData.ini` names it, and the INI wins over the registry
+/// there, so the registry value does not matter for this game.
 const GENERALS_DOCUMENTS_DATA_NAME: &str = "Command and Conquer Generals Data";
 /// Where the game reads the name of its user data folder from: the current user's value first,
 /// then the machine's (`GetStringFromRegistry` of the client).
@@ -149,7 +152,10 @@ enum Store {
 #[derive(Clone, Debug)]
 pub struct AppPaths {
     local_root: PathBuf,
+    /// The Documents folder of the game these paths are for, Zero Hour unless [`AppPaths::for_game`] says otherwise.
     documents_data: PathBuf,
+    /// The Documents folder itself, which holds the data folder of each game.
+    documents_root: PathBuf,
     store: Store,
     override_root: Option<PathBuf>,
 }
@@ -162,13 +168,14 @@ impl AppPaths {
             .local_app_data()
             .unwrap_or_else(std::env::temp_dir)
             .join("genonline");
-        let documents = folders
+        let documents_root = folders
             .documents()
-            .unwrap_or_else(|| PathBuf::from("Documents"))
-            .join(user_data_folder_name(folders.user_data_leaf()));
+            .unwrap_or_else(|| PathBuf::from("Documents"));
+        let documents = documents_root.join(user_data_folder_name(folders.user_data_leaf()));
         Self {
             local_root: local,
             documents_data: documents,
+            documents_root,
             store: Store::Registry,
             override_root: None,
         }
@@ -184,9 +191,20 @@ impl AppPaths {
         Self {
             local_root: root.join("LocalAppData").join("genonline"),
             documents_data: root.join("Documents").join(DOCUMENTS_DATA_NAME),
+            documents_root: root.join("Documents"),
             store: Store::File(root.join("install-path.txt")),
             override_root: Some(root.to_path_buf()),
         }
+    }
+
+    /// These paths for `game`: its own Documents data folder (`Options.ini`, `GeneralsOnlineData`, Maps,
+    /// Replays), with everything else unchanged. Zero Hour is what the paths mean without this call.
+    pub fn for_game(&self, game: Game) -> Self {
+        let mut paths = self.clone();
+        if game == Game::Generals {
+            paths.documents_data = self.documents_root.join(GENERALS_DOCUMENTS_DATA_NAME);
+        }
+        paths
     }
 
     /// The `--data-dir` root when an override is active.
@@ -489,6 +507,55 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = AppPaths::with_data_dir(dir.path());
         assert!(p.documents_data().ends_with(DOCUMENTS_DATA_NAME));
+    }
+
+    #[test]
+    fn each_game_has_its_own_documents_data_folder() {
+        let p = AppPaths::from_folders(&Leaf(Some("Custom ZH Data")));
+        assert_eq!(
+            p.for_game(Game::ZeroHour).documents_data(),
+            Path::new(r"C:\Users\x\Documents\Custom ZH Data")
+        );
+        // the registry value is Zero Hour's, Generals keeps its retail folder
+        let generals = p.for_game(Game::Generals);
+        assert_eq!(
+            generals.documents_data(),
+            Path::new(r"C:\Users\x\Documents\Command and Conquer Generals Data")
+        );
+        assert_eq!(
+            generals.options_ini(),
+            PathBuf::from(r"C:\Users\x\Documents\Command and Conquer Generals Data\Options.ini")
+        );
+        assert_eq!(
+            generals.game_data_dir(),
+            PathBuf::from(
+                r"C:\Users\x\Documents\Command and Conquer Generals Data\GeneralsOnlineData"
+            )
+        );
+        // nothing else moves
+        assert_eq!(generals.launcher_json(), p.launcher_json());
+        assert_eq!(generals.client_json(), p.client_json());
+    }
+
+    #[test]
+    fn the_data_dir_override_keeps_both_games_inside_the_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = AppPaths::with_data_dir(dir.path());
+        for game in [Game::ZeroHour, Game::Generals] {
+            let paths = p.for_game(game);
+            assert!(
+                crate::fsutil::is_strictly_within(dir.path(), paths.documents_data()),
+                "{game:?}"
+            );
+            assert!(
+                crate::fsutil::is_strictly_within(dir.path(), &paths.options_ini()),
+                "{game:?}"
+            );
+        }
+        assert_ne!(
+            p.for_game(Game::Generals).documents_data(),
+            p.for_game(Game::ZeroHour).documents_data()
+        );
     }
 
     #[test]
