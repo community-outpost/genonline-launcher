@@ -2507,14 +2507,14 @@ mod tests {
         assert!(!monitor.poll(), "three quiet polls end the session");
     }
 
-    /// With `content_format` `legacy` (the shipped configuration) the home's check and Play are
-    /// exactly the legacy ones: no v2 check, and Play plans the legacy client from the game
-    /// folder even when a v2 client is installed.
+    /// Live keeps `content_format` `legacy` in the shipped configuration: the home's check and
+    /// Play are exactly the legacy ones there, no v2 check, and Play plans the legacy client from
+    /// the game folder even when a live v2 client is installed.
     #[test]
     fn the_legacy_content_format_keeps_the_legacy_check_and_play() {
         let settings = UpdaterSettings::load().unwrap();
         assert_eq!(
-            settings.content_format,
+            settings.content_format.of("live"),
             crate::config::ContentFormat::Legacy
         );
         let game = game();
@@ -2526,8 +2526,9 @@ mod tests {
         fs::write(v2_client.join("genonline_zerohour.exe"), "inert").unwrap();
         let profile =
             v2_home::active_profile(&paths, &LauncherSettingsFile::default(), v2_home::HOME_GAME);
+        assert_eq!(profile.channel, "live");
         let route = v2_home::decide(
-            crate::updater::v2::enabled(&settings),
+            crate::updater::v2::enabled(&settings, &profile.channel),
             &crate::updater::v2::DescribeOutcome::NoClient,
             &crate::updater::v2::Gate::Legacy,
             profile,
@@ -2539,6 +2540,70 @@ mod tests {
         assert_eq!(plan, state.plan_play(&paths, &[], false).unwrap());
         assert_eq!(plan.exe_name, "GeneralsOnlineZH_60.exe");
         assert_eq!(plan.working_dir, game.path());
+    }
+
+    /// The shipped configuration puts the test channel on v2: with the test profile active the
+    /// home runs the v2 check, and Play starts the test channel's v2 client.
+    #[test]
+    fn the_test_channel_takes_the_v2_check_and_play() {
+        use crate::updater::v2::{DescribeOutcome, Description, Gate};
+        let settings = UpdaterSettings::load().unwrap();
+        let game = game();
+        fs::write(game.path().join("GeneralsOnlineZH_60.exe"), "inert").unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let v2_client = paths.client_folders().join("test").join("zerohour");
+        fs::create_dir_all(&v2_client).unwrap();
+        fs::write(v2_client.join("genonline_zerohour.exe"), "inert").unwrap();
+        let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
+        let zero_hour = crate::detect::Game::ZeroHour;
+        crate::profiles::write_builtin(
+            &paths.profiles(),
+            zero_hour,
+            crate::profiles::Builtin::Test,
+            &[],
+        )
+        .unwrap();
+        let mut file = LauncherSettingsFile::load_or_create(&paths.launcher_json()).unwrap();
+        let id = crate::profiles::Builtin::Test.id(zero_hour);
+        file.set_active_profile(crate::profiles::game_tag(zero_hour), Some(&id));
+        file.save(&paths.launcher_json()).unwrap();
+        let profile = v2_home::active_profile(
+            &paths,
+            &v2_home::read_launcher_json(&paths),
+            v2_home::HOME_GAME,
+        );
+        assert_eq!(profile.channel, "test");
+        let enabled = crate::updater::v2::enabled(&settings, &profile.channel);
+        assert!(enabled);
+        let description = Description {
+            schema_version: 1,
+            requires_launcher: "1.0.0".into(),
+            anticheat_interface: 1,
+            providers: vec![],
+        };
+        let route = v2_home::decide(
+            enabled,
+            &DescribeOutcome::Described(description.clone()),
+            &Gate::V2(description),
+            profile.clone(),
+        );
+        assert_eq!(route, HomePath::V2(profile));
+        assert!(route.runs_v2_check());
+        let plan = state.plan_route(&paths, &[], false, &route).unwrap();
+        assert_eq!(plan.exe_path, v2_client.join("genonline_zerohour.exe"));
+        // No v2 client yet: the v2 check offers the first install.
+        let first = v2_home::decide(
+            enabled,
+            &DescribeOutcome::NoClient,
+            &Gate::Legacy,
+            v2_home::active_profile(
+                &paths,
+                &v2_home::read_launcher_json(&paths),
+                v2_home::HOME_GAME,
+            ),
+        );
+        assert!(matches!(first, HomePath::FirstInstall(_)));
     }
 
     #[test]

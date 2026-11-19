@@ -5,9 +5,10 @@
 //! the "launched once" fact and the once-only legacy cleanup ([`after_launch`],
 //! [`cleanup_if_due`], [`quarantine_elevated`]) and the start-up recovery
 //! ([`recover_at_startup`]). Everything here is a function of files and its inputs; `main.rs`
-//! only runs these off the UI thread and dispatches what they return. With `content_format`
-//! `legacy` (the shipped configuration) nothing here is used: [`decide`] says
-//! [`HomePath::Legacy`] and the home keeps its legacy check, update and Play.
+//! only runs these off the UI thread and dispatches what they return. When `content_format` is
+//! `legacy` for the active profile's channel (`live` in the shipped configuration) nothing here
+//! is used: [`decide`] says [`HomePath::Legacy`] and the home keeps its legacy check, update and
+//! Play.
 //!
 //! The home's game is Zero Hour ([`HOME_GAME`]): the home has no game picker and plays the Zero
 //! Hour folder of setup.
@@ -160,9 +161,9 @@ impl HomePath {
     }
 }
 
-/// The path for one game: `enabled` is `updater::v2::enabled`, `describe` the installed
-/// client's `-describe`, `gate` the 13.2 gate over it (`updater::v2::use_v2`) and `profile` the
-/// active profile. Not enabled is legacy; then the gate decides, except that no installed client
+/// The path for one game: `enabled` is `updater::v2::enabled` for the profile's channel,
+/// `describe` the installed client's `-describe`, `gate` the 13.2 gate over it
+/// (`updater::v2::use_v2`) and `profile` the active profile. Not enabled is legacy; then the gate decides, except that no installed client
 /// means the first v2 install.
 pub fn decide(
     enabled: bool,
@@ -181,18 +182,19 @@ pub fn decide(
     }
 }
 
-/// The home's path now (off the UI thread: `-describe` may take up to 10 s): v2 enabled, the
-/// active profile from `launcher.json` as it is on disk, the installed client's `-describe` and
-/// the 13.2 gate, through [`decide`].
+/// The home's path now (off the UI thread: `-describe` may take up to 10 s): the active profile
+/// from `launcher.json` as it is on disk, v2 enabled for its channel, the installed client's
+/// `-describe` and the 13.2 gate, through [`decide`].
 pub fn route(paths: &AppPaths, settings: &UpdaterSettings) -> HomePath {
-    let enabled = v2::enabled(settings);
+    let profile = active_profile(paths, &read_launcher_json(paths), HOME_GAME);
+    let enabled = v2::enabled(settings, &profile.channel);
     if !enabled {
         return HomePath::Legacy;
     }
-    let profile = active_profile(paths, &read_launcher_json(paths), HOME_GAME);
     let describe = v2::describe(paths, &profile.channel, V2Game::from(HOME_GAME));
     let gate = v2::use_v2(
         settings,
+        &profile.channel,
         describe.clone(),
         crate::selfupdate::running_version(),
     );

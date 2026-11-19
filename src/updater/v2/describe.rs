@@ -219,8 +219,9 @@ pub enum Gate {
     LauncherTooOld(String),
 }
 
-/// Whether the installed v2 client is the one to start (13.2). v2 must be
-/// [`enabled`](super::enabled) (`content_format` `v2` and both key lists hold a key) and the
+/// Whether the installed v2 client of `channel` is the one to start (13.2). v2 must be
+/// [`enabled`](super::enabled) for the channel (`content_format` `v2` there and both key lists
+/// hold a key) and the
 /// client must have described itself; then a `requires_launcher` above `launcher`, or one this
 /// launcher cannot read, is [`Gate::LauncherTooOld`] (compared as a manifest's `min_launcher`
 /// is, 6.7), otherwise [`Gate::V2`]. Not enabled, no client, an old client or a failed
@@ -229,9 +230,15 @@ pub enum Gate {
 /// The gate is only about what to *start*. With [`DescribeOutcome::NoClient`] and v2 enabled the
 /// home still offers the first v2 install; deciding about installing belongs to the home wiring
 /// (T6), not to this gate. Uses the compiled-in key lists; see [`use_v2_with`].
-pub fn use_v2(settings: &UpdaterSettings, outcome: DescribeOutcome, launcher: Version) -> Gate {
+pub fn use_v2(
+    settings: &UpdaterSettings,
+    channel: &str,
+    outcome: DescribeOutcome,
+    launcher: Version,
+) -> Gate {
     use_v2_with(
         settings,
+        channel,
         &TrustedKeys::compiled_in().unwrap_or_default(),
         outcome,
         launcher,
@@ -241,11 +248,12 @@ pub fn use_v2(settings: &UpdaterSettings, outcome: DescribeOutcome, launcher: Ve
 /// [`use_v2`] with explicit key lists.
 pub fn use_v2_with(
     settings: &UpdaterSettings,
+    channel: &str,
     keys: &TrustedKeys,
     outcome: DescribeOutcome,
     launcher: Version,
 ) -> Gate {
-    if !enabled_with(settings, keys) {
+    if !enabled_with(settings, channel, keys) {
         return Gate::Legacy;
     }
     let DescribeOutcome::Described(description) = outcome else {
@@ -260,7 +268,7 @@ pub fn use_v2_with(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::ContentFormat;
+    use crate::config::{ContentFormat, ContentFormats};
     use crate::updater::v2::tests::Keys;
     use std::{cell::RefCell, path::PathBuf, process::Command};
 
@@ -567,10 +575,9 @@ mod tests {
         Version::parse("1.0.16").unwrap()
     }
 
+    /// The shipped configuration: `test` is on v2, `live` on legacy.
     fn v2_settings() -> UpdaterSettings {
-        let mut settings = UpdaterSettings::load().unwrap();
-        settings.content_format = ContentFormat::V2;
-        settings
+        UpdaterSettings::load().unwrap()
     }
 
     fn described(requires: &str) -> DescribeOutcome {
@@ -589,7 +596,7 @@ mod tests {
                 unreachable!()
             };
             assert_eq!(
-                use_v2_with(&settings, &keys, outcome, launcher()),
+                use_v2_with(&settings, "test", &keys, outcome, launcher()),
                 Gate::V2(description),
                 "{requires}"
             );
@@ -602,12 +609,12 @@ mod tests {
         let settings = v2_settings();
         // The client's real output against this launcher (1.0.16).
         assert_eq!(
-            use_v2_with(&settings, &keys, described("2026.11.0"), launcher()),
+            use_v2_with(&settings, "test", &keys, described("2026.11.0"), launcher()),
             Gate::LauncherTooOld("2026.11.0".into())
         );
         for requires in ["1.0.17", "1.1.0", "99999.0.0", "2.0.0-beta", "", "soon"] {
             assert_eq!(
-                use_v2_with(&settings, &keys, described(requires), launcher()),
+                use_v2_with(&settings, "test", &keys, described(requires), launcher()),
                 Gate::LauncherTooOld(requires.into()),
                 "{requires:?}"
             );
@@ -624,7 +631,7 @@ mod tests {
             DescribeOutcome::Failed("timed out".into()),
         ] {
             assert_eq!(
-                use_v2_with(&settings, &keys, outcome.clone(), launcher()),
+                use_v2_with(&settings, "test", &keys, outcome.clone(), launcher()),
                 Gate::Legacy,
                 "{outcome:?}"
             );
@@ -635,26 +642,33 @@ mod tests {
     fn the_gate_stays_legacy_while_v2_is_not_enabled() {
         let keys = Keys::generate().trusted();
         let mut settings = v2_settings();
-        // `enabled` itself is unchanged: v2 config and keys on, legacy config or no keys off.
-        assert!(super::super::enabled_with(&settings, &keys));
+        // v2 config and keys on, legacy config or no keys off, per channel.
+        assert!(super::super::enabled_with(&settings, "test", &keys));
+        assert!(!super::super::enabled_with(&settings, "live", &keys));
         assert_eq!(
             use_v2_with(
                 &settings,
+                "test",
                 &TrustedKeys::default(),
                 described("1.0.0"),
                 launcher()
             ),
             Gate::Legacy
         );
-        settings.content_format = ContentFormat::Legacy;
-        assert!(!super::super::enabled_with(&settings, &keys));
+        // Live keeps the legacy client even when a v2 client describes itself.
         assert_eq!(
-            use_v2_with(&settings, &keys, described("1.0.0"), launcher()),
+            use_v2_with(&settings, "live", &keys, described("1.0.0"), launcher()),
+            Gate::Legacy
+        );
+        settings.content_format = ContentFormats::per_channel([("test", ContentFormat::Legacy)]);
+        assert!(!super::super::enabled_with(&settings, "test", &keys));
+        assert_eq!(
+            use_v2_with(&settings, "test", &keys, described("1.0.0"), launcher()),
             Gate::Legacy
         );
         // Not enabled wins over a too-new client too.
         assert_eq!(
-            use_v2_with(&settings, &keys, described("2026.11.0"), launcher()),
+            use_v2_with(&settings, "test", &keys, described("2026.11.0"), launcher()),
             Gate::Legacy
         );
     }

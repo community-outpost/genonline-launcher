@@ -10,10 +10,10 @@
 //! served, must verify with a release key), with fallback per request over all bases. Only a
 //! fully valid check stores the pointer's `sequence` ([`SequenceStore`]).
 //!
-//! Phase A builds the check; `content_format` stays `legacy` in the shipped configuration, where
-//! the legacy `manifest.json` path is unchanged. v2 is [`enabled`] only when the configuration
-//! says `v2` **and** both compiled-in key lists ([`RELEASE_KEYS`], [`CHANNEL_KEYS`]) hold a key;
-//! they ship empty.
+//! Phase A builds the check. `content_format` is per channel: the shipped configuration keeps
+//! `live` on `legacy`, where the legacy `manifest.json` path is unchanged, and puts `test` on
+//! `v2`. v2 is [`enabled`] for a channel only when the configuration says `v2` for it **and**
+//! both compiled-in key lists ([`RELEASE_KEYS`], [`CHANNEL_KEYS`]) hold a key.
 //!
 //! Phase B1 adds the hard-link store and the manifest cache
 //! ([`store`]), the object download ([`V2Client::fetch_objects`], zstd), and the client release
@@ -172,15 +172,19 @@ pub fn parse_key_list(text: &str) -> Result<Vec<PublicKey>, String> {
     Ok(keys)
 }
 
-/// v2 is used only when `content_format` is `v2` and both compiled-in key lists hold a key
-/// (PATCH_FORMAT 13.2).
-pub fn enabled(settings: &UpdaterSettings) -> bool {
-    enabled_with(settings, &TrustedKeys::compiled_in().unwrap_or_default())
+/// v2 is used on `channel` only when `content_format` says `v2` for that channel and both
+/// compiled-in key lists hold a key (PATCH_FORMAT 13.2).
+pub fn enabled(settings: &UpdaterSettings, channel: &str) -> bool {
+    enabled_with(
+        settings,
+        channel,
+        &TrustedKeys::compiled_in().unwrap_or_default(),
+    )
 }
 
 /// [`enabled`] with explicit key lists.
-pub fn enabled_with(settings: &UpdaterSettings, keys: &TrustedKeys) -> bool {
-    settings.content_format == ContentFormat::V2 && keys.is_configured()
+pub fn enabled_with(settings: &UpdaterSettings, channel: &str, keys: &TrustedKeys) -> bool {
+    settings.content_format.of(channel) == ContentFormat::V2 && keys.is_configured()
 }
 
 /// A detached minisign signature (`.minisig` text) over the exact bytes, by one of `keys`.

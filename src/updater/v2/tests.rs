@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::{
-    config::UpdaterSettings,
+    config::{ContentFormats, UpdaterSettings},
     testutil::{Reply, Server},
 };
 use chrono::TimeZone;
@@ -207,17 +207,25 @@ fn the_shipped_key_files_hold_a_key_each_and_the_config_decides() {
     let compiled = TrustedKeys::compiled_in().unwrap();
     assert!(compiled.is_configured());
     let mut settings = UpdaterSettings::load().unwrap();
-    assert!(!enabled(&settings), "the shipped config is legacy");
-    settings.content_format = ContentFormat::V2;
-    assert!(enabled(&settings));
     assert!(
-        !enabled_with(&settings, &TrustedKeys::default()),
+        !enabled(&settings, "live"),
+        "the shipped config keeps live legacy"
+    );
+    assert!(
+        enabled(&settings, "test"),
+        "the shipped config puts test on v2"
+    );
+    assert!(!enabled(&settings, "dev"), "an unnamed channel is legacy");
+    assert!(
+        !enabled_with(&settings, "test", &TrustedKeys::default()),
         "no trusted key: v2 stays off"
     );
     let keys = Keys::generate();
-    assert!(enabled_with(&settings, &keys.trusted()));
-    settings.content_format = ContentFormat::Legacy;
-    assert!(!enabled_with(&settings, &keys.trusted()));
+    assert!(enabled_with(&settings, "test", &keys.trusted()));
+    settings.content_format = ContentFormats::per_channel([("test", ContentFormat::Legacy)]);
+    assert!(!enabled_with(&settings, "test", &keys.trusted()));
+    settings.content_format = ContentFormats::Every(ContentFormat::V2);
+    assert!(enabled_with(&settings, "live", &keys.trusted()));
 }
 
 #[test]

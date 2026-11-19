@@ -162,7 +162,7 @@ struct Shared {
     install_finished: Option<install::Finished>,
     install_error: String,
     /// PATCH_FORMAT v2 (S8): the path the home's game takes, from the last check (`Legacy` until
-    /// then and whenever `content_format` is `legacy`).
+    /// then and whenever `content_format` is `legacy` for the active profile's channel).
     v2_route: HomePath,
     /// The last valid v2 target, for "Update and play" and the legacy cleanup.
     v2_target: Option<Box<Target>>,
