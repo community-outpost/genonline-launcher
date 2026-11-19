@@ -58,6 +58,8 @@ const CODE_EXTENSIONS: &[&str] = &[
 ///   every other plugin folder belong to the client);
 /// - any path component starting with `easyanticheat` (the `EasyAntiCheat\` folder, the
 ///   `EasyAntiCheat_EOS_Setup.exe` bootstrapper) or `eossdk` (the EOS SDK), at any depth;
+/// - a top-level `.txt` file whose name holds `license` or `notice` (the client's license and
+///   notice texts, `LICENSE-GPL3.txt`, `THIRD_PARTY_NOTICES.txt`, `ffmpeg-LICENSE.txt`, ...);
 /// - the launcher's identity files `.genonline-release.json` and `.genonline-pack.json`.
 pub fn client_scope(path: &str) -> Option<&'static str> {
     let key = windows_key(path);
@@ -76,6 +78,12 @@ pub fn client_scope(path: &str) -> Option<&'static str> {
         .any(|c| c.starts_with("easyanticheat") || c.starts_with("eossdk"))
     {
         return Some("is an anti-cheat file");
+    }
+    if components.len() == 1
+        && last.ends_with(".txt")
+        && (last.contains("license") || last.contains("notice"))
+    {
+        return Some("is a license text of the client");
     }
     if components.len() == 1
         && [IDENTITY_FILE, PACK_IDENTITY_FILE]

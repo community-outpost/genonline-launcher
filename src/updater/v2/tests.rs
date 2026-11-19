@@ -663,6 +663,8 @@ fn a_client_file_outside_the_client_scope_is_invalid() {
     for path in [
         "Data/INI/GameData.ini",
         "readme.txt",
+        "Data/LICENSE.txt",
+        "LICENSE.md",
         "GeneralsOnlineGameData/500_go.big",
         "Data/Scripts/SkirmishScripts.scb",
     ] {
@@ -672,8 +674,17 @@ fn a_client_file_outside_the_client_scope_is_invalid() {
         let verdict = client(&set, &body, &keys.release.sign(&body), &keys.trusted());
         assert!(is_invalid(&verdict), "{path}: {verdict:?}");
     }
-    // Code, the plugins folder and the anti-cheat are the client's.
+    // Code, the plugins folder, the anti-cheat and the license texts are the client's.
     for path in [
+        "LICENSE-GPL3.txt",
+        "THIRD_PARTY_NOTICES.txt",
+        "audio-libraries-NOTICE.txt",
+        "ffmpeg-LICENSE.txt",
+        "openal-soft-LICENSE.txt",
+        "openal-soft-pffft-LICENSE.txt",
+        "discord-rpc-LICENSE.txt",
+        "IBMPlex-LICENSE.txt",
+        "EasyAntiCheat/Licenses/EOS-SDK-LICENSE.txt",
         "sentry.dll",
         "crashpad_handler.exe",
         "plugins/genonline_eos/deployment.json",

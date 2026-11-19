@@ -212,6 +212,8 @@ fn a_pack_listing_code_anti_cheat_or_client_paths_is_refused_at_parse_time() {
         fake("GeneralsOnlineGameData/500_900_CommunityPatch_CoreINI.big"),
         fake("Data/Scripts/SkirmishScripts.scb"),
         fake("Data/INI/Object/plugins.ini"),
+        fake("readme.txt"),
+        fake("Data/LICENSE.txt"),
     ];
     assert!(matches!(
         parse(
@@ -235,6 +237,9 @@ fn a_pack_listing_code_anti_cheat_or_client_paths_is_refused_at_parse_time() {
         "plugins/easyanticheat/x.ini",
         "Plugins/GoAntiCheat/x.ini",
         "plugins/other/readme.txt",
+        "LICENSE-GPL3.txt",
+        "THIRD_PARTY_NOTICES.txt",
+        "ffmpeg-license.TXT",
         ".genonline-pack.json",
         ".genonline-release.json",
         "Data/a*.big",
