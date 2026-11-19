@@ -79,7 +79,7 @@ fn files(shared: &Shared) -> Files {
             .into_iter()
             .collect(),
         launcher_json: shared.paths.launcher_json(),
-        options_ini: shared.paths.options_ini(),
+        options_ini: crate::game_paths(shared).options_ini(),
     }
 }
 
@@ -170,8 +170,7 @@ fn push(ui: &App, shared: &Shared) {
     prefs.set_notice(set_text(notice));
     prefs.set_notice_tone(tone.into());
     prefs.set_replay_dir(set_text(
-        shared
-            .paths
+        crate::game_paths(shared)
             .documents_data()
             .join("Replays")
             .to_string_lossy()
@@ -243,7 +242,9 @@ fn apply(ui: &App, state: &State) {
 }
 
 fn open_replays(state: &State) {
-    let dir = state.borrow().paths.documents_data().join("Replays");
+    let dir = crate::game_paths(&state.borrow())
+        .documents_data()
+        .join("Replays");
     let opened = std::fs::create_dir_all(&dir).and_then(|()| shell::open_folder(&dir));
     if let Err(error) = opened {
         log::warning(

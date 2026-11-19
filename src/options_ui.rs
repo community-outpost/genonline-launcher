@@ -231,7 +231,10 @@ pub fn apply_content(ui: &App, shared: &Shared) {
             .unwrap_or_default(),
     ));
     c.set_documents_dir(set_text(
-        shared.paths.documents_data().to_string_lossy().into_owned(),
+        crate::game_paths(shared)
+            .documents_data()
+            .to_string_lossy()
+            .into_owned(),
     ));
 }
 
@@ -568,7 +571,7 @@ fn open_known_folder(state: &State, kind: &str) {
                 _ => return,
             },
             "launcher" => s.options.launcher_dir.clone(),
-            "documents" => s.paths.documents_data().to_path_buf(),
+            "documents" => crate::game_paths(&s).documents_data().to_path_buf(),
             _ => return,
         }
     };

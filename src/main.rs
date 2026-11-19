@@ -2138,6 +2138,13 @@ fn spawn_home_refresh(ui: &App, state: &State) {
     });
 }
 
+/// The launcher's paths for the game selected in the rail: its own Documents data folder (`Options.ini`,
+/// Replays, `GeneralsOnlineData`). The legacy Zero Hour machinery (content updater, community patch, map
+/// cache, `settings.json`) keeps using `Shared::paths`, which is Zero Hour's.
+fn game_paths(shared: &Shared) -> AppPaths {
+    shared.paths.for_game(shared.session.game)
+}
+
 /// Switches to the launcher home: loads launcher.json, shows the real facts and starts the 1 s
 /// game-process timer.
 /// Removes once what the replay player of earlier launchers left (`layout::old_replay_player_dir`),
