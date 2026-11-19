@@ -110,9 +110,10 @@ impl V2Client {
         Self::build(allowed, Timing::default())
     }
 
-    /// The content bases of `updater.settings.json` (`content_sources.base_urls`).
+    /// The v2 content bases of `updater.settings.json` (`content_sources.v2_base_urls`), never
+    /// the legacy ones.
     pub fn from_settings(settings: &UpdaterSettings) -> Result<Self, String> {
-        Self::new(&settings.content_base_uris())
+        Self::new(&settings.v2_content_base_uris())
     }
 
     /// Tests only: also accepts `http://127.0.0.1` bases (a local scripted server).

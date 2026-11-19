@@ -111,7 +111,12 @@ impl ContentFormats {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct ContentSources {
+    /// The legacy content hosts (`manifest.json` and the release zip).
     pub base_urls: Vec<String>,
+    /// The v2 content hosts (PATCH_FORMAT v2 channel pointers, manifests and objects). Only the
+    /// v2 updater reads them; the legacy updater never does.
+    #[serde(default)]
+    pub v2_base_urls: Vec<String>,
     pub patch_notes_url_templates: Vec<String>,
 }
 
@@ -360,6 +365,9 @@ impl UpdaterSettings {
         for url in &self.content_sources.base_urls {
             validate_https_url(url, "content base URL")?;
         }
+        for url in &self.content_sources.v2_base_urls {
+            validate_https_url(url, "v2 content base URL")?;
+        }
         for channel in self.content_format.channels() {
             if !crate::updater::v2::safe_segment(channel) {
                 return invalid(format!("Invalid content format channel: {channel}"));
@@ -494,24 +502,16 @@ impl UpdaterSettings {
         Ok(())
     }
 
-    /// Non-blank, trailing `/` appended, deduplicated case-insensitively.
+    /// The legacy content bases: non-blank, trailing `/` appended, deduplicated
+    /// case-insensitively.
     pub fn content_base_uris(&self) -> Vec<Url> {
-        let with_slash = self
-            .content_sources
-            .base_urls
-            .iter()
-            .filter(|url| !url.trim().is_empty())
-            .map(|url| {
-                if url.ends_with('/') {
-                    url.clone()
-                } else {
-                    format!("{url}/")
-                }
-            });
-        dedupe_ignore_case(with_slash)
-            .iter()
-            .filter_map(|url| Url::parse(url).ok())
-            .collect()
+        base_uris(&self.content_sources.base_urls)
+    }
+
+    /// The v2 content bases (`content_sources.v2_base_urls`), normalised as
+    /// [`Self::content_base_uris`] is.
+    pub fn v2_content_base_uris(&self) -> Vec<Url> {
+        base_uris(&self.content_sources.v2_base_urls)
     }
 
     /// `<base>manifest.json` for each content base.
@@ -648,6 +648,21 @@ fn validate_file_name(value: &str, name: &str) -> Result<(), ConfigError> {
         return invalid(format!("{name} must be a file name without a directory"));
     }
     Ok(())
+}
+
+/// Non-blank, trailing `/` appended, deduplicated case-insensitively.
+fn base_uris(urls: &[String]) -> Vec<Url> {
+    let with_slash = urls.iter().filter(|url| !url.trim().is_empty()).map(|url| {
+        if url.ends_with('/') {
+            url.clone()
+        } else {
+            format!("{url}/")
+        }
+    });
+    dedupe_ignore_case(with_slash)
+        .iter()
+        .filter_map(|url| Url::parse(url).ok())
+        .collect()
 }
 
 fn validate_relative_path(value: &str, name: &str, allow_empty: bool) -> Result<(), ConfigError> {
@@ -886,6 +901,53 @@ mod tests {
                 "https://b.example.com/x/manifest.json"
             ]
         );
+    }
+
+    /// The v2 content lives on its own host: only the v2 list names it, normalised as the legacy
+    /// list is, and no legacy lookup (manifest or asset) ever goes there.
+    #[test]
+    fn the_v2_content_hosts_are_separate_from_the_legacy_ones() {
+        let s = settings();
+        let v2: Vec<_> = s
+            .v2_content_base_uris()
+            .iter()
+            .map(Url::to_string)
+            .collect();
+        assert_eq!(v2, ["https://cdn.generals.online/"]);
+        let v2_host =
+            |url: &str| Url::parse(url).unwrap().host_str() == Some("cdn.generals.online");
+        assert!(
+            !s.content_base_uris()
+                .iter()
+                .any(|base| v2_host(base.as_str()))
+        );
+        assert!(!s.manifest_urls().iter().any(|url| v2_host(url)));
+        assert!(
+            !s.asset_uris("https://cdn.generals.online/x.zip", None)
+                .iter()
+                .any(|url| v2_host(url.as_str()))
+        );
+        let s = mutated(|v| {
+            v["content_sources"]["v2_base_urls"] = serde_json::json!([
+                "https://cdn.example.com",
+                "https://CDN.example.com/",
+                " ",
+                "https://b.example.com/x/"
+            ]);
+        });
+        let bases: Vec<_> = s
+            .v2_content_base_uris()
+            .iter()
+            .map(Url::to_string)
+            .collect();
+        assert_eq!(
+            bases,
+            ["https://cdn.example.com/", "https://b.example.com/x/"]
+        );
+        let s = mutated(|v| {
+            v["content_sources"]["v2_base_urls"] = serde_json::json!(["http://cdn.example.com/"]);
+        });
+        assert!(s.validate().unwrap_err().0.contains("HTTPS"));
     }
 
     #[test]

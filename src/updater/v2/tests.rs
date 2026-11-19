@@ -1287,12 +1287,18 @@ fn real_bases_must_be_plain_https() {
             "https://mirror.example.com/content/"
         ]
     );
-    // The shipped configuration's bases are all kept.
+    // The shipped configuration's v2 bases are all kept, and only those: never a legacy one.
     let settings = UpdaterSettings::load().unwrap();
     assert_eq!(
-        V2Client::from_settings(&settings).unwrap().bases().len(),
-        settings.content_base_uris().len()
+        V2Client::from_settings(&settings).unwrap().bases(),
+        settings.v2_content_base_uris().as_slice()
     );
+    let mut legacy_only = settings.clone();
+    legacy_only.content_sources.v2_base_urls = Vec::new();
+    let legacy = legacy_only.content_base_uris();
+    assert!(!legacy.is_empty());
+    let client = V2Client::from_settings(&legacy_only);
+    assert!(client.is_err() || client.unwrap().bases().is_empty());
 }
 
 // ---- phase A advisories (phase B1, S1) -------------------------------------------------------

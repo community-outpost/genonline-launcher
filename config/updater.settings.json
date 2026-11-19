@@ -8,6 +8,9 @@
       "https://cdn.playgenerals.online/",
       "https://cdn.go.community-outpost.com/"
     ],
+    "v2_base_urls": [
+      "https://cdn.generals.online/"
+    ],
     "patch_notes_url_templates": [
       "https://www.playgenerals.online/patchnotes/{version}",
       "https://playgenerals.online/patchnotes/{version}"
