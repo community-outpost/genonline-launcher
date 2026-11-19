@@ -1347,8 +1347,45 @@ pub fn community_patch_enabled_in(path: &Path) -> bool {
     version::community_patch_enabled(GameSettingsFile::try_load(path).ok().flatten().as_ref())
 }
 
+/// The installed v2 client of the active profile's channel when that channel uses v2
+/// (`client\<channel>\<game>\` holds the client executable), else `None`.
+fn v2_client(paths: &AppPaths, updater: &UpdaterSettings) -> Option<ClientFolders> {
+    let launcher = v2_home::read_launcher_json(paths);
+    let profile = v2_home::active_profile(paths, &launcher, v2_home::HOME_GAME);
+    if !crate::updater::v2::enabled(updater, &profile.channel) {
+        return None;
+    }
+    let client =
+        ClientFolders::new(paths, &profile.channel, V2Game::from(v2_home::HOME_GAME)).ok()?;
+    let exe = client.current().join(client.game().client_exe());
+    exe.is_file().then_some(client)
+}
+
+/// The folder the anti-cheat options and the Easy Anti-Cheat setup lookup use: the v2 client
+/// folder of the active profile's channel when it uses v2 and its client is installed (it holds
+/// `genonline_<game>_protected.exe`, `EasyAntiCheat\` and `plugins\genonline_eos\`), else the
+/// retail game folder.
+pub fn anticheat_folder(paths: &AppPaths, updater: &UpdaterSettings, game_dir: &Path) -> PathBuf {
+    v2_client(paths, updater).map_or_else(|| game_dir.to_path_buf(), |client| client.current())
+}
+
+/// The Easy Anti-Cheat launcher a v2 Play starts online, as `process::plan_launch_v2` picks it:
+/// `genonline_<game>_protected.exe` beside the client when client.json selects `genonline_eos`.
+fn v2_eac_launcher(client: &ClientFolders, client_json: &Path) -> Option<process::EacLauncherFile> {
+    let anticheat = read_client_anticheat(client_json);
+    if !anticheat.eq_ignore_ascii_case(crate::settings::json::ANTICHEAT_EOS) {
+        return None;
+    }
+    let name = client.game().protected_exe();
+    Some(process::EacLauncherFile {
+        present: client.current().join(&name).is_file(),
+        name,
+    })
+}
+
 /// Reads the executable, the patch file and the anti-cheat files, so run it off the UI thread.
 /// `clients` and `use_test_client` pick the client whose Easy Anti-Cheat launcher is checked.
+/// On a channel that uses v2 the anti-cheat facts come from its installed client folder.
 pub fn gather_home(
     paths: &AppPaths,
     updater: &UpdaterSettings,
@@ -1366,8 +1403,12 @@ pub fn gather_home(
         .ok()
         .flatten();
     let configured = settings.as_ref().map(|s| s.plugins.anticheat.clone());
-    let provider = anticheat::resolve(game_dir, configured.as_deref());
-    let available = anticheat::is_available(game_dir, &provider);
+    let v2_client = v2_client(paths, updater);
+    let anticheat_dir = v2_client
+        .as_ref()
+        .map_or_else(|| game_dir.to_path_buf(), ClientFolders::current);
+    let provider = anticheat::resolve(&anticheat_dir, configured.as_deref());
+    let available = anticheat::is_available(&anticheat_dir, &provider);
     let eos_p2p = crate::settings::client::eos_p2p_effective(
         &provider,
         crate::settings::client::read_eos_p2p(&paths.client_json()),
@@ -1378,16 +1419,16 @@ pub fn gather_home(
         patch_enabled: version::community_patch_enabled(settings.as_ref()),
         anticheat_provider: provider,
         anticheat_available: available,
-        anticheat_installed: anticheat::installed(game_dir),
-        new_client: anticheat::new_client_installed(game_dir),
+        anticheat_installed: anticheat::installed(&anticheat_dir),
+        new_client: anticheat::new_client_installed(&anticheat_dir),
         eos_p2p,
-        eos_plugin_installed: anticheat::eos_plugin_installed(game_dir),
-        eac_launcher: process::eac_launcher_file(
-            game_dir,
-            clients,
-            use_test_client,
-            settings.as_ref(),
-        ),
+        eos_plugin_installed: anticheat::eos_plugin_installed(&anticheat_dir),
+        eac_launcher: match &v2_client {
+            Some(client) => v2_eac_launcher(client, &paths.client_json()),
+            None => {
+                process::eac_launcher_file(game_dir, clients, use_test_client, settings.as_ref())
+            }
+        },
     }
 }
 
@@ -2856,6 +2897,75 @@ mod tests {
         let home = gather_home(&paths, &updater(), game.path(), &clients, false);
         assert_eq!(home.anticheat_provider, "easyanticheat");
         assert!(home.eos_p2p);
+    }
+
+    /// A v2-only install of the test channel: the retail folder has no anti-cheat files, the v2
+    /// client folder has the protected launcher, the EOS plugin and the Easy Anti-Cheat setup.
+    /// Options offers Easy Anti-Cheat from that folder, and the setup lookup finds it there.
+    #[test]
+    fn the_anticheat_option_reads_the_v2_client_folder_on_a_v2_channel() {
+        use crate::settings::json::ANTICHEAT_EASY;
+        let game = game();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let clients = ClientsConfig::default();
+        let client = paths.client_folders().join("test").join("zerohour");
+        let plugin = client.join("plugins").join("genonline_eos");
+        fs::create_dir_all(&plugin).unwrap();
+        fs::create_dir_all(client.join("EasyAntiCheat")).unwrap();
+        for file in [
+            client.join("genonline_zerohour.exe"),
+            client.join("genonline_zerohour_protected.exe"),
+            client
+                .join("EasyAntiCheat")
+                .join("EasyAntiCheat_EOS_Setup.exe"),
+            plugin.join("genonline_eos.dll"),
+            plugin.join("plugin.manifest"),
+        ] {
+            fs::write(file, "inert test fixture").unwrap();
+        }
+        crate::settings::client::save_client_anticheat(&paths.client_json(), ANTICHEAT_EASY)
+            .unwrap();
+        // Live is legacy: the retail folder, where nothing is installed.
+        let home = gather_home(&paths, &updater(), game.path(), &clients, false);
+        assert!(home.anticheat_installed.is_empty());
+        assert_eq!(
+            anticheat_folder(&paths, &updater(), game.path()),
+            game.path()
+        );
+        // The test channel uses v2: its client folder.
+        let mut state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
+        state.set_use_test_client(&paths, true).unwrap();
+        assert_eq!(anticheat_folder(&paths, &updater(), game.path()), client);
+        let home = gather_home(&paths, &updater(), game.path(), &clients, true);
+        assert!(home.anticheat_installed.contains(&ANTICHEAT_EASY));
+        assert!(home.eos_plugin_installed);
+        assert!(home.new_client);
+        assert_eq!(
+            home.eac_launcher,
+            Some(process::EacLauncherFile {
+                name: "genonline_zerohour_protected.exe".into(),
+                present: true
+            })
+        );
+        let locations = crate::eac::EacLocations {
+            program_files_x86: None,
+            cached_installer: scratch.path().join("no-cached-setup.exe"),
+        };
+        assert_eq!(
+            locations.find_setup(&anticheat_folder(&paths, &updater(), game.path())),
+            Some(
+                client
+                    .join("EasyAntiCheat")
+                    .join("EasyAntiCheat_EOS_Setup.exe")
+            )
+        );
+        // No v2 client installed yet: the retail folder, as the legacy Play uses.
+        fs::remove_file(client.join("genonline_zerohour.exe")).unwrap();
+        assert_eq!(
+            anticheat_folder(&paths, &updater(), game.path()),
+            game.path()
+        );
     }
 
     #[test]

@@ -1660,7 +1660,7 @@ fn warn_if_open_state_persists(state: &State, running: bool) {
 
 /// Anti-cheat service check, run when Options opens (blocks up to 10 s, so off the UI thread).
 fn spawn_eac_inspect(ui: &App, state: &State) {
-    let (eac, game_dir, runtime) = {
+    let (eac, game_dir, paths, updater, runtime) = {
         let mut s = state.borrow_mut();
         if s.eac_busy {
             return;
@@ -1668,9 +1668,18 @@ fn spawn_eac_inspect(ui: &App, state: &State) {
         s.eac_status = None;
         apply_eac(ui, &s);
         let Some(launcher) = &s.launcher else { return };
-        (s.eac.clone(), launcher.game_dir.clone(), s.runtime.clone())
+        (
+            s.eac.clone(),
+            launcher.game_dir.clone(),
+            s.paths.clone(),
+            s.updater.clone(),
+            s.runtime.clone(),
+        )
     };
-    let handle = runtime.spawn_blocking(move || eac.inspect(&game_dir));
+    // A v2 channel's client folder holds its own Easy Anti-Cheat setup.
+    let handle = runtime.spawn_blocking(move || {
+        eac.inspect(&app_state::anticheat_folder(&paths, &updater, &game_dir))
+    });
     let (weak, state) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
         let status = handle.await.unwrap_or(EacStatus::CheckFailed);
@@ -1686,7 +1695,7 @@ fn spawn_eac_inspect(ui: &App, state: &State) {
 /// The Install / Repair button: asks Windows for administrator permission (UAC), runs the vendor
 /// setup and verifies the result. Only reachable from a user click.
 fn spawn_eac_install(ui: &App, state: &State) {
-    let (eac, game_dir, runtime, table) = {
+    let (eac, game_dir, paths, updater, runtime, table) = {
         let mut s = state.borrow_mut();
         let clickable = text::eac_action(s.eac_status.as_ref(), s.eac_busy, s.session.language).1;
         let Some(launcher) = &s.launcher else { return };
@@ -1697,12 +1706,18 @@ fn spawn_eac_install(ui: &App, state: &State) {
         s.eac_busy = true;
         s.eac_message = None;
         apply_eac(ui, &s);
-        (s.eac.clone(), game_dir, s.runtime.clone(), s.table.clone())
+        (
+            s.eac.clone(),
+            game_dir,
+            s.paths.clone(),
+            s.updater.clone(),
+            s.runtime.clone(),
+            s.table.clone(),
+        )
     };
     let handle = runtime.spawn_blocking(move || {
-        eac.change(&game_dir, true, &|| {
-            process::is_game_running(table.as_ref())
-        })
+        let folder = app_state::anticheat_folder(&paths, &updater, &game_dir);
+        eac.change(&folder, true, &|| process::is_game_running(table.as_ref()))
     });
     let (weak, state) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
