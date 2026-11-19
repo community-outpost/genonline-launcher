@@ -10,6 +10,11 @@ use std::{
 
 const DOCUMENTS_DATA_NAME: &str = "Command and Conquer Generals Zero Hour Data";
 const GENERALS_DOCUMENTS_DATA_NAME: &str = "Command and Conquer Generals Data";
+/// Where the game reads the name of its user data folder from: the current user's value first,
+/// then the machine's (`GetStringFromRegistry` of the client).
+const GAME_REGISTRY_KEY: &str =
+    r"SOFTWARE\Electronic Arts\EA Games\Command and Conquer Generals Zero Hour";
+const USER_DATA_LEAF_VALUE: &str = "UserDataLeafName";
 const REGISTRY_KEY: &str = r"Software\GeneralsOnline";
 const REGISTRY_VALUE: &str = "InstallPath";
 /// The file name of the installed launcher (`updater::helper::HELPER_EXE` names the same file).
@@ -19,6 +24,19 @@ pub const INSTALLED_EXE: &str = "genonline_launcher.exe";
 pub trait FolderProvider {
     fn documents(&self) -> Option<PathBuf>;
     fn local_app_data(&self) -> Option<PathBuf>;
+    /// The `UserDataLeafName` the game's registry key holds, the name of its folder in Documents.
+    fn user_data_leaf(&self) -> Option<String> {
+        None
+    }
+}
+
+/// The folder in Documents that the game uses for its user data: the registry value when it is a
+/// plain folder name, otherwise the retail name. The game skips a value with a path separator,
+/// a colon or `..` in the same way, so a stray value cannot move the launcher's files elsewhere.
+fn user_data_folder_name(configured: Option<String>) -> String {
+    configured
+        .filter(|name| !name.is_empty() && !name.contains(['\\', '/', ':']) && !name.contains(".."))
+        .unwrap_or_else(|| DOCUMENTS_DATA_NAME.to_owned())
 }
 
 /// The real known folders: `SHGetKnownFolderPath` honours OneDrive-redirected and non-ASCII
@@ -40,6 +58,20 @@ impl FolderProvider for SystemFolders {
             return Some(path);
         }
         std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    }
+
+    fn user_data_leaf(&self) -> Option<String> {
+        use crate::registry::{Hive, View, read_string};
+        [Hive::CurrentUser, Hive::LocalMachine]
+            .into_iter()
+            .find_map(|hive| {
+                read_string(
+                    hive,
+                    View::Registry32,
+                    GAME_REGISTRY_KEY,
+                    USER_DATA_LEAF_VALUE,
+                )
+            })
     }
 }
 
@@ -133,7 +165,7 @@ impl AppPaths {
         let documents = folders
             .documents()
             .unwrap_or_else(|| PathBuf::from("Documents"))
-            .join(DOCUMENTS_DATA_NAME);
+            .join(user_data_folder_name(folders.user_data_leaf()));
         Self {
             local_root: local,
             documents_data: documents,
@@ -406,6 +438,57 @@ mod tests {
             PathBuf::from(r"C:\Users\x\AppData\Local\genonline\genonline_launcher.exe.old")
         );
         assert!(p.override_root().is_none());
+    }
+
+    struct Leaf(Option<&'static str>);
+    impl FolderProvider for Leaf {
+        fn documents(&self) -> Option<PathBuf> {
+            Some(PathBuf::from(r"C:\Users\x\Documents"))
+        }
+        fn local_app_data(&self) -> Option<PathBuf> {
+            Some(PathBuf::from(r"C:\Users\x\AppData\Local"))
+        }
+        fn user_data_leaf(&self) -> Option<String> {
+            self.0.map(str::to_owned)
+        }
+    }
+
+    #[test]
+    fn the_registry_leaf_names_the_documents_data_folder() {
+        let p = AppPaths::from_folders(&Leaf(Some("Generals Online Data")));
+        assert_eq!(
+            p.documents_data(),
+            Path::new(r"C:\Users\x\Documents\Generals Online Data")
+        );
+        assert_eq!(
+            p.options_ini(),
+            PathBuf::from(r"C:\Users\x\Documents\Generals Online Data\Options.ini")
+        );
+    }
+
+    #[test]
+    fn a_missing_or_unusable_leaf_keeps_the_retail_folder() {
+        let retail = Path::new(r"C:\Users\x\Documents\Command and Conquer Generals Zero Hour Data");
+        for leaf in [
+            None,
+            Some(""),
+            Some(r"..\Foo"),
+            Some("Foo/Bar"),
+            Some(r"Foo\Bar"),
+            Some("C:"),
+            Some(".."),
+            Some("A..B"),
+        ] {
+            let p = AppPaths::from_folders(&Leaf(leaf));
+            assert_eq!(p.documents_data(), retail, "{leaf:?}");
+        }
+    }
+
+    #[test]
+    fn the_data_dir_override_ignores_the_registry_leaf() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = AppPaths::with_data_dir(dir.path());
+        assert!(p.documents_data().ends_with(DOCUMENTS_DATA_NAME));
     }
 
     #[test]
