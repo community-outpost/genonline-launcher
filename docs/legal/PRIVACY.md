@@ -68,7 +68,7 @@ We use anti-cheat results only for fair play: detecting cheating and enforcing b
 
 When the launcher or the game crashes, it sends a crash report: where the crash happened, the
 program's state at that moment (a memory dump of the program), its version and your Windows version.
-Your account name is not attached. Crash reports are processed by Sentry for us.
+Your account name is not attached. Crash reports go to our own error tracker (GlitchTip) on our servers.
 
 The **Send crash reports** switch in Setup and in **Options** turns this off for both the launcher
 and the game.
@@ -99,7 +99,7 @@ We share data only with these providers, and only as needed for what they do for
 |---|---|---|
 | Cloudflare | Hosting, network protection, STUN and TURN relay, speed test | Worldwide; EU when accessed from the EU |
 | OVH Cloud | Servers | EU |
-| Sentry | Crash reports | [EU / US] |
+| Our own servers (Netherlands and France) | Crash reports (GlitchTip) | EU |
 | Epic Games | EOS P2P relay (section 3, unless you turn it off); Easy Anti-Cheat (if you choose it) | US and worldwide |
 | GitHub | Some downloads | US |
 
@@ -112,10 +112,10 @@ We may also disclose data when the law requires it.
 
 | Data | Kept for |
 |---|---|
-| Account data and stats | Until you ask us to delete your account, or [period] after your last sign-in |
-| IP addresses | [period]; longer for banned accounts while the ban lasts |
+| Account data and stats | Until you ask us to delete your account |
+| IP addresses (sign-in and connection records) | 90 days; device records 90 days after last seen, longer while a ban on the account lasts |
 | Anti-cheat results | [period]; longer for banned accounts while the ban lasts |
-| Connection outcomes | [period] |
+| Connection outcomes | 30 days |
 | Crash reports | [90 days] |
 
 ## 10. Your rights
@@ -161,7 +161,7 @@ We will show changes to this policy in the launcher or on our website before the
    or as a separate controller for anti-cheat data, and link Epic's notice. The wording in section 4
    assumes Epic is at least partly its own controller.
 5. **Crash report contents (section 5)** describe the game client's Sentry dumps. The launcher has
-   no crash reporting yet; remove "the launcher or" until it ships. Check that Sentry's region and
+   no crash reporting yet; remove "the launcher or" until it ships. Sentry is not used: crash reports go to our own GlitchTip. Check its retention and
    the dump settings match what is written (a full memory dump can contain more than "state").
 6. **Retention periods (section 9)** are blanks to fill with what the servers actually do.
 7. **Controller without an entity.** GDPR still applies to the volunteers who decide on the
@@ -178,3 +178,10 @@ We will show changes to this policy in the launcher or on our website before the
    STUN servers (`src/diagnostics/stun.rs`) and `turn.playgenerals.online` (`net.rs`).
 10. **GameNetworkingSockets** is Valve's BSD-3-Clause library; its copyright notice must ship with
     the client; the launcher shows it under Options › About › Licenses.
+
+<!-- Facts checked against the services repository (22 November 2026). Still open: how long
+anti-cheat results are kept (no period is set), the Easy Anti-Cheat privacy notice link, what
+Generals Online Anti-Cheat collects, and whether GlitchTip really deletes after 90 days (an
+infrastructure setting). The services publish their own Privacy Policy, Terms of Service and Rules
+of Engagement at /legal/privacy, /legal/terms and /legal/rules: keep these drafts consistent with
+them, or link to them instead of duplicating. -->

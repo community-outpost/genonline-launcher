@@ -50,8 +50,8 @@ running.
 4.1. Treat other players with respect. You must not harass, threaten, dox or discriminate against
 anyone, post illegal, hateful or sexual content, spam, or impersonate others, including our team.
 
-4.2. Our Code of Conduct ([https://www.playgenerals.online/codeofconduct]) gives more detail and is
-part of these Terms.
+4.2. Our Rules of Engagement (published with the account pages) give more detail and are part of
+these Terms.
 
 ## 5. Enforcement
 
