@@ -1163,7 +1163,17 @@ impl SystemInstall {
             Err(error) if error.raw_os_error() == Some(crate::eac::ERROR_CANCELLED) => {
                 return Err(Elevation::Declined);
             }
-            Err(error) => return Err(failed(&UpdateError::HelperStart(error))),
+            Err(error) => {
+                log::warning(
+                    AREA,
+                    &format!(
+                        "The setup helper did not start from {} (exists: {}): {error}",
+                        helper_exe.display(),
+                        helper_exe.is_file()
+                    ),
+                );
+                return Err(failed(&UpdateError::HelperStart(error)));
+            }
         };
         let client =
             jobpipe::Client::connect(&pipe, process.pid(), jobpipe::CONNECT_TIMEOUT, &|| {
@@ -2944,12 +2954,7 @@ mod tests {
                 "",
                 serde_json::json!(["genonline_eos"]),
             ),
-            (
-                AntiCheat::GeneralsOnline,
-                false,
-                "",
-                serde_json::json!([]),
-            ),
+            (AntiCheat::GeneralsOnline, false, "", serde_json::json!([])),
             (
                 AntiCheat::Easy,
                 false,
@@ -3011,10 +3016,7 @@ mod tests {
         let (outcome, _) = install(&fx, &session, &FakeSystem::accepting());
         assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
         let plugins = client_plugins(&fx);
-        assert_eq!(
-            plugins["anticheat"],
-            serde_json::json!([])
-        );
+        assert_eq!(plugins["anticheat"], serde_json::json!([]));
         assert_eq!(plugins["transport"], serde_json::json!([]));
         assert_eq!(
             fs::read_to_string(client::backup_path(&path)).unwrap(),
@@ -3090,10 +3092,7 @@ mod tests {
         );
         assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
         let plugins = client_plugins(&fx);
-        assert_eq!(
-            plugins["anticheat"],
-            serde_json::json!([])
-        );
+        assert_eq!(plugins["anticheat"], serde_json::json!([]));
         assert_eq!(plugins["transport"], serde_json::json!([]));
 
         // No recorded choice: client.json is not created.

@@ -50,12 +50,7 @@ pub enum Location {
 }
 
 /// The game folder for `game`. `retail` is only used for [`Location::InsideRetail`].
-pub fn game_folder(
-    paths: &AppPaths,
-    game: Game,
-    location: Location,
-    retail: &Path,
-) -> PathBuf {
+pub fn game_folder(paths: &AppPaths, game: Game, location: Location, retail: &Path) -> PathBuf {
     match location {
         Location::AppData => paths.local_root().join(game.machine_name()),
         Location::InsideRetail => retail.join(INSIDE_RETAIL_NAME),
@@ -300,17 +295,42 @@ mod tests {
         fs::write(app_data.join("genonline_zerohour.exe"), b"exe").unwrap();
         fs::write(app_data.join("data").join("a@1.gpk"), b"pack").unwrap();
 
-        assert!(move_game_folder(&paths, Game::ZeroHour, &retail, Location::InsideRetail, true).is_err());
-        let moved =
-            move_game_folder(&paths, Game::ZeroHour, &retail, Location::InsideRetail, false).unwrap();
+        assert!(
+            move_game_folder(
+                &paths,
+                Game::ZeroHour,
+                &retail,
+                Location::InsideRetail,
+                true
+            )
+            .is_err()
+        );
+        let moved = move_game_folder(
+            &paths,
+            Game::ZeroHour,
+            &retail,
+            Location::InsideRetail,
+            false,
+        )
+        .unwrap();
         assert_eq!(moved, retail.join("genonline"));
         assert!(moved.join("data").join("a@1.gpk").is_file());
         assert!(!app_data.exists());
-        assert_eq!(installed_folder(&paths, Game::ZeroHour, &retail), Some(moved.clone()));
+        assert_eq!(
+            installed_folder(&paths, Game::ZeroHour, &retail),
+            Some(moved.clone())
+        );
 
         // Nothing to move onto a folder that has files, nothing moves when it is already there.
         assert_eq!(
-            move_game_folder(&paths, Game::ZeroHour, &retail, Location::InsideRetail, false).unwrap(),
+            move_game_folder(
+                &paths,
+                Game::ZeroHour,
+                &retail,
+                Location::InsideRetail,
+                false
+            )
+            .unwrap(),
             moved
         );
         fs::create_dir_all(&app_data).unwrap();
@@ -337,10 +357,19 @@ mod tests {
             .share_mode(1)
             .open(app_data.join("held.dat"))
             .unwrap();
-        let moved =
-            move_game_folder(&paths, Game::ZeroHour, &retail, Location::InsideRetail, false).unwrap();
+        let moved = move_game_folder(
+            &paths,
+            Game::ZeroHour,
+            &retail,
+            Location::InsideRetail,
+            false,
+        )
+        .unwrap();
         assert!(moved.join("genonline_zerohour.exe").is_file());
-        assert_eq!(installed_folder(&paths, Game::ZeroHour, &retail), Some(moved));
+        assert_eq!(
+            installed_folder(&paths, Game::ZeroHour, &retail),
+            Some(moved)
+        );
     }
 
     #[test]

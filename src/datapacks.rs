@@ -29,7 +29,10 @@ pub struct PackName {
 
 impl PackName {
     pub fn file_name(&self) -> String {
-        format!("{}{VERSION_SEPARATOR}{}.{EXTENSION}", self.name, self.version)
+        format!(
+            "{}{VERSION_SEPARATOR}{}.{EXTENSION}",
+            self.name, self.version
+        )
     }
 }
 
@@ -250,7 +253,10 @@ mod tests {
         );
         let settings = dir.path().join("settings.client.json");
         apply_include(&settings, dir.path(), &[], false).unwrap();
-        assert!(data.join("mod~look@3.gpk").is_file(), "a player's pack stays");
+        assert!(
+            data.join("mod~look@3.gpk").is_file(),
+            "a player's pack stays"
+        );
         assert!(!data.join("genonline_zerohour@1.gpk").exists());
     }
 
@@ -268,7 +274,11 @@ mod tests {
             fs::write(data.join(file), b"x").unwrap();
         }
         let settings = dir.path().join("settings.client.json");
-        let entry = |v: &str| data.join(format!("community_patch@{v}.gpk")).display().to_string();
+        let entry = |v: &str| {
+            data.join(format!("community_patch@{v}.gpk"))
+                .display()
+                .to_string()
+        };
 
         // 1 was listed, 2 replaces it: 3 is unreferenced and goes, 1 stays as the previous.
         client::save_data_lists(&settings, &[entry("1")], None, false).unwrap();

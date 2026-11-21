@@ -1,7 +1,7 @@
 //! One test binary for all integration tests: a single link instead of one per file.
 
-mod common;
 mod about_licenses;
+mod common;
 mod dll_search;
 mod eos_p2p_options;
 mod exemeta;

@@ -3,6 +3,7 @@
 //! Process creation and enumeration sit behind [`Spawner`] and [`ProcessTable`] so tests never
 //! start or inspect real processes.
 
+use crate::detect::Game;
 use crate::paths::AppPaths;
 use crate::settings::{
     ini::IniValues,
@@ -11,7 +12,6 @@ use crate::settings::{
         DEFAULT_TEST_EXE, GameSettingsFile, LauncherSettingsFile, RENAMED_CLIENT_FILES,
     },
 };
-use crate::detect::Game;
 use std::{
     ffi::{OsStr, OsString},
     io,
@@ -1643,7 +1643,10 @@ mod tests {
     fn eac_on_starts_the_protected_exe_and_off_the_plain_one() {
         let fx = game_fixture(Game::ZeroHour);
         let on = plan_game_launch(&game_inputs(&fx, "genonline_eos", &[], &[])).unwrap();
-        assert_eq!(on.exe_path, fx.folder.join("genonline_zerohour_protected.exe"));
+        assert_eq!(
+            on.exe_path,
+            fx.folder.join("genonline_zerohour_protected.exe")
+        );
         assert!(on.easy_anticheat && !on.eac_unavailable);
         for anticheat in ["", "genonline_anticheat"] {
             let off = plan_game_launch(&game_inputs(&fx, anticheat, &[], &[])).unwrap();
@@ -1671,7 +1674,10 @@ mod tests {
     #[test]
     fn the_retail_folder_and_the_overlays_are_passed_once_each_in_order() {
         let fx = game_fixture(Game::ZeroHour);
-        let overlays = vec![r#"{"data":{"include":["a@1.gpk"]}}"#.to_owned(), "x.json".to_owned()];
+        let overlays = vec![
+            r#"{"data":{"include":["a@1.gpk"]}}"#.to_owned(),
+            "x.json".to_owned(),
+        ];
         let incoming = os(&["-foo"]);
         let plan = plan_game_launch(&game_inputs(&fx, "", &overlays, &incoming)).unwrap();
         let mut expected = os(&["-foo", "-setCwd"]);
@@ -1681,7 +1687,12 @@ mod tests {
         assert_eq!(plan.args, expected);
         assert_eq!(plan.working_dir, fx.retail);
         // No more `-packs` or launcher token.
-        assert!(!plan.args.iter().any(|a| eq_ci(a, "-packs") || eq_ci(a, "-launcher-token")));
+        assert!(
+            !plan
+                .args
+                .iter()
+                .any(|a| eq_ci(a, "-packs") || eq_ci(a, "-launcher-token"))
+        );
     }
 
     #[test]

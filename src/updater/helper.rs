@@ -788,7 +788,9 @@ fn runas_process(
     use windows_sys::Win32::{
         Foundation::GetLastError,
         UI::{
-            Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
+            Shell::{
+                SEE_MASK_FLAG_NO_UI, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
+            },
             WindowsAndMessaging::SW_SHOWNORMAL,
         },
     };
@@ -806,7 +808,9 @@ fn runas_process(
     unsafe {
         let mut info: SHELLEXECUTEINFOW = std::mem::zeroed();
         info.cbSize = u32::try_from(std::mem::size_of::<SHELLEXECUTEINFOW>()).unwrap_or(0);
-        info.fMask = SEE_MASK_NOCLOSEPROCESS;
+        // Without its own error dialog the shell reports the real error, and only a declined
+        // prompt is ERROR_CANCELLED.
+        info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI;
         info.lpVerb = verb.as_ptr();
         info.lpFile = file.as_ptr();
         info.lpParameters = parameters.as_ptr();

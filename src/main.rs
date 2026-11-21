@@ -1627,9 +1627,8 @@ fn enter_launcher(ui: &App, state: &State) {
     };
     // The runtime is read with the first process check, so the home knows it from the start
     // (and the previous helper's report below can attach to it).
-    let handle = runtime.spawn_blocking(move || {
-        (monitor.poll(), vcruntime::detect_system(&minimum))
-    });
+    let handle =
+        runtime.spawn_blocking(move || (monitor.poll(), vcruntime::detect_system(&minimum)));
     let (weak, shared) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
         let (running, runtime_status) = handle.await.unwrap_or((false, RuntimeStatus::Missing));
@@ -2927,7 +2926,9 @@ fn wire_launcher(ui: &App, state: &State) {
         {
             log::error("Settings", "Could not save the selected game", &error);
         }
-        let Some(launcher) = s.launcher.as_mut() else { return };
+        let Some(launcher) = s.launcher.as_mut() else {
+            return;
+        };
         launcher.game = game;
         let has_test_client = game == app_state::Game::ZeroHour && launcher.has_test_client();
         s.home = None;

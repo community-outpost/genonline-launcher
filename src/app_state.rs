@@ -903,8 +903,9 @@ pub fn save_setup_ui_state(
     generals_folder: Option<&Path>,
 ) -> io::Result<()> {
     let mut file = match fsutil::read_limited(path, UI_STATE_LIMIT) {
-        Ok(bytes) => serde_json::from_slice::<serde_json::Value>(&bytes)
-            .map_err(io::Error::other)?,
+        Ok(bytes) => {
+            serde_json::from_slice::<serde_json::Value>(&bytes).map_err(io::Error::other)?
+        }
         Err(e) if e.kind() == io::ErrorKind::NotFound => serde_json::json!({}),
         Err(e) => return Err(e),
     };
@@ -1225,7 +1226,10 @@ impl LauncherState {
             client::Environment::Live
         };
         if let Err(error) = client::save_environment(&settings, environment, false) {
-            log::warning("Settings", &format!("Could not write network.environment: {error}"));
+            log::warning(
+                "Settings",
+                &format!("Could not write network.environment: {error}"),
+            );
         }
         let Ok(info) = exemeta::read(&folder.join(self.game.client_exe())) else {
             return;
@@ -1240,15 +1244,19 @@ impl LauncherState {
                 .then(|| datapacks::newest(&folder, datapacks::COMMUNITY_PATCH))
                 .flatten(),
         };
-        let mut include = datapacks::user_entries(&client::read_data_include(&settings).unwrap_or_default());
+        let mut include =
+            datapacks::user_entries(&client::read_data_include(&settings).unwrap_or_default());
         include.extend(datapacks::include_list(self.game, &folder, &selection));
-        let baseline_file = layout::data_dir(&folder)
-            .join(datapacks::baseline(self.game, baseline).file_name());
+        let baseline_file =
+            layout::data_dir(&folder).join(datapacks::baseline(self.game, baseline).file_name());
         if !baseline_file.is_file() {
             return;
         }
         if let Err(error) = datapacks::apply_include(&settings, &folder, &include, false) {
-            log::warning("Settings", &format!("Could not write data.include: {error}"));
+            log::warning(
+                "Settings",
+                &format!("Could not write data.include: {error}"),
+            );
         }
     }
 
@@ -1410,7 +1418,11 @@ pub fn anticheat_folder(paths: &AppPaths, game: Game, game_dir: &Path) -> PathBu
 /// The Easy Anti-Cheat launcher Play starts online, as `process::plan_game_launch` picks it:
 /// `genonline_<game>_protected.exe` beside the client when settings.client.json selects
 /// `genonline_eos`.
-fn client_eac_launcher(game: Game, folder: &Path, client_json: &Path) -> Option<process::EacLauncherFile> {
+fn client_eac_launcher(
+    game: Game,
+    folder: &Path,
+    client_json: &Path,
+) -> Option<process::EacLauncherFile> {
     let anticheat = read_client_anticheat(client_json);
     if !anticheat.eq_ignore_ascii_case(crate::settings::json::ANTICHEAT_EOS) {
         return None;
@@ -1444,9 +1456,7 @@ pub fn gather_home(
         .flatten();
     let configured = settings.as_ref().map(|s| s.plugins.anticheat.clone());
     let client = installed_client(paths, game, game_dir);
-    let anticheat_dir = client
-        .clone()
-        .unwrap_or_else(|| game_dir.to_path_buf());
+    let anticheat_dir = client.clone().unwrap_or_else(|| game_dir.to_path_buf());
     let provider = anticheat::resolve(&anticheat_dir, configured.as_deref());
     let available = anticheat::is_available(&anticheat_dir, &provider);
     let eos_p2p = crate::settings::client::eos_p2p_effective(
@@ -2494,7 +2504,11 @@ mod tests {
         let path = dir.path().join("launcher-ui.json");
         fs::write(&path, r#"{"ui":{"schema":2,"language":"English"}}"#).unwrap();
         assert!(load_ui_state(&path).is_err());
-        fs::write(&path, r#"{"ui":{"schema":1,"language":"English","extra":1}}"#).unwrap();
+        fs::write(
+            &path,
+            r#"{"ui":{"schema":1,"language":"English","extra":1}}"#,
+        )
+        .unwrap();
         assert!(load_ui_state(&path).is_err());
         // The app ignores it and shows setup in English instead of crashing.
         let paths = AppPaths::with_data_dir(dir.path());
@@ -2696,7 +2710,11 @@ mod tests {
 
     #[test]
     fn the_baseline_version_may_carry_a_name_and_an_extension() {
-        for value in ["2026.11.0", "genonline_zerohour@2026.11.0", "x@2026.11.0.gpk"] {
+        for value in [
+            "2026.11.0",
+            "genonline_zerohour@2026.11.0",
+            "x@2026.11.0.gpk",
+        ] {
             assert_eq!(baseline_version(value), "2026.11.0", "{value}");
         }
     }
@@ -2758,7 +2776,14 @@ mod tests {
         let scratch = tempfile::tempdir().unwrap();
         let paths = AppPaths::with_data_dir(scratch.path());
         let clients = ClientsConfig::default();
-        let home = gather_home(&paths, &updater(), Game::ZeroHour, game.path(), &clients, false);
+        let home = gather_home(
+            &paths,
+            &updater(),
+            Game::ZeroHour,
+            game.path(),
+            &clients,
+            false,
+        );
         assert_eq!(home.release, None);
         assert_eq!(home.patch, PatchStatus::Missing);
         assert_eq!(home.anticheat_provider, "goanticheat");
@@ -2770,7 +2795,14 @@ mod tests {
         settings.plugins.anticheat = "easyanticheat".into();
         fs::create_dir_all(paths.settings_json().parent().unwrap()).unwrap();
         fs::write(paths.settings_json(), settings.to_pretty_json()).unwrap();
-        let home = gather_home(&paths, &updater(), Game::ZeroHour, game.path(), &clients, false);
+        let home = gather_home(
+            &paths,
+            &updater(),
+            Game::ZeroHour,
+            game.path(),
+            &clients,
+            false,
+        );
         assert_eq!(
             home.eac_launcher,
             Some(process::EacLauncherFile {
@@ -2779,7 +2811,14 @@ mod tests {
             })
         );
         fs::write(game.path().join(process::EAC_EXE), "inert test fixture").unwrap();
-        let home = gather_home(&paths, &updater(), Game::ZeroHour, game.path(), &clients, false);
+        let home = gather_home(
+            &paths,
+            &updater(),
+            Game::ZeroHour,
+            game.path(),
+            &clients,
+            false,
+        );
         assert!(home.eac_launcher.is_some_and(|file| file.present));
     }
 
@@ -2791,7 +2830,14 @@ mod tests {
         let scratch = tempfile::tempdir().unwrap();
         let paths = AppPaths::with_data_dir(scratch.path());
         let clients = ClientsConfig::default();
-        let home = gather_home(&paths, &updater(), Game::ZeroHour, game.path(), &clients, false);
+        let home = gather_home(
+            &paths,
+            &updater(),
+            Game::ZeroHour,
+            game.path(),
+            &clients,
+            false,
+        );
         assert!(!home.new_client);
         assert!(home.eos_p2p, "no client.json: on");
         assert!(!home.eos_plugin_installed);
@@ -2810,7 +2856,14 @@ mod tests {
         settings.plugins.anticheat = "goanticheat".into();
         fs::create_dir_all(paths.settings_json().parent().unwrap()).unwrap();
         fs::write(paths.settings_json(), settings.to_pretty_json()).unwrap();
-        let home = gather_home(&paths, &updater(), Game::ZeroHour, game.path(), &clients, false);
+        let home = gather_home(
+            &paths,
+            &updater(),
+            Game::ZeroHour,
+            game.path(),
+            &clients,
+            false,
+        );
         assert!(home.new_client);
         assert_eq!(home.anticheat_provider, "goanticheat");
         assert!(!home.eos_p2p);
@@ -2819,7 +2872,14 @@ mod tests {
         // Easy Anti-Cheat keeps it on whatever client.json says.
         settings.plugins.anticheat = "easyanticheat".into();
         fs::write(paths.settings_json(), settings.to_pretty_json()).unwrap();
-        let home = gather_home(&paths, &updater(), Game::ZeroHour, game.path(), &clients, false);
+        let home = gather_home(
+            &paths,
+            &updater(),
+            Game::ZeroHour,
+            game.path(),
+            &clients,
+            false,
+        );
         assert_eq!(home.anticheat_provider, "easyanticheat");
         assert!(home.eos_p2p);
     }
@@ -2851,8 +2911,18 @@ mod tests {
         }
         crate::settings::client::save_client_anticheat(&paths.client_json(), ANTICHEAT_EASY)
             .unwrap();
-        assert_eq!(anticheat_folder(&paths, Game::ZeroHour, game.path()), client);
-        let home = gather_home(&paths, &updater(), Game::ZeroHour, game.path(), &clients, true);
+        assert_eq!(
+            anticheat_folder(&paths, Game::ZeroHour, game.path()),
+            client
+        );
+        let home = gather_home(
+            &paths,
+            &updater(),
+            Game::ZeroHour,
+            game.path(),
+            &clients,
+            true,
+        );
         assert!(home.anticheat_installed.contains(&ANTICHEAT_EASY));
         assert!(home.eos_plugin_installed);
         assert!(home.new_client);
@@ -2910,7 +2980,11 @@ mod tests {
             ("Russian", Language::Russian),
             ("Arabic", Language::Arabic),
         ] {
-            fs::write(&path, format!(r#"{{"ui":{{"schema":1,"language":"{name}"}}}}"#)).unwrap();
+            fs::write(
+                &path,
+                format!(r#"{{"ui":{{"schema":1,"language":"{name}"}}}}"#),
+            )
+            .unwrap();
             assert_eq!(load_ui_state(&path).unwrap().unwrap().language, language);
         }
         fs::write(&path, r#"{"ui":{"schema":1,"language":"Klingon"}}"#).unwrap();
@@ -2934,7 +3008,11 @@ mod tests {
             (Language::Russian, Game::ZeroHour)
         );
         // An unknown game fails closed like an unknown language.
-        fs::write(&path, r#"{"ui":{"schema":1,"language":"English","game":"Kane"}}"#).unwrap();
+        fs::write(
+            &path,
+            r#"{"ui":{"schema":1,"language":"English","game":"Kane"}}"#,
+        )
+        .unwrap();
         assert!(load_ui_state(&path).is_err());
         // The rail's indices.
         assert_eq!(Game::from_index(Game::Generals.index()), Game::Generals);
@@ -3337,6 +3415,10 @@ mod tests {
         assert!(retired.get());
         assert!(!paths.old_launcher_json().exists());
         // The merged file already holds the UI state, so the old one is only dropped.
-        assert!(fs::read_to_string(paths.launcher_json()).unwrap().contains("\"ui\""));
+        assert!(
+            fs::read_to_string(paths.launcher_json())
+                .unwrap()
+                .contains("\"ui\"")
+        );
     }
 }

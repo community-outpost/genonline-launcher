@@ -156,7 +156,8 @@ fn version(text: &str) -> Version {
 
 /// The built launcher, the payload of every release here.
 fn setup_bytes() -> Vec<u8> {
-    std::fs::read(env!("CARGO_BIN_EXE_genonline_launcher")).expect("the built genonline_launcher.exe")
+    std::fs::read(env!("CARGO_BIN_EXE_genonline_launcher"))
+        .expect("the built genonline_launcher.exe")
 }
 
 fn manifest_with(offered: &str, setup_url: &str, signature: &str, format: &str) -> String {

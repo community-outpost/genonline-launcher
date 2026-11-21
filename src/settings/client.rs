@@ -108,7 +108,11 @@ fn idle(path: &Path, game_running: bool) -> io::Result<()> {
 }
 
 /// Writes `network.environment`. Never while the game runs.
-pub fn save_environment(path: &Path, environment: Environment, game_running: bool) -> io::Result<()> {
+pub fn save_environment(
+    path: &Path,
+    environment: Environment,
+    game_running: bool,
+) -> io::Result<()> {
     idle(path, game_running)?;
     update_at(path, &["network", "environment"], |value| {
         *value = Value::from(environment.name());
@@ -410,7 +414,10 @@ mod tests {
     #[test]
     fn the_launcher_writes_ordinary_keys_only_while_the_game_is_idle() {
         let dir = tempfile::tempdir().unwrap();
-        let path = file(&dir, r#"{"schema_version":1,"mine":{"keep":true},"data":{"x":1}}"#);
+        let path = file(
+            &dir,
+            r#"{"schema_version":1,"mine":{"keep":true},"data":{"x":1}}"#,
+        );
         assert!(save_environment(&path, Environment::Test, true).is_err());
         save_environment(&path, Environment::Test, false).unwrap();
         let include = ["data/a@1.gpk".to_owned(), "data/b@2.gpk".to_owned()];
@@ -430,9 +437,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = file(&dir, r#"{"schema_version":1}"#);
         save_client_anticheat(&path, "easyanticheat").unwrap();
-        assert_eq!(compact(&path), r#"{"schema_version":1,"plugins":{"anticheat":["genonline_eos"]}}"#);
+        assert_eq!(
+            compact(&path),
+            r#"{"schema_version":1,"plugins":{"anticheat":["genonline_eos"]}}"#
+        );
         save_client_anticheat(&path, "goanticheat").unwrap();
-        assert_eq!(compact(&path), r#"{"schema_version":1,"plugins":{"anticheat":[]}}"#);
+        assert_eq!(
+            compact(&path),
+            r#"{"schema_version":1,"plugins":{"anticheat":[]}}"#
+        );
         assert_eq!(read_client_anticheat(&path), ANTICHEAT_BUILT_IN);
     }
 

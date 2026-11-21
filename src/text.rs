@@ -2139,37 +2139,31 @@ mod tests {
                 ..online_page()
             })
         };
-        let view = with(
-            LauncherUpdate::Updating {
-                version,
-                stage: LauncherStage::Downloading {
-                    received: 50,
-                    total: 100,
-                },
+        let view = with(LauncherUpdate::Updating {
+            version,
+            stage: LauncherStage::Downloading {
+                received: 50,
+                total: 100,
             },
-        );
+        });
         assert_eq!(view.bar_title, "Downloading…");
         assert_eq!(view.progress, Some(0.5));
         assert_eq!(view.primary, "Downloading · 50%");
         assert!(!view.primary_enabled);
-        let view = with(
-            LauncherUpdate::Updating {
-                version,
-                stage: LauncherStage::Restarting,
-            },
-        );
+        let view = with(LauncherUpdate::Updating {
+            version,
+            stage: LauncherStage::Restarting,
+        });
         assert_eq!(view.bar_title, "Restarting to update the launcher…");
         assert_eq!(
             with(LauncherUpdate::Checking).bar_title,
             "Checking for updates…"
         );
         // A failure explains itself and offers the retry, never "Ready to play".
-        let view = with(
-            LauncherUpdate::Failed {
-                version,
-                message: "The downloaded launcher was rejected".into(),
-            },
-        );
+        let view = with(LauncherUpdate::Failed {
+            version,
+            message: "The downloaded launcher was rejected".into(),
+        });
         assert_eq!(view.bar_title, "Launcher update failed · Try again");
         assert_eq!(view.primary, "Retry launcher update");
         let notice = view.notice.unwrap();
