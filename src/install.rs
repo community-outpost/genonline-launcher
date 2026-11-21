@@ -1295,8 +1295,7 @@ impl AdminSession for SystemSession<'_> {
             Job::GrantGeneralsFolderAccess
             | Job::GrantZeroHourFolderAccess
             | Job::InstallEac
-            | Job::RetireOldLauncherMachine
-            | Job::QuarantineLegacyFiles => {}
+            | Job::RetireOldLauncherMachine => {}
         }
         cancel.check()?;
         progress(1.0);

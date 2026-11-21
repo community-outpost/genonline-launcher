@@ -16,7 +16,7 @@ This document reconciles the v2 launcher spec (`PATCH_FORMAT.md`, `LAUNCHER_LIFE
 | channel is a client folder | a channel is only which release a player follows (a pointer, spec only below). The services are `network.environment` in `settings.client.json` |
 | velopack-like channel and release key split | one content key (spec only below) |
 
-The v2 code for the store, profiles and channel folders (`updater::v2`, `profiles`) is **superseded and no longer on the launch path**. It stays in the tree until the delivery work replaces it.
+The v2 code for the store, profiles and channel folders (`updater::v2`, `profiles`, `v2_home`) never went live and is **removed**. The delivery work below replaces it.
 
 ## Layout (S6b, S6c, S6d, S15, S16)
 
@@ -82,4 +82,4 @@ Built (modules `layout`, `datapacks`, `exemeta`, `settings::client`, `process::p
 - Data pack names, the `data.include` order and the cleanup that keeps the previous version.
 - The exe version resource reader.
 
-Not built: the Slint card UI for S6d and the folder access job step, moving an existing install, using `.gdl` in the launcher self update and the game file download (their staging is still `Updates\`), replays, delivery and trust. The v2 store, profiles and channel modules are still in the tree, off the launch path.
+Not built: the Slint card UI for S6d and the folder access job step, moving an existing install, using `.gdl` in the launcher self update and the game file download (their staging is still `Updates\`), replays, delivery and trust.

@@ -4,7 +4,10 @@
 //! `%LOCALAPPDATA%\genonline\<game>\` by default, or `<picked retail folder>\genonline\` when the
 //! player chose to install inside the game folder. Nothing is shared between the two games.
 
-use crate::{detect, paths::AppPaths, updater::v2::V2Game};
+use crate::{
+    detect::{self, Game},
+    paths::AppPaths,
+};
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -16,6 +19,26 @@ pub const INSIDE_RETAIL_NAME: &str = "genonline";
 pub const DOWNLOAD_SUFFIX: &str = "gdl";
 /// The suffix of a running exe that was renamed aside to make room for its replacement.
 pub const REPLACED_SUFFIX: &str = "old";
+
+impl Game {
+    /// `zerohour` or `generals`: the game folder name and the part of the client exe names.
+    pub fn machine_name(self) -> &'static str {
+        match self {
+            Self::ZeroHour => "zerohour",
+            Self::Generals => "generals",
+        }
+    }
+
+    /// `genonline_<game>.exe`, started without Easy Anti-Cheat.
+    pub fn client_exe(self) -> String {
+        format!("genonline_{}.exe", self.machine_name())
+    }
+
+    /// `genonline_<game>_protected.exe`, the Easy Anti-Cheat bootstrapper of the client.
+    pub fn protected_exe(self) -> String {
+        format!("genonline_{}_protected.exe", self.machine_name())
+    }
+}
 
 /// Where the player chose to install one game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,7 +52,7 @@ pub enum Location {
 /// The game folder for `game`. `retail` is only used for [`Location::InsideRetail`].
 pub fn game_folder(
     paths: &AppPaths,
-    game: V2Game,
+    game: Game,
     location: Location,
     retail: &Path,
 ) -> PathBuf {
@@ -41,7 +64,7 @@ pub fn game_folder(
 
 /// The game folder that holds the installed client of `game`: the AppData one, else the one
 /// inside the retail folder, else `None`.
-pub fn installed_folder(paths: &AppPaths, game: V2Game, retail: &Path) -> Option<PathBuf> {
+pub fn installed_folder(paths: &AppPaths, game: Game, retail: &Path) -> Option<PathBuf> {
     [Location::AppData, Location::InsideRetail]
         .into_iter()
         .map(|location| game_folder(paths, game, location, retail))
@@ -71,13 +94,13 @@ pub enum CardStep {
 /// file (`W3DZH.big` for Zero Hour, `INI.big` for Generals). Games are independent.
 pub fn card_step(
     paths: &AppPaths,
-    game: V2Game,
+    game: Game,
     retail: Option<&Path>,
     location: Option<Location>,
 ) -> CardStep {
     let validation = match game {
-        V2Game::ZeroHour => detect::ZERO_HOUR_VALIDATION_FILE,
-        V2Game::Generals => detect::GENERALS_VALIDATION_FILE,
+        Game::ZeroHour => detect::ZERO_HOUR_VALIDATION_FILE,
+        Game::Generals => detect::GENERALS_VALIDATION_FILE,
     };
     let Some(retail) = retail.filter(|folder| folder.join(validation).is_file()) else {
         return CardStep::FindRetail;
@@ -191,11 +214,11 @@ mod tests {
         let paths = paths(dir.path());
         let retail = Path::new(r"C:\Games\ZH");
         assert_eq!(
-            game_folder(&paths, V2Game::Generals, Location::AppData, retail),
+            game_folder(&paths, Game::Generals, Location::AppData, retail),
             paths.local_root().join("generals")
         );
         assert_eq!(
-            game_folder(&paths, V2Game::ZeroHour, Location::InsideRetail, retail),
+            game_folder(&paths, Game::ZeroHour, Location::InsideRetail, retail),
             retail.join("genonline")
         );
         assert_eq!(
@@ -209,17 +232,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let paths = paths(dir.path());
         assert_eq!(
-            card_step(&paths, V2Game::ZeroHour, None, None),
+            card_step(&paths, Game::ZeroHour, None, None),
             CardStep::FindRetail
         );
         // A Generals folder is not a Zero Hour folder.
         let generals = retail(dir.path(), "INI.big");
         assert_eq!(
-            card_step(&paths, V2Game::ZeroHour, Some(&generals), None),
+            card_step(&paths, Game::ZeroHour, Some(&generals), None),
             CardStep::FindRetail
         );
         assert_eq!(
-            card_step(&paths, V2Game::Generals, Some(&generals), None),
+            card_step(&paths, Game::Generals, Some(&generals), None),
             CardStep::ChooseLocation {
                 retail: generals.clone()
             }
@@ -227,7 +250,7 @@ mod tests {
         assert_eq!(
             card_step(
                 &paths,
-                V2Game::Generals,
+                Game::Generals,
                 Some(&generals),
                 Some(Location::AppData)
             ),
@@ -240,7 +263,7 @@ mod tests {
         assert_eq!(
             card_step(
                 &paths,
-                V2Game::Generals,
+                Game::Generals,
                 Some(&generals),
                 Some(Location::InsideRetail)
             ),

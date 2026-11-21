@@ -5,7 +5,7 @@
 //! `genonline_<game>@<version>.gpk`, shipped with the client. Nothing loads because it is in the
 //! folder, only `data.include` decides, and the first listed pack wins.
 
-use crate::{layout, settings::client, updater::v2::V2Game};
+use crate::{detect::Game, layout, settings::client};
 use std::{
     collections::HashSet,
     fs, io,
@@ -50,7 +50,7 @@ pub fn parse_file_name(file_name: &str) -> Option<PackName> {
 }
 
 /// The baseline of a game: `genonline_<game>@<version>.gpk`.
-pub fn baseline(game: V2Game, version: &str) -> PackName {
+pub fn baseline(game: Game, version: &str) -> PackName {
     PackName {
         name: format!("genonline_{}", game.machine_name()),
         version: version.to_owned(),
@@ -70,7 +70,7 @@ pub struct Selection {
 
 /// The ordered `data.include` entries (absolute paths): user packs first, then the baseline,
 /// then the community patch.
-pub fn include_list(game: V2Game, game_folder: &Path, selection: &Selection) -> Vec<String> {
+pub fn include_list(game: Game, game_folder: &Path, selection: &Selection) -> Vec<String> {
     let data = layout::data_dir(game_folder);
     let patch = selection.community_patch.as_ref().map(|version| PackName {
         name: COMMUNITY_PATCH.to_owned(),
@@ -142,7 +142,7 @@ mod tests {
             assert_eq!(parse_file_name(bad), None, "{bad}");
         }
         assert_eq!(
-            baseline(V2Game::Generals, "2026.11.0").file_name(),
+            baseline(Game::Generals, "2026.11.0").file_name(),
             "genonline_generals@2026.11.0.gpk"
         );
     }
@@ -155,7 +155,7 @@ mod tests {
             baseline_version: "2026.11.0".into(),
             community_patch: Some("1.2".into()),
         };
-        let list = include_list(V2Game::ZeroHour, folder, &selection);
+        let list = include_list(Game::ZeroHour, folder, &selection);
         let names: Vec<_> = list
             .iter()
             .map(|entry| entry.rsplit('\\').next().unwrap().to_owned())

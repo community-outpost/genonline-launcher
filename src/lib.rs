@@ -32,7 +32,6 @@ pub mod patch;
 pub mod patch_watch;
 pub mod paths;
 pub mod process;
-pub mod profiles;
 pub mod registry;
 pub mod restart;
 pub mod role;
@@ -48,7 +47,6 @@ pub mod tls;
 pub mod unelevated;
 pub mod uninstall;
 pub mod updater;
-pub mod v2_home;
 pub mod vcruntime;
 pub mod version;
 

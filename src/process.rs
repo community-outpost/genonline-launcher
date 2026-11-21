@@ -11,7 +11,7 @@ use crate::settings::{
         DEFAULT_TEST_EXE, GameSettingsFile, LauncherSettingsFile, RENAMED_CLIENT_FILES,
     },
 };
-use crate::updater::v2::V2Game;
+use crate::detect::Game;
 use std::{
     ffi::{OsStr, OsString},
     io,
@@ -586,7 +586,7 @@ pub fn plan_launch(inputs: &LaunchInputs<'_>) -> Result<LaunchPlan, LaunchError>
 
 /// What a launch of the client in a game folder needs (CLIENT_LAYOUT, S6e, S12, S14).
 pub struct GameLaunchInputs<'a> {
-    pub game: V2Game,
+    pub game: Game,
     /// The game folder: the client folder and the EAC root.
     pub game_folder: &'a Path,
     /// The retail game folder, passed with `-setCwd`.
@@ -655,7 +655,7 @@ pub fn plan_game_launch(inputs: &GameLaunchInputs<'_>) -> Result<LaunchPlan, Lau
 
 /// Whether a client of `game` runs from its AppData game folder ([`any_runs_from`]; a game
 /// process whose path cannot be read counts as running).
-pub fn game_client_running(images: &[RunningImage], paths: &AppPaths, game: V2Game) -> bool {
+pub fn game_client_running(images: &[RunningImage], paths: &AppPaths, game: Game) -> bool {
     let folder = crate::layout::game_folder(
         paths,
         game,
@@ -1599,7 +1599,7 @@ mod tests {
         retail: PathBuf,
     }
 
-    fn game_fixture(game: V2Game) -> GameFixture {
+    fn game_fixture(game: Game) -> GameFixture {
         let root = tempfile::tempdir().unwrap();
         let folder = root.path().join("genonline").join(game.machine_name());
         std::fs::create_dir_all(&folder).unwrap();
@@ -1622,7 +1622,7 @@ mod tests {
         args: &'a [OsString],
     ) -> GameLaunchInputs<'a> {
         GameLaunchInputs {
-            game: V2Game::ZeroHour,
+            game: Game::ZeroHour,
             game_folder: &fx.folder,
             retail_dir: &fx.retail,
             anticheat,
@@ -1641,7 +1641,7 @@ mod tests {
 
     #[test]
     fn eac_on_starts_the_protected_exe_and_off_the_plain_one() {
-        let fx = game_fixture(V2Game::ZeroHour);
+        let fx = game_fixture(Game::ZeroHour);
         let on = plan_game_launch(&game_inputs(&fx, "genonline_eos", &[], &[])).unwrap();
         assert_eq!(on.exe_path, fx.folder.join("genonline_zerohour_protected.exe"));
         assert!(on.easy_anticheat && !on.eac_unavailable);
@@ -1659,7 +1659,7 @@ mod tests {
 
     #[test]
     fn a_missing_eac_service_falls_back_and_says_so() {
-        let fx = game_fixture(V2Game::ZeroHour);
+        let fx = game_fixture(Game::ZeroHour);
         let mut inputs = game_inputs(&fx, "genonline_eos", &[], &[]);
         inputs.eac_installed = false;
         inputs.pending_restart = Some("EasyAntiCheat".into());
@@ -1670,7 +1670,7 @@ mod tests {
 
     #[test]
     fn the_retail_folder_and_the_overlays_are_passed_once_each_in_order() {
-        let fx = game_fixture(V2Game::ZeroHour);
+        let fx = game_fixture(Game::ZeroHour);
         let overlays = vec![r#"{"data":{"include":["a@1.gpk"]}}"#.to_owned(), "x.json".to_owned()];
         let incoming = os(&["-foo"]);
         let plan = plan_game_launch(&game_inputs(&fx, "", &overlays, &incoming)).unwrap();
@@ -1686,7 +1686,7 @@ mod tests {
 
     #[test]
     fn an_incoming_set_cwd_is_not_duplicated_and_windowed_is_kept() {
-        let fx = game_fixture(V2Game::ZeroHour);
+        let fx = game_fixture(Game::ZeroHour);
         let incoming = os(&["-setCwd", r"D:\Elsewhere"]);
         let mut inputs = game_inputs(&fx, "", &[], &incoming);
         inputs.options.windowed = true;
@@ -1698,13 +1698,13 @@ mod tests {
 
     #[test]
     fn generals_starts_the_generals_client_and_a_missing_exe_is_reported() {
-        let fx = game_fixture(V2Game::Generals);
+        let fx = game_fixture(Game::Generals);
         let mut inputs = game_inputs(&fx, "", &[], &[]);
-        inputs.game = V2Game::Generals;
+        inputs.game = Game::Generals;
         let plan = plan_game_launch(&inputs).unwrap();
         assert_eq!(plan.exe_path, fx.folder.join("genonline_generals.exe"));
         // The Zero Hour client is not in this folder.
-        inputs.game = V2Game::ZeroHour;
+        inputs.game = Game::ZeroHour;
         assert!(matches!(
             plan_game_launch(&inputs),
             Err(LaunchError::ExecutableMissing(name)) if name == "genonline_zerohour.exe"
@@ -1713,7 +1713,7 @@ mod tests {
 
     #[test]
     fn a_pending_restart_blocks_only_a_protected_launch() {
-        let fx = game_fixture(V2Game::ZeroHour);
+        let fx = game_fixture(Game::ZeroHour);
         let mut inputs = game_inputs(&fx, "genonline_eos", &[], &[]);
         inputs.pending_restart = Some("EasyAntiCheat".into());
         assert!(matches!(

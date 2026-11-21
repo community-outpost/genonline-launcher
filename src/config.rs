@@ -28,12 +28,6 @@ fn invalid<T>(message: impl Into<String>) -> Result<T, ConfigError> {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct UpdaterSettings {
-    /// Which content format the game updater uses on each channel (PATCH_FORMAT 13.2): `legacy`
-    /// (the unsigned `manifest.json` and zip) or `v2` (the signed content check,
-    /// `updater::v2`). The shipped configuration keeps `live` on `legacy` and puts `test` on `v2`.
-    /// Nothing but [`crate::updater::v2::enabled`] reads it.
-    #[serde(default)]
-    pub content_format: ContentFormats,
     pub content_sources: ContentSources,
     pub service_endpoints: ServiceEndpoints,
     pub installed_version_file: String,
@@ -56,67 +50,10 @@ pub struct UpdaterSettings {
     pub community_patch: CommunityPatch,
 }
 
-/// `content_format` in `updater.settings.json`; any other value is a configuration error.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum ContentFormat {
-    #[default]
-    Legacy,
-    V2,
-}
-
-/// `content_format` in `updater.settings.json`: one format per channel, for example
-/// `{ "live": "legacy", "test": "v2" }`. A channel it does not name uses `legacy`. The older
-/// single value (`"legacy"` or `"v2"`) still parses and applies to every channel.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-#[serde(untagged)]
-pub enum ContentFormats {
-    Every(ContentFormat),
-    PerChannel(BTreeMap<String, ContentFormat>),
-}
-
-impl Default for ContentFormats {
-    fn default() -> Self {
-        Self::PerChannel(BTreeMap::new())
-    }
-}
-
-impl ContentFormats {
-    /// The given channels with their formats; every other channel uses `legacy`.
-    pub fn per_channel<'a>(formats: impl IntoIterator<Item = (&'a str, ContentFormat)>) -> Self {
-        Self::PerChannel(
-            formats
-                .into_iter()
-                .map(|(channel, format)| (channel.to_owned(), format))
-                .collect(),
-        )
-    }
-
-    /// The format of `channel` (`live`, `test`, ...).
-    pub fn of(&self, channel: &str) -> ContentFormat {
-        match self {
-            Self::Every(format) => *format,
-            Self::PerChannel(formats) => formats.get(channel).copied().unwrap_or_default(),
-        }
-    }
-
-    fn channels(&self) -> impl Iterator<Item = &str> {
-        let names = match self {
-            Self::Every(_) => None,
-            Self::PerChannel(formats) => Some(formats.keys().map(String::as_str)),
-        };
-        names.into_iter().flatten()
-    }
-}
-
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct ContentSources {
     /// The legacy content hosts (`manifest.json` and the release zip).
     pub base_urls: Vec<String>,
-    /// The v2 content hosts (PATCH_FORMAT v2 channel pointers, manifests and objects). Only the
-    /// v2 updater reads them; the legacy updater never does.
-    #[serde(default)]
-    pub v2_base_urls: Vec<String>,
     pub patch_notes_url_templates: Vec<String>,
 }
 
@@ -365,14 +302,6 @@ impl UpdaterSettings {
         for url in &self.content_sources.base_urls {
             validate_https_url(url, "content base URL")?;
         }
-        for url in &self.content_sources.v2_base_urls {
-            validate_https_url(url, "v2 content base URL")?;
-        }
-        for channel in self.content_format.channels() {
-            if !crate::updater::v2::safe_segment(channel) {
-                return invalid(format!("Invalid content format channel: {channel}"));
-            }
-        }
         if self.service_endpoints.stats_urls.is_empty() {
             return invalid("At least one statistics service endpoint is required");
         }
@@ -506,12 +435,6 @@ impl UpdaterSettings {
     /// case-insensitively.
     pub fn content_base_uris(&self) -> Vec<Url> {
         base_uris(&self.content_sources.base_urls)
-    }
-
-    /// The v2 content bases (`content_sources.v2_base_urls`), normalised as
-    /// [`Self::content_base_uris`] is.
-    pub fn v2_content_base_uris(&self) -> Vec<Url> {
-        base_uris(&self.content_sources.v2_base_urls)
     }
 
     /// `<base>manifest.json` for each content base.
@@ -764,42 +687,6 @@ mod tests {
         );
     }
 
-    /// Live stays on the legacy format until a live v2 release exists; only `test` uses v2.
-    /// Each channel accepts `legacy` or `v2` only, and the older single value still parses.
-    #[test]
-    fn the_shipped_content_format_keeps_live_legacy_and_puts_test_on_v2() {
-        let formats = settings().content_format;
-        assert_eq!(formats.of("live"), ContentFormat::Legacy);
-        assert_eq!(formats.of("test"), ContentFormat::V2);
-        assert_eq!(formats.of("dev"), ContentFormat::Legacy, "unnamed: legacy");
-        assert!(settings().validate().is_ok());
-        let with = |value: serde_json::Value| {
-            let mut json: serde_json::Value = serde_json::from_str(EMBEDDED).unwrap();
-            json["content_format"] = value;
-            UpdaterSettings::from_json(&json.to_string())
-        };
-        let swapped = with(serde_json::json!({ "live": "v2", "test": "legacy" }))
-            .unwrap()
-            .content_format;
-        assert_eq!(swapped.of("live"), ContentFormat::V2);
-        assert_eq!(swapped.of("test"), ContentFormat::Legacy);
-        let every = with("v2".into()).unwrap().content_format;
-        assert_eq!(every.of("live"), ContentFormat::V2);
-        assert_eq!(every.of("test"), ContentFormat::V2);
-        let every = with("legacy".into()).unwrap().content_format;
-        assert_eq!(every.of("test"), ContentFormat::Legacy);
-        for bad in ["v3", "V2", "", "zip"] {
-            assert!(with(bad.into()).is_err(), "{bad}");
-            assert!(with(serde_json::json!({ "test": bad })).is_err(), "{bad}");
-        }
-        assert!(with(serde_json::json!(2)).is_err());
-        assert!(with(serde_json::json!(["v2"])).is_err());
-        assert!(with(serde_json::json!({ "test": 2 })).is_err());
-        // A channel name must be one the client folders accept.
-        let unsafe_name = with(serde_json::json!({ "../live": "v2" })).unwrap();
-        assert!(unsafe_name.validate().is_err());
-    }
-
     #[test]
     fn embedded_configuration_parses_and_validates() {
         let s = UpdaterSettings::load_validated().unwrap();
@@ -901,53 +788,6 @@ mod tests {
                 "https://b.example.com/x/manifest.json"
             ]
         );
-    }
-
-    /// The v2 content lives on its own host: only the v2 list names it, normalised as the legacy
-    /// list is, and no legacy lookup (manifest or asset) ever goes there.
-    #[test]
-    fn the_v2_content_hosts_are_separate_from_the_legacy_ones() {
-        let s = settings();
-        let v2: Vec<_> = s
-            .v2_content_base_uris()
-            .iter()
-            .map(Url::to_string)
-            .collect();
-        assert_eq!(v2, ["https://cdn.generals.online/"]);
-        let v2_host =
-            |url: &str| Url::parse(url).unwrap().host_str() == Some("cdn.generals.online");
-        assert!(
-            !s.content_base_uris()
-                .iter()
-                .any(|base| v2_host(base.as_str()))
-        );
-        assert!(!s.manifest_urls().iter().any(|url| v2_host(url)));
-        assert!(
-            !s.asset_uris("https://cdn.generals.online/x.zip", None)
-                .iter()
-                .any(|url| v2_host(url.as_str()))
-        );
-        let s = mutated(|v| {
-            v["content_sources"]["v2_base_urls"] = serde_json::json!([
-                "https://cdn.example.com",
-                "https://CDN.example.com/",
-                " ",
-                "https://b.example.com/x/"
-            ]);
-        });
-        let bases: Vec<_> = s
-            .v2_content_base_uris()
-            .iter()
-            .map(Url::to_string)
-            .collect();
-        assert_eq!(
-            bases,
-            ["https://cdn.example.com/", "https://b.example.com/x/"]
-        );
-        let s = mutated(|v| {
-            v["content_sources"]["v2_base_urls"] = serde_json::json!(["http://cdn.example.com/"]);
-        });
-        assert!(s.validate().unwrap_err().0.contains("HTTPS"));
     }
 
     #[test]

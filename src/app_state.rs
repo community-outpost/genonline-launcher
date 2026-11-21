@@ -16,15 +16,12 @@ use crate::{
         self, LaunchError, LaunchInputs, LaunchOptions, LaunchPlan, ProcessTable, SessionTracker,
         Spawner,
     },
-    profiles::{self, Builtin},
     restart,
     settings::{
         client::read_client_anticheat,
         ini::IniDocument,
         json::{Channel, ClientsConfig, GameSettingsFile, LauncherSettingsFile, SettingsError},
     },
-    updater::v2::V2Game,
-    v2_home::{self, HomePath},
     version::{self, PatchStatus},
 };
 use serde::{Deserialize, Serialize};
@@ -1170,11 +1167,9 @@ impl LauncherState {
         }
     }
 
-    /// The channel selector is offered when the legacy test executable exists, or when the test
-    /// channel uses v2 (its client comes through the v2 update).
-    pub fn has_test_client(&self, updater: &UpdaterSettings) -> bool {
+    /// The channel selector is offered when the legacy test executable exists.
+    pub fn has_test_client(&self) -> bool {
         process::has_test_client(&self.game_dir, &self.launcher.clients)
-            || crate::updater::v2::enabled(updater, profiles::TEST_CHANNEL)
     }
 
     /// `channel` (or the legacy key) selects the test environment.
@@ -1182,11 +1177,8 @@ impl LauncherState {
         self.launcher.channel() == Channel::Test
     }
 
-    /// Persists the channel choice: `channel` and its legacy mirror, and the home game's active
-    /// profile, the built-in Test profile for Test and the official one for Live (the v2 channel,
-    /// PATCH_FORMAT 9.2). A missing built-in Test profile is written without packs; the next v2
-    /// install fills them in. A missing official profile needs no file: it is the fallback. The file is read again first so edits made elsewhere survive, and
-    /// unknown fields are kept.
+    /// Persists the channel choice (`channel` and its legacy mirror). The file is read again
+    /// first so edits made elsewhere survive, and unknown fields are kept.
     pub fn set_use_test_client(
         &mut self,
         paths: &AppPaths,
@@ -1194,27 +1186,11 @@ impl LauncherState {
     ) -> Result<(), SettingsError> {
         let path = paths.launcher_json();
         let mut latest = LauncherSettingsFile::load_or_create(&path)?;
-        let game = v2_home::HOME_GAME;
-        let builtin = if use_test {
-            Builtin::Test
-        } else {
-            Builtin::Official
-        };
-        let dir = paths.profiles();
-        if use_test
-            && profiles::load(&dir, &builtin.id(game))
-                .ok()
-                .flatten()
-                .is_none()
-        {
-            profiles::write_builtin(&dir, game, builtin, &[]).map_err(profile_error)?;
-        }
         latest.set_channel(if use_test {
             Channel::Test
         } else {
             Channel::Live
         });
-        latest.set_active_profile(profiles::game_tag(game), Some(&builtin.id(game)));
         latest.save(&path)?;
         self.launcher = latest;
         Ok(())
@@ -1249,38 +1225,20 @@ impl LauncherState {
     }
 }
 
-/// A profile file that could not be written, as a settings error.
-fn profile_error(error: profiles::ProfileError) -> SettingsError {
-    match error {
-        profiles::ProfileError::Io(error) => SettingsError::Io(error),
-        profiles::ProfileError::Json(error) => SettingsError::Json(error),
-        other => SettingsError::Io(std::io::Error::other(other.to_string())),
-    }
-}
-
-/// A Live/Test switch can change the home's path (and so needs a new game check) only when one of
-/// the two channels uses v2.
-pub fn channel_switch_changes_route(updater: &UpdaterSettings) -> bool {
-    [profiles::OFFICIAL_CHANNEL, profiles::TEST_CHANNEL]
-        .iter()
-        .any(|channel| crate::updater::v2::enabled(updater, channel))
-}
-
 impl LauncherState {
-    /// Play by the home's path (PATCH_FORMAT 13.2): the client in the game folder
-    /// ([`Self::plan_play_v2`]) for [`HomePath::V2`], else the legacy [`Self::plan_play`],
-    /// unchanged (a first install still plays legacy until it finished).
+    /// Play: the client in the game folder when one is installed ([`Self::plan_play_v2`]), else
+    /// the legacy [`Self::plan_play`], unchanged.
     pub fn plan_route(
         &self,
         paths: &AppPaths,
         game_args: &[OsString],
         offline: bool,
-        route: &HomePath,
         eac_installed: bool,
     ) -> Result<LaunchPlan, LaunchError> {
-        match route.v2_play() {
-            Some(_) => self.plan_play_v2(paths, game_args, offline, eac_installed),
-            None => self.plan_play(paths, game_args, offline),
+        if installed_client(paths, &self.game_dir).is_some() {
+            self.plan_play_v2(paths, game_args, offline, eac_installed)
+        } else {
+            self.plan_play(paths, game_args, offline)
         }
     }
 
@@ -1294,7 +1252,7 @@ impl LauncherState {
         offline: bool,
         eac_installed: bool,
     ) -> Result<LaunchPlan, LaunchError> {
-        let game = V2Game::from(v2_home::HOME_GAME);
+        let game = HOME_GAME;
         let folder = crate::layout::installed_folder(paths, game, &self.game_dir)
             .ok_or_else(|| LaunchError::ExecutableMissing(game.client_exe()))?;
         let anticheat = read_client_anticheat(&paths.client_json());
@@ -1372,9 +1330,12 @@ pub fn community_patch_enabled_in(path: &Path) -> bool {
     version::community_patch_enabled(GameSettingsFile::try_load(path).ok().flatten().as_ref())
 }
 
+/// The game the home plays: Zero Hour.
+pub const HOME_GAME: Game = Game::ZeroHour;
+
 /// The game folder of the installed client (`genonline_<game>.exe` in it), else `None`.
 fn installed_client(paths: &AppPaths, game_dir: &Path) -> Option<PathBuf> {
-    crate::layout::installed_folder(paths, V2Game::from(v2_home::HOME_GAME), game_dir)
+    crate::layout::installed_folder(paths, HOME_GAME, game_dir)
 }
 
 /// The folder the anti-cheat options and the Easy Anti-Cheat setup lookup use: the game folder of
@@ -1392,7 +1353,7 @@ fn client_eac_launcher(folder: &Path, client_json: &Path) -> Option<process::Eac
     if !anticheat.eq_ignore_ascii_case(crate::settings::json::ANTICHEAT_EOS) {
         return None;
     }
-    let name = V2Game::from(v2_home::HOME_GAME).protected_exe();
+    let name = HOME_GAME.protected_exe();
     Some(process::EacLauncherFile {
         present: folder.join(&name).is_file(),
         name,
@@ -2497,71 +2458,7 @@ mod tests {
         assert_eq!((state.options.width, state.options.height), (1600, 900));
         assert!(state.options.windowed);
         assert!(!state.use_test_client());
-        let mut legacy_only = UpdaterSettings::load().unwrap();
-        legacy_only.content_format = crate::config::ContentFormats::default();
-        assert!(!state.has_test_client(&legacy_only));
-    }
-
-    /// The Live/Test menu is offered without a legacy test executable when the test channel uses
-    /// v2, and picking an entry selects that channel's built-in profile, which the home's v2
-    /// route reads.
-    #[test]
-    fn the_channel_menu_selects_the_v2_profile() {
-        let settings = UpdaterSettings::load().unwrap();
-        let game = game();
-        let scratch = tempfile::tempdir().unwrap();
-        let paths = AppPaths::with_data_dir(scratch.path());
-        let mut state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
-        assert!(!process::has_test_client(
-            game.path(),
-            &state.launcher.clients
-        ));
-        assert!(state.has_test_client(&settings));
-        assert!(channel_switch_changes_route(&settings));
-        let active = || {
-            v2_home::active_profile(
-                &paths,
-                &v2_home::read_launcher_json(&paths),
-                v2_home::HOME_GAME,
-            )
-        };
-        assert_eq!(active().channel, "live");
-        state.set_use_test_client(&paths, true).unwrap();
-        assert!(state.use_test_client());
-        let test = active();
-        assert_eq!(
-            (test.id.as_str(), test.channel.as_str()),
-            ("test-generalsmd", "test")
-        );
-        assert!(test.file.is_file());
-        assert!(crate::updater::v2::enabled(&settings, &test.channel));
-        state.set_use_test_client(&paths, false).unwrap();
-        assert!(!state.use_test_client());
-        let live = active();
-        assert_eq!(
-            (live.id.as_str(), live.channel.as_str()),
-            ("official-generalsmd", "live")
-        );
-        assert!(!crate::updater::v2::enabled(&settings, &live.channel));
-        // An installed Test profile keeps its packs.
-        let pack = crate::profiles::InstalledPack {
-            name: "official-data".into(),
-            folder: scratch.path().join("packs").join("official-data"),
-            tier: crate::profiles::Tier::GeneralsOnline,
-        };
-        let zero_hour = v2_home::HOME_GAME;
-        crate::profiles::write_builtin(&paths.profiles(), zero_hour, Builtin::Test, &[pack])
-            .unwrap();
-        state.set_use_test_client(&paths, true).unwrap();
-        let kept = crate::profiles::load(&paths.profiles(), "test-generalsmd")
-            .unwrap()
-            .unwrap();
-        assert_eq!(kept.packs.len(), 1);
-        // Without v2 on either channel the switch keeps the legacy path and no new check runs.
-        let mut legacy_only = settings.clone();
-        legacy_only.content_format = crate::config::ContentFormats::default();
-        assert!(!channel_switch_changes_route(&legacy_only));
-        assert!(!state.has_test_client(&legacy_only));
+        assert!(!state.has_test_client());
     }
 
     #[test]
@@ -2577,9 +2474,7 @@ mod tests {
         )
         .unwrap();
         let mut state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
-        let mut legacy_only = UpdaterSettings::load().unwrap();
-        legacy_only.content_format = crate::config::ContentFormats::default();
-        assert!(state.has_test_client(&legacy_only));
+        assert!(state.has_test_client());
         state.set_use_test_client(&paths, true).unwrap();
         assert!(state.use_test_client());
         let saved =
@@ -2668,122 +2563,16 @@ mod tests {
         assert!(!monitor.poll(), "three quiet polls end the session");
     }
 
-    /// Live keeps `content_format` `legacy` in the shipped configuration: the home's check and
-    /// Play are exactly the legacy ones there, no v2 check, and Play plans the legacy client from
-    /// the game folder even when a live v2 client is installed.
     #[test]
-    fn the_legacy_content_format_keeps_the_legacy_check_and_play() {
-        let settings = UpdaterSettings::load().unwrap();
-        assert_eq!(
-            settings.content_format.of("live"),
-            crate::config::ContentFormat::Legacy
-        );
-        let game = game();
-        fs::write(game.path().join("GeneralsOnlineZH_60.exe"), "inert").unwrap();
-        let scratch = tempfile::tempdir().unwrap();
-        let paths = AppPaths::with_data_dir(scratch.path());
-        let v2_client = paths.client_folders().join("live").join("zerohour");
-        fs::create_dir_all(&v2_client).unwrap();
-        fs::write(v2_client.join("genonline_zerohour.exe"), "inert").unwrap();
-        let profile =
-            v2_home::active_profile(&paths, &LauncherSettingsFile::default(), v2_home::HOME_GAME);
-        assert_eq!(profile.channel, "live");
-        let route = v2_home::decide(
-            crate::updater::v2::enabled(&settings, &profile.channel),
-            &crate::updater::v2::DescribeOutcome::NoClient,
-            &crate::updater::v2::Gate::Legacy,
-            profile,
-        );
-        assert_eq!(route, HomePath::Legacy);
-        assert!(!route.runs_v2_check());
-        let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
-        let plan = state.plan_route(&paths, &[], false, &route, true).unwrap();
-        assert_eq!(plan, state.plan_play(&paths, &[], false).unwrap());
-        assert_eq!(plan.exe_name, "GeneralsOnlineZH_60.exe");
-        assert_eq!(plan.working_dir, game.path());
-    }
-
-    /// The shipped configuration puts the test channel on v2: with the test profile active the
-    /// home runs the v2 check, and Play starts the test channel's v2 client.
-    #[test]
-    fn the_test_channel_takes_the_v2_check_and_play() {
-        use crate::updater::v2::{DescribeOutcome, Description, Gate};
-        let settings = UpdaterSettings::load().unwrap();
-        let game = game();
-        fs::write(game.path().join("GeneralsOnlineZH_60.exe"), "inert").unwrap();
-        let scratch = tempfile::tempdir().unwrap();
-        let paths = AppPaths::with_data_dir(scratch.path());
-        let v2_client = paths.local_root().join("zerohour");
-        fs::create_dir_all(&v2_client).unwrap();
-        fs::write(v2_client.join("genonline_zerohour.exe"), "inert").unwrap();
-        let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
-        let zero_hour = crate::detect::Game::ZeroHour;
-        crate::profiles::write_builtin(
-            &paths.profiles(),
-            zero_hour,
-            crate::profiles::Builtin::Test,
-            &[],
-        )
-        .unwrap();
-        let mut file = LauncherSettingsFile::load_or_create(&paths.launcher_json()).unwrap();
-        let id = crate::profiles::Builtin::Test.id(zero_hour);
-        file.set_active_profile(crate::profiles::game_tag(zero_hour), Some(&id));
-        file.save(&paths.launcher_json()).unwrap();
-        let profile = v2_home::active_profile(
-            &paths,
-            &v2_home::read_launcher_json(&paths),
-            v2_home::HOME_GAME,
-        );
-        assert_eq!(profile.channel, "test");
-        let enabled = crate::updater::v2::enabled(&settings, &profile.channel);
-        assert!(enabled);
-        let description = Description {
-            schema_version: 1,
-            requires_launcher: "1.0.0".into(),
-            anticheat_interface: 1,
-            providers: vec![],
-        };
-        let route = v2_home::decide(
-            enabled,
-            &DescribeOutcome::Described(description.clone()),
-            &Gate::V2(description),
-            profile.clone(),
-        );
-        assert_eq!(route, HomePath::V2(profile));
-        assert!(route.runs_v2_check());
-        let plan = state.plan_route(&paths, &[], false, &route, true).unwrap();
-        assert_eq!(plan.exe_path, v2_client.join("genonline_zerohour.exe"));
-        // No v2 client yet: the v2 check offers the first install.
-        let first = v2_home::decide(
-            enabled,
-            &DescribeOutcome::NoClient,
-            &Gate::Legacy,
-            v2_home::active_profile(
-                &paths,
-                &v2_home::read_launcher_json(&paths),
-                v2_home::HOME_GAME,
-            ),
-        );
-        assert!(matches!(first, HomePath::FirstInstall(_)));
-    }
-
-    #[test]
-    fn a_v2_route_plays_the_client_of_the_game_folder() {
+    fn play_starts_the_client_of_the_game_folder_when_one_is_installed() {
         let game = game();
         let scratch = tempfile::tempdir().unwrap();
         let paths = AppPaths::with_data_dir(scratch.path());
         let client = paths.local_root().join("zerohour");
         fs::create_dir_all(&client).unwrap();
         fs::write(client.join("genonline_zerohour.exe"), "inert").unwrap();
-        let profile = v2_home::ActiveProfile {
-            id: "test-generalsmd".into(),
-            channel: "test".into(),
-            file: paths.profiles().join("test-generalsmd.json"),
-        };
         let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
-        let plan = state
-            .plan_route(&paths, &[], false, &HomePath::V2(profile), true)
-            .unwrap();
+        let plan = state.plan_route(&paths, &[], false, true).unwrap();
         assert_eq!(plan.exe_name, "genonline_zerohour.exe");
         assert_eq!(plan.exe_path, client.join("genonline_zerohour.exe"));
         assert_eq!(plan.working_dir, game.path());

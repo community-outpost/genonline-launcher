@@ -142,31 +142,6 @@ impl Server {
             .insert(method_and_path.to_owned(), reply);
     }
 
-    /// Routes `GET <prefix><relative path>` to every file below `root` (paths with `/`), as a
-    /// static content base serves a publish folder. The files are read now.
-    pub fn serve_dir(&self, prefix: &str, root: &std::path::Path) {
-        fn walk(root: &std::path::Path, dir: &std::path::Path, out: &mut Vec<(String, Vec<u8>)>) {
-            for entry in std::fs::read_dir(dir).unwrap() {
-                let path = entry.unwrap().path();
-                if path.is_dir() {
-                    walk(root, &path, out);
-                } else {
-                    let relative = path.strip_prefix(root).unwrap();
-                    let name = (relative.components())
-                        .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                        .collect::<Vec<_>>()
-                        .join("/");
-                    out.push((name, std::fs::read(&path).unwrap()));
-                }
-            }
-        }
-        let mut files = Vec::new();
-        walk(root, root, &mut files);
-        for (name, body) in files {
-            self.route(&format!("GET {prefix}{name}"), Reply::ok(body));
-        }
-    }
-
     pub fn url(&self, path: &str) -> String {
         format!("http://{}{path}", self.addr)
     }

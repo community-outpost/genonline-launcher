@@ -2,7 +2,7 @@ Open-source packages in the Generals Online launcher
 
 The launcher is built with these Rust packages. Their license and copyright notices follow; packages that share the same text are listed together above it.
 
-Packages (317):
+Packages (316):
   accesskit 0.24.1 (MIT OR Apache-2.0)
   accesskit_consumer 0.38.0 (MIT OR Apache-2.0)
   accesskit_windows 0.34.0 (MIT OR Apache-2.0)
@@ -199,7 +199,6 @@ Packages (317):
   rustls-pki-types 1.15.1 (MIT OR Apache-2.0)
   rustls-platform-verifier 0.7.1 (MIT OR Apache-2.0)
   rustls-webpki 0.103.16 (ISC)
-  ruzstd 0.9.1 (MIT)
   ryu 1.0.23 (Apache-2.0 OR BSL-1.0)
   same-file 1.0.6 (Unlicense/MIT)
   schannel 0.1.30 (MIT)
@@ -12272,32 +12271,6 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 The files under third-party/chromium are licensed as described in
 third-party/chromium/LICENSE.
-
-================================================================================
-Used by: ruzstd 0.9.1
-================================================================================
-
-MIT License
-
-Copyright (c) 2019 Moritz Borcherding
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 
 ================================================================================
 Used by: same-file 1.0.6, winapi-util 0.1.11
