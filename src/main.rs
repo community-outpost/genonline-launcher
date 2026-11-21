@@ -401,8 +401,18 @@ fn apply_anticheat_choice(ui: &App, home: &Home) {
 
 /// The home view of the current state: the status list, the play bar's end column and the notice.
 fn home_view(shared: &Shared) -> text::HomeView {
+    // The legacy game update is Zero Hour's: Generals shows the page without it.
+    let other = shared
+        .launcher
+        .as_ref()
+        .is_some_and(|launcher| launcher.game != app_state::Game::ZeroHour);
+    let page = if other {
+        shared.page.for_other_game()
+    } else {
+        shared.page.clone()
+    };
     text::home_view(
-        &shared.page,
+        &page,
         &text::HomeFacts {
             installation: shared.home.as_ref(),
             eac_service: shared.eac_status.as_ref(),

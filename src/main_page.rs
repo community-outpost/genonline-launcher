@@ -540,6 +540,23 @@ impl MainPage {
                 || self.launcher_failed_softly())
     }
 
+    /// The page as a game other than Zero Hour shows it: the legacy game update, its failure and
+    /// its recovery belong to Zero Hour, so they neither show nor block there. A running update
+    /// still counts, it holds the whole launcher.
+    pub fn for_other_game(&self) -> Self {
+        let mut page = self.clone();
+        if matches!(
+            page.update,
+            Update::Available(_)
+                | Update::Failed { .. }
+                | Update::RecoveryNeeded
+                | Update::JournalUnusable
+        ) {
+            page.update = Update::UpToDate;
+        }
+        page
+    }
+
     /// The primary button and whether it is enabled (spec 13.5 "Primary button").
     pub fn primary(&self) -> (Primary, bool) {
         if self.game_running {
@@ -2063,6 +2080,16 @@ mod tests {
             page.reduce(Event::LauncherChecked(None)),
             [Effect::CheckUpdates]
         );
+    }
+
+    #[test]
+    fn another_game_does_not_see_the_zero_hour_update() {
+        let mut page = entered();
+        page.reduce(stats());
+        page.reduce(Event::LauncherChecked(None));
+        page.reduce(Event::UpdateChecked(Some(offer())));
+        assert_eq!(page.primary(), (Primary::Update, true));
+        assert_eq!(page.for_other_game().primary(), (Primary::Play, true));
     }
 
     #[test]
