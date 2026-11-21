@@ -4,7 +4,7 @@
 
 #![allow(dead_code)]
 
-use crate::App;
+use super::App;
 use generals_online_prototype::{
     Language,
     api::BasicStats,

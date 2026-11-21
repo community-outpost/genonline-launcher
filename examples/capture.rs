@@ -20,7 +20,7 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use std::{path::PathBuf, time::Duration};
 slint::include_modules!();
 
-#[path = "../tests/common/home_fixture.rs"]
+#[path = "../tests/it/common/home_fixture.rs"]
 mod home_fixture;
 use home_fixture::{Eac, Fail, HomeFixture, NEXT_LAUNCHER, Net, PatchFix, Rt, Upd};
 

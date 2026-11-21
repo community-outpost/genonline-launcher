@@ -2,7 +2,7 @@
 //! A missing translation, a stale template or a broken placeholder fails here, in CI, instead of
 //! showing English (or a broken sentence) to a player.
 
-mod common;
+use crate::common;
 
 use common::i18n_scan::{Message, scan};
 use generals_online_prototype::i18n::{Language, lookup};

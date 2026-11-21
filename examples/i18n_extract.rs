@@ -11,7 +11,7 @@
 //! `msgstr` (untranslated; the launcher shows English until a translator fills it in), messages
 //! that are no longer used are dropped. Fuzzy flags are preserved.
 
-#[path = "../tests/common/i18n_scan.rs"]
+#[path = "../tests/it/common/i18n_scan.rs"]
 mod scan;
 
 use scan::{Message, Messages};

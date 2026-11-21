@@ -56,7 +56,7 @@ catalogs for one UI would drift apart. One `.po` per language keeps translators 
    It scans `src/**/*.rs` and `ui/**/*.slint`, rewrites the `.pot` template and merges it into the
    three `.po` files (translations are kept, new texts get an empty `msgstr`, unused ones are
    dropped). `-- --check` only reports what is out of date. The scanner is
-   `tests/common/i18n_scan.rs`; `slint-tr-extractor` produces the same message ids for the `.slint`
+   `tests/it/common/i18n_scan.rs`; `slint-tr-extractor` produces the same message ids for the `.slint`
    files but cannot read the Rust side, so it is not used.
 3. Fill in the empty `msgstr` entries in every language (plurals need one `msgstr[n]` per form of
    the language: 2 for German, 3 for Russian, 6 for Arabic).
@@ -188,10 +188,10 @@ checks that the home panel is on the start side (the end side with `Locale.rtl`)
 
 A message is shown whole: it wraps (the diagnostics lines, the setting labels and hints, the
 section notes, the home notice, the bar title) and grows its box, or it scrolls (the notice area of
-the home, whose last line `tests/home_layout.rs` scrolls into view). `overflow: elide` is only for a
+the home, whose last line `tests/it/home_layout.rs` scrolls into view). `overflow: elide` is only for a
 value (a path, a page or channel name, a version, the option shown in a select) and carries a
 `// value` comment on its line or on one of the two lines above; a test fails on any other.
-`tests/home_layout.rs` renders every home state of `tests/common/home_fixture.rs` in English,
+`tests/it/home_layout.rs` renders every home state of `tests/it/common/home_fixture.rs` in English,
 German, Russian and Arabic at 960 x 600, with and without the sandbox note, and checks that every
 text stays inside its row, column or the panel and that texts do not overlap. A status row value
 that does not fit beside its label wraps and the row grows (the German "Unbekannt · Reparatur").
@@ -259,7 +259,7 @@ To change the metrics without the source fonts: `python ui/fonts/build_fonts.py 
 `cargo run --example capture -- <empty dir>` renders every fixture in English; the hand-written
 `*-de` fixtures are German, and the fixtures listed in `LOCALIZED` in `examples/capture.rs` are
 rendered again as `*-ru` and `*-ar`. The states of the home (`Net`, `Upd`, `Rt`, `Eac`, `PatchFix`,
-`Fail`) are driven through the real reducer and `text::home_view` by `tests/common/home_fixture.rs`,
-which the capture example and `tests/home_layout.rs` both include; `home-launch-error` and
+`Fail`) are driven through the real reducer and `text::home_view` by `tests/it/common/home_fixture.rs`,
+which the capture example and `tests/it/home_layout.rs` both include; `home-launch-error` and
 `home-launch-error-long` carry a long operating system message to show the wrapping in every
 language.

@@ -1,4 +1,4 @@
-//! Renders every state of the launcher home (`tests/common/home_fixture.rs`) in English, German,
+//! Renders every state of the launcher home (`tests/it/common/home_fixture.rs`) in English, German,
 //! Russian and Arabic at the 960 x 600 design size (headless software renderer) and checks the
 //! geometry of the texts: no message is elided or clipped, nothing leaves the window or its box,
 //! the panel is on the start side (the end side in Arabic) and texts never overlap.
