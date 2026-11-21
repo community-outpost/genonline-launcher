@@ -164,6 +164,60 @@ pub fn commit_download(target: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Moves the installed game folder of `game` to `to` and returns the new folder (S6d: changing
+/// the location later is a move). One rename on the same volume, else a copy and a delete, so a
+/// failed copy leaves the old folder whole. Never while the game runs, and never onto a folder
+/// that already has files.
+pub fn move_game_folder(
+    paths: &AppPaths,
+    game: Game,
+    retail: &Path,
+    to: Location,
+    game_running: bool,
+) -> io::Result<PathBuf> {
+    if game_running {
+        return Err(io::Error::other("the game is running"));
+    }
+    let from = installed_folder(paths, game, retail)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no installed client to move"))?;
+    let target = game_folder(paths, game, to, retail);
+    if from == target {
+        return Ok(target);
+    }
+    if fs::read_dir(&target).is_ok_and(|mut entries| entries.next().is_some()) {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("{} is not empty", target.display()),
+        ));
+    }
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    // An empty target folder is replaced by the rename.
+    let _ = fs::remove_dir(&target);
+    if fs::rename(&from, &target).is_err() {
+        if let Err(error) = copy_tree(&from, &target) {
+            let _ = fs::remove_dir_all(&target);
+            return Err(error);
+        }
+        fs::remove_dir_all(&from)?;
+    }
+    Ok(target)
+}
+
+fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)?.flatten() {
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_tree(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
 /// Deletes the partial downloads (`.gdl`) and the replaced exes (`.old`) below `folder`. Called
 /// at start, when no game of the folder runs. Returns how many files went.
 pub fn remove_leftovers(folder: &Path) -> usize {
@@ -225,6 +279,36 @@ mod tests {
             data_dir(Path::new(r"C:\g")),
             PathBuf::from(r"C:\g").join("data")
         );
+    }
+
+    #[test]
+    fn a_move_changes_the_location_and_keeps_every_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        let retail = retail(dir.path(), "W3DZH.big");
+        let app_data = paths.local_root().join("zerohour");
+        fs::create_dir_all(app_data.join("data")).unwrap();
+        fs::write(app_data.join("genonline_zerohour.exe"), b"exe").unwrap();
+        fs::write(app_data.join("data").join("a@1.gpk"), b"pack").unwrap();
+
+        assert!(move_game_folder(&paths, Game::ZeroHour, &retail, Location::InsideRetail, true).is_err());
+        let moved =
+            move_game_folder(&paths, Game::ZeroHour, &retail, Location::InsideRetail, false).unwrap();
+        assert_eq!(moved, retail.join("genonline"));
+        assert!(moved.join("data").join("a@1.gpk").is_file());
+        assert!(!app_data.exists());
+        assert_eq!(installed_folder(&paths, Game::ZeroHour, &retail), Some(moved.clone()));
+
+        // Nothing to move onto a folder that has files, nothing moves when it is already there.
+        assert_eq!(
+            move_game_folder(&paths, Game::ZeroHour, &retail, Location::InsideRetail, false).unwrap(),
+            moved
+        );
+        fs::create_dir_all(&app_data).unwrap();
+        fs::write(app_data.join("other.txt"), b"x").unwrap();
+        let blocked = move_game_folder(&paths, Game::ZeroHour, &retail, Location::AppData, false);
+        assert_eq!(blocked.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert!(moved.join("genonline_zerohour.exe").is_file());
     }
 
     #[test]
