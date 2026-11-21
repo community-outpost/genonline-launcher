@@ -1,7 +1,7 @@
 //! The self-update's trust rules against a local scripted HTTP server: signature, size caps,
 //! redirects, the manifest format and the binding of the offered version to the signed exe.
 //!
-//! The built `GenOnlineLauncher.exe` is the payload: a PE file whose version resource carries the
+//! The built `genonline_launcher.exe` is the payload: a PE file whose version resource carries the
 //! package version (stamped by `build.rs`), so `selfupdate::exe_version` is exercised on real
 //! bytes. Signatures come from a throwaway key pair generated per test (`minisign`), formatted
 //! like `cargo packager signer`. Nothing is started and no real folder is touched.
@@ -156,7 +156,7 @@ fn version(text: &str) -> Version {
 
 /// The built launcher, the payload of every release here.
 fn setup_bytes() -> Vec<u8> {
-    std::fs::read(env!("CARGO_BIN_EXE_GenOnlineLauncher")).expect("the built GenOnlineLauncher.exe")
+    std::fs::read(env!("CARGO_BIN_EXE_genonline_launcher")).expect("the built genonline_launcher.exe")
 }
 
 fn manifest_with(offered: &str, setup_url: &str, signature: &str, format: &str) -> String {

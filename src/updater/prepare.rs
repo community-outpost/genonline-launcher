@@ -257,7 +257,7 @@ pub fn cleanup_stale(updates_root: &Path) {
 }
 
 /// `PrepareGameUpdateAsync`: staging folder `<updates>\<identity>-<token>` with `package.zip`,
-/// `payload\` and `helper\GenOnlineLauncher.exe` (a copy of `current_exe`). Everything is removed again
+/// `payload\` and `helper\genonline_launcher.exe` (a copy of `current_exe`). Everything is removed again
 /// on failure or cancellation.
 pub async fn prepare(
     client: &UpdateClient,
@@ -359,7 +359,7 @@ fn discard_other_partials(updates_root: &Path, keep: &Path) {
     }
 }
 
-/// Copies `current_exe` to `<staging>\helper\GenOnlineLauncher.exe`.
+/// Copies `current_exe` to `<staging>\helper\genonline_launcher.exe`.
 fn copy_helper(staging: &Path, current_exe: &Path) -> Result<PathBuf, UpdateError> {
     let helper_dir = staging.join("helper");
     fs::create_dir_all(&helper_dir)?;
@@ -369,7 +369,7 @@ fn copy_helper(staging: &Path, current_exe: &Path) -> Result<PathBuf, UpdateErro
 }
 
 /// Stages a runtime-only run (no game update pending): `<updates>\runtime-<token>` with the
-/// verified redistributable in `runtime\` and `helper\GenOnlineLauncher.exe`, a copy of
+/// verified redistributable in `runtime\` and `helper\genonline_launcher.exe`, a copy of
 /// `current_exe`. Everything is removed again on failure or cancellation.
 pub async fn prepare_runtime(
     http: &reqwest::Client,
@@ -749,7 +749,7 @@ mod tests {
         serve(&server, &zip, "1.0.240117");
         let dir = tempfile::tempdir().unwrap();
         let updates = dir.path().join("Updates");
-        let exe = dir.path().join("GenOnlineLauncher.exe");
+        let exe = dir.path().join("genonline_launcher.exe");
         fs::write(&exe, b"launcher v1").unwrap();
         let (game, docs) = (dir.path().join("game"), dir.path().join("docs"));
         let settings = UpdaterSettings::load_validated().unwrap();
@@ -831,7 +831,7 @@ mod tests {
         serve(&server, &zip, "1.0.240117");
         let dir = tempfile::tempdir().unwrap();
         let updates = dir.path().join("Updates");
-        let exe = dir.path().join("GenOnlineLauncher.exe");
+        let exe = dir.path().join("genonline_launcher.exe");
         fs::write(&exe, b"launcher").unwrap();
         let settings = UpdaterSettings::load_validated().unwrap();
         let client = client(&server, &settings);
@@ -897,7 +897,7 @@ mod tests {
         serve(&server, &zip, "1.0.240117");
         let dir = tempfile::tempdir().unwrap();
         let updates = dir.path().join("Updates");
-        let exe = dir.path().join("GenOnlineLauncher.exe");
+        let exe = dir.path().join("genonline_launcher.exe");
         fs::write(&exe, b"launcher").unwrap();
         let settings = UpdaterSettings::load_validated().unwrap();
         let client = client(&server, &settings);
@@ -943,7 +943,7 @@ mod tests {
         let game_volume = dir.path().join("games");
         let updates = staging_volume.join("Updates");
         let game = game_volume.join("ZH");
-        let exe = dir.path().join("GenOnlineLauncher.exe");
+        let exe = dir.path().join("genonline_launcher.exe");
         fs::write(&exe, b"launcher").unwrap();
         let settings = UpdaterSettings::load_validated().unwrap();
         let client = client(&server, &settings);
@@ -1010,7 +1010,7 @@ mod tests {
         server.route(ZIP_ROUTE, Reply::status(503));
         let dir = tempfile::tempdir().unwrap();
         let updates = dir.path().join("Updates");
-        let exe = dir.path().join("GenOnlineLauncher.exe");
+        let exe = dir.path().join("genonline_launcher.exe");
         fs::write(&exe, b"launcher").unwrap();
         let settings = UpdaterSettings::load_validated().unwrap();
         let client = client(&server, &settings);

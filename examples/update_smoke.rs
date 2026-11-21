@@ -3,13 +3,13 @@
 //! ```text
 //! cargo build --manifest-path Cargo.toml
 //! cargo run --example update_smoke -- \
-//!     <empty absolute sandbox dir> target/debug/GenOnlineLauncher.exe
+//!     <empty absolute sandbox dir> target/debug/genonline_launcher.exe
 //! ```
 //!
 //! Everything happens below the sandbox (a `--data-dir` layout plus a fake game folder): a local
 //! mock CDN serves a manifest (with the live manifests' leading space in `sha256`), a server gate
 //! and a generated package; the launcher-side code fetches, checks, downloads, verifies and
-//! stages it. Run 1 starts the copied `helper\GenOnlineLauncher.exe --apply-update ... --data-dir
+//! stages it. Run 1 starts the copied `helper\genonline_launcher.exe --apply-update ... --data-dir
 //! <sandbox>` as a plain child process (instead of `runas`): the real binary, including its
 //! check that no game process runs on this machine. Runs 2 and 3 execute the same helper code
 //! in-process with only the game-process check faked, so they complete even while the game runs:
@@ -298,7 +298,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         args.first()
             .ok_or("pass an empty absolute sandbox folder")?,
     );
-    let launcher = fs::canonicalize(args.get(1).ok_or("pass the built GenOnlineLauncher.exe")?)?;
+    let launcher = fs::canonicalize(args.get(1).ok_or("pass the built genonline_launcher.exe")?)?;
     if !sandbox.is_absolute() || fs::read_dir(&sandbox).is_ok_and(|mut d| d.next().is_some()) {
         return Err("the sandbox must be an absolute, empty or missing folder".into());
     }

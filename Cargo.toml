@@ -8,11 +8,11 @@ edition = "2024"
 license = "GPL-3.0-only"
 publish = false
 
-# The shipped executable is `GenOnlineLauncher.exe`. Its name must match `updater::helper::HELPER_EXE`:
+# The shipped executable is `genonline_launcher.exe`. Its name must match `updater::helper::HELPER_EXE`:
 # the elevated update helper is a copy of the running exe and is validated by that name (porting spec 4.5).
 # It is not `Launcher.exe` so it does not collide with the C# launcher, and the installer closes by name.
 [[bin]]
-name = "GenOnlineLauncher"
+name = "genonline_launcher"
 path = "src/main.rs"
 
 [dependencies]
@@ -109,7 +109,7 @@ rpassword = "7"
 
 # ---- Installer: cargo-packager (NSIS) -------------------------------------------------------
 # Development only: `installer/package.ps1 -Setup` builds an unsigned Setup from this. Releases
-# publish the signed GenOnlineLauncher.exe instead (installer/README.md, "Release").
+# publish the signed genonline_launcher.exe instead (installer/README.md, "Release").
 [package.metadata.packager]
 product-name = "Generals Online"
 # The version comes from [package] above.
@@ -124,7 +124,7 @@ out-dir = "artifacts/installer"
 # passes --target i686-win7-windows-msvc and packages the unsigned build from target/.
 icons = ["installer/generals-online.ico"]
 # The executable name must match `updater::helper::HELPER_EXE` (the elevated helper is a copy of it).
-binaries = [{ path = "GenOnlineLauncher", main = true }]
+binaries = [{ path = "genonline_launcher", main = true }]
 
 [package.metadata.packager.windows]
 # Refuse to install over a newer version (a silent Setup aborts; the graphical one disables the
@@ -133,7 +133,7 @@ allow-downgrades = false
 # Code signing is optional until a certificate exists (installer/README.md, "Code signing"):
 # set `certificate-thumbprint` (SHA-1 of a certificate in the current user's store) together with
 # `digest-algorithm = "sha256"`, `tsp = true` and `timestamp-url = "http://timestamp.digicert.com"`,
-# or give `sign-command` a command with `%1` for the file to sign. It then signs GenOnlineLauncher.exe,
+# or give `sign-command` a command with `%1` for the file to sign. It then signs genonline_launcher.exe,
 # the uninstaller and Setup.
 
 [package.metadata.packager.nsis]

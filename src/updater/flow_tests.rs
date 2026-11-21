@@ -667,7 +667,7 @@ struct InProcessElevator {
 
 impl Elevator for InProcessElevator {
     fn launch(&self, program: &Path, args: &[OsString], _working_dir: &Path) -> io::Result<()> {
-        assert!(program.ends_with("helper\\GenOnlineLauncher.exe"));
+        assert!(program.ends_with("helper\\genonline_launcher.exe"));
         let command = helper::parse(args).map_err(io::Error::other)?;
         *self.system.exe.lock().unwrap() = Some(program.to_path_buf());
         *self.exit_code.lock().unwrap() = Some(helper::execute(command, &self.system));
@@ -799,7 +799,7 @@ async fn update_end_to_end_with_a_mock_cdn() {
         &check.manifest,
         check.approved_crc
     ));
-    let launcher_exe = fx.dir.path().join("GenOnlineLauncher.exe");
+    let launcher_exe = fx.dir.path().join("genonline_launcher.exe");
     fs::write(&launcher_exe, b"launcher").unwrap();
     let phases = Arc::new(Mutex::new(Vec::new()));
     let seen = phases.clone();
@@ -946,7 +946,7 @@ async fn a_failed_apply_reports_the_rollback_to_the_relaunched_launcher() {
     let data_dir = fx.dir.path().join("data");
     let args = helper::apply_arguments(
         &request(&fx, &staging, false),
-        Path::new("GenOnlineLauncher.exe"),
+        Path::new("genonline_launcher.exe"),
         9,
         Some(&data_dir),
         true,
@@ -1028,7 +1028,7 @@ fn update_with_runtime(
     *system.exe.lock().unwrap() = Some(staging.join("helper").join(helper::HELPER_EXE));
     let args = helper::apply_arguments_with_runtime(
         &request(fx, staging, false),
-        Path::new("GenOnlineLauncher.exe"),
+        Path::new("genonline_launcher.exe"),
         9,
         Some(&data_dir),
         play_after,
@@ -1173,7 +1173,7 @@ fn an_update_without_a_runtime_action_never_runs_one() {
     *system.exe.lock().unwrap() = Some(staging.join("helper").join(helper::HELPER_EXE));
     let args = helper::apply_arguments(
         &request(&fx, &staging, false),
-        Path::new("GenOnlineLauncher.exe"),
+        Path::new("genonline_launcher.exe"),
         9,
         Some(&fx.dir.path().join("data")),
         false,
@@ -1214,7 +1214,7 @@ fn run_runtime_only(
     let args = helper::install_runtime_arguments(
         staging,
         action,
-        Path::new("GenOnlineLauncher.exe"),
+        Path::new("genonline_launcher.exe"),
         77,
         Some(&data_dir),
     );
@@ -1308,11 +1308,11 @@ fn the_runtime_only_exit_codes_and_the_restart_marker() {
 fn the_runtime_only_mode_refuses_a_foreign_helper_and_a_swapped_file() {
     let fx = fixture();
     let staging = runtime_staging(&fx, RUNTIME_BYTES);
-    // Not started from `<staging>\helper\GenOnlineLauncher.exe`.
+    // Not started from `<staging>\helper\genonline_launcher.exe`.
     let (code, system, _) = run_runtime_only(
         &fx,
         &staging,
-        Some(fx.dir.path().join("GenOnlineLauncher.exe")),
+        Some(fx.dir.path().join("genonline_launcher.exe")),
         0,
         RuntimeAction::Install,
     );
@@ -1348,7 +1348,7 @@ async fn serve_runtime(body: &[u8]) -> (Server, runtime::RuntimePackage) {
 async fn the_runtime_only_flow_end_to_end_with_a_mock_download() {
     let (_server, package) = serve_runtime(RUNTIME_BYTES).await;
     let fx = fixture();
-    let launcher_exe = fx.dir.path().join("GenOnlineLauncher.exe");
+    let launcher_exe = fx.dir.path().join("genonline_launcher.exe");
     fs::write(&launcher_exe, b"launcher").unwrap();
     let prepared = prepare::prepare_runtime(
         &runtime::http_client().unwrap(),

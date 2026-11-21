@@ -6,7 +6,7 @@
 #    release manifest (launcher_updates.source_url) whose exe is not in the bucket yet.
 # 2. cargo fmt --check and clippy for the Windows target (unless --skip-checks). The tests need
 #    Windows; run them there.
-# 3. Cross-builds GenOnlineLauncher.exe (cargo-xwin, i686-win7-windows-msvc with the pinned nightly:
+# 3. Cross-builds genonline_launcher.exe (cargo-xwin, i686-win7-windows-msvc with the pinned nightly:
 #    one build for Windows 7 to 11, installer/README.md "Windows 7"), copies it to
 #    GenOnlineLauncher-<version>.exe, asks for the Certum one-time code and ssign signs that copy.
 #    The updater (minisign) signature of the final bytes and installer-release.json (windows-i686,
@@ -312,12 +312,12 @@ $head"
     # ---- 3. Build ----------------------------------------------------------------------------
     cargo "+$toolchain" xwin build --release --target "$TARGET" -j "$jobs" -Z build-std=std,panic_abort ||
         die 'cargo xwin build failed.'
-    local exe=$PROJECT/target/$TARGET/release/GenOnlineLauncher.exe
+    local exe=$PROJECT/target/$TARGET/release/genonline_launcher.exe
     [[ -f $exe ]] || die "Missing $exe."
-    [[ $(pe_machine "$exe") -eq $((0x14c)) ]] || die 'GenOnlineLauncher.exe must be a 32-bit x86 executable.'
+    [[ $(pe_machine "$exe") -eq $((0x14c)) ]] || die 'genonline_launcher.exe must be a 32-bit x86 executable.'
     assert_pe_version "$exe" "$version"
     if LC_ALL=C grep -q -a -i -E '(vcruntime140(_1)?|msvcp140)\.dll' "$exe"; then
-        die 'GenOnlineLauncher.exe imports a CRT DLL: the static CRT (.cargo/config.toml) is not in effect.'
+        die 'genonline_launcher.exe imports a CRT DLL: the static CRT (.cargo/config.toml) is not in effect.'
     fi
     local dll imports blocking=''
     # A plain substitution, so a malformed PE stops the release instead of reading as no imports.
@@ -327,8 +327,8 @@ $head"
         [[ " $WIN7_MISSING_DLLS " == *" $dll "* ]] && blocking+="$dll "
     done <<<"$imports"
     [[ -z $blocking ]] ||
-        die "GenOnlineLauncher.exe statically imports ${blocking% }, so Windows 7 cannot load it (build for $TARGET with build.rs's delay-loading)."
-    info "GenOnlineLauncher.exe $version (x86, version resource, no CRT DLL imports, loadable on Windows 7)"
+        die "genonline_launcher.exe statically imports ${blocking% }, so Windows 7 cannot load it (build for $TARGET with build.rs's delay-loading)."
+    info "genonline_launcher.exe $version (x86, version resource, no CRT DLL imports, loadable on Windows 7)"
 
     local payload=$output_dir/$payload_name
     local manifest_path=$output_dir/installer-release.json

@@ -23,8 +23,8 @@ use crate::{
         ini::IniDocument,
         json::{Channel, ClientsConfig, GameSettingsFile, LauncherSettingsFile, SettingsError},
     },
-    updater::v2::{ClientFolders, V2Game},
-    v2_home::{self, ActiveProfile, HomePath},
+    updater::v2::V2Game,
+    v2_home::{self, HomePath},
     version::{self, PatchStatus},
 };
 use serde::{Deserialize, Serialize};
@@ -819,7 +819,7 @@ impl Session {
 }
 
 const UI_STATE_SCHEMA: u32 = 1;
-const UI_STATE_LIMIT: u64 = 16 * 1024;
+const UI_STATE_LIMIT: u64 = 256 * 1024;
 
 /// The game selected in the launcher's rail (and the games of setup). `launcher-ui.json` keeps the
 /// last one; a file from before the rail has none and opens on Zero Hour.
@@ -844,7 +844,7 @@ impl Game {
     }
 }
 
-/// Launcher-owned UI preferences (`%LOCALAPPDATA%\GeneralsOnline\launcher-ui.json`): the language,
+/// Launcher-owned UI preferences (the `ui` object of `%LOCALAPPDATA%\genonline\settings.launcher.json`): the language,
 /// the game selected in the rail and the Generals folder setup confirmed.
 ///
 /// Fields added later are optional and keep schema 1: a file without them is read as before, and
@@ -864,13 +864,20 @@ pub struct UiState {
     pub generals_folder: Option<PathBuf>,
 }
 
+/// The key of `settings.launcher.json` that holds the [`UiState`].
+const UI_KEY: &str = "ui";
+
 pub fn load_ui_state(path: &Path) -> io::Result<Option<UiState>> {
     let bytes = match fsutil::read_limited(path, UI_STATE_LIMIT) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),
     };
-    let state: UiState = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
+    let mut file: serde_json::Value = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
+    let Some(ui) = file.get_mut(UI_KEY) else {
+        return Ok(None);
+    };
+    let state: UiState = serde_json::from_value(ui.take()).map_err(io::Error::other)?;
     if state.schema != UI_STATE_SCHEMA {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -889,20 +896,35 @@ pub fn save_ui_state(path: &Path, language: Language, game: Game) -> io::Result<
     save_setup_ui_state(path, language, game, generals_folder.as_deref())
 }
 
-/// Writes the whole UI state (setup: the Generals folder is replaced, `None` removes it).
+/// Writes the whole UI state (setup: the Generals folder is replaced, `None` removes it) into the
+/// `ui` object and keeps every other key of the file. A file that is not a JSON object is left
+/// as it is and reported.
 pub fn save_setup_ui_state(
     path: &Path,
     language: Language,
     game: Game,
     generals_folder: Option<&Path>,
 ) -> io::Result<()> {
+    let mut file = match fsutil::read_limited(path, UI_STATE_LIMIT) {
+        Ok(bytes) => serde_json::from_slice::<serde_json::Value>(&bytes)
+            .map_err(io::Error::other)?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => serde_json::json!({}),
+        Err(e) => return Err(e),
+    };
     let state = UiState {
         schema: UI_STATE_SCHEMA,
         language,
         game,
         generals_folder: generals_folder.map(Path::to_path_buf),
     };
-    let json = serde_json::to_vec_pretty(&state).map_err(io::Error::other)?;
+    let object = file
+        .as_object_mut()
+        .ok_or_else(|| io::Error::other("settings.launcher.json is not an object"))?;
+    object.insert(
+        UI_KEY.to_owned(),
+        serde_json::to_value(&state).map_err(io::Error::other)?,
+    );
+    let json = serde_json::to_vec_pretty(&file).map_err(io::Error::other)?;
     fsutil::atomic_write(path, &json)
 }
 
@@ -1245,42 +1267,45 @@ pub fn channel_switch_changes_route(updater: &UpdaterSettings) -> bool {
 }
 
 impl LauncherState {
-    /// Play by the home's path (PATCH_FORMAT 13.2): the v2 client of the active profile
+    /// Play by the home's path (PATCH_FORMAT 13.2): the client in the game folder
     /// ([`Self::plan_play_v2`]) for [`HomePath::V2`], else the legacy [`Self::plan_play`],
-    /// unchanged (a first v2 install still plays legacy until it finished).
+    /// unchanged (a first install still plays legacy until it finished).
     pub fn plan_route(
         &self,
         paths: &AppPaths,
         game_args: &[OsString],
         offline: bool,
         route: &HomePath,
+        eac_installed: bool,
     ) -> Result<LaunchPlan, LaunchError> {
         match route.v2_play() {
-            Some(profile) => self.plan_play_v2(paths, game_args, offline, profile),
+            Some(_) => self.plan_play_v2(paths, game_args, offline, eac_installed),
             None => self.plan_play(paths, game_args, offline),
         }
     }
 
-    /// The v2 launch (6.8): `client\<profile channel>\<game>\` of the home's game, the profile
-    /// file for `-packs`, this game folder for `-setCwd`, client.json's anti-cheat, and the
-    /// options, offline flag and pending restart of the legacy Play.
+    /// The launch of the client in the game folder (CLIENT_LAYOUT): `-setCwd` is this game
+    /// folder, the anti-cheat toggle is settings.client.json's, and the options, offline flag and
+    /// pending restart are the legacy Play's.
     pub fn plan_play_v2(
         &self,
         paths: &AppPaths,
         game_args: &[OsString],
         offline: bool,
-        profile: &ActiveProfile,
+        eac_installed: bool,
     ) -> Result<LaunchPlan, LaunchError> {
         let game = V2Game::from(v2_home::HOME_GAME);
-        let client = ClientFolders::new(paths, &profile.channel, game)
-            .map_err(|_| LaunchError::ExecutableMissing(game.client_exe()))?;
+        let folder = crate::layout::installed_folder(paths, game, &self.game_dir)
+            .ok_or_else(|| LaunchError::ExecutableMissing(game.client_exe()))?;
         let anticheat = read_client_anticheat(&paths.client_json());
         let pending = restart::pending_now(&paths.pending_restart()).map(|p| p.component);
-        process::plan_launch_v2(&process::V2LaunchInputs {
-            client: &client,
-            profile_file: &profile.file,
+        process::plan_game_launch(&process::GameLaunchInputs {
+            game,
+            game_folder: &folder,
             retail_dir: &self.game_dir,
             anticheat: &anticheat,
+            eac_installed,
+            overlays: &[],
             incoming_args: game_args,
             options: self.options,
             offline,
@@ -1347,38 +1372,29 @@ pub fn community_patch_enabled_in(path: &Path) -> bool {
     version::community_patch_enabled(GameSettingsFile::try_load(path).ok().flatten().as_ref())
 }
 
-/// The installed v2 client of the active profile's channel when that channel uses v2
-/// (`client\<channel>\<game>\` holds the client executable), else `None`.
-fn v2_client(paths: &AppPaths, updater: &UpdaterSettings) -> Option<ClientFolders> {
-    let launcher = v2_home::read_launcher_json(paths);
-    let profile = v2_home::active_profile(paths, &launcher, v2_home::HOME_GAME);
-    if !crate::updater::v2::enabled(updater, &profile.channel) {
-        return None;
-    }
-    let client =
-        ClientFolders::new(paths, &profile.channel, V2Game::from(v2_home::HOME_GAME)).ok()?;
-    let exe = client.current().join(client.game().client_exe());
-    exe.is_file().then_some(client)
+/// The game folder of the installed client (`genonline_<game>.exe` in it), else `None`.
+fn installed_client(paths: &AppPaths, game_dir: &Path) -> Option<PathBuf> {
+    crate::layout::installed_folder(paths, V2Game::from(v2_home::HOME_GAME), game_dir)
 }
 
-/// The folder the anti-cheat options and the Easy Anti-Cheat setup lookup use: the v2 client
-/// folder of the active profile's channel when it uses v2 and its client is installed (it holds
-/// `genonline_<game>_protected.exe`, `EasyAntiCheat\` and `plugins\genonline_eos\`), else the
-/// retail game folder.
-pub fn anticheat_folder(paths: &AppPaths, updater: &UpdaterSettings, game_dir: &Path) -> PathBuf {
-    v2_client(paths, updater).map_or_else(|| game_dir.to_path_buf(), |client| client.current())
+/// The folder the anti-cheat options and the Easy Anti-Cheat setup lookup use: the game folder of
+/// the installed client (it holds `genonline_<game>_protected.exe`, `EasyAntiCheat\` and
+/// `plugins\genonline_eos\`), else the retail game folder.
+pub fn anticheat_folder(paths: &AppPaths, _updater: &UpdaterSettings, game_dir: &Path) -> PathBuf {
+    installed_client(paths, game_dir).unwrap_or_else(|| game_dir.to_path_buf())
 }
 
-/// The Easy Anti-Cheat launcher a v2 Play starts online, as `process::plan_launch_v2` picks it:
-/// `genonline_<game>_protected.exe` beside the client when client.json selects `genonline_eos`.
-fn v2_eac_launcher(client: &ClientFolders, client_json: &Path) -> Option<process::EacLauncherFile> {
+/// The Easy Anti-Cheat launcher Play starts online, as `process::plan_game_launch` picks it:
+/// `genonline_<game>_protected.exe` beside the client when settings.client.json selects
+/// `genonline_eos`.
+fn client_eac_launcher(folder: &Path, client_json: &Path) -> Option<process::EacLauncherFile> {
     let anticheat = read_client_anticheat(client_json);
     if !anticheat.eq_ignore_ascii_case(crate::settings::json::ANTICHEAT_EOS) {
         return None;
     }
-    let name = client.game().protected_exe();
+    let name = V2Game::from(v2_home::HOME_GAME).protected_exe();
     Some(process::EacLauncherFile {
-        present: client.current().join(&name).is_file(),
+        present: folder.join(&name).is_file(),
         name,
     })
 }
@@ -1403,10 +1419,10 @@ pub fn gather_home(
         .ok()
         .flatten();
     let configured = settings.as_ref().map(|s| s.plugins.anticheat.clone());
-    let v2_client = v2_client(paths, updater);
-    let anticheat_dir = v2_client
-        .as_ref()
-        .map_or_else(|| game_dir.to_path_buf(), ClientFolders::current);
+    let client = installed_client(paths, game_dir);
+    let anticheat_dir = client
+        .clone()
+        .unwrap_or_else(|| game_dir.to_path_buf());
     let provider = anticheat::resolve(&anticheat_dir, configured.as_deref());
     let available = anticheat::is_available(&anticheat_dir, &provider);
     let eos_p2p = crate::settings::client::eos_p2p_effective(
@@ -1423,8 +1439,8 @@ pub fn gather_home(
         new_client: anticheat::new_client_installed(&anticheat_dir),
         eos_p2p,
         eos_plugin_installed: anticheat::eos_plugin_installed(&anticheat_dir),
-        eac_launcher: match &v2_client {
-            Some(client) => v2_eac_launcher(client, &paths.client_json()),
+        eac_launcher: match &client {
+            Some(folder) => client_eac_launcher(folder, &paths.client_json()),
             None => {
                 process::eac_launcher_file(game_dir, clients, use_test_client, settings.as_ref())
             }
@@ -2421,7 +2437,6 @@ mod tests {
             fs::read_to_string(paths.launcher_json()).unwrap(),
             "{ broken"
         );
-        assert!(!paths.ui_state().exists());
         assert_eq!(paths.install_store().get(), None);
     }
 
@@ -2446,9 +2461,9 @@ mod tests {
     fn unsupported_ui_state_fails_closed() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("launcher-ui.json");
-        fs::write(&path, r#"{"schema":2,"language":"English"}"#).unwrap();
+        fs::write(&path, r#"{"ui":{"schema":2,"language":"English"}}"#).unwrap();
         assert!(load_ui_state(&path).is_err());
-        fs::write(&path, r#"{"schema":1,"language":"English","extra":1}"#).unwrap();
+        fs::write(&path, r#"{"ui":{"schema":1,"language":"English","extra":1}}"#).unwrap();
         assert!(load_ui_state(&path).is_err());
         // The app ignores it and shows setup in English instead of crashing.
         let paths = AppPaths::with_data_dir(dir.path());
@@ -2682,7 +2697,7 @@ mod tests {
         assert_eq!(route, HomePath::Legacy);
         assert!(!route.runs_v2_check());
         let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
-        let plan = state.plan_route(&paths, &[], false, &route).unwrap();
+        let plan = state.plan_route(&paths, &[], false, &route, true).unwrap();
         assert_eq!(plan, state.plan_play(&paths, &[], false).unwrap());
         assert_eq!(plan.exe_name, "GeneralsOnlineZH_60.exe");
         assert_eq!(plan.working_dir, game.path());
@@ -2698,7 +2713,7 @@ mod tests {
         fs::write(game.path().join("GeneralsOnlineZH_60.exe"), "inert").unwrap();
         let scratch = tempfile::tempdir().unwrap();
         let paths = AppPaths::with_data_dir(scratch.path());
-        let v2_client = paths.client_folders().join("test").join("zerohour");
+        let v2_client = paths.local_root().join("zerohour");
         fs::create_dir_all(&v2_client).unwrap();
         fs::write(v2_client.join("genonline_zerohour.exe"), "inert").unwrap();
         let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
@@ -2736,7 +2751,7 @@ mod tests {
         );
         assert_eq!(route, HomePath::V2(profile));
         assert!(route.runs_v2_check());
-        let plan = state.plan_route(&paths, &[], false, &route).unwrap();
+        let plan = state.plan_route(&paths, &[], false, &route, true).unwrap();
         assert_eq!(plan.exe_path, v2_client.join("genonline_zerohour.exe"));
         // No v2 client yet: the v2 check offers the first install.
         let first = v2_home::decide(
@@ -2753,27 +2768,27 @@ mod tests {
     }
 
     #[test]
-    fn a_v2_route_plays_the_client_of_the_profile_channel() {
+    fn a_v2_route_plays_the_client_of_the_game_folder() {
         let game = game();
         let scratch = tempfile::tempdir().unwrap();
         let paths = AppPaths::with_data_dir(scratch.path());
-        let client = paths.client_folders().join("test").join("zerohour");
+        let client = paths.local_root().join("zerohour");
         fs::create_dir_all(&client).unwrap();
         fs::write(client.join("genonline_zerohour.exe"), "inert").unwrap();
-        let profile = ActiveProfile {
+        let profile = v2_home::ActiveProfile {
             id: "test-generalsmd".into(),
             channel: "test".into(),
             file: paths.profiles().join("test-generalsmd.json"),
         };
         let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
         let plan = state
-            .plan_route(&paths, &[], false, &HomePath::V2(profile.clone()))
+            .plan_route(&paths, &[], false, &HomePath::V2(profile), true)
             .unwrap();
         assert_eq!(plan.exe_name, "genonline_zerohour.exe");
         assert_eq!(plan.exe_path, client.join("genonline_zerohour.exe"));
         assert_eq!(plan.working_dir, game.path());
-        assert!(plan.args.iter().any(|a| a == profile.file.as_os_str()));
         assert!(plan.args.iter().any(|a| a == game.path().as_os_str()));
+        assert!(!plan.args.iter().any(|a| a == "-packs"));
     }
 
     #[test]
@@ -2903,13 +2918,13 @@ mod tests {
     /// client folder has the protected launcher, the EOS plugin and the Easy Anti-Cheat setup.
     /// Options offers Easy Anti-Cheat from that folder, and the setup lookup finds it there.
     #[test]
-    fn the_anticheat_option_reads_the_v2_client_folder_on_a_v2_channel() {
+    fn the_anticheat_option_reads_the_game_folder_of_the_installed_client() {
         use crate::settings::json::ANTICHEAT_EASY;
         let game = game();
         let scratch = tempfile::tempdir().unwrap();
         let paths = AppPaths::with_data_dir(scratch.path());
         let clients = ClientsConfig::default();
-        let client = paths.client_folders().join("test").join("zerohour");
+        let client = paths.local_root().join("zerohour");
         let plugin = client.join("plugins").join("genonline_eos");
         fs::create_dir_all(&plugin).unwrap();
         fs::create_dir_all(client.join("EasyAntiCheat")).unwrap();
@@ -2926,16 +2941,6 @@ mod tests {
         }
         crate::settings::client::save_client_anticheat(&paths.client_json(), ANTICHEAT_EASY)
             .unwrap();
-        // Live is legacy: the retail folder, where nothing is installed.
-        let home = gather_home(&paths, &updater(), game.path(), &clients, false);
-        assert!(home.anticheat_installed.is_empty());
-        assert_eq!(
-            anticheat_folder(&paths, &updater(), game.path()),
-            game.path()
-        );
-        // The test channel uses v2: its client folder.
-        let mut state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
-        state.set_use_test_client(&paths, true).unwrap();
         assert_eq!(anticheat_folder(&paths, &updater(), game.path()), client);
         let home = gather_home(&paths, &updater(), game.path(), &clients, true);
         assert!(home.anticheat_installed.contains(&ANTICHEAT_EASY));
@@ -2995,10 +3000,10 @@ mod tests {
             ("Russian", Language::Russian),
             ("Arabic", Language::Arabic),
         ] {
-            fs::write(&path, format!(r#"{{"schema":1,"language":"{name}"}}"#)).unwrap();
+            fs::write(&path, format!(r#"{{"ui":{{"schema":1,"language":"{name}"}}}}"#)).unwrap();
             assert_eq!(load_ui_state(&path).unwrap().unwrap().language, language);
         }
-        fs::write(&path, r#"{"schema":1,"language":"Klingon"}"#).unwrap();
+        fs::write(&path, r#"{"ui":{"schema":1,"language":"Klingon"}}"#).unwrap();
         assert!(load_ui_state(&path).is_err());
     }
 
@@ -3012,14 +3017,14 @@ mod tests {
             assert_eq!((state.language, state.game), (Language::German, game));
         }
         // A file from before the rail has no game: Zero Hour.
-        fs::write(&path, r#"{"schema":1,"language":"Russian"}"#).unwrap();
+        fs::write(&path, r#"{"ui":{"schema":1,"language":"Russian"}}"#).unwrap();
         let state = load_ui_state(&path).unwrap().unwrap();
         assert_eq!(
             (state.language, state.game),
             (Language::Russian, Game::ZeroHour)
         );
         // An unknown game fails closed like an unknown language.
-        fs::write(&path, r#"{"schema":1,"language":"English","game":"Kane"}"#).unwrap();
+        fs::write(&path, r#"{"ui":{"schema":1,"language":"English","game":"Kane"}}"#).unwrap();
         assert!(load_ui_state(&path).is_err());
         // The rail's indices.
         assert_eq!(Game::from_index(Game::Generals.index()), Game::Generals);
@@ -3160,7 +3165,7 @@ mod tests {
         // An older file: no Generals folder.
         fs::write(
             &path,
-            r#"{"schema":1,"language":"German","game":"Generals"}"#,
+            r#"{"ui":{"schema":1,"language":"German","game":"Generals"}}"#,
         )
         .unwrap();
         let state = load_ui_state(&path).unwrap().unwrap();
@@ -3187,7 +3192,7 @@ mod tests {
         // launcher then ignores the file (see `unsupported_ui_state_fails_closed`).
         fs::write(
             &path,
-            r#"{"schema":1,"language":"English","generals_folder":"C:\\G","future":true}"#,
+            r#"{"ui":{"schema":1,"language":"English","generals_folder":"C:\\G","future":true}}"#,
         )
         .unwrap();
         assert!(load_ui_state(&path).is_err());
@@ -3421,9 +3426,7 @@ mod tests {
         assert!(startup_retirement(&paths, || retired.set(true)));
         assert!(retired.get());
         assert!(!paths.old_launcher_json().exists());
-        assert_eq!(
-            fs::read_to_string(paths.launcher_json()).unwrap(),
-            r#"{"channel":"test"}"#
-        );
+        // The merged file already holds the UI state, so the old one is only dropped.
+        assert!(fs::read_to_string(paths.launcher_json()).unwrap().contains("\"ui\""));
     }
 }

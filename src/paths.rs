@@ -12,7 +12,7 @@ const DOCUMENTS_DATA_NAME: &str = "Command and Conquer Generals Zero Hour Data";
 const REGISTRY_KEY: &str = r"Software\GeneralsOnline";
 const REGISTRY_VALUE: &str = "InstallPath";
 /// The file name of the installed launcher (`updater::helper::HELPER_EXE` names the same file).
-pub const INSTALLED_EXE: &str = "GenOnlineLauncher.exe";
+pub const INSTALLED_EXE: &str = "genonline_launcher.exe";
 
 /// Source of the redirected Documents and Local AppData folders.
 pub trait FolderProvider {
@@ -122,13 +122,13 @@ pub struct AppPaths {
 }
 
 impl AppPaths {
-    /// Real locations: `%LOCALAPPDATA%\GeneralsOnline`, the Documents data directory and the
+    /// Real locations: `%LOCALAPPDATA%\genonline`, the Documents data directory and the
     /// HKCU registry value.
     pub fn from_folders(folders: &dyn FolderProvider) -> Self {
         let local = folders
             .local_app_data()
             .unwrap_or_else(std::env::temp_dir)
-            .join("GeneralsOnline");
+            .join("genonline");
         let documents = folders
             .documents()
             .unwrap_or_else(|| PathBuf::from("Documents"))
@@ -149,7 +149,7 @@ impl AppPaths {
     /// registry value becomes `<root>\install-path.txt`.
     pub fn with_data_dir(root: &Path) -> Self {
         Self {
-            local_root: root.join("LocalAppData").join("GeneralsOnline"),
+            local_root: root.join("LocalAppData").join("genonline"),
             documents_data: root.join("Documents").join(DOCUMENTS_DATA_NAME),
             store: Store::File(root.join("install-path.txt")),
             override_root: Some(root.to_path_buf()),
@@ -168,18 +168,18 @@ impl AppPaths {
         }
     }
 
-    /// `%LOCALAPPDATA%\GeneralsOnline`.
+    /// `%LOCALAPPDATA%\genonline`.
     pub fn local_root(&self) -> &Path {
         &self.local_root
     }
 
-    /// `%LOCALAPPDATA%\GeneralsOnline\GenOnlineLauncher.exe`: the installed launcher, in the same
+    /// `%LOCALAPPDATA%\genonline\genonline_launcher.exe`: the installed launcher, in the same
     /// folder as its data (LAUNCHER_LIFECYCLE §2.1 step 3, §5). Below the sandbox with `--data-dir`.
     pub fn installed_exe(&self) -> PathBuf {
         self.local_root.join(INSTALLED_EXE)
     }
 
-    /// `GenOnlineLauncher.exe.old`: the replaced copy, kept until the next start (§6).
+    /// `genonline_launcher.exe.old`: the replaced copy, kept until the next start (§6).
     pub fn replaced_exe(&self) -> PathBuf {
         self.local_root.join(format!("{INSTALLED_EXE}.old"))
     }
@@ -191,11 +191,13 @@ impl AppPaths {
     }
 
     pub fn logs_dir(&self) -> PathBuf {
-        self.local_root.join("Logs")
+        self.local_root.join("logs")
     }
 
+    /// The UI state is the `ui` object of `settings.launcher.json`, the same file as
+    /// [`Self::launcher_json`].
     pub fn ui_state(&self) -> PathBuf {
-        self.local_root.join("launcher-ui.json")
+        self.launcher_json()
     }
 
     pub fn community_patch_cache(&self) -> PathBuf {
@@ -275,15 +277,15 @@ impl AppPaths {
         self.game_data_dir().join("settings.json")
     }
 
-    /// `%LOCALAPPDATA%\GeneralsOnline\launcher.json`.
+    /// `%LOCALAPPDATA%\genonline\settings.launcher.json`.
     pub fn launcher_json(&self) -> PathBuf {
-        self.local_root.join("launcher.json")
+        self.local_root.join("settings.launcher.json")
     }
 
-    /// `%LOCALAPPDATA%\GeneralsOnline\client.json`: the renamed client's settings (PATCH_FORMAT
+    /// `%LOCALAPPDATA%\genonline\settings.client.json`: the client's settings (PATCH_FORMAT
     /// 6.8); the launcher edits only its EOS P2P switch.
     pub fn client_json(&self) -> PathBuf {
-        self.local_root.join("client.json")
+        self.local_root.join("settings.client.json")
     }
 
     /// Where the old C# launcher kept `launcher.json`; moved once by
@@ -361,11 +363,11 @@ mod tests {
         );
         assert_eq!(
             p.launcher_json(),
-            PathBuf::from(r"C:\Users\x\AppData\Local\GeneralsOnline\launcher.json")
+            PathBuf::from(r"C:\Users\x\AppData\Local\genonline\settings.launcher.json")
         );
         assert_eq!(
             p.client_json(),
-            PathBuf::from(r"C:\Users\x\AppData\Local\GeneralsOnline\client.json")
+            PathBuf::from(r"C:\Users\x\AppData\Local\genonline\settings.client.json")
         );
         assert_eq!(
             p.old_launcher_json(),
@@ -381,15 +383,15 @@ mod tests {
         );
         assert_eq!(
             p.logs_dir(),
-            PathBuf::from(r"C:\Users\x\AppData\Local\GeneralsOnline\Logs")
+            PathBuf::from(r"C:\Users\x\AppData\Local\genonline\logs")
         );
         assert_eq!(
             p.installed_exe(),
-            PathBuf::from(r"C:\Users\x\AppData\Local\GeneralsOnline\GenOnlineLauncher.exe")
+            PathBuf::from(r"C:\Users\x\AppData\Local\genonline\genonline_launcher.exe")
         );
         assert_eq!(
             p.replaced_exe(),
-            PathBuf::from(r"C:\Users\x\AppData\Local\GeneralsOnline\GenOnlineLauncher.exe.old")
+            PathBuf::from(r"C:\Users\x\AppData\Local\genonline\genonline_launcher.exe.old")
         );
         assert!(p.override_root().is_none());
     }

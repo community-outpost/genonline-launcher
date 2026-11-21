@@ -131,19 +131,23 @@ impl Sandbox {
         fs::write(
             root.join("Updates")
                 .join("launcher-1.0.14")
-                .join("GenOnlineLauncher.exe"),
+                .join("genonline_launcher.exe"),
             b"update",
         )
         .unwrap();
         fs::write(paths.installed_exe(), b"installed launcher").unwrap();
         fs::write(paths.replaced_exe(), b"replaced launcher").unwrap();
-        for file in ["launcher.json", "queue.json"] {
+        for file in ["settings.launcher.json", "queue.json"] {
             fs::write(root.join(file), b"{}").unwrap();
         }
-        // The player's language (the question is in English).
-        fs::write(paths.ui_state(), br#"{"schema":1,"language":"English"}"#).unwrap();
-        fs::create_dir_all(root.join("Logs")).unwrap();
-        fs::write(root.join("Logs").join("launcher-1.log"), b"log").unwrap();
+        // The player's language (the question is in English), in the merged launcher settings.
+        fs::write(
+            paths.ui_state(),
+            br#"{"ui":{"schema":1,"language":"English"}}"#,
+        )
+        .unwrap();
+        fs::create_dir_all(root.join("logs")).unwrap();
+        fs::write(root.join("logs").join("launcher-1.log"), b"log").unwrap();
         fs::create_dir_all(root.join("packs")).unwrap();
         fs::write(root.join("packs").join("content.big"), vec![0u8; 4096]).unwrap();
         let shortcuts = SystemShortcuts::sandbox(dir.path());
@@ -276,7 +280,7 @@ fn an_uninstall_removes_taken_over_shortcuts_by_their_target() {
 }
 
 /// S16: without the option, the shortcuts, the entry and the program files (exe, .old, Updates\)
-/// go; launcher.json, launcher-ui.json, queue.json, Logs\ and the content stay.
+/// go; settings.launcher.json, queue.json, logs\ and the content stay.
 #[test]
 fn an_uninstall_without_the_option_keeps_the_data() {
     let sandbox = Sandbox::installed();
@@ -293,10 +297,9 @@ fn an_uninstall_without_the_option_keeps_the_data() {
     assert_eq!(sandbox.shortcuts_exist(), [false, false]);
     assert!(!entry.exists());
     for kept in [
-        "launcher.json",
-        "launcher-ui.json",
+        "settings.launcher.json",
         "queue.json",
-        r"Logs\launcher-1.log",
+        r"logs\launcher-1.log",
         r"packs\content.big",
     ] {
         assert!(root.join(kept).exists(), "{kept}");
@@ -369,13 +372,13 @@ fn a_data_root_that_is_not_ours_is_refused() {
         r"C:\Users\x",
         r"C:\Users\x\AppData\Local",
         r"D:\Games\Zero Hour",
-        r"C:\GeneralsOnline",
-        r"C:\Users\x\AppData\Local\GeneralsOnline\..\Microsoft",
-        r"relative\GeneralsOnline",
+        r"C:\genonline",
+        r"C:\Users\x\AppData\Local\genonline\..\Microsoft",
+        r"relative\genonline",
     ] {
         assert!(check_data_root(Path::new(root)).is_err(), "{root}");
     }
-    assert!(check_data_root(Path::new(r"C:\Users\x\AppData\Local\GeneralsOnline")).is_ok());
+    assert!(check_data_root(Path::new(r"C:\Users\x\AppData\Local\genonline")).is_ok());
 }
 
 /// The deletion guard: a data root that is itself a junction is refused: nothing is removed,
@@ -385,7 +388,7 @@ fn a_data_root_that_is_not_ours_is_refused() {
 fn a_data_root_that_is_a_junction_is_refused() {
     let sandbox = Sandbox::installed();
     let target = tempfile::tempdir().unwrap();
-    fs::write(target.path().join("GenOnlineLauncher.exe"), b"elsewhere").unwrap();
+    fs::write(target.path().join("genonline_launcher.exe"), b"elsewhere").unwrap();
     let moved = sandbox.root().with_file_name("GeneralsOnline.real");
     fs::rename(sandbox.root(), &moved).unwrap();
     junction(sandbox.root(), target.path());
@@ -397,7 +400,7 @@ fn a_data_root_that_is_a_junction_is_refused() {
     assert_ne!(outcome.exit_code(), 0);
     assert!(prompt.asked.borrow().is_empty());
     assert_eq!(
-        fs::read(target.path().join("GenOnlineLauncher.exe")).unwrap(),
+        fs::read(target.path().join("genonline_launcher.exe")).unwrap(),
         b"elsewhere"
     );
     assert!(entry.exists());
@@ -449,14 +452,14 @@ fn the_launcher_of_this_install_is_closed_by_its_path() {
     let machine = FakeMachine::running(
         sandbox.aside.path(),
         vec![
-            image(21, "GenOnlineLauncher.exe", Some(&installed)),
+            image(21, "genonline_launcher.exe", Some(&installed)),
             image(
                 22,
-                "GenOnlineLauncher.exe",
-                Some(Path::new(r"C:\Downloads\GenOnlineLauncher.exe")),
+                "genonline_launcher.exe",
+                Some(Path::new(r"C:\Downloads\genonline_launcher.exe")),
             ),
-            image(7, "GenOnlineLauncher.exe", Some(&installed)),
-            image(23, "GenOnlineLauncher.exe", None),
+            image(7, "genonline_launcher.exe", Some(&installed)),
+            image(23, "genonline_launcher.exe", None),
         ],
     );
     let outcome = perform(
@@ -486,7 +489,7 @@ fn the_launcher_is_found_through_short_and_long_folder_names() {
     .join(installed.file_name().unwrap());
     let machine = FakeMachine::running(
         sandbox.aside.path(),
-        vec![image(31, "GenOnlineLauncher.exe", Some(&long))],
+        vec![image(31, "genonline_launcher.exe", Some(&long))],
     );
     let outcome = perform(
         &interactive(),
@@ -528,7 +531,7 @@ fn an_installed_exe_in_use_is_set_aside() {
     let _ = running.wait();
     assert_eq!(outcome, Outcome::Removed);
     assert!(!sandbox.root().exists());
-    assert!(sandbox.aside.path().join("GenOnlineLauncher.exe").exists());
+    assert!(sandbox.aside.path().join("genonline_launcher.exe").exists());
 }
 
 /// S16: Cancel changes nothing and ends with a nonzero code.
@@ -562,7 +565,7 @@ fn silent_keeps_the_data_unless_delete_data() {
     assert!(prompt.asked.borrow().is_empty());
     assert!(prompt.told.borrow().is_empty());
     assert!(!sandbox.paths.installed_exe().exists());
-    assert!(sandbox.root().join("launcher.json").exists());
+    assert!(sandbox.root().join("settings.launcher.json").exists());
 
     let delete = uninstall::parse(&args(&["--uninstall", "--silent", "--delete-data"])).unwrap();
     let sandbox = Sandbox::installed();

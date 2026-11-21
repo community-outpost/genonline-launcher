@@ -777,8 +777,8 @@ pub fn quarantine_elevated(
 }
 
 /// A game runs: a game-named process (`process::is_game_running`, which matches the v2 client
-/// names `genonline_*` too) or any process from a v2 client folder of either game
-/// (`process::v2_client_running`). When the processes' paths cannot be listed, it counts as
+/// names `genonline_*` too) or any process from the AppData game folder of either game
+/// (`process::game_client_running`). When the processes' paths cannot be listed, it counts as
 /// running, so the cleanup waits.
 pub fn any_game_running(table: &dyn ProcessTable, paths: &AppPaths) -> bool {
     if process::is_game_running(table) {
@@ -787,7 +787,7 @@ pub fn any_game_running(table: &dyn ProcessTable, paths: &AppPaths) -> bool {
     match process::running_images() {
         Ok(images) => V2Game::ALL
             .into_iter()
-            .any(|game| process::v2_client_running(&images, paths, game)),
+            .any(|game| process::game_client_running(&images, paths, game)),
         Err(_) => true,
     }
 }

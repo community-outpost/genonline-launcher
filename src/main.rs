@@ -3267,7 +3267,13 @@ fn launch_game(ui: &App, shared: &State) {
         // client starts from its folder with the active profile (PATCH_FORMAT 6.8); legacy Play
         // is unchanged.
         let launched = launcher
-            .plan_route(&s.paths, &s.game_args, s.page.offline(), &s.v2_route)
+            .plan_route(
+                &s.paths,
+                &s.game_args,
+                s.page.offline(),
+                &s.v2_route,
+                EacLocations::service_setup().is_some(),
+            )
             .and_then(|plan| s.monitor.launch(&plan, &SystemSpawner));
         v2_home::after_launch(
             &s.paths,
@@ -3372,7 +3378,7 @@ mod tests {
         assert_eq!(settings.plugins.anticheat, "goanticheat");
         assert_eq!(
             client(&paths)["plugins"]["anticheat"],
-            serde_json::json!(["genonline_anticheat"])
+            serde_json::json!([])
         );
         assert_eq!(
             client(&paths)["plugins"]["transport"],
@@ -3401,7 +3407,7 @@ mod tests {
         assert_eq!(std::fs::read(&backup).unwrap(), b"{not json");
         assert_eq!(
             client(&paths)["plugins"]["anticheat"],
-            serde_json::json!(["genonline_anticheat"])
+            serde_json::json!([])
         );
 
         // A newer game's client.json is left alone; settings.json still counts.

@@ -1,4 +1,4 @@
-//! The elevated update helper: the same `GenOnlineLauncher.exe`, copied into the staging folder and started
+//! The elevated update helper: the same `genonline_launcher.exe`, copied into the staging folder and started
 //! through `runas` (spec 4.5, 15 and 16(b)).
 //!
 //! Command lines (the C# contract, `LauncherUpdateService.cs:388-409`, `:467-483`):
@@ -83,7 +83,7 @@ pub const EAC_DIR: &str = "eac";
 pub const EAC_SETUP: &str = "EasyAntiCheat_EOS_Setup.exe";
 const JOBS_LIMIT: u64 = 4 * 1024;
 /// The helper copy must have exactly this name (`ValidateTrackedSetupPaths`).
-pub const HELPER_EXE: &str = "GenOnlineLauncher.exe";
+pub const HELPER_EXE: &str = "genonline_launcher.exe";
 /// Exit codes: success, failure, restart required (tracked), tracked failure (`ERROR_INSTALL_FAILURE`).
 pub const EXIT_OK: i32 = 0;
 pub const EXIT_FAILED: i32 = 1;
@@ -1004,7 +1004,7 @@ fn same_file_path(a: &Path, b: &Path) -> bool {
     fsutil::is_within_or_equal(a, b) && fsutil::is_within_or_equal(b, a)
 }
 
-/// The helper must run as `<staging>\helper\GenOnlineLauncher.exe`, with no link on the staging path, the
+/// The helper must run as `<staging>\helper\genonline_launcher.exe`, with no link on the staging path, the
 /// helper folder or the payload (`ValidateTrackedSetupPaths`; checked in both modes here). A
 /// runtime-only run has no payload (`payload == false`).
 fn validate_helper_location(
@@ -1789,7 +1789,7 @@ mod tests {
 
     #[test]
     fn the_relaunch_request_keeps_the_sandbox_and_the_launcher_folder() {
-        let exe = Path::new(r"C:\Launcher\GenOnlineLauncher.exe");
+        let exe = Path::new(r"C:\Launcher\genonline_launcher.exe");
         let plain = relaunch_request(exe, None);
         assert!(plain.args.is_empty());
         assert_eq!(
@@ -1823,7 +1823,7 @@ mod tests {
     fn apply_arguments_round_trip() {
         let args = apply_arguments(
             &request(),
-            Path::new(r"C:\L\GenOnlineLauncher.exe"),
+            Path::new(r"C:\L\genonline_launcher.exe"),
             42,
             None,
             false,
@@ -1834,7 +1834,7 @@ mod tests {
             parse(&args).unwrap(),
             HelperCommand::Apply {
                 request: request(),
-                restart_executable: Some(PathBuf::from(r"C:\L\GenOnlineLauncher.exe")),
+                restart_executable: Some(PathBuf::from(r"C:\L\genonline_launcher.exe")),
                 parent_pid: Some(42),
                 data_dir: None,
                 play_after: false,
@@ -1858,7 +1858,7 @@ mod tests {
 
     #[test]
     fn the_repair_asks_the_helper_to_set_an_unusable_journal_aside() {
-        let exe = Path::new(r"C:\L\GenOnlineLauncher.exe");
+        let exe = Path::new(r"C:\L\genonline_launcher.exe");
         let plain = apply_arguments(&request(), exe, 42, None, false);
         let HelperCommand::Apply {
             set_aside_journal, ..
@@ -1928,7 +1928,7 @@ mod tests {
 
     #[test]
     fn the_eos_p2p_choice_round_trips_and_defaults_to_off() {
-        let exe = Path::new(r"C:\L\GenOnlineLauncher.exe");
+        let exe = Path::new(r"C:\L\genonline_launcher.exe");
         for install_eos in [true, false] {
             let request = ApplyRequest {
                 install_eos,
@@ -1973,7 +1973,7 @@ mod tests {
 
     #[test]
     fn update_and_play_is_carried_by_an_optional_argument() {
-        let exe = Path::new(r"C:\L\GenOnlineLauncher.exe");
+        let exe = Path::new(r"C:\L\genonline_launcher.exe");
         // Not asked for: the argument is absent, and the parser says no.
         let plain = apply_arguments(&request(), exe, 42, None, false);
         assert!(!plain.iter().any(|a| a == "--play-after"));
@@ -2097,7 +2097,7 @@ mod tests {
 
     #[test]
     fn the_runtime_action_is_an_optional_pair_of_the_apply_arguments() {
-        let exe = Path::new(r"C:\L\GenOnlineLauncher.exe");
+        let exe = Path::new(r"C:\L\genonline_launcher.exe");
         let plain = apply_arguments(&request(), exe, 42, None, false);
         assert!(!plain.iter().any(|a| a == "--runtime-action"));
         let HelperCommand::Apply { runtime, .. } = parse(&plain).unwrap() else {
@@ -2140,7 +2140,7 @@ mod tests {
         let args = install_runtime_arguments(
             Path::new(r"C:\L\Updates\runtime-ab"),
             RuntimeAction::Repair,
-            Path::new(r"C:\L\GenOnlineLauncher.exe"),
+            Path::new(r"C:\L\genonline_launcher.exe"),
             42,
             Some(Path::new(r"D:\s")),
         );
@@ -2150,7 +2150,7 @@ mod tests {
             HelperCommand::InstallRuntime {
                 staging: PathBuf::from(r"C:\L\Updates\runtime-ab"),
                 action: RuntimeAction::Repair,
-                restart_executable: PathBuf::from(r"C:\L\GenOnlineLauncher.exe"),
+                restart_executable: PathBuf::from(r"C:\L\genonline_launcher.exe"),
                 parent_pid: 42,
                 data_dir: Some(PathBuf::from(r"D:\s")),
             }
@@ -2226,12 +2226,12 @@ mod tests {
         std::fs::create_dir_all(staging.join("helper")).unwrap();
         std::fs::create_dir_all(staging.join("payload")).unwrap();
         std::fs::write(staging.join("helper").join(HELPER_EXE), "exe").unwrap();
-        let exe = staging.join("helper").join("genonlinelauncher.EXE");
+        let exe = staging.join("helper").join("genonline_launcher.EXE");
         assert!(validate_helper_location(&staging, Some(&exe), true).is_ok());
         assert!(
             validate_helper_location(
                 &staging,
-                Some(&dir.path().join("GenOnlineLauncher.exe")),
+                Some(&dir.path().join("genonline_launcher.exe")),
                 true
             )
             .is_err()
@@ -3053,7 +3053,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let staging = job_staging(dir.path(), &[Job::InstallRuntime]);
         let system = JobSystem {
-            exe: Some(dir.path().join("GenOnlineLauncher.exe")),
+            exe: Some(dir.path().join("genonline_launcher.exe")),
             ..JobSystem::default()
         }
         .wired();
@@ -3116,7 +3116,7 @@ mod tests {
         let args = install_runtime_arguments(
             Path::new(r"C:\U\runtime-1"),
             RuntimeAction::Install,
-            Path::new(r"C:\L\GenOnlineLauncher.exe"),
+            Path::new(r"C:\L\genonline_launcher.exe"),
             5,
             None,
         );
@@ -3427,7 +3427,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let staging = job_staging(dir.path(), &[Job::InstallRuntime]);
         let system = JobSystem {
-            exe: Some(dir.path().join("GenOnlineLauncher.exe")),
+            exe: Some(dir.path().join("genonline_launcher.exe")),
             timeouts: Some((Duration::from_millis(300), Duration::from_millis(300))),
             ..JobSystem::default()
         }

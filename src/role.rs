@@ -1,5 +1,5 @@
 //! Where a normal start of the launcher ends up (LAUNCHER_LIFECYCLE §2.1 step 1): in the one
-//! installed copy, `AppPaths::installed_exe` (`%LOCALAPPDATA%\GeneralsOnline\GenOnlineLauncher.exe`).
+//! installed copy, `AppPaths::installed_exe` (`%LOCALAPPDATA%\GeneralsOnline\genonline_launcher.exe`).
 //!
 //! [`facts`] reads what the decision needs, [`decide`] is the pure rule and [`act`] carries it
 //! out through `unelevated::Platform` (faked in tests):

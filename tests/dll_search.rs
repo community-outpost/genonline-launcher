@@ -53,7 +53,7 @@ fn a_dll_planted_next_to_the_exe_no_longer_loads() {
 /// `main` runs: `/DEPENDENTLOADFLAG:0x800` sets the load config's `DependentLoadFlags`.
 #[test]
 fn the_exe_resolves_its_imports_from_system32_only() {
-    let image = std::fs::read(env!("CARGO_BIN_EXE_GenOnlineLauncher")).unwrap();
+    let image = std::fs::read(env!("CARGO_BIN_EXE_genonline_launcher")).unwrap();
     assert_eq!(dependent_load_flags(&image), Some(0x800));
 }
 

@@ -14,7 +14,7 @@
 //!    also delete the data. `--silent` asks nothing and keeps the data unless `--delete-data`.
 //! 3. [`remove`]: a running game blocks; a running launcher of this install is closed by its path
 //!    (never by its name); then the shortcuts, the entry and the program files go
-//!    (`GenOnlineLauncher.exe`, its `.old`, `Updates\`), with the option the whole data root.
+//!    (`genonline_launcher.exe`, its `.old`, `Updates\`), with the option the whole data root.
 //! 4. The copy removes its folder after it exited (a hidden `cmd` that retries for a while, or
 //!    `MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)` when that cannot be started).
 //!
@@ -55,7 +55,7 @@ pub const UNINSTALL_KEY: &str =
 /// The product name people read (`DisplayName`, `Publisher`; LAUNCHER_LIFECYCLE §5).
 pub const PRODUCT_NAME: &str = "Generals Online";
 /// The name of the data root folder (identifiers have no space, §5).
-pub const DATA_ROOT_NAME: &str = "GeneralsOnline";
+pub const DATA_ROOT_NAME: &str = "genonline";
 /// The prefix of the `%TEMP%` folder the uninstall copy runs from.
 pub const WORK_PREFIX: &str = "GenOnlineUninstall-";
 

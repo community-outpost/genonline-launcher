@@ -883,9 +883,9 @@ fn same_file(a: &Path, b: &Path) -> bool {
     matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
 }
 
-/// Copies the running launcher to `<data root>\GenOnlineLauncher.exe` through a temporary file
+/// Copies the running launcher to `<data root>\genonline_launcher.exe` through a temporary file
 /// and a rename (S15, LAUNCHER_LIFECYCLE §2.1 step 3). An installed copy from before is renamed to
-/// `GenOnlineLauncher.exe.old` first, the way self-update replaces it (§6; Windows allows renaming
+/// `genonline_launcher.exe.old` first, the way self-update replaces it (§6; Windows allows renaming
 /// a running exe). Nothing is copied when the running exe already is the installed one.
 pub(crate) fn install_exe(running: &Path, paths: &AppPaths) -> io::Result<InstalledExe> {
     let installed = paths.installed_exe();
@@ -1364,7 +1364,7 @@ mod tests {
 
     impl ShortcutWriter for FakeShortcuts {
         fn write(&self, place: Place, target: &Path) -> io::Result<PathBuf> {
-            assert!(target.ends_with("GenOnlineLauncher.exe"));
+            assert!(target.ends_with("genonline_launcher.exe"));
             if self.fail == Some(place) {
                 return Err(io::Error::other("the shortcut folder is read-only"));
             }
@@ -1395,7 +1395,7 @@ mod tests {
         }
 
         fn write_at(&self, link: &Path, target: &Path) -> io::Result<()> {
-            assert!(target.ends_with("GenOnlineLauncher.exe"));
+            assert!(target.ends_with("genonline_launcher.exe"));
             assert!(link.exists(), "only an existing link is rewritten");
             if self.fail_at.as_deref() == Some(link) {
                 return Err(io::Error::other("the shortcut is read-only"));
@@ -1541,7 +1541,7 @@ mod tests {
                 cancel: Cancel::new(),
                 exe_dir: {
                     let dir = tempfile::tempdir().unwrap();
-                    fs::write(dir.path().join("GenOnlineLauncher.exe"), b"new launcher").unwrap();
+                    fs::write(dir.path().join("genonline_launcher.exe"), b"new launcher").unwrap();
                     dir
                 },
                 entry: Some(FakeEntry::default()),
@@ -1663,7 +1663,7 @@ mod tests {
         fn running_exe(&self) -> PathBuf {
             self.running
                 .clone()
-                .unwrap_or_else(|| self.exe_dir.path().join("GenOnlineLauncher.exe"))
+                .unwrap_or_else(|| self.exe_dir.path().join("genonline_launcher.exe"))
         }
         fn uninstall_entry(&self) -> Option<&dyn EntryStore> {
             self.entry.as_ref().map(|entry| entry as &dyn EntryStore)
@@ -2167,7 +2167,6 @@ mod tests {
             "{ not json"
         );
         assert!(system.shortcuts_written().is_empty());
-        assert!(!fx.paths.ui_state().exists());
         assert!(!fx.paths.launcher_json().exists());
     }
 
@@ -2185,7 +2184,6 @@ mod tests {
         );
         assert!(system.shortcuts_written().is_empty());
         assert!(!fx.paths.settings_json().exists());
-        assert!(!fx.paths.ui_state().exists());
         assert_eq!(
             fs::read_to_string(fx.paths.launcher_json()).unwrap(),
             "{ broken"
@@ -2218,7 +2216,6 @@ mod tests {
             fs::read_to_string(fx.paths.settings_json()).unwrap(),
             "{\"plugins\":{\"anticheat\":\"\"}}"
         );
-        assert!(!fx.paths.ui_state().exists());
         assert!(!fx.paths.launcher_json().exists());
         assert_eq!(fx.paths.install_store().get(), None);
         // A new shortcut written before the failure is removed again.
@@ -2294,10 +2291,9 @@ mod tests {
         assert_eq!(
             data_root_files(&fx),
             [
-                "GenOnlineLauncher.exe",
-                "client.json",
-                "launcher-ui.json",
-                "launcher.json"
+                "genonline_launcher.exe",
+                "settings.client.json",
+                "settings.launcher.json"
             ]
         );
     }
@@ -2498,7 +2494,7 @@ mod tests {
         assert_eq!(system.entry_values(), Some(before));
         assert_eq!(fs::read(fx.paths.installed_exe()).unwrap(), b"old launcher");
         assert!(!fx.paths.replaced_exe().exists());
-        assert_eq!(data_root_files(&fx), ["GenOnlineLauncher.exe"]);
+        assert_eq!(data_root_files(&fx), ["genonline_launcher.exe"]);
     }
 
     /// Records what would be started instead of starting it.
@@ -2570,7 +2566,7 @@ mod tests {
         assert_eq!(
             open_installed(
                 &fx.paths,
-                Path::new(r"C:\Downloads\GenOnlineLauncher.exe"),
+                Path::new(r"C:\Downloads\genonline_launcher.exe"),
                 &platform
             ),
             Opening::InProcess
@@ -2946,13 +2942,13 @@ mod tests {
             (
                 AntiCheat::GeneralsOnline,
                 true,
-                "genonline_anticheat",
+                "",
                 serde_json::json!(["genonline_eos"]),
             ),
             (
                 AntiCheat::GeneralsOnline,
                 false,
-                "genonline_anticheat",
+                "",
                 serde_json::json!([]),
             ),
             (
@@ -2970,7 +2966,11 @@ mod tests {
             let plugins = client_plugins(&fx);
             assert_eq!(
                 plugins["anticheat"],
-                serde_json::json!([client_anticheat]),
+                if client_anticheat.is_empty() {
+                    serde_json::json!([])
+                } else {
+                    serde_json::json!([client_anticheat])
+                },
                 "{anticheat:?} {switch}"
             );
             assert_eq!(plugins["transport"], transport, "{anticheat:?} {switch}");
@@ -3014,7 +3014,7 @@ mod tests {
         let plugins = client_plugins(&fx);
         assert_eq!(
             plugins["anticheat"],
-            serde_json::json!(["genonline_anticheat"])
+            serde_json::json!([])
         );
         assert_eq!(plugins["transport"], serde_json::json!([]));
         assert_eq!(
@@ -3093,7 +3093,7 @@ mod tests {
         let plugins = client_plugins(&fx);
         assert_eq!(
             plugins["anticheat"],
-            serde_json::json!(["genonline_anticheat"])
+            serde_json::json!([])
         );
         assert_eq!(plugins["transport"], serde_json::json!([]));
 
@@ -3151,7 +3151,6 @@ mod tests {
         );
         assert!(!fx.paths.launcher_json().exists());
         assert!(!fx.paths.installed_exe().exists());
-        assert!(!fx.paths.ui_state().exists());
         // The old launcher stays until an Install succeeds.
         assert!(velopack.join("Update.exe").exists());
         assert!(system.registry.has(

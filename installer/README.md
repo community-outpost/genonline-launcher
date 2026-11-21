@@ -3,7 +3,7 @@
 > **Planned replacement:** the launcher is to become its own installer, updater and uninstaller,
 > and this NSIS Setup is to be dropped. See [`docs/LAUNCHER_LIFECYCLE.md`](../docs/LAUNCHER_LIFECYCLE.md).
 
-The release scripts of the Rust launcher, the signing key of its self-update (`src/selfupdate.rs`, which replaces the exe itself), and a minimal per-user NSIS Setup built by [cargo-packager](https://github.com/crabnebula-dev/cargo-packager) 0.11 for development only: releases publish the signed `GenOnlineLauncher.exe`, not this Setup.
+The release scripts of the Rust launcher, the signing key of its self-update (`src/selfupdate.rs`, which replaces the exe itself), and a minimal per-user NSIS Setup built by [cargo-packager](https://github.com/crabnebula-dev/cargo-packager) 0.11 for development only: releases publish the signed `genonline_launcher.exe`, not this Setup.
 
 | File | Purpose |
 |---|---|
@@ -12,9 +12,9 @@ The release scripts of the Rust launcher, the signing key of its self-update (`s
 | `nsis/English.nsh` | NSIS message strings (cargo-packager's English file, with the uninstall checkbox reworded) |
 | `package.ps1` | Builds the launcher, copies it to `GenOnlineLauncher-<version>.exe`, signs that exe for the updater and writes the release manifest; `-Authenticode` adds the Certum signature (ssign) first; `-Setup` also builds an unsigned development Setup |
 | `release.ps1`, `release.sh` | The release: checks, signed build, upload to R2 (Windows and Linux; see "Release") |
-| `updater.key.pub` | The updater **public** key; compiled into `GenOnlineLauncher.exe` (`selfupdate::PUBLIC_KEY`) |
+| `updater.key.pub` | The updater **public** key; compiled into `genonline_launcher.exe` (`selfupdate::PUBLIC_KEY`) |
 | `content-release.key.pub`, `content-channel.key.pub` | The trusted **public** keys of the v2 game content (PATCH_FORMAT 11.1); compiled in (`updater::v2`); one key each, see "Content signing keys" |
-| `generals-online.ico` | App and Setup icon; also embedded in `GenOnlineLauncher.exe` (`build.rs`) |
+| `generals-online.ico` | App and Setup icon; also embedded in `genonline_launcher.exe` (`build.rs`) |
 
 ## Build
 
@@ -30,18 +30,18 @@ Output in `artifacts/installer/` (gitignored):
 - `installer-release.json`, the release manifest (format below), written last. `-ReleaseBaseUrl` sets the folder URL the exe is published under (default: the folder of `launcher_updates.source_url`; another origin only suits a sandbox manifest, see "Sandbox testing"), `-Notes` the release notes.
 - With `-Setup`: `GeneralsOnlineSetup-<version>.exe`, an unsigned development Setup (about 12 MB). It is not published and not in the manifest.
 
-Options: `-SkipCargoBuild` packages the existing `target/i686-win7-windows-msvc/release/GenOnlineLauncher.exe`; `-Toolchain` names the nightly; `-Jobs` limits cargo jobs (default 4, LLVM can run out of memory at full parallelism); `-NoUpdaterSignature` builds the exe only (no `.sig`, no manifest); `-PrivateKey <path>` names the updater key; `-Setup` adds the development Setup (not with `-Authenticode`). The script refuses a `GenOnlineLauncher.exe` whose file or product version is not the Cargo version, that is not 32-bit x86, that imports a CRT DLL, or that Windows 7 could not load.
+Options: `-SkipCargoBuild` packages the existing `target/i686-win7-windows-msvc/release/genonline_launcher.exe`; `-Toolchain` names the nightly; `-Jobs` limits cargo jobs (default 4, LLVM can run out of memory at full parallelism); `-NoUpdaterSignature` builds the exe only (no `.sig`, no manifest); `-PrivateKey <path>` names the updater key; `-Setup` adds the development Setup (not with `-Authenticode`). The script refuses a `genonline_launcher.exe` whose file or product version is not the Cargo version, that is not 32-bit x86, that imports a CRT DLL, or that Windows 7 could not load.
 
 ### Version
 
-`Cargo.toml` `[package] version` (`major.minor.patch`, CalVer `YYYY.MM.N`, currently 2026.11.0) is the single source: `build.rs` generates the PE version resource of `GenOnlineLauncher.exe` from it (the Burn contract needs a worker version of at least 1.0.13), it names the release payload `GenOnlineLauncher-<version>.exe`, and the self-update requires the manifest version to equal the signed exe's PE version. Pre-release versions are never offered.
+`Cargo.toml` `[package] version` (`major.minor.patch`, CalVer `YYYY.MM.N`, currently 2026.11.0) is the single source: `build.rs` generates the PE version resource of `genonline_launcher.exe` from it (the Burn contract needs a worker version of at least 1.0.13), it names the release payload `GenOnlineLauncher-<version>.exe`, and the self-update requires the manifest version to equal the signed exe's PE version. Pre-release versions are never offered.
 
 ## What gets installed where (development NSIS Setup only)
 
 > **Development only.** This section, "Behaviour", "Command line" and "The NSIS template" describe
 > the unsigned NSIS Setup that `package.ps1 -Setup` builds for testing. It is **not** how players
 > install the launcher: the shipped launcher installs itself into
-> `%LOCALAPPDATA%\GeneralsOnline\GenOnlineLauncher.exe` (no space; uninstall entry
+> `%LOCALAPPDATA%\GeneralsOnline\genonline_launcher.exe` (no space; uninstall entry
 > `HKCU\…\Uninstall\GeneralsOnline`), updates itself by replacing that exe and starts that one
 > copy from any other copy ([`docs/LAUNCHER_LIFECYCLE.md`](../docs/LAUNCHER_LIFECYCLE.md) §2.1,
 > §6). The folder below, `%LOCALAPPDATA%\Generals Online\` (with a space), is this development
@@ -49,7 +49,7 @@ Options: `-SkipCargoBuild` packages the existing `target/i686-win7-windows-msvc/
 
 | What | Where |
 |---|---|
-| `GenOnlineLauncher.exe` (the name must match `updater::helper::HELPER_EXE`: the elevated update helper is a copy of it) and `uninstall.exe` | `%LOCALAPPDATA%\Generals Online\` (no folder page; `/D=` overrides it) |
+| `genonline_launcher.exe` (the name must match `updater::helper::HELPER_EXE`: the elevated update helper is a copy of it) and `uninstall.exe` | `%LOCALAPPDATA%\Generals Online\` (no folder page; `/D=` overrides it) |
 | Start menu shortcut "Generals Online" | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\` (no folder; skipped with `/NS`) |
 | Desktop shortcut "Generals Online" | skipped with `/NS` |
 | Uninstall entry | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Generals Online` |
@@ -57,14 +57,14 @@ Options: `-SkipCargoBuild` packages the existing `target/i686-win7-windows-msvc/
 
 - This is **not** the folder of any earlier installer and it shares none of their registry keys. This Setup does not touch earlier installs; the launcher itself retires the ones it replaces (`src/legacy.rs`, see `docs/PORT_STATUS.md`). The launcher's own data folder `%LOCALAPPDATA%\GeneralsOnline` (no space) is separate from the install folder `%LOCALAPPDATA%\Generals Online`.
 - Setup never asks for administrator rights (`RequestExecutionLevel user`, per-user HKCU).
-- The VC++ x86 runtime the **game** needs is not part of Setup. The launcher installs it itself (`vcruntime`, `updater::runtime`): on a user click it downloads the pinned `VC_redist.x86.exe` (`game_runtime` in `config/updater.settings.json`, kept equal to `config/vc-redist-x86.pin.json` by a unit test; before Windows 10 `game_runtime.before_windows_10`, the last VC++ 2022 build, which is also the minimum required everywhere), verifies size, SHA-256 and SHA-512 and runs it `/install /quiet /norestart` from the same elevated helper that applies game updates (one UAC prompt); a runtime that is already present at the pinned version or newer is never replaced. Refreshing the pin means updating both files together (the unit test fails otherwise). `GenOnlineLauncher.exe` is 32-bit x86 (see "Windows 7") with a static CRT (`.cargo/config.toml`, `-C target-feature=+crt-static`) and renders with FemtoVG on wgpu (pure Rust), so it imports no `MSVCP140.dll`, `VCRUNTIME140.dll` or `VCRUNTIME140_1.dll`. `package.ps1` checks that on every run; by hand: `rg -a -o -i "(vcruntime140(_1)?|msvcp140)\.dll" target/i686-win7-windows-msvc/release/GenOnlineLauncher.exe` must print nothing.
+- The VC++ x86 runtime the **game** needs is not part of Setup. The launcher installs it itself (`vcruntime`, `updater::runtime`): on a user click it downloads the pinned `VC_redist.x86.exe` (`game_runtime` in `config/updater.settings.json`, kept equal to `config/vc-redist-x86.pin.json` by a unit test; before Windows 10 `game_runtime.before_windows_10`, the last VC++ 2022 build, which is also the minimum required everywhere), verifies size, SHA-256 and SHA-512 and runs it `/install /quiet /norestart` from the same elevated helper that applies game updates (one UAC prompt); a runtime that is already present at the pinned version or newer is never replaced. Refreshing the pin means updating both files together (the unit test fails otherwise). `genonline_launcher.exe` is 32-bit x86 (see "Windows 7") with a static CRT (`.cargo/config.toml`, `-C target-feature=+crt-static`) and renders with FemtoVG on wgpu (pure Rust), so it imports no `MSVCP140.dll`, `VCRUNTIME140.dll` or `VCRUNTIME140_1.dll`. `package.ps1` checks that on every run; by hand: `rg -a -o -i "(vcruntime140(_1)?|msvcp140)\.dll" target/i686-win7-windows-msvc/release/genonline_launcher.exe` must print nothing.
 
 ### Behaviour
 
-- **No wizard.** Double-clicking Setup shows only a small progress window that closes by itself, then starts `GenOnlineLauncher.exe` as the current user. English only.
+- **No wizard.** Double-clicking Setup shows only a small progress window that closes by itself, then starts `genonline_launcher.exe` as the current user. English only.
 - **Upgrade** over an existing install is the same dialog, in place (same folder, from the registry).
 - **Downgrade** (Setup older than the installed version, `allow-downgrades = false`): one message box, nothing is installed. With `/S` it is silent and exits with code 1.
-- A running `GenOnlineLauncher.exe` is closed before its file is replaced. Caveat: cargo-packager's `CheckIfAppIsRunning` ends every process named `GenOnlineLauncher.exe` for the user (`nsis_tauri_utils` matches the name, not the path). The name is unique on purpose: the C# launcher is `Launcher.exe` and is never closed by this Setup.
+- A running `genonline_launcher.exe` is closed before its file is replaced. Caveat: cargo-packager's `CheckIfAppIsRunning` ends every process named `genonline_launcher.exe` for the user (`nsis_tauri_utils` matches the name, not the path). The name is unique on purpose: the C# launcher is `Launcher.exe` and is never closed by this Setup.
 - **Uninstall** (Apps & features, or `uninstall.exe`): one confirmation page with the unchecked option "Also delete the launcher logs and caches". Only when it is ticked does it remove `%LOCALAPPDATA%\GeneralsOnline` (`appdata-paths` in `Cargo.toml`, the only path it can remove; NSIS `RmDir /r`). A silent uninstall never ticks it. The game folder, `Documents\Command and Conquer Generals Zero Hour Data` and `HKCU\Software\GeneralsOnline` are never touched. The uninstaller removes the shortcuts, the uninstall entry and the remembered-folder key.
 
 ### Command line
@@ -73,7 +73,7 @@ Options: `-SkipCargoBuild` packages the existing `target/i686-win7-windows-msvc/
 |---|---|
 | `/S` | Silent: no window; does not start the launcher (unless `/R`) |
 | `/P` | Passive (progress window only, no message boxes); does not start the launcher (unless `/R`) |
-| `/R` | Start `GenOnlineLauncher.exe` after a silent or passive install |
+| `/R` | Start `genonline_launcher.exe` after a silent or passive install |
 | `/NS` | No Start menu and desktop shortcuts |
 | `/D=<dir>` | Install folder; must be the **last** argument, unquoted |
 
@@ -92,13 +92,13 @@ C:\Temp\go-test\uninstall.exe /S
 
 - **Removed:** welcome, license, install-mode, reinstall/uninstall, directory, Start menu and finish pages; the language selector and language registry value; the WiX-uninstall detection; the `both` and `perMachine` install modes and MultiUser; the finish-page "create desktop shortcut" and "run app" buttons; the Start menu folder (the shortcut is `Programs\Generals Online.lnk`). The VC++ runtime step that an earlier version of this template carried is gone too.
 - **Kept:** the install section (files, resources, uninstaller, registry entries for Apps & features, `/NS`), `CheckIfAppIsRunning`, passive mode (`/P`), `/R` relaunch, the remembered install folder, file-association and deep-link blocks, the uninstall section, the app-data checkbox and `appdata-paths`, `uninstfinalize` signing of the uninstaller.
-- **Added:** the progress-only install page with auto-close; the downgrade refusal in `.onInit` (single message box, silent exit code 1; cargo-packager's own check only ran on its reinstall page, which silent runs skip); starting `GenOnlineLauncher.exe` after a normal install; removal of the remembered-folder key on uninstall; an optional uninstaller signature through `GO_UNINSTALLER_SIGN_COMMAND` (an `nsisconf.nsh` define; no script sets it now that releases do not publish Setup).
+- **Added:** the progress-only install page with auto-close; the downgrade refusal in `.onInit` (single message box, silent exit code 1; cargo-packager's own check only ran on its reinstall page, which silent runs skip); starting `genonline_launcher.exe` after a normal install; removal of the remembered-folder key on uninstall; an optional uninstaller signature through `GO_UNINSTALLER_SIGN_COMMAND` (an `nsisconf.nsh` define; no script sets it now that releases do not publish Setup).
 
 ## Updater signing key
 
 Releases are signed with a minisign key pair made by `cargo packager signer generate`.
 
-- **Public key:** `installer/updater.key.pub`, committed and compiled into `GenOnlineLauncher.exe`. A launcher accepts an update only if the new `GenOnlineLauncher.exe` is signed by the matching private key.
+- **Public key:** `installer/updater.key.pub`, committed and compiled into `genonline_launcher.exe`. A launcher accepts an update only if the new `genonline_launcher.exe` is signed by the matching private key.
 - **Private key:** **not in the repository.** The development key is `%USERPROFILE%\.generalsonline-signing\updater.key` on the machine that created it (no password). `package.ps1` reads it from `-PrivateKey`, else `$env:CARGO_PACKAGER_SIGN_PRIVATE_KEY` (a path or the key text), else that default path; a password goes in `$env:CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD`. Release signing needs it; keep a backup in a password manager. The script refuses a key whose id does not match `updater.key.pub`.
 - **Rotation:** replacing the key needs a launcher release that carries the new public key and that users install first (an old launcher rejects an exe signed by the new key). Since nothing is released yet, generate the production key before the first public release, ideally with a password (`cargo packager signer generate --path <file>`), replace `updater.key.pub` and keep the private key out of the repository.
 
@@ -119,8 +119,8 @@ The v2 game content format (`docs/PATCH_FORMAT.md` 11.1) is signed with two mini
 `config/updater.settings.json` `launcher_updates` has `enabled` (a build-time release switch, on in the shipped configuration; not a player option) and `source_url` (https, no credentials, query or fragment).
 
 1. When the home is entered, and after every game exit, the launcher fetches `source_url`: no redirects, at most 64 KiB, 30 s. Unreachable or invalid counts as "no launcher update", logged under `Launcher update`; the game's own offline rules apply.
-2. A release whose version is strictly greater than the running one starts at once, without a click: the signed `GenOnlineLauncher.exe` is downloaded into memory (same origin as the manifest, no redirects, at most 200 MiB, checked against Content-Length and while streaming), its **minisign signature** is verified with the compiled-in public key (always; there is no unsigned path) and its PE version must equal the manifest version and be newer than the running one, so an older but validly signed exe cannot be offered as an update.
-3. The verified exe is written to `%LOCALAPPDATA%\GeneralsOnline\Updates\launcher-<version>\GenOnlineLauncher.exe` and started with `--replace-launcher --parent-pid <pid>`; the launcher exits. The copy waits for it, renames the installed exe to `GenOnlineLauncher.exe.old`, copies itself into place, sets `DisplayVersion`, writes `Updates\launcher-update-result.json` and starts the installed launcher. On failure it restores the old exe and reports the failure to it.
+2. A release whose version is strictly greater than the running one starts at once, without a click: the signed `genonline_launcher.exe` is downloaded into memory (same origin as the manifest, no redirects, at most 200 MiB, checked against Content-Length and while streaming), its **minisign signature** is verified with the compiled-in public key (always; there is no unsigned path) and its PE version must equal the manifest version and be newer than the running one, so an older but validly signed exe cannot be offered as an update.
+3. The verified exe is written to `%LOCALAPPDATA%\GeneralsOnline\Updates\launcher-<version>\genonline_launcher.exe` and started with `--replace-launcher --parent-pid <pid>`; the launcher exits. The copy waits for it, renames the installed exe to `genonline_launcher.exe.old`, copies itself into place, sets `DisplayVersion`, writes `Updates\launcher-update-result.json` and starts the installed launcher. On failure it restores the old exe and reports the failure to it.
 4. Nothing is ever elevated (everything is per user), and nothing happens while the game runs.
 
 A failure shows **Retry launcher update** and keeps Play blocked, except "Play offline" while the server is unreachable.
@@ -154,7 +154,7 @@ The exe URL must use the manifest's https origin without credentials, query or f
 
 ### Sandbox testing
 
-With `--data-dir`, `GO_LAUNCHER_SELF_UPDATE_URL=<manifest url>` enables the self-update for that session and reads the manifest from that URL (plain http allowed, exe URL on the same origin). It is ignored without `--data-dir`. The sandbox's installed exe is `<data dir>\GenOnlineLauncher.exe`; the replacing copy gets the same `--data-dir` and touches no registry entry.
+With `--data-dir`, `GO_LAUNCHER_SELF_UPDATE_URL=<manifest url>` enables the self-update for that session and reads the manifest from that URL (plain http allowed, exe URL on the same origin). It is ignored without `--data-dir`. The sandbox's installed exe is `<data dir>\genonline_launcher.exe`; the replacing copy gets the same `--data-dir` and touches no registry entry.
 
 `cargo run --release --example selfupdate_roundtrip -- <absolute scratch data dir>` runs check, download, verification and staging without the UI and prints the staged path (it starts nothing); `cargo test --test selfupdate_security` covers signature, size caps, redirects, origin, the format and the version binding with a local scripted server and throwaway keys.
 
@@ -182,7 +182,7 @@ What a 32-bit process changes, and how the launcher handles it:
   - `SystemParametersInfoForDpi` from `user32.dll` (Slint's winit backend).
 
   `build.rs` delay-loads `combase.dll`, `api-ms-win-core-winrt-error-l1-1-0.dll` and `user32.dll` for this target. `src/win7_compat.rs` is the delay-load failure hook: it maps `combase.dll` to `ole32.dll`, stubs `RoOriginateErrorW`, and answers `SystemParametersInfoForDpi` with `SystemParametersInfoW`. On Windows 8 and later the hook never runs.
-- **Development Setup.** cargo-packager takes the launcher from `<target dir>/<target>/release` and ignores `--binaries-dir`, so `package.ps1 -Setup` passes `--target i686-win7-windows-msvc`, then extracts `GenOnlineLauncher.exe` from Setup with 7-Zip and requires it to be byte-identical to the built one.
+- **Development Setup.** cargo-packager takes the launcher from `<target dir>/<target>/release` and ignores `--binaries-dir`, so `package.ps1 -Setup` passes `--target i686-win7-windows-msvc`, then extracts `genonline_launcher.exe` from Setup with 7-Zip and requires it to be byte-identical to the built one.
 - **The import check.** `package.ps1` and `release.sh` refuse an executable whose static imports name one of those DLLs, or a Windows 8+ DLL the standard library uses on the regular target (`api-ms-win-core-synch-l1-2-0.dll`, `bcryptprimitives.dll`). After a dependency update, run `package.ps1` and fix any new function the same way.
 - **Rendering and fonts.** Windows 7 has no DirectX 12; when the GPU renderer cannot start, the launcher falls back to the software renderer as it does elsewhere. DirectWrite font fallback (Windows 8.1+) is unavailable there, which fontique tolerates.
 - **Not yet run on Windows 7.** This setup is checked by the import audit and the hook's unit tests only; see `docs/PORT_STATUS.md`.

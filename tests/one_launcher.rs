@@ -2,7 +2,7 @@
 //!
 //! The start-up role is decided from facts (`role::decide`) read from a temporary data root
 //! (`role::facts`); the hand-offs go through a fake `unelevated::Platform`, so no process is
-//! started. Version-dependent cases use the built `GenOnlineLauncher.exe` (a PE file stamped with
+//! started. Version-dependent cases use the built `genonline_launcher.exe` (a PE file stamped with
 //! the package version by `build.rs`), copied and re-stamped to an older or newer version. Nothing
 //! touches the real `%LOCALAPPDATA%`, registry, shortcuts or game folder.
 
@@ -26,7 +26,7 @@ use std::{
 };
 
 fn built_exe() -> Vec<u8> {
-    fs::read(env!("CARGO_BIN_EXE_GenOnlineLauncher")).expect("the built GenOnlineLauncher.exe")
+    fs::read(env!("CARGO_BIN_EXE_genonline_launcher")).expect("the built genonline_launcher.exe")
 }
 
 /// The built exe with its PE version (file and product) set to `version`.
@@ -79,7 +79,7 @@ fn sandbox() -> Sandbox {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("data");
     let paths = AppPaths::with_data_dir(&root);
-    let download = dir.path().join("Downloads").join("GenOnlineLauncher.exe");
+    let download = dir.path().join("Downloads").join("genonline_launcher.exe");
     fs::create_dir_all(download.parent().unwrap()).unwrap();
     fs::write(&download, built_exe()).unwrap();
     Sandbox {
@@ -247,7 +247,7 @@ fn a_sandbox_counts_its_installed_exe_alone() {
 fn on_the_real_layout_installed_needs_the_uninstall_entry_too() {
     let dir = tempfile::tempdir().unwrap();
     let paths = AppPaths::from_folders(&TempFolders(dir.path().to_path_buf()));
-    let download = dir.path().join("GenOnlineLauncher.exe");
+    let download = dir.path().join("genonline_launcher.exe");
     fs::write(&download, built_exe()).unwrap();
     install_exe(&paths, &exe_of_version(running()));
     // The exe without the entry (an uninstall that left it, or a copy by hand): setup.

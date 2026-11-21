@@ -1,7 +1,7 @@
 //! Sandbox check of the launcher self-update without the UI: check the release manifest, download
 //! and verify the signed launcher exe, and stage it below the sandbox's data root. Nothing is
 //! started: to finish the update by hand, run the printed command (it replaces the sandbox's
-//! `GenOnlineLauncher.exe` and starts it with the same `--data-dir`).
+//! `genonline_launcher.exe` and starts it with the same `--data-dir`).
 //!
 //! ```text
 //! GO_LAUNCHER_SELF_UPDATE_URL=http://127.0.0.1:8000/launcher/installer-release.json ^

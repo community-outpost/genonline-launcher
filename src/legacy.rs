@@ -579,7 +579,7 @@ mod tests {
         write(&desktop.join("GeneralsOnline.lnk"), &link_to(&old_target));
         write(&programs.join("GeneralsOnline.lnk"), &link_to(&old_target));
         // The new launcher's own links and unrelated links stay.
-        let new_target = m.root.join("Generals Online").join("GenOnlineLauncher.exe");
+        let new_target = m.root.join("Generals Online").join("genonline_launcher.exe");
         write(&desktop.join("Generals Online.lnk"), &link_to(&new_target));
         write(
             &programs.join("Other.lnk"),
@@ -942,7 +942,7 @@ mod tests {
             assert!(is_old_launcher_target(Path::new(target)), "{target}");
         }
         for target in [
-            r"C:\Users\p\AppData\Local\GeneralsOnline\GenOnlineLauncher.exe",
+            r"C:\Users\p\AppData\Local\GeneralsOnline\genonline_launcher.exe",
             r"C:\Games\Zero Hour\generals.exe",
             r"C:\Games\GeneralsOnline.Launcher.txt",
             r"C:\Program Files\Steam\steam.exe",

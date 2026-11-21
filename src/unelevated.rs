@@ -377,7 +377,7 @@ mod tests {
 
     fn request() -> Request {
         Request {
-            program: PathBuf::from(r"C:\Games\GenOnlineLauncher.exe"),
+            program: PathBuf::from(r"C:\Games\genonline_launcher.exe"),
             args: vec!["--data-dir".into(), r"C:\Temp\my sandbox".into()],
             working_dir: Some(PathBuf::from(r"C:\Games")),
         }
@@ -461,7 +461,7 @@ mod tests {
     fn the_command_line_quotes_the_program_and_keeps_every_argument() {
         assert_eq!(
             command_line(&request()),
-            r#"C:\Games\GenOnlineLauncher.exe --data-dir "C:\Temp\my sandbox""#
+            r#"C:\Games\genonline_launcher.exe --data-dir "C:\Temp\my sandbox""#
         );
         let spaced = Request {
             program: PathBuf::from(r"C:\Program Files\Gen\Launcher.exe"),

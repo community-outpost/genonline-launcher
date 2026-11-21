@@ -22,7 +22,7 @@ fn main() {
     generate_catalog();
     // `Cargo.toml` is the single source of the launcher version: the self-update compares
     // `CARGO_PKG_VERSION` with the release manifest, cargo-packager stamps the same value on the
-    // installer, and the PE version resource of `GenOnlineLauncher.exe` is generated from it below.
+    // installer, and the PE version resource of `genonline_launcher.exe` is generated from it below.
     println!("cargo:rerun-if-changed=Cargo.toml");
     // The target, not the host, decides: release.sh cross-builds the Windows launcher on Linux.
     if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
@@ -30,7 +30,7 @@ fn main() {
     }
     // Windows treats a 32-bit executable without a manifest whose name contains "patch", "setup",
     // "update" or "install" as an installer and demands elevation (error 740 for patch_pack and
-    // selfupdate_security). Tests and examples get an asInvoker manifest; GenOnlineLauncher.exe has
+    // selfupdate_security). Tests and examples get an asInvoker manifest; genonline_launcher.exe has
     // its own (resources/app.manifest).
     if std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc") {
         for kind in ["tests", "examples"] {
@@ -96,8 +96,8 @@ fn embed_windows_resources() {
          VALUE \"CompanyName\", \"Generals Online community\"\n\
          VALUE \"FileDescription\", \"Generals Online Launcher\"\n\
          VALUE \"FileVersion\", \"{version}\"\n\
-         VALUE \"InternalName\", \"GenOnlineLauncher\"\n\
-         VALUE \"OriginalFilename\", \"GenOnlineLauncher.exe\"\n\
+         VALUE \"InternalName\", \"genonline_launcher\"\n\
+         VALUE \"OriginalFilename\", \"genonline_launcher.exe\"\n\
          VALUE \"ProductName\", \"Generals Online\"\n\
          VALUE \"ProductVersion\", \"{version}\"\n\
          END\n\

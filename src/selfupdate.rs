@@ -9,19 +9,19 @@
 //!    accepted; anything else (such as `nsis`) is an invalid manifest, which the home treats like
 //!    an unreachable one. The request has no redirects, a 64 KiB cap and the source's origin
 //!    rules; the exe URL must share that origin.
-//! 2. `SelfUpdateClient::download` fetches the signed `GenOnlineLauncher.exe` (same origin, no
+//! 2. `SelfUpdateClient::download` fetches the signed `genonline_launcher.exe` (same origin, no
 //!    redirects, at most `MAX_EXE_BYTES`, enforced from Content-Length and while streaming),
 //!    verifies its minisign signature against `PUBLIC_KEY` (`installer/updater.key.pub`, compiled
 //!    in) and binds the version to the signed bytes: the exe's PE product version (stamped by
 //!    `build.rs` from the Cargo version) must equal the offered version and be newer than the
 //!    running one, so an older but validly signed exe cannot be passed off as an update. There is
 //!    no unsigned path.
-//! 3. `stage` writes the verified bytes to `Updates\launcher-<version>\GenOnlineLauncher.exe`
+//! 3. `stage` writes the verified bytes to `Updates\launcher-<version>\genonline_launcher.exe`
 //!    below the data root, and `start_replacing_copy` starts it with
 //!    `--replace-launcher --parent-pid <pid> [--data-dir <dir>]`; the launcher then exits.
 //! 4. `replace` is that copy: it waits for the old launcher to exit, checks that it runs from its
 //!    own staging folder and is newer than the installed exe, puts itself in place through
-//!    `install::install_exe` (the installed exe becomes `GenOnlineLauncher.exe.old`), sets
+//!    `install::install_exe` (the installed exe becomes `genonline_launcher.exe.old`), sets
 //!    `DisplayVersion` of the uninstall entry, writes `Updates\launcher-update-result.json` and
 //!    starts the installed launcher. A failure restores the old exe and reports it the same way.
 //! 5. The next start reads that result (`take_last_result`) and deletes the `.old` exe and the
@@ -433,7 +433,7 @@ fn updates_dir(paths: &AppPaths) -> PathBuf {
     paths.local_root().join("Updates")
 }
 
-/// `<data root>\Updates\launcher-<version>\GenOnlineLauncher.exe`.
+/// `<data root>\Updates\launcher-<version>\genonline_launcher.exe`.
 pub fn staged_exe(paths: &AppPaths, version: Version) -> PathBuf {
     updates_dir(paths)
         .join(format!("{STAGING_PREFIX}{}", version.short()))
@@ -901,15 +901,15 @@ mod tests {
         let origin = Url::parse("https://cdn.example.com/launcher/r.json").unwrap();
         let ok = |u: &str, http: bool| url_allowed(&Url::parse(u).unwrap(), &origin, http);
         assert!(ok(
-            "https://cdn.example.com/launcher/GenOnlineLauncher.exe",
+            "https://cdn.example.com/launcher/genonline_launcher.exe",
             false
         ));
         assert!(!ok(
-            "https://evil.example.com/launcher/GenOnlineLauncher.exe",
+            "https://evil.example.com/launcher/genonline_launcher.exe",
             false
         ));
         assert!(!ok(
-            "http://cdn.example.com/launcher/GenOnlineLauncher.exe",
+            "http://cdn.example.com/launcher/genonline_launcher.exe",
             false
         ));
         assert!(!ok("https://cdn.example.com/x.exe?x=1", false));

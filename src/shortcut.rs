@@ -462,7 +462,7 @@ mod tests {
         let target = dir
             .path()
             .join("Generals Online")
-            .join("GenOnlineLauncher.exe");
+            .join("genonline_launcher.exe");
         std::fs::create_dir_all(target.parent().unwrap()).unwrap();
         std::fs::write(&target, b"inert test fixture").unwrap();
         let shortcuts = SystemShortcuts::sandbox(dir.path());
@@ -470,11 +470,11 @@ mod tests {
         let bytes = std::fs::read(&link).unwrap();
         // The shell link header (HeaderSize 0x4C) and the target path in the link.
         assert_eq!(&bytes[..4], &[0x4C, 0, 0, 0]);
-        let wide: Vec<u8> = "GenOnlineLauncher.exe"
+        let wide: Vec<u8> = "genonline_launcher.exe"
             .encode_utf16()
             .flat_map(u16::to_le_bytes)
             .collect();
-        let ascii = b"GenOnlineLauncher.exe";
+        let ascii = b"genonline_launcher.exe";
         assert!(
             bytes.windows(wide.len()).any(|w| w == wide.as_slice())
                 || bytes.windows(ascii.len()).any(|w| w == ascii),
@@ -495,7 +495,7 @@ mod tests {
             .path()
             .join("LocalAppData")
             .join("GeneralsOnline")
-            .join("GenOnlineLauncher.exe");
+            .join("genonline_launcher.exe");
         for exe in [&old, &new] {
             std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
             std::fs::write(exe, b"inert test fixture").unwrap();

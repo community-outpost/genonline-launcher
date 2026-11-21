@@ -3,7 +3,7 @@
 ; Derived from cargo-packager 0.11.8, src/package/nsis/installer.nsi (Apache-2.0 / MIT), keeping
 ; its registry, shortcut, upgrade, uninstall and app-data logic. Differences (see
 ; installer/README.md): no wizard pages (a small progress window only, closing by itself), then
-; GenOnlineLauncher.exe is started; no language selector (English only); no VC++ runtime step; no
+; genonline_launcher.exe is started; no language selector (English only); no VC++ runtime step; no
 ; reinstall/uninstall page; the downgrade refusal is a single message box (silent: exit code 1);
 ; one Start menu shortcut without a folder; per-user (HKCU) installs only.
 
@@ -184,7 +184,7 @@ FunctionEnd
 {{/if}}
 
 ; nsis_tauri_utils::FindProcess/KillProcess match the image NAME only (no path filter exists), so the
-; name must be unique to this app: GenOnlineLauncher.exe, not the C# launcher's Launcher.exe.
+; name must be unique to this app: genonline_launcher.exe, not the C# launcher's Launcher.exe.
 !macro CheckIfAppIsRunning
   nsis_tauri_utils::FindProcess "${MAINBINARYNAME}.exe"
   Pop $R0

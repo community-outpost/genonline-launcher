@@ -5,9 +5,9 @@
 //! * The UI process (`asInvoker`) fetches the CDN manifest with fallback (`client`), asks the
 //!   server version gate for the approved executable CRC, decides whether an update is required
 //!   (`check`), downloads and verifies the package, extracts it safely into a staging folder and
-//!   copies itself next to it as `helper\GenOnlineLauncher.exe` (`prepare`), then starts that copy elevated
+//!   copies itself next to it as `helper\genonline_launcher.exe` (`prepare`), then starts that copy elevated
 //!   through `runas` (`helper::Elevator`) and exits.
-//! * The helper (`GenOnlineLauncher.exe --apply-update ...`) waits for the UI to exit and applies the staged
+//! * The helper (`genonline_launcher.exe --apply-update ...`) waits for the UI to exit and applies the staged
 //!   files (`apply`): delete rules, files a previous release owned, atomic copies, the optional Easy
 //!   Anti-Cheat setup, `settings.json`, the inventory and the version marker last. It then
 //!   relaunches the launcher.

@@ -73,4 +73,13 @@ The replay header carries the version, the exe CRC and the INI CRC. The launcher
 
 ## Implementation status
 
-See the report of the layout session. Built: paths and names, merged launcher settings, game folder model and card flow logic, client settings writers, launch plan, data pack naming and `data.include` ordering, exe metadata. Not built: the Slint card UI for S6d, moving an existing install, the `.gdl` download for game files (the launcher self update uses it), replays, delivery and trust.
+Built (modules `layout`, `datapacks`, `exemeta`, `settings::client`, `process::plan_game_launch`):
+
+- Names and paths: `genonline_launcher.exe`, `%LOCALAPPDATA%\genonline\`, `logs\`, `settings.client.json`, one `settings.launcher.json` (the UI state is its `ui` object, other keys round trip).
+- Game folders per game, the card steps (`layout::card_step`), `.gdl` commit and leftover cleanup (`layout::commit_download`, `remove_leftovers`).
+- Writers for `network.environment`, `plugins.anticheat` (off is an empty list), `data.include`, `data.exclude` and any ordinary key, refused while the game runs.
+- The launch plan: `-setCwd`, repeated `-settings`, protected or plain exe, fallback flag when the EAC service is missing. `-packs` and the profile file are gone from the launch.
+- Data pack names, the `data.include` order and the cleanup that keeps the previous version.
+- The exe version resource reader.
+
+Not built: the Slint card UI for S6d and the folder access job step, moving an existing install, using `.gdl` in the launcher self update and the game file download (their staging is still `Updates\`), replays, delivery and trust. The v2 store, profiles and channel modules are still in the tree, off the launch path.

@@ -41,7 +41,7 @@ Release notes text for the manifest.
 Parallel cargo jobs (LLVM can run out of memory at full parallelism). Default 4.
 
 .PARAMETER SkipCargoBuild
-Package the existing target/i686-win7-windows-msvc/release/GenOnlineLauncher.exe.
+Package the existing target/i686-win7-windows-msvc/release/genonline_launcher.exe.
 
 .PARAMETER Toolchain
 The pinned nightly toolchain for the Windows 7 target. Default nightly-2026-11-07 (rustup toolchain
@@ -92,7 +92,7 @@ $artifacts = Join-Path $project 'artifacts'
 $outputDir = Join-Path $artifacts 'installer'
 $target = 'i686-win7-windows-msvc'
 $binaries = Join-Path $project "target/$target/release"
-$exe = Join-Path $binaries 'GenOnlineLauncher.exe'
+$exe = Join-Path $binaries 'genonline_launcher.exe'
 # Static imports of these DLLs stop Windows 7 from loading the launcher: Windows 8+ DLLs (the
 # wrong target), and the ones build.rs delay-loads for src/win7_compat.rs.
 $win7MissingDlls = @('api-ms-win-core-synch-l1-2-0.dll', 'bcryptprimitives.dll', 'combase.dll',
@@ -246,7 +246,7 @@ if (-not $SkipCargoBuild) {
     finally { Pop-Location }
 }
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Missing $exe." }
-if ((Get-PeMachine $exe) -ne 0x14c) { throw 'GenOnlineLauncher.exe must be a 32-bit x86 executable (one build for Windows 7 to 11, 32- and 64-bit).' }
+if ((Get-PeMachine $exe) -ne 0x14c) { throw 'genonline_launcher.exe must be a 32-bit x86 executable (one build for Windows 7 to 11, 32- and 64-bit).' }
 $cargo = Get-Content -LiteralPath (Join-Path $project 'Cargo.toml') -Raw
 if ($cargo -notmatch '(?m)^version = "(\d+\.\d+\.\d+)"') { throw 'Cargo.toml has no package version.' }
 $version = $Matches[1]
@@ -264,13 +264,13 @@ function Assert-PeVersion([string]$File) {
 Assert-PeVersion $exe
 $crt = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
 if ($crt -match '(?i)(vcruntime140(_1)?|msvcp140)\.dll') {
-    throw "GenOnlineLauncher.exe imports $($Matches[0]): the static CRT (.cargo/config.toml) is not in effect."
+    throw "genonline_launcher.exe imports $($Matches[0]): the static CRT (.cargo/config.toml) is not in effect."
 }
 $blocking = @(Get-PeStaticImportDlls $exe | Where-Object { $win7MissingDlls -contains $_.ToLowerInvariant() })
 if ($blocking) {
-    throw "GenOnlineLauncher.exe statically imports $($blocking -join ', '), so Windows 7 cannot load it (build for $target with build.rs's delay-loading)."
+    throw "genonline_launcher.exe statically imports $($blocking -join ', '), so Windows 7 cannot load it (build for $target with build.rs's delay-loading)."
 }
-Write-Host "GenOnlineLauncher.exe $version (x86, no CRT DLL imports, loadable on Windows 7)"
+Write-Host "genonline_launcher.exe $version (x86, no CRT DLL imports, loadable on Windows 7)"
 
 $payload = Join-Path $outputDir "GenOnlineLauncher-$version.exe"
 $manifestPath = Join-Path $outputDir 'installer-release.json'
@@ -309,9 +309,9 @@ if ($Setup) {
     $check = Assert-Inside (Join-Path $outputDir 'setup-check') $project
     if (Test-Path -LiteralPath $check) { Remove-Item -LiteralPath $check -Recurse -Force }
     try {
-        & $sevenZip x -y "-o$check" $devSetup 'GenOnlineLauncher.exe' | Out-Null
+        & $sevenZip x -y "-o$check" $devSetup 'genonline_launcher.exe' | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "7-Zip could not read $devSetup ($LASTEXITCODE)." }
-        $inside = Join-Path $check 'GenOnlineLauncher.exe'
+        $inside = Join-Path $check 'genonline_launcher.exe'
         if (-not (Test-Path -LiteralPath $inside -PathType Leaf) -or
             (Get-FileHash -LiteralPath $inside).Hash -ne (Get-FileHash -LiteralPath $exe).Hash) {
             throw "Setup does not contain $exe (cargo-packager packaged another launcher)."
