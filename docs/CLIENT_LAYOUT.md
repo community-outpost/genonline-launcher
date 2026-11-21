@@ -1,0 +1,76 @@
+# Client layout and launch contract (v3)
+
+This document reconciles the v2 launcher spec (`PATCH_FORMAT.md`, `LAUNCHER_LIFECYCLE.md`) with the client plan of 2026-11-21 (specs S4, S4b, S6 to S6e, S8 to S19 of `client-layout-and-data-plan.md` in the game repository). **Where they differ, this document wins.** Only new clients are supported: no compatibility code for old clients or servers and no migration of old files. Names in files and code use `genonline`, public text says Generals Online, environments are `live`, `test` and `dev`.
+
+## What changes against v2
+
+| v2 (PATCH_FORMAT, LIFECYCLE) | Now |
+|---|---|
+| `%LOCALAPPDATA%\GeneralsOnline\`, `GenOnlineLauncher.exe` | `%LOCALAPPDATA%\genonline\`, `genonline_launcher.exe` |
+| `launcher.json` + `launcher-ui.json` | one `settings.launcher.json` (the UI state is its `ui` object) |
+| `client.json` | `settings.client.json` (shared by both games, read by the game at a fixed path) |
+| `Logs\` | `logs\`, shared with the game's logs; the game also writes `crashes\` |
+| `client\<channel>\<game>\`, `current`, `store\`, `packs\`, `profiles\`, `index.json`, `Updates\` | one folder per game, `zerohour\` or `generals\`, that is the client folder and the EAC root. No channel names in folders, no profiles, no hard link store, no depot, no versions |
+| staging folders, `.partial` | every download is `<target>.gdl` next to the file it replaces (S15) |
+| `-packs <profile file>` | `-settings <file or inline JSON>` overlay, and `data.include` / `data.exclude` in `settings.client.json` |
+| channel is a client folder | a channel is only which release a player follows (a pointer, spec only below). The services are `network.environment` in `settings.client.json` |
+| velopack-like channel and release key split | one content key (spec only below) |
+
+The v2 code for the store, profiles and channel folders (`updater::v2`, `profiles`) is **superseded and no longer on the launch path**. It stays in the tree until the delivery work replaces it.
+
+## Layout (S6b, S6c, S6d, S15, S16)
+
+```
+%LOCALAPPDATA%\genonline\
+  genonline_launcher.exe
+  settings.launcher.json     launcher state (merges launcher.json and launcher-ui.json)
+  settings.client.json       the game's settings, both games, per user
+  credentials.json           read by the game
+  queue.json
+  logs\                      launcher and game logs
+  crashes\                   written by the game
+  zerohour\                  game folder (client folder and EAC root)
+    genonline_zerohour.exe, genonline_zerohour_protected.exe, EasyAntiCheat\, plugins\, mss32.dll ...
+    data\  genonline_zerohour@<version>.gpk, community_patch@<version>.gpk, <source>~<name>@<version>.gpk
+  generals\                  the same for Generals
+```
+
+When the player picks a folder for a game (for example the retail folder) the game folder is `<picked>\genonline\` and everything of that game lives there. The state files stay in `%LOCALAPPDATA%\genonline\`, so a game folder holds no state, the EAC root stays clean and uninstall deletes only that folder.
+
+**Per game card (S6d).** Two questions. First, find the retail folder: detect it (Steam, EA App, registry), else Browse, validated by `W3DZH.big` (Zero Hour) or `INI.big` (Generals), a wrong folder is rejected. Then choose the install location: the default is AppData (no administrator), or inside the retail folder through the existing folder access job (`acl`, one UAC prompt). The two games are independent. Changing the location later is a move.
+
+**Staging (S15).** A download is written to `<file>.gdl` on the same volume, its hash and signature are checked there, and the last step is one atomic replace (`MoveFileEx` with replace). A leftover `.gdl` is a partial download and resumes from its size. A running exe is renamed to `.old`, the `.gdl` is renamed into place and the `.old` is deleted at the next start. At start the launcher deletes stale `.gdl` and `.old` files. Nothing of the launcher ends in `.big`, a BIG data pack the launcher installs is stored under a `.gpk` name.
+
+## Settings (S12, S13)
+
+The launcher may write any ordinary key of `settings.client.json`, but only while the game is not running, with a temp file and a rename. The game preserves keys it does not know. The launcher writes `network.environment` (`live` or `test`), `plugins.anticheat`, `data.include` and `data.exclude`, and the retail folder per game. A file next to the exe is not used.
+
+**Anti-cheat toggle (S12).** One toggle per user. On: the protected exe through the EAC Anti-Cheat Bootstrapper and `plugins.anticheat = ["genonline_eos"]`. Off: the plain exe and `plugins.anticheat = []`, the built in GenOnline Anti-Cheat runs. When the EAC service is not installed the launcher falls back to off for that launch and says so.
+
+## Launch (S6e, S14)
+
+`<game folder>\genonline_<game>.exe`, or `genonline_<game>_protected.exe` when anticheat is on, with `-setCwd <retail folder>` (the game otherwise resets its working directory to the exe folder). The bootstrapper forwards all arguments. `-settings <file or inline JSON>` is a per launch overlay on `settings.client.json`: objects merge, arrays replace, the flag may repeat, and a launch with an overlay never saves the file. The launcher quotes an inline value with CRT rules. Old replays and extra instances use it.
+
+## Data packs (S4, S4b, S17)
+
+Data packs live in `<game folder>\data\`, every file carries its version, `<name>@<version>.gpk`. The baseline `genonline_<game>@<version>.gpk` ships with the client. `data.include` is an ordered list of paths, first listed wins, and the launcher writes it in this order: user packs, the baseline, the community patch. A pack that is not listed does not load. A version never changes once written, so an update adds the new file beside the old one (through `.gdl`) and rewrites `data.include`. The launcher deletes unreferenced versions but keeps the previous one until the next launch. `data.exclude` holds patterns that hide loose files and game folder archives.
+
+## Exe metadata (S19)
+
+The installed build is read from the exe version resource (`GetFileVersionInfo`): the numeric product version `YYYY.M.P.0` is the release, the strings `GenOnlineChannel` (`live`, `test`, `dev`), `GenOnlineBaselineDataPack`, `GitCommit`, `GitReleaseTag` and the string `ProductVersion` (`2026.11.0-dev+sha`).
+
+## Spec only
+
+### Replays (S18)
+
+The replay header carries the version, the exe CRC and the INI CRC. The launcher maps version and exe CRC to a release, then finds the data pack set whose INI CRC equals the header's with the existing engine (`inicheck::engine::compute`, `INI_CHECK.md`). Fast path: the release manifest lists known pack sets with their precomputed INI CRC, keyed by the retail archive fingerprint. Fallback: compute locally over the player's retail files plus each candidate set, narrowed by the build. No match: that version is not available. The old build is downloaded as `.gdl` objects into the game folder, started unprotected with a `-settings` overlay that names the pack versions. Open: the engine models the community patch as a `.big` inserted by base name, its source order has to follow the `data.include` mount order, and retail locales differ so there is one entry per retail fingerprint.
+
+### Delivery and trust (S8 to S10)
+
+- **Bucket.** A Cloudflare R2 bucket behind our own domain: `channels/<live|test>/<game>.json` (a small pointer: release id, manifest hash, monotonic version, mandatory data pack floors), `releases/<game>/<id>/manifest.json` and `.minisig`, `store/<sha256>` (zstd objects, cached forever). Releases are never deleted. Test is whatever the test pointer names, live is promoted by copying it after an approval.
+- **Keys.** Authenticode, the EAC catalog key (Epic's), and one content key (minisign) that signs manifests, pointers and launcher updates. The launcher keeps its self update flow but verifies against the content key, with a pinned `next` key for rotation. The channel, release and updater key split and the publisher registry go away.
+- **Sources (S10).** The community patch is a default source pinned in the signed client manifest (key, pack name, compatible range, floor). A user adds a source by URL or by a `genonline://add-source?url=` link. The launcher fetches `source.json` over HTTPS without cross origin redirects, shows publisher, host and key fingerprint, and pins the key on confirmation (trust on first use, a key change needs a cross signed `next` key or a new prompt). Data only (no exe, dll, asi, sys), names namespaced by source, size limits, nothing activates until the user enables it, labelled modded.
+
+## Implementation status
+
+See the report of the layout session. Built: paths and names, merged launcher settings, game folder model and card flow logic, client settings writers, launch plan, data pack naming and `data.include` ordering, exe metadata. Not built: the Slint card UI for S6d, moving an existing install, the `.gdl` download for game files (the launcher self update uses it), replays, delivery and trust.
