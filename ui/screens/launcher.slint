@@ -169,7 +169,7 @@ component GameRail inherits Rectangle {
     out property <string> tip: zero-hour.hovered ? zero-hour.name
         : root.generals-hovered ? generals.name
         : options.hovered ? options.name : "";
-    out property <string> tip-detail: root.generals-hovered ? @tr("Coming soon") : "";
+    out property <string> tip-detail: "";
     out property <length> tip-y: zero-hour.hovered ? games.y + zero-hour.y + zero-hour.height / 2
         : root.generals-hovered ? games.y + generals.y + generals.height / 2
         : options.y + options.height / 2;
@@ -196,9 +196,8 @@ component GameRail inherits Rectangle {
         generals := RailTile {
             emblem: @image-url("../assets/games/generals.png");
             name: "Generals";
-            description: @tr("Command & Conquer Generals (coming soon)");
+            description: "Command & Conquer Generals";
             current: root.home && root.game == 1;
-            available: false;
             // The last tile, so hiding it leaves no gap.
             visible: root.generals-offered;
             clicked => { root.game-selected(1); }
@@ -590,12 +589,12 @@ component HomePanel inherits Rectangle {
     in property <string> notice-body;
     in property <string> notice-action-text;
     in property <bool> notice-action-enabled: true;
-    // The selected game of the rail: 0 Zero Hour, 1 Generals (not supported yet: no status, no
-    // notice, no picker, a "Coming soon" note with a way back to Zero Hour).
+    // The selected game of the rail: 0 Zero Hour, 1 Generals. A game that is not offered shows no
+    // status, no notice and no picker, a "Coming soon" note with a way back to Zero Hour.
     in property <int> game;
+    in property <bool> supported: true;
     callback play-zero-hour();
     callback notice-action();
-    private property <bool> supported: root.game == 0;
     // The notice starts under the live pill (or where the pill would be, without one).
     private property <length> notice-y: root.pill-visible ? 144px : 104px;
     // Under the game's name: "Version 240117", with " · Test" on the test client.
@@ -1101,7 +1100,7 @@ export component LauncherScreen inherits FocusScope {
     private property <length> rail-width: 64px;
     private property <length> content-x: Locale.rtl ? 0px : root.rail-width;
     private property <length> content-width: root.width - root.rail-width;
-    private property <bool> supported: root.game == 0;
+    private property <bool> supported: root.game == 0 || root.generals-offered;
     // The tab bar needs more than one page: Play, and Patch notes when the feature is on.
     private property <int> tab-count: root.patch-notes-enabled ? 2 : 1;
     private property <bool> tab-bar-visible: root.tab-count > 1;
@@ -1313,6 +1312,7 @@ export component LauncherScreen inherits FocusScope {
                 + (root.has-test-client && root.channel == 1 ? " · " + @tr("Test") : "");
             bottom-limit: (root.supported ? parent.selector-y : parent.play-y) - 16px;
             game: root.game;
+            supported: root.supported;
             play-zero-hour => { root.game = 0; }
             notice-action => { root.notice-action(); }
         }

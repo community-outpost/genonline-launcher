@@ -99,10 +99,9 @@ pub fn validate_setup_game(game: Game, path: &str) -> Result<PathBuf, Validation
     }
 }
 
-/// Whether the launcher offers Generals. Off for now: setup neither detects, restores nor shows
-/// Generals, so only Zero Hour is set up (the home already shows Generals as coming soon). The
-/// code stays; flip it to bring Generals back (`App.generals-offered` follows it).
-pub const GENERALS_ENABLED: bool = false;
+/// Whether the launcher offers Generals: setup detects, restores and shows it, and the home plays
+/// it (`App.generals-offered` follows it).
+pub const GENERALS_ENABLED: bool = true;
 
 /// The games of the setup's Games step, in row order (Generals first).
 pub const SETUP_GAMES: [Game; 2] = [Game::Generals, Game::ZeroHour];
@@ -1124,6 +1123,8 @@ pub fn startup_retirement(paths: &AppPaths, retire: impl FnOnce()) -> bool {
 /// launcher.json plus the effective launch options for the launcher home.
 #[derive(Debug)]
 pub struct LauncherState {
+    /// The game of the rail, whose retail folder `game_dir` is.
+    pub game: Game,
     pub game_dir: PathBuf,
     pub launcher: LauncherSettingsFile,
     pub options: LaunchOptions,
@@ -1161,6 +1162,7 @@ impl LauncherState {
         };
         let options = LaunchOptions::resolve(&launcher, &ini, display::native_resolution, args);
         Self {
+            game: Game::ZeroHour,
             game_dir,
             launcher,
             options,
@@ -1235,7 +1237,7 @@ impl LauncherState {
         offline: bool,
         eac_installed: bool,
     ) -> Result<LaunchPlan, LaunchError> {
-        if installed_client(paths, &self.game_dir).is_some() {
+        if installed_client(paths, self.game, &self.game_dir).is_some() {
             self.plan_play_v2(paths, game_args, offline, eac_installed)
         } else {
             self.plan_play(paths, game_args, offline)
@@ -1252,7 +1254,7 @@ impl LauncherState {
         offline: bool,
         eac_installed: bool,
     ) -> Result<LaunchPlan, LaunchError> {
-        let game = HOME_GAME;
+        let game = self.game;
         let folder = crate::layout::installed_folder(paths, game, &self.game_dir)
             .ok_or_else(|| LaunchError::ExecutableMissing(game.client_exe()))?;
         let anticheat = read_client_anticheat(&paths.client_json());
@@ -1330,30 +1332,27 @@ pub fn community_patch_enabled_in(path: &Path) -> bool {
     version::community_patch_enabled(GameSettingsFile::try_load(path).ok().flatten().as_ref())
 }
 
-/// The game the home plays: Zero Hour.
-pub const HOME_GAME: Game = Game::ZeroHour;
-
 /// The game folder of the installed client (`genonline_<game>.exe` in it), else `None`.
-fn installed_client(paths: &AppPaths, game_dir: &Path) -> Option<PathBuf> {
-    crate::layout::installed_folder(paths, HOME_GAME, game_dir)
+fn installed_client(paths: &AppPaths, game: Game, game_dir: &Path) -> Option<PathBuf> {
+    crate::layout::installed_folder(paths, game, game_dir)
 }
 
 /// The folder the anti-cheat options and the Easy Anti-Cheat setup lookup use: the game folder of
 /// the installed client (it holds `genonline_<game>_protected.exe`, `EasyAntiCheat\` and
 /// `plugins\genonline_eos\`), else the retail game folder.
-pub fn anticheat_folder(paths: &AppPaths, _updater: &UpdaterSettings, game_dir: &Path) -> PathBuf {
-    installed_client(paths, game_dir).unwrap_or_else(|| game_dir.to_path_buf())
+pub fn anticheat_folder(paths: &AppPaths, game: Game, game_dir: &Path) -> PathBuf {
+    installed_client(paths, game, game_dir).unwrap_or_else(|| game_dir.to_path_buf())
 }
 
 /// The Easy Anti-Cheat launcher Play starts online, as `process::plan_game_launch` picks it:
 /// `genonline_<game>_protected.exe` beside the client when settings.client.json selects
 /// `genonline_eos`.
-fn client_eac_launcher(folder: &Path, client_json: &Path) -> Option<process::EacLauncherFile> {
+fn client_eac_launcher(game: Game, folder: &Path, client_json: &Path) -> Option<process::EacLauncherFile> {
     let anticheat = read_client_anticheat(client_json);
     if !anticheat.eq_ignore_ascii_case(crate::settings::json::ANTICHEAT_EOS) {
         return None;
     }
-    let name = HOME_GAME.protected_exe();
+    let name = game.protected_exe();
     Some(process::EacLauncherFile {
         present: folder.join(&name).is_file(),
         name,
@@ -1366,6 +1365,7 @@ fn client_eac_launcher(folder: &Path, client_json: &Path) -> Option<process::Eac
 pub fn gather_home(
     paths: &AppPaths,
     updater: &UpdaterSettings,
+    game: Game,
     game_dir: &Path,
     clients: &ClientsConfig,
     use_test_client: bool,
@@ -1380,7 +1380,7 @@ pub fn gather_home(
         .ok()
         .flatten();
     let configured = settings.as_ref().map(|s| s.plugins.anticheat.clone());
-    let client = installed_client(paths, game_dir);
+    let client = installed_client(paths, game, game_dir);
     let anticheat_dir = client
         .clone()
         .unwrap_or_else(|| game_dir.to_path_buf());
@@ -1401,7 +1401,7 @@ pub fn gather_home(
         eos_p2p,
         eos_plugin_installed: anticheat::eos_plugin_installed(&anticheat_dir),
         eac_launcher: match &client {
-            Some(folder) => client_eac_launcher(folder, &paths.client_json()),
+            Some(folder) => client_eac_launcher(game, folder, &paths.client_json()),
             None => {
                 process::eac_launcher_file(game_dir, clients, use_test_client, settings.as_ref())
             }
@@ -2637,7 +2637,7 @@ mod tests {
         let scratch = tempfile::tempdir().unwrap();
         let paths = AppPaths::with_data_dir(scratch.path());
         let clients = ClientsConfig::default();
-        let home = gather_home(&paths, &updater(), game.path(), &clients, false);
+        let home = gather_home(&paths, &updater(), Game::ZeroHour, game.path(), &clients, false);
         assert_eq!(home.release, None);
         assert_eq!(home.patch, PatchStatus::Missing);
         assert_eq!(home.anticheat_provider, "goanticheat");
@@ -2649,7 +2649,7 @@ mod tests {
         settings.plugins.anticheat = "easyanticheat".into();
         fs::create_dir_all(paths.settings_json().parent().unwrap()).unwrap();
         fs::write(paths.settings_json(), settings.to_pretty_json()).unwrap();
-        let home = gather_home(&paths, &updater(), game.path(), &clients, false);
+        let home = gather_home(&paths, &updater(), Game::ZeroHour, game.path(), &clients, false);
         assert_eq!(
             home.eac_launcher,
             Some(process::EacLauncherFile {
@@ -2658,7 +2658,7 @@ mod tests {
             })
         );
         fs::write(game.path().join(process::EAC_EXE), "inert test fixture").unwrap();
-        let home = gather_home(&paths, &updater(), game.path(), &clients, false);
+        let home = gather_home(&paths, &updater(), Game::ZeroHour, game.path(), &clients, false);
         assert!(home.eac_launcher.is_some_and(|file| file.present));
     }
 
@@ -2670,7 +2670,7 @@ mod tests {
         let scratch = tempfile::tempdir().unwrap();
         let paths = AppPaths::with_data_dir(scratch.path());
         let clients = ClientsConfig::default();
-        let home = gather_home(&paths, &updater(), game.path(), &clients, false);
+        let home = gather_home(&paths, &updater(), Game::ZeroHour, game.path(), &clients, false);
         assert!(!home.new_client);
         assert!(home.eos_p2p, "no client.json: on");
         assert!(!home.eos_plugin_installed);
@@ -2689,7 +2689,7 @@ mod tests {
         settings.plugins.anticheat = "goanticheat".into();
         fs::create_dir_all(paths.settings_json().parent().unwrap()).unwrap();
         fs::write(paths.settings_json(), settings.to_pretty_json()).unwrap();
-        let home = gather_home(&paths, &updater(), game.path(), &clients, false);
+        let home = gather_home(&paths, &updater(), Game::ZeroHour, game.path(), &clients, false);
         assert!(home.new_client);
         assert_eq!(home.anticheat_provider, "goanticheat");
         assert!(!home.eos_p2p);
@@ -2698,7 +2698,7 @@ mod tests {
         // Easy Anti-Cheat keeps it on whatever client.json says.
         settings.plugins.anticheat = "easyanticheat".into();
         fs::write(paths.settings_json(), settings.to_pretty_json()).unwrap();
-        let home = gather_home(&paths, &updater(), game.path(), &clients, false);
+        let home = gather_home(&paths, &updater(), Game::ZeroHour, game.path(), &clients, false);
         assert_eq!(home.anticheat_provider, "easyanticheat");
         assert!(home.eos_p2p);
     }
@@ -2730,8 +2730,8 @@ mod tests {
         }
         crate::settings::client::save_client_anticheat(&paths.client_json(), ANTICHEAT_EASY)
             .unwrap();
-        assert_eq!(anticheat_folder(&paths, &updater(), game.path()), client);
-        let home = gather_home(&paths, &updater(), game.path(), &clients, true);
+        assert_eq!(anticheat_folder(&paths, Game::ZeroHour, game.path()), client);
+        let home = gather_home(&paths, &updater(), Game::ZeroHour, game.path(), &clients, true);
         assert!(home.anticheat_installed.contains(&ANTICHEAT_EASY));
         assert!(home.eos_plugin_installed);
         assert!(home.new_client);
@@ -2747,7 +2747,7 @@ mod tests {
             cached_installer: scratch.path().join("no-cached-setup.exe"),
         };
         assert_eq!(
-            locations.find_setup(&anticheat_folder(&paths, &updater(), game.path())),
+            locations.find_setup(&anticheat_folder(&paths, Game::ZeroHour, game.path())),
             Some(
                 client
                     .join("EasyAntiCheat")
@@ -2757,7 +2757,7 @@ mod tests {
         // No v2 client installed yet: the retail folder, as the legacy Play uses.
         fs::remove_file(client.join("genonline_zerohour.exe")).unwrap();
         assert_eq!(
-            anticheat_folder(&paths, &updater(), game.path()),
+            anticheat_folder(&paths, Game::ZeroHour, game.path()),
             game.path()
         );
     }

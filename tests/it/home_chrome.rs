@@ -396,7 +396,7 @@ fn the_game_rail_switches_between_zero_hour_and_generals() {
     assert_eq!(generals.accessible_item_selected(), Some(false));
     assert_eq!(
         generals.accessible_description().as_deref(),
-        Some("Command & Conquer Generals (coming soon)")
+        Some("Command & Conquer Generals")
     );
 
     // Every change of game is reported once (main saves it in launcher-ui.json).
@@ -404,7 +404,7 @@ fn the_game_rail_switches_between_zero_hour_and_generals() {
     let log = changes.clone();
     app.on_game_changed(move |index| log.borrow_mut().push(index));
 
-    // Generals is not supported yet: no status, no channel picker, a disabled "Coming soon".
+    // Generals has its own home, like Zero Hour.
     let (x, y) = centre(&generals);
     click(&app, x, y);
     click(&app, x, y);
@@ -414,37 +414,19 @@ fn the_game_rail_switches_between_zero_hour_and_generals() {
         [1],
         "selecting the current game again changes nothing"
     );
-    assert!(elements(&app, AccessibleRole::Button, "Anti-cheat: Ready").is_empty());
-    assert!(
-        ElementQuery::from_root(&app)
-            .match_predicate(|e| e
-                .accessible_label()
-                .is_some_and(|l| l.starts_with("Live client")))
-            .find_all()
-            .is_empty(),
-        "no channel picker"
-    );
-    let soon: Vec<ElementHandle> = ElementQuery::from_root(&app)
-        .match_accessible_role(AccessibleRole::Button)
+    let coming_soon = ElementQuery::from_root(&app)
         .match_predicate(|e| {
             e.accessible_label()
                 .is_some_and(|l| l.eq_ignore_ascii_case("Coming soon"))
         })
         .find_all();
-    assert_eq!(soon.len(), 1, "the primary button says Coming soon");
-    assert_eq!(soon[0].accessible_enabled(), Some(false));
-    let played = Rc::new(Cell::new(0));
-    let counter = played.clone();
-    app.on_play(move || counter.set(counter.get() + 1));
-    let (x, y) = centre(&soon[0]);
-    click(&app, x, y);
-    assert_eq!(played.get(), 0, "nothing starts for Generals");
+    assert!(coming_soon.is_empty(), "Generals is offered");
+    assert!(elements(&app, AccessibleRole::Button, "Go to Zero Hour").is_empty());
 
-    // "Go to Zero Hour" returns, and the Zero Hour home is back.
-    let (x, y) = centre(&element(&app, AccessibleRole::Button, "Go to Zero Hour"));
+    // The Zero Hour tile returns to its home.
+    let (x, y) = centre(&zero_hour);
     click(&app, x, y);
     assert_eq!(app.get_game(), 0);
-    assert!(elements(&app, AccessibleRole::Button, "Go to Zero Hour").is_empty());
 
     // Choosing a game from Options goes back to the home.
     app.set_launcher_view(1);
@@ -529,7 +511,7 @@ fn the_rail_shows_names_as_tooltips_on_hover_only() {
         );
     }
 
-    // Hovering Generals shows its name and "Coming soon" beside the rail, centred on the tile.
+    // Hovering Generals shows its name beside the rail, centred on the tile.
     let tile = element(&app, AccessibleRole::Tab, "Generals");
     let (x, y) = centre(&tile);
     app.window().dispatch_event(WindowEvent::PointerMoved {
@@ -537,8 +519,7 @@ fn the_rail_shows_names_as_tooltips_on_hover_only() {
     });
     slint::platform::update_timers_and_animations();
     let name = texts_labelled(&app, "Generals");
-    let detail = texts_labelled(&app, "Coming soon");
-    assert_eq!((name.len(), detail.len()), (1, 1), "the tooltip is shown");
+    assert_eq!(name.len(), 1, "the tooltip is shown");
     let at = name[0].absolute_position();
     assert!(at.x > RAIL && at.x < RAIL + 40., "beside the rail: {at:?}");
     assert!(

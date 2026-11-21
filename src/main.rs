@@ -1437,7 +1437,7 @@ fn warn_if_open_state_persists(state: &State, running: bool) {
 
 /// Anti-cheat service check, run when Options opens (blocks up to 10 s, so off the UI thread).
 fn spawn_eac_inspect(ui: &App, state: &State) {
-    let (eac, game_dir, paths, updater, runtime) = {
+    let (eac, game, game_dir, paths, runtime) = {
         let mut s = state.borrow_mut();
         if s.eac_busy {
             return;
@@ -1447,16 +1447,15 @@ fn spawn_eac_inspect(ui: &App, state: &State) {
         let Some(launcher) = &s.launcher else { return };
         (
             s.eac.clone(),
+            launcher.game,
             launcher.game_dir.clone(),
             s.paths.clone(),
-            s.updater.clone(),
             s.runtime.clone(),
         )
     };
-    // A v2 channel's client folder holds its own Easy Anti-Cheat setup.
-    let handle = runtime.spawn_blocking(move || {
-        eac.inspect(&app_state::anticheat_folder(&paths, &updater, &game_dir))
-    });
+    // The game folder of the client holds its own Easy Anti-Cheat setup.
+    let handle = runtime
+        .spawn_blocking(move || eac.inspect(&app_state::anticheat_folder(&paths, game, &game_dir)));
     let (weak, state) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
         let status = handle.await.unwrap_or(EacStatus::CheckFailed);
@@ -1472,28 +1471,28 @@ fn spawn_eac_inspect(ui: &App, state: &State) {
 /// The Install / Repair button: asks Windows for administrator permission (UAC), runs the vendor
 /// setup and verifies the result. Only reachable from a user click.
 fn spawn_eac_install(ui: &App, state: &State) {
-    let (eac, game_dir, paths, updater, runtime, table) = {
+    let (eac, game, game_dir, paths, runtime, table) = {
         let mut s = state.borrow_mut();
         let clickable = text::eac_action(s.eac_status.as_ref(), s.eac_busy, s.session.language).1;
         let Some(launcher) = &s.launcher else { return };
         if !clickable || s.page.game_running {
             return;
         }
-        let game_dir = launcher.game_dir.clone();
+        let (game, game_dir) = (launcher.game, launcher.game_dir.clone());
         s.eac_busy = true;
         s.eac_message = None;
         apply_eac(ui, &s);
         (
             s.eac.clone(),
+            game,
             game_dir,
             s.paths.clone(),
-            s.updater.clone(),
             s.runtime.clone(),
             s.table.clone(),
         )
     };
     let handle = runtime.spawn_blocking(move || {
-        let folder = app_state::anticheat_folder(&paths, &updater, &game_dir);
+        let folder = app_state::anticheat_folder(&paths, game, &game_dir);
         eac.change(&folder, true, &|| process::is_game_running(table.as_ref()))
     });
     let (weak, state) = (ui.as_weak(), state.clone());
@@ -1524,7 +1523,7 @@ fn spawn_eac_install(ui: &App, state: &State) {
 /// Reads the executable and patch file on a blocking worker, then updates the home facts. A
 /// patch hash that is not known locally is resolved against the GitHub releases afterwards.
 fn spawn_home_refresh(ui: &App, state: &State) {
-    let (paths, updater, game_dir, clients, use_test_client, runtime) = {
+    let (paths, updater, game, game_dir, clients, use_test_client, runtime) = {
         let s = state.borrow();
         let Some(launcher) = &s.launcher else {
             return;
@@ -1532,6 +1531,7 @@ fn spawn_home_refresh(ui: &App, state: &State) {
         (
             s.paths.clone(),
             s.updater.clone(),
+            launcher.game,
             launcher.game_dir.clone(),
             launcher.launcher.clients.clone(),
             launcher.use_test_client(),
@@ -1539,7 +1539,7 @@ fn spawn_home_refresh(ui: &App, state: &State) {
         )
     };
     let handle = runtime.spawn_blocking(move || {
-        app_state::gather_home(&paths, &updater, &game_dir, &clients, use_test_client)
+        app_state::gather_home(&paths, &updater, game, &game_dir, &clients, use_test_client)
     });
     let (weak, state) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
@@ -1557,7 +1557,13 @@ fn enter_launcher(ui: &App, state: &State) {
     {
         let mut s = state.borrow_mut();
         let game_dir = PathBuf::from(&s.session.game_directory);
-        let launcher = LauncherState::load(&s.paths, game_dir.clone(), &s.game_args);
+        let game = s.session.game;
+        let mut launcher = LauncherState::load(
+            &s.paths,
+            s.session.folder(game).unwrap_or_default(),
+            &s.game_args,
+        );
+        launcher.game = game;
         ui.set_channel(i32::from(launcher.use_test_client()));
         ui.set_has_test_client(launcher.has_test_client());
         s.launcher = Some(launcher);
@@ -2899,7 +2905,7 @@ fn wire_launcher(ui: &App, state: &State) {
     });
 
     // The game of the rail: remembered for the next start (only real changes are written).
-    let shared = state.clone();
+    let (weak, shared) = (ui.as_weak(), state.clone());
     ui.on_game_changed(move |index| {
         let mut s = shared.borrow_mut();
         let game = app_state::Game::from_index(index);
@@ -2910,6 +2916,18 @@ fn wire_launcher(ui: &App, state: &State) {
         if let Err(error) = app_state::save_ui_state(&s.paths.ui_state(), s.session.language, game)
         {
             log::error("Settings", "Could not save the selected game", &error);
+        }
+        let folder = s.session.folder(game).unwrap_or_default();
+        let Some(launcher) = s.launcher.as_mut() else { return };
+        launcher.game = game;
+        launcher.game_dir = folder;
+        let has_test_client = launcher.has_test_client();
+        s.home = None;
+        drop(s);
+        if let Some(ui) = weak.upgrade() {
+            ui.set_has_test_client(has_test_client);
+            spawn_home_refresh(&ui, &shared);
+            spawn_eac_inspect(&ui, &shared);
         }
     });
 

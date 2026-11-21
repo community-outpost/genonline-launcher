@@ -1469,10 +1469,6 @@ msgid "Coming soon"
 msgstr "Скоро"
 
 #: ui/screens/launcher.slint
-msgid "Command & Conquer Generals (coming soon)"
-msgstr "Command & Conquer Generals (скоро)"
-
-#: ui/screens/launcher.slint
 msgid "Discord"
 msgstr "Discord"
 
