@@ -714,83 +714,28 @@ component AntiCheatCard inherits Rectangle {
 
 // "Show terms" / "Hide terms" (or another pair): a text link with a chevron after it, a button for
 // assistive technology.
-component ExpandLink inherits Rectangle {
-    in property <bool> open;
-    in property <string> show-text;
-    in property <string> hide-text;
-    callback toggled();
-    width: link.preferred-width;
-    height: 22px;
+// A link in the acceptance line: tan, sand on hover, opens a page.
+component LinkText inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    width: label.preferred-width;
+    height: label.preferred-height;
     accessible-role: button;
-    accessible-label: root.open ? root.hide-text : root.show-text;
-    accessible-action-default => { root.toggled(); }
-    link := IconLabel {
-        height: parent.height;
-        spacing: 4px;
-        pack: LayoutAlignment.start;
-        text: root.open ? root.hide-text : root.show-text;
-        text-color: touch.has-hover ? Theme.sand : Theme.tan;
-        font-size: 13px;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    label := Text {
+        accessible-role: none;
+        text: root.text;
+        color: touch.has-hover ? Theme.sand : Theme.tan;
+        font-size: 12px;
         font-weight: 700;
-        after-icon: root.open ? "chevron-up" : "chevron";
-        after-size: 14px;
-        after-tint: touch.has-hover ? Theme.sand : Theme.tan;
     }
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.toggled(); }
+        clicked => { root.clicked(); }
     }
 }
 
-// A long text (terms, a policy) in a scrollable box. `label` names it for assistive technology.
-component TextBox inherits Rectangle {
-    in property <string> text;
-    in property <string> label;
-    // Shrinks (it scrolls) when a longer translation leaves less room on the page.
-    min-height: 56px;
-    preferred-height: 104px;
-    max-height: 104px;
-    vertical-stretch: 1;
-    border-radius: 6px;
-    border-width: 1px;
-    border-color: Theme.line.with-alpha(0.7);
-    background: #0C1417;
-    clip: true;
-    accessible-role: AccessibleRole.text;
-    accessible-label: root.label;
-    flick := Flickable {
-        x: 12px;
-        y: 8px;
-        width: parent.width - 24px;
-        height: parent.height - 16px;
-        content-height: body.preferred-height;
-        body := Text {
-            accessible-role: none;
-            width: parent.width;
-            text: root.text;
-            horizontal-alignment: Locale.start;
-            color: Theme.muted;
-            font-size: 12px;
-            wrap: word-wrap;
-        }
-    }
-    // Where the box is scrolled to, when the text is longer than the box.
-    if body.preferred-height > flick.height: Rectangle {
-        x: Locale.end-x(3px, self.width, parent.width);
-        y: 8px + (parent.height - 16px - self.height) * (-flick.content-y / max(1px, flick.content-height - flick.height));
-        width: 3px;
-        height: max(16px, (parent.height - 16px) * flick.height / max(1px, flick.content-height));
-        border-radius: 1.5px;
-        background: Theme.line;
-    }
-}
-
-// One line of the Ready step's list: a number dot (a green check when there is nothing to do), the
-// name with an optional note under it, an "Admin" badge with the shield where administrator rights
-// are needed and the status at the end edge. While installing, the dot and the status follow the
-// line's state: tan while it runs, a red cross when it failed. State 7 is not a step but an
-// information line at the end of the Ready list (a changed retail archive, S14): an alert mark
-// instead of the number.
 component ReadyLine inherits Rectangle {
     in property <ReadyRow> data;
     in property <int> number;
@@ -999,24 +944,21 @@ export component InstallerScreen inherits Rectangle {
     callback browse-game(int);
     callback game-toggled(int, bool);
     callback use-found-game(int);
-    // Anti-cheat step: the card picked (0 Easy Anti-Cheat, 1 Generals Online Anti-Cheat), the
-    // acceptance of the Easy Anti-Cheat terms and whether the terms are unfolded.
+    // Anti-cheat step: the card picked (0 Easy Anti-Cheat, 1 Generals Online Anti-Cheat).
     in-out property <int> setup-anticheat: 0;
-    in-out property <bool> eac-terms-accepted;
-    in-out property <bool> eac-terms-open;
-    // The "EOS P2P" switch under the cards (Easy Anti-Cheat shows it on and locked).
+    // The "EOS P2P" switch under the cards (only for Generals Online Anti-Cheat).
     in-out property <bool> setup-eos-p2p: true;
     // Ready step: what setup will do (in install order), whether any of it needs administrator
     // rights, the switches (the shortcut switches only on a fresh install: an upgrade keeps the old
-    // launcher's shortcuts, so `offer-shortcuts` false also marks the upgrade) and whether the
-    // privacy policy is unfolded.
+    // launcher's shortcuts, so `offer-shortcuts` false also marks the upgrade). Install also
+    // accepts the agreements; `open-agreement` opens one (0 license, 1 terms, 2 privacy).
     in property <[ReadyRow]> ready-steps;
     in property <bool> needs-admin;
     in property <bool> offer-shortcuts: true;
     in-out property <bool> desktop-shortcut: true;
     in-out property <bool> start-menu-shortcut: true;
     in-out property <bool> send-crash-reports: true;
-    in-out property <bool> privacy-open;
+    callback open-agreement(int);
     // Installing (stage 5): the overall progress (0 to 1), the item being worked on and whether
     // Cancel was clicked (setup stops after the current item).
     in property <float> install-fraction;
@@ -1328,42 +1270,7 @@ export component InstallerScreen inherits Rectangle {
                                 checked: root.setup-eos-p2p;
                                 toggled(on) => { root.setup-eos-p2p = on; }
                             }
-                            // The acceptance and the link to the terms on one line.
-                            if root.setup-anticheat == 0: VerticalLayout {
-                                spacing: 8px;
-                                HorizontalLayout {
-                                    spacing: 16px;
-                                    alignment: Locale.pack-start;
-                                    if !Locale.rtl: Checkbox {
-                                        checked <=> root.eac-terms-accepted;
-                                        text: @tr("I accept the Easy Anti-Cheat terms");
-                                    }
-                                    ExpandLink {
-                                        open: root.eac-terms-open;
-                                        show-text: @tr("Show terms");
-                                        hide-text: @tr("Hide terms");
-                                        toggled => { root.eac-terms-open = !root.eac-terms-open; }
-                                    }
-                                    if Locale.rtl: Checkbox {
-                                        checked <=> root.eac-terms-accepted;
-                                        text: @tr("I accept the Easy Anti-Cheat terms");
-                                    }
-                                }
-                                // PLACEHOLDER TEXT: the repository has no copy of the Easy Anti-Cheat
-                                // terms yet. Replace it with the terms Epic Games publishes for Easy
-                                // Anti-Cheat before release (shown as published, not translated).
-                                if root.eac-terms-open: TextBox {
-                                    label: "Easy Anti-Cheat terms text";
-                                    text: "Placeholder: the Easy Anti-Cheat terms of Epic Games will be shown here. Easy Anti-Cheat is a service of Epic Games, Inc. that runs on your computer while you play online to detect cheats. It installs a Windows service that starts with the game. Epic Games processes data about your system and the game as described in its own terms and privacy policy. You can switch to Generals Online Anti-Cheat at any time in Options.";
-                                }
-                            }
-                            if root.setup-anticheat == 1: IconLine {
-                                icon: "check";
-                                tint: Theme.green;
-                                text: @tr("Generals Online Anti-Cheat needs no extra terms.");
-                                text-color: Theme.nav;
-                            }
-                            // Only when shown: its spacing would take room from the terms box.
+                            // Only when shown: its spacing would add an empty gap.
                             if root.error-message != "": ErrorPlate { message: root.error-message; }
                         }
                         // Ready: what setup will do (always shown, in install order), the shortcut
@@ -1433,36 +1340,35 @@ export component InstallerScreen inherits Rectangle {
                                     }
                                 }
                             }
-                            // The privacy policy link next to the crash report switch, at the end
-                            // edge of its label line.
-                            Rectangle {
-                                vertical-stretch: 0;
-                                height: crash.preferred-height;
-                                crash := SwitchRow {
-                                    width: parent.width;
-                                    height: parent.height;
-                                    end-room: privacy.width + 16px;
-                                    text: @tr("Send crash reports");
-                                    description: @tr("Helps fix crashes in the launcher and the game. No account name is sent.");
-                                    checked: root.send-crash-reports;
-                                    toggled(on) => { root.send-crash-reports = on; }
+                            SwitchRow {
+                                text: @tr("Send crash reports");
+                                description: @tr("Helps fix crashes in the launcher and the game. No account name is sent.");
+                                checked: root.send-crash-reports;
+                                toggled(on) => { root.send-crash-reports = on; }
+                            }
+                            // Clicking Install or Upgrade accepts the agreements (docs/legal).
+                            VerticalLayout {
+                                spacing: 4px;
+                                Text {
+                                    text: root.upgrade ? @tr("By upgrading you agree to the Generals Online License Agreement, Terms of Service and Privacy Policy.")
+                                        : @tr("By installing you agree to the Generals Online License Agreement, Terms of Service and Privacy Policy.");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.muted;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
                                 }
-                                privacy := ExpandLink {
-                                    x: Locale.end-x(0px, self.width, parent.width);
-                                    y: -2px;
-                                    open: root.privacy-open;
-                                    show-text: @tr("Show privacy policy");
-                                    hide-text: @tr("Hide privacy policy");
-                                    toggled => { root.privacy-open = !root.privacy-open; }
+                                HorizontalLayout {
+                                    spacing: 16px;
+                                    alignment: Locale.pack-start;
+                                    // In reading order: the license at the start edge.
+                                    for pos in 3: LinkText {
+                                        property <int> i: Locale.rtl ? 2 - pos : pos;
+                                        text: self.i == 0 ? @tr("License Agreement") : self.i == 1 ? @tr("Terms of Service") : @tr("Privacy Policy");
+                                        clicked => { root.open-agreement(self.i); }
+                                    }
                                 }
                             }
-                            // PLACEHOLDER TEXT: the repository has no privacy policy yet. Replace it
-                            // with the Generals Online privacy policy before release.
-                            if root.privacy-open: TextBox {
-                                label: "Privacy policy text";
-                                text: "Placeholder: the Generals Online privacy policy will be shown here. It will say which data the launcher and the game send (crash reports: where the program crashed and its state at that moment; no account name), why, where it is kept, for how long, and how to turn it off or ask for its deletion.";
-                            }
-                            // Only when shown: its spacing would take room from the privacy box.
+                            // Only when shown: its spacing would add an empty gap.
                             if root.error-message != "": ErrorPlate { message: root.error-message; }
                         }
                         // Installing: one progress bar with the item being worked on, and the Ready
@@ -1679,7 +1585,6 @@ export component InstallerScreen inherits Rectangle {
                             // The Windows shield: an administrator prompt follows.
                             icon: (root.on-ready || root.failed) && root.needs-admin ? "shield" : "";
                             enabled: root.stage == 1 ? root.generals-on || root.zero-hour-on
-                                : root.stage == 2 ? root.setup-anticheat == 1 || root.eac-terms-accepted
                                 : true;
                             clicked => {
                                 if (root.on-ready) {

@@ -399,10 +399,6 @@ msgid "\"{name}\" in launcher.json is not a valid client executable. Use a plain
 msgstr "«{name}» в launcher.json не является допустимым файлом клиента. Укажите обычное имя файла с расширением .exe."
 
 #: src/text.rs
-msgid "Accept the Easy Anti-Cheat terms to continue, or choose Generals Online Anti-Cheat."
-msgstr "Примите условия Easy Anti-Cheat, чтобы продолжить, или выберите Generals Online Anti-Cheat."
-
-#: src/text.rs
 msgid "Administrator permission installs the runtime"
 msgstr "Нужны права администратора для установки"
 
@@ -1172,6 +1168,14 @@ msgid "Built into the game client. Nothing extra to install."
 msgstr "Встроен в игровой клиент. Ничего дополнительно устанавливать не нужно."
 
 #: ui/screens/installer.slint
+msgid "By installing you agree to the Generals Online License Agreement, Terms of Service and Privacy Policy."
+msgstr "Устанавливая, вы принимаете Лицензионное соглашение, Условия использования и Политику конфиденциальности Generals Online."
+
+#: ui/screens/installer.slint
+msgid "By upgrading you agree to the Generals Online License Agreement, Terms of Service and Privacy Policy."
+msgstr "Обновляя, вы принимаете Лицензионное соглашение, Условия использования и Политику конфиденциальности Generals Online."
+
+#: ui/screens/installer.slint
 msgid "CHOOSE YOUR ANTI-CHEAT"
 msgstr "ВЫБЕРИТЕ АНТИЧИТ"
 
@@ -1220,10 +1224,6 @@ msgid "Games"
 msgstr "Игры"
 
 #: ui/screens/installer.slint
-msgid "Generals Online Anti-Cheat needs no extra terms."
-msgstr "Generals Online Anti-Cheat не требует дополнительных условий."
-
-#: ui/screens/installer.slint
 msgid "Generals Online Setup"
 msgstr "Установка Generals Online"
 
@@ -1252,18 +1252,6 @@ msgid "Helps fix crashes in the launcher and the game. No account name is sent."
 msgstr "Помогает исправлять сбои лаунчера и игры. Имя учётной записи не отправляется."
 
 #: ui/screens/installer.slint
-msgid "Hide privacy policy"
-msgstr "Скрыть политику конфиденциальности"
-
-#: ui/screens/installer.slint
-msgid "Hide terms"
-msgstr "Скрыть условия"
-
-#: ui/screens/installer.slint
-msgid "I accept the Easy Anti-Cheat terms"
-msgstr "Я принимаю условия Easy Anti-Cheat"
-
-#: ui/screens/installer.slint
 msgid "INSTALLING…"
 msgstr "УСТАНОВКА…"
 
@@ -1274,6 +1262,10 @@ msgstr "Язык"
 #: ui/screens/installer.slint
 msgid "Launcher {}"
 msgstr "Лаунчер {}"
+
+#: ui/screens/installer.slint
+msgid "License Agreement"
+msgstr "Лицензионное соглашение"
 
 #: ui/screens/installer.slint
 msgid "Next"
@@ -1310,6 +1302,10 @@ msgstr "Выберите хотя бы одну папку с игрой, что
 #: ui/screens/installer.slint
 msgid "Pick the folder that contains generals.exe."
 msgstr "Выберите папку, где лежит generals.exe."
+
+#: ui/screens/installer.slint
+msgid "Privacy Policy"
+msgstr "Политика конфиденциальности"
 
 #: ui/screens/installer.slint
 msgid "Proprietary license · needs administrator"
@@ -1364,20 +1360,16 @@ msgid "Setup will replace the old launcher with the new one."
 msgstr "Установщик заменит старый лаунчер новым."
 
 #: ui/screens/installer.slint
-msgid "Show privacy policy"
-msgstr "Показать политику конфиденциальности"
-
-#: ui/screens/installer.slint
-msgid "Show terms"
-msgstr "Показать условия"
-
-#: ui/screens/installer.slint
 msgid "Some INI files could not be moved aside, so the game may still report an INI mismatch."
 msgstr "Некоторые файлы INI не удалось перенести, поэтому игра может по-прежнему сообщать о несовпадении INI."
 
 #: ui/screens/installer.slint
 msgid "Start menu shortcut"
 msgstr "Ярлык в меню «Пуск»"
+
+#: ui/screens/installer.slint
+msgid "Terms of Service"
+msgstr "Условия использования"
 
 #: ui/screens/installer.slint
 msgid "The new launcher replaces the old one. Your games, settings and anti-cheat choice stay as they are."

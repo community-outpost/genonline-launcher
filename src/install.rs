@@ -1765,7 +1765,6 @@ mod tests {
             generals: found(&fx.generals, Game::Generals),
             zero_hour: found(&fx.zero_hour, Game::ZeroHour),
             anticheat: Some(anticheat),
-            eac_terms_accepted: true,
             ready: ReadyChoices::default(),
             runtime_installed,
             ..Session::default()

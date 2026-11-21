@@ -63,8 +63,6 @@ pub enum Validation {
     MissingGeneralsFiles,
     /// Games step: no game is set up (none found, or every found one switched off).
     NoGameSelected,
-    /// Anti-cheat step: Easy Anti-Cheat is chosen, but its terms are not accepted.
-    EacTermsRequired,
     InvalidStage,
 }
 
@@ -283,10 +281,9 @@ pub struct Session {
     pub generals: GameSetup,
     pub zero_hour: GameSetup,
     /// The anti-cheat step: the provider picked (`None` until picked or read from settings.json;
-    /// Easy Anti-Cheat then) and whether the Easy Anti-Cheat terms were accepted. Kept for this
-    /// session only; installing and saving the choice are part of the install step.
+    /// Easy Anti-Cheat then). Kept for this session only; installing and saving the choice are
+    /// part of the install step.
     pub anticheat: Option<AntiCheat>,
-    pub eac_terms_accepted: bool,
     /// The anti-cheat step's "EOS P2P" switch (on by default). Easy Anti-Cheat keeps EOS P2P on
     /// whatever it says ([`Session::eos_p2p`]). Saved to client.json by the install step.
     pub eos_p2p: bool,
@@ -465,7 +462,6 @@ impl Default for Session {
             generals: GameSetup::default(),
             zero_hour: GameSetup::default(),
             anticheat: None,
-            eac_terms_accepted: false,
             eos_p2p: true,
             ready: ReadyChoices::default(),
             upgrade: false,
@@ -747,12 +743,7 @@ impl Session {
                 }
                 Stage::AntiCheat
             }
-            Stage::AntiCheat => {
-                if self.anticheat() == AntiCheat::Easy && !self.eac_terms_accepted {
-                    return Err(Validation::EacTermsRequired);
-                }
-                Stage::Ready
-            }
+            Stage::AntiCheat => Stage::Ready,
             _ => return Err(Validation::InvalidStage),
         };
         Ok(())
@@ -1610,10 +1601,9 @@ mod tests {
         s
     }
 
-    /// The anti-cheat step with Easy Anti-Cheat (the default) and its terms accepted: on to Review.
+    /// The anti-cheat step with Easy Anti-Cheat (the default): on to Review.
     fn past_anticheat(s: &mut Session) {
         assert_eq!(s.stage, Stage::AntiCheat);
-        s.eac_terms_accepted = true;
         s.advance().unwrap();
         assert_eq!(s.stage, Stage::Ready);
     }
@@ -1625,17 +1615,14 @@ mod tests {
         s.set_game_directory(&zh.path().to_string_lossy());
         s.advance().unwrap();
         assert_eq!(s.stage, Stage::AntiCheat);
-        // Easy Anti-Cheat is the default and needs its terms.
+        // Easy Anti-Cheat is the default; the agreement is accepted at Install, not here.
         assert_eq!(s.anticheat(), AntiCheat::Easy);
-        assert_eq!(s.advance(), Err(Validation::EacTermsRequired));
-        assert_eq!(s.stage, Stage::AntiCheat);
-        s.eac_terms_accepted = true;
         s.advance().unwrap();
         assert_eq!(s.stage, Stage::Ready);
         // Back from Review returns to the anti-cheat step with the choice kept, then to Games.
         s.back();
         assert_eq!(s.stage, Stage::AntiCheat);
-        assert!(s.eac_terms_accepted);
+        assert_eq!(s.anticheat(), AntiCheat::Easy);
         s.back();
         assert_eq!(s.stage, Stage::Game);
     }
@@ -1647,7 +1634,6 @@ mod tests {
         s.set_game_directory(&zh.path().to_string_lossy());
         s.advance().unwrap();
         s.set_anticheat(AntiCheat::GeneralsOnline);
-        assert!(!s.eac_terms_accepted);
         s.advance().unwrap();
         assert_eq!(s.stage, Stage::Ready);
         assert_eq!(s.anticheat().provider(), "goanticheat");

@@ -411,10 +411,6 @@ msgid "\"{name}\" in launcher.json is not a valid client executable. Use a plain
 msgstr "«{name}» في launcher.json ليس ملف عميل صالحًا. استخدم اسم ملف بسيطًا ينتهي بـ ⁦.exe⁩."
 
 #: src/text.rs
-msgid "Accept the Easy Anti-Cheat terms to continue, or choose Generals Online Anti-Cheat."
-msgstr "وافق على شروط Easy Anti-Cheat للمتابعة، أو اختر Generals Online Anti-Cheat."
-
-#: src/text.rs
 msgid "Administrator permission installs the runtime"
 msgstr "تثبيت بيئة التشغيل يتطلب إذن المسؤول"
 
@@ -1184,6 +1180,14 @@ msgid "Built into the game client. Nothing extra to install."
 msgstr "مدمج في عميل اللعبة. لا حاجة لتثبيت أي شيء إضافي."
 
 #: ui/screens/installer.slint
+msgid "By installing you agree to the Generals Online License Agreement, Terms of Service and Privacy Policy."
+msgstr "بالتثبيت توافق على اتفاقية ترخيص Generals Online وشروط الخدمة وسياسة الخصوصية."
+
+#: ui/screens/installer.slint
+msgid "By upgrading you agree to the Generals Online License Agreement, Terms of Service and Privacy Policy."
+msgstr "بالترقية توافق على اتفاقية ترخيص Generals Online وشروط الخدمة وسياسة الخصوصية."
+
+#: ui/screens/installer.slint
 msgid "CHOOSE YOUR ANTI-CHEAT"
 msgstr "اختر نظام مكافحة الغش"
 
@@ -1232,10 +1236,6 @@ msgid "Games"
 msgstr "الألعاب"
 
 #: ui/screens/installer.slint
-msgid "Generals Online Anti-Cheat needs no extra terms."
-msgstr "لا يتطلب Generals Online Anti-Cheat أي شروط إضافية."
-
-#: ui/screens/installer.slint
 msgid "Generals Online Setup"
 msgstr "إعداد Generals Online"
 
@@ -1264,18 +1264,6 @@ msgid "Helps fix crashes in the launcher and the game. No account name is sent."
 msgstr "يساعد على إصلاح أعطال المشغّل واللعبة. لا يُرسَل اسم حسابك."
 
 #: ui/screens/installer.slint
-msgid "Hide privacy policy"
-msgstr "إخفاء سياسة الخصوصية"
-
-#: ui/screens/installer.slint
-msgid "Hide terms"
-msgstr "إخفاء الشروط"
-
-#: ui/screens/installer.slint
-msgid "I accept the Easy Anti-Cheat terms"
-msgstr "أوافق على شروط Easy Anti-Cheat"
-
-#: ui/screens/installer.slint
 msgid "INSTALLING…"
 msgstr "جارٍ التثبيت…"
 
@@ -1286,6 +1274,10 @@ msgstr "اللغة"
 #: ui/screens/installer.slint
 msgid "Launcher {}"
 msgstr "المشغّل {}"
+
+#: ui/screens/installer.slint
+msgid "License Agreement"
+msgstr "اتفاقية الترخيص"
 
 #: ui/screens/installer.slint
 msgid "Next"
@@ -1322,6 +1314,10 @@ msgstr "اختر مجلد لعبة واحدًا على الأقل للمتابع
 #: ui/screens/installer.slint
 msgid "Pick the folder that contains generals.exe."
 msgstr "اختر المجلد الذي يحتوي على ⁦generals.exe⁩."
+
+#: ui/screens/installer.slint
+msgid "Privacy Policy"
+msgstr "سياسة الخصوصية"
 
 #: ui/screens/installer.slint
 msgid "Proprietary license · needs administrator"
@@ -1376,20 +1372,16 @@ msgid "Setup will replace the old launcher with the new one."
 msgstr "سيستبدل برنامج الإعداد المشغّل القديم بالمشغّل الجديد."
 
 #: ui/screens/installer.slint
-msgid "Show privacy policy"
-msgstr "عرض سياسة الخصوصية"
-
-#: ui/screens/installer.slint
-msgid "Show terms"
-msgstr "عرض الشروط"
-
-#: ui/screens/installer.slint
 msgid "Some INI files could not be moved aside, so the game may still report an INI mismatch."
 msgstr "تعذر نقل بعض ملفات INI جانبًا، لذا قد تستمر اللعبة في الإبلاغ عن عدم تطابق INI."
 
 #: ui/screens/installer.slint
 msgid "Start menu shortcut"
 msgstr "اختصار في قائمة ابدأ"
+
+#: ui/screens/installer.slint
+msgid "Terms of Service"
+msgstr "شروط الخدمة"
 
 #: ui/screens/installer.slint
 msgid "The new launcher replaces the old one. Your games, settings and anti-cheat choice stay as they are."

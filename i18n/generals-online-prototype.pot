@@ -394,10 +394,6 @@ msgid "\"{name}\" in launcher.json is not a valid client executable. Use a plain
 msgstr ""
 
 #: src/text.rs
-msgid "Accept the Easy Anti-Cheat terms to continue, or choose Generals Online Anti-Cheat."
-msgstr ""
-
-#: src/text.rs
 msgid "Administrator permission installs the runtime"
 msgstr ""
 
@@ -1167,6 +1163,14 @@ msgid "Built into the game client. Nothing extra to install."
 msgstr ""
 
 #: ui/screens/installer.slint
+msgid "By installing you agree to the Generals Online License Agreement, Terms of Service and Privacy Policy."
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "By upgrading you agree to the Generals Online License Agreement, Terms of Service and Privacy Policy."
+msgstr ""
+
+#: ui/screens/installer.slint
 msgid "CHOOSE YOUR ANTI-CHEAT"
 msgstr ""
 
@@ -1215,10 +1219,6 @@ msgid "Games"
 msgstr ""
 
 #: ui/screens/installer.slint
-msgid "Generals Online Anti-Cheat needs no extra terms."
-msgstr ""
-
-#: ui/screens/installer.slint
 msgid "Generals Online Setup"
 msgstr ""
 
@@ -1247,18 +1247,6 @@ msgid "Helps fix crashes in the launcher and the game. No account name is sent."
 msgstr ""
 
 #: ui/screens/installer.slint
-msgid "Hide privacy policy"
-msgstr ""
-
-#: ui/screens/installer.slint
-msgid "Hide terms"
-msgstr ""
-
-#: ui/screens/installer.slint
-msgid "I accept the Easy Anti-Cheat terms"
-msgstr ""
-
-#: ui/screens/installer.slint
 msgid "INSTALLING…"
 msgstr ""
 
@@ -1268,6 +1256,10 @@ msgstr ""
 
 #: ui/screens/installer.slint
 msgid "Launcher {}"
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "License Agreement"
 msgstr ""
 
 #: ui/screens/installer.slint
@@ -1304,6 +1296,10 @@ msgstr ""
 
 #: ui/screens/installer.slint
 msgid "Pick the folder that contains generals.exe."
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Privacy Policy"
 msgstr ""
 
 #: ui/screens/installer.slint
@@ -1359,19 +1355,15 @@ msgid "Setup will replace the old launcher with the new one."
 msgstr ""
 
 #: ui/screens/installer.slint
-msgid "Show privacy policy"
-msgstr ""
-
-#: ui/screens/installer.slint
-msgid "Show terms"
-msgstr ""
-
-#: ui/screens/installer.slint
 msgid "Some INI files could not be moved aside, so the game may still report an INI mismatch."
 msgstr ""
 
 #: ui/screens/installer.slint
 msgid "Start menu shortcut"
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Terms of Service"
 msgstr ""
 
 #: ui/screens/installer.slint

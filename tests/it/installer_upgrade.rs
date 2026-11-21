@@ -1,7 +1,7 @@
 //! Drives the upgrade framing of setup in the compiled UI (headless software renderer, T6: S3,
 //! S10): an old Generals Online launcher was found, so setup runs Welcome › Upgrade. Welcome keeps
 //! the language cards and says that only the launcher is replaced; Ready says so again, keeps the
-//! crash report switch and its privacy text, has no shortcut switches and ends with Upgrade. The
+//! crash report switch and the agreements line, has no shortcut switches and ends with Upgrade. The
 //! launcher marks the upgrade by not offering the shortcut switches (`offer-shortcuts`).
 
 use generals_online_prototype::Language;
@@ -126,7 +126,7 @@ fn the_upgrade_ready_step_replaces_the_launcher_without_shortcut_switches() {
         &app,
         "Windows asks for administrator permission once"
     ));
-    // No shortcut switches; the crash report switch and its privacy text stay.
+    // No shortcut switches; the crash report switch and the agreements line stay.
     assert!(labelled(&app, AccessibleRole::Switch, "Desktop shortcut").is_empty());
     assert!(labelled(&app, AccessibleRole::Switch, "Start menu shortcut").is_empty());
     assert_eq!(
@@ -134,7 +134,11 @@ fn the_upgrade_ready_step_replaces_the_launcher_without_shortcut_switches() {
         Some(true)
     );
     assert!(has_text(&app, CRASH_TEXT));
-    one(&app, AccessibleRole::Button, "Show privacy policy");
+    assert!(has_text(
+        &app,
+        "By upgrading you agree to the Generals Online License Agreement, Terms of Service and Privacy Policy."
+    ));
+    one(&app, AccessibleRole::Button, "Privacy Policy");
     // Upgrade (with the shield), not Install; Back returns to Welcome.
     let (upgraded, back) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(false)));
     let (u, b) = (upgraded.clone(), back.clone());
@@ -209,9 +213,8 @@ fn the_upgrade_screens_fit_in_every_language() {
             .set_joined_script(language.joins_letters());
         app.global::<Locale>().set_rtl(language.is_rtl());
         app.set_language(language.index());
-        for (stage, privacy) in [(0, false), (3, false), (3, true)] {
+        for stage in [0, 3] {
             app.set_stage(stage);
-            app.set_privacy_open(privacy);
             slint::platform::update_timers_and_animations();
             let found = texts(&app);
             for (label, (x, y, w, h)) in &found {

@@ -189,7 +189,6 @@ fn refresh(ui: &App, shared: &Shared) {
     ui.global::<Locale>().set_rtl(session.language.is_rtl());
     ui.set_game_path(set_text(session.game_directory.clone()));
     ui.set_setup_anticheat(session.anticheat().index());
-    ui.set_eac_terms_accepted(session.eac_terms_accepted);
     ui.set_setup_eos_p2p(session.eos_p2p);
     ui.set_storage_note(set_text(text::storage_note(
         shared.paths.override_root(),
@@ -1932,7 +1931,6 @@ fn read_setup_ui(ui: &App, session: &mut Session) {
     session.set_game_directory(&ui.get_game_path());
     if session.stage == Stage::AntiCheat {
         session.set_anticheat(app_state::AntiCheat::from_index(ui.get_setup_anticheat()));
-        session.eac_terms_accepted = ui.get_eac_terms_accepted();
         session.eos_p2p = ui.get_setup_eos_p2p();
     }
     if session.stage == Stage::Ready {
@@ -2834,6 +2832,16 @@ fn wire_launcher(ui: &App, state: &State) {
         }
     });
 
+    ui.on_open_agreement(|index| {
+        let url = usize::try_from(index)
+            .ok()
+            .and_then(|i| shell::AGREEMENT_URLS.get(i));
+        if let Some(url) = url
+            && let Err(error) = shell::open_url(url)
+        {
+            log::warning("Setup", &format!("Could not open {url}: {error}"));
+        }
+    });
     ui.on_open_discord(|| {
         if let Err(error) = shell::open_url(shell::SUPPORT_URL) {
             log::warning(

@@ -218,7 +218,7 @@ Finished shows the recorded one, none when none was recorded) and the old
    `THIRD_PARTY_NOTICES.txt` next to the launcher, the client's own notice files in its package,
    and the launcher's Settings › About (Appropriate Legal Notices, GPL v3 section 5(d)), which
    shows the launcher's and the installed client's notices and links each to its source on
-   `playgenerals.online/source`. The Easy Anti-Cheat terms are the only acceptance (step 3).
+   `playgenerals.online/source`. The only acceptance is one line at Install (step 4): "By installing you agree to the Generals Online License Agreement, Terms of Service and Privacy Policy", each a link. The license agreement carries the Epic disclaimer the EOS Developer Agreement (3.1(c)) requires, so no separate Easy Anti-Cheat acceptance is shown.
 2. **Games.** Generals and Zero Hour are both supported from launch. Each game is one row, Generals
    first: on the left its faction box art (USA for Generals, GLA for Zero Hour) with the emblem; on
    the right "COMMAND & CONQUER" over the title (GENERALS, GENERALS – ZERO HOUR) and an info box of
@@ -232,9 +232,8 @@ Finished shows the recorded one, none when none was recorded) and the old
    or community patch information. The art comes from GenHub's assets (EA artwork; check its use
    before release).
 3. **Anti-cheat.** Two cards: Easy Anti-Cheat (recommended; proprietary license; needs
-   administrator) and Generals Online Anti-Cheat (built into the client; GPL v3). Choosing Easy
-   Anti-Cheat shows its terms inside the installer and requires "I accept the Easy Anti-Cheat terms";
-   Generals Online Anti-Cheat needs no extra acceptance. Changeable later in Options › Anti-cheat.
+   administrator) and Generals Online Anti-Cheat (built into the client; GPL v3). Neither asks for
+   an acceptance here (step 1). Changeable later in Options › Anti-cheat.
    Below the cards, an **EOS P2P** switch (on by default): with it on, a connection that cannot
    go direct goes through Epic's relay before Cloudflare TURN. It is on and locked with Easy
    Anti-Cheat. Install writes the choice and the anti-cheat to `client.json` (`plugins.transport`,

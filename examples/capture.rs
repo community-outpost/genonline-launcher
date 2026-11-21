@@ -394,12 +394,10 @@ const LOCALIZED: &[&str] = &[
     "game-location-both",
     "game-location-menu",
     "anticheat",
-    "anticheat-terms",
     "anticheat-go",
     "anticheat-go-eos-off",
     "ready",
     "ready-go",
-    "ready-privacy",
     "ready-fix-both",
     "ready-fix-blocked",
     "ready-archive-changed",
@@ -472,7 +470,6 @@ struct Shot {
     ready: ReadyFix,
     /// Installing, Couldn't install or Finished.
     install: InstallFix,
-    privacy_open: bool,
     /// Setup upgrades an old launcher (Welcome › Upgrade, no shortcut switches).
     upgrade: bool,
     error: &'static str,
@@ -493,8 +490,6 @@ struct Shot {
     /// The anti-cheat step: the card picked (0 Easy Anti-Cheat, 1 Generals Online Anti-Cheat),
     /// the Easy Anti-Cheat terms accepted and unfolded.
     anticheat: i32,
-    eac_accepted: bool,
-    eac_terms_open: bool,
     /// The "EOS P2P" switch of the anti-cheat step and of Options (Easy Anti-Cheat shows it on).
     eos_p2p: bool,
     /// Options › Content & plugins › Anti-cheat with both providers and the renamed client: the
@@ -538,7 +533,6 @@ const BASE: Shot = Shot {
     language: 0,
     ready: ReadyFix::EacBoth,
     install: InstallFix::None,
-    privacy_open: false,
     upgrade: false,
     error: "",
     launcher_view: 0,
@@ -550,8 +544,6 @@ const BASE: Shot = Shot {
     prefs: PrefFix::Clean,
     games: GamesFix::OneMissing,
     anticheat: 0,
-    eac_accepted: false,
-    eac_terms_open: false,
     eos_p2p: true,
     options_anticheat: -1,
     update: Upd::UpToDate,
@@ -938,13 +930,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
-            name: "anticheat-terms",
-            stage: 2,
-            eac_accepted: true,
-            eac_terms_open: true,
-            ..BASE
-        },
-        Shot {
             name: "anticheat-go",
             stage: 2,
             anticheat: 1,
@@ -964,14 +949,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
-            name: "anticheat-terms-de",
-            stage: 2,
-            language: 1,
-            eac_accepted: true,
-            eac_terms_open: true,
-            ..BASE
-        },
-        Shot {
             name: "anticheat-go-de",
             stage: 2,
             language: 1,
@@ -982,7 +959,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             name: "ready",
             stage: 3,
             games: GamesFix::Both,
-            eac_accepted: true,
             ..BASE
         },
         Shot {
@@ -993,18 +969,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
-            name: "ready-privacy",
-            stage: 3,
-            games: GamesFix::Both,
-            eac_accepted: true,
-            privacy_open: true,
-            ..BASE
-        },
-        Shot {
             name: "ready-fix-access",
             stage: 3,
             games: GamesFix::Both,
-            eac_accepted: true,
             ready: ReadyFix::FixAccess,
             ..BASE
         },
@@ -1012,7 +979,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             name: "ready-fix-ini",
             stage: 3,
             games: GamesFix::Both,
-            eac_accepted: true,
             ready: ReadyFix::FixIni,
             ..BASE
         },
@@ -1020,7 +986,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             name: "ready-fix-both",
             stage: 3,
             games: GamesFix::Both,
-            eac_accepted: true,
             ready: ReadyFix::FixBoth,
             ..BASE
         },
@@ -1028,7 +993,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             name: "ready-fix-blocked",
             stage: 3,
             games: GamesFix::Both,
-            eac_accepted: true,
             ready: ReadyFix::FixBlocked,
             ..BASE
         },
@@ -1036,7 +1000,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             name: "ready-archive-changed",
             stage: 3,
             games: GamesFix::Both,
-            eac_accepted: true,
             ready: ReadyFix::ArchiveChanged,
             ..BASE
         },
@@ -1045,7 +1008,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             stage: 3,
             language: 1,
             games: GamesFix::Both,
-            eac_accepted: true,
             ready: ReadyFix::FixBoth,
             ..BASE
         },
@@ -1073,7 +1035,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             language: 1,
             ready: ReadyFix::Upgrade,
             upgrade: true,
-            privacy_open: true,
             ..BASE
         },
         Shot {
@@ -1152,7 +1113,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             stage: 3,
             language: 1,
             games: GamesFix::Both,
-            eac_accepted: true,
             ..BASE
         },
         Shot {
@@ -1161,15 +1121,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             language: 1,
             anticheat: 1,
             ready: ReadyFix::GoOne,
-            ..BASE
-        },
-        Shot {
-            name: "ready-privacy-de",
-            stage: 3,
-            language: 1,
-            games: GamesFix::Both,
-            eac_accepted: true,
-            privacy_open: true,
             ..BASE
         },
         Shot {
@@ -2213,7 +2164,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.set_needs_admin(rows.iter().any(|row| row.admin && !row.done));
         app.set_ready_steps(ModelRc::new(VecModel::from(rows)));
         apply_install_fixture(&app, shot.install, Language::from_index(shot.language));
-        app.set_privacy_open(shot.privacy_open);
         // The launcher offers no shortcut switches exactly on an upgrade.
         app.set_offer_shortcuts(!shot.upgrade);
         app.set_error_message(shot.error.into());
@@ -2231,8 +2181,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ))));
         app.set_game_menu(if shot.games == GamesFix::Menu { 1 } else { -1 });
         app.set_setup_anticheat(shot.anticheat);
-        app.set_eac_terms_accepted(shot.eac_accepted);
-        app.set_eac_terms_open(shot.eac_terms_open);
         app.set_setup_eos_p2p(shot.eos_p2p);
         app.set_exe_text("240117".into());
         app.set_exe_tone("green".into());

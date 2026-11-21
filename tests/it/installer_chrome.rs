@@ -464,7 +464,6 @@ fn nothing_found_asks_for_the_folders() {
 
 const EAC: &str = "Easy Anti-Cheat";
 const GO_AC: &str = "Generals Online Anti-Cheat";
-const ACCEPT: &str = "I accept the Easy Anti-Cheat terms";
 
 /// The anti-cheat step (stage 2) at the design size.
 fn anticheat() -> App {
@@ -516,51 +515,31 @@ fn the_anticheat_cards_follow_the_reading_direction() {
 }
 
 #[test]
-fn easy_anticheat_needs_its_terms_accepted_before_next() {
+fn either_anticheat_goes_on_without_terms() {
+    // The agreements are accepted once, at Install: the anti-cheat step asks for nothing.
     let app = anticheat();
-    assert_eq!(checked(&app, AccessibleRole::Checkbox, ACCEPT), Some(false));
-    assert!(!next_enabled(&app));
-    one(&app, AccessibleRole::Checkbox, ACCEPT).invoke_accessible_default_action();
-    assert_eq!(checked(&app, AccessibleRole::Checkbox, ACCEPT), Some(true));
-    assert!(app.get_eac_terms_accepted());
+    assert_eq!(app.get_setup_anticheat(), 0);
+    assert!(
+        labelled(
+            &app,
+            AccessibleRole::Checkbox,
+            "I accept the Easy Anti-Cheat terms"
+        )
+        .is_empty()
+    );
     assert!(next_enabled(&app));
-    let advanced = Rc::new(Cell::new(false));
-    let a = advanced.clone();
-    app.on_advance(move || a.set(true));
-    one(&app, AccessibleRole::Button, "Next").invoke_accessible_default_action();
-    assert!(advanced.get());
-}
-
-#[test]
-fn show_terms_reveals_the_terms_and_hide_terms_folds_them() {
-    let app = anticheat();
-    let terms = |app: &App| {
-        ElementHandle::find_by_accessible_label(app, "Easy Anti-Cheat terms text").count()
-    };
-    assert_eq!(terms(&app), 0);
-    one(&app, AccessibleRole::Button, "Show terms").invoke_accessible_default_action();
-    assert_eq!(terms(&app), 1);
-    one(&app, AccessibleRole::Button, "Hide terms").invoke_accessible_default_action();
-    assert_eq!(terms(&app), 0);
-    one(&app, AccessibleRole::Button, "Show terms");
-}
-
-#[test]
-fn generals_online_anticheat_needs_no_terms() {
-    let app = anticheat();
     one(&app, AccessibleRole::RadioButton, GO_AC).invoke_accessible_default_action();
     assert_eq!(
         checked(&app, AccessibleRole::RadioButton, GO_AC),
         Some(true)
     );
     assert_eq!(checked(&app, AccessibleRole::RadioButton, EAC), Some(false));
-    assert_eq!(app.get_setup_anticheat(), 1);
-    assert!(has_text(
-        &app,
-        "Generals Online Anti-Cheat needs no extra terms."
-    ));
-    assert!(labelled(&app, AccessibleRole::Checkbox, ACCEPT).is_empty());
     assert!(next_enabled(&app));
+    let advanced = Rc::new(Cell::new(false));
+    let a = advanced.clone();
+    app.on_advance(move || a.set(true));
+    one(&app, AccessibleRole::Button, "Next").invoke_accessible_default_action();
+    assert!(advanced.get());
 }
 
 const EOS_P2P: &str = "EOS P2P";
@@ -762,16 +741,19 @@ fn ready_offers_no_shortcut_switches_when_not_a_fresh_install() {
 }
 
 #[test]
-fn show_privacy_policy_reveals_it_and_hide_folds_it() {
+fn install_accepts_the_agreements_and_links_each_one() {
     let app = ready(both_found(), eac_both());
-    let policy =
-        |app: &App| ElementHandle::find_by_accessible_label(app, "Privacy policy text").count();
-    assert_eq!(policy(&app), 0);
-    one(&app, AccessibleRole::Button, "Show privacy policy").invoke_accessible_default_action();
-    assert_eq!(policy(&app), 1);
-    assert!(app.get_privacy_open());
-    one(&app, AccessibleRole::Button, "Hide privacy policy").invoke_accessible_default_action();
-    assert_eq!(policy(&app), 0);
+    assert!(has_text(
+        &app,
+        "By installing you agree to the Generals Online License Agreement, Terms of Service and Privacy Policy."
+    ));
+    let opened = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = opened.clone();
+    app.on_open_agreement(move |index| log.borrow_mut().push(index));
+    for label in ["License Agreement", "Terms of Service", "Privacy Policy"] {
+        one(&app, AccessibleRole::Button, label).invoke_accessible_default_action();
+    }
+    assert_eq!(*opened.borrow(), [0, 1, 2]);
 }
 
 #[test]

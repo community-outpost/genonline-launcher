@@ -48,8 +48,6 @@ export component App inherits Window {
     // Setup, anti-cheat step: the card picked (0 Easy Anti-Cheat, 1 Generals Online Anti-Cheat),
     // whether the Easy Anti-Cheat terms are accepted and whether they are unfolded.
     in-out property <int> setup-anticheat: 0;
-    in-out property <bool> eac-terms-accepted;
-    in-out property <bool> eac-terms-open;
     // Setup, anti-cheat step: the "EOS P2P" switch (Easy Anti-Cheat keeps it on).
     in-out property <bool> setup-eos-p2p: true;
     // Setup, Ready step: what setup will do (in install order), whether any of it needs
@@ -61,7 +59,6 @@ export component App inherits Window {
     in-out property <bool> desktop-shortcut: true;
     in-out property <bool> start-menu-shortcut: true;
     in-out property <bool> send-crash-reports: true;
-    in-out property <bool> privacy-open;
     // Setup, Installing (stage 5), Finished (6) and Couldn't install (7): the progress, the item
     // being worked on, Cancel clicked; the Finished lead, chips and restart notice; what failed
     // (empty: the administrator prompt was declined).
@@ -172,6 +169,8 @@ export component App inherits Window {
     callback open-patch-notes();
     // Header Help button: the community support link.
     callback open-discord();
+    // Setup's acceptance line: 0 license agreement, 1 terms of service, 2 privacy policy.
+    callback open-agreement(int);
     callback channel-changed(int);
     // The Options view was opened: refresh the anti-cheat service state.
     callback options-opened();
@@ -198,6 +197,7 @@ export component App inherits Window {
         stage <=> root.stage;
         language <=> root.language;
         error-message: root.error-message;
+        open-agreement(index) => { root.open-agreement(index); }
         storage-note: root.storage-note;
         detected-language: root.detected-language;
         launcher-version: root.launcher-version;
@@ -205,8 +205,6 @@ export component App inherits Window {
         generals-offered: root.generals-offered;
         game-menu <=> root.game-menu;
         setup-anticheat <=> root.setup-anticheat;
-        eac-terms-accepted <=> root.eac-terms-accepted;
-        eac-terms-open <=> root.eac-terms-open;
         setup-eos-p2p <=> root.setup-eos-p2p;
         ready-steps: root.ready-steps;
         needs-admin: root.needs-admin;
@@ -214,7 +212,6 @@ export component App inherits Window {
         desktop-shortcut <=> root.desktop-shortcut;
         start-menu-shortcut <=> root.start-menu-shortcut;
         send-crash-reports <=> root.send-crash-reports;
-        privacy-open <=> root.privacy-open;
         install-fraction: root.install-fraction;
         install-item: root.install-item;
         install-cancelling: root.install-cancelling;

@@ -43,10 +43,6 @@ pub fn validation_text(error: Validation, language: Language) -> &'static str {
             "The Generals folder must contain generals.exe and INI.big."
         ),
         NoGameSelected => tr!(language, "Switch on at least one game to continue."),
-        EacTermsRequired => tr!(
-            language,
-            "Accept the Easy Anti-Cheat terms to continue, or choose Generals Online Anti-Cheat."
-        ),
         InvalidStage => tr!(language, "This action is not available on this page."),
     }
 }
