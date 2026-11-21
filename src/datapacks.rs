@@ -86,8 +86,38 @@ pub fn include_list(game: Game, game_folder: &Path, selection: &Selection) -> Ve
         .collect()
 }
 
-/// The highest version of the pack `name` in `<game folder>\data\`, compared as text.
-// shortcut: text order puts 1.10 before 1.9, so compare numbers once versions reach two digits.
+/// A pack the launcher manages itself: a baseline or the community patch. Everything else in
+/// `data\` and in `data.include` belongs to the player.
+fn is_owned(name: &str) -> bool {
+    name == COMMUNITY_PATCH || name.starts_with("genonline_")
+}
+
+/// The entries of an existing `data.include` that the launcher does not manage, in their order.
+/// They stay in front of the launcher's own packs.
+pub fn user_entries(existing: &[String]) -> Vec<String> {
+    existing
+        .iter()
+        .filter(|entry| {
+            entry
+                .rsplit(['\\', '/'])
+                .next()
+                .and_then(parse_file_name)
+                .is_none_or(|pack| !is_owned(&pack.name))
+        })
+        .cloned()
+        .collect()
+}
+
+/// The numbers of a version in order, so `1.10` is above `1.9`.
+fn version_key(version: &str) -> Vec<u64> {
+    version
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|part| !part.is_empty())
+        .map(|part| part.parse().unwrap_or(0))
+        .collect()
+}
+
+/// The highest version of the pack `name` in `<game folder>\data\`.
 pub fn newest(game_folder: &Path, name: &str) -> Option<String> {
     fs::read_dir(layout::data_dir(game_folder))
         .ok()?
@@ -95,11 +125,11 @@ pub fn newest(game_folder: &Path, name: &str) -> Option<String> {
         .filter_map(|entry| parse_file_name(&entry.file_name().to_string_lossy()))
         .filter(|pack| pack.name == name)
         .map(|pack| pack.version)
-        .max()
+        .max_by(|a, b| version_key(a).cmp(&version_key(b)).then_with(|| a.cmp(b)))
 }
 
-/// Writes `include` into `data.include` and deletes the data pack versions that neither the new
-/// nor the old list names, so the previous version stays until the next launch and a crash in
+/// Writes `include` into `data.include` and deletes the managed data pack versions (baselines and
+/// the community patch) that neither the new nor the old list names, so the previous version stays until the next launch and a crash in
 /// the middle of an update still has a working set. Returns the deleted files. Never while the
 /// game runs.
 pub fn apply_include(
@@ -119,7 +149,7 @@ pub fn apply_include(
     let mut removed = Vec::new();
     for entry in fs::read_dir(layout::data_dir(game_folder))?.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if parse_file_name(&name).is_some()
+        if parse_file_name(&name).is_some_and(|pack| is_owned(&pack.name))
             && !referenced.contains(&name.to_ascii_lowercase())
             && fs::remove_file(entry.path()).is_ok()
         {
@@ -190,10 +220,38 @@ mod tests {
         assert_eq!(newest(dir.path(), COMMUNITY_PATCH), None);
         let data = layout::data_dir(dir.path());
         fs::create_dir_all(&data).unwrap();
-        for file in ["community_patch@1.gpk", "community_patch@3.gpk", "other@9.gpk"] {
+        for file in [
+            "community_patch@1.9.gpk",
+            "community_patch@1.10.gpk",
+            "other@9.gpk",
+        ] {
             fs::write(data.join(file), b"x").unwrap();
         }
-        assert_eq!(newest(dir.path(), COMMUNITY_PATCH).as_deref(), Some("3"));
+        assert_eq!(newest(dir.path(), COMMUNITY_PATCH).as_deref(), Some("1.10"));
+    }
+
+    #[test]
+    fn a_players_entries_and_files_are_never_managed() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = layout::data_dir(dir.path());
+        fs::create_dir_all(&data).unwrap();
+        for file in ["mod~look@3.gpk", "genonline_zerohour@1.gpk"] {
+            fs::write(data.join(file), b"x").unwrap();
+        }
+        let existing = vec![
+            r"C:\x\mod~look@3.gpk".to_owned(),
+            r"C:\x\genonline_generals@1.gpk".to_owned(),
+            r"C:\x\community_patch@2.gpk".to_owned(),
+            "custom.gpk".to_owned(),
+        ];
+        assert_eq!(
+            user_entries(&existing),
+            [r"C:\x\mod~look@3.gpk", "custom.gpk"]
+        );
+        let settings = dir.path().join("settings.client.json");
+        apply_include(&settings, dir.path(), &[], false).unwrap();
+        assert!(data.join("mod~look@3.gpk").is_file(), "a player's pack stays");
+        assert!(!data.join("genonline_zerohour@1.gpk").exists());
     }
 
     #[test]

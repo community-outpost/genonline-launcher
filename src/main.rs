@@ -1448,7 +1448,7 @@ fn spawn_eac_inspect(ui: &App, state: &State) {
         (
             s.eac.clone(),
             launcher.game,
-            launcher.game_dir.clone(),
+            launcher.retail_dir().to_path_buf(),
             s.paths.clone(),
             s.runtime.clone(),
         )
@@ -1478,7 +1478,7 @@ fn spawn_eac_install(ui: &App, state: &State) {
         if !clickable || s.page.game_running {
             return;
         }
-        let (game, game_dir) = (launcher.game, launcher.game_dir.clone());
+        let (game, game_dir) = (launcher.game, launcher.retail_dir().to_path_buf());
         s.eac_busy = true;
         s.eac_message = None;
         apply_eac(ui, &s);
@@ -1532,7 +1532,7 @@ fn spawn_home_refresh(ui: &App, state: &State) {
             s.paths.clone(),
             s.updater.clone(),
             launcher.game,
-            launcher.game_dir.clone(),
+            launcher.retail_dir().to_path_buf(),
             launcher.launcher.clients.clone(),
             launcher.use_test_client(),
             s.runtime.clone(),
@@ -1558,14 +1558,14 @@ fn enter_launcher(ui: &App, state: &State) {
         let mut s = state.borrow_mut();
         let game_dir = PathBuf::from(&s.session.game_directory);
         let game = s.session.game;
-        let mut launcher = LauncherState::load(
-            &s.paths,
-            s.session.folder(game).unwrap_or_default(),
-            &s.game_args,
-        );
+        let mut launcher = LauncherState::load(&s.paths, game_dir.clone(), &s.game_args);
         launcher.game = game;
+        launcher.generals_dir = s
+            .session
+            .folder(app_state::Game::Generals)
+            .unwrap_or_default();
         ui.set_channel(i32::from(launcher.use_test_client()));
-        ui.set_has_test_client(launcher.has_test_client());
+        ui.set_has_test_client(game == app_state::Game::ZeroHour && launcher.has_test_client());
         s.launcher = Some(launcher);
         s.page = MainPage::default();
         s.home = None;
@@ -2917,11 +2917,9 @@ fn wire_launcher(ui: &App, state: &State) {
         {
             log::error("Settings", "Could not save the selected game", &error);
         }
-        let folder = s.session.folder(game).unwrap_or_default();
         let Some(launcher) = s.launcher.as_mut() else { return };
         launcher.game = game;
-        launcher.game_dir = folder;
-        let has_test_client = launcher.has_test_client();
+        let has_test_client = game == app_state::Game::ZeroHour && launcher.has_test_client();
         s.home = None;
         drop(s);
         if let Some(ui) = weak.upgrade() {

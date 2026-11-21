@@ -1124,9 +1124,12 @@ pub fn startup_retirement(paths: &AppPaths, retire: impl FnOnce()) -> bool {
 /// launcher.json plus the effective launch options for the launcher home.
 #[derive(Debug)]
 pub struct LauncherState {
-    /// The game of the rail, whose retail folder `game_dir` is.
+    /// The game of the rail.
     pub game: Game,
+    /// The Zero Hour retail folder: the legacy update and launch pipeline works on it.
     pub game_dir: PathBuf,
+    /// The Generals retail folder (empty when Generals is not set up).
+    pub generals_dir: PathBuf,
     pub launcher: LauncherSettingsFile,
     pub options: LaunchOptions,
 }
@@ -1165,8 +1168,17 @@ impl LauncherState {
         Self {
             game: Game::ZeroHour,
             game_dir,
+            generals_dir: PathBuf::new(),
             launcher,
             options,
+        }
+    }
+
+    /// The retail folder of the game of the rail.
+    pub fn retail_dir(&self) -> &Path {
+        match self.game {
+            Game::ZeroHour => &self.game_dir,
+            Game::Generals => &self.generals_dir,
         }
     }
 
@@ -1203,7 +1215,7 @@ impl LauncherState {
     /// the game folder into settings.client.json. The game is not running here. Problems are
     /// logged and the launch goes on with the file as it is.
     pub fn write_client_settings(&self, paths: &AppPaths) {
-        let Some(folder) = installed_client(paths, self.game, &self.game_dir) else {
+        let Some(folder) = installed_client(paths, self.game, self.retail_dir()) else {
             return;
         };
         let settings = paths.client_json();
@@ -1228,7 +1240,8 @@ impl LauncherState {
                 .then(|| datapacks::newest(&folder, datapacks::COMMUNITY_PATCH))
                 .flatten(),
         };
-        let include = datapacks::include_list(self.game, &folder, &selection);
+        let mut include = datapacks::user_entries(&client::read_data_include(&settings).unwrap_or_default());
+        include.extend(datapacks::include_list(self.game, &folder, &selection));
         let baseline_file = layout::data_dir(&folder)
             .join(datapacks::baseline(self.game, baseline).file_name());
         if !baseline_file.is_file() {
@@ -1278,8 +1291,10 @@ impl LauncherState {
         offline: bool,
         eac_installed: bool,
     ) -> Result<LaunchPlan, LaunchError> {
-        if installed_client(paths, self.game, &self.game_dir).is_some() {
+        if installed_client(paths, self.game, self.retail_dir()).is_some() {
             self.plan_play_v2(paths, game_args, offline, eac_installed)
+        } else if self.game == Game::Generals {
+            Err(LaunchError::ExecutableMissing(Game::Generals.client_exe()))
         } else {
             self.plan_play(paths, game_args, offline)
         }
@@ -1296,14 +1311,14 @@ impl LauncherState {
         eac_installed: bool,
     ) -> Result<LaunchPlan, LaunchError> {
         let game = self.game;
-        let folder = crate::layout::installed_folder(paths, game, &self.game_dir)
+        let folder = crate::layout::installed_folder(paths, game, self.retail_dir())
             .ok_or_else(|| LaunchError::ExecutableMissing(game.client_exe()))?;
         let anticheat = read_client_anticheat(&paths.client_json());
         let pending = restart::pending_now(&paths.pending_restart()).map(|p| p.component);
         process::plan_game_launch(&process::GameLaunchInputs {
             game,
             game_folder: &folder,
-            retail_dir: &self.game_dir,
+            retail_dir: self.retail_dir(),
             anticheat: &anticheat,
             eac_installed,
             overlays: &[],
@@ -2653,6 +2668,30 @@ mod tests {
         let none = AppPaths::with_data_dir(other.path());
         state.write_client_settings(&none);
         assert!(!none.client_json().exists());
+    }
+
+    #[test]
+    fn generals_plays_its_own_client_and_never_the_zero_hour_pipeline() {
+        let zero_hour = game();
+        let generals = tempfile::tempdir().unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let mut state = LauncherState::load(&paths, zero_hour.path().to_path_buf(), &[]);
+        state.game = Game::Generals;
+        state.generals_dir = generals.path().to_path_buf();
+        assert_eq!(state.retail_dir(), generals.path());
+        assert_eq!(state.game_dir, zero_hour.path());
+        assert!(matches!(
+            state.plan_route(&paths, &[], false, true),
+            Err(LaunchError::ExecutableMissing(name)) if name == "genonline_generals.exe"
+        ));
+
+        let client = paths.local_root().join("generals");
+        fs::create_dir_all(&client).unwrap();
+        fs::write(client.join("genonline_generals.exe"), "inert").unwrap();
+        let plan = state.plan_route(&paths, &[], false, true).unwrap();
+        assert_eq!(plan.exe_name, "genonline_generals.exe");
+        assert_eq!(plan.working_dir, generals.path());
     }
 
     #[test]
