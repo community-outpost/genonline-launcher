@@ -188,7 +188,7 @@ fn refresh(ui: &App, shared: &Shared) {
         .set_joined_script(session.language.joins_letters());
     ui.global::<Locale>().set_rtl(session.language.is_rtl());
     ui.set_game_path(set_text(session.game_directory.clone()));
-    ui.set_setup_anticheat(session.anticheat().index());
+    ui.set_setup_anticheat(session.anticheat_index());
     ui.set_setup_eos_p2p(session.eos_p2p);
     ui.set_storage_note(set_text(text::storage_note(
         shared.paths.override_root(),
@@ -1930,7 +1930,10 @@ fn check_old_install(session: &mut Session, paths: &AppPaths, updater: &UpdaterS
 fn read_setup_ui(ui: &App, session: &mut Session) {
     session.set_game_directory(&ui.get_game_path());
     if session.stage == Stage::AntiCheat {
-        session.set_anticheat(app_state::AntiCheat::from_index(ui.get_setup_anticheat()));
+        // -1: nothing picked yet.
+        if ui.get_setup_anticheat() >= 0 {
+            session.set_anticheat(app_state::AntiCheat::from_index(ui.get_setup_anticheat()));
+        }
         session.eos_p2p = ui.get_setup_eos_p2p();
     }
     if session.stage == Stage::Ready {

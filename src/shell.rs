@@ -51,10 +51,9 @@ fn spawn_opener(arg: &OsStr) -> io::Result<()> {
 
 /// The community support link, opened by the Help button of the launcher header.
 pub const SUPPORT_URL: &str = "https://discord.playgenerals.online";
-// shortcut: the license and terms pages are not published yet (docs/legal holds the drafts), publish them at these paths before release.
-/// The agreements Install accepts, in the order of setup's links: license, terms, privacy.
-pub const AGREEMENT_URLS: [&str; 3] = [
-    "https://www.playgenerals.online/license",
+// shortcut: the terms page is not published yet (docs/legal holds the draft), publish it at this path before release.
+/// The agreements Install accepts, in the order of setup's links: terms, privacy.
+pub const AGREEMENT_URLS: [&str; 2] = [
     "https://www.playgenerals.online/terms",
     "https://www.playgenerals.online/privacypolicy",
 ];

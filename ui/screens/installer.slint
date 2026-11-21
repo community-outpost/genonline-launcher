@@ -647,11 +647,13 @@ component AntiCheatCard inherits Rectangle {
     in property <string> description;
     in property <string> meta;
     in property <bool> checked;
+    // The card the setup recommends: a tan edge and tint even before it is picked, a larger name.
+    in property <bool> prominent;
     callback picked();
     border-radius: 8px;
-    border-width: 1px;
-    border-color: root.checked ? Theme.tan : (touch.has-hover ? #3A4C51 : #233033);
-    background: root.checked ? Theme.tan-08 : #121A1D;
+    border-width: root.prominent ? 2px : 1px;
+    border-color: root.checked ? Theme.tan : root.prominent ? Theme.tan-ring : (touch.has-hover ? #3A4C51 : #233033);
+    background: root.checked ? Theme.tan-14 : root.prominent ? Theme.tan-08 : #121A1D;
     preferred-height: body.preferred-height;
     // As tall as the taller card's text, not stretched into the free space of the page.
     vertical-stretch: 0;
@@ -686,7 +688,7 @@ component AntiCheatCard inherits Rectangle {
                 text: root.name;
                 horizontal-alignment: Locale.start;
                 color: Theme.text;
-                font-size: 15px;
+                font-size: root.prominent ? 18px : 15px;
                 font-weight: 700;
             }
             if !Locale.rtl && root.chip != "": Chip { text: root.chip; y: 1px; }
@@ -744,7 +746,7 @@ component ReadyLine inherits Rectangle {
     private property <length> status-w: root.data.status != "" ? status.preferred-width + 12px : 0px;
     private property <length> badge-w: root.data.admin ? badge.width + 10px : 0px;
     private property <length> text-w: root.width - 48px - 14px - root.status-w - root.badge-w;
-    height: 40px;
+    height: 36px;
     // The number dot.
     Rectangle {
         x: Locale.start-x(14px, self.width, parent.width);
@@ -776,7 +778,7 @@ component ReadyLine inherits Rectangle {
     }
     Text {
         x: Locale.start-x(48px, self.width, parent.width);
-        y: root.data.note != "" ? 3px : 0px;
+        y: root.data.note != "" ? 1px : 0px;
         width: root.text-w;
         height: root.data.note != "" ? 18px : parent.height;
         text: root.data.name;
@@ -788,7 +790,7 @@ component ReadyLine inherits Rectangle {
     }
     if root.data.note != "": Text {
         x: Locale.start-x(48px, self.width, parent.width);
-        y: 21px;
+        y: 19px;
         width: root.text-w;
         text: root.data.note;
         horizontal-alignment: Locale.start;
@@ -946,13 +948,14 @@ export component InstallerScreen inherits Rectangle {
     callback game-toggled(int, bool);
     callback use-found-game(int);
     // Anti-cheat step: the card picked (0 Easy Anti-Cheat, 1 Generals Online Anti-Cheat).
-    in-out property <int> setup-anticheat: 0;
+    // -1 until a card is picked: the player chooses, nothing is preselected.
+    in-out property <int> setup-anticheat: -1;
     // The "EOS P2P" switch under the cards (only for Generals Online Anti-Cheat).
     in-out property <bool> setup-eos-p2p: true;
     // Ready step: what setup will do (in install order), whether any of it needs administrator
     // rights, the switches (the shortcut switches only on a fresh install: an upgrade keeps the old
     // launcher's shortcuts, so `offer-shortcuts` false also marks the upgrade). Install also
-    // accepts the agreements; `open-agreement` opens one (0 license, 1 terms, 2 privacy).
+    // accepts the agreements; `open-agreement` opens one (0 terms, 1 privacy).
     in property <[ReadyRow]> ready-steps;
     in property <bool> needs-admin;
     in property <bool> offer-shortcuts: true;
@@ -1253,8 +1256,9 @@ export component InstallerScreen inherits Rectangle {
                                 // In reading order: Easy Anti-Cheat at the start edge.
                                 for pos in 2: AntiCheatCard {
                                     property <int> i: Locale.rtl ? 1 - pos : pos;
-                                    horizontal-stretch: 1;
+                                    horizontal-stretch: self.i == 0 ? 3 : 2;
                                     preferred-width: 100px;
+                                    prominent: self.i == 0;
                                     name: self.i == 0 ? "Easy Anti-Cheat" : "Generals Online Anti-Cheat";
                                     chip: self.i == 0 ? @tr("Recommended") : "";
                                     description: self.i == 0 ? @tr("Epic's anti-cheat service. Installs a small Windows service.") : @tr("Built into the game client. Nothing extra to install.");
@@ -1280,8 +1284,8 @@ export component InstallerScreen inherits Rectangle {
                             padding-left: 36px;
                             padding-right: 36px;
                             padding-top: 20px;
-                            padding-bottom: 16px;
-                            spacing: 20px;
+                            padding-bottom: 12px;
+                            spacing: 10px;
                             VerticalLayout {
                                 vertical-stretch: 0;
                                 spacing: 4px;
@@ -1376,10 +1380,17 @@ export component InstallerScreen inherits Rectangle {
                             // line sits right above the button bar.
                             VerticalLayout {
                                 vertical-stretch: 0;
-                                spacing: 6px;
+                                spacing: 4px;
                                 Text {
-                                    text: root.upgrade ? @tr("By upgrading you agree to the Generals Online License Agreement, Terms of Service and Privacy Policy.")
-                                        : @tr("By installing you agree to the Generals Online License Agreement, Terms of Service and Privacy Policy.");
+                                    text: @tr("Generals Online is free community software, provided \"as is\" without warranty of any kind. Use it at your own risk.");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.muted;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: root.upgrade ? @tr("By upgrading you agree to the Terms of Service and the Privacy Policy.")
+                                        : @tr("By installing you agree to the Terms of Service and the Privacy Policy.");
                                     horizontal-alignment: Locale.start;
                                     color: Theme.nav;
                                     font-size: 13px;
@@ -1388,10 +1399,10 @@ export component InstallerScreen inherits Rectangle {
                                 HorizontalLayout {
                                     spacing: 20px;
                                     alignment: Locale.pack-start;
-                                    // In reading order: the license at the start edge.
-                                    for pos in 3: LinkText {
-                                        property <int> i: Locale.rtl ? 2 - pos : pos;
-                                        text: self.i == 0 ? @tr("License Agreement") : self.i == 1 ? @tr("Terms of Service") : @tr("Privacy Policy");
+                                    // In reading order: the terms at the start edge.
+                                    for pos in 2: LinkText {
+                                        property <int> i: Locale.rtl ? 1 - pos : pos;
+                                        text: self.i == 0 ? @tr("Terms of Service") : @tr("Privacy Policy");
                                         clicked => { root.open-agreement(self.i); }
                                     }
                                 }
@@ -1611,6 +1622,7 @@ export component InstallerScreen inherits Rectangle {
                             // The Windows shield: an administrator prompt follows.
                             icon: (root.on-ready || root.failed) && root.needs-admin ? "shield" : "";
                             enabled: root.stage == 1 ? root.generals-on || root.zero-hour-on
+                                : root.stage == 2 ? root.setup-anticheat >= 0
                                 : true;
                             clicked => {
                                 if (root.on-ready) {

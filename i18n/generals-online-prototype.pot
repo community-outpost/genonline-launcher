@@ -490,6 +490,10 @@ msgid "Checking the service…"
 msgstr ""
 
 #: src/text.rs
+msgid "Choose an anti-cheat to continue."
+msgstr ""
+
+#: src/text.rs
 msgid "Close Zero Hour before changing Easy Anti-Cheat."
 msgstr ""
 
@@ -1163,11 +1167,11 @@ msgid "Built into the game client. Nothing extra to install."
 msgstr ""
 
 #: ui/screens/installer.slint
-msgid "By installing you agree to the Generals Online License Agreement, Terms of Service and Privacy Policy."
+msgid "By installing you agree to the Terms of Service and the Privacy Policy."
 msgstr ""
 
 #: ui/screens/installer.slint
-msgid "By upgrading you agree to the Generals Online License Agreement, Terms of Service and Privacy Policy."
+msgid "By upgrading you agree to the Terms of Service and the Privacy Policy."
 msgstr ""
 
 #: ui/screens/installer.slint
@@ -1227,6 +1231,10 @@ msgid "Generals Online is a community project. It is not affiliated with or endo
 msgstr ""
 
 #: ui/screens/installer.slint
+msgid "Generals Online is free community software, provided \"as is\" without warranty of any kind. Use it at your own risk."
+msgstr ""
+
+#: ui/screens/installer.slint
 msgid "Generals Online runs on your own copies of the games."
 msgstr ""
 
@@ -1256,10 +1264,6 @@ msgstr ""
 
 #: ui/screens/installer.slint
 msgid "Launcher {}"
-msgstr ""
-
-#: ui/screens/installer.slint
-msgid "License Agreement"
 msgstr ""
 
 #: ui/screens/installer.slint

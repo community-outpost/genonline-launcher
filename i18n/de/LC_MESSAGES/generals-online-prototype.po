@@ -491,6 +491,10 @@ msgid "Checking the service…"
 msgstr "Dienst wird geprüft…"
 
 #: src/text.rs
+msgid "Choose an anti-cheat to continue."
+msgstr "Wähle einen Anti-Cheat, um fortzufahren."
+
+#: src/text.rs
 msgid "Close Zero Hour before changing Easy Anti-Cheat."
 msgstr "Schließe Zero Hour, bevor du Easy Anti-Cheat änderst."
 
@@ -1164,12 +1168,12 @@ msgid "Built into the game client. Nothing extra to install."
 msgstr "In den Spiel-Client eingebaut. Es wird nichts zusätzlich installiert."
 
 #: ui/screens/installer.slint
-msgid "By installing you agree to the Generals Online License Agreement, Terms of Service and Privacy Policy."
-msgstr "Mit der Installation stimmst du der Generals Online Lizenzvereinbarung, den Nutzungsbedingungen und der Datenschutzerklärung zu."
+msgid "By installing you agree to the Terms of Service and the Privacy Policy."
+msgstr "Mit der Installation stimmst du den Nutzungsbedingungen und der Datenschutzerklärung zu."
 
 #: ui/screens/installer.slint
-msgid "By upgrading you agree to the Generals Online License Agreement, Terms of Service and Privacy Policy."
-msgstr "Mit dem Upgrade stimmst du der Generals Online Lizenzvereinbarung, den Nutzungsbedingungen und der Datenschutzerklärung zu."
+msgid "By upgrading you agree to the Terms of Service and the Privacy Policy."
+msgstr "Mit dem Upgrade stimmst du den Nutzungsbedingungen und der Datenschutzerklärung zu."
 
 #: ui/screens/installer.slint
 msgid "CHOOSE YOUR ANTI-CHEAT"
@@ -1228,6 +1232,10 @@ msgid "Generals Online is a community project. It is not affiliated with or endo
 msgstr "Generals Online ist ein Community-Projekt. Es steht in keiner Verbindung zu Electronic Arts und wird nicht von Electronic Arts unterstützt."
 
 #: ui/screens/installer.slint
+msgid "Generals Online is free community software, provided \"as is\" without warranty of any kind. Use it at your own risk."
+msgstr "Generals Online ist kostenlose Community-Software und wird „wie besehen“ ohne jegliche Gewährleistung bereitgestellt. Die Nutzung erfolgt auf eigenes Risiko."
+
+#: ui/screens/installer.slint
 msgid "Generals Online runs on your own copies of the games."
 msgstr "Generals Online läuft mit deinen eigenen Spielkopien."
 
@@ -1258,10 +1266,6 @@ msgstr "Sprache"
 #: ui/screens/installer.slint
 msgid "Launcher {}"
 msgstr "Launcher {}"
-
-#: ui/screens/installer.slint
-msgid "License Agreement"
-msgstr "Lizenzvereinbarung"
 
 #: ui/screens/installer.slint
 msgid "Next"

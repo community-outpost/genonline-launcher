@@ -63,6 +63,8 @@ pub enum Validation {
     MissingGeneralsFiles,
     /// Games step: no game is set up (none found, or every found one switched off).
     NoGameSelected,
+    /// Anti-cheat step: neither card is picked.
+    AntiCheatRequired,
     InvalidStage,
 }
 
@@ -631,6 +633,11 @@ impl Session {
         self.anticheat() == AntiCheat::Easy || self.eos_p2p
     }
 
+    /// The card index of the anti-cheat step: -1 while nothing is picked (the player chooses).
+    pub fn anticheat_index(&self) -> i32 {
+        self.anticheat.map_or(-1, |choice| choice.index())
+    }
+
     /// A card of the anti-cheat step was picked.
     pub fn set_anticheat(&mut self, choice: AntiCheat) {
         self.anticheat = Some(choice);
@@ -743,7 +750,12 @@ impl Session {
                 }
                 Stage::AntiCheat
             }
-            Stage::AntiCheat => Stage::Ready,
+            Stage::AntiCheat => {
+                if self.anticheat.is_none() {
+                    return Err(Validation::AntiCheatRequired);
+                }
+                Stage::Ready
+            }
             _ => return Err(Validation::InvalidStage),
         };
         Ok(())
@@ -1601,9 +1613,10 @@ mod tests {
         s
     }
 
-    /// The anti-cheat step with Easy Anti-Cheat (the default): on to Review.
+    /// The anti-cheat step with Easy Anti-Cheat picked: on to Review.
     fn past_anticheat(s: &mut Session) {
         assert_eq!(s.stage, Stage::AntiCheat);
+        s.set_anticheat(AntiCheat::Easy);
         s.advance().unwrap();
         assert_eq!(s.stage, Stage::Ready);
     }
@@ -1615,8 +1628,12 @@ mod tests {
         s.set_game_directory(&zh.path().to_string_lossy());
         s.advance().unwrap();
         assert_eq!(s.stage, Stage::AntiCheat);
-        // Easy Anti-Cheat is the default; the agreement is accepted at Install, not here.
-        assert_eq!(s.anticheat(), AntiCheat::Easy);
+        // The player picks: nothing is preselected on a fresh setup, and Next waits for the pick.
+        assert_eq!(s.anticheat_index(), -1);
+        assert_eq!(s.advance(), Err(Validation::AntiCheatRequired));
+        assert_eq!(s.stage, Stage::AntiCheat);
+        s.set_anticheat(AntiCheat::Easy);
+        assert_eq!(s.anticheat_index(), 0);
         s.advance().unwrap();
         assert_eq!(s.stage, Stage::Ready);
         // Back from Review returns to the anti-cheat step with the choice kept, then to Games.

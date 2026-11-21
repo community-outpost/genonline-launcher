@@ -91,6 +91,19 @@ damages, or for lost stats, rankings or data. Nothing in these Terms limits liab
 limited by law, including for death or personal injury caused by negligence, for fraud or intent, or
 your statutory rights as a consumer.
 
+8.3. **The software is provided "as is".** Generals Online is free software made by volunteers. It
+comes without warranty of any kind, express or implied, and the people who make and distribute it are
+not responsible for its state or performance, or for damages from its use, to the fullest extent the
+law allows. This does not limit what section 8.2 says the law does not allow to be limited.
+
+8.4. **Epic Online Services and Easy Anti-Cheat are provided "as is".** Epic, its licensors and its and
+their affiliates make no representations or warranties and give no conditions of any kind, express or
+implied, about the Epic software and services included in or used by Generals Online ("Epic
+Materials"), and have no liability to you of any kind arising from or related to the Epic Materials.
+We make no representations or warranties, give no conditions and accept no liability on Epic's behalf
+about the Epic Materials. Epic's licenses and notices come with Generals Online and are shown in the
+launcher under Options > About > Licenses.
+
 ## 9. Ending and changes
 
 9.1. You may stop using the Services at any time, and ask us to delete your account (see the Privacy

@@ -481,7 +481,7 @@ fn checked(app: &App, role: AccessibleRole, label: &str) -> Option<bool> {
 }
 
 #[test]
-fn the_anticheat_step_offers_two_cards_easy_anticheat_first_and_checked() {
+fn the_anticheat_step_offers_two_cards_easy_anticheat_first_and_nothing_picked() {
     let app = anticheat();
     assert!(has_text(&app, "CHOOSE YOUR ANTI-CHEAT"));
     assert!(has_text(
@@ -491,8 +491,11 @@ fn the_anticheat_step_offers_two_cards_easy_anticheat_first_and_checked() {
     let eac = one(&app, AccessibleRole::RadioButton, EAC);
     let go = one(&app, AccessibleRole::RadioButton, GO_AC);
     assert!(eac.absolute_position().x < go.absolute_position().x);
-    assert_eq!(eac.accessible_checked(), Some(true));
+    // The player chooses: neither card is picked, Easy Anti-Cheat is the larger one.
+    assert_eq!(eac.accessible_checked(), Some(false));
     assert_eq!(go.accessible_checked(), Some(false));
+    assert!(eac.size().width > go.size().width);
+    assert!(!next_enabled(&app));
     for text in [
         "Recommended",
         "Epic's anti-cheat service. Installs a small Windows service.",
@@ -515,10 +518,10 @@ fn the_anticheat_cards_follow_the_reading_direction() {
 }
 
 #[test]
-fn either_anticheat_goes_on_without_terms() {
-    // The agreements are accepted once, at Install: the anti-cheat step asks for nothing.
+fn either_anticheat_goes_on_once_picked_and_without_terms() {
+    // The agreements are accepted once, at Install: the anti-cheat step asks for the pick only.
     let app = anticheat();
-    assert_eq!(app.get_setup_anticheat(), 0);
+    assert_eq!(app.get_setup_anticheat(), -1);
     assert!(
         labelled(
             &app,
@@ -527,6 +530,9 @@ fn either_anticheat_goes_on_without_terms() {
         )
         .is_empty()
     );
+    assert!(!next_enabled(&app));
+    one(&app, AccessibleRole::RadioButton, EAC).invoke_accessible_default_action();
+    assert_eq!(checked(&app, AccessibleRole::RadioButton, EAC), Some(true));
     assert!(next_enabled(&app));
     one(&app, AccessibleRole::RadioButton, GO_AC).invoke_accessible_default_action();
     assert_eq!(
@@ -745,15 +751,19 @@ fn install_accepts_the_agreements_and_links_each_one() {
     let app = ready(both_found(), eac_both());
     assert!(has_text(
         &app,
-        "By installing you agree to the Generals Online License Agreement, Terms of Service and Privacy Policy."
+        "By installing you agree to the Terms of Service and the Privacy Policy."
+    ));
+    assert!(has_text(
+        &app,
+        "Generals Online is free community software, provided \"as is\" without warranty of any kind. Use it at your own risk."
     ));
     let opened = Rc::new(std::cell::RefCell::new(Vec::new()));
     let log = opened.clone();
     app.on_open_agreement(move |index| log.borrow_mut().push(index));
-    for label in ["License Agreement", "Terms of Service", "Privacy Policy"] {
+    for label in ["Terms of Service", "Privacy Policy"] {
         one(&app, AccessibleRole::Button, label).invoke_accessible_default_action();
     }
-    assert_eq!(*opened.borrow(), [0, 1, 2]);
+    assert_eq!(*opened.borrow(), [0, 1]);
 }
 
 #[test]

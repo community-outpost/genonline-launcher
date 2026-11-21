@@ -136,7 +136,7 @@ fn the_upgrade_ready_step_replaces_the_launcher_without_shortcut_switches() {
     assert!(has_text(&app, CRASH_TEXT));
     assert!(has_text(
         &app,
-        "By upgrading you agree to the Generals Online License Agreement, Terms of Service and Privacy Policy."
+        "By upgrading you agree to the Terms of Service and the Privacy Policy."
     ));
     one(&app, AccessibleRole::Button, "Privacy Policy");
     // Upgrade (with the shield), not Install; Back returns to Welcome.

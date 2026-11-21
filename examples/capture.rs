@@ -394,6 +394,7 @@ const LOCALIZED: &[&str] = &[
     "game-location-both",
     "game-location-menu",
     "anticheat",
+    "anticheat-none",
     "anticheat-go",
     "anticheat-go-eos-off",
     "ready",
@@ -927,6 +928,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Shot {
             name: "anticheat",
             stage: 2,
+            ..BASE
+        },
+        Shot {
+            name: "anticheat-none",
+            stage: 2,
+            anticheat: -1,
             ..BASE
         },
         Shot {
