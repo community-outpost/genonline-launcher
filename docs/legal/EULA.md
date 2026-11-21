@@ -21,7 +21,7 @@ under that license. You may use, study, share and change them under the GPL's te
 1.2. The source code is available at:
 
 - launcher: https://github.com/community-outpost/GenOnlineLauncher
-- game client: [link]
+- game client: https://github.com/community-outpost/genonline-client
 
 1.3. **Nothing in this agreement limits the rights the GPL gives you.** If this agreement and the
 GPL ever differ for GPL-covered code, the GPL wins.
