@@ -795,7 +795,7 @@ fn the_agreement_links_open_the_terms_and_the_privacy_policy() {
     let opened = Rc::new(std::cell::RefCell::new(Vec::new()));
     let log = opened.clone();
     app.on_open_agreement(move |index| log.borrow_mut().push(index));
-    for label in ["Terms of Service", "Privacy Policy"] {
+    for label in ["Code of Conduct", "Privacy Policy"] {
         one(&app, AccessibleRole::Button, label).invoke_accessible_default_action();
     }
     assert_eq!(*opened.borrow(), [0, 1]);

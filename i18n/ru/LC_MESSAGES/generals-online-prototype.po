@@ -1191,6 +1191,10 @@ msgstr "Отмена"
 msgid "Change folder…"
 msgstr "Сменить папку…"
 
+#: ui/screens/installer.slint
+msgid "Code of Conduct"
+msgstr "Кодекс поведения"
+
 #: ui/screens/installer.slint ui/screens/options.slint
 msgid "Connects you through Epic's relay when a direct connection to another player fails."
 msgstr "Соединяет через ретранслятор Epic, если не удаётся напрямую подключиться к другому игроку."
@@ -1382,10 +1386,6 @@ msgstr "Некоторые файлы INI не удалось перенести
 #: ui/screens/installer.slint
 msgid "Start menu shortcut"
 msgstr "Ярлык в меню «Пуск»"
-
-#: ui/screens/installer.slint
-msgid "Terms of Service"
-msgstr "Условия использования"
 
 #: ui/screens/installer.slint
 msgid "The new launcher replaces the old one. Your games, settings and anti-cheat choice stay as they are."

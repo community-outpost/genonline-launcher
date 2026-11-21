@@ -1186,6 +1186,10 @@ msgstr ""
 msgid "Change folder…"
 msgstr ""
 
+#: ui/screens/installer.slint
+msgid "Code of Conduct"
+msgstr ""
+
 #: ui/screens/installer.slint ui/screens/options.slint
 msgid "Connects you through Epic's relay when a direct connection to another player fails."
 msgstr ""
@@ -1376,10 +1380,6 @@ msgstr ""
 
 #: ui/screens/installer.slint
 msgid "Start menu shortcut"
-msgstr ""
-
-#: ui/screens/installer.slint
-msgid "Terms of Service"
 msgstr ""
 
 #: ui/screens/installer.slint

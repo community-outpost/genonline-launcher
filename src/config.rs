@@ -48,6 +48,16 @@ pub struct UpdaterSettings {
     pub game_runtime: GameRuntime,
     pub uninstall_cleanup: UninstallCleanup,
     pub community_patch: CommunityPatch,
+    /// The legal pages setup links to, served by the account service.
+    pub legal_pages: LegalPages,
+}
+
+/// Where the pages setup's Agreement step links to are published. For now the website's Code of
+/// Conduct and Privacy Policy; the account service also serves `/legal/terms` and `/legal/privacy`.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct LegalPages {
+    pub conduct_url: String,
+    pub privacy_url: String,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -402,6 +412,9 @@ impl UpdaterSettings {
             validate_relative_path(path, "uninstall documents path", false)?;
         }
 
+        validate_https_url(&self.legal_pages.conduct_url, "Code of Conduct URL")?;
+        validate_https_url(&self.legal_pages.privacy_url, "Privacy Policy URL")?;
+
         let patch = &self.community_patch;
         if patch.display_name.trim().is_empty() {
             return invalid("The Community Patch configuration is incomplete");
@@ -685,6 +698,17 @@ mod tests {
                 .validate()
                 .is_err()
         );
+    }
+
+    #[test]
+    fn the_legal_pages_must_be_https() {
+        let s = settings();
+        assert!(s.legal_pages.conduct_url.ends_with("/codeofconduct"));
+        assert!(s.legal_pages.privacy_url.ends_with("/privacypolicy"));
+        for key in ["conduct_url", "privacy_url"] {
+            let s = mutated(|v| v["legal_pages"][key] = serde_json::json!("http://x/legal"));
+            assert!(s.validate().is_err(), "{key}");
+        }
     }
 
     #[test]

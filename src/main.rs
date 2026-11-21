@@ -2845,13 +2845,17 @@ fn wire_launcher(ui: &App, state: &State) {
         }
     });
 
-    ui.on_open_agreement(|index| {
-        let url = usize::try_from(index)
-            .ok()
-            .and_then(|i| shell::AGREEMENT_URLS.get(i));
-        if let Some(url) = url
-            && let Err(error) = shell::open_url(url)
-        {
+    // Setup's links: 0 the Code of Conduct, 1 the Privacy Policy (`legal_pages` of the
+    // configuration).
+    let shared = state.clone();
+    ui.on_open_agreement(move |index| {
+        let pages = shared.borrow().updater.legal_pages.clone();
+        let url = if index == 0 {
+            pages.conduct_url
+        } else {
+            pages.privacy_url
+        };
+        if let Err(error) = shell::open_url(&url) {
             log::warning("Setup", &format!("Could not open {url}: {error}"));
         }
     });

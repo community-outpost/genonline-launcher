@@ -218,7 +218,7 @@ Finished shows the recorded one, none when none was recorded) and the old
    `THIRD_PARTY_NOTICES.txt` next to the launcher, the client's own notice files in its package,
    and the launcher's Settings › About (Appropriate Legal Notices, GPL v3 section 5(d)), which
    shows the launcher's and the installed client's notices and links each to its source on
-   `playgenerals.online/source`. The only acceptance is the Agreement step right after Welcome: the License Agreement (`docs/legal/EULA.md`) in full in a scrollable box and a checkbox "I have read and accept the License Agreement" that Next waits for, with links to the Terms of Service and Privacy Policy. It carries the Epic disclaimer the EOS Developer Agreement (3.1(c)) requires, so no separate Easy Anti-Cheat acceptance is shown. Install records the version and time in `settings.launcher.json` (`agreement`).
+   `playgenerals.online/source`. The only acceptance is the Agreement step right after Welcome: the License Agreement (`docs/legal/EULA.md`) in full in a scrollable box and a checkbox "I have read and accept the License Agreement" that Next waits for, with links to the Code of Conduct and the Privacy Policy (`legal_pages` in `config/updater.settings.json`, the website pages for now). It carries the Epic disclaimer the EOS Developer Agreement (3.1(c)) requires, so no separate Easy Anti-Cheat acceptance is shown. Install records the version and time in `settings.launcher.json` (`agreement`).
 2. **Games.** Generals and Zero Hour are both supported from launch. Each game is one row, Generals
    first: on the left its faction box art (USA for Generals, GLA for Zero Hour) with the emblem; on
    the right "COMMAND & CONQUER" over the title (GENERALS, GENERALS – ZERO HOUR) and an info box of

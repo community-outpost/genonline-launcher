@@ -138,6 +138,10 @@
       "GeneralsOnlineScreenshots"
     ]
   },
+  "legal_pages": {
+    "conduct_url": "https://www.playgenerals.online/codeofconduct",
+    "privacy_url": "https://www.playgenerals.online/privacypolicy"
+  },
   "community_patch": {
     "display_name": "Community Patch",
     "file": "GeneralsOnlineGameData/500_900_CommunityPatch_CoreINI.big",

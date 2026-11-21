@@ -1236,10 +1236,10 @@ export component InstallerScreen inherits Rectangle {
                                     checked <=> root.agreement-accepted;
                                     text: @tr("I have read and accept the License Agreement");
                                 }
-                                // In reading order: the terms at the start edge.
+                                // In reading order: the code of conduct at the start edge.
                                 for pos in 2: LinkText {
                                     property <int> i: Locale.rtl ? 1 - pos : pos;
-                                    text: self.i == 0 ? @tr("Terms of Service") : @tr("Privacy Policy");
+                                    text: self.i == 0 ? @tr("Code of Conduct") : @tr("Privacy Policy");
                                     clicked => { root.open-agreement(self.i); }
                                 }
                             }

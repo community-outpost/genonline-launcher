@@ -8,7 +8,7 @@
 Generals Online is free, open-source software made by volunteers: the Generals Online project
 ("we", "us"). This agreement explains what you get when you install it, the parts that are not
 open source, and what Setup does to your computer. It is short on purpose. Playing online is
-covered by our Terms of Service, and data by our Privacy Policy.
+covered by our Code of Conduct, and data by our Privacy Policy.
 
 By ticking the box on this page, you agree to this agreement. Setup does not go on without it.
 
