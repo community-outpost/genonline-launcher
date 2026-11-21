@@ -6,6 +6,7 @@ import { Checkbox } from "../components/field.slint";
 import { Switch } from "../components/switch.slint";
 import { IconLabel } from "../components/iconlabel.slint";
 import { ProgressBar } from "../components/surface.slint";
+import { Section, SettingRow } from "../components/settings.slint";
 import { GameRow, ReadyRow } from "../types.slint";
 import { TitleBar, Chrome } from "../components/window.slint";
 import { Dialog, DialogButton, DialogSwitch } from "../components/dialog.slint";
@@ -743,7 +744,7 @@ component ReadyLine inherits Rectangle {
     private property <length> status-w: root.data.status != "" ? status.preferred-width + 12px : 0px;
     private property <length> badge-w: root.data.admin ? badge.width + 10px : 0px;
     private property <length> text-w: root.width - 48px - 14px - root.status-w - root.badge-w;
-    height: 34px;
+    height: 40px;
     // The number dot.
     Rectangle {
         x: Locale.start-x(14px, self.width, parent.width);
@@ -775,7 +776,7 @@ component ReadyLine inherits Rectangle {
     }
     Text {
         x: Locale.start-x(48px, self.width, parent.width);
-        y: root.data.note != "" ? 1px : 0px;
+        y: root.data.note != "" ? 3px : 0px;
         width: root.text-w;
         height: root.data.note != "" ? 18px : parent.height;
         text: root.data.name;
@@ -787,7 +788,7 @@ component ReadyLine inherits Rectangle {
     }
     if root.data.note != "": Text {
         x: Locale.start-x(48px, self.width, parent.width);
-        y: 18px;
+        y: 21px;
         width: root.text-w;
         text: root.data.note;
         horizontal-alignment: Locale.start;
@@ -1273,16 +1274,16 @@ export component InstallerScreen inherits Rectangle {
                             // Only when shown: its spacing would add an empty gap.
                             if root.error-message != "": ErrorPlate { message: root.error-message; }
                         }
-                        // Ready: what setup will do (always shown, in install order), the shortcut
-                        // and crash report switches and the privacy policy.
+                        // Ready: what setup will do (always shown, in install order), the options as settings
+                        // rows, and the acceptance line at the bottom, next to Install.
                         if root.stage == 3: VerticalLayout {
                             padding-left: 36px;
                             padding-right: 36px;
                             padding-top: 20px;
-                            padding-bottom: 10px;
-                            spacing: 10px;
-                            alignment: start;
+                            padding-bottom: 16px;
+                            spacing: 20px;
                             VerticalLayout {
+                                vertical-stretch: 0;
                                 spacing: 4px;
                                 Text {
                                     text: root.upgrade ? @tr("READY TO UPGRADE") : @tr("READY TO INSTALL");
@@ -1303,62 +1304,89 @@ export component InstallerScreen inherits Rectangle {
                             }
                             // An upgrade lists no game, so it says what changes.
                             if root.upgrade: IconLine {
+                                vertical-stretch: 0;
                                 icon: "check";
                                 tint: Theme.green;
                                 text: @tr("Setup will replace the old launcher with the new one.");
                                 text-color: Theme.nav;
                             }
-                            Rectangle {
+                            Section {
                                 vertical-stretch: 0;
-                                border-radius: 8px;
-                                border-width: 1px;
-                                border-color: Theme.plate-ring;
-                                background: @linear-gradient(180deg, Theme.surface 0%, Theme.panel 100%);
-                                accessible-role: list;
-                                VerticalLayout {
-                                    for step[i] in root.ready-steps: ReadyLine {
-                                        data: step;
-                                        number: i + 1;
-                                        last: i == root.ready-steps.length - 1;
-                                    }
+                                title: @tr("What setup will do");
+                                Rectangle {
+                                    height: 8px;
                                 }
-                            }
-                            if root.offer-shortcuts: HorizontalLayout {
-                                spacing: 24px;
-                                // In reading order: the desktop shortcut at the start edge.
-                                for pos in 2: SwitchRow {
-                                    property <int> i: Locale.rtl ? 1 - pos : pos;
-                                    horizontal-stretch: 1;
-                                    text: self.i == 0 ? @tr("Desktop shortcut") : @tr("Start menu shortcut");
-                                    checked: self.i == 0 ? root.desktop-shortcut : root.start-menu-shortcut;
-                                    toggled(on) => {
-                                        if (self.i == 0) {
-                                            root.desktop-shortcut = on;
-                                        } else {
-                                            root.start-menu-shortcut = on;
+                                Rectangle {
+                                    border-radius: 8px;
+                                    border-width: 1px;
+                                    border-color: Theme.plate-ring;
+                                    background: @linear-gradient(180deg, Theme.surface 0%, Theme.panel 100%);
+                                    accessible-role: list;
+                                    VerticalLayout {
+                                        for step[i] in root.ready-steps: ReadyLine {
+                                            data: step;
+                                            number: i + 1;
+                                            last: i == root.ready-steps.length - 1;
                                         }
                                     }
                                 }
                             }
-                            SwitchRow {
-                                text: @tr("Send crash reports");
-                                description: @tr("Helps fix crashes in the launcher and the game. No account name is sent.");
-                                checked: root.send-crash-reports;
-                                toggled(on) => { root.send-crash-reports = on; }
+                            Section {
+                                vertical-stretch: 0;
+                                title: @tr("Options");
+                                if root.offer-shortcuts: SettingRow {
+                                    label: @tr("Desktop shortcut");
+                                    control-width: 36px;
+                                    Switch {
+                                        label: @tr("Desktop shortcut");
+                                        checked: root.desktop-shortcut;
+                                        toggled(on) => { root.desktop-shortcut = on; }
+                                    }
+                                }
+                                if root.offer-shortcuts: SettingRow {
+                                    label: @tr("Start menu shortcut");
+                                    control-width: 36px;
+                                    Switch {
+                                        label: @tr("Start menu shortcut");
+                                        checked: root.start-menu-shortcut;
+                                        toggled(on) => { root.start-menu-shortcut = on; }
+                                    }
+                                }
+                                SettingRow {
+                                    label: @tr("Send crash reports");
+                                    hint: @tr("Helps fix crashes in the launcher and the game. No account name is sent.");
+                                    control-width: 36px;
+                                    last: true;
+                                    Switch {
+                                        label: @tr("Send crash reports");
+                                        checked: root.send-crash-reports;
+                                        toggled(on) => { root.send-crash-reports = on; }
+                                    }
+                                }
                             }
-                            // Clicking Install or Upgrade accepts the agreements (docs/legal).
+                            // Only when shown: its spacing would add an empty gap.
+                            if root.error-message != "": ErrorPlate {
+                                vertical-stretch: 0;
+                                message: root.error-message;
+                            }
+                            Rectangle {
+                                vertical-stretch: 1;
+                            }
+                            // Clicking Install or Upgrade accepts the agreements (docs/legal), so the
+                            // line sits right above the button bar.
                             VerticalLayout {
-                                spacing: 4px;
+                                vertical-stretch: 0;
+                                spacing: 6px;
                                 Text {
                                     text: root.upgrade ? @tr("By upgrading you agree to the Generals Online License Agreement, Terms of Service and Privacy Policy.")
                                         : @tr("By installing you agree to the Generals Online License Agreement, Terms of Service and Privacy Policy.");
                                     horizontal-alignment: Locale.start;
-                                    color: Theme.muted;
-                                    font-size: 12px;
+                                    color: Theme.nav;
+                                    font-size: 13px;
                                     wrap: word-wrap;
                                 }
                                 HorizontalLayout {
-                                    spacing: 16px;
+                                    spacing: 20px;
                                     alignment: Locale.pack-start;
                                     // In reading order: the license at the start edge.
                                     for pos in 3: LinkText {
@@ -1368,8 +1396,6 @@ export component InstallerScreen inherits Rectangle {
                                     }
                                 }
                             }
-                            // Only when shown: its spacing would add an empty gap.
-                            if root.error-message != "": ErrorPlate { message: root.error-message; }
                         }
                         // Installing: one progress bar with the item being worked on, and the Ready
                         // list with a state per line.

@@ -1295,6 +1295,10 @@ msgstr "Открыть Generals Online"
 msgid "Open source · GPL v3"
 msgstr "Открытый исходный код · GPL v3"
 
+#: ui/screens/installer.slint ui/screens/launcher.slint
+msgid "Options"
+msgstr "Настройки"
+
 #: ui/screens/installer.slint
 msgid "Pick at least one game folder to continue."
 msgstr "Выберите хотя бы одну папку с игрой, чтобы продолжить."
@@ -1404,6 +1408,10 @@ msgid "Welcome"
 msgstr "Начало"
 
 #: ui/screens/installer.slint
+msgid "What setup will do"
+msgstr "Что сделает установщик"
+
+#: ui/screens/installer.slint
 msgid "Windows asks for administrator permission once"
 msgstr "Windows один раз запросит права администратора"
 
@@ -1447,10 +1455,6 @@ msgstr "Присоединяйтесь к нам в Discord"
 #: ui/screens/launcher.slint
 msgid "Live"
 msgstr "Основной"
-
-#: ui/screens/launcher.slint
-msgid "Options"
-msgstr "Настройки"
 
 #: ui/screens/launcher.slint
 msgid "Patch notes"

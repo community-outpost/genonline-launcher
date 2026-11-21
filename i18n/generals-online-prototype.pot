@@ -1290,6 +1290,10 @@ msgstr ""
 msgid "Open source · GPL v3"
 msgstr ""
 
+#: ui/screens/installer.slint ui/screens/launcher.slint
+msgid "Options"
+msgstr ""
+
 #: ui/screens/installer.slint
 msgid "Pick at least one game folder to continue."
 msgstr ""
@@ -1399,6 +1403,10 @@ msgid "Welcome"
 msgstr ""
 
 #: ui/screens/installer.slint
+msgid "What setup will do"
+msgstr ""
+
+#: ui/screens/installer.slint
 msgid "Windows asks for administrator permission once"
 msgstr ""
 
@@ -1441,10 +1449,6 @@ msgstr ""
 
 #: ui/screens/launcher.slint
 msgid "Live"
-msgstr ""
-
-#: ui/screens/launcher.slint
-msgid "Options"
 msgstr ""
 
 #: ui/screens/launcher.slint

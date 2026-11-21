@@ -1307,6 +1307,10 @@ msgstr "فتح Generals Online"
 msgid "Open source · GPL v3"
 msgstr "مفتوح المصدر · GPL v3"
 
+#: ui/screens/installer.slint ui/screens/launcher.slint
+msgid "Options"
+msgstr "الإعدادات"
+
 #: ui/screens/installer.slint
 msgid "Pick at least one game folder to continue."
 msgstr "اختر مجلد لعبة واحدًا على الأقل للمتابعة."
@@ -1416,6 +1420,10 @@ msgid "Welcome"
 msgstr "مرحبًا"
 
 #: ui/screens/installer.slint
+msgid "What setup will do"
+msgstr "ما سيفعله برنامج الإعداد"
+
+#: ui/screens/installer.slint
 msgid "Windows asks for administrator permission once"
 msgstr "سيطلب Windows صلاحيات المسؤول مرة واحدة"
 
@@ -1459,10 +1467,6 @@ msgstr "انضم إلينا على Discord"
 #: ui/screens/launcher.slint
 msgid "Live"
 msgstr "الرسمي"
-
-#: ui/screens/launcher.slint
-msgid "Options"
-msgstr "الإعدادات"
 
 #: ui/screens/launcher.slint
 msgid "Patch notes"
