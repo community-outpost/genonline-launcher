@@ -6,11 +6,12 @@
 use crate::{
     anticheat,
     config::UpdaterSettings,
+    datapacks,
     detect::{self, DirectoryError, Origin},
-    display, fsutil,
+    display, exemeta, fsutil,
     i18n::Language,
     inicheck::RetailHealth,
-    legacy, log,
+    layout, legacy, log,
     paths::AppPaths,
     process::{
         self, LaunchError, LaunchInputs, LaunchOptions, LaunchPlan, ProcessTable, SessionTracker,
@@ -18,7 +19,7 @@ use crate::{
     },
     restart,
     settings::{
-        client::read_client_anticheat,
+        client::{self, read_client_anticheat},
         ini::IniDocument,
         json::{Channel, ClientsConfig, GameSettingsFile, LauncherSettingsFile, SettingsError},
     },
@@ -1198,6 +1199,46 @@ impl LauncherState {
         Ok(())
     }
 
+    /// Before Play: writes `network.environment` and the ordered `data.include` of the client in
+    /// the game folder into settings.client.json. The game is not running here. Problems are
+    /// logged and the launch goes on with the file as it is.
+    pub fn write_client_settings(&self, paths: &AppPaths) {
+        let Some(folder) = installed_client(paths, self.game, &self.game_dir) else {
+            return;
+        };
+        let settings = paths.client_json();
+        let environment = if self.use_test_client() {
+            client::Environment::Test
+        } else {
+            client::Environment::Live
+        };
+        if let Err(error) = client::save_environment(&settings, environment, false) {
+            log::warning("Settings", &format!("Could not write network.environment: {error}"));
+        }
+        let Ok(info) = exemeta::read(&folder.join(self.game.client_exe())) else {
+            return;
+        };
+        let Some(baseline) = info.baseline_data_pack.as_deref().map(baseline_version) else {
+            return;
+        };
+        let selection = datapacks::Selection {
+            user: Vec::new(),
+            baseline_version: baseline.to_owned(),
+            community_patch: community_patch_enabled_in(&paths.settings_json())
+                .then(|| datapacks::newest(&folder, datapacks::COMMUNITY_PATCH))
+                .flatten(),
+        };
+        let include = datapacks::include_list(self.game, &folder, &selection);
+        let baseline_file = layout::data_dir(&folder)
+            .join(datapacks::baseline(self.game, baseline).file_name());
+        if !baseline_file.is_file() {
+            return;
+        }
+        if let Err(error) = datapacks::apply_include(&settings, &folder, &include, false) {
+            log::warning("Settings", &format!("Could not write data.include: {error}"));
+        }
+    }
+
     /// Resolves the launch (exe choice, EAC, pending restart, arguments) without starting it.
     pub fn plan_play(
         &self,
@@ -1327,6 +1368,13 @@ pub struct Home {
     pub eac_launcher: Option<process::EacLauncherFile>,
 }
 
+/// The version in the exe's `GenOnlineBaselineDataPack`: the value may also carry a `name@`
+/// prefix and the `.gpk` suffix.
+fn baseline_version(value: &str) -> &str {
+    let version = value.rsplit('@').next().unwrap_or(value);
+    version.strip_suffix(".gpk").unwrap_or(version)
+}
+
 /// `use_community_data_patch` of the `settings.json` at `path` (true when it cannot be read).
 pub fn community_patch_enabled_in(path: &Path) -> bool {
     version::community_patch_enabled(GameSettingsFile::try_load(path).ok().flatten().as_ref())
@@ -1390,8 +1438,15 @@ pub fn gather_home(
         &provider,
         crate::settings::client::read_eos_p2p(&paths.client_json()),
     );
+    // The release of the client in the game folder is in its exe resource (S19).
+    let release = client
+        .as_ref()
+        .and_then(|folder| exemeta::read(&folder.join(game.client_exe())).ok())
+        .filter(|info| info.numeric != [0; 4])
+        .map(|info| info.release())
+        .or(facts.release);
     Home {
-        release: facts.release,
+        release,
         patch: facts.patch,
         patch_enabled: version::community_patch_enabled(settings.as_ref()),
         anticheat_provider: provider,
@@ -2578,6 +2633,33 @@ mod tests {
         assert_eq!(plan.working_dir, game.path());
         assert!(plan.args.iter().any(|a| a == game.path().as_os_str()));
         assert!(!plan.args.iter().any(|a| a == "-packs"));
+    }
+
+    #[test]
+    fn play_writes_the_environment_of_the_selected_client() {
+        let game = game();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let client = paths.local_root().join("zerohour");
+        fs::create_dir_all(&client).unwrap();
+        fs::write(client.join("genonline_zerohour.exe"), "inert").unwrap();
+        let mut state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
+        state.write_client_settings(&paths);
+        let text = fs::read_to_string(paths.client_json()).unwrap();
+        assert!(text.contains("\"environment\": \"live\""), "{text}");
+
+        // Without an installed client nothing is written.
+        let other = tempfile::tempdir().unwrap();
+        let none = AppPaths::with_data_dir(other.path());
+        state.write_client_settings(&none);
+        assert!(!none.client_json().exists());
+    }
+
+    #[test]
+    fn the_baseline_version_may_carry_a_name_and_an_extension() {
+        for value in ["2026.11.0", "genonline_zerohour@2026.11.0", "x@2026.11.0.gpk"] {
+            assert_eq!(baseline_version(value), "2026.11.0", "{value}");
+        }
     }
 
     #[test]

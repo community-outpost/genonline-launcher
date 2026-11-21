@@ -3046,6 +3046,7 @@ fn launch_game(ui: &App, shared: &State) {
         mapcache::repair_automatically(s.paths.documents_data(), false);
         // Offline (server unavailable) launches without Easy Anti-Cheat (spec 13.5). The client
         // of the game folder starts when one is installed, else the legacy client.
+        launcher.write_client_settings(&s.paths);
         let launched = launcher
             .plan_route(
                 &s.paths,

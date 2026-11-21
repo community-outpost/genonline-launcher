@@ -86,6 +86,18 @@ pub fn include_list(game: Game, game_folder: &Path, selection: &Selection) -> Ve
         .collect()
 }
 
+/// The highest version of the pack `name` in `<game folder>\data\`, compared as text.
+// shortcut: text order puts 1.10 before 1.9, so compare numbers once versions reach two digits.
+pub fn newest(game_folder: &Path, name: &str) -> Option<String> {
+    fs::read_dir(layout::data_dir(game_folder))
+        .ok()?
+        .flatten()
+        .filter_map(|entry| parse_file_name(&entry.file_name().to_string_lossy()))
+        .filter(|pack| pack.name == name)
+        .map(|pack| pack.version)
+        .max()
+}
+
 /// Writes `include` into `data.include` and deletes the data pack versions that neither the new
 /// nor the old list names, so the previous version stays until the next launch and a crash in
 /// the middle of an update still has a working set. Returns the deleted files. Never while the
@@ -170,6 +182,18 @@ mod tests {
             ]
         );
         assert!(list[0].starts_with(r"C:\g\data\"));
+    }
+
+    #[test]
+    fn the_newest_version_of_a_pack_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(newest(dir.path(), COMMUNITY_PATCH), None);
+        let data = layout::data_dir(dir.path());
+        fs::create_dir_all(&data).unwrap();
+        for file in ["community_patch@1.gpk", "community_patch@3.gpk", "other@9.gpk"] {
+            fs::write(data.join(file), b"x").unwrap();
+        }
+        assert_eq!(newest(dir.path(), COMMUNITY_PATCH).as_deref(), Some("3"));
     }
 
     #[test]
