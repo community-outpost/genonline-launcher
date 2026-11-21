@@ -470,24 +470,30 @@ impl LauncherSettingsFile {
         }
     }
 
-    /// Saves the file with the `ui` object that is on disk now: the UI state writer owns that key
-    /// and may have changed it since this copy was read.
+    /// Saves the file with the keys other writers own as they are on disk now: the UI state and the
+    /// recorded agreement may have changed since this copy was read.
     pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
         let mut file = self.clone();
-        let on_disk = fs::read(path)
+        let mut on_disk = fs::read(path)
             .ok()
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-            .and_then(|mut value| value.get_mut(UI_KEY).map(Value::take));
-        match on_disk {
-            Some(ui) => file.extra.insert(UI_KEY.to_owned(), ui),
-            None => file.extra.remove(UI_KEY),
-        };
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+        for key in OTHER_WRITERS_KEYS {
+            match on_disk
+                .as_mut()
+                .and_then(|value| value.get_mut(key).map(Value::take))
+            {
+                Some(value) => file.extra.insert(key.to_owned(), value),
+                None => file.extra.remove(key),
+            };
+        }
         save_pretty(path, &file)
     }
 }
 
 /// The key of `settings.launcher.json` that holds the launcher's UI state.
 pub const UI_KEY: &str = "ui";
+/// The keys of `settings.launcher.json` that setup writes, not this type.
+const OTHER_WRITERS_KEYS: [&str; 2] = [UI_KEY, "agreement"];
 
 fn parse_object<T: serde::de::DeserializeOwned + Default>(text: &str) -> Result<T, SettingsError> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);

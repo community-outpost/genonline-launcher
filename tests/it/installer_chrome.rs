@@ -746,17 +746,52 @@ fn ready_offers_no_shortcut_switches_when_not_a_fresh_install() {
     one(&app, AccessibleRole::Switch, "Send crash reports");
 }
 
+/// The Agreement step (stage 8) with the text the launcher passes in.
+fn agreement() -> App {
+    platform();
+    let app = App::new().unwrap();
+    app.show().unwrap();
+    app.window().set_size(slint::LogicalSize::new(1120., 700.));
+    app.set_stage(8);
+    app.set_agreement_text(generals_online_prototype::app_state::agreement_text().into());
+    slint::platform::update_timers_and_animations();
+    app
+}
+
+const ACCEPT_LICENSE: &str = "I have read and accept the License Agreement";
+
 #[test]
-fn install_accepts_the_agreements_and_links_each_one() {
-    let app = ready(both_found(), eac_both());
+fn the_agreement_step_shows_the_text_and_needs_the_checkbox() {
+    let app = agreement();
+    assert!(has_text(&app, "LICENSE AGREEMENT"));
     assert!(has_text(
         &app,
-        "By installing you agree to the Terms of Service and the Privacy Policy."
+        "Please read it. You need to accept it to install."
     ));
-    assert!(has_text(
-        &app,
-        "Generals Online is free community software, provided \"as is\" without warranty of any kind. Use it at your own risk."
-    ));
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&app, "License Agreement text").count(),
+        1
+    );
+    assert_eq!(
+        checked(&app, AccessibleRole::Checkbox, ACCEPT_LICENSE),
+        Some(false)
+    );
+    assert!(!next_enabled(&app));
+    one(&app, AccessibleRole::Checkbox, ACCEPT_LICENSE).invoke_accessible_default_action();
+    assert!(app.get_agreement_accepted());
+    assert!(next_enabled(&app));
+    let advanced = Rc::new(Cell::new(false));
+    let a = advanced.clone();
+    app.on_advance(move || a.set(true));
+    one(&app, AccessibleRole::Button, "Next").invoke_accessible_default_action();
+    assert!(advanced.get());
+    // Back is offered, and the sidebar lists the step.
+    one(&app, AccessibleRole::Button, "Back");
+}
+
+#[test]
+fn the_agreement_links_open_the_terms_and_the_privacy_policy() {
+    let app = agreement();
     let opened = Rc::new(std::cell::RefCell::new(Vec::new()));
     let log = opened.clone();
     app.on_open_agreement(move |index| log.borrow_mut().push(index));

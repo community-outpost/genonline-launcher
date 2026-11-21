@@ -395,6 +395,10 @@ msgid "\"{name}\" in launcher.json is not a valid client executable. Use a plain
 msgstr "\"{name}\" in launcher.json ist keine gültige Client-Programmdatei. Verwende einen einfachen Dateinamen mit der Endung .exe."
 
 #: src/text.rs
+msgid "Accept the License Agreement to continue."
+msgstr "Akzeptiere die Lizenzvereinbarung, um fortzufahren."
+
+#: src/text.rs
 msgid "Administrator permission installs the runtime"
 msgstr "Die Administratorfreigabe installiert die Laufzeit"
 
@@ -1147,6 +1151,10 @@ msgstr "Administrator"
 msgid "Administrator permission was declined. Nothing was installed or changed."
 msgstr "Die Administratorberechtigung wurde abgelehnt. Es wurde nichts installiert oder geändert."
 
+#: ui/screens/installer.slint
+msgid "Agreement"
+msgstr "Vereinbarung"
+
 #: ui/screens/installer.slint ui/screens/options.slint
 msgid "Anti-cheat"
 msgstr "Anti-Cheat"
@@ -1166,14 +1174,6 @@ msgstr "Durchsuchen…"
 #: ui/screens/installer.slint
 msgid "Built into the game client. Nothing extra to install."
 msgstr "In den Spiel-Client eingebaut. Es wird nichts zusätzlich installiert."
-
-#: ui/screens/installer.slint
-msgid "By installing you agree to the Terms of Service and the Privacy Policy."
-msgstr "Mit der Installation stimmst du den Nutzungsbedingungen und der Datenschutzerklärung zu."
-
-#: ui/screens/installer.slint
-msgid "By upgrading you agree to the Terms of Service and the Privacy Policy."
-msgstr "Mit dem Upgrade stimmst du den Nutzungsbedingungen und der Datenschutzerklärung zu."
 
 #: ui/screens/installer.slint
 msgid "CHOOSE YOUR ANTI-CHEAT"
@@ -1232,10 +1232,6 @@ msgid "Generals Online is a community project. It is not affiliated with or endo
 msgstr "Generals Online ist ein Community-Projekt. Es steht in keiner Verbindung zu Electronic Arts und wird nicht von Electronic Arts unterstützt."
 
 #: ui/screens/installer.slint
-msgid "Generals Online is free community software, provided \"as is\" without warranty of any kind. Use it at your own risk."
-msgstr "Generals Online ist kostenlose Community-Software und wird „wie besehen“ ohne jegliche Gewährleistung bereitgestellt. Die Nutzung erfolgt auf eigenes Risiko."
-
-#: ui/screens/installer.slint
 msgid "Generals Online runs on your own copies of the games."
 msgstr "Generals Online läuft mit deinen eigenen Spielkopien."
 
@@ -1256,8 +1252,16 @@ msgid "Helps fix crashes in the launcher and the game. No account name is sent."
 msgstr "Hilft, Abstürze im Launcher und im Spiel zu beheben. Dein Kontoname wird nicht gesendet."
 
 #: ui/screens/installer.slint
+msgid "I have read and accept the License Agreement"
+msgstr "Ich habe die Lizenzvereinbarung gelesen und akzeptiere sie"
+
+#: ui/screens/installer.slint
 msgid "INSTALLING…"
 msgstr "INSTALLATION LÄUFT…"
+
+#: ui/screens/installer.slint
+msgid "LICENSE AGREEMENT"
+msgstr "LIZENZVEREINBARUNG"
 
 #: ui/screens/installer.slint ui/screens/options.slint
 msgid "Language"
@@ -1306,6 +1310,10 @@ msgstr "Wähle mindestens einen Spielordner, um fortzufahren."
 #: ui/screens/installer.slint
 msgid "Pick the folder that contains generals.exe."
 msgstr "Wähle den Ordner mit generals.exe."
+
+#: ui/screens/installer.slint
+msgid "Please read it. You need to accept it to install."
+msgstr "Bitte lies sie. Du musst sie akzeptieren, um zu installieren."
 
 #: ui/screens/installer.slint
 msgid "Privacy Policy"

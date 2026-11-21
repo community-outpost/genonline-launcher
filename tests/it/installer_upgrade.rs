@@ -1,7 +1,7 @@
 //! Drives the upgrade framing of setup in the compiled UI (headless software renderer, T6: S3,
 //! S10): an old Generals Online launcher was found, so setup runs Welcome › Upgrade. Welcome keeps
 //! the language cards and says that only the launcher is replaced; Ready says so again, keeps the
-//! crash report switch and the agreements line, has no shortcut switches and ends with Upgrade. The
+//! crash report switch, has no shortcut switches and ends with Upgrade. The
 //! launcher marks the upgrade by not offering the shortcut switches (`offer-shortcuts`).
 
 use generals_online_prototype::Language;
@@ -126,7 +126,7 @@ fn the_upgrade_ready_step_replaces_the_launcher_without_shortcut_switches() {
         &app,
         "Windows asks for administrator permission once"
     ));
-    // No shortcut switches; the crash report switch and the agreements line stay.
+    // No shortcut switches; the crash report switch stays.
     assert!(labelled(&app, AccessibleRole::Switch, "Desktop shortcut").is_empty());
     assert!(labelled(&app, AccessibleRole::Switch, "Start menu shortcut").is_empty());
     assert_eq!(
@@ -134,11 +134,6 @@ fn the_upgrade_ready_step_replaces_the_launcher_without_shortcut_switches() {
         Some(true)
     );
     assert!(has_text(&app, CRASH_TEXT));
-    assert!(has_text(
-        &app,
-        "By upgrading you agree to the Terms of Service and the Privacy Policy."
-    ));
-    one(&app, AccessibleRole::Button, "Privacy Policy");
     // Upgrade (with the shield), not Install; Back returns to Welcome.
     let (upgraded, back) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(false)));
     let (u, b) = (upgraded.clone(), back.clone());

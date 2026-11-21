@@ -411,6 +411,10 @@ msgid "\"{name}\" in launcher.json is not a valid client executable. Use a plain
 msgstr "«{name}» في launcher.json ليس ملف عميل صالحًا. استخدم اسم ملف بسيطًا ينتهي بـ ⁦.exe⁩."
 
 #: src/text.rs
+msgid "Accept the License Agreement to continue."
+msgstr "اقبل اتفاقية الترخيص للمتابعة."
+
+#: src/text.rs
 msgid "Administrator permission installs the runtime"
 msgstr "تثبيت بيئة التشغيل يتطلب إذن المسؤول"
 
@@ -1163,6 +1167,10 @@ msgstr "المسؤول"
 msgid "Administrator permission was declined. Nothing was installed or changed."
 msgstr "رُفض إذن المسؤول. لم يُثبَّت أو يُغيَّر أي شيء."
 
+#: ui/screens/installer.slint
+msgid "Agreement"
+msgstr "الاتفاقية"
+
 #: ui/screens/installer.slint ui/screens/options.slint
 msgid "Anti-cheat"
 msgstr "مكافحة الغش"
@@ -1182,14 +1190,6 @@ msgstr "استعراض…"
 #: ui/screens/installer.slint
 msgid "Built into the game client. Nothing extra to install."
 msgstr "مدمج في عميل اللعبة. لا حاجة لتثبيت أي شيء إضافي."
-
-#: ui/screens/installer.slint
-msgid "By installing you agree to the Terms of Service and the Privacy Policy."
-msgstr "بالتثبيت توافق على شروط الخدمة وسياسة الخصوصية."
-
-#: ui/screens/installer.slint
-msgid "By upgrading you agree to the Terms of Service and the Privacy Policy."
-msgstr "بالترقية توافق على شروط الخدمة وسياسة الخصوصية."
 
 #: ui/screens/installer.slint
 msgid "CHOOSE YOUR ANTI-CHEAT"
@@ -1248,10 +1248,6 @@ msgid "Generals Online is a community project. It is not affiliated with or endo
 msgstr "Generals Online مشروع مجتمعي، وليس تابعًا لشركة Electronic Arts ولا معتمدًا منها."
 
 #: ui/screens/installer.slint
-msgid "Generals Online is free community software, provided \"as is\" without warranty of any kind. Use it at your own risk."
-msgstr "Generals Online برنامج مجاني من المجتمع يُقدَّم «كما هو» دون أي ضمان من أي نوع. استخدمه على مسؤوليتك الخاصة."
-
-#: ui/screens/installer.slint
 msgid "Generals Online runs on your own copies of the games."
 msgstr "يعمل Generals Online على نسخك الخاصة من الألعاب."
 
@@ -1272,8 +1268,16 @@ msgid "Helps fix crashes in the launcher and the game. No account name is sent."
 msgstr "يساعد على إصلاح أعطال المشغّل واللعبة. لا يُرسَل اسم حسابك."
 
 #: ui/screens/installer.slint
+msgid "I have read and accept the License Agreement"
+msgstr "لقد قرأت اتفاقية الترخيص وأوافق عليها"
+
+#: ui/screens/installer.slint
 msgid "INSTALLING…"
 msgstr "جارٍ التثبيت…"
+
+#: ui/screens/installer.slint
+msgid "LICENSE AGREEMENT"
+msgstr "اتفاقية الترخيص"
 
 #: ui/screens/installer.slint ui/screens/options.slint
 msgid "Language"
@@ -1322,6 +1326,10 @@ msgstr "اختر مجلد لعبة واحدًا على الأقل للمتابع
 #: ui/screens/installer.slint
 msgid "Pick the folder that contains generals.exe."
 msgstr "اختر المجلد الذي يحتوي على ⁦generals.exe⁩."
+
+#: ui/screens/installer.slint
+msgid "Please read it. You need to accept it to install."
+msgstr "يرجى قراءتها. يجب قبولها للتثبيت."
 
 #: ui/screens/installer.slint
 msgid "Privacy Policy"

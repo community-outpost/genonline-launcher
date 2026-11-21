@@ -171,6 +171,7 @@ fn refresh(ui: &App, shared: &Shared) {
     let session = &shared.session;
     ui.set_stage(match session.stage {
         Stage::Welcome => 0,
+        Stage::Agreement => 8,
         Stage::Game => 1,
         Stage::AntiCheat => 2,
         Stage::Ready => 3,
@@ -189,6 +190,8 @@ fn refresh(ui: &App, shared: &Shared) {
     ui.global::<Locale>().set_rtl(session.language.is_rtl());
     ui.set_game_path(set_text(session.game_directory.clone()));
     ui.set_setup_anticheat(session.anticheat_index());
+    ui.set_agreement_accepted(session.agreement_accepted);
+    ui.set_agreement_text(set_text(app_state::agreement_text()));
     ui.set_setup_eos_p2p(session.eos_p2p);
     ui.set_storage_note(set_text(text::storage_note(
         shared.paths.override_root(),
@@ -1929,6 +1932,9 @@ fn check_old_install(session: &mut Session, paths: &AppPaths, updater: &UpdaterS
 /// card, the Ready step's switches), read back before the session acts on it.
 fn read_setup_ui(ui: &App, session: &mut Session) {
     session.set_game_directory(&ui.get_game_path());
+    if session.stage == Stage::Agreement {
+        session.agreement_accepted = ui.get_agreement_accepted();
+    }
     if session.stage == Stage::AntiCheat {
         // -1: nothing picked yet.
         if ui.get_setup_anticheat() >= 0 {
@@ -2602,6 +2608,10 @@ fn wire_setup(ui: &App, state: &State) {
                     ui.set_error_message(set_text(text::validation_text(e, language)));
                     return;
                 }
+            }
+            // The acceptance is recorded as Install starts: what was accepted, and when.
+            if let Err(error) = app_state::record_agreement(&s.paths.launcher_json()) {
+                log::error("Setup", "Could not record the agreement", &error);
             }
         }
         start_install(&ui, &shared);

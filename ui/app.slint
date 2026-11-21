@@ -48,6 +48,8 @@ export component App inherits Window {
     // Setup, anti-cheat step: the card picked (0 Easy Anti-Cheat, 1 Generals Online Anti-Cheat),
     // whether the Easy Anti-Cheat terms are accepted and whether they are unfolded.
     in-out property <int> setup-anticheat: -1;
+    in property <string> agreement-text;
+    in-out property <bool> agreement-accepted;
     // Setup, anti-cheat step: the "EOS P2P" switch (Easy Anti-Cheat keeps it on).
     in-out property <bool> setup-eos-p2p: true;
     // Setup, Ready step: what setup will do (in install order), whether any of it needs
@@ -169,7 +171,7 @@ export component App inherits Window {
     callback open-patch-notes();
     // Header Help button: the community support link.
     callback open-discord();
-    // Setup's acceptance line: 0 terms of service, 1 privacy policy.
+    // Setup's Agreement page links: 0 terms of service, 1 privacy policy.
     callback open-agreement(int);
     callback channel-changed(int);
     // The Options view was opened: refresh the anti-cheat service state.
@@ -205,6 +207,8 @@ export component App inherits Window {
         generals-offered: root.generals-offered;
         game-menu <=> root.game-menu;
         setup-anticheat <=> root.setup-anticheat;
+        agreement-text: root.agreement-text;
+        agreement-accepted <=> root.agreement-accepted;
         setup-eos-p2p <=> root.setup-eos-p2p;
         ready-steps: root.ready-steps;
         needs-admin: root.needs-admin;

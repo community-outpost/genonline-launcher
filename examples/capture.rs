@@ -390,6 +390,7 @@ enum PrefFix {
 /// hand-written `-de` fixtures below.
 const LOCALIZED: &[&str] = &[
     "welcome",
+    "agreement",
     "game-location",
     "game-location-both",
     "game-location-menu",
@@ -859,6 +860,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Setup: English is the detected Windows language; the sidebar shows the real version.
     app.set_detected_language(0);
     app.set_launcher_version(env!("CARGO_PKG_VERSION").into());
+    app.set_agreement_text(generals_online_prototype::app_state::agreement_text().into());
     app.show()?;
     let shots = [
         Shot {
@@ -868,6 +870,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Shot {
             name: "welcome-de",
             language: 1,
+            ..BASE
+        },
+        Shot {
+            name: "agreement",
+            stage: 8,
             ..BASE
         },
         Shot {

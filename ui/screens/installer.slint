@@ -739,6 +739,47 @@ component LinkText inherits Rectangle {
     }
 }
 
+// A long text (the License Agreement) in a scrollable box that fills the free room.
+// `label` names it for assistive technology.
+component TextBox inherits Rectangle {
+    in property <string> text;
+    in property <string> label;
+    min-height: 120px;
+    vertical-stretch: 1;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.line.with-alpha(0.7);
+    background: Theme.ground;
+    clip: true;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.label;
+    flick := Flickable {
+        x: 16px;
+        y: 12px;
+        width: parent.width - 32px;
+        height: parent.height - 24px;
+        content-height: body.preferred-height;
+        body := Text {
+            accessible-role: none;
+            width: parent.width;
+            text: root.text;
+            horizontal-alignment: Locale.start;
+            color: Theme.nav;
+            font-size: 13px;
+            wrap: word-wrap;
+        }
+    }
+    // Where the box is scrolled to, when the text is longer than the box.
+    if body.preferred-height > flick.height: Rectangle {
+        x: Locale.end-x(4px, self.width, parent.width);
+        y: 12px + (parent.height - 24px - self.height) * (-flick.content-y / max(1px, flick.content-height - flick.height));
+        width: 4px;
+        height: max(24px, (parent.height - 24px) * flick.height / max(1px, flick.content-height));
+        border-radius: 2px;
+        background: Theme.line;
+    }
+}
+
 component ReadyLine inherits Rectangle {
     in property <ReadyRow> data;
     in property <int> number;
@@ -962,6 +1003,9 @@ export component InstallerScreen inherits Rectangle {
     in-out property <bool> desktop-shortcut: true;
     in-out property <bool> start-menu-shortcut: true;
     in-out property <bool> send-crash-reports: true;
+    // Agreement step: the License Agreement text and the checkbox that accepts it.
+    in property <string> agreement-text;
+    in-out property <bool> agreement-accepted;
     callback open-agreement(int);
     // Installing (stage 5): the overall progress (0 to 1), the item being worked on and whether
     // Cancel was clicked (setup stops after the current item).
@@ -983,6 +1027,8 @@ export component InstallerScreen inherits Rectangle {
     callback open-launcher();
 
     private property <bool> on-ready: root.stage == 3;
+    // The position in the order of the steps: stage 8 (Agreement) comes right after Welcome.
+    private property <int> step: root.stage == 8 ? 1 : root.stage == 1 ? 2 : root.stage == 2 ? 3 : root.stage >= 3 ? 4 : 0;
     // Upgrade from an old launcher (LAUNCHER_LIFECYCLE §2.2): Welcome › Upgrade, only the launcher
     // is replaced. The launcher offers no shortcut switches exactly then.
     private property <bool> upgrade: !root.offer-shortcuts;
@@ -1057,11 +1103,12 @@ export component InstallerScreen inherits Rectangle {
                         }
                     }
                     Rectangle { height: 20px; }
-                    StepRow { number: 1; text: @tr("Welcome"); state: root.stage == 0 ? 1 : 2; }
-                    if !root.upgrade: StepRow { number: 2; text: @tr("Games"); state: root.stage == 1 ? 1 : (root.stage > 1 ? 2 : 0); }
-                    if !root.upgrade: StepRow { number: 3; text: @tr("Anti-cheat"); state: root.stage == 2 ? 1 : (root.stage > 2 ? 2 : 0); }
-                    if !root.upgrade: StepRow { number: 4; text: @tr("Install"); state: root.finished ? 2 : (root.stage >= 3 ? 1 : 0); }
-                    if root.upgrade: StepRow { number: 2; text: @tr("setup step" => "Upgrade"); state: root.finished ? 2 : (root.stage >= 3 ? 1 : 0); }
+                    StepRow { number: 1; text: @tr("Welcome"); state: root.step == 0 ? 1 : 2; }
+                    StepRow { number: 2; text: @tr("Agreement"); state: root.step == 1 ? 1 : (root.step > 1 ? 2 : 0); }
+                    if !root.upgrade: StepRow { number: 3; text: @tr("Games"); state: root.step == 2 ? 1 : (root.step > 2 ? 2 : 0); }
+                    if !root.upgrade: StepRow { number: 4; text: @tr("Anti-cheat"); state: root.step == 3 ? 1 : (root.step > 3 ? 2 : 0); }
+                    if !root.upgrade: StepRow { number: 5; text: @tr("Install"); state: root.finished ? 2 : (root.step >= 4 ? 1 : 0); }
+                    if root.upgrade: StepRow { number: 3; text: @tr("setup step" => "Upgrade"); state: root.finished ? 2 : (root.step >= 4 ? 1 : 0); }
                     Rectangle { vertical-stretch: 1; }
                     Text {
                         text: @tr("Launcher {}", root.launcher-version);
@@ -1150,6 +1197,57 @@ export component InstallerScreen inherits Rectangle {
                         }
                         // Games: one row per game (Generals first), the summary and any error. The
                         // dialog of a row's cog is over the whole window (the end of this screen).
+                        // Agreement: the License Agreement in full and the checkbox that accepts it.
+                        if root.stage == 8: VerticalLayout {
+                            padding-left: 36px;
+                            padding-right: 36px;
+                            padding-top: 20px;
+                            padding-bottom: 14px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                vertical-stretch: 0;
+                                spacing: 4px;
+                                Text {
+                                    text: @tr("LICENSE AGREEMENT");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.text;
+                                    font-size: 24px;
+                                    font-weight: 700;
+                                    letter-spacing: Theme.tracking(0.3px);
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: @tr("Please read it. You need to accept it to install.");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.muted;
+                                    font-size: 14px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            TextBox {
+                                label: "License Agreement text";
+                                text: root.agreement-text;
+                            }
+                            HorizontalLayout {
+                                vertical-stretch: 0;
+                                spacing: 20px;
+                                alignment: Locale.pack-start;
+                                Checkbox {
+                                    checked <=> root.agreement-accepted;
+                                    text: @tr("I have read and accept the License Agreement");
+                                }
+                                // In reading order: the terms at the start edge.
+                                for pos in 2: LinkText {
+                                    property <int> i: Locale.rtl ? 1 - pos : pos;
+                                    text: self.i == 0 ? @tr("Terms of Service") : @tr("Privacy Policy");
+                                    clicked => { root.open-agreement(self.i); }
+                                }
+                            }
+                            if root.error-message != "": ErrorPlate {
+                                vertical-stretch: 0;
+                                message: root.error-message;
+                            }
+                        }
                         if root.stage == 1: Rectangle {
                             VerticalLayout {
                                 padding-left: 36px;
@@ -1376,37 +1474,6 @@ export component InstallerScreen inherits Rectangle {
                             Rectangle {
                                 vertical-stretch: 1;
                             }
-                            // Clicking Install or Upgrade accepts the agreements (docs/legal), so the
-                            // line sits right above the button bar.
-                            VerticalLayout {
-                                vertical-stretch: 0;
-                                spacing: 4px;
-                                Text {
-                                    text: @tr("Generals Online is free community software, provided \"as is\" without warranty of any kind. Use it at your own risk.");
-                                    horizontal-alignment: Locale.start;
-                                    color: Theme.muted;
-                                    font-size: 12px;
-                                    wrap: word-wrap;
-                                }
-                                Text {
-                                    text: root.upgrade ? @tr("By upgrading you agree to the Terms of Service and the Privacy Policy.")
-                                        : @tr("By installing you agree to the Terms of Service and the Privacy Policy.");
-                                    horizontal-alignment: Locale.start;
-                                    color: Theme.nav;
-                                    font-size: 13px;
-                                    wrap: word-wrap;
-                                }
-                                HorizontalLayout {
-                                    spacing: 20px;
-                                    alignment: Locale.pack-start;
-                                    // In reading order: the terms at the start edge.
-                                    for pos in 2: LinkText {
-                                        property <int> i: Locale.rtl ? 1 - pos : pos;
-                                        text: self.i == 0 ? @tr("Terms of Service") : @tr("Privacy Policy");
-                                        clicked => { root.open-agreement(self.i); }
-                                    }
-                                }
-                            }
                         }
                         // Installing: one progress bar with the item being worked on, and the Ready
                         // list with a state per line.
@@ -1599,7 +1666,7 @@ export component InstallerScreen inherits Rectangle {
                             }
                         }
                         back := GoButton {
-                            visible: root.stage > 0 && root.stage <= 3;
+                            visible: (root.stage > 0 && root.stage <= 3) || root.stage == 8;
                             x: Locale.end-x(36px + next.width + 10px, self.width, parent.width);
                             y: (parent.height - self.height) / 2;
                             width: self.preferred-width;
@@ -1623,6 +1690,7 @@ export component InstallerScreen inherits Rectangle {
                             icon: (root.on-ready || root.failed) && root.needs-admin ? "shield" : "";
                             enabled: root.stage == 1 ? root.generals-on || root.zero-hour-on
                                 : root.stage == 2 ? root.setup-anticheat >= 0
+                                : root.stage == 8 ? root.agreement-accepted
                                 : true;
                             clicked => {
                                 if (root.on-ready) {

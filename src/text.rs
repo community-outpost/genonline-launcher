@@ -44,6 +44,7 @@ pub fn validation_text(error: Validation, language: Language) -> &'static str {
         ),
         NoGameSelected => tr!(language, "Switch on at least one game to continue."),
         AntiCheatRequired => tr!(language, "Choose an anti-cheat to continue."),
+        AgreementRequired => tr!(language, "Accept the License Agreement to continue."),
         InvalidStage => tr!(language, "This action is not available on this page."),
     }
 }
