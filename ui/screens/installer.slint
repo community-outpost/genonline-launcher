@@ -450,7 +450,7 @@ component GameDialog inherits Dialog {
                     color: Theme.muted;
                     font-size: 12px;
                     // value: a folder path, in full
-                    wrap: char-wrap;
+                    wrap: word-wrap;
                 }
             }
         }
@@ -1320,38 +1320,33 @@ export component InstallerScreen inherits Rectangle {
                                     picked => { root.setup-anticheat = self.i; }
                                 }
                             }
-                            // EOS P2P: its own choice, but Easy Anti-Cheat needs it, so it shows on
-                            // and locked there.
-                            SwitchRow {
+                            // EOS P2P is always on with Easy Anti-Cheat, so the switch only shows
+                            // where it is a choice.
+                            if root.setup-anticheat == 1: SwitchRow {
                                 text: "EOS P2P";
-                                description: root.setup-anticheat == 0 ? @tr("Always on with Easy Anti-Cheat.") : @tr("Connects you through Epic's relay when a direct connection to another player fails.");
-                                checked: root.setup-anticheat == 0 || root.setup-eos-p2p;
-                                enabled: root.setup-anticheat != 0;
+                                description: @tr("Connects you through Epic's relay when a direct connection to another player fails.");
+                                checked: root.setup-eos-p2p;
                                 toggled(on) => { root.setup-eos-p2p = on; }
                             }
+                            // The acceptance and the link to the terms on one line.
                             if root.setup-anticheat == 0: VerticalLayout {
                                 spacing: 8px;
-                                Text {
-                                    text: @tr("Easy Anti-Cheat terms");
-                                    horizontal-alignment: Locale.start;
-                                    color: Theme.text;
-                                    font-size: 14px;
-                                    font-weight: 700;
-                                }
-                                Text {
-                                    text: @tr("Easy Anti-Cheat is provided by Epic Games under its own terms.");
-                                    horizontal-alignment: Locale.start;
-                                    color: Theme.muted;
-                                    font-size: 13px;
-                                    wrap: word-wrap;
-                                }
                                 HorizontalLayout {
+                                    spacing: 16px;
                                     alignment: Locale.pack-start;
+                                    if !Locale.rtl: Checkbox {
+                                        checked <=> root.eac-terms-accepted;
+                                        text: @tr("I accept the Easy Anti-Cheat terms");
+                                    }
                                     ExpandLink {
                                         open: root.eac-terms-open;
                                         show-text: @tr("Show terms");
                                         hide-text: @tr("Hide terms");
                                         toggled => { root.eac-terms-open = !root.eac-terms-open; }
+                                    }
+                                    if Locale.rtl: Checkbox {
+                                        checked <=> root.eac-terms-accepted;
+                                        text: @tr("I accept the Easy Anti-Cheat terms");
                                     }
                                 }
                                 // PLACEHOLDER TEXT: the repository has no copy of the Easy Anti-Cheat
@@ -1360,10 +1355,6 @@ export component InstallerScreen inherits Rectangle {
                                 if root.eac-terms-open: TextBox {
                                     label: "Easy Anti-Cheat terms text";
                                     text: "Placeholder: the Easy Anti-Cheat terms of Epic Games will be shown here. Easy Anti-Cheat is a service of Epic Games, Inc. that runs on your computer while you play online to detect cheats. It installs a Windows service that starts with the game. Epic Games processes data about your system and the game as described in its own terms and privacy policy. You can switch to Generals Online Anti-Cheat at any time in Options.";
-                                }
-                                Checkbox {
-                                    checked <=> root.eac-terms-accepted;
-                                    text: @tr("I accept the Easy Anti-Cheat terms");
                                 }
                             }
                             if root.setup-anticheat == 1: IconLine {
@@ -1403,13 +1394,11 @@ export component InstallerScreen inherits Rectangle {
                                     wrap: word-wrap;
                                 }
                             }
-                            IconLine {
+                            // An upgrade lists no game, so it says what changes.
+                            if root.upgrade: IconLine {
                                 icon: "check";
                                 tint: Theme.green;
-                                text: root.upgrade ? @tr("Setup will replace the old launcher with the new one.")
-                                    : root.generals-on && root.zero-hour-on ? @tr("Setup will set up Generals and Zero Hour.")
-                                    : root.generals-on ? @tr("Setup will set up Generals.")
-                                    : @tr("Setup will set up Zero Hour.");
+                                text: @tr("Setup will replace the old launcher with the new one.");
                                 text-color: Theme.nav;
                             }
                             Rectangle {
@@ -1454,7 +1443,7 @@ export component InstallerScreen inherits Rectangle {
                                     height: parent.height;
                                     end-room: privacy.width + 16px;
                                     text: @tr("Send crash reports");
-                                    description: @tr("For the launcher and the game: sends where it crashed and its state at that moment, to help fix bugs. Your account name is not attached. Turn this off any time in Options.");
+                                    description: @tr("Helps fix crashes in the launcher and the game. No account name is sent.");
                                     checked: root.send-crash-reports;
                                     toggled(on) => { root.send-crash-reports = on; }
                                 }

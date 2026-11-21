@@ -235,10 +235,13 @@ fn ready_row(session: &Session, step: app_state::ReadyStep) -> ReadyRow {
         _ => None,
     };
     let (name, note, status) = text::ready_line(step, folder.as_deref(), session.language);
-    let note = if step.item == app_state::ReadyItem::CommonFixes {
-        text::common_fixes_note(&session.fixes, session.language)
-    } else {
-        note
+    // The game rows need no folder path: the Games step already showed it.
+    let note = match step.item {
+        app_state::ReadyItem::CommonFixes => {
+            text::common_fixes_note(&session.fixes, session.language)
+        }
+        app_state::ReadyItem::Game(_) => String::new(),
+        _ => note,
     };
     ReadyRow {
         name: set_text(name),

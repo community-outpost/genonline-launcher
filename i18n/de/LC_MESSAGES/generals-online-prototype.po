@@ -87,7 +87,7 @@ msgstr "Fehlgeschlagen"
 msgid "GAME SERVER"
 msgstr "SPIELSERVER"
 
-#: src/diagnostics/view.rs ui/screens/installer.slint ui/screens/options.slint
+#: src/diagnostics/view.rs ui/screens/installer.slint
 msgid "Game folder"
 msgstr "Spielordner"
 
@@ -1148,10 +1148,6 @@ msgid "Administrator permission was declined. Nothing was installed or changed."
 msgstr "Die Administratorberechtigung wurde abgelehnt. Es wurde nichts installiert oder geändert."
 
 #: ui/screens/installer.slint ui/screens/options.slint
-msgid "Always on with Easy Anti-Cheat."
-msgstr "Mit Easy Anti-Cheat immer an."
-
-#: ui/screens/installer.slint ui/screens/options.slint
 msgid "Anti-cheat"
 msgstr "Anti-Cheat"
 
@@ -1200,14 +1196,6 @@ msgid "Detected"
 msgstr "Erkannt"
 
 #: ui/screens/installer.slint
-msgid "Easy Anti-Cheat is provided by Epic Games under its own terms."
-msgstr "Easy Anti-Cheat wird von Epic Games unter eigenen Bedingungen bereitgestellt."
-
-#: ui/screens/installer.slint
-msgid "Easy Anti-Cheat terms"
-msgstr "Bedingungen von Easy Anti-Cheat"
-
-#: ui/screens/installer.slint
 msgid "Epic's anti-cheat service. Installs a small Windows service."
 msgstr "Der Anti-Cheat-Dienst von Epic. Installiert einen kleinen Windows-Dienst."
 
@@ -1218,10 +1206,6 @@ msgstr "Beenden"
 #: ui/screens/installer.slint
 msgid "FIND YOUR GAMES"
 msgstr "FINDE DEINE SPIELE"
-
-#: ui/screens/installer.slint
-msgid "For the launcher and the game: sends where it crashed and its state at that moment, to help fix bugs. Your account name is not attached. Turn this off any time in Options."
-msgstr "Für den Launcher und das Spiel: sendet, wo es abgestürzt ist und seinen Zustand in diesem Moment, damit Fehler behoben werden können. Dein Kontoname wird nicht mitgesendet. Du kannst das jederzeit in den Optionen ausschalten."
 
 #: ui/screens/installer.slint
 msgid "Game settings"
@@ -1258,6 +1242,10 @@ msgstr "Generals wird eingerichtet."
 #: ui/screens/installer.slint
 msgid "Get started"
 msgstr "Los geht’s"
+
+#: ui/screens/installer.slint
+msgid "Helps fix crashes in the launcher and the game. No account name is sent."
+msgstr "Hilft, Abstürze im Launcher und im Spiel zu beheben. Dein Kontoname wird nicht gesendet."
 
 #: ui/screens/installer.slint
 msgid "Hide privacy policy"
@@ -1370,18 +1358,6 @@ msgstr "Die Einrichtung stoppt nach dem aktuellen Schritt."
 #: ui/screens/installer.slint
 msgid "Setup will replace the old launcher with the new one."
 msgstr "Die Einrichtung ersetzt den alten Launcher durch den neuen."
-
-#: ui/screens/installer.slint
-msgid "Setup will set up Generals and Zero Hour."
-msgstr "Die Einrichtung richtet Generals und Zero Hour ein."
-
-#: ui/screens/installer.slint
-msgid "Setup will set up Generals."
-msgstr "Die Einrichtung richtet Generals ein."
-
-#: ui/screens/installer.slint
-msgid "Setup will set up Zero Hour."
-msgstr "Die Einrichtung richtet Zero Hour ein."
 
 #: ui/screens/installer.slint
 msgid "Show privacy policy"
@@ -1519,6 +1495,10 @@ msgid "About"
 msgstr "Info"
 
 #: ui/screens/options.slint
+msgid "Always on with Easy Anti-Cheat."
+msgstr "Mit Easy Anti-Cheat immer an."
+
+#: ui/screens/options.slint
 msgid "Anti-cheat service"
 msgstr "Anti-Cheat-Dienst"
 
@@ -1605,6 +1585,10 @@ msgstr "Generals Online ist freie Software: Du darfst sie unter der GPL weiterge
 #: ui/screens/options.slint
 msgid "Generals Online is not made or endorsed by Electronic Arts. Command & Conquer, Generals and Zero Hour are trademarks of Electronic Arts Inc."
 msgstr "Generals Online wird nicht von Electronic Arts entwickelt oder unterstützt. Command & Conquer, Generals und Zero Hour sind Marken von Electronic Arts Inc."
+
+#: ui/screens/options.slint
+msgid "Generals folder"
+msgstr "Generals-Ordner"
 
 #: ui/screens/options.slint
 msgid "Installation integrity"
@@ -1777,6 +1761,10 @@ msgstr "Nicht übernommene Änderungen in: {}. Verwerfen und den Launcher schlie
 #: ui/screens/options.slint
 msgid "You have unapplied changes in: {}. Discard them and return to the launcher?"
 msgstr "Nicht übernommene Änderungen in: {}. Verwerfen und zum Launcher zurückkehren?"
+
+#: ui/screens/options.slint
+msgid "Zero Hour folder"
+msgstr "Zero-Hour-Ordner"
 
 #: ui/screens/options.slint
 msgid "{} open-source packages built into the launcher"

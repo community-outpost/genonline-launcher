@@ -11,12 +11,12 @@ use std::{cell::Cell, rc::Rc};
 
 slint::include_modules!();
 
-const WIDTH: f32 = 960.;
-const HEIGHT: f32 = 600.;
+const WIDTH: f32 = 1120.;
+const HEIGHT: f32 = 700.;
 const TITLE: &str = "UPGRADE GENERALS ONLINE";
 const LEAD: &str = "The new launcher replaces the old one. Your games, settings and anti-cheat choice stay as they are.";
 const READY: &str = "Setup will replace the old launcher with the new one.";
-const CRASH_TEXT: &str = "For the launcher and the game: sends where it crashed and its state at that moment, to help fix bugs. Your account name is not attached. Turn this off any time in Options.";
+const CRASH_TEXT: &str = "Helps fix crashes in the launcher and the game. No account name is sent.";
 
 fn platform() {
     slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(

@@ -276,6 +276,8 @@ fn ready_fixture(fix: ReadyFix, language: Language) -> Vec<ReadyRow> {
             let (name, note, status) = text::ready_line(step, folder, language);
             let note = match (step.item, fix.fixes()) {
                 (ReadyItem::CommonFixes, Some(fixes)) => text::common_fixes_note(&fixes, language),
+                // As the launcher shows it (`ready_row`): no folder path under a game.
+                (ReadyItem::Game(_), _) => String::new(),
                 _ => note,
             };
             ReadyRow {
@@ -566,7 +568,7 @@ const BASE: Shot = Shot {
     fail: Fail::None,
     eac_launcher_missing: false,
     pointer: None,
-    size: (960., 600.),
+    size: (1120., 700.),
 };
 
 /// A finished run with passed, warning and failed checks (fixture data, nothing measured).
@@ -1930,13 +1932,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             size: (1280., 800.),
             ..BASE
         },
-        // The whole page at the design width (960): where long translations elide.
+        // The whole page at the design width (1120): where long translations elide.
         Shot {
             name: "options-gameplay-long",
             stage: 4,
             launcher_view: 1,
             options_tab: 0,
-            size: (960., 1500.),
+            size: (1120., 1500.),
             ..BASE
         },
         Shot {
@@ -1944,7 +1946,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             stage: 4,
             launcher_view: 1,
             options_tab: 1,
-            size: (960., 1700.),
+            size: (1120., 1700.),
             ..BASE
         },
         Shot {
@@ -1952,7 +1954,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             stage: 4,
             launcher_view: 1,
             options_tab: 3,
-            size: (960., 900.),
+            size: (1120., 900.),
             ..BASE
         },
         Shot {
@@ -2111,7 +2113,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             stage: 4,
             launcher_view: 1,
             options_tab: 0,
-            size: (960., 1500.),
+            size: (1120., 1500.),
             prefs: PrefFix::DependentsOff,
             ..BASE
         },
@@ -2120,7 +2122,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             stage: 4,
             launcher_view: 1,
             options_tab: 1,
-            size: (960., 1700.),
+            size: (1120., 1700.),
             prefs: PrefFix::DependentsOff,
             ..BASE
         },

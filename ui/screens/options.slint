@@ -610,7 +610,7 @@ export component OptionsView inherits Rectangle {
                 text: root.storage-note;
                 color: Theme.legal;
                 font-size: 11px;
-                wrap: char-wrap;
+                wrap: word-wrap;
             }
         }
 
@@ -821,9 +821,14 @@ export component OptionsView inherits Rectangle {
                     Section {
                         title: @tr("Folders");
                         PathRow {
-                            label: @tr("Game folder");
+                            label: @tr("Zero Hour folder");
                             path: root.game-path;
                             open => { ContentInfo.open-folder("game"); }
+                        }
+                        if ContentInfo.generals-dir != "": PathRow {
+                            label: @tr("Generals folder");
+                            path: ContentInfo.generals-dir;
+                            open => { ContentInfo.open-folder("generals"); }
                         }
                         Rectangle {
                             height: 40px;

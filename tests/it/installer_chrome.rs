@@ -24,7 +24,7 @@ fn welcome() -> App {
     platform();
     let app = App::new().unwrap();
     app.show().unwrap();
-    app.window().set_size(slint::LogicalSize::new(960., 600.));
+    app.window().set_size(slint::LogicalSize::new(1120., 700.));
     app.set_stage(0);
     app.set_detected_language(1);
     app.set_launcher_version("2026.11.0".into());
@@ -161,7 +161,7 @@ fn games(rows: Vec<GameRow>) -> (App, Rc<std::cell::RefCell<Calls>>) {
     platform();
     let app = App::new().unwrap();
     app.show().unwrap();
-    app.window().set_size(slint::LogicalSize::new(960., 600.));
+    app.window().set_size(slint::LogicalSize::new(1120., 700.));
     app.set_stage(1);
     let model = Rc::new(slint::VecModel::from(rows));
     app.set_games(slint::ModelRc::from(model.clone()));
@@ -330,11 +330,11 @@ fn the_cog_opens_a_centred_dialog_for_its_game() {
         (p.x + s.width / 2., p.y + s.height / 2.)
     };
     let (x, y) = centre(&dialog);
-    assert!((x - 480.).abs() <= 1. && (y - 300.).abs() <= 1., "{x},{y}");
+    assert!((x - 560.).abs() <= 1. && (y - 350.).abs() <= 1., "{x},{y}");
     app.global::<Locale>().set_rtl(true);
     slint::platform::update_timers_and_animations();
     let (x, y) = centre(&self::dialog(&app, "Zero Hour"));
-    assert!((x - 480.).abs() <= 1. && (y - 300.).abs() <= 1., "{x},{y}");
+    assert!((x - 560.).abs() <= 1. && (y - 350.).abs() <= 1., "{x},{y}");
 }
 
 #[test]
@@ -377,9 +377,9 @@ fn done_escape_and_the_backdrop_close_the_dialog() {
     row_button(&app, "Game settings", "Generals").invoke_accessible_default_action();
     dialog(&app, "Generals");
     // A click on the panel keeps it open; one on the dimmed backdrop closes it.
-    click(&app, 480., 300.);
+    click(&app, 560., 350.);
     dialog(&app, "Generals");
-    click(&app, 20., 580.);
+    click(&app, 20., 680.);
     assert!(dialogs(&app, "Generals").is_empty());
     assert_eq!(app.get_game_menu(), -1);
 }
@@ -471,7 +471,7 @@ fn anticheat() -> App {
     platform();
     let app = App::new().unwrap();
     app.show().unwrap();
-    app.window().set_size(slint::LogicalSize::new(960., 600.));
+    app.window().set_size(slint::LogicalSize::new(1120., 700.));
     app.set_stage(2);
     slint::platform::update_timers_and_animations();
     app
@@ -518,11 +518,6 @@ fn the_anticheat_cards_follow_the_reading_direction() {
 #[test]
 fn easy_anticheat_needs_its_terms_accepted_before_next() {
     let app = anticheat();
-    assert!(has_text(&app, "Easy Anti-Cheat terms"));
-    assert!(has_text(
-        &app,
-        "Easy Anti-Cheat is provided by Epic Games under its own terms."
-    ));
     assert_eq!(checked(&app, AccessibleRole::Checkbox, ACCEPT), Some(false));
     assert!(!next_enabled(&app));
     one(&app, AccessibleRole::Checkbox, ACCEPT).invoke_accessible_default_action();
@@ -571,29 +566,15 @@ fn generals_online_anticheat_needs_no_terms() {
 const EOS_P2P: &str = "EOS P2P";
 const EOS_P2P_HINT: &str =
     "Connects you through Epic's relay when a direct connection to another player fails.";
-const EOS_P2P_LOCKED: &str = "Always on with Easy Anti-Cheat.";
 
 #[test]
 fn the_anticheat_step_offers_the_eos_p2p_switch() {
     let app = anticheat();
-    one(&app, AccessibleRole::Switch, EOS_P2P);
+    // Easy Anti-Cheat keeps EOS P2P on, so the switch only shows for Generals Online Anti-Cheat.
+    assert!(labelled(&app, AccessibleRole::Switch, EOS_P2P).is_empty());
     one(&app, AccessibleRole::RadioButton, GO_AC).invoke_accessible_default_action();
     one(&app, AccessibleRole::Switch, EOS_P2P);
     assert!(has_text(&app, EOS_P2P_HINT));
-}
-
-#[test]
-fn easy_anticheat_keeps_eos_p2p_on_and_locked() {
-    let app = anticheat();
-    app.set_setup_eos_p2p(false);
-    slint::platform::update_timers_and_animations();
-    let switch = one(&app, AccessibleRole::Switch, EOS_P2P);
-    assert_eq!(switch.accessible_checked(), Some(true));
-    assert_eq!(switch.accessible_enabled(), Some(false));
-    assert!(has_text(&app, EOS_P2P_LOCKED));
-    switch.invoke_accessible_default_action();
-    assert!(!app.get_setup_eos_p2p());
-    assert_eq!(checked(&app, AccessibleRole::Switch, EOS_P2P), Some(true));
 }
 
 #[test]
@@ -605,7 +586,6 @@ fn generals_online_anticheat_lets_eos_p2p_be_turned_off() {
     let switch = one(&app, AccessibleRole::Switch, EOS_P2P);
     assert_eq!(switch.accessible_checked(), Some(true));
     assert_eq!(switch.accessible_enabled(), Some(true));
-    assert!(!has_text(&app, EOS_P2P_LOCKED));
     switch.invoke_accessible_default_action();
     assert!(!app.get_setup_eos_p2p());
     assert_eq!(checked(&app, AccessibleRole::Switch, EOS_P2P), Some(false));
@@ -617,7 +597,7 @@ fn generals_online_anticheat_lets_eos_p2p_be_turned_off() {
 
 // --- Ready step -------------------------------------------------------------------------------
 
-const CRASH_TEXT: &str = "For the launcher and the game: sends where it crashed and its state at that moment, to help fix bugs. Your account name is not attached. Turn this off any time in Options.";
+const CRASH_TEXT: &str = "Helps fix crashes in the launcher and the game. No account name is sent.";
 
 fn line(name: &str, note: &str, admin: bool, status: &str, done: bool) -> ReadyRow {
     ReadyRow {
@@ -673,7 +653,7 @@ fn ready(games: Vec<GameRow>, steps: Vec<ReadyRow>) -> App {
     platform();
     let app = App::new().unwrap();
     app.show().unwrap();
-    app.window().set_size(slint::LogicalSize::new(960., 600.));
+    app.window().set_size(slint::LogicalSize::new(1120., 700.));
     app.set_stage(3);
     app.set_games(slint::ModelRc::new(slint::VecModel::from(games)));
     app.set_needs_admin(steps.iter().any(|s| s.admin && !s.done));
@@ -687,7 +667,6 @@ fn ready_shows_the_summary_and_every_line_with_its_admin_badge() {
     let app = ready(both_found(), eac_both());
     assert!(has_text(&app, "READY TO INSTALL"));
     assert!(has_text(&app, "Nothing on your PC has changed yet."));
-    assert!(has_text(&app, "Setup will set up Generals and Zero Hour."));
     for text in [
         "Visual C++ runtime",
         EAC,
@@ -725,7 +704,6 @@ fn ready_without_easy_anticheat_lists_no_eac_line_and_no_admin() {
         vec![missing(), found(ZERO_HOUR_PATH, "Steam", "steam")],
         go_zero_hour(),
     );
-    assert!(has_text(&app, "Setup will set up Zero Hour."));
     assert!(!has_text(&app, EAC));
     assert!(!has_text(&app, "Generals Online for Generals"));
     assert!(has_text(&app, "Already installed"));

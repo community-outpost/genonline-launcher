@@ -1,5 +1,5 @@
 //! Renders every state of the launcher home (`tests/it/common/home_fixture.rs`) in English, German,
-//! Russian and Arabic at the 960 x 600 design size (headless software renderer) and checks the
+//! Russian and Arabic at the 1120 x 700 design size (headless software renderer) and checks the
 //! geometry of the texts: no message is elided or clipped, nothing leaves the window or its box,
 //! the panel is on the start side (the end side in Arabic) and texts never overlap.
 //!
@@ -20,8 +20,8 @@ slint::include_modules!();
 mod home_fixture;
 use home_fixture::{HomeFixture, apply_home, home_states};
 
-const WIDTH: f32 = 960.;
-const HEIGHT: f32 = 600.;
+const WIDTH: f32 = 1120.;
+const HEIGHT: f32 = 700.;
 const PANEL: f32 = 320.;
 const GUTTER: f32 = 28.;
 /// The game rail at the start edge; the hero is laid out beside it.
@@ -350,11 +350,14 @@ fn check(
         (Some(sel), Some(button)) if (sel.bottom() + 8. - button.y).abs() > TOLERANCE => fail(
             format!("the client selector is not 8 px above Play: {sel:?} {button:?}"),
         ),
-        (None, _) => fail("the client selector is missing".into()),
+        (None, _) if test_client => fail("the client selector is missing".into()),
+        (Some(_), _) if !test_client => fail("a client selector without a test client".into()),
         _ => {}
     }
-    let _ = test_client;
-    let content_bottom = selector.map_or(hero_bottom - 14., |r| r.y - 16.);
+    let content_bottom = selector.map_or_else(
+        || primary.map_or(hero_bottom - 14., |b| b.y - 16.),
+        |r| r.y - 16.,
+    );
     let notice_bottom = content_bottom;
     let area = Rect {
         x: inner.x,

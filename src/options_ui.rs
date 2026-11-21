@@ -223,6 +223,13 @@ pub fn apply_content(ui: &App, shared: &Shared) {
         }
     }
     c.set_launcher_dir(set_text(o.launcher_dir.to_string_lossy().into_owned()));
+    c.set_generals_dir(set_text(
+        shared
+            .launcher
+            .as_ref()
+            .map(|launcher| launcher.generals_dir.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    ));
     c.set_documents_dir(set_text(
         shared.paths.documents_data().to_string_lossy().into_owned(),
     ));
@@ -554,6 +561,12 @@ fn open_known_folder(state: &State, kind: &str) {
         let s = state.borrow();
         match kind {
             "game" => game_folder(&s),
+            "generals" => match &s.launcher {
+                Some(launcher) if !launcher.generals_dir.as_os_str().is_empty() => {
+                    launcher.generals_dir.clone()
+                }
+                _ => return,
+            },
             "launcher" => s.options.launcher_dir.clone(),
             "documents" => s.paths.documents_data().to_path_buf(),
             _ => return,

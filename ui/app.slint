@@ -14,13 +14,13 @@ export component App inherits Window {
     icon: @image-url("assets/generals-online-icon-256.png");
     // Frameless: the screens draw the title area, drag region and window controls (`Chrome`).
     no-frame: true;
-    preferred-width: 960px;
-    preferred-height: 600px;
+    preferred-width: 1120px;
+    preferred-height: 700px;
     // Fixed design size of the launcher: the window cannot be resized or maximised.
-    min-width: 960px;
-    min-height: 600px;
-    max-width: 960px;
-    max-height: 600px;
+    min-width: 1120px;
+    min-height: 700px;
+    max-width: 1120px;
+    max-height: 700px;
     background: Theme.ground;
     // Frame probe for GO_LAUNCHER_FPS when the renderer has no rendering notifier (software).
     // Off by default: reading animation-tick keeps the window redrawing.

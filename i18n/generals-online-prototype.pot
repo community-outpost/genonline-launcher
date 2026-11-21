@@ -86,7 +86,7 @@ msgstr ""
 msgid "GAME SERVER"
 msgstr ""
 
-#: src/diagnostics/view.rs ui/screens/installer.slint ui/screens/options.slint
+#: src/diagnostics/view.rs ui/screens/installer.slint
 msgid "Game folder"
 msgstr ""
 
@@ -1147,10 +1147,6 @@ msgid "Administrator permission was declined. Nothing was installed or changed."
 msgstr ""
 
 #: ui/screens/installer.slint ui/screens/options.slint
-msgid "Always on with Easy Anti-Cheat."
-msgstr ""
-
-#: ui/screens/installer.slint ui/screens/options.slint
 msgid "Anti-cheat"
 msgstr ""
 
@@ -1199,14 +1195,6 @@ msgid "Detected"
 msgstr ""
 
 #: ui/screens/installer.slint
-msgid "Easy Anti-Cheat is provided by Epic Games under its own terms."
-msgstr ""
-
-#: ui/screens/installer.slint
-msgid "Easy Anti-Cheat terms"
-msgstr ""
-
-#: ui/screens/installer.slint
 msgid "Epic's anti-cheat service. Installs a small Windows service."
 msgstr ""
 
@@ -1216,10 +1204,6 @@ msgstr ""
 
 #: ui/screens/installer.slint
 msgid "FIND YOUR GAMES"
-msgstr ""
-
-#: ui/screens/installer.slint
-msgid "For the launcher and the game: sends where it crashed and its state at that moment, to help fix bugs. Your account name is not attached. Turn this off any time in Options."
 msgstr ""
 
 #: ui/screens/installer.slint
@@ -1256,6 +1240,10 @@ msgstr ""
 
 #: ui/screens/installer.slint
 msgid "Get started"
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Helps fix crashes in the launcher and the game. No account name is sent."
 msgstr ""
 
 #: ui/screens/installer.slint
@@ -1368,18 +1356,6 @@ msgstr ""
 
 #: ui/screens/installer.slint
 msgid "Setup will replace the old launcher with the new one."
-msgstr ""
-
-#: ui/screens/installer.slint
-msgid "Setup will set up Generals and Zero Hour."
-msgstr ""
-
-#: ui/screens/installer.slint
-msgid "Setup will set up Generals."
-msgstr ""
-
-#: ui/screens/installer.slint
-msgid "Setup will set up Zero Hour."
 msgstr ""
 
 #: ui/screens/installer.slint
@@ -1518,6 +1494,10 @@ msgid "About"
 msgstr ""
 
 #: ui/screens/options.slint
+msgid "Always on with Easy Anti-Cheat."
+msgstr ""
+
+#: ui/screens/options.slint
 msgid "Anti-cheat service"
 msgstr ""
 
@@ -1603,6 +1583,10 @@ msgstr ""
 
 #: ui/screens/options.slint
 msgid "Generals Online is not made or endorsed by Electronic Arts. Command & Conquer, Generals and Zero Hour are trademarks of Electronic Arts Inc."
+msgstr ""
+
+#: ui/screens/options.slint
+msgid "Generals folder"
 msgstr ""
 
 #: ui/screens/options.slint
@@ -1775,6 +1759,10 @@ msgstr ""
 
 #: ui/screens/options.slint
 msgid "You have unapplied changes in: {}. Discard them and return to the launcher?"
+msgstr ""
+
+#: ui/screens/options.slint
+msgid "Zero Hour folder"
 msgstr ""
 
 #: ui/screens/options.slint

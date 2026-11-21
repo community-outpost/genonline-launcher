@@ -272,21 +272,28 @@ fn options_controls_report_edits() {
     let counter = discards.clone();
     app.global::<Prefs>()
         .on_discard(move || counter.set(counter.get() + 1));
-    app.window().set_size(slint::LogicalSize::new(960., 600.));
+    app.window().set_size(slint::LogicalSize::new(1120., 700.));
     app.set_launcher_view(1);
     app.set_options_tab(1);
     slint::platform::update_timers_and_animations();
     app.global::<Prefs>().set_has_changes(true);
     app.set_options_prompt(5);
     slint::platform::update_timers_and_animations();
-    click(&app, 893., 551.);
+    let at = |label: &str| {
+        let button = element(&app, AccessibleRole::Button, label, 0);
+        let (p, s) = (button.absolute_position(), button.size());
+        (p.x + s.width / 2., p.y + s.height / 2.)
+    };
+    let (x, y) = at("Stay");
+    click(&app, x, y);
     assert_eq!(
         (app.get_options_prompt(), closes.get(), discards.get()),
         (0, 0, 0)
     );
     app.set_options_prompt(5);
     slint::platform::update_timers_and_animations();
-    click(&app, 763., 551.);
+    let (x, y) = at("Discard and close");
+    click(&app, x, y);
     assert_eq!(
         (app.get_options_prompt(), closes.get(), discards.get()),
         (0, 1, 1)
@@ -694,9 +701,9 @@ fn setting_descriptions_fit_one_line_at_the_design_width() {
     platform();
     let app = App::new().unwrap();
     app.show().unwrap();
-    // At 960 px every description is one line in every language: rows are 40 px (no description)
+    // At 1120 px every description is one line in every language: rows are 40 px (no description)
     // or about 48 px, and nothing is elided or cut.
-    for (name, height, clipped) in setting_rows(&app, 960., &LANGUAGES) {
+    for (name, height, clipped) in setting_rows(&app, 1120., &LANGUAGES) {
         assert!(
             (39.5..=49.5).contains(&height) && !clipped,
             "{name}: {height} px, clipped: {clipped}"
@@ -720,23 +727,23 @@ fn the_scroll_bar_hugs_the_window_edge_and_only_shows_on_overflow() {
 
     // Audio has four rows: nothing to scroll, no bar.
     open(&app, 2, &model);
-    app.window().set_size(slint::LogicalSize::new(960., 600.));
+    app.window().set_size(slint::LogicalSize::new(1120., 700.));
     slint::platform::update_timers_and_animations();
     assert!(
         scroll_bars(&app).is_empty(),
         "a short page has no scroll bar"
     );
 
-    // Gameplay overflows 960 x 600: the bar is 4 px from the window edge, in the margin of the
+    // Gameplay overflows 1120 x 700: the bar is 4 px from the window edge, in the margin of the
     // content pane, and spans the scrolling column only (below the title, above the window end).
     open(&app, 0, &model);
-    app.window().set_size(slint::LogicalSize::new(960., 600.));
+    app.window().set_size(slint::LogicalSize::new(1120., 700.));
     slint::platform::update_timers_and_animations();
     let bars = scroll_bars(&app);
     assert_eq!(bars.len(), 1);
     let (at, size) = (bars[0].absolute_position(), bars[0].size());
-    assert_eq!(at.x + size.width, 960. - 4., "4 px from the right edge");
-    assert!(size.width <= 6. && at.y >= 76. && at.y + size.height <= 600.);
+    assert_eq!(at.x + size.width, 1120. - 4., "4 px from the right edge");
+    assert!(size.width <= 6. && at.y >= 76. && at.y + size.height <= 700.);
 
     // Mirrored: the bar is at the left edge in Arabic.
     app.global::<Locale>().set_rtl(true);

@@ -304,7 +304,7 @@ component LivePill inherits Rectangle {
         : m-note.preferred-width);
     height: Theme.pill-height;
     border-radius: Theme.pill-height / 2;
-    background: #0A170F.with-alpha(0.7);
+    background: Theme.radar-edge.with-alpha(0.7);
     border-width: 1px;
     border-color: Theme.green.with-alpha(root.has-stats ? 0.28 : 0.16);
     m-players := Text { visible: false; text: root.players-text; font-size: 13px; font-weight: 700; }
@@ -833,8 +833,8 @@ component PlayButton inherits Rectangle {
     width: 260px;
     height: 60px;
     border-radius: 4px;
-    background: Theme.bronze;
-    opacity: root.enabled ? 1 : 0.5;
+    // Disabled is a solid dark plate, so its label keeps its contrast.
+    background: root.enabled ? Theme.bronze : Theme.line;
     accessible-role: button;
     accessible-label: root.text;
     accessible-enabled: root.enabled;
@@ -844,7 +844,7 @@ component PlayButton inherits Rectangle {
         height: parent.height - 4px;
         border-top-left-radius: 4px;
         border-top-right-radius: 4px;
-        background: root.lit ? Theme.sand : Theme.tan;
+        background: !root.enabled ? Theme.panel-3 : root.lit ? Theme.sand : Theme.tan;
         animate background { duration: 150ms; }
         VerticalLayout {
             alignment: center;
@@ -852,9 +852,9 @@ component PlayButton inherits Rectangle {
             IconLabel {
                 spacing: 12px;
                 icon: "play";
-                tint: Theme.ink;
+                tint: root.enabled ? Theme.ink : Theme.nav;
                 text: root.text.to-uppercase();
-                text-color: Theme.ink;
+                text-color: root.enabled ? Theme.ink : Theme.nav;
                 // Long German labels step down so they stay inside the button; so does a label
                 // with a detail line under it.
                 font-size: root.text.character-count > 14 ? (root.detail != "" ? 15px : 16px) : (root.detail != "" ? 17px : 20px);
@@ -864,7 +864,7 @@ component PlayButton inherits Rectangle {
             if root.detail != "": Text {
                 text: root.detail;
                 wrap: word-wrap;
-                color: Theme.ink.with-alpha(0.72);
+                color: root.enabled ? Theme.ink.with-alpha(0.72) : Theme.muted;
                 font-size: 11.5px;
                 font-weight: 600;
                 horizontal-alignment: center;
@@ -1218,16 +1218,17 @@ export component LauncherScreen inherits FocusScope {
             background: @linear-gradient(0deg, #0A1210D9 0%, #0A121000 35%);
         }
         Radar {
-            // 560 px in the 960 x 600 design, centred on the radar side.
+            // 560 px in the 1120 x 700 design, centred on the radar side.
             width: 560px;
             x: parent.area-x + (parent.area-width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             lobbies: root.has-stats && root.supported ? min(root.lobbies, 5) : 0;
         }
-        if root.supported: ClientSelector {
+        // Only when there is a client to choose: otherwise it repeats the version line.
+        if root.supported && root.has-test-client: ClientSelector {
             x: Locale.start-x(root.gutter, self.width, parent.width);
             y: parent.selector-y;
-            emblem: @image-url("../assets/games/zero-hour.png");
+            emblem: root.game == 0 ? @image-url("../assets/games/zero-hour.png") : @image-url("../assets/games/generals.png");
             name: root.channel == 1 ? @tr("Test") : @tr("Live");
             version: root.channel == 1 ? @tr("Test build") : root.release-text;
             test: root.channel == 1;
@@ -1310,7 +1311,7 @@ export component LauncherScreen inherits FocusScope {
             notice-action-enabled: root.notice-action-enabled;
             version-line: (root.release-installed ? @tr("Version {}", root.release-text) : root.release-text)
                 + (root.has-test-client && root.channel == 1 ? " · " + @tr("Test") : "");
-            bottom-limit: (root.supported ? parent.selector-y : parent.play-y) - 16px;
+            bottom-limit: (root.supported && root.has-test-client ? parent.selector-y : parent.play-y) - 16px;
             game: root.game;
             supported: root.supported;
             play-zero-hour => { root.game = 0; }

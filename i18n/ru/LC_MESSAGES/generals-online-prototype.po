@@ -88,7 +88,7 @@ msgstr "Ошибка"
 msgid "GAME SERVER"
 msgstr "ИГРОВОЙ СЕРВЕР"
 
-#: src/diagnostics/view.rs ui/screens/installer.slint ui/screens/options.slint
+#: src/diagnostics/view.rs ui/screens/installer.slint
 msgid "Game folder"
 msgstr "Папка игры"
 
@@ -1152,10 +1152,6 @@ msgid "Administrator permission was declined. Nothing was installed or changed."
 msgstr "В правах администратора отказано. Ничего не было установлено или изменено."
 
 #: ui/screens/installer.slint ui/screens/options.slint
-msgid "Always on with Easy Anti-Cheat."
-msgstr "С Easy Anti-Cheat всегда включено."
-
-#: ui/screens/installer.slint ui/screens/options.slint
 msgid "Anti-cheat"
 msgstr "Античит"
 
@@ -1204,14 +1200,6 @@ msgid "Detected"
 msgstr "Определён"
 
 #: ui/screens/installer.slint
-msgid "Easy Anti-Cheat is provided by Epic Games under its own terms."
-msgstr "Easy Anti-Cheat предоставляется Epic Games на её собственных условиях."
-
-#: ui/screens/installer.slint
-msgid "Easy Anti-Cheat terms"
-msgstr "Условия Easy Anti-Cheat"
-
-#: ui/screens/installer.slint
 msgid "Epic's anti-cheat service. Installs a small Windows service."
 msgstr "Античит-сервис Epic. Устанавливает небольшую службу Windows."
 
@@ -1222,10 +1210,6 @@ msgstr "Выйти"
 #: ui/screens/installer.slint
 msgid "FIND YOUR GAMES"
 msgstr "НАЙДИТЕ СВОИ ИГРЫ"
-
-#: ui/screens/installer.slint
-msgid "For the launcher and the game: sends where it crashed and its state at that moment, to help fix bugs. Your account name is not attached. Turn this off any time in Options."
-msgstr "Для лаунчера и игры: отправляет, где произошёл сбой и каким было состояние в тот момент, чтобы помочь исправить ошибки. Имя учётной записи не прикрепляется. Это можно отключить в любое время в настройках."
 
 #: ui/screens/installer.slint
 msgid "Game settings"
@@ -1262,6 +1246,10 @@ msgstr "Generals будет настроена."
 #: ui/screens/installer.slint
 msgid "Get started"
 msgstr "Начать"
+
+#: ui/screens/installer.slint
+msgid "Helps fix crashes in the launcher and the game. No account name is sent."
+msgstr "Помогает исправлять сбои лаунчера и игры. Имя учётной записи не отправляется."
 
 #: ui/screens/installer.slint
 msgid "Hide privacy policy"
@@ -1374,18 +1362,6 @@ msgstr "Установка остановится после текущего ш
 #: ui/screens/installer.slint
 msgid "Setup will replace the old launcher with the new one."
 msgstr "Установщик заменит старый лаунчер новым."
-
-#: ui/screens/installer.slint
-msgid "Setup will set up Generals and Zero Hour."
-msgstr "Установщик настроит Generals и Zero Hour."
-
-#: ui/screens/installer.slint
-msgid "Setup will set up Generals."
-msgstr "Установщик настроит Generals."
-
-#: ui/screens/installer.slint
-msgid "Setup will set up Zero Hour."
-msgstr "Установщик настроит Zero Hour."
 
 #: ui/screens/installer.slint
 msgid "Show privacy policy"
@@ -1524,6 +1500,10 @@ msgid "About"
 msgstr "О программе"
 
 #: ui/screens/options.slint
+msgid "Always on with Easy Anti-Cheat."
+msgstr "С Easy Anti-Cheat всегда включено."
+
+#: ui/screens/options.slint
 msgid "Anti-cheat service"
 msgstr "Служба античита"
 
@@ -1610,6 +1590,10 @@ msgstr "Generals Online — свободное программное обесп
 #: ui/screens/options.slint
 msgid "Generals Online is not made or endorsed by Electronic Arts. Command & Conquer, Generals and Zero Hour are trademarks of Electronic Arts Inc."
 msgstr "Generals Online не создаётся и не одобряется Electronic Arts. Command & Conquer, Generals и Zero Hour — товарные знаки Electronic Arts Inc."
+
+#: ui/screens/options.slint
+msgid "Generals folder"
+msgstr "Папка Generals"
 
 #: ui/screens/options.slint
 msgid "Installation integrity"
@@ -1782,6 +1766,10 @@ msgstr "Есть непримененные изменения: {}. Отмени
 #: ui/screens/options.slint
 msgid "You have unapplied changes in: {}. Discard them and return to the launcher?"
 msgstr "Есть непримененные изменения: {}. Отменить их и вернуться в лаунчер?"
+
+#: ui/screens/options.slint
+msgid "Zero Hour folder"
+msgstr "Папка Zero Hour"
 
 #: ui/screens/options.slint
 msgid "{} open-source packages built into the launcher"

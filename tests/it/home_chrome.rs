@@ -45,7 +45,7 @@ fn home() -> App {
     platform();
     let app = App::new().unwrap();
     app.show().unwrap();
-    app.window().set_size(slint::LogicalSize::new(960., 600.));
+    app.window().set_size(slint::LogicalSize::new(1120., 700.));
     app.set_stage(4);
     app.set_launcher_view(0);
     app.set_anticheat_value("Ready".into());
@@ -81,7 +81,7 @@ fn caption_buttons_are_windows_11_sized_and_flush_with_the_corner() {
     let app = home();
     let close = element(&app, AccessibleRole::Button, "Close");
     let minimise = element(&app, AccessibleRole::Button, "Minimise");
-    for (button, x) in [(&minimise, 868.), (&close, 914.)] {
+    for (button, x) in [(&minimise, 1028.), (&close, 1074.)] {
         let (at, size) = (button.absolute_position(), button.size());
         assert_eq!((at.x, at.y), (x, 0.), "flush with the top of the window");
         assert_eq!((size.width, size.height), (46., 32.));
@@ -91,7 +91,7 @@ fn caption_buttons_are_windows_11_sized_and_flush_with_the_corner() {
     app.global::<Locale>().set_rtl(true);
     slint::platform::update_timers_and_animations();
     let close = element(&app, AccessibleRole::Button, "Close");
-    assert_eq!(close.absolute_position().x, 914.);
+    assert_eq!(close.absolute_position().x, 1074.);
 }
 
 #[test]
@@ -106,7 +106,7 @@ fn the_title_bar_names_the_window_in_its_centre() {
     );
     // The mark (16 px) and an 8 px gap come first; the pair is centred, as in setup.
     assert!(
-        (at.x - 24. + (size.width + 24.) / 2. - 480.).abs() < 1.,
+        (at.x - 24. + (size.width + 24.) / 2. - 560.).abs() < 1.,
         "centred in the window with the mark: {at:?} {size:?}"
     );
 }
@@ -158,7 +158,7 @@ fn the_title_bar_only_drags_and_the_rail_navigates() {
     assert_eq!(options.accessible_item_selected(), Some(false));
     let (x, y) = centre(&options);
     assert!(
-        x < RAIL && y > 600. - 80.,
+        x < RAIL && y > 700. - 80.,
         "at the bottom of the rail: {x} {y}"
     );
     click(&app, x, y);
@@ -192,7 +192,7 @@ fn the_tab_bar_exists_only_with_more_than_one_page() {
     // A pill centred on the hero's top edge, Play first.
     let centre_x = (play_at.x + notes_at.x + notes.size().width) / 2.;
     assert!(
-        (centre_x - (RAIL + (960. - RAIL) / 2.)).abs() < 4.,
+        (centre_x - (RAIL + (1120. - RAIL) / 2.)).abs() < 4.,
         "centred on the hero: {centre_x}"
     );
     assert!(notes_at.x > play_at.x);
@@ -218,21 +218,21 @@ fn the_tab_bar_exists_only_with_more_than_one_page() {
 #[test]
 fn the_client_selector_sits_above_play_and_opens_the_client_menu() {
     let app = home();
-    // Without a test client the selector is a label: the client and its version, no menu.
+    // Without a test client there is nothing to choose: no selector, the version line says it.
     app.set_has_test_client(false);
     app.set_release_text("240117".into());
     slint::platform::update_timers_and_animations();
+    assert!(elements(&app, AccessibleRole::Button, "Game client").is_empty());
+
+    // With a test client it sits 8 px above Play, opens the menu upward, and picking Test
+    // switches and closes it.
+    app.set_has_test_client(true);
+    slint::platform::update_timers_and_animations();
     let selector = element(&app, AccessibleRole::Button, "Game client");
-    assert_eq!(selector.accessible_enabled(), Some(false));
-    assert_eq!(selector.accessible_value().as_deref(), Some("Live 240117"));
     let (at, size) = (selector.absolute_position(), selector.size());
     assert_eq!((size.width, size.height), (260., 52.));
     assert_eq!(at.x, RAIL + 28.);
-    assert_eq!(at.y + size.height, 600. - 28. - 60. - 8., "8 px above Play");
-
-    // With a test client it opens the menu upward; picking Test switches and closes it.
-    app.set_has_test_client(true);
-    slint::platform::update_timers_and_animations();
+    assert_eq!(at.y + size.height, 700. - 28. - 60. - 8., "8 px above Play");
     let picked = Rc::new(std::cell::RefCell::new(Vec::new()));
     let log = picked.clone();
     app.on_channel_changed(move |index| log.borrow_mut().push(index));
@@ -316,18 +316,19 @@ fn the_home_has_no_install_status_lines() {
 #[test]
 fn the_panel_moves_to_the_end_side_in_a_right_to_left_language() {
     let app = home();
+    app.set_has_test_client(true);
     app.global::<Locale>().set_rtl(true);
     slint::platform::update_timers_and_animations();
     // The column, with the client selector, is at the right, beside the rail.
     let selector = element(&app, AccessibleRole::Button, "Game client");
     let (at, size) = (selector.absolute_position(), selector.size());
-    assert_eq!(at.x + size.width, 960. - RAIL - 28., "{at:?} {size:?}");
+    assert_eq!(at.x + size.width, 1120. - RAIL - 28., "{at:?} {size:?}");
     // The title bar controls stay in the top-right corner.
     assert_eq!(
         element(&app, AccessibleRole::Button, "Close")
             .absolute_position()
             .x,
-        914.
+        1074.
     );
 }
 
@@ -440,7 +441,7 @@ fn the_game_rail_switches_between_zero_hour_and_generals() {
     slint::platform::update_timers_and_animations();
     let tile = element(&app, AccessibleRole::Tab, "Zero Hour");
     let at = tile.absolute_position();
-    assert!(at.x >= 960. - RAIL && at.y >= 32., "{at:?}");
+    assert!(at.x >= 1120. - RAIL && at.y >= 32., "{at:?}");
 }
 
 #[test]
@@ -546,7 +547,7 @@ fn the_rail_shows_names_as_tooltips_on_hover_only() {
     assert_eq!(name.len(), 1);
     let (at, size) = (name[0].absolute_position(), name[0].size());
     assert!(
-        at.x + size.width < 960. - RAIL,
+        at.x + size.width < 1120. - RAIL,
         "left of the rail: {at:?} {size:?}"
     );
 }

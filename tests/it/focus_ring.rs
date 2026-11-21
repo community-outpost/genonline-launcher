@@ -27,7 +27,7 @@ fn welcome() -> App {
     platform();
     let app = App::new().unwrap();
     app.show().unwrap();
-    app.window().set_size(slint::LogicalSize::new(960., 600.));
+    app.window().set_size(slint::LogicalSize::new(1120., 700.));
     app.set_stage(0);
     slint::platform::update_timers_and_animations();
     app

@@ -56,8 +56,10 @@ export global ContentInfo {
     in property <string> integrity-summary;
     in property <string> launcher-dir;
     in property <string> documents-dir;
+    // The Generals retail folder; empty hides its row.
+    in property <string> generals-dir;
     callback open-patch-page();
-    // "game" | "launcher" | "documents"
+    // "game" | "generals" | "launcher" | "documents"
     callback open-folder(string);
     // The anti-cheat providers installed in the game folder (their names) and the one in use;
     // picking one writes `plugins.anticheat` in settings.json at once.
