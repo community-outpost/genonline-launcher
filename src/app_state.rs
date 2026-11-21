@@ -862,7 +862,7 @@ pub struct UiState {
 }
 
 /// The key of `settings.launcher.json` that holds the [`UiState`].
-const UI_KEY: &str = "ui";
+const UI_KEY: &str = crate::settings::json::UI_KEY;
 
 pub fn load_ui_state(path: &Path) -> io::Result<Option<UiState>> {
     let bytes = match fsutil::read_limited(path, UI_STATE_LIMIT) {

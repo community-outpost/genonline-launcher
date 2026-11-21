@@ -470,10 +470,24 @@ impl LauncherSettingsFile {
         }
     }
 
+    /// Saves the file with the `ui` object that is on disk now: the UI state writer owns that key
+    /// and may have changed it since this copy was read.
     pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
-        save_pretty(path, self)
+        let mut file = self.clone();
+        let on_disk = fs::read(path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .and_then(|mut value| value.get_mut(UI_KEY).map(Value::take));
+        match on_disk {
+            Some(ui) => file.extra.insert(UI_KEY.to_owned(), ui),
+            None => file.extra.remove(UI_KEY),
+        };
+        save_pretty(path, &file)
     }
 }
+
+/// The key of `settings.launcher.json` that holds the launcher's UI state.
+pub const UI_KEY: &str = "ui";
 
 fn parse_object<T: serde::de::DeserializeOwned + Default>(text: &str) -> Result<T, SettingsError> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -536,6 +550,20 @@ mod tests {
             GameSettingsFile::parse("\u{feff}{}").unwrap(),
             GameSettingsFile::default()
         );
+    }
+
+    #[test]
+    fn a_stale_copy_never_overwrites_the_ui_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.launcher.json");
+        fs::write(&path, r#"{"windowed": true, "ui": {"language": "old"}}"#).unwrap();
+        let stale = LauncherSettingsFile::load_or_create(&path).unwrap();
+        // The UI state writer changes its key after the copy was read.
+        fs::write(&path, r#"{"windowed": true, "ui": {"language": "new"}}"#).unwrap();
+        stale.save(&path).unwrap();
+        let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["ui"]["language"], "new");
+        assert_eq!(saved["windowed"], true);
     }
 
     #[test]

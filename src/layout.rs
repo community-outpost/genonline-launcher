@@ -200,7 +200,16 @@ pub fn move_game_folder(
             let _ = fs::remove_dir_all(&target);
             return Err(error);
         }
-        fs::remove_dir_all(&from)?;
+        if let Err(error) = fs::remove_dir_all(&from) {
+            // The copy is whole. The client exe goes first so the new folder is the installed one,
+            // and when even that fails both folders stay and the move reports it.
+            match fs::remove_file(from.join(game.client_exe())) {
+                Ok(()) => {}
+                // The partial delete already took the exe.
+                Err(gone) if gone.kind() == io::ErrorKind::NotFound => {}
+                Err(_) => return Err(error),
+            }
+        }
     }
     Ok(target)
 }
@@ -309,6 +318,29 @@ mod tests {
         let blocked = move_game_folder(&paths, Game::ZeroHour, &retail, Location::AppData, false);
         assert_eq!(blocked.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
         assert!(moved.join("genonline_zerohour.exe").is_file());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_that_cannot_be_deleted_after_the_copy_leaves_the_new_one_installed() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        let retail = retail(dir.path(), "W3DZH.big");
+        let app_data = paths.local_root().join("zerohour");
+        fs::create_dir_all(&app_data).unwrap();
+        fs::write(app_data.join("genonline_zerohour.exe"), b"exe").unwrap();
+        fs::write(app_data.join("held.dat"), b"x").unwrap();
+        // Readable, so the copy works, but not deletable, so neither the rename nor the delete do.
+        let _held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(app_data.join("held.dat"))
+            .unwrap();
+        let moved =
+            move_game_folder(&paths, Game::ZeroHour, &retail, Location::InsideRetail, false).unwrap();
+        assert!(moved.join("genonline_zerohour.exe").is_file());
+        assert_eq!(installed_folder(&paths, Game::ZeroHour, &retail), Some(moved));
     }
 
     #[test]
