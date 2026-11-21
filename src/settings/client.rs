@@ -1,4 +1,4 @@
-//! `%LOCALAPPDATA%\GeneralsOnline\client.json`, owned by the renamed client (PATCH_FORMAT 6.8):
+//! `%LOCALAPPDATA%\genonline\settings.client.json`, the game's settings (CLIENT_LAYOUT):
 //! `{"schema_version": 1, "plugins": {"anticheat": [..], "transport": [..], "settings": {..}}}`.
 //! The launcher edits only `plugins.transport` (EOS P2P) and `plugins.anticheat`, and keeps every
 //! other key and the key order as it is.
@@ -67,19 +67,101 @@ pub fn save_eos_p2p(path: &Path, on: bool) -> io::Result<()> {
     })
 }
 
-/// Sets `plugins.anticheat` to the one-element list of the client's name for `provider`:
-/// `genonline_eos` for Easy Anti-Cheat, `genonline_anticheat` otherwise. Same rules as
+/// Sets `plugins.anticheat` for the per user toggle (S12): `["genonline_eos"]` for Easy
+/// Anti-Cheat, an empty list otherwise, so the built in GenOnline Anti-Cheat runs. Same rules as
 /// [`save_eos_p2p`].
 pub fn save_client_anticheat(path: &Path, provider: &str) -> io::Result<()> {
-    let name = if is_easy_anticheat_value(provider) {
-        ANTICHEAT_EOS
+    let list = if is_easy_anticheat_value(provider) {
+        vec![Value::from(ANTICHEAT_EOS)]
     } else {
-        ANTICHEAT_BUILT_IN
+        Vec::new()
     };
     update_at(path, &ANTICHEAT_PATH, |anticheat| {
-        *anticheat = Value::Array(vec![Value::from(name)]);
+        *anticheat = Value::Array(list);
         Ok(())
     })
+}
+
+/// The services the game talks to (`network.environment`, S11). The same bytes can be promoted
+/// from test to live because the launcher writes this explicitly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Environment {
+    Live,
+    Test,
+}
+
+impl Environment {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Live => "live",
+            Self::Test => "test",
+        }
+    }
+}
+
+/// Refuses a write while the game runs: the game owns the file then and saves it itself (S13).
+fn idle(path: &Path, game_running: bool) -> io::Result<()> {
+    if game_running {
+        return Err(refuse(path, "the game is running"));
+    }
+    Ok(())
+}
+
+/// Writes `network.environment`. Never while the game runs.
+pub fn save_environment(path: &Path, environment: Environment, game_running: bool) -> io::Result<()> {
+    idle(path, game_running)?;
+    update_at(path, &["network", "environment"], |value| {
+        *value = Value::from(environment.name());
+        Ok(())
+    })
+}
+
+/// Writes `data.include` (ordered, first listed wins) and, when given, `data.exclude` (S4, S17).
+/// Never while the game runs. Keys of `data` the launcher does not know stay.
+pub fn save_data_lists(
+    path: &Path,
+    include: &[String],
+    exclude: Option<&[String]>,
+    game_running: bool,
+) -> io::Result<()> {
+    idle(path, game_running)?;
+    let list = |items: &[String]| Value::Array(items.iter().cloned().map(Value::from).collect());
+    update_at(path, &["data", "include"], |value| {
+        *value = list(include);
+        Ok(())
+    })?;
+    if let Some(exclude) = exclude {
+        update_at(path, &["data", "exclude"], |value| {
+            *value = list(exclude);
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+/// Writes any ordinary key (a path of object keys) of the settings file. Never while the game
+/// runs, and never `schema_version`. This is how the retail folder per game is stored.
+pub fn save_value(path: &Path, keys: &[&str], value: Value, game_running: bool) -> io::Result<()> {
+    idle(path, game_running)?;
+    if keys.is_empty() || keys == ["schema_version"] {
+        return Err(refuse(path, "that key is not an ordinary key"));
+    }
+    update_at(path, keys, |slot| {
+        *slot = value;
+        Ok(())
+    })
+}
+
+/// Reads `data.include`; `None` when the key is absent, so the game uses its default list.
+pub fn read_data_include(path: &Path) -> Option<Vec<String>> {
+    match read_at(path, &["data", "include"])? {
+        Value::Array(list) => Some(
+            list.iter()
+                .filter_map(|entry| entry.as_str().map(str::to_owned))
+                .collect(),
+        ),
+        _ => None,
+    }
 }
 
 /// What [`prepare_for_edit`] found (S7).
@@ -326,6 +408,35 @@ mod tests {
     }
 
     #[test]
+    fn the_launcher_writes_ordinary_keys_only_while_the_game_is_idle() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = file(&dir, r#"{"schema_version":1,"mine":{"keep":true},"data":{"x":1}}"#);
+        assert!(save_environment(&path, Environment::Test, true).is_err());
+        save_environment(&path, Environment::Test, false).unwrap();
+        let include = ["data/a@1.gpk".to_owned(), "data/b@2.gpk".to_owned()];
+        save_data_lists(&path, &include, Some(&["*.scb".to_owned()]), false).unwrap();
+        save_value(&path, &["retail", "zerohour"], Value::from("C:/ZH"), false).unwrap();
+        assert!(save_value(&path, &["schema_version"], Value::from(9), false).is_err());
+        assert_eq!(
+            compact(&path),
+            r#"{"schema_version":1,"mine":{"keep":true},"data":{"x":1,"include":["data/a@1.gpk","data/b@2.gpk"],"exclude":["*.scb"]},"network":{"environment":"test"},"retail":{"zerohour":"C:/ZH"}}"#
+        );
+        assert_eq!(read_data_include(&path), Some(include.to_vec()));
+        assert_eq!(read_data_include(&dir.path().join("none.json")), None);
+    }
+
+    #[test]
+    fn toggling_anticheat_off_leaves_an_empty_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = file(&dir, r#"{"schema_version":1}"#);
+        save_client_anticheat(&path, "easyanticheat").unwrap();
+        assert_eq!(compact(&path), r#"{"schema_version":1,"plugins":{"anticheat":["genonline_eos"]}}"#);
+        save_client_anticheat(&path, "goanticheat").unwrap();
+        assert_eq!(compact(&path), r#"{"schema_version":1,"plugins":{"anticheat":[]}}"#);
+        assert_eq!(read_client_anticheat(&path), ANTICHEAT_BUILT_IN);
+    }
+
+    #[test]
     fn save_creates_a_missing_file_with_the_schema_version() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sub").join("client.json");
@@ -416,7 +527,7 @@ mod tests {
         save_client_anticheat(&path, "goanticheat").unwrap();
         assert_eq!(
             compact(&path),
-            r#"{"schema_version":1,"plugins":{"anticheat":["genonline_anticheat"],"transport":["genonline_eos"]},"z":2}"#
+            r#"{"schema_version":1,"plugins":{"anticheat":[],"transport":["genonline_eos"]},"z":2}"#
         );
         save_client_anticheat(&path, "GenOnline_EOS").unwrap();
         assert!(compact(&path).contains(r#""anticheat":["genonline_eos"]"#));

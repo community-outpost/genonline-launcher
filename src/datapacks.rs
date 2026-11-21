@@ -1,0 +1,203 @@
+//! Data packs in the game folder (S4, S4b, S17): naming, the ordered `data.include` list and the
+//! removal of versions nothing references.
+//!
+//! Every file of `<game folder>\data\` is `<name>@<version>.gpk`. The baseline is
+//! `genonline_<game>@<version>.gpk`, shipped with the client. Nothing loads because it is in the
+//! folder, only `data.include` decides, and the first listed pack wins.
+
+use crate::{layout, settings::client, updater::v2::V2Game};
+use std::{
+    collections::HashSet,
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+/// The extension of every data pack, also of a BIG the launcher installs, so the retail scan for
+/// `*.big` ignores the subtree.
+pub const EXTENSION: &str = "gpk";
+/// Separates the name from the version in a file name.
+pub const VERSION_SEPARATOR: char = '@';
+/// The pinned community patch, `community_patch@<version>.gpk`.
+pub const COMMUNITY_PATCH: &str = "community_patch";
+
+/// A data pack file name taken apart.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackName {
+    pub name: String,
+    pub version: String,
+}
+
+impl PackName {
+    pub fn file_name(&self) -> String {
+        format!("{}{VERSION_SEPARATOR}{}.{EXTENSION}", self.name, self.version)
+    }
+}
+
+/// `<name>@<version>.gpk` as a [`PackName`]. The version is whatever follows the last `@`. A name
+/// without a version, another extension or a folder part is not a data pack file.
+pub fn parse_file_name(file_name: &str) -> Option<PackName> {
+    let stem = file_name
+        .strip_suffix(".gpk")
+        .or_else(|| file_name.strip_suffix(".GPK"))?;
+    let (name, version) = stem.rsplit_once(VERSION_SEPARATOR)?;
+    let plain = |part: &str| {
+        !part.is_empty() && !part.contains(['\\', '/', ':', '\0']) && part.trim() == part
+    };
+    (plain(name) && plain(version)).then(|| PackName {
+        name: name.to_owned(),
+        version: version.to_owned(),
+    })
+}
+
+/// The baseline of a game: `genonline_<game>@<version>.gpk`.
+pub fn baseline(game: V2Game, version: &str) -> PackName {
+    PackName {
+        name: format!("genonline_{}", game.machine_name()),
+        version: version.to_owned(),
+    }
+}
+
+/// The packs the launcher wants loaded, as installed in `data\`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Selection {
+    /// Packs of the player and of user added sources, highest priority first.
+    pub user: Vec<PackName>,
+    /// The version of the baseline that ships with the client.
+    pub baseline_version: String,
+    /// The community patch, when it is enabled.
+    pub community_patch: Option<String>,
+}
+
+/// The ordered `data.include` entries (absolute paths): user packs first, then the baseline,
+/// then the community patch.
+pub fn include_list(game: V2Game, game_folder: &Path, selection: &Selection) -> Vec<String> {
+    let data = layout::data_dir(game_folder);
+    let patch = selection.community_patch.as_ref().map(|version| PackName {
+        name: COMMUNITY_PATCH.to_owned(),
+        version: version.clone(),
+    });
+    selection
+        .user
+        .iter()
+        .cloned()
+        .chain([baseline(game, &selection.baseline_version)])
+        .chain(patch)
+        .map(|pack| data.join(pack.file_name()).to_string_lossy().into_owned())
+        .collect()
+}
+
+/// Writes `include` into `data.include` and deletes the data pack versions that neither the new
+/// nor the old list names, so the previous version stays until the next launch and a crash in
+/// the middle of an update still has a working set. Returns the deleted files. Never while the
+/// game runs.
+pub fn apply_include(
+    settings: &Path,
+    game_folder: &Path,
+    include: &[String],
+    game_running: bool,
+) -> io::Result<Vec<PathBuf>> {
+    let previous = client::read_data_include(settings).unwrap_or_default();
+    client::save_data_lists(settings, include, None, game_running)?;
+    let referenced: HashSet<String> = include
+        .iter()
+        .chain(&previous)
+        .filter_map(|entry| entry.rsplit(['\\', '/']).next())
+        .map(str::to_ascii_lowercase)
+        .collect();
+    let mut removed = Vec::new();
+    for entry in fs::read_dir(layout::data_dir(game_folder))?.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if parse_file_name(&name).is_some()
+            && !referenced.contains(&name.to_ascii_lowercase())
+            && fs::remove_file(entry.path()).is_ok()
+        {
+            removed.push(entry.path());
+        }
+    }
+    Ok(removed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pack(name: &str, version: &str) -> PackName {
+        PackName {
+            name: name.to_owned(),
+            version: version.to_owned(),
+        }
+    }
+
+    #[test]
+    fn file_names_carry_their_version() {
+        assert_eq!(
+            parse_file_name("genonline_zerohour@2026.11.0.gpk"),
+            Some(pack("genonline_zerohour", "2026.11.0"))
+        );
+        assert_eq!(
+            parse_file_name("src~name@1.gpk"),
+            Some(pack("src~name", "1"))
+        );
+        for bad in ["a.gpk", "a@1.big", "@1.gpk", "a@.gpk", "x\\a@1.gpk", "a@1"] {
+            assert_eq!(parse_file_name(bad), None, "{bad}");
+        }
+        assert_eq!(
+            baseline(V2Game::Generals, "2026.11.0").file_name(),
+            "genonline_generals@2026.11.0.gpk"
+        );
+    }
+
+    #[test]
+    fn user_packs_come_first_then_the_baseline_then_the_community_patch() {
+        let folder = Path::new(r"C:\g");
+        let selection = Selection {
+            user: vec![pack("mod~look", "3"), pack("mod~maps", "1")],
+            baseline_version: "2026.11.0".into(),
+            community_patch: Some("1.2".into()),
+        };
+        let list = include_list(V2Game::ZeroHour, folder, &selection);
+        let names: Vec<_> = list
+            .iter()
+            .map(|entry| entry.rsplit('\\').next().unwrap().to_owned())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "mod~look@3.gpk",
+                "mod~maps@1.gpk",
+                "genonline_zerohour@2026.11.0.gpk",
+                "community_patch@1.2.gpk"
+            ]
+        );
+        assert!(list[0].starts_with(r"C:\g\data\"));
+    }
+
+    #[test]
+    fn an_update_keeps_the_previous_version_until_the_next_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = layout::data_dir(dir.path());
+        fs::create_dir_all(&data).unwrap();
+        for file in [
+            "community_patch@1.gpk",
+            "community_patch@2.gpk",
+            "community_patch@3.gpk",
+            "notes.txt",
+        ] {
+            fs::write(data.join(file), b"x").unwrap();
+        }
+        let settings = dir.path().join("settings.client.json");
+        let entry = |v: &str| data.join(format!("community_patch@{v}.gpk")).display().to_string();
+
+        // 1 was listed, 2 replaces it: 3 is unreferenced and goes, 1 stays as the previous.
+        client::save_data_lists(&settings, &[entry("1")], None, false).unwrap();
+        let removed = apply_include(&settings, dir.path(), &[entry("2")], false).unwrap();
+        assert_eq!(removed, [data.join("community_patch@3.gpk")]);
+        assert!(data.join("community_patch@1.gpk").is_file());
+
+        // The next launch lists 2 again: 1 is no longer the previous one.
+        let removed = apply_include(&settings, dir.path(), &[entry("2")], false).unwrap();
+        assert_eq!(removed, [data.join("community_patch@1.gpk")]);
+        assert!(data.join("notes.txt").is_file());
+        assert!(apply_include(&settings, dir.path(), &[entry("2")], true).is_err());
+    }
+}

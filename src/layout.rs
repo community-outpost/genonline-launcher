@@ -1,0 +1,282 @@
+//! The game folders of the client layout (`docs/CLIENT_LAYOUT.md`, S6b to S6d and S15).
+//!
+//! Each game has one folder that is the client folder and the EAC root. It is
+//! `%LOCALAPPDATA%\genonline\<game>\` by default, or `<picked retail folder>\genonline\` when the
+//! player chose to install inside the game folder. Nothing is shared between the two games.
+
+use crate::{detect, paths::AppPaths, updater::v2::V2Game};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+/// The folder name inside a picked retail folder.
+pub const INSIDE_RETAIL_NAME: &str = "genonline";
+/// The suffix of a download that is not finished or not yet in place.
+pub const DOWNLOAD_SUFFIX: &str = "gdl";
+/// The suffix of a running exe that was renamed aside to make room for its replacement.
+pub const REPLACED_SUFFIX: &str = "old";
+
+/// Where the player chose to install one game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Location {
+    /// `%LOCALAPPDATA%\genonline\<game>\`, no administrator needed.
+    AppData,
+    /// `<retail folder>\genonline\`, needs the folder access job once.
+    InsideRetail,
+}
+
+/// The game folder for `game`. `retail` is only used for [`Location::InsideRetail`].
+pub fn game_folder(
+    paths: &AppPaths,
+    game: V2Game,
+    location: Location,
+    retail: &Path,
+) -> PathBuf {
+    match location {
+        Location::AppData => paths.local_root().join(game.machine_name()),
+        Location::InsideRetail => retail.join(INSIDE_RETAIL_NAME),
+    }
+}
+
+/// The game folder that holds the installed client of `game`: the AppData one, else the one
+/// inside the retail folder, else `None`.
+pub fn installed_folder(paths: &AppPaths, game: V2Game, retail: &Path) -> Option<PathBuf> {
+    [Location::AppData, Location::InsideRetail]
+        .into_iter()
+        .map(|location| game_folder(paths, game, location, retail))
+        .find(|folder| folder.join(game.client_exe()).is_file())
+}
+
+/// `<game folder>\data\`, where every data pack of the game lives.
+pub fn data_dir(game_folder: &Path) -> PathBuf {
+    game_folder.join("data")
+}
+
+/// What the card of one game asks next (S6d).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CardStep {
+    /// No valid retail folder yet: detect it or let the player browse.
+    FindRetail,
+    /// The retail folder is known, the install location is not.
+    ChooseLocation { retail: PathBuf },
+    /// The install location is inside the retail folder and it is not writable: run the folder
+    /// access job first.
+    NeedsAccess { retail: PathBuf, folder: PathBuf },
+    /// The game folder is known and usable.
+    Ready { retail: PathBuf, folder: PathBuf },
+}
+
+/// The next step of a game card. The retail folder is valid when it holds the game's validation
+/// file (`W3DZH.big` for Zero Hour, `INI.big` for Generals). Games are independent.
+pub fn card_step(
+    paths: &AppPaths,
+    game: V2Game,
+    retail: Option<&Path>,
+    location: Option<Location>,
+) -> CardStep {
+    let validation = match game {
+        V2Game::ZeroHour => detect::ZERO_HOUR_VALIDATION_FILE,
+        V2Game::Generals => detect::GENERALS_VALIDATION_FILE,
+    };
+    let Some(retail) = retail.filter(|folder| folder.join(validation).is_file()) else {
+        return CardStep::FindRetail;
+    };
+    let retail = retail.to_path_buf();
+    let Some(location) = location else {
+        return CardStep::ChooseLocation { retail };
+    };
+    let folder = game_folder(paths, game, location, &retail);
+    if location == Location::InsideRetail && !is_writable(&folder) {
+        return CardStep::NeedsAccess { retail, folder };
+    }
+    CardStep::Ready { retail, folder }
+}
+
+/// Whether the folder can be created and written without elevation.
+fn is_writable(folder: &Path) -> bool {
+    if fs::create_dir_all(folder).is_err() {
+        return false;
+    }
+    let probe = folder.join(".write-test.gdl");
+    let ok = fs::write(&probe, b"").is_ok();
+    let _ = fs::remove_file(&probe);
+    ok
+}
+
+/// `<file>.gdl`, next to the file it will replace.
+pub fn download_path(target: &Path) -> PathBuf {
+    with_suffix(target, DOWNLOAD_SUFFIX)
+}
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".");
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+/// Puts a finished and verified `<target>.gdl` in place with one rename. A running exe cannot be
+/// overwritten but can be renamed, so when the direct replace fails the old file moves to
+/// `<target>.old` first and is restored if the second rename fails too.
+pub fn commit_download(target: &Path) -> io::Result<()> {
+    let download = download_path(target);
+    if !download.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("{} does not exist", download.display()),
+        ));
+    }
+    if fs::rename(&download, target).is_ok() {
+        return Ok(());
+    }
+    let aside = with_suffix(target, REPLACED_SUFFIX);
+    // The previous leftover is gone by now or the rename below reports why not.
+    let _ = fs::remove_file(&aside);
+    fs::rename(target, &aside)?;
+    if let Err(error) = fs::rename(&download, target) {
+        let _ = fs::rename(&aside, target);
+        return Err(error);
+    }
+    Ok(())
+}
+
+/// Deletes the partial downloads (`.gdl`) and the replaced exes (`.old`) below `folder`. Called
+/// at start, when no game of the folder runs. Returns how many files went.
+pub fn remove_leftovers(folder: &Path) -> usize {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
+            removed += remove_leftovers(&path);
+        } else if is_leftover(&path) && fs::remove_file(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+fn is_leftover(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ext.eq_ignore_ascii_case(DOWNLOAD_SUFFIX) || ext.eq_ignore_ascii_case(REPLACED_SUFFIX)
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn paths(dir: &Path) -> AppPaths {
+        AppPaths::with_data_dir(dir)
+    }
+
+    fn retail(dir: &Path, validation: &str) -> PathBuf {
+        let retail = dir.join("retail");
+        fs::create_dir_all(&retail).unwrap();
+        fs::write(retail.join(validation), b"x").unwrap();
+        retail
+    }
+
+    #[test]
+    fn the_two_locations_resolve_per_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        let retail = Path::new(r"C:\Games\ZH");
+        assert_eq!(
+            game_folder(&paths, V2Game::Generals, Location::AppData, retail),
+            paths.local_root().join("generals")
+        );
+        assert_eq!(
+            game_folder(&paths, V2Game::ZeroHour, Location::InsideRetail, retail),
+            retail.join("genonline")
+        );
+        assert_eq!(
+            data_dir(Path::new(r"C:\g")),
+            PathBuf::from(r"C:\g").join("data")
+        );
+    }
+
+    #[test]
+    fn the_card_asks_retail_first_then_the_location() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        assert_eq!(
+            card_step(&paths, V2Game::ZeroHour, None, None),
+            CardStep::FindRetail
+        );
+        // A Generals folder is not a Zero Hour folder.
+        let generals = retail(dir.path(), "INI.big");
+        assert_eq!(
+            card_step(&paths, V2Game::ZeroHour, Some(&generals), None),
+            CardStep::FindRetail
+        );
+        assert_eq!(
+            card_step(&paths, V2Game::Generals, Some(&generals), None),
+            CardStep::ChooseLocation {
+                retail: generals.clone()
+            }
+        );
+        assert_eq!(
+            card_step(
+                &paths,
+                V2Game::Generals,
+                Some(&generals),
+                Some(Location::AppData)
+            ),
+            CardStep::Ready {
+                retail: generals.clone(),
+                folder: paths.local_root().join("generals")
+            }
+        );
+        // Inside a writable retail folder no access job is needed.
+        assert_eq!(
+            card_step(
+                &paths,
+                V2Game::Generals,
+                Some(&generals),
+                Some(Location::InsideRetail)
+            ),
+            CardStep::Ready {
+                folder: generals.join("genonline"),
+                retail: generals
+            }
+        );
+    }
+
+    #[test]
+    fn a_download_replaces_its_target_and_leftovers_go() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("genonline_zerohour.exe");
+        fs::write(&target, b"old").unwrap();
+        fs::write(download_path(&target), b"new").unwrap();
+        assert!(download_path(&target).ends_with("genonline_zerohour.exe.gdl"));
+        commit_download(&target).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"new");
+        assert!(!download_path(&target).exists());
+
+        let nested = dir.path().join("data");
+        fs::create_dir(&nested).unwrap();
+        fs::write(nested.join("a@1.gpk.gdl"), b"half").unwrap();
+        fs::write(dir.path().join("x.exe.old"), b"old").unwrap();
+        fs::write(nested.join("a@1.gpk"), b"keep").unwrap();
+        assert_eq!(remove_leftovers(dir.path()), 2);
+        assert!(nested.join("a@1.gpk").is_file());
+    }
+
+    #[test]
+    fn a_missing_download_leaves_the_target_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("a.exe");
+        fs::write(&target, b"old").unwrap();
+        assert!(commit_download(&target).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"old");
+    }
+}

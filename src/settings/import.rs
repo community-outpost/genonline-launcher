@@ -483,7 +483,7 @@ mod tests {
         save_client_anticheat(&f.client, "goanticheat").unwrap();
         assert_eq!(
             serde_json::to_string(&read(&f.client)).unwrap(),
-            r#"{"zz":1,"plugins":{"transport":["a","genonline_eos"],"anticheat":["genonline_anticheat"]}}"#
+            r#"{"zz":1,"plugins":{"transport":["a","genonline_eos"],"anticheat":[]}}"#
         );
         let newer = r#"{"schema_version":2}"#;
         fs::write(&f.client, newer).unwrap();
