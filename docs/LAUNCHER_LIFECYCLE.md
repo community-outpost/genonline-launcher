@@ -1,5 +1,7 @@
 # Launcher lifecycle: install, onboarding, task queue, elevation, update, uninstall (proposal)
 
+> **Superseded in part (2026-11-21):** the store, profiles, channel folders and `-packs` described here never shipped and are removed. [`CLIENT_LAYOUT.md`](CLIENT_LAYOUT.md) is the layout and launch contract.
+
 **Status: Draft (2026-11-13; installer steps, common fixes and game folder access revised), for review.** Nothing here is implemented yet except where marked.
 It replaces the in-repo NSIS packaging ([`installer/README.md`](../installer/README.md), never shipped to players) and applies
 to both the legacy content format and [`PATCH_FORMAT.md`](PATCH_FORMAT.md) revision 3.

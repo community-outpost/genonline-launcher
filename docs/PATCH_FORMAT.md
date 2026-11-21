@@ -1,5 +1,7 @@
 # Content patch format v2 (proposal)
 
+> **Superseded in part (2026-11-21):** the store, profiles, channel folders and `-packs` described here never shipped and are removed. [`CLIENT_LAYOUT.md`](CLIENT_LAYOUT.md) is the layout and launch contract.
+
 **Status: Draft, revision 3 (2026-11-08; settings and profiles revised 2026-11-11), for
 review.** Nothing here is implemented. It replaces the single zip plus `manifest.json`
 described in [`PATCH_PACKAGING.md`](PATCH_PACKAGING.md), which stays as the legacy format during

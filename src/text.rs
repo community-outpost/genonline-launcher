@@ -790,21 +790,6 @@ fn launcher_bar(
             Bar::new(tr!(language, "Restarting to update the launcher…")).progress(1.0),
             None,
         ),
-        // The game check said this launcher is too old and the newer one failed: no "Play
-        // anyway", the player is sent to the website instead.
-        LauncherUpdate::Failed { version, .. } if page.launcher_too_old => (
-            Bar::new(failed(*version)),
-            Some(notice(
-                "danger",
-                "alert",
-                tr!(language, "Launcher update required"),
-                tr!(
-                    language,
-                    "This game release needs a newer launcher. Download the latest launcher from the Generals Online website."
-                ),
-                Some(primary_button()),
-            )),
-        ),
         LauncherUpdate::Failed { version, message } => (
             Bar::new(failed(*version)),
             Some(notice(
@@ -812,19 +797,6 @@ fn launcher_bar(
                 "alert",
                 failed(*version),
                 message.clone(),
-                Some(primary_button()),
-            )),
-        ),
-        _ if page.launcher_too_old => (
-            Bar::new(tr!(language, "Launcher update required")),
-            Some(notice(
-                "danger",
-                "alert",
-                tr!(language, "Launcher update required"),
-                tr!(
-                    language,
-                    "This game release needs a newer launcher. Retry checks for it again."
-                ),
                 Some(primary_button()),
             )),
         ),
@@ -2161,10 +2133,9 @@ mod tests {
     fn the_launcher_update_owns_the_play_bar_and_never_says_ready() {
         use crate::{main_page::LauncherStage, selfupdate::Version};
         let version = Version([1, 0, 14, 0]);
-        let with = |launcher: LauncherUpdate, too_old: bool| {
+        let with = |launcher: LauncherUpdate| {
             view_of(&MainPage {
                 launcher,
-                launcher_too_old: too_old,
                 ..online_page()
             })
         };
@@ -2176,7 +2147,6 @@ mod tests {
                     total: 100,
                 },
             },
-            false,
         );
         assert_eq!(view.bar_title, "Downloading…");
         assert_eq!(view.progress, Some(0.5));
@@ -2187,11 +2157,10 @@ mod tests {
                 version,
                 stage: LauncherStage::Restarting,
             },
-            false,
         );
         assert_eq!(view.bar_title, "Restarting to update the launcher…");
         assert_eq!(
-            with(LauncherUpdate::Checking, false).bar_title,
+            with(LauncherUpdate::Checking).bar_title,
             "Checking for updates…"
         );
         // A failure explains itself and offers the retry, never "Ready to play".
@@ -2200,7 +2169,6 @@ mod tests {
                 version,
                 message: "The downloaded launcher was rejected".into(),
             },
-            false,
         );
         assert_eq!(view.bar_title, "Launcher update failed · Try again");
         assert_eq!(view.primary, "Retry launcher update");
@@ -2211,29 +2179,9 @@ mod tests {
         // The failure is no dead end: the installed game starts through "Play anyway".
         assert_eq!(view.secondary, "Play anyway");
         assert!(view.secondary_enabled);
-        // Too old for the release and the update failed: no way around it, the website instead.
-        let view = with(
-            LauncherUpdate::Failed {
-                version,
-                message: "The downloaded launcher was rejected".into(),
-            },
-            true,
-        );
-        assert_eq!(view.secondary, "");
-        let notice = view.notice.unwrap();
-        assert_eq!(notice.title, "Launcher update required");
-        assert_eq!(
-            notice.body,
-            "This game release needs a newer launcher. Download the latest launcher from the Generals Online website."
-        );
-        // PATCH_FORMAT 6.7 without a newer launcher in sight.
-        let view = with(LauncherUpdate::UpToDate, true);
-        assert_eq!(view.bar_title, "Launcher update required");
-        assert_eq!(view.primary, "Retry launcher update");
-        assert!(view.notice.is_some());
         // Up to date: the ordinary bar.
         assert_eq!(
-            with(LauncherUpdate::UpToDate, false).bar_title,
+            with(LauncherUpdate::UpToDate).bar_title,
             view_of(&online_page()).bar_title
         );
     }

@@ -682,10 +682,6 @@ msgid "Launcher update failed · Try again"
 msgstr ""
 
 #: src/text.rs
-msgid "Launcher update required"
-msgstr ""
-
-#: src/text.rs
 msgid "Launcher update {version} available · Restart to update"
 msgstr ""
 
@@ -995,14 +991,6 @@ msgstr ""
 
 #: src/text.rs
 msgid "This action is not available on this page."
-msgstr ""
-
-#: src/text.rs
-msgid "This game release needs a newer launcher. Download the latest launcher from the Generals Online website."
-msgstr ""
-
-#: src/text.rs
-msgid "This game release needs a newer launcher. Retry checks for it again."
 msgstr ""
 
 #: src/text.rs

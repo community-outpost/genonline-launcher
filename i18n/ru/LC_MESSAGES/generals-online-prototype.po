@@ -687,10 +687,6 @@ msgid "Launcher update failed · Try again"
 msgstr "Ошибка обновления лаунчера · Повторить"
 
 #: src/text.rs
-msgid "Launcher update required"
-msgstr "Требуется обновление лаунчера"
-
-#: src/text.rs
 msgid "Launcher update {version} available · Restart to update"
 msgstr "Доступно обновление лаунчера {version} · Перезапустите"
 
@@ -1001,14 +997,6 @@ msgstr "Обновление отклонено: оно записывало б�
 #: src/text.rs
 msgid "This action is not available on this page."
 msgstr "Это действие недоступно на этой странице."
-
-#: src/text.rs
-msgid "This game release needs a newer launcher. Download the latest launcher from the Generals Online website."
-msgstr "Для этой версии игры нужен более новый лаунчер. Скачайте последний лаунчер с сайта Generals Online."
-
-#: src/text.rs
-msgid "This game release needs a newer launcher. Retry checks for it again."
-msgstr "Этой версии игры нужен более новый лаунчер. Повтор проверит его наличие ещё раз."
 
 #: src/text.rs
 msgid "Unable to check the service. Reopen Options to retry."

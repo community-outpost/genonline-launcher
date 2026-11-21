@@ -683,10 +683,6 @@ msgid "Launcher update failed · Try again"
 msgstr "Launcher-Update fehlgeschlagen · Erneut versuchen"
 
 #: src/text.rs
-msgid "Launcher update required"
-msgstr "Launcher-Update erforderlich"
-
-#: src/text.rs
 msgid "Launcher update {version} available · Restart to update"
 msgstr "Launcher-Update {version} verfügbar · Neu starten zum Aktualisieren"
 
@@ -997,14 +993,6 @@ msgstr "Das Update wurde abgelehnt, weil es außerhalb der Spielordner schreiben
 #: src/text.rs
 msgid "This action is not available on this page."
 msgstr "Diese Aktion ist auf dieser Seite nicht verfügbar."
-
-#: src/text.rs
-msgid "This game release needs a newer launcher. Download the latest launcher from the Generals Online website."
-msgstr "Diese Spielversion braucht einen neueren Launcher. Lade den neuesten Launcher von der Generals-Online-Website herunter."
-
-#: src/text.rs
-msgid "This game release needs a newer launcher. Retry checks for it again."
-msgstr "Diese Spielversion braucht einen neueren Launcher. „Erneut versuchen“ sucht noch einmal danach."
 
 #: src/text.rs
 msgid "Unable to check the service. Reopen Options to retry."

@@ -82,4 +82,6 @@ Built (modules `layout`, `datapacks`, `exemeta`, `settings::client`, `process::p
 - Data pack names, the `data.include` order and the cleanup that keeps the previous version.
 - The exe version resource reader.
 
-Not built: the Slint card UI for S6d and the folder access job step, moving an existing install, using `.gdl` in the launcher self update and the game file download (their staging is still `Updates\`), replays, delivery and trust.
+Also built: Generals has its own home and launch (`LauncherState.game` is the rail's game and `game_dir` its retail folder), Play writes `network.environment` and `data.include` first (`LauncherState::write_client_settings`, the baseline version comes from the exe resource), the home release is the exe's, and `layout::move_game_folder` moves an install between the two locations.
+
+Not built: the Slint card for S6d and its folder access step (an install has no source to download from until delivery exists, so only the move exists as code), `.gdl` staging in the launcher self update (it keeps the replacing copy in `Updates\launcher-<version>\`, which does not need the running exe renamed) and in the game file download (still the legacy pipeline into the retail folder), replays, delivery and trust.

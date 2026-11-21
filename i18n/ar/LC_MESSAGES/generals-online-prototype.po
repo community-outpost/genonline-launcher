@@ -699,10 +699,6 @@ msgid "Launcher update failed · Try again"
 msgstr "فشل تحديث المشغّل · أعد المحاولة"
 
 #: src/text.rs
-msgid "Launcher update required"
-msgstr "يلزم تحديث المشغّل"
-
-#: src/text.rs
 msgid "Launcher update {version} available · Restart to update"
 msgstr "تحديث المشغّل {version} متاح · أعد التشغيل للتحديث"
 
@@ -1013,14 +1009,6 @@ msgstr "رُفض التحديث لأنه سيكتب خارج مجلدات الل
 #: src/text.rs
 msgid "This action is not available on this page."
 msgstr "هذا الإجراء غير متاح في هذه الصفحة."
-
-#: src/text.rs
-msgid "This game release needs a newer launcher. Download the latest launcher from the Generals Online website."
-msgstr "يحتاج إصدار اللعبة هذا إلى مشغّل أحدث. نزّل أحدث مشغّل من موقع Generals Online."
-
-#: src/text.rs
-msgid "This game release needs a newer launcher. Retry checks for it again."
-msgstr "يحتاج إصدار اللعبة هذا إلى مشغّل أحدث. إعادة المحاولة تبحث عنه مرة أخرى."
 
 #: src/text.rs
 msgid "Unable to check the service. Reopen Options to retry."

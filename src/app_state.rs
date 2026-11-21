@@ -2643,7 +2643,7 @@ mod tests {
         let client = paths.local_root().join("zerohour");
         fs::create_dir_all(&client).unwrap();
         fs::write(client.join("genonline_zerohour.exe"), "inert").unwrap();
-        let mut state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
+        let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
         state.write_client_settings(&paths);
         let text = fs::read_to_string(paths.client_json()).unwrap();
         assert!(text.contains("\"environment\": \"live\""), "{text}");
