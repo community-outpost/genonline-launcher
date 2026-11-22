@@ -44,6 +44,7 @@ minisign-verify = "0.3"
 base64 = "0.23"
 # Reads the version resource of a downloaded launcher exe (binds the offered version to the signed bytes).
 pelite = { version = "0.10", default-features = false, features = ["std"] }
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"

@@ -1,0 +1,457 @@
+//! Delivery of the new clients from the bucket (`docs/CLIENT_LAYOUT.md`, "Delivery and trust").
+//!
+//! A channel pointer names a release, the release manifest lists its files, and each file is a
+//! zstd object named by its SHA-256. The pointer and the manifest carry a minisign signature of
+//! the content key. Every file is written as `<file>.gdl`, checked there and then renamed into
+//! place, the client exe last, so a folder that holds the exe holds a whole release.
+
+use crate::{
+    detect::Game,
+    fsutil, layout,
+    settings::json::Channel,
+    updater::{Cancel, UpdateError},
+};
+use base64::Engine;
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::{
+    fmt, fs,
+    io::{self, Read, Write},
+    path::Path,
+    time::Duration,
+};
+use url::Url;
+
+/// The format number of every pointer and manifest.
+pub const FORMAT: u32 = 1;
+/// The bucket folder of the format.
+const PREFIX: &str = "v1";
+const DOCUMENT_LIMIT: u64 = 1 << 20;
+const SIGNATURE_LIMIT: u64 = 4096;
+const FILE_LIMIT: u64 = 4 << 30;
+const TOTAL_LIMIT: u64 = 8 << 30;
+const MAX_FILES: usize = 4096;
+
+#[derive(Debug)]
+pub enum DeliveryError {
+    /// The configuration holds no usable content key, so nothing can be trusted.
+    NoKey,
+    /// The bucket did not answer or has no such object.
+    Fetch(String),
+    /// A document does not carry a valid signature of a content key.
+    Signature(String),
+    /// A pointer, a manifest or an object is not what it claims to be.
+    Invalid(String),
+    Cancelled,
+    Io(io::Error),
+}
+
+impl fmt::Display for DeliveryError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoKey => write!(f, "No content key is configured"),
+            Self::Fetch(detail) => write!(f, "The release could not be downloaded ({detail})"),
+            Self::Signature(detail) => write!(f, "The release is not signed correctly ({detail})"),
+            Self::Invalid(detail) => write!(f, "The release is not valid ({detail})"),
+            Self::Cancelled => write!(f, "The install was cancelled"),
+            Self::Io(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for DeliveryError {}
+
+/// A full volume reads as the same sentence the legacy update shows.
+impl From<io::Error> for DeliveryError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<DeliveryError> for UpdateError {
+    fn from(error: DeliveryError) -> Self {
+        match error {
+            DeliveryError::Cancelled => Self::Cancelled,
+            DeliveryError::Io(error) => error.into(),
+            other => Self::Download(other.to_string()),
+        }
+    }
+}
+
+/// Where the objects come from. A key is a path such as `v1/store/<sha256>`.
+pub trait Bucket {
+    fn open(&self, key: &str) -> Result<Box<dyn Read>, DeliveryError>;
+}
+
+/// The bucket behind the content hosts of the configuration, tried in order.
+pub struct HttpBucket {
+    bases: Vec<Url>,
+    client: reqwest::blocking::Client,
+}
+
+impl HttpBucket {
+    pub fn new(bases: &[String]) -> Result<Self, DeliveryError> {
+        let bases: Vec<Url> = bases
+            .iter()
+            .filter_map(|base| Url::parse(base).ok())
+            .filter(|base| base.scheme() == "https")
+            .collect();
+        if bases.is_empty() {
+            return Err(DeliveryError::Fetch("no https content host".to_owned()));
+        }
+        crate::tls::ensure_provider();
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(30))
+            .timeout(Duration::from_secs(1800))
+            .user_agent(concat!("genonline-launcher/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .map_err(|error| DeliveryError::Fetch(error.to_string()))?;
+        Ok(Self { bases, client })
+    }
+}
+
+impl Bucket for HttpBucket {
+    fn open(&self, key: &str) -> Result<Box<dyn Read>, DeliveryError> {
+        let mut last = String::new();
+        for base in &self.bases {
+            let Ok(url) = base.join(key) else { continue };
+            match self.client.get(url).send() {
+                Ok(response) if response.status().is_success() => return Ok(Box::new(response)),
+                Ok(response) => {
+                    last = format!(
+                        "{}: HTTP {}",
+                        base.host_str().unwrap_or(""),
+                        response.status()
+                    )
+                }
+                Err(error) => last = format!("{}: {error}", base.host_str().unwrap_or("")),
+            }
+        }
+        Err(DeliveryError::Fetch(last))
+    }
+}
+
+/// The public keys that may sign a release: the current one and the pinned next one.
+pub struct ContentKeys(Vec<minisign_verify::PublicKey>);
+
+impl ContentKeys {
+    /// Each key is the base64 of a minisign public key file, as in `launcher_updates`.
+    pub fn parse(keys: &[String]) -> Result<Self, DeliveryError> {
+        let parsed: Vec<_> = keys
+            .iter()
+            .filter_map(|key| {
+                let bytes = base64::engine::general_purpose::STANDARD
+                    .decode(key.trim())
+                    .ok()?;
+                minisign_verify::PublicKey::decode(&String::from_utf8(bytes).ok()?).ok()
+            })
+            .collect();
+        if parsed.is_empty() {
+            return Err(DeliveryError::NoKey);
+        }
+        Ok(Self(parsed))
+    }
+
+    fn verify(&self, data: &[u8], signature: &str) -> Result<(), DeliveryError> {
+        let signature = minisign_verify::Signature::decode(signature)
+            .map_err(|_| DeliveryError::Signature("the signature file is malformed".to_owned()))?;
+        if self
+            .0
+            .iter()
+            .any(|key| key.verify(data, &signature, true).is_ok())
+        {
+            Ok(())
+        } else {
+            Err(DeliveryError::Signature(
+                "no content key matches the signature".to_owned(),
+            ))
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Pointer {
+    format: u32,
+    release: String,
+    manifest_sha256: String,
+}
+
+/// One file of a release. `sha256` and `size` describe the file itself, the object is its zstd
+/// form under the same hash.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct FileEntry {
+    pub path: String,
+    pub sha256: String,
+    pub size: u64,
+}
+
+#[derive(Deserialize)]
+struct Manifest {
+    format: u32,
+    game: String,
+    release: String,
+    files: Vec<FileEntry>,
+}
+
+/// What an install did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Installed {
+    pub release: String,
+    /// Files written. The ones already in place with the right hash are not counted.
+    pub written: usize,
+}
+
+fn channel_name(channel: Channel) -> &'static str {
+    match channel {
+        Channel::Live => "live",
+        Channel::Test => "test",
+    }
+}
+
+fn read_limited(mut source: impl Read, limit: u64) -> Result<Vec<u8>, DeliveryError> {
+    let mut data = Vec::new();
+    (&mut source)
+        .take(limit + 1)
+        .read_to_end(&mut data)
+        .map_err(|error| DeliveryError::Fetch(error.to_string()))?;
+    if data.len() as u64 > limit {
+        return Err(DeliveryError::Invalid(format!(
+            "a document exceeds {limit} bytes"
+        )));
+    }
+    Ok(data)
+}
+
+/// The bytes of `key` after the signature in `<key>.minisig` checked out.
+fn fetch_signed(
+    bucket: &dyn Bucket,
+    keys: &ContentKeys,
+    key: &str,
+) -> Result<Vec<u8>, DeliveryError> {
+    let document = read_limited(bucket.open(key)?, DOCUMENT_LIMIT)?;
+    let signature = read_limited(bucket.open(&format!("{key}.minisig"))?, SIGNATURE_LIMIT)?;
+    let signature = String::from_utf8(signature)
+        .map_err(|_| DeliveryError::Signature("the signature file is not text".to_owned()))?;
+    keys.verify(&document, &signature)?;
+    Ok(document)
+}
+
+fn is_hash(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// A release id names a folder of the bucket, so it is a plain token.
+fn is_release_id(value: &str) -> bool {
+    (1..=64).contains(&value.len())
+        && !value.starts_with('.')
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_' | b'+'))
+}
+
+/// A file path of a manifest: relative, `/` separated, every segment a plain Windows file name.
+fn is_safe_path(path: &str) -> bool {
+    !path.is_empty()
+        && !path.contains('\\')
+        && path.split('/').all(|segment| {
+            !segment.is_empty()
+                && segment != "."
+                && segment != ".."
+                && !segment.ends_with(['.', ' '])
+                && !segment.contains([':', '<', '>', '"', '|', '?', '*'])
+                && !segment.chars().any(char::is_control)
+        })
+}
+
+impl Manifest {
+    fn parse(bytes: &[u8], game: Game, release: &str) -> Result<Self, DeliveryError> {
+        let invalid = |what: &str| DeliveryError::Invalid(what.to_owned());
+        let manifest: Self = serde_json::from_slice(bytes)
+            .map_err(|error| DeliveryError::Invalid(format!("not a manifest: {error}")))?;
+        if manifest.format != FORMAT {
+            return Err(invalid("unknown manifest format"));
+        }
+        if manifest.game != game.machine_name() || manifest.release != release {
+            return Err(invalid("the manifest is for another game or release"));
+        }
+        if manifest.files.is_empty() || manifest.files.len() > MAX_FILES {
+            return Err(invalid("the manifest lists no files or too many"));
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut total = 0u64;
+        for file in &manifest.files {
+            if !is_safe_path(&file.path) || !is_hash(&file.sha256) || file.size > FILE_LIMIT {
+                return Err(DeliveryError::Invalid(format!("bad entry {}", file.path)));
+            }
+            if !seen.insert(file.path.to_ascii_lowercase()) {
+                return Err(DeliveryError::Invalid(format!(
+                    "{} is listed twice",
+                    file.path
+                )));
+            }
+            total += file.size;
+        }
+        if total > TOTAL_LIMIT {
+            return Err(invalid("the release is larger than allowed"));
+        }
+        if !seen.contains(&game.client_exe()) {
+            return Err(invalid("the release has no client exe"));
+        }
+        Ok(manifest)
+    }
+}
+
+/// The file is in place with the right size and hash.
+fn is_current(target: &Path, entry: &FileEntry) -> bool {
+    fs::metadata(target).is_ok_and(|meta| meta.len() == entry.size)
+        && fsutil::sha256_file_hex_upper(target)
+            .is_ok_and(|hash| hash.eq_ignore_ascii_case(&entry.sha256))
+}
+
+/// Writes one file as `<target>.gdl` from its object, checks size and hash, then renames it into
+/// place. A failed download leaves no `.gdl` behind.
+fn fetch_file(
+    bucket: &dyn Bucket,
+    entry: &FileEntry,
+    target: &Path,
+    cancel: &Cancel,
+    on_bytes: &mut dyn FnMut(u64),
+) -> Result<(), DeliveryError> {
+    let partial = layout::download_path(target);
+    let result = write_partial(bucket, entry, &partial, cancel, on_bytes);
+    if result.is_err() {
+        let _ = fs::remove_file(&partial);
+        return result;
+    }
+    layout::commit_download(target)?;
+    Ok(())
+}
+
+fn write_partial(
+    bucket: &dyn Bucket,
+    entry: &FileEntry,
+    partial: &Path,
+    cancel: &Cancel,
+    on_bytes: &mut dyn FnMut(u64),
+) -> Result<(), DeliveryError> {
+    let object = bucket.open(&format!(
+        "{PREFIX}/store/{}",
+        entry.sha256.to_ascii_lowercase()
+    ))?;
+    // A zstd frame of data that does not shrink is a little larger than the data.
+    let compressed_limit = entry.size + entry.size / 64 + 65536;
+    let mut decoder = ruzstd::decoding::StreamingDecoder::new(object.take(compressed_limit))
+        .map_err(|error| DeliveryError::Invalid(format!("not a zstd object: {error}")))?;
+    let mut out = fs::File::create(partial)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 256 * 1024];
+    let mut written = 0u64;
+    loop {
+        cancel.check().map_err(|_| DeliveryError::Cancelled)?;
+        let read = decoder
+            .read(&mut buffer)
+            .map_err(|error| DeliveryError::Fetch(error.to_string()))?;
+        if read == 0 {
+            break;
+        }
+        written += read as u64;
+        if written > entry.size {
+            return Err(DeliveryError::Invalid(format!(
+                "{} is larger than listed",
+                entry.path
+            )));
+        }
+        hasher.update(&buffer[..read]);
+        out.write_all(&buffer[..read])?;
+        on_bytes(read as u64);
+    }
+    out.flush()?;
+    if written != entry.size
+        || !fsutil::hex_upper(&hasher.finalize()).eq_ignore_ascii_case(&entry.sha256)
+    {
+        return Err(DeliveryError::Invalid(format!(
+            "{} does not match its hash",
+            entry.path
+        )));
+    }
+    Ok(())
+}
+
+/// Installs the release the channel pointer of `game` names into `folder`. `progress` gets the
+/// bytes written and the bytes to write. The game must not run.
+pub fn install(
+    bucket: &dyn Bucket,
+    keys: &ContentKeys,
+    game: Game,
+    channel: Channel,
+    folder: &Path,
+    cancel: &Cancel,
+    progress: &dyn Fn(u64, u64),
+) -> Result<Installed, DeliveryError> {
+    let pointer_key = format!(
+        "{PREFIX}/channels/{}/{}.json",
+        channel_name(channel),
+        game.machine_name()
+    );
+    let pointer: Pointer = serde_json::from_slice(&fetch_signed(bucket, keys, &pointer_key)?)
+        .map_err(|error| DeliveryError::Invalid(format!("not a pointer: {error}")))?;
+    if pointer.format != FORMAT
+        || !is_release_id(&pointer.release)
+        || !is_hash(&pointer.manifest_sha256)
+    {
+        return Err(DeliveryError::Invalid(
+            "the channel pointer is not valid".to_owned(),
+        ));
+    }
+    let manifest_key = format!(
+        "{PREFIX}/releases/{}/{}/manifest.json",
+        game.machine_name(),
+        pointer.release
+    );
+    let manifest_bytes = fetch_signed(bucket, keys, &manifest_key)?;
+    if !fsutil::sha256_hex_upper(&manifest_bytes).eq_ignore_ascii_case(&pointer.manifest_sha256) {
+        return Err(DeliveryError::Invalid(
+            "the manifest is not the one the pointer names".to_owned(),
+        ));
+    }
+    let manifest = Manifest::parse(&manifest_bytes, game, &pointer.release)?;
+
+    fs::create_dir_all(folder)?;
+    let mut pending = Vec::new();
+    for entry in manifest.files {
+        let target = fsutil::resolve_below(folder, &entry.path)
+            .map_err(|error| DeliveryError::Invalid(format!("{}: {error}", entry.path)))?;
+        fsutil::ensure_no_reparse_below(folder, &target)
+            .map_err(|error| DeliveryError::Invalid(format!("{}: {error}", entry.path)))?;
+        if !is_current(&target, &entry) {
+            pending.push((entry, target));
+        }
+    }
+    // The client exe goes last, then the other exes: a folder with the client exe is whole.
+    let exe = game.client_exe();
+    pending.sort_by_key(|(entry, _)| {
+        if entry.path.eq_ignore_ascii_case(&exe) {
+            2
+        } else {
+            u8::from(entry.path.to_ascii_lowercase().ends_with(".exe"))
+        }
+    });
+    let total: u64 = pending.iter().map(|(entry, _)| entry.size).sum();
+    let mut done = 0u64;
+    progress(0, total);
+    for (entry, target) in &pending {
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fetch_file(bucket, entry, target, cancel, &mut |bytes| {
+            done += bytes;
+            progress(done, total);
+        })?;
+    }
+    Ok(Installed {
+        release: pointer.release,
+        written: pending.len(),
+    })
+}

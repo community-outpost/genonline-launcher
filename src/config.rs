@@ -50,6 +50,17 @@ pub struct UpdaterSettings {
     pub community_patch: CommunityPatch,
     /// The legal pages setup links to, served by the account service.
     pub legal_pages: LegalPages,
+    /// Who may sign the releases of the new clients.
+    #[serde(default)]
+    pub delivery: Delivery,
+}
+
+/// The content keys: base64 of minisign public key files, the current one and the pinned next
+/// one. With none, the launcher installs no release of the new clients.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct Delivery {
+    #[serde(default)]
+    pub content_keys: Vec<String>,
 }
 
 /// Where the pages setup's Agreement step links to are published. For now the website's Code of

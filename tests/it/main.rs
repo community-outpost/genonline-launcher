@@ -2,6 +2,7 @@
 
 mod about_licenses;
 mod common;
+mod delivery;
 mod dll_search;
 mod eos_p2p_options;
 mod exemeta;

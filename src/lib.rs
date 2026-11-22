@@ -8,6 +8,7 @@ pub mod app_state;
 pub mod config;
 pub mod controlbar;
 pub mod datapacks;
+pub mod delivery;
 pub mod detect;
 pub mod diagnostics;
 pub mod display;

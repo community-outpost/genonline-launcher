@@ -71,6 +71,18 @@ The replay header carries the version, the exe CRC and the INI CRC. The launcher
 - **Keys.** Authenticode, the EAC catalog key (Epic's), and one content key (minisign) that signs manifests, pointers and launcher updates. The launcher keeps its self update flow but verifies against the content key, with a pinned `next` key for rotation. The channel, release and updater key split and the publisher registry go away.
 - **Sources (S10).** The community patch is a default source pinned in the signed client manifest (key, pack name, compatible range, floor). A user adds a source by URL or by a `genonline://add-source?url=` link. The launcher fetches `source.json` over HTTPS without cross origin redirects, shows publisher, host and key fingerprint, and pins the key on confirmation (trust on first use, a key change needs a cross signed `next` key or a new prompt). Data only (no exe, dll, asi, sys), names namespaced by source, size limits, nothing activates until the user enables it, labelled modded.
 
+## Delivery format 1 (built: `delivery`)
+
+Everything is under `v1/` of the content hosts (`content_sources.base_urls`). Every JSON document has a `<name>.minisig` beside it, signed by a content key (`delivery.content_keys`, the base64 of a minisign public key file, the current one and the pinned next one). With no key configured nothing installs.
+
+- `v1/channels/<live|test>/<game>.json`: `{ "format": 1, "release": "<id>", "manifest_sha256": "<hex>", "sequence": <n> }`.
+- `v1/releases/<game>/<release>/manifest.json`: `{ "format": 1, "game": "zerohour", "release": "<id>", "files": [ { "path": "data/x.gpk", "sha256": "<hex of the file>", "size": <bytes of the file> } ] }`. Paths are relative, `/` separated and plain file names. The manifest lists the client exe and every other file of the game folder, the baseline pack included.
+- `v1/store/<sha256>`: the file as one zstd frame.
+
+`delivery::install` follows the pointer, checks both signatures and that the manifest hash is the pointer's, then writes every file that is missing or differs as `<file>.gdl`, checks size and hash and renames it into place. The client exe goes last. Nothing is deleted. Not built: resuming a `.gdl`, the sequence floor (a monotonic pointer check), a free space check, and the publisher.
+
+**Two clients, two places.** The live channel serves the legacy Zero Hour client: it installs into the retail folder through the elevated helper (`updater`) and its exe is `GeneralsOnlineZH*.exe`. The test channel serves the new clients through `delivery` into `layout::game_folder`, with no administrator rights. The launcher runs the new client only on the test channel and the legacy one on live, and Generals has no legacy client.
+
 ## Implementation status
 
 Built (modules `layout`, `datapacks`, `exemeta`, `settings::client`, `process::plan_game_launch`):
