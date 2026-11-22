@@ -2232,6 +2232,7 @@ fn run() -> Result<(), String> {
     }
     log::info("Startup", &format!("Starting in {:?}", session.stage));
 
+    window_ui::apply_ui_scale();
     let renderer = select_renderer();
     let ui = App::new().map_err(|e| e.to_string())?;
     let (zero_hour_art, generals_art) = pick_backgrounds(clock_seed());

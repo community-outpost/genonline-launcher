@@ -28,6 +28,68 @@ pub fn window_attributes(attributes: WindowAttributes) -> WindowAttributes {
     attributes
 }
 
+/// How much larger than the design size the whole UI is drawn: the text and the controls are
+/// sized for a 1120 x 700 window, which is small on a full HD screen.
+pub const UI_SCALE: f64 = 1.2;
+/// The design size of the window (`ui/app.slint`), in logical pixels.
+const DESIGN_SIZE: (f64, f64) = (1120.0, 700.0);
+/// What the window leaves free of the screen: room for the taskbar and a margin.
+const SCREEN_FIT: (f64, f64) = (0.96, 0.88);
+
+/// The scale factor to draw with: [`UI_SCALE`] times the system's own factor, but never more than
+/// what lets the whole window fit the screen, and never below the system's factor. A screen too
+/// small for even the design size keeps the system's factor. `screen` is in physical pixels.
+pub fn ui_scale(system: f64, screen: (f64, f64)) -> f64 {
+    let wanted = system * UI_SCALE;
+    let fits =
+        (screen.0 * SCREEN_FIT.0 / DESIGN_SIZE.0).min(screen.1 * SCREEN_FIT.1 / DESIGN_SIZE.1);
+    wanted.min(fits).max(system)
+}
+
+/// The system's scale factor and the primary screen's size in physical pixels.
+#[cfg(windows)]
+fn system_display() -> Option<(f64, (f64, f64))> {
+    use windows_sys::Win32::{
+        Graphics::Gdi::{GetDC, GetDeviceCaps, LOGPIXELSX, ReleaseDC},
+        UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN},
+    };
+    // SAFETY: the screen device context is released again, and the metrics are plain reads.
+    unsafe {
+        let dc = GetDC(std::ptr::null_mut());
+        if dc.is_null() {
+            return None;
+        }
+        let dpi = GetDeviceCaps(dc, LOGPIXELSX as i32);
+        ReleaseDC(std::ptr::null_mut(), dc);
+        let (width, height) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+        (dpi > 0 && width > 0 && height > 0)
+            .then(|| (f64::from(dpi) / 96.0, (f64::from(width), f64::from(height))))
+    }
+}
+
+/// Makes the window and everything in it [`UI_SCALE`] larger: sets the scale factor Slint's winit
+/// backend draws with (`SLINT_SCALE_FACTOR`), before the window exists. A factor the player set
+/// stays. The factor is fixed for the window, also when it is moved to another screen.
+pub fn apply_ui_scale() {
+    if std::env::var_os("SLINT_SCALE_FACTOR").is_some() {
+        return;
+    }
+    #[cfg(windows)]
+    if let Some((system, screen)) = system_display() {
+        let scale = ui_scale(system, screen);
+        log::info(
+            "Window",
+            &format!(
+                "Scale {scale:.2} (system {system:.2}, screen {} x {})",
+                screen.0, screen.1
+            ),
+        );
+        // SAFETY: called once at start-up, before the window and the workers that read the
+        // environment exist.
+        unsafe { std::env::set_var("SLINT_SCALE_FACTOR", format!("{scale:.3}")) };
+    }
+}
+
 /// The question the window-close request asks while Options has unapplied changes.
 pub const CLOSE_PROMPT: i32 = 5;
 /// The launcher stage of the `App` (the Options view only exists there).
@@ -174,6 +236,25 @@ mod move_frames {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ui_is_drawn_larger_but_always_fits_the_screen() {
+        // Full HD at 100%: 1.2 fits (1344 x 840).
+        assert!((ui_scale(1.0, (1920.0, 1080.0)) - 1.2).abs() < 1e-9);
+        // A 1366 x 768 laptop has no room to grow (the height decides): the design size stays.
+        assert_eq!(ui_scale(1.0, (1366.0, 768.0)), 1.0);
+        // A 1600 x 900 screen grows only as far as the window fits (1.13 high).
+        let small = ui_scale(1.0, (1600.0, 900.0));
+        assert!(small > 1.0 && small < 1.2, "{small}");
+        assert!(1120.0 * small <= 1600.0 && 700.0 * small <= 900.0);
+        // A screen that cannot hold the design size keeps the system's factor.
+        assert_eq!(ui_scale(1.0, (1024.0, 600.0)), 1.0);
+        // The system's own factor is kept and scaled: 4K at 150% is 1.8, which fits.
+        assert!((ui_scale(1.5, (3840.0, 2160.0)) - 1.8).abs() < 1e-9);
+        // 125% on full HD would not fit 1.5: it settles where the window fits.
+        let scaled = ui_scale(1.25, (1920.0, 1080.0));
+        assert!(scaled >= 1.25 && scaled < 1.5, "{scaled}");
+    }
 
     #[cfg(windows)]
     #[test]
