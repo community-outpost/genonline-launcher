@@ -1292,6 +1292,14 @@ impl LauncherState {
             && installed_client(paths, self.game, self.retail_dir()).is_none()
     }
 
+    /// The home may offer to update the installed new client: the test channel with delivery and
+    /// a client in the game folder.
+    pub fn can_update_client(&self, paths: &AppPaths) -> bool {
+        self.delivery
+            && self.use_test_client()
+            && installed_client(paths, self.game, self.retail_dir()).is_some()
+    }
+
     /// The channel selector is offered: delivery serves a test channel, or the legacy test
     /// executable of Zero Hour exists.
     pub fn offers_channel(&self) -> bool {
@@ -2896,7 +2904,13 @@ mod tests {
             state.plan_route(&paths, &[], false, true).unwrap().exe_name,
             "genonline_zerohour.exe"
         );
+        // An installed new client on the test channel can be updated, on live it cannot.
+        assert!(state.can_update_client(&paths));
+        state.set_use_test_client(&paths, false).unwrap();
+        assert!(!state.can_update_client(&paths));
+        state.set_use_test_client(&paths, true).unwrap();
         fs::remove_file(client.join("genonline_zerohour.exe")).unwrap();
+        assert!(!state.can_update_client(&paths));
         assert!(!state.client_installed(&paths));
         assert!(state.can_install_client(&paths));
         // Without a retail folder the new client has no -setCwd, so no install is offered.

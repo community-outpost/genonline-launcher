@@ -162,6 +162,9 @@ struct Shared {
     install_error: String,
     /// The install of the new client of a game from the home, and how the last one ended.
     game_install: Option<GameInstall>,
+    /// The release the test channel offers for the installed new client of a game, when it is
+    /// newer than the installed one.
+    client_update: Option<(app_state::Game, delivery::Latest)>,
 }
 
 /// The install of a new client that the home offers (`delivery`): the game, the bytes done and
@@ -451,6 +454,14 @@ fn home_view(shared: &Shared) -> text::HomeView {
         shared.session.language,
     );
     let language = shared.session.language;
+    let current = shared.launcher.as_ref().map(|launcher| launcher.game);
+    let install = shared
+        .game_install
+        .as_ref()
+        .filter(|install| Some(install.game) == current);
+    if let Some(install) = install.filter(|install| install.running) {
+        return text::installing_view(view, install.done, install.total, language);
+    }
     match missing {
         Some(game) => {
             // Product names, not translated.
@@ -458,10 +469,6 @@ fn home_view(shared: &Shared) -> text::HomeView {
                 app_state::Game::ZeroHour => "Zero Hour",
                 app_state::Game::Generals => "Generals",
             };
-            let install = shared.game_install.as_ref().filter(|i| i.game == game);
-            if let Some(install) = install.filter(|i| i.running) {
-                return text::installing_view(view, install.done, install.total, language);
-            }
             let offered = shared
                 .launcher
                 .as_ref()
@@ -472,7 +479,23 @@ fn home_view(shared: &Shared) -> text::HomeView {
             }
             text::not_installed_view(view, name, language)
         }
-        None => view,
+        None => {
+            let update = shared
+                .client_update
+                .as_ref()
+                .filter(|(game, _)| Some(*game) == current);
+            let can_update = shared
+                .launcher
+                .as_ref()
+                .is_some_and(|launcher| launcher.can_update_client(&shared.paths));
+            match update {
+                Some((_, latest)) if can_update && view.notice.is_none() => {
+                    let failure = install.and_then(|install| install.failure.as_deref());
+                    text::update_view(view, &latest.release, failure, language)
+                }
+                _ => view,
+            }
+        }
     }
 }
 
@@ -737,7 +760,7 @@ fn spawn_runtime_install(ui: &App, state: &State, action: RuntimeAction) {
 /// the retail folder. Only reachable from the Install button of the home.
 fn spawn_game_install(ui: &App, state: &State) {
     let cancel = Cancel::new();
-    let (game, folder, channel, keys, bases, runtime) = {
+    let (game, folder, marker_path, channel, keys, bases, runtime) = {
         let mut s = state.borrow_mut();
         let Some(launcher) = s.launcher.as_ref() else {
             return;
@@ -749,6 +772,7 @@ fn spawn_game_install(ui: &App, state: &State) {
             layout::Location::AppData,
             launcher.retail_dir(),
         );
+        let marker_path = layout::release_marker(&s.paths, game);
         let channel = if launcher.use_test_client() {
             Channel::Test
         } else {
@@ -772,24 +796,39 @@ fn spawn_game_install(ui: &App, state: &State) {
             apply_home_view(ui, &s);
             return;
         }
-        (game, folder, channel, keys, bases, runtime)
+        (game, folder, marker_path, channel, keys, bases, runtime)
     };
     apply_home_view(ui, &state.borrow());
     let (sender, mut receiver) = tokio::sync::watch::channel((0u64, 0u64));
     let task = runtime.spawn_blocking(move || {
         let keys = ContentKeys::parse(&keys)?;
         let bucket = HttpBucket::new(&bases)?;
-        delivery::install(
+        let floor = delivery::Marker::read(&marker_path).map_or(0, |marker| marker.sequence);
+        let installed = delivery::install(
             &bucket,
             &keys,
             game,
             channel,
-            &folder,
+            &delivery::Target {
+                folder: &folder,
+                floor,
+            },
             &cancel,
             &|done, total| {
                 let _ = sender.send((done, total));
             },
-        )
+        )?;
+        let marker = delivery::Marker {
+            release: installed.release.clone(),
+            sequence: installed.sequence,
+        };
+        if let Err(error) = marker.write(&marker_path) {
+            log::warning(
+                "Delivery",
+                &format!("Could not write the release marker: {error}"),
+            );
+        }
+        Ok(installed)
     });
     let (weak, shared) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
@@ -829,6 +868,7 @@ fn spawn_game_install(ui: &App, state: &State) {
         };
         {
             let mut s = state.borrow_mut();
+            s.client_update = None;
             s.game_install = failure.map(|failure| GameInstall {
                 game,
                 running: false,
@@ -840,6 +880,56 @@ fn spawn_game_install(ui: &App, state: &State) {
         }
         spawn_home_refresh(&ui, &state);
         spawn_eac_inspect(&ui, &state);
+        apply_home_view(&ui, &state.borrow());
+    });
+}
+
+/// Asks the test channel which release it offers for the installed new client of the game of the
+/// rail, off the UI thread, and shows an Update notice when it is newer than the installed one. A
+/// failed check shows nothing, the next home refresh asks again.
+fn spawn_client_update_check(ui: &App, state: &State) {
+    let (game, keys, bases, marker_path, runtime) = {
+        let s = state.borrow();
+        let Some(launcher) = s.launcher.as_ref() else {
+            return;
+        };
+        let busy = s
+            .game_install
+            .as_ref()
+            .is_some_and(|install| install.running);
+        if busy || !launcher.can_update_client(&s.paths) {
+            return;
+        }
+        (
+            launcher.game,
+            s.updater.delivery.content_keys.clone(),
+            s.updater.content_sources.base_urls.clone(),
+            layout::release_marker(&s.paths, launcher.game),
+            s.runtime.clone(),
+        )
+    };
+    let task = runtime.spawn_blocking(move || {
+        let keys = ContentKeys::parse(&keys)?;
+        let bucket = HttpBucket::new(&bases)?;
+        let latest = delivery::latest(&bucket, &keys, game, Channel::Test)?;
+        let marker = delivery::Marker::read(&marker_path);
+        Ok::<_, DeliveryError>(
+            delivery::update_available(&latest, marker.as_ref()).then_some(latest),
+        )
+    });
+    let (weak, state) = (ui.as_weak(), state.clone());
+    let _ = slint::spawn_local(async move {
+        let outcome = task.await;
+        let Some(ui) = weak.upgrade() else { return };
+        let update = match outcome {
+            Ok(Ok(latest)) => latest,
+            Ok(Err(error)) => {
+                log::warning("Delivery", &format!("The update check failed: {error}"));
+                None
+            }
+            Err(_) => None,
+        };
+        state.borrow_mut().client_update = update.map(|latest| (game, latest));
         apply_home_view(&ui, &state.borrow());
     });
 }
@@ -1723,6 +1813,7 @@ fn spawn_home_refresh(ui: &App, state: &State) {
         let (patch, enabled) = (home.patch.clone(), home.patch_enabled);
         apply_home(&ui, &mut state.borrow_mut(), home);
         options_ui::home_loaded(&ui, &state, patch, enabled);
+        spawn_client_update_check(&ui, &state);
     });
 }
 
@@ -2513,6 +2604,7 @@ fn run() -> Result<(), String> {
         install_finished: None,
         install_error: String::new(),
         game_install: None,
+        client_update: None,
     }));
     refresh(&ui, &state.borrow());
     if start_in_launcher {
@@ -3036,6 +3128,7 @@ fn wire_launcher(ui: &App, state: &State) {
             text::NoticeAction::RetryLaunch => launch_game(&ui, &shared),
             text::NoticeAction::Repair => dispatch(&ui, &shared, Event::RepairRequested),
             text::NoticeAction::InstallAnticheat => spawn_eac_install(&ui, &shared),
+            text::NoticeAction::UpdateClient => spawn_game_install(&ui, &shared),
         }
     });
 

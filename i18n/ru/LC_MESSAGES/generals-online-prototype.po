@@ -783,6 +783,10 @@ msgid "Ready to play"
 msgstr "Готово к игре"
 
 #: src/text.rs
+msgid "Release {release} is ready to install."
+msgstr "Релиз {release} готов к установке."
+
+#: src/text.rs
 msgid "Remove the old launcher"
 msgstr "Удалить старый лаунчер"
 
@@ -1023,8 +1027,16 @@ msgid "Unrecognized · repair"
 msgstr "Не распознан · восстановить"
 
 #: src/text.rs
+msgid "Update"
+msgstr "Обновить"
+
+#: src/text.rs
 msgid "Update and play"
 msgstr "Обновить и играть"
+
+#: src/text.rs
+msgid "Update available"
+msgstr "Доступно обновление"
 
 #: src/text.rs
 msgid "Update available · {size} MB"

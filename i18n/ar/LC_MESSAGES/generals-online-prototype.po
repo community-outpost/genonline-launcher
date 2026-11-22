@@ -795,6 +795,10 @@ msgid "Ready to play"
 msgstr "جاهز للعب"
 
 #: src/text.rs
+msgid "Release {release} is ready to install."
+msgstr "الإصدار {release} جاهز للتثبيت."
+
+#: src/text.rs
 msgid "Remove the old launcher"
 msgstr "إزالة المشغّل القديم"
 
@@ -1035,8 +1039,16 @@ msgid "Unrecognized · repair"
 msgstr "غير معروف · إصلاح"
 
 #: src/text.rs
+msgid "Update"
+msgstr "تحديث"
+
+#: src/text.rs
 msgid "Update and play"
 msgstr "حدّث والعب"
+
+#: src/text.rs
+msgid "Update available"
+msgstr "يتوفر تحديث"
 
 #: src/text.rs
 msgid "Update available · {size} MB"

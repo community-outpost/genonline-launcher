@@ -562,6 +562,8 @@ pub enum NoticeAction {
     Repair,
     /// Install the Easy Anti-Cheat service.
     InstallAnticheat,
+    /// Update the installed new client to the release of its channel.
+    UpdateClient,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1034,6 +1036,38 @@ pub fn installable_view(
         secondary_enabled: false,
         cancel: false,
         notice: Some(notice),
+        ..view
+    }
+}
+
+/// The home of an installed new client when its channel has a newer release (`release`) or the
+/// last update failed (`failure`): a notice with an Update button. Play stays available.
+pub fn update_view(
+    view: HomeView,
+    release: &str,
+    failure: Option<&str>,
+    language: Language,
+) -> HomeView {
+    let (tone, title, body) = match failure {
+        Some(reason) => ("danger", tr!(language, "Update failed"), reason.to_owned()),
+        None => (
+            "tan",
+            tr!(language, "Update available"),
+            tr!(language, "Release {release} is ready to install.", release),
+        ),
+    };
+    HomeView {
+        notice: Some(HomeNotice {
+            tone,
+            icon: "alert",
+            title: title.to_owned(),
+            body,
+            action: Some(NoticeButton {
+                action: NoticeAction::UpdateClient,
+                label: tr!(language, "Update").to_owned(),
+                enabled: true,
+            }),
+        }),
         ..view
     }
 }
@@ -2284,6 +2318,29 @@ mod tests {
             },
             Language::English,
         )
+    }
+
+    #[test]
+    fn an_installed_new_client_offers_an_update_and_keeps_play() {
+        let base = view_of(&MainPage::default());
+        let offer = update_view(base.clone(), "2026.11.1", None, Language::English);
+        let notice = offer.notice.unwrap();
+        assert_eq!(
+            (notice.tone, notice.title.as_str()),
+            ("tan", "Update available")
+        );
+        assert_eq!(notice.body, "Release 2026.11.1 is ready to install.");
+        assert_eq!(notice.action.unwrap().action, NoticeAction::UpdateClient);
+        assert_eq!(offer.primary, base.primary);
+        assert_eq!(offer.primary_enabled, base.primary_enabled);
+
+        let failed = update_view(base, "2026.11.1", Some("HTTP 404"), Language::English);
+        let notice = failed.notice.unwrap();
+        assert_eq!(
+            (notice.tone, notice.title.as_str()),
+            ("danger", "Update failed")
+        );
+        assert_eq!(notice.body, "HTTP 404");
     }
 
     #[test]
