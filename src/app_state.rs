@@ -1221,6 +1221,9 @@ pub struct LauncherState {
     /// The channels serve the new clients (a content key is configured). Without it the launcher
     /// knows the legacy client and any new client it finds in a game folder.
     pub delivery: bool,
+    /// The games whose live channel follows the new feed (a live pointer is published). The
+    /// others stay on the legacy client on live.
+    pub new_on_live: Vec<Game>,
 }
 
 impl LauncherState {
@@ -1261,6 +1264,7 @@ impl LauncherState {
             launcher,
             options,
             delivery: false,
+            new_on_live: Vec::new(),
         }
     }
 
@@ -1268,36 +1272,51 @@ impl LauncherState {
     /// client in its retail folder and the test channel is the new client in its game folder.
     /// Without it Zero Hour always plays and another game needs its client in its game folder.
     pub fn client_installed(&self, paths: &AppPaths) -> bool {
-        if self.delivery && self.use_test_client() {
+        if self.follows_new_client() {
             return installed_client(paths, self.game, self.retail_dir()).is_some();
+        }
+        if self.delivery {
+            return self.game == Game::ZeroHour;
         }
         self.game == Game::ZeroHour || self.new_client_folder(paths).is_some()
     }
 
-    /// The game folder of the new client that Play runs. With delivery the live channel never
-    /// runs it, because live is the legacy client.
+    /// The game of the rail runs the new client: the test channel, or the live channel once its
+    /// pointer is published. Without delivery nothing follows the new feed.
+    pub fn follows_new_client(&self) -> bool {
+        self.delivery && (self.use_test_client() || self.new_on_live.contains(&self.game))
+    }
+
+    /// The channel the new client of the game of the rail is fetched from.
+    pub fn delivery_channel(&self) -> Channel {
+        if self.use_test_client() {
+            Channel::Test
+        } else {
+            Channel::Live
+        }
+    }
+
+    /// The game folder of the new client that Play runs. With delivery it runs only while the
+    /// channel follows the new feed, because until then live is the legacy client.
     fn new_client_folder(&self, paths: &AppPaths) -> Option<PathBuf> {
-        if self.delivery && !self.use_test_client() {
+        if self.delivery && !self.follows_new_client() {
             return None;
         }
         installed_client(paths, self.game, self.retail_dir())
     }
 
-    /// The home offers to install the new client of the game of the rail: the test channel, no
-    /// client yet and a retail folder for its `-setCwd`.
+    /// The home offers to install the new client of the game of the rail: the channel follows the
+    /// new feed, no client yet and a retail folder for its `-setCwd`.
     pub fn can_install_client(&self, paths: &AppPaths) -> bool {
-        self.delivery
-            && self.use_test_client()
+        self.follows_new_client()
             && !self.retail_dir().as_os_str().is_empty()
             && installed_client(paths, self.game, self.retail_dir()).is_none()
     }
 
-    /// The home may offer to update the installed new client: the test channel with delivery and
-    /// a client in the game folder.
+    /// The home may offer to update the installed new client: the channel follows the new feed
+    /// and there is a client in the game folder.
     pub fn can_update_client(&self, paths: &AppPaths) -> bool {
-        self.delivery
-            && self.use_test_client()
-            && installed_client(paths, self.game, self.retail_dir()).is_some()
+        self.follows_new_client() && installed_client(paths, self.game, self.retail_dir()).is_some()
     }
 
     /// The channel selector is offered: delivery serves a test channel, or the legacy test
@@ -2908,6 +2927,17 @@ mod tests {
         assert!(state.can_update_client(&paths));
         state.set_use_test_client(&paths, false).unwrap();
         assert!(!state.can_update_client(&paths));
+        // Once a live pointer is published for the game, live follows the new feed like test.
+        state.new_on_live = vec![Game::ZeroHour];
+        assert!(state.follows_new_client() && state.can_update_client(&paths));
+        assert_eq!(
+            state.plan_route(&paths, &[], false, true).unwrap().exe_name,
+            "genonline_zerohour.exe"
+        );
+        state.game = Game::Generals;
+        assert!(!state.follows_new_client(), "Generals has no live pointer");
+        state.game = Game::ZeroHour;
+        state.new_on_live.clear();
         state.set_use_test_client(&paths, true).unwrap();
         fs::remove_file(client.join("genonline_zerohour.exe")).unwrap();
         assert!(!state.can_update_client(&paths));

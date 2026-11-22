@@ -421,18 +421,22 @@ fn apply_anticheat_choice(ui: &App, home: &Home) {
     ));
 }
 
-/// The home view of the current state: the status list, the play bar's end column and the notice.
-fn home_view(shared: &Shared) -> text::HomeView {
-    // The legacy game update is Zero Hour's: Generals shows the page without it.
-    let other = shared
-        .launcher
-        .as_ref()
-        .is_some_and(|launcher| launcher.game != app_state::Game::ZeroHour);
-    let page = if other {
+/// The page as the game of the rail sees it. The legacy game update belongs to Zero Hour while it
+/// runs the legacy client: Generals, and a game on the new feed, neither show it nor wait for it.
+fn page_for_game(shared: &Shared) -> MainPage {
+    let other = shared.launcher.as_ref().is_some_and(|launcher| {
+        launcher.game != app_state::Game::ZeroHour || launcher.follows_new_client()
+    });
+    if other {
         shared.page.for_other_game()
     } else {
         shared.page.clone()
-    };
+    }
+}
+
+/// The home view of the current state: the status list, the play bar's end column and the notice.
+fn home_view(shared: &Shared) -> text::HomeView {
+    let page = page_for_game(shared);
     let missing = shared
         .launcher
         .as_ref()
@@ -888,7 +892,7 @@ fn spawn_game_install(ui: &App, state: &State) {
 /// rail, off the UI thread, and shows an Update notice when it is newer than the installed one. A
 /// failed check shows nothing, the next home refresh asks again.
 fn spawn_client_update_check(ui: &App, state: &State) {
-    let (game, keys, bases, marker_path, runtime) = {
+    let (game, channel, keys, bases, marker_path, runtime) = {
         let s = state.borrow();
         let Some(launcher) = s.launcher.as_ref() else {
             return;
@@ -902,6 +906,7 @@ fn spawn_client_update_check(ui: &App, state: &State) {
         }
         (
             launcher.game,
+            launcher.delivery_channel(),
             s.updater.delivery.content_keys.clone(),
             s.updater.content_sources.base_urls.clone(),
             layout::release_marker(&s.paths, launcher.game),
@@ -911,7 +916,7 @@ fn spawn_client_update_check(ui: &App, state: &State) {
     let task = runtime.spawn_blocking(move || {
         let keys = ContentKeys::parse(&keys)?;
         let bucket = HttpBucket::new(&bases)?;
-        let latest = delivery::latest(&bucket, &keys, game, Channel::Test)?;
+        let latest = delivery::latest(&bucket, &keys, game, channel)?;
         let marker = delivery::Marker::read(&marker_path);
         Ok::<_, DeliveryError>(
             delivery::update_available(&latest, marker.as_ref()).then_some(latest),
@@ -931,6 +936,59 @@ fn spawn_client_update_check(ui: &App, state: &State) {
         };
         state.borrow_mut().client_update = update.map(|latest| (game, latest));
         apply_home_view(&ui, &state.borrow());
+    });
+}
+
+/// Asks the content hosts, once per start, which games have a live pointer. A game with one runs
+/// the new client on the live channel as it does on test, a game without one stays on the legacy
+/// client. The answer is kept in `live-feed.json`, so an offline start decides as the last one did.
+fn spawn_feed_check(ui: &App, state: &State) {
+    let (keys, bases, known, runtime) = {
+        let s = state.borrow();
+        let Some(launcher) = s.launcher.as_ref().filter(|launcher| launcher.delivery) else {
+            return;
+        };
+        (
+            s.updater.delivery.content_keys.clone(),
+            s.updater.content_sources.base_urls.clone(),
+            launcher.new_on_live.clone(),
+            s.runtime.clone(),
+        )
+    };
+    let task = runtime.spawn_blocking(move || {
+        let keys = ContentKeys::parse(&keys).ok()?;
+        let bucket = HttpBucket::new(&bases).ok()?;
+        let games: Vec<_> = [app_state::Game::ZeroHour, app_state::Game::Generals]
+            .into_iter()
+            .filter(|game| delivery::resolve_live(&bucket, &keys, *game, known.contains(game)))
+            .collect();
+        Some(games)
+    });
+    let (weak, state) = (ui.as_weak(), state.clone());
+    let _ = slint::spawn_local(async move {
+        let Ok(Some(games)) = task.await else { return };
+        let Some(ui) = weak.upgrade() else { return };
+        let path = {
+            let mut s = state.borrow_mut();
+            let path = layout::live_feed_file(&s.paths);
+            let Some(launcher) = s.launcher.as_mut() else {
+                return;
+            };
+            if launcher.new_on_live == games {
+                return;
+            }
+            launcher.new_on_live.clone_from(&games);
+            path
+        };
+        if let Err(error) = delivery::write_live_games(&path, &games) {
+            log::warning(
+                "Delivery",
+                &format!("Could not write the live feed state: {error}"),
+            );
+        }
+        apply_home_view(&ui, &state.borrow());
+        spawn_home_refresh(&ui, &state);
+        spawn_eac_inspect(&ui, &state);
     });
 }
 
@@ -973,6 +1031,7 @@ fn dispatch(ui: &App, state: &State, event: Event) {
             Effect::FetchStats => spawn_stats(ui, state),
             Effect::RefreshHome => {
                 spawn_home_refresh(ui, state);
+                spawn_feed_check(ui, state);
                 spawn_runtime_check(ui, state);
                 spawn_eac_inspect(ui, state);
             }
@@ -1831,6 +1890,9 @@ fn enter_launcher(ui: &App, state: &State) {
             .folder(app_state::Game::Generals)
             .unwrap_or_default();
         launcher.delivery = !s.updater.delivery.content_keys.is_empty();
+        if launcher.delivery {
+            launcher.new_on_live = delivery::read_live_games(&layout::live_feed_file(&s.paths));
+        }
         ui.set_channel(i32::from(launcher.use_test_client()));
         ui.set_has_test_client(launcher.offers_channel());
         s.launcher = Some(launcher);
@@ -3139,7 +3201,7 @@ fn wire_launcher(ui: &App, state: &State) {
             install.cancel.cancel();
             return;
         }
-        let (secondary, enabled) = shared.borrow().page.secondary();
+        let (secondary, enabled) = page_for_game(&shared.borrow()).secondary();
         if !enabled {
             return;
         }
@@ -3400,7 +3462,7 @@ fn launch_game(ui: &App, shared: &State) {
         let language = s.session.language;
         let Some(launcher) = &s.launcher else { return };
         // The legacy cleanup moves files of the game folder: Play waits for it.
-        if !s.page.can_play() {
+        if !page_for_game(&s).can_play() {
             return;
         }
         // Spec 9.1: the map cache is checked before every launch (the game is not running here).
@@ -3448,7 +3510,7 @@ fn press_primary(ui: &App, shared: &State) {
         spawn_game_install(ui, shared);
         return;
     }
-    let (primary, enabled) = shared.borrow().page.primary();
+    let (primary, enabled) = page_for_game(&shared.borrow()).primary();
     if !enabled {
         return;
     }
