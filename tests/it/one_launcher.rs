@@ -160,6 +160,7 @@ impl unelevated::Platform for FakePlatform {
 
 fn facts(installed: bool, running_is_installed: bool, version: Option<Version>) -> Facts {
     Facts {
+        other_build: false,
         running_is_installed,
         installed,
         installed_version: version,
@@ -168,6 +169,29 @@ fn facts(installed: bool, running_is_installed: bool, version: Option<Version>) 
 }
 
 // ---- S1, S2: the decision ----------------------------------------------------------------------
+
+#[test]
+fn another_build_of_the_same_version_asks_but_a_newer_or_older_one_does_not() {
+    let other = |version| Facts {
+        other_build: true,
+        ..facts(true, false, Some(version))
+    };
+    assert_eq!(role::decide(&other(running())), Role::OtherBuild);
+    // A different version never asks: the newer one starts, the older one is replaced.
+    assert_eq!(role::decide(&other(newer())), Role::StartInstalled);
+    assert_eq!(role::decide(&other(older())), Role::ReplaceInstalled);
+    // The installed launcher itself and a missing install never ask either.
+    let itself = Facts {
+        other_build: true,
+        ..facts(true, true, Some(running()))
+    };
+    assert_eq!(role::decide(&itself), Role::Continue);
+    let none = Facts {
+        other_build: true,
+        ..facts(false, false, None)
+    };
+    assert_eq!(role::decide(&none), Role::Setup);
+}
 
 #[test]
 fn the_role_follows_the_installed_copy() {

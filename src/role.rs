@@ -6,6 +6,8 @@
 //! - the running exe is the installed one (same file, not same spelling) → it runs as today;
 //! - an installed copy that is the same version or newer → it is started, unelevated, with the
 //!   same arguments (`--data-dir` included), and this copy exits;
+//! - an installed copy of the same version that is a different build of it → the player is asked
+//!   to open the installed copy or replace it with this one (`Role::OtherBuild`);
 //! - an older installed copy → it is replaced the way self-update replaces it (§6): this exe is
 //!   staged into `Updates\launcher-<version>\` and started as the replacing copy
 //!   (`--replace-launcher --parent-pid <self>`), which puts it in place with rollback through
@@ -38,6 +40,9 @@ pub struct Facts {
     /// The installed exe's PE version; `None` when it cannot be read (or was not needed).
     pub installed_version: Option<Version>,
     pub running_version: Version,
+    /// The installed exe has the same version as this one but other bytes: a rebuilt or repaired
+    /// copy, not the same download.
+    pub other_build: bool,
 }
 
 /// What this start does.
@@ -49,6 +54,9 @@ pub enum Role {
     Setup,
     /// The installed copy is the same version or newer: start it and exit.
     StartInstalled,
+    /// The installed copy has this version but is another build of it: the start-up asks whether
+    /// to open the installed copy (`StartInstalled`) or replace it (`ReplaceInstalled`).
+    OtherBuild,
     /// The installed copy is older (or its version unreadable): replace it like self-update.
     ReplaceInstalled,
 }
@@ -62,6 +70,9 @@ pub fn decide(facts: &Facts) -> Role {
         return Role::Continue;
     }
     match facts.installed_version {
+        Some(installed) if installed == facts.running_version && facts.other_build => {
+            Role::OtherBuild
+        }
         Some(installed) if installed >= facts.running_version => Role::StartInstalled,
         // An unreadable installed exe is replaced, as self-update's replacing copy allows.
         _ => Role::ReplaceInstalled,
@@ -96,15 +107,24 @@ pub fn facts(paths: &AppPaths, running: &Path, entry: &dyn EntryStore) -> Facts 
     let running_unknown = fs::canonicalize(running).is_err();
     let running_is_installed = exe_present && (running_unknown || same_file(running, &exe));
     // The version is only needed when this copy is not the installed one.
-    let installed_version = (exe_present && !running_is_installed)
+    let installed_bytes = (exe_present && !running_is_installed)
         .then(|| fs::read(&exe).ok())
-        .flatten()
-        .and_then(|bytes| selfupdate::exe_version(&bytes).ok());
+        .flatten();
+    let installed_version = installed_bytes
+        .as_deref()
+        .and_then(|bytes| selfupdate::exe_version(bytes).ok());
+    let running_version = selfupdate::running_version();
+    // The bytes are compared only for the same version, where a hand-off could hide a rebuild.
+    let other_build = installed_version == Some(running_version)
+        && installed_bytes
+            .as_deref()
+            .is_some_and(|installed| fs::read(running).is_ok_and(|bytes| bytes != installed));
     Facts {
         running_is_installed,
         installed: exe_present && registered,
         installed_version,
-        running_version: selfupdate::running_version(),
+        running_version,
+        other_build,
     }
 }
 
@@ -172,7 +192,8 @@ pub fn act(
             log::info(AREA, "No installed launcher: setup runs");
             Next::Run { installed: false }
         }
-        Role::StartInstalled => {
+        // The start-up resolves `OtherBuild` by asking; without an answer the installed copy wins.
+        Role::StartInstalled | Role::OtherBuild => {
             if start(
                 &installed_request(paths, args),
                 "the installed launcher (same version or newer)",

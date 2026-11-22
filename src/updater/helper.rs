@@ -817,9 +817,17 @@ fn runas_process(
         info.lpDirectory = directory.as_ptr();
         info.nShow = SW_SHOWNORMAL;
         if ShellExecuteExW(&mut info) == 0 {
-            return Err(io::Error::from_raw_os_error(
-                i32::try_from(GetLastError()).unwrap_or(i32::MAX),
-            ));
+            // The shell reports some failures only in `hInstApp` (a code below 33): logged beside
+            // the error, which keeps its OS code (a declined prompt is ERROR_CANCELLED).
+            let last = i32::try_from(GetLastError()).unwrap_or(i32::MAX);
+            crate::log::warning(
+                "Setup",
+                &format!(
+                    "ShellExecuteEx failed: error {last}, shell code {}",
+                    info.hInstApp as usize
+                ),
+            );
+            return Err(io::Error::from_raw_os_error(last));
         }
         Ok((!info.hProcess.is_null()).then(|| {
             RunasProcess(std::os::windows::io::OwnedHandle::from_raw_handle(

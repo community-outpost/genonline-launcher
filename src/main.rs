@@ -1956,6 +1956,35 @@ fn enter_ready_stage(shared: &mut Shared) {
     shared.session.runtime_installed = !status.needs_install();
 }
 
+/// The installed launcher has this version but is another build of it (a rebuilt or repaired
+/// copy): asks whether to open the installed one or replace it with this one. `None`: Cancel.
+fn ask_other_build() -> Option<role::Role> {
+    let version = selfupdate::running_version();
+    let answer = rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Info)
+        .set_title("Generals Online")
+        .set_description(format!(
+            "Generals Online is already installed. This copy is a different build of the same \
+             version ({version}).\n\nReplace the installed launcher with this one, or open the \
+             installed one?"
+        ))
+        .set_buttons(rfd::MessageButtons::YesNoCancelCustom(
+            "Replace".into(),
+            "Open installed".into(),
+            "Cancel".into(),
+        ))
+        .show();
+    match answer {
+        rfd::MessageDialogResult::Custom(choice) if choice == "Replace" => {
+            Some(role::Role::ReplaceInstalled)
+        }
+        rfd::MessageDialogResult::Custom(choice) if choice == "Open installed" => {
+            Some(role::Role::StartInstalled)
+        }
+        _ => None,
+    }
+}
+
 fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
         log::global().write(log::Level::Error, "Panic", &info.to_string(), None);
@@ -2116,8 +2145,15 @@ fn run() -> Result<(), String> {
     // Every start ends in the one installed copy (LAUNCHER_LIFECYCLE §2.1 step 1, `role`). A
     // `--data-dir` sandbox never reads the real uninstall entry.
     let running = std::env::current_exe().unwrap_or_default();
-    let role = role::decide(&role::facts(&paths, &running, &uninstall::RegistryEntry));
+    let mut role = role::decide(&role::facts(&paths, &running, &uninstall::RegistryEntry));
     log::info("Startup", &format!("Start-up role: {role:?}"));
+    if role == role::Role::OtherBuild {
+        match ask_other_build() {
+            Some(chosen) => role = chosen,
+            None => return Ok(()),
+        }
+        log::info("Startup", &format!("The player chose: {role:?}"));
+    }
     let installed = match role::act(
         role,
         &paths,
