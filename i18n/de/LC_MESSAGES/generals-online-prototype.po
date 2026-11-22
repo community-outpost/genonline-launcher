@@ -639,6 +639,10 @@ msgid "Install"
 msgstr "Installieren"
 
 #: src/text.rs
+msgid "Install failed"
+msgstr "Installation fehlgeschlagen"
+
+#: src/text.rs
 msgid "Install game runtime"
 msgstr "Laufzeit installieren"
 

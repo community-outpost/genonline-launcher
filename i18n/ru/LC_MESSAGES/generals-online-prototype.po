@@ -643,6 +643,10 @@ msgid "Install"
 msgstr "Установить"
 
 #: src/text.rs
+msgid "Install failed"
+msgstr "Не удалось установить"
+
+#: src/text.rs
 msgid "Install game runtime"
 msgstr "Установить среду"
 

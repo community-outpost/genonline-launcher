@@ -6,11 +6,12 @@ use generals_online_prototype::{
     api::{self, StatsClient},
     app_state::{self, GameMonitor, Home, LauncherState},
     config::UpdaterSettings,
+    delivery::{self, ContentKeys, DeliveryError, HttpBucket},
     detect::{self, SystemSources},
     dll_search,
     eac::{EacError, EacLocations, EacService, EacStatus, SystemEacRunner},
     install::{self, LineState},
-    legacy, log,
+    layout, legacy, log,
     main_page::{
         AutoLaunch, Effect, Event, MainPage, Network, Offer, PATCH_NOTES_ENABLED, PatchNotes,
         Primary, RecoveryCheck, Secondary, View,
@@ -23,7 +24,7 @@ use generals_online_prototype::{
     restart, role, selfupdate,
     settings::{
         self,
-        json::{GameSettingsFile, SettingsError},
+        json::{Channel, GameSettingsFile, SettingsError},
     },
     shell, shortcut, single_instance, text, tr, unelevated, uninstall,
     updater::{
@@ -159,6 +160,19 @@ struct Shared {
     install_cancel: Option<Cancel>,
     install_finished: Option<install::Finished>,
     install_error: String,
+    /// The install of the new client of a game from the home, and how the last one ended.
+    game_install: Option<GameInstall>,
+}
+
+/// The install of a new client that the home offers (`delivery`): the game, the bytes done and
+/// to do, its Cancel, and why it failed.
+struct GameInstall {
+    game: app_state::Game,
+    running: bool,
+    done: u64,
+    total: u64,
+    cancel: Cancel,
+    failure: Option<String>,
 }
 
 type State = Rc<RefCell<Shared>>;
@@ -436,6 +450,7 @@ fn home_view(shared: &Shared) -> text::HomeView {
         },
         shared.session.language,
     );
+    let language = shared.session.language;
     match missing {
         Some(game) => {
             // Product names, not translated.
@@ -443,7 +458,19 @@ fn home_view(shared: &Shared) -> text::HomeView {
                 app_state::Game::ZeroHour => "Zero Hour",
                 app_state::Game::Generals => "Generals",
             };
-            text::not_installed_view(view, name, shared.session.language)
+            let install = shared.game_install.as_ref().filter(|i| i.game == game);
+            if let Some(install) = install.filter(|i| i.running) {
+                return text::installing_view(view, install.done, install.total, language);
+            }
+            let offered = shared
+                .launcher
+                .as_ref()
+                .is_some_and(|launcher| launcher.can_install_client(&shared.paths));
+            if offered {
+                let failure = install.and_then(|i| i.failure.as_deref());
+                return text::installable_view(view, name, failure, language);
+            }
+            text::not_installed_view(view, name, language)
         }
         None => view,
     }
@@ -702,6 +729,118 @@ fn spawn_runtime_install(ui: &App, state: &State, action: RuntimeAction) {
             state.borrow_mut().runtime_message = Some(message);
         }
         dispatch(&ui, &state, event);
+    });
+}
+
+/// Installs the new client of the game of the rail from the bucket into its game folder in the
+/// data folder, which needs no administrator rights. The legacy client keeps its own pipeline in
+/// the retail folder. Only reachable from the Install button of the home.
+fn spawn_game_install(ui: &App, state: &State) {
+    let cancel = Cancel::new();
+    let (game, folder, channel, keys, bases, runtime) = {
+        let mut s = state.borrow_mut();
+        let Some(launcher) = s.launcher.as_ref() else {
+            return;
+        };
+        let game = launcher.game;
+        let folder = layout::game_folder(
+            &s.paths,
+            game,
+            layout::Location::AppData,
+            launcher.retail_dir(),
+        );
+        let channel = if launcher.use_test_client() {
+            Channel::Test
+        } else {
+            Channel::Live
+        };
+        let (keys, bases) = (
+            s.updater.delivery.content_keys.clone(),
+            s.updater.content_sources.base_urls.clone(),
+        );
+        let running = process::is_game_running(s.table.as_ref());
+        let runtime = s.runtime.clone();
+        s.game_install = Some(GameInstall {
+            game,
+            running: !running,
+            done: 0,
+            total: 0,
+            cancel: cancel.clone(),
+            failure: running.then(|| UpdateError::GameRunning.to_string()),
+        });
+        if running {
+            apply_home_view(ui, &s);
+            return;
+        }
+        (game, folder, channel, keys, bases, runtime)
+    };
+    apply_home_view(ui, &state.borrow());
+    let (sender, mut receiver) = tokio::sync::watch::channel((0u64, 0u64));
+    let task = runtime.spawn_blocking(move || {
+        let keys = ContentKeys::parse(&keys)?;
+        let bucket = HttpBucket::new(&bases)?;
+        delivery::install(
+            &bucket,
+            &keys,
+            game,
+            channel,
+            &folder,
+            &cancel,
+            &|done, total| {
+                let _ = sender.send((done, total));
+            },
+        )
+    });
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    let _ = slint::spawn_local(async move {
+        while receiver.changed().await.is_ok() {
+            let (done, total) = *receiver.borrow_and_update();
+            let Some(ui) = weak.upgrade() else { return };
+            if let Some(install) = shared.borrow_mut().game_install.as_mut() {
+                (install.done, install.total) = (done, total);
+            }
+            apply_home_view(&ui, &shared.borrow());
+        }
+    });
+    let (weak, state) = (ui.as_weak(), state.clone());
+    let _ = slint::spawn_local(async move {
+        let outcome = task.await;
+        let Some(ui) = weak.upgrade() else { return };
+        let failure = match outcome {
+            Ok(Ok(installed)) => {
+                log::info(
+                    "Delivery",
+                    &format!(
+                        "Installed release {} ({} files written)",
+                        installed.release, installed.written
+                    ),
+                );
+                None
+            }
+            Ok(Err(DeliveryError::Cancelled)) => None,
+            Ok(Err(error)) => {
+                log::warning("Delivery", &format!("Install failed: {error}"));
+                Some(error.to_string())
+            }
+            Err(error) => {
+                log::warning("Delivery", &format!("The install task failed: {error}"));
+                Some(error.to_string())
+            }
+        };
+        {
+            let mut s = state.borrow_mut();
+            s.game_install = failure.map(|failure| GameInstall {
+                game,
+                running: false,
+                done: 0,
+                total: 0,
+                cancel: Cancel::new(),
+                failure: Some(failure),
+            });
+        }
+        spawn_home_refresh(&ui, &state);
+        spawn_eac_inspect(&ui, &state);
+        apply_home_view(&ui, &state.borrow());
     });
 }
 
@@ -1600,8 +1739,9 @@ fn enter_launcher(ui: &App, state: &State) {
             .session
             .folder(app_state::Game::Generals)
             .unwrap_or_default();
+        launcher.delivery = !s.updater.delivery.content_keys.is_empty();
         ui.set_channel(i32::from(launcher.use_test_client()));
-        ui.set_has_test_client(game == app_state::Game::ZeroHour && launcher.has_test_client());
+        ui.set_has_test_client(launcher.offers_channel());
         s.launcher = Some(launcher);
         s.page = MainPage::default();
         s.home = None;
@@ -2372,6 +2512,7 @@ fn run() -> Result<(), String> {
         install_cancel: None,
         install_finished: None,
         install_error: String::new(),
+        game_install: None,
     }));
     refresh(&ui, &state.borrow());
     if start_in_launcher {
@@ -2901,6 +3042,10 @@ fn wire_launcher(ui: &App, state: &State) {
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.on_secondary_action(move || {
         let Some(ui) = weak.upgrade() else { return };
+        if let Some(install) = shared.borrow().game_install.as_ref().filter(|i| i.running) {
+            install.cancel.cancel();
+            return;
+        }
         let (secondary, enabled) = shared.borrow().page.secondary();
         if !enabled {
             return;
@@ -3043,7 +3188,7 @@ fn wire_launcher(ui: &App, state: &State) {
             return;
         };
         launcher.game = game;
-        let has_test_client = game == app_state::Game::ZeroHour && launcher.has_test_client();
+        let has_test_client = launcher.offers_channel();
         s.home = None;
         s.home_error = None;
         drop(s);
@@ -3198,6 +3343,18 @@ fn launch_game(ui: &App, shared: &State) {
 /// The primary button of the play bar (Play, Update, Retry update, Restore, Install game
 /// runtime); the notice area's button calls it too.
 fn press_primary(ui: &App, shared: &State) {
+    let install_offered = {
+        let s = shared.borrow();
+        let running = s.game_install.as_ref().is_some_and(|i| i.running);
+        !running
+            && s.launcher
+                .as_ref()
+                .is_some_and(|launcher| launcher.can_install_client(&s.paths))
+    };
+    if install_offered {
+        spawn_game_install(ui, shared);
+        return;
+    }
     let (primary, enabled) = shared.borrow().page.primary();
     if !enabled {
         return;

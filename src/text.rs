@@ -996,6 +996,64 @@ pub fn not_installed_view(view: HomeView, game: &str, language: Language) -> Hom
     }
 }
 
+/// The home of a game whose new client is not installed but can be: an Install button, or the
+/// reason the last install failed.
+pub fn installable_view(
+    view: HomeView,
+    game: &str,
+    failure: Option<&str>,
+    language: Language,
+) -> HomeView {
+    let notice = match failure {
+        Some(reason) => HomeNotice {
+            tone: "danger",
+            icon: "alert",
+            title: tr!(language, "Install failed").to_owned(),
+            body: reason.to_owned(),
+            action: None,
+        },
+        None => HomeNotice {
+            tone: "tan",
+            icon: "alert",
+            title: tr!(language, "Not installed").to_owned(),
+            body: tr!(
+                language,
+                "Generals Online for {game} is not installed yet.",
+                game
+            ),
+            action: None,
+        },
+    };
+    HomeView {
+        bar_title: String::new(),
+        bar_detail: String::new(),
+        progress: None,
+        primary: tr!(language, "Install").to_owned(),
+        primary_enabled: true,
+        secondary: String::new(),
+        secondary_enabled: false,
+        cancel: false,
+        notice: Some(notice),
+        ..view
+    }
+}
+
+/// The home while the new client of a game is installed: the progress and a Cancel.
+pub fn installing_view(view: HomeView, done: u64, total: u64, language: Language) -> HomeView {
+    HomeView {
+        bar_title: tr!(language, "Installing…").to_owned(),
+        bar_detail: download_detail(done, total, language),
+        progress: Some(fraction_f32(done, total)),
+        primary: tr!(language, "Installing…").to_owned(),
+        primary_enabled: false,
+        secondary: tr!(language, "Cancel download").to_owned(),
+        secondary_enabled: true,
+        cancel: true,
+        notice: None,
+        ..view
+    }
+}
+
 pub fn home_view(page: &MainPage, facts: &HomeFacts<'_>, language: Language) -> HomeView {
     let (primary, primary_enabled) = page.primary();
     let (secondary, secondary_enabled) = page.secondary();
@@ -2226,6 +2284,39 @@ mod tests {
             },
             Language::English,
         )
+    }
+
+    #[test]
+    fn a_game_without_its_new_client_offers_install_and_shows_its_progress_and_failure() {
+        let base = view_of(&MainPage::default());
+        let offer = installable_view(base.clone(), "Generals", None, Language::English);
+        assert_eq!(
+            (offer.primary.as_str(), offer.primary_enabled),
+            ("Install", true)
+        );
+        assert_eq!(shown(&offer).unwrap().1, "Not installed");
+        assert!(offer.progress.is_none() && !offer.cancel);
+
+        let failed = installable_view(
+            base.clone(),
+            "Generals",
+            Some("HTTP 404"),
+            Language::English,
+        );
+        let (tone, title, _) = shown(&failed).unwrap();
+        assert_eq!((tone, title), ("danger", "Install failed"));
+        assert_eq!(failed.notice.unwrap().body, "HTTP 404");
+        assert!(
+            failed.primary_enabled,
+            "a failed install can be tried again"
+        );
+
+        let running = installing_view(base, 3 * 1024 * 1024, 6 * 1024 * 1024, Language::English);
+        assert_eq!(running.bar_title, "Installing…");
+        assert_eq!(running.bar_detail, "3.0 of 6.0 MB");
+        assert_eq!(running.progress, Some(0.5));
+        assert!(!running.primary_enabled && running.cancel && running.secondary_enabled);
+        assert!(running.notice.is_none());
     }
 
     /// `(tone, title, action)` of a view's notice, for the table below.

@@ -655,6 +655,10 @@ msgid "Install"
 msgstr "تثبيت"
 
 #: src/text.rs
+msgid "Install failed"
+msgstr "فشل التثبيت"
+
+#: src/text.rs
 msgid "Install game runtime"
 msgstr "تثبيت بيئة التشغيل"
 
