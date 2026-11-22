@@ -74,6 +74,12 @@ pub fn release_marker(paths: &AppPaths, game: Game) -> PathBuf {
         .join(format!("{}.release.json", game.machine_name()))
 }
 
+/// `%LOCALAPPDATA%\genonline\live-feed.json`: the games whose live channel followed the new feed
+/// at the last check (`delivery::read_live_games`).
+pub fn live_feed_file(paths: &AppPaths) -> PathBuf {
+    paths.local_root().join("live-feed.json")
+}
+
 /// `<game folder>\data\`, where every data pack of the game lives.
 pub fn data_dir(game_folder: &Path) -> PathBuf {
     game_folder.join("data")

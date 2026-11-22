@@ -57,7 +57,7 @@ impl Bucket for FakeBucket {
             .borrow()
             .get(key)
             .map(|bytes| Box::new(Cursor::new(bytes.clone())) as Box<dyn Read>)
-            .ok_or_else(|| DeliveryError::Fetch(format!("{key}: HTTP 404")))
+            .ok_or(DeliveryError::NotFound)
     }
 }
 
@@ -442,7 +442,7 @@ fn the_live_pointer_is_not_the_test_pointer() {
         &Cancel::new(),
         &|_, _| {},
     );
-    assert!(matches!(result, Err(DeliveryError::Fetch(_))), "{result:?}");
+    assert!(matches!(result, Err(DeliveryError::NotFound)), "{result:?}");
 }
 
 #[test]
@@ -522,4 +522,84 @@ fn the_marker_round_trips_and_a_damaged_one_reads_as_none() {
     assert_eq!(Marker::read(&path), Some(marker));
     std::fs::write(&path, "{not json").unwrap();
     assert_eq!(Marker::read(&path), None);
+}
+
+/// A bucket that does not answer at all, like a player without a network.
+struct Offline;
+
+impl Bucket for Offline {
+    fn open(&self, _key: &str) -> Result<Box<dyn Read>, DeliveryError> {
+        Err(DeliveryError::Fetch("no network".to_owned()))
+    }
+}
+
+#[test]
+fn the_live_channel_follows_the_new_feed_only_while_its_pointer_is_published() {
+    let (bucket, key) = (FakeBucket::default(), Key::generate());
+    let keys = ContentKeys::parse(&[key.public()]).unwrap();
+    // Nothing is published for live: the legacy feed, whatever was known.
+    assert!(!delivery::resolve_live(
+        &bucket,
+        &keys,
+        Game::ZeroHour,
+        false
+    ));
+    assert!(!delivery::resolve_live(
+        &bucket,
+        &keys,
+        Game::ZeroHour,
+        true
+    ));
+    // Publishing the live pointer is the switch, and only for its game.
+    publish(&bucket, &key, &files());
+    let live = bucket
+        .objects
+        .borrow()
+        .get("v1/channels/test/zerohour.json")
+        .cloned()
+        .unwrap();
+    bucket.put_signed("v1/channels/live/zerohour.json", &live, &key);
+    assert!(delivery::resolve_live(
+        &bucket,
+        &keys,
+        Game::ZeroHour,
+        false
+    ));
+    assert!(!delivery::resolve_live(
+        &bucket,
+        &keys,
+        Game::Generals,
+        false
+    ));
+    // A pointer signed by another key is no switch, and without a network the last answer holds.
+    let stranger = ContentKeys::parse(&[Key::generate().public()]).unwrap();
+    assert!(!delivery::resolve_live(
+        &bucket,
+        &stranger,
+        Game::ZeroHour,
+        false
+    ));
+    assert!(delivery::resolve_live(
+        &Offline,
+        &keys,
+        Game::ZeroHour,
+        true
+    ));
+    assert!(!delivery::resolve_live(
+        &Offline,
+        &keys,
+        Game::ZeroHour,
+        false
+    ));
+}
+
+#[test]
+fn the_games_on_the_new_feed_are_kept_between_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("live-feed.json");
+    assert!(delivery::read_live_games(&path).is_empty());
+    delivery::write_live_games(&path, &[Game::ZeroHour]).unwrap();
+    assert_eq!(delivery::read_live_games(&path), [Game::ZeroHour]);
+    std::fs::write(&path, "garbage").unwrap();
+    assert!(delivery::read_live_games(&path).is_empty());
 }

@@ -36,8 +36,10 @@ const MAX_FILES: usize = 4096;
 pub enum DeliveryError {
     /// The configuration holds no usable content key, so nothing can be trusted.
     NoKey,
-    /// The bucket did not answer or has no such object.
+    /// The bucket did not answer.
     Fetch(String),
+    /// Every content host answered that there is no such object: it is not published.
+    NotFound,
     /// A document does not carry a valid signature of a content key.
     Signature(String),
     /// A pointer, a manifest or an object is not what it claims to be.
@@ -51,6 +53,7 @@ impl fmt::Display for DeliveryError {
         match self {
             Self::NoKey => write!(f, "No content key is configured"),
             Self::Fetch(detail) => write!(f, "The release could not be downloaded ({detail})"),
+            Self::NotFound => write!(f, "The release is not published"),
             Self::Signature(detail) => write!(f, "The release is not signed correctly ({detail})"),
             Self::Invalid(detail) => write!(f, "The release is not valid ({detail})"),
             Self::Cancelled => write!(f, "The install was cancelled"),
@@ -115,19 +118,28 @@ impl HttpBucket {
 impl Bucket for HttpBucket {
     fn open(&self, key: &str) -> Result<Box<dyn Read>, DeliveryError> {
         let mut last = String::new();
+        let mut missing = true;
         for base in &self.bases {
             let Ok(url) = base.join(key) else { continue };
             match self.client.get(url).send() {
                 Ok(response) if response.status().is_success() => return Ok(Box::new(response)),
                 Ok(response) => {
+                    missing &= response.status() == reqwest::StatusCode::NOT_FOUND;
                     last = format!(
                         "{}: HTTP {}",
                         base.host_str().unwrap_or(""),
                         response.status()
-                    )
+                    );
                 }
-                Err(error) => last = format!("{}: {error}", base.host_str().unwrap_or("")),
+                Err(error) => {
+                    missing = false;
+                    last = format!("{}: {error}", base.host_str().unwrap_or(""));
+                }
             }
+        }
+        // A host that did not answer may hold the object, so only all hosts saying 404 count.
+        if missing && !last.is_empty() {
+            return Err(DeliveryError::NotFound);
         }
         Err(DeliveryError::Fetch(last))
     }
@@ -205,6 +217,29 @@ impl Marker {
         let json = serde_json::to_vec(self).map_err(io::Error::other)?;
         fsutil::atomic_write(path, &json)
     }
+}
+
+/// Whether the live channel of `game` follows the new feed: its pointer exists and is signed. A
+/// missing pointer means the legacy feed. Any other failure, such as no network, keeps `known`.
+pub fn resolve_live(bucket: &dyn Bucket, keys: &ContentKeys, game: Game, known: bool) -> bool {
+    match latest(bucket, keys, game, Channel::Live) {
+        Ok(_) => true,
+        Err(DeliveryError::NotFound) => false,
+        Err(_) => known,
+    }
+}
+
+/// The games whose live channel followed the new feed at the last check.
+pub fn read_live_games(path: &Path) -> Vec<Game> {
+    fsutil::read_limited(path, 4096)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+pub fn write_live_games(path: &Path, games: &[Game]) -> io::Result<()> {
+    let json = serde_json::to_vec(games).map_err(io::Error::other)?;
+    fsutil::atomic_write(path, &json)
 }
 
 /// A newer release is published than the one installed. An install that left no marker, such as
