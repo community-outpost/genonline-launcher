@@ -1218,6 +1218,9 @@ pub struct LauncherState {
     pub generals_dir: PathBuf,
     pub launcher: LauncherSettingsFile,
     pub options: LaunchOptions,
+    /// The channels serve the new clients (a content key is configured). Without it the launcher
+    /// knows the legacy client and any new client it finds in a game folder.
+    pub delivery: bool,
 }
 
 impl LauncherState {
@@ -1257,14 +1260,42 @@ impl LauncherState {
             generals_dir: PathBuf::new(),
             launcher,
             options,
+            delivery: false,
         }
     }
 
-    /// The game of the rail can be played: Zero Hour always (the legacy client runs from its
-    /// retail folder), another game only with its client installed in its game folder.
+    /// The game of the rail can be played. With delivery the live channel is the legacy Zero Hour
+    /// client in its retail folder and the test channel is the new client in its game folder.
+    /// Without it Zero Hour always plays and another game needs its client in its game folder.
     pub fn client_installed(&self, paths: &AppPaths) -> bool {
-        self.game == Game::ZeroHour
-            || installed_client(paths, self.game, self.retail_dir()).is_some()
+        if self.delivery && self.use_test_client() {
+            return installed_client(paths, self.game, self.retail_dir()).is_some();
+        }
+        self.game == Game::ZeroHour || self.new_client_folder(paths).is_some()
+    }
+
+    /// The game folder of the new client that Play runs. With delivery the live channel never
+    /// runs it, because live is the legacy client.
+    fn new_client_folder(&self, paths: &AppPaths) -> Option<PathBuf> {
+        if self.delivery && !self.use_test_client() {
+            return None;
+        }
+        installed_client(paths, self.game, self.retail_dir())
+    }
+
+    /// The home offers to install the new client of the game of the rail: the test channel, no
+    /// client yet and a retail folder for its `-setCwd`.
+    pub fn can_install_client(&self, paths: &AppPaths) -> bool {
+        self.delivery
+            && self.use_test_client()
+            && !self.retail_dir().as_os_str().is_empty()
+            && installed_client(paths, self.game, self.retail_dir()).is_none()
+    }
+
+    /// The channel selector is offered: delivery serves a test channel, or the legacy test
+    /// executable of Zero Hour exists.
+    pub fn offers_channel(&self) -> bool {
+        self.delivery || (self.game == Game::ZeroHour && self.has_test_client())
     }
 
     /// The retail folder of the game of the rail.
@@ -1308,7 +1339,7 @@ impl LauncherState {
     /// the game folder into settings.client.json. The game is not running here. Problems are
     /// logged and the launch goes on with the file as it is.
     pub fn write_client_settings(&self, paths: &AppPaths) {
-        let Some(folder) = installed_client(paths, self.game, self.retail_dir()) else {
+        let Some(folder) = self.new_client_folder(paths) else {
             return;
         };
         let settings = paths.client_json();
@@ -1391,7 +1422,7 @@ impl LauncherState {
         offline: bool,
         eac_installed: bool,
     ) -> Result<LaunchPlan, LaunchError> {
-        if installed_client(paths, self.game, self.retail_dir()).is_some() {
+        if self.new_client_folder(paths).is_some() {
             self.plan_play_v2(paths, game_args, offline, eac_installed)
         } else if self.game == Game::Generals {
             Err(LaunchError::ExecutableMissing(Game::Generals.client_exe()))
@@ -2824,6 +2855,54 @@ mod tests {
         assert_eq!(plan.working_dir, game.path());
         assert!(plan.args.iter().any(|a| a == game.path().as_os_str()));
         assert!(!plan.args.iter().any(|a| a == "-packs"));
+    }
+
+    #[test]
+    fn with_delivery_the_live_channel_is_the_legacy_client_and_the_test_channel_the_new_one() {
+        let zero_hour = game();
+        let generals = tempfile::tempdir().unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let mut state = LauncherState::load(&paths, zero_hour.path().to_path_buf(), &[]);
+        state.generals_dir = generals.path().to_path_buf();
+        state.delivery = true;
+        assert!(state.offers_channel());
+
+        // Live: Zero Hour plays its legacy client and nothing is offered to install.
+        assert!(state.client_installed(&paths));
+        assert!(!state.can_install_client(&paths));
+        // A new client left in the game folder from the test channel does not run on live.
+        let client = paths.local_root().join("zerohour");
+        fs::create_dir_all(&client).unwrap();
+        fs::write(client.join("genonline_zerohour.exe"), "inert").unwrap();
+        // The fixture has no legacy exe, so the legacy route is the one that reports it missing.
+        assert!(matches!(
+            state.plan_route(&paths, &[], false, true),
+            Err(LaunchError::ExecutableMissing(_))
+        ));
+        // Generals has no legacy client.
+        state.game = Game::Generals;
+        assert!(!state.client_installed(&paths));
+        assert!(!state.can_install_client(&paths));
+
+        // Test: the new client runs, and a game without one offers the install.
+        state.set_use_test_client(&paths, true).unwrap();
+        assert!(!state.client_installed(&paths));
+        assert!(state.can_install_client(&paths));
+        state.game = Game::ZeroHour;
+        assert!(state.client_installed(&paths));
+        assert!(!state.can_install_client(&paths));
+        assert_eq!(
+            state.plan_route(&paths, &[], false, true).unwrap().exe_name,
+            "genonline_zerohour.exe"
+        );
+        fs::remove_file(client.join("genonline_zerohour.exe")).unwrap();
+        assert!(!state.client_installed(&paths));
+        assert!(state.can_install_client(&paths));
+        // Without a retail folder the new client has no -setCwd, so no install is offered.
+        state.game = Game::Generals;
+        state.generals_dir = PathBuf::new();
+        assert!(!state.can_install_client(&paths));
     }
 
     #[test]
