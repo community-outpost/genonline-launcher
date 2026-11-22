@@ -1299,10 +1299,25 @@ impl LauncherState {
     /// The game folder of the new client that Play runs. With delivery it runs only while the
     /// channel follows the new feed, because until then live is the legacy client.
     fn new_client_folder(&self, paths: &AppPaths) -> Option<PathBuf> {
-        if self.delivery && !self.follows_new_client() {
+        if !self.new_client_allowed() {
             return None;
         }
         installed_client(paths, self.game, self.retail_dir())
+    }
+
+    /// The new client may run for the game of the rail: always without delivery, with it only
+    /// while the channel follows the new feed.
+    pub fn new_client_allowed(&self) -> bool {
+        !self.delivery || self.follows_new_client()
+    }
+
+    /// The folder of the client that Play runs, with its Easy Anti-Cheat files and plugins: the
+    /// game folder of the new client, else the retail folder of the legacy client. The two never
+    /// share one, so each client's Easy Anti-Cheat is looked at, installed and repaired in its
+    /// own folder and under its own product.
+    pub fn anticheat_folder(&self, paths: &AppPaths) -> PathBuf {
+        self.new_client_folder(paths)
+            .unwrap_or_else(|| self.retail_dir().to_path_buf())
     }
 
     /// The home offers to install the new client of the game of the rail: the channel follows the
@@ -1594,6 +1609,7 @@ pub fn gather_home(
     game_dir: &Path,
     clients: &ClientsConfig,
     use_test_client: bool,
+    new_client: bool,
 ) -> Home {
     let facts = version::gather_facts(
         game_dir,
@@ -1605,7 +1621,9 @@ pub fn gather_home(
         .ok()
         .flatten();
     let configured = settings.as_ref().map(|s| s.plugins.anticheat.clone());
-    let client = installed_client(paths, game, game_dir);
+    let client = new_client
+        .then(|| installed_client(paths, game, game_dir))
+        .flatten();
     let anticheat_dir = client.clone().unwrap_or_else(|| game_dir.to_path_buf());
     let provider = anticheat::resolve(&anticheat_dir, configured.as_deref());
     let available = anticheat::is_available(&anticheat_dir, &provider);
@@ -2907,6 +2925,10 @@ mod tests {
             state.plan_route(&paths, &[], false, true),
             Err(LaunchError::ExecutableMissing(_))
         ));
+        // On live the legacy client's folder is the one whose Easy Anti-Cheat counts, whatever
+        // new client the test channel left in a game folder.
+        assert_eq!(state.anticheat_folder(&paths), zero_hour.path());
+        assert!(!state.new_client_allowed());
         // Generals has no legacy client.
         state.game = Game::Generals;
         assert!(!state.client_installed(&paths));
@@ -2923,6 +2945,8 @@ mod tests {
             state.plan_route(&paths, &[], false, true).unwrap().exe_name,
             "genonline_zerohour.exe"
         );
+        // On test the new client's game folder is the one whose Easy Anti-Cheat counts.
+        assert_eq!(state.anticheat_folder(&paths), client);
         // An installed new client on the test channel can be updated, on live it cannot.
         assert!(state.can_update_client(&paths));
         state.set_use_test_client(&paths, false).unwrap();
@@ -3085,6 +3109,7 @@ mod tests {
             game.path(),
             &clients,
             false,
+            true,
         );
         assert_eq!(home.release, None);
         assert_eq!(home.patch, PatchStatus::Missing);
@@ -3104,6 +3129,7 @@ mod tests {
             game.path(),
             &clients,
             false,
+            true,
         );
         assert_eq!(
             home.eac_launcher,
@@ -3120,6 +3146,7 @@ mod tests {
             game.path(),
             &clients,
             false,
+            true,
         );
         assert!(home.eac_launcher.is_some_and(|file| file.present));
     }
@@ -3139,6 +3166,7 @@ mod tests {
             game.path(),
             &clients,
             false,
+            true,
         );
         assert!(!home.new_client);
         assert!(home.eos_p2p, "no client.json: on");
@@ -3165,6 +3193,7 @@ mod tests {
             game.path(),
             &clients,
             false,
+            true,
         );
         assert!(home.new_client);
         assert_eq!(home.anticheat_provider, "goanticheat");
@@ -3181,6 +3210,7 @@ mod tests {
             game.path(),
             &clients,
             false,
+            true,
         );
         assert_eq!(home.anticheat_provider, "easyanticheat");
         assert!(home.eos_p2p);
@@ -3223,6 +3253,7 @@ mod tests {
             Game::ZeroHour,
             game.path(),
             &clients,
+            true,
             true,
         );
         assert!(home.anticheat_installed.contains(&ANTICHEAT_EASY));

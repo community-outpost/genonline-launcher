@@ -231,6 +231,16 @@ fn is_guid_n(value: &str) -> bool {
     value.len() == 32 && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// The product id in `<folder>\EasyAntiCheat\Settings.json`, the file the client's own bootstrapper
+/// reads. The new clients carry theirs there, the legacy client's is the configured one.
+pub fn product_id_in(folder: &Path) -> Option<String> {
+    let settings = folder.join("EasyAntiCheat").join("Settings.json");
+    let bytes = crate::fsutil::read_limited(&settings, 64 * 1024).ok()?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let id = value.get("productid")?.as_str()?.to_ascii_lowercase();
+    is_guid_n(&id).then_some(id)
+}
+
 pub fn create_command(
     setup: &Path,
     product_id: &str,
@@ -537,6 +547,13 @@ impl EacService {
         self
     }
 
+    /// The product the client in `game_dir` runs under: the one its own Easy Anti-Cheat settings
+    /// name, else the configured one of the legacy client. The service is shared by every product,
+    /// so each client is checked, installed and repaired by its own id and never by another's.
+    pub fn product_for(&self, game_dir: &Path) -> String {
+        product_id_in(game_dir).unwrap_or_else(|| self.product_id.clone())
+    }
+
     /// Blocks for up to 10 s, so call it off the UI thread.
     pub fn inspect(&self, game_dir: &Path) -> EacStatus {
         if let Some(pending) = restart::pending_now(&self.restart_marker) {
@@ -547,7 +564,7 @@ impl EacService {
         let Some(setup) = self.locations.find_setup(game_dir) else {
             return EacStatus::NotInstalledNoSetup;
         };
-        let outcome = create_command(&setup, &self.product_id, Operation::Verify)
+        let outcome = create_command(&setup, &self.product_for(game_dir), Operation::Verify)
             .map_err(|e| io::Error::other(e.to_string()))
             .and_then(|command| self.runner.verify(&command, VERIFY_TIMEOUT));
         match outcome {
@@ -629,7 +646,7 @@ impl EacService {
         };
         // Never from (or in) a game folder: staged, locked and verified first.
         let prepared = self.prepare_elevated(&setup)?;
-        let command = create_command(&prepared.path, &self.product_id, operation)?;
+        let command = create_command(&prepared.path, &self.product_for(game_dir), operation)?;
         let ran = self.runner.run_elevated(&command);
         let staging = prepared.staging.clone();
         drop(prepared);
@@ -893,6 +910,153 @@ mod tests {
             PRODUCT.to_owned(),
         )
         .with_staging_root(fx.dir.path().join("Updates"))
+    }
+
+    /// The runner of a machine with one shared service that knows several products: a verify
+    /// answers for the product it is given, an install adds that product and an uninstall removes
+    /// it, and every command is recorded.
+    struct SharedService {
+        products: Mutex<Vec<String>>,
+        commands: Mutex<Vec<(Operation, String)>>,
+    }
+
+    impl SharedService {
+        fn with(products: &[&str]) -> Arc<Self> {
+            Arc::new(Self {
+                products: Mutex::new(products.iter().map(|id| (*id).to_owned()).collect()),
+                commands: Mutex::default(),
+            })
+        }
+
+        fn record(&self, command: &EacCommand) -> (Operation, String) {
+            let seen = (operation_of(command), command.args[1].clone());
+            self.commands.lock().unwrap().push(seen.clone());
+            seen
+        }
+    }
+
+    impl EacRunner for SharedService {
+        fn verify(&self, command: &EacCommand, _timeout: Duration) -> io::Result<VerifyOutcome> {
+            let (_, product) = self.record(command);
+            let known = self.products.lock().unwrap().contains(&product);
+            Ok(VerifyOutcome::Exited(i32::from(!known)))
+        }
+
+        fn run_elevated(&self, command: &EacCommand) -> io::Result<i32> {
+            let (operation, product) = self.record(command);
+            let mut products = self.products.lock().unwrap();
+            match operation {
+                Operation::Install if !products.contains(&product) => products.push(product),
+                Operation::Uninstall => products.retain(|known| *known != product),
+                _ => {}
+            }
+            Ok(0)
+        }
+    }
+
+    const NEW_PRODUCT: &str = "6a6ba716bf3844a5a45346bf68acaf0c";
+
+    /// A new client's game folder: its own Easy Anti-Cheat settings name its product, and its
+    /// setup is beside them.
+    fn new_client_folder(root: &Path) -> PathBuf {
+        let folder = root.join("zerohour");
+        let eac = folder.join("EasyAntiCheat");
+        fs::create_dir_all(&eac).unwrap();
+        fs::write(
+            eac.join("Settings.json"),
+            format!(r#"{{"title":"Generals Online Zero Hour","productid":"{NEW_PRODUCT}"}}"#),
+        )
+        .unwrap();
+        fs::write(eac.join("EasyAntiCheat_EOS_Setup.exe"), "inert").unwrap();
+        folder
+    }
+
+    #[test]
+    fn a_clients_product_comes_from_its_own_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = new_client_folder(dir.path());
+        assert_eq!(product_id_in(&folder).as_deref(), Some(NEW_PRODUCT));
+        // Upper case is the same id, and a damaged or missing file or a bad id names none.
+        let settings = folder.join("EasyAntiCheat").join("Settings.json");
+        fs::write(
+            &settings,
+            format!(r#"{{"productid":"{}"}}"#, NEW_PRODUCT.to_uppercase()),
+        )
+        .unwrap();
+        assert_eq!(product_id_in(&folder).as_deref(), Some(NEW_PRODUCT));
+        for text in [
+            "{not json",
+            r#"{"productid":"short"}"#,
+            r#"{"title":"x"}"#,
+            r#"{"productid":7}"#,
+        ] {
+            fs::write(&settings, text).unwrap();
+            assert_eq!(product_id_in(&folder), None, "{text}");
+        }
+        assert_eq!(product_id_in(&dir.path().join("nothing")), None);
+    }
+
+    /// The two clients share one service but not one product: each is checked and installed by
+    /// its own id, the other's registration is never touched, and removing one leaves the other.
+    #[test]
+    fn each_client_is_checked_and_installed_under_its_own_product() {
+        let dir = tempfile::tempdir().unwrap();
+        let (marker, updates) = (dir.path().join("pending.json"), dir.path().join("Updates"));
+        let legacy = dir.path().join("retail");
+        fs::create_dir_all(&legacy).unwrap();
+        fs::write(legacy.join("EasyAntiCheat_EOS_Setup.exe"), "inert").unwrap();
+        let new = new_client_folder(dir.path());
+        // Only the legacy product is registered, as on a machine that played the legacy client.
+        let runner = SharedService::with(&[PRODUCT]);
+        let service = EacService::new(
+            runner.clone(),
+            EacLocations {
+                program_files_x86: None,
+                cached_installer: dir.path().join("cache").join("EasyAntiCheat_EOS_Setup.exe"),
+            },
+            marker,
+            PRODUCT.to_owned(),
+        )
+        .with_staging_root(updates)
+        .with_verifier(Arc::new(|_, _| Ok(())));
+
+        assert_eq!(service.inspect(&legacy), EacStatus::Installed);
+        assert_eq!(service.inspect(&new), EacStatus::NotInstalled);
+        // Installing the new client's product leaves the legacy one registered.
+        assert_eq!(
+            service.change(&new, true, &never_running).unwrap(),
+            EacStatus::Installed
+        );
+        assert_eq!(service.inspect(&legacy), EacStatus::Installed);
+        assert_eq!(service.inspect(&new), EacStatus::Installed);
+        // Removing the legacy product leaves the new client's working.
+        service.change(&legacy, false, &never_running).unwrap();
+        assert_eq!(service.inspect(&legacy), EacStatus::NotInstalled);
+        assert_eq!(service.inspect(&new), EacStatus::Installed);
+
+        // Every command of the new client named its product, every command of the legacy
+        // client the configured one, and nothing mixed them.
+        for (operation, product) in runner.commands.lock().unwrap().iter() {
+            assert!(
+                [PRODUCT, NEW_PRODUCT].contains(&product.as_str()),
+                "{operation:?} {product}"
+            );
+        }
+        let installs: Vec<_> = runner
+            .commands
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(operation, _)| *operation != Operation::Verify)
+            .cloned()
+            .collect();
+        assert_eq!(
+            installs,
+            [
+                (Operation::Install, NEW_PRODUCT.to_owned()),
+                (Operation::Uninstall, PRODUCT.to_owned())
+            ]
+        );
     }
 
     /// B1 (S17, §4.1 rule 2, §8): without the installed service, a game folder's setup is copied

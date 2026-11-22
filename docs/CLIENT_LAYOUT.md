@@ -47,6 +47,19 @@ The launcher may write any ordinary key of `settings.client.json`, but only whil
 
 **Anti-cheat toggle (S12).** One toggle per user. On: the protected exe through the EAC Anti-Cheat Bootstrapper and `plugins.anticheat = ["genonline_eos"]`. Off: the plain exe and `plugins.anticheat = []`, the built in GenOnline Anti-Cheat runs. When the EAC service is not installed the launcher falls back to off for that launch and says so.
 
+**Two Easy Anti-Cheat installs (live and test).** The system service (`%ProgramFiles(x86)%\EasyAntiCheat_EOS\EasyAntiCheat_EOS.exe`) is shared, but a product is not: `install`, `uninstall` and `verify-installation` take a product id and only change or answer for that product.
+
+| | legacy client (live) | new clients (test) |
+|---|---|---|
+| Product id | `easy_anticheat.product_id` of the configuration (`fc1cc0d9...`) | `productid` of `<game folder>\EasyAntiCheat\Settings.json` (`6a6ba716...`, both games) |
+| Folder | the retail folder | `<game folder>` of `layout::game_folder` |
+| Setup | `EasyAntiCheat_EOS_Setup.exe` in the retail folder, else the installed service or the cached download | `<game folder>\EasyAntiCheat\EasyAntiCheat_EOS_Setup.exe`, else the installed service |
+| Starts | `EAC_LaunchGeneralsOnline.exe` | `genonline_<game>_protected.exe` |
+| Plugins | `<retail folder>\plugins\easyanticheat` | `<game folder>\plugins\genonline_eos` |
+| Preference | `settings.json` `plugins.anticheat` in Documents | `settings.client.json` `plugins.anticheat` |
+
+`LauncherState::anticheat_folder` is the folder of the client that Play runs (the new client only while the channel follows the new feed), and `EacService::product_for` takes the product from that folder. So the status, Install and Repair of the home and Options, the provider and plugin checks and the launch fallback all concern the client of the rail and its own product, and a new client left in a game folder does not show on live. The launcher never uninstalls a product, and nothing it writes for one client lies in the other's folder or settings file. The anti-cheat switch is one preference per user (S12), written to both files in each file's own format. Setup's Easy Anti-Cheat step registers the legacy product only, because the new clients do not exist yet when Setup runs. After Install of a new client the home looks at its own product and offers Install Easy Anti-Cheat, one UAC prompt, when it is not registered. A launch whose product is not registered starts without protection and says so.
+
 ## Launch (S6e, S14)
 
 `<game folder>\genonline_<game>.exe`, or `genonline_<game>_protected.exe` when anticheat is on, with `-setCwd <retail folder>` (the game otherwise resets its working directory to the exe folder). The bootstrapper forwards all arguments. `-settings <file or inline JSON>` is a per launch overlay on `settings.client.json`: objects merge, arrays replace, the flag may repeat, and a launch with an overlay never saves the file. The launcher quotes an inline value with CRT rules. Old replays and extra instances use it.
