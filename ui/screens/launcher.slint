@@ -1054,6 +1054,10 @@ export component LauncherScreen inherits FocusScope {
     in property <bool> launcher-update-enabled;
     // The game of the rail: 0 Zero Hour, 1 Generals (not supported yet: its home says "Coming soon").
     in-out property <int> game: 0;
+    // Which of the three background pictures each game shows (picked at every start, different
+    // for the two games): `ui/assets/backgrounds/zero-hour-<n>.jpg` and `generals-<n>.jpg`.
+    in property <int> zero-hour-art: 0;
+    in property <int> generals-art: 1;
     // The selected game changed (the launcher remembers it).
     callback game-changed(int);
     changed game => { root.game-changed(root.game); }
@@ -1204,7 +1208,13 @@ export component LauncherScreen inherits FocusScope {
         Image {
             width: parent.width;
             height: parent.height;
-            source: @image-url("../assets/hero-poster.jpg");
+            source: root.game == 0
+                ? (root.zero-hour-art == 1 ? @image-url("../assets/backgrounds/zero-hour-1.jpg")
+                    : root.zero-hour-art == 2 ? @image-url("../assets/backgrounds/zero-hour-2.jpg")
+                    : @image-url("../assets/backgrounds/zero-hour-0.jpg"))
+                : (root.generals-art == 1 ? @image-url("../assets/backgrounds/generals-1.jpg")
+                    : root.generals-art == 2 ? @image-url("../assets/backgrounds/generals-2.jpg")
+                    : @image-url("../assets/backgrounds/generals-0.jpg"));
             image-fit: cover;
             opacity: root.supported ? 0.5 : 0.3;
             accessible-role: none;

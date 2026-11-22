@@ -2006,6 +2006,30 @@ fn ask_other_build() -> Option<role::Role> {
     }
 }
 
+/// How many background pictures each game has.
+const BACKGROUNDS: u64 = 3;
+
+/// A different number at every start: the clock in nanoseconds mixed with the process id.
+fn clock_seed() -> u64 {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_nanos() as u64);
+    nanos ^ (u64::from(std::process::id()) << 17)
+}
+
+/// The background picture of Zero Hour and of Generals for this start: any of the three, and never
+/// the same one for both games.
+fn pick_backgrounds(seed: u64) -> (i32, i32) {
+    // A splitmix step, so near seeds give unrelated numbers.
+    let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    let zero_hour = z % BACKGROUNDS;
+    let generals = (zero_hour + 1 + (z / BACKGROUNDS) % (BACKGROUNDS - 1)) % BACKGROUNDS;
+    (zero_hour as i32, generals as i32)
+}
+
 fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
         log::global().write(log::Level::Error, "Panic", &info.to_string(), None);
@@ -2210,6 +2234,9 @@ fn run() -> Result<(), String> {
 
     let renderer = select_renderer();
     let ui = App::new().map_err(|e| e.to_string())?;
+    let (zero_hour_art, generals_art) = pick_backgrounds(clock_seed());
+    ui.set_zero_hour_art(zero_hour_art);
+    ui.set_generals_art(generals_art);
     session.language.select_for_slint();
     ui.global::<Render>().set_gpu(renderer != "software");
     install_fps_counter(&ui);
@@ -3364,6 +3391,19 @@ mod tests {
         );
         assert_eq!(renderer_candidates(Some("software"), true), ["software"]);
         assert_eq!(renderer_candidates(Some("software"), false), ["software"]);
+    }
+
+    #[test]
+    fn the_two_games_never_get_the_same_background_and_every_picture_is_used() {
+        let mut seen = [[false; 3]; 2];
+        for seed in 0..2000u64 {
+            let (zero_hour, generals) = pick_backgrounds(seed.wrapping_mul(7_919));
+            assert_ne!(zero_hour, generals, "seed {seed}");
+            assert!((0..3).contains(&zero_hour) && (0..3).contains(&generals));
+            seen[0][zero_hour as usize] = true;
+            seen[1][generals as usize] = true;
+        }
+        assert!(seen.iter().flatten().all(|&used| used));
     }
 
     #[test]
