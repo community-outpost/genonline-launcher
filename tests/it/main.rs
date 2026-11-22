@@ -17,6 +17,7 @@ mod installer_flow;
 mod installer_upgrade;
 mod network_robustness;
 mod one_launcher;
+mod publish;
 mod options_controls;
 mod selfupdate_security;
 mod third_party_notices;

@@ -1,0 +1,273 @@
+//! The publisher writes what the launcher reads: a stage folder published into a bucket copy
+//! installs again through `delivery`, the sequence only goes up, and a release is never rewritten.
+
+use base64::Engine;
+use generals_online_prototype::{
+    delivery::{self, Bucket, ContentKeys, DeliveryError, Target},
+    detect::Game,
+    publish::{self, PublishError, Request},
+    settings::json::Channel,
+    updater::Cancel,
+};
+use std::{fs, io::Cursor, io::Read, path::Path};
+
+const DESCRIBE: &str = "2026.11.0-rc.1-14-g1344fe4de0";
+
+struct Key {
+    secret: minisign::SecretKey,
+    pk: minisign::PublicKey,
+}
+
+impl Key {
+    fn generate() -> Self {
+        let pair = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        Self {
+            secret: pair.sk,
+            pk: pair.pk,
+        }
+    }
+
+    fn public(&self) -> String {
+        base64::engine::general_purpose::STANDARD.encode(self.pk.to_box().unwrap().to_string())
+    }
+
+    fn sign(&self, data: &[u8]) -> Result<String, String> {
+        minisign::sign(None, &self.secret, Cursor::new(data), None, None)
+            .map(|signature| signature.to_string())
+            .map_err(|error| error.to_string())
+    }
+}
+
+/// The bucket copy as a folder, read the way the bucket is.
+struct DirBucket<'a>(&'a Path);
+
+impl Bucket for DirBucket<'_> {
+    fn open(&self, key: &str) -> Result<Box<dyn Read>, DeliveryError> {
+        match fs::File::open(self.0.join(key)) {
+            Ok(file) => Ok(Box::new(file)),
+            Err(_) => Err(DeliveryError::NotFound),
+        }
+    }
+}
+
+/// A stage folder of Zero Hour with a nested folder and some bytes that compress.
+fn stage(root: &Path) -> std::path::PathBuf {
+    let stage = root.join("stage");
+    fs::create_dir_all(stage.join("data")).unwrap();
+    fs::create_dir_all(stage.join("plugins/genonline_eos")).unwrap();
+    fs::write(stage.join("genonline_zerohour.exe"), vec![7u8; 9000]).unwrap();
+    fs::write(
+        stage.join("genonline_zerohour_protected.exe"),
+        vec![8u8; 4000],
+    )
+    .unwrap();
+    fs::write(
+        stage.join("data/genonline_zerohour@2026.11.0.gpk"),
+        (0..200_000u32).map(|n| (n % 241) as u8).collect::<Vec<_>>(),
+    )
+    .unwrap();
+    fs::write(stage.join("plugins/genonline_eos/plugin.json"), b"{}").unwrap();
+    stage
+}
+
+fn request<'a>(stage: &'a Path, out: &'a Path, release: &'a str) -> Request<'a> {
+    Request {
+        game: Game::ZeroHour,
+        release,
+        channel: Channel::Test,
+        stage,
+        out,
+        sequence: None,
+    }
+}
+
+fn pointer_sequence(out: &Path) -> u64 {
+    let bytes = fs::read(out.join("v1/channels/test/zerohour.json")).unwrap();
+    serde_json::from_slice::<delivery::Pointer>(&bytes)
+        .unwrap()
+        .sequence
+}
+
+#[test]
+fn a_published_stage_folder_installs_again_through_the_launcher_code() {
+    let (dir, key) = (tempfile::tempdir().unwrap(), Key::generate());
+    let stage = stage(dir.path());
+    let out = dir.path().join("bucket");
+    let published = publish::publish(
+        &request(&stage, &out, DESCRIBE),
+        Some(&|data| key.sign(data)),
+    )
+    .unwrap();
+    assert_eq!(
+        (
+            published.sequence,
+            published.files,
+            published.objects_written
+        ),
+        (1, 4, 4)
+    );
+
+    let installed_to = dir.path().join("zerohour");
+    let installed = delivery::install(
+        &DirBucket(&out),
+        &ContentKeys::parse(&[key.public()]).unwrap(),
+        Game::ZeroHour,
+        Channel::Test,
+        &Target {
+            folder: &installed_to,
+            floor: 0,
+        },
+        &Cancel::new(),
+        &|_, _| {},
+    )
+    .unwrap();
+    assert_eq!(
+        (installed.release.as_str(), installed.sequence),
+        (DESCRIBE, 1)
+    );
+    for relative in [
+        "genonline_zerohour.exe",
+        "genonline_zerohour_protected.exe",
+        "data/genonline_zerohour@2026.11.0.gpk",
+        "plugins/genonline_eos/plugin.json",
+    ] {
+        assert_eq!(
+            fs::read(installed_to.join(relative)).unwrap(),
+            fs::read(stage.join(relative)).unwrap(),
+            "{relative}"
+        );
+    }
+}
+
+#[test]
+fn the_sequence_goes_up_by_one_and_never_down() {
+    let dir = tempfile::tempdir().unwrap();
+    let stage = stage(dir.path());
+    let out = dir.path().join("bucket");
+    let publish = |release, sequence| {
+        publish::publish(
+            &Request {
+                sequence,
+                ..request(&stage, &out, release)
+            },
+            None,
+        )
+    };
+    assert_eq!(publish("2026.11.0-rc.1", None).unwrap().sequence, 1);
+    // A new build gets the next number, whatever its describe string sorts as.
+    fs::write(stage.join("data/extra.txt"), "new").unwrap();
+    assert_eq!(
+        publish("2026.11.0-rc.1-14-g1344fe4de0", None)
+            .unwrap()
+            .sequence,
+        2
+    );
+    fs::write(stage.join("data/extra.txt"), "newer").unwrap();
+    assert_eq!(
+        publish("2026.11.0-rc.1-15-gabcdef0123", Some(10))
+            .unwrap()
+            .sequence,
+        10
+    );
+    // Equal and lower are refused and leave the pointer as it was.
+    for wanted in [10, 9, 1] {
+        fs::write(stage.join("data/extra.txt"), format!("x{wanted}")).unwrap();
+        let result = publish("2026.11.0-rc.2", Some(wanted));
+        assert!(
+            matches!(result, Err(PublishError::Invalid(_))),
+            "{wanted}: {result:?}"
+        );
+        assert_eq!(pointer_sequence(&out), 10);
+    }
+    assert_eq!(publish("2026.11.0-rc.2", None).unwrap().sequence, 11);
+}
+
+#[test]
+fn a_release_id_is_never_published_twice_with_different_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let stage = stage(dir.path());
+    let out = dir.path().join("bucket");
+    publish::publish(&request(&stage, &out, "2026.11.0-rc.1"), None).unwrap();
+    // The same stage again is fine: the same manifest, one more sequence.
+    let again = publish::publish(&request(&stage, &out, "2026.11.0-rc.1"), None).unwrap();
+    assert_eq!((again.sequence, again.objects_written), (2, 0));
+    fs::write(stage.join("genonline_zerohour.exe"), vec![1u8; 9000]).unwrap();
+    let result = publish::publish(&request(&stage, &out, "2026.11.0-rc.1"), None);
+    assert!(
+        matches!(result, Err(PublishError::Invalid(_))),
+        "{result:?}"
+    );
+    assert_eq!(pointer_sequence(&out), 2);
+}
+
+#[test]
+fn files_with_the_same_content_share_one_object() {
+    let dir = tempfile::tempdir().unwrap();
+    let stage = stage(dir.path());
+    fs::write(stage.join("copy.exe"), vec![7u8; 9000]).unwrap();
+    let out = dir.path().join("bucket");
+    let published = publish::publish(&request(&stage, &out, "r1"), None).unwrap();
+    assert_eq!((published.files, published.objects_written), (5, 4));
+    assert_eq!(fs::read_dir(out.join("v1/store")).unwrap().count(), 4);
+}
+
+#[test]
+fn unsigned_publishes_leave_no_signature_and_signed_ones_leave_two() {
+    let (dir, key) = (tempfile::tempdir().unwrap(), Key::generate());
+    let stage = stage(dir.path());
+    let out = dir.path().join("bucket");
+    let signatures = || {
+        [
+            "v1/releases/zerohour/r1/manifest.json.minisig",
+            "v1/channels/test/zerohour.json.minisig",
+        ]
+        .iter()
+        .filter(|path| out.join(path).is_file())
+        .count()
+    };
+    publish::publish(&request(&stage, &out, "r1"), None).unwrap();
+    assert_eq!(signatures(), 0);
+    publish::publish(&request(&stage, &out, "r1"), Some(&|data| key.sign(data))).unwrap();
+    assert_eq!(signatures(), 2);
+    // A later unsigned publish must not leave a signature that no longer matches.
+    publish::publish(&request(&stage, &out, "r1"), None).unwrap();
+    assert_eq!(signatures(), 0);
+}
+
+#[test]
+fn a_stage_that_cannot_be_published_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("bucket");
+
+    let empty = dir.path().join("empty");
+    fs::create_dir_all(&empty).unwrap();
+    assert!(publish::publish(&request(&empty, &out, "r1"), None).is_err());
+
+    // No client exe.
+    let no_exe = dir.path().join("no_exe");
+    fs::create_dir_all(&no_exe).unwrap();
+    fs::write(no_exe.join("data.gpk"), "x").unwrap();
+    assert!(publish::publish(&request(&no_exe, &out, "r1"), None).is_err());
+
+    // Release ids that are not plain tokens.
+    let stage = stage(dir.path());
+    for bad in ["", ".hidden", "a/b", "a\\b", "a b", &"x".repeat(65)] {
+        let result = publish::publish(&request(&stage, &out, bad), None);
+        assert!(matches!(result, Err(PublishError::Invalid(_))), "{bad:?}");
+    }
+    assert!(!out.exists(), "nothing is written for a refused request");
+}
+
+#[test]
+fn a_failing_signer_is_reported_and_the_pointer_is_not_left_unsigned() {
+    let dir = tempfile::tempdir().unwrap();
+    let stage = stage(dir.path());
+    let out = dir.path().join("bucket");
+    let result = publish::publish(
+        &request(&stage, &out, "r1"),
+        Some(&|_| Err("the key is locked".to_owned())),
+    );
+    assert!(matches!(result, Err(PublishError::Invalid(ref text)) if text.contains("locked")));
+    // The manifest was written but the pointer, which a launcher follows, was not.
+    assert!(!out.join("v1/channels/test/zerohour.json").exists());
+}

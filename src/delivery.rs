@@ -25,12 +25,12 @@ use url::Url;
 /// The format number of every pointer and manifest.
 pub const FORMAT: u32 = 1;
 /// The bucket folder of the format.
-const PREFIX: &str = "v1";
+pub const PREFIX: &str = "v1";
 const DOCUMENT_LIMIT: u64 = 1 << 20;
 const SIGNATURE_LIMIT: u64 = 4096;
-const FILE_LIMIT: u64 = 4 << 30;
-const TOTAL_LIMIT: u64 = 8 << 30;
-const MAX_FILES: usize = 4096;
+pub const FILE_LIMIT: u64 = 4 << 30;
+pub const TOTAL_LIMIT: u64 = 8 << 30;
+pub const MAX_FILES: usize = 4096;
 
 #[derive(Debug)]
 pub enum DeliveryError {
@@ -183,13 +183,14 @@ impl ContentKeys {
     }
 }
 
-#[derive(Deserialize)]
-struct Pointer {
-    format: u32,
-    release: String,
-    manifest_sha256: String,
+/// The channel pointer document.
+#[derive(Serialize, Deserialize)]
+pub struct Pointer {
+    pub format: u32,
+    pub release: String,
+    pub manifest_sha256: String,
     /// Grows with every release of the channel, so an older signed pointer is not taken for news.
-    sequence: u64,
+    pub sequence: u64,
 }
 
 /// The release a channel points at.
@@ -250,19 +251,20 @@ pub fn update_available(latest: &Latest, installed: Option<&Marker>) -> bool {
 
 /// One file of a release. `sha256` and `size` describe the file itself, the object is its zstd
 /// form under the same hash.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FileEntry {
     pub path: String,
     pub sha256: String,
     pub size: u64,
 }
 
-#[derive(Deserialize)]
-struct Manifest {
-    format: u32,
-    game: String,
-    release: String,
-    files: Vec<FileEntry>,
+/// The release manifest document.
+#[derive(Serialize, Deserialize)]
+pub struct Manifest {
+    pub format: u32,
+    pub game: String,
+    pub release: String,
+    pub files: Vec<FileEntry>,
 }
 
 /// What an install did.
@@ -275,7 +277,7 @@ pub struct Installed {
     pub written: usize,
 }
 
-fn channel_name(channel: Channel) -> &'static str {
+pub fn channel_name(channel: Channel) -> &'static str {
     match channel {
         Channel::Live => "live",
         Channel::Test => "test",
@@ -310,12 +312,12 @@ fn fetch_signed(
     Ok(document)
 }
 
-fn is_hash(value: &str) -> bool {
+pub fn is_hash(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 /// A release id names a folder of the bucket, so it is a plain token.
-fn is_release_id(value: &str) -> bool {
+pub fn is_release_id(value: &str) -> bool {
     (1..=64).contains(&value.len())
         && !value.starts_with('.')
         && value
@@ -324,7 +326,7 @@ fn is_release_id(value: &str) -> bool {
 }
 
 /// A file path of a manifest: relative, `/` separated, every segment a plain Windows file name.
-fn is_safe_path(path: &str) -> bool {
+pub fn is_safe_path(path: &str) -> bool {
     !path.is_empty()
         && !path.contains('\\')
         && path.split('/').all(|segment| {
