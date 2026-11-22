@@ -1260,6 +1260,13 @@ impl LauncherState {
         }
     }
 
+    /// The game of the rail can be played: Zero Hour always (the legacy client runs from its
+    /// retail folder), another game only with its client installed in its game folder.
+    pub fn client_installed(&self, paths: &AppPaths) -> bool {
+        self.game == Game::ZeroHour
+            || installed_client(paths, self.game, self.retail_dir()).is_some()
+    }
+
     /// The retail folder of the game of the rail.
     pub fn retail_dir(&self) -> &Path {
         match self.game {
@@ -2861,6 +2868,23 @@ mod tests {
         let plan = state.plan_route(&paths, &[], false, true).unwrap();
         assert_eq!(plan.exe_name, "genonline_generals.exe");
         assert_eq!(plan.working_dir, generals.path());
+    }
+
+    #[test]
+    fn a_game_without_its_client_cannot_be_played() {
+        let zero_hour = game();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let mut state = LauncherState::load(&paths, zero_hour.path().to_path_buf(), &[]);
+        // Zero Hour runs its legacy client from its retail folder.
+        assert!(state.client_installed(&paths));
+        state.game = Game::Generals;
+        assert!(!state.client_installed(&paths));
+        let client = paths.local_root().join("generals");
+        fs::create_dir_all(&client).unwrap();
+        fs::write(client.join("genonline_generals.exe"), "inert").unwrap();
+        state.generals_dir = scratch.path().join("retail");
+        assert!(state.client_installed(&paths));
     }
 
     #[test]

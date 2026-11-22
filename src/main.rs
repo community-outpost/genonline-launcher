@@ -416,16 +416,37 @@ fn home_view(shared: &Shared) -> text::HomeView {
     } else {
         shared.page.clone()
     };
-    text::home_view(
+    let missing = shared
+        .launcher
+        .as_ref()
+        .filter(|launcher| !launcher.client_installed(&shared.paths))
+        .map(|launcher| launcher.game);
+    let view = text::home_view(
         &page,
         &text::HomeFacts {
             installation: shared.home.as_ref(),
             eac_service: shared.eac_status.as_ref(),
             eac_busy: shared.eac_busy,
-            error: shared.home_error.as_ref(),
+            // A launch error of another game does not belong on this one.
+            error: if missing.is_some() {
+                None
+            } else {
+                shared.home_error.as_ref()
+            },
         },
         shared.session.language,
-    )
+    );
+    match missing {
+        Some(game) => {
+            // Product names, not translated.
+            let name = match game {
+                app_state::Game::ZeroHour => "Zero Hour",
+                app_state::Game::Generals => "Generals",
+            };
+            text::not_installed_view(view, name, shared.session.language)
+        }
+        None => view,
+    }
 }
 
 /// Maps the page state machine onto the home properties.
@@ -2996,6 +3017,7 @@ fn wire_launcher(ui: &App, state: &State) {
         launcher.game = game;
         let has_test_client = game == app_state::Game::ZeroHour && launcher.has_test_client();
         s.home = None;
+        s.home_error = None;
         drop(s);
         if let Some(ui) = weak.upgrade() {
             ui.set_has_test_client(has_test_client);

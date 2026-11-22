@@ -635,6 +635,10 @@ msgid "Generals Online for Zero Hour"
 msgstr "نسخة Generals Online للعبة Zero Hour"
 
 #: src/text.rs
+msgid "Generals Online for {game} is not installed yet."
+msgstr "لم يتم تثبيت Generals Online لـ {game} بعد."
+
+#: src/text.rs
 msgid "Generals Online is in your Start menu."
 msgstr "أصبح Generals Online في قائمة ابدأ."
 

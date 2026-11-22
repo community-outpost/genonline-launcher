@@ -969,6 +969,33 @@ fn standing_notice(
 ///   the step the update or the runtime is in, then offline, the anti-cheat, the update service
 ///   and the Community Patch.
 /// * The bar title is "Ready to play" only when nothing contradicts it ([`ready_title`]).
+/// The home of a game whose client is not installed: nothing to play or update, one notice that
+/// says so. `view` is the page's own view, kept for the status values.
+pub fn not_installed_view(view: HomeView, game: &str, language: Language) -> HomeView {
+    HomeView {
+        bar_title: String::new(),
+        bar_detail: String::new(),
+        progress: None,
+        primary: tr!(language, "Not installed").to_owned(),
+        primary_enabled: false,
+        secondary: String::new(),
+        secondary_enabled: false,
+        cancel: false,
+        notice: Some(HomeNotice {
+            tone: "tan",
+            icon: "alert",
+            title: tr!(language, "Not installed").to_owned(),
+            body: tr!(
+                language,
+                "Generals Online for {game} is not installed yet.",
+                game
+            ),
+            action: None,
+        }),
+        ..view
+    }
+}
+
 pub fn home_view(page: &MainPage, facts: &HomeFacts<'_>, language: Language) -> HomeView {
     let (primary, primary_enabled) = page.primary();
     let (secondary, secondary_enabled) = page.secondary();

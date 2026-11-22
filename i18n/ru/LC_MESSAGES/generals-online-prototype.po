@@ -623,6 +623,10 @@ msgid "Generals Online for Zero Hour"
 msgstr "Generals Online для Zero Hour"
 
 #: src/text.rs
+msgid "Generals Online for {game} is not installed yet."
+msgstr "Generals Online для {game} ещё не установлен."
+
+#: src/text.rs
 msgid "Generals Online is in your Start menu."
 msgstr "Generals Online есть в меню «Пуск»."
 
