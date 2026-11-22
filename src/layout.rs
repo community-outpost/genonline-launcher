@@ -66,6 +66,14 @@ pub fn installed_folder(paths: &AppPaths, game: Game, retail: &Path) -> Option<P
         .find(|folder| folder.join(game.client_exe()).is_file())
 }
 
+/// `%LOCALAPPDATA%\genonline\<game>.release.json`: the release the last install of the game left
+/// (`delivery::Marker`).
+pub fn release_marker(paths: &AppPaths, game: Game) -> PathBuf {
+    paths
+        .local_root()
+        .join(format!("{}.release.json", game.machine_name()))
+}
+
 /// `<game folder>\data\`, where every data pack of the game lives.
 pub fn data_dir(game_folder: &Path) -> PathBuf {
     game_folder.join("data")

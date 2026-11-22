@@ -12,7 +12,7 @@ use crate::{
     updater::{Cancel, UpdateError},
 };
 use base64::Engine;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     fmt, fs,
@@ -176,6 +176,41 @@ struct Pointer {
     format: u32,
     release: String,
     manifest_sha256: String,
+    /// Grows with every release of the channel, so an older signed pointer is not taken for news.
+    sequence: u64,
+}
+
+/// The release a channel points at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Latest {
+    pub release: String,
+    pub sequence: u64,
+}
+
+/// The release that the last install of a game left. It is kept beside the launcher's state files
+/// and not in the game folder, which holds no state.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Marker {
+    pub release: String,
+    pub sequence: u64,
+}
+
+impl Marker {
+    /// `None` when the file is missing or not a marker.
+    pub fn read(path: &Path) -> Option<Self> {
+        serde_json::from_slice(&fsutil::read_limited(path, 4096).ok()?).ok()
+    }
+
+    pub fn write(&self, path: &Path) -> io::Result<()> {
+        let json = serde_json::to_vec(self).map_err(io::Error::other)?;
+        fsutil::atomic_write(path, &json)
+    }
+}
+
+/// A newer release is published than the one installed. An install that left no marker, such as
+/// one unpacked by hand, counts as older than any release.
+pub fn update_available(latest: &Latest, installed: Option<&Marker>) -> bool {
+    installed.is_none_or(|marker| latest.sequence > marker.sequence)
 }
 
 /// One file of a release. `sha256` and `size` describe the file itself, the object is its zstd
@@ -199,6 +234,8 @@ struct Manifest {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Installed {
     pub release: String,
+    /// The sequence of the pointer that named the release.
+    pub sequence: u64,
     /// Files written. The ones already in place with the right hash are not counted.
     pub written: usize,
 }
@@ -379,17 +416,12 @@ fn write_partial(
     Ok(())
 }
 
-/// Installs the release the channel pointer of `game` names into `folder`. `progress` gets the
-/// bytes written and the bytes to write. The game must not run.
-pub fn install(
+fn read_pointer(
     bucket: &dyn Bucket,
     keys: &ContentKeys,
     game: Game,
     channel: Channel,
-    folder: &Path,
-    cancel: &Cancel,
-    progress: &dyn Fn(u64, u64),
-) -> Result<Installed, DeliveryError> {
+) -> Result<Pointer, DeliveryError> {
     let pointer_key = format!(
         "{PREFIX}/channels/{}/{}.json",
         channel_name(channel),
@@ -405,6 +437,48 @@ pub fn install(
             "the channel pointer is not valid".to_owned(),
         ));
     }
+    Ok(pointer)
+}
+
+/// The release the channel of `game` points at, after the pointer's signature checked out.
+pub fn latest(
+    bucket: &dyn Bucket,
+    keys: &ContentKeys,
+    game: Game,
+    channel: Channel,
+) -> Result<Latest, DeliveryError> {
+    let pointer = read_pointer(bucket, keys, game, channel)?;
+    Ok(Latest {
+        release: pointer.release,
+        sequence: pointer.sequence,
+    })
+}
+
+/// Where an install goes: the game folder, and the lowest pointer sequence it accepts, so an old
+/// signed pointer cannot take the game back to an older release.
+pub struct Target<'a> {
+    pub folder: &'a Path,
+    pub floor: u64,
+}
+
+/// Installs the release the channel pointer of `game` names. `progress` gets the bytes written and
+/// the bytes to write. The game must not run.
+pub fn install(
+    bucket: &dyn Bucket,
+    keys: &ContentKeys,
+    game: Game,
+    channel: Channel,
+    target: &Target,
+    cancel: &Cancel,
+    progress: &dyn Fn(u64, u64),
+) -> Result<Installed, DeliveryError> {
+    let pointer = read_pointer(bucket, keys, game, channel)?;
+    if pointer.sequence < target.floor {
+        return Err(DeliveryError::Invalid(
+            "the channel points at an older release than the installed one".to_owned(),
+        ));
+    }
+    let folder = target.folder;
     let manifest_key = format!(
         "{PREFIX}/releases/{}/{}/manifest.json",
         game.machine_name(),
@@ -452,6 +526,7 @@ pub fn install(
     }
     Ok(Installed {
         release: pointer.release,
+        sequence: pointer.sequence,
         written: pending.len(),
     })
 }

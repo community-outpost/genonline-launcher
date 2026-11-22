@@ -3,7 +3,7 @@
 
 use base64::Engine;
 use generals_online_prototype::{
-    delivery::{self, Bucket, ContentKeys, DeliveryError},
+    delivery::{self, Bucket, ContentKeys, DeliveryError, Marker, Target},
     detect::Game,
     settings::json::Channel,
     updater::Cancel,
@@ -127,7 +127,7 @@ fn run(
         &ContentKeys::parse(&[key.public()]).unwrap(),
         Game::ZeroHour,
         Channel::Test,
-        folder,
+        &Target { folder, floor: 0 },
         &Cancel::new(),
         &|_, _| {},
     )
@@ -164,7 +164,10 @@ fn a_signed_release_installs_every_file_and_leaves_no_partial_download() {
         &ContentKeys::parse(&[key.public()]).unwrap(),
         Game::ZeroHour,
         Channel::Test,
-        &folder,
+        &Target {
+            folder: &folder,
+            floor: 0,
+        },
         &Cancel::new(),
         &|done, total| progress.borrow_mut().push((done, total)),
     )
@@ -246,7 +249,10 @@ fn the_next_key_also_verifies() {
         &keys,
         Game::ZeroHour,
         Channel::Test,
-        &dir.path().join("zerohour"),
+        &Target {
+            folder: &dir.path().join("zerohour"),
+            floor: 0,
+        },
         &Cancel::new(),
         &|_, _| {},
     );
@@ -401,7 +407,10 @@ fn a_cancelled_install_stops_and_leaves_no_partial_download() {
         &ContentKeys::parse(&[key.public()]).unwrap(),
         Game::ZeroHour,
         Channel::Test,
-        &folder,
+        &Target {
+            folder: &folder,
+            floor: 0,
+        },
         &cancel,
         &|_, _| {},
     );
@@ -426,9 +435,91 @@ fn the_live_pointer_is_not_the_test_pointer() {
         &ContentKeys::parse(&[key.public()]).unwrap(),
         Game::ZeroHour,
         Channel::Live,
-        &dir.path().join("zerohour"),
+        &Target {
+            folder: &dir.path().join("zerohour"),
+            floor: 0,
+        },
         &Cancel::new(),
         &|_, _| {},
     );
     assert!(matches!(result, Err(DeliveryError::Fetch(_))), "{result:?}");
+}
+
+#[test]
+fn the_latest_release_is_read_from_the_signed_pointer() {
+    let (bucket, key, _dir) = (
+        FakeBucket::default(),
+        Key::generate(),
+        tempfile::tempdir().unwrap(),
+    );
+    publish(&bucket, &key, &files());
+    let keys = ContentKeys::parse(&[key.public()]).unwrap();
+    let latest = delivery::latest(&bucket, &keys, Game::ZeroHour, Channel::Test).unwrap();
+    assert_eq!((latest.release.as_str(), latest.sequence), (RELEASE, 1));
+    let other = ContentKeys::parse(&[Key::generate().public()]).unwrap();
+    assert!(matches!(
+        delivery::latest(&bucket, &other, Game::ZeroHour, Channel::Test),
+        Err(DeliveryError::Signature(_))
+    ));
+}
+
+#[test]
+fn a_pointer_older_than_the_installed_release_is_refused() {
+    let (bucket, key, dir) = (
+        FakeBucket::default(),
+        Key::generate(),
+        tempfile::tempdir().unwrap(),
+    );
+    publish(&bucket, &key, &files());
+    let folder = dir.path().join("zerohour");
+    let keys = ContentKeys::parse(&[key.public()]).unwrap();
+    let install = |floor| {
+        delivery::install(
+            &bucket,
+            &keys,
+            Game::ZeroHour,
+            Channel::Test,
+            &Target {
+                folder: &folder,
+                floor,
+            },
+            &Cancel::new(),
+            &|_, _| {},
+        )
+    };
+    // The pointer's sequence is 1: a floor of 2 means a newer release is already installed.
+    assert!(matches!(install(2), Err(DeliveryError::Invalid(_))));
+    assert!(!folder.join("genonline_zerohour.exe").exists());
+    assert_eq!(install(1).unwrap().sequence, 1);
+}
+
+#[test]
+fn an_update_is_offered_for_a_newer_sequence_or_an_install_without_a_marker() {
+    let latest = delivery::Latest {
+        release: "b".to_owned(),
+        sequence: 5,
+    };
+    let marker = |sequence| Marker {
+        release: "a".to_owned(),
+        sequence,
+    };
+    assert!(delivery::update_available(&latest, None));
+    assert!(delivery::update_available(&latest, Some(&marker(4))));
+    assert!(!delivery::update_available(&latest, Some(&marker(5))));
+    assert!(!delivery::update_available(&latest, Some(&marker(6))));
+}
+
+#[test]
+fn the_marker_round_trips_and_a_damaged_one_reads_as_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("zerohour.release.json");
+    assert_eq!(Marker::read(&path), None);
+    let marker = Marker {
+        release: RELEASE.to_owned(),
+        sequence: 3,
+    };
+    marker.write(&path).unwrap();
+    assert_eq!(Marker::read(&path), Some(marker));
+    std::fs::write(&path, "{not json").unwrap();
+    assert_eq!(Marker::read(&path), None);
 }
