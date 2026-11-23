@@ -177,6 +177,33 @@ fn place_with(
     Ok(linked)
 }
 
+/// Puts a copy of `from` at `to`, through `<to>.gdl` and one rename. Returns false, the file is
+/// never a link.
+pub fn place_copy(from: &Path, to: &Path) -> io::Result<bool> {
+    if let Some(parent) = to.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let partial = layout::download_path(to);
+    let _ = fs::remove_file(&partial);
+    fs::copy(from, &partial)?;
+    if let Err(error) = layout::commit_download(to) {
+        let _ = fs::remove_file(&partial);
+        return Err(error);
+    }
+    Ok(false)
+}
+
+/// The two files hold the same bytes.
+fn same_bytes(a: &Path, b: &Path) -> bool {
+    fs::metadata(a)
+        .and_then(|a| fs::metadata(b).map(|b| a.len() == b.len()))
+        .unwrap_or(false)
+        && matches!(
+            (fsutil::sha256_file_hex_upper(a), fsutil::sha256_file_hex_upper(b)),
+            (Ok(a), Ok(b)) if a == b
+        )
+}
+
 /// The files below `root` as `/` separated relative paths, sorted. The bookkeeping files, the
 /// partial downloads and the replaced exes are left out, and so is anything that is not a plain
 /// file or folder.
@@ -355,8 +382,19 @@ pub fn sync_view(
         let (source, destination) = (target.join(relative), view.join(relative));
         fsutil::ensure_no_reparse_below(&view, &destination)
             .map_err(|error| io::Error::other(error.to_string()))?;
-        if looks_the_same(&source, &destination) {
+        // The bootstrapper refuses a client exe that Windows already runs from another path, which
+        // two hard links of one file are, so the exe is a copy and is compared by its bytes.
+        let client_exe = relative.eq_ignore_ascii_case(&exe);
+        let same = if client_exe {
+            same_bytes(&source, &destination)
+        } else {
+            looks_the_same(&source, &destination)
+        };
+        if same {
             report.kept += 1;
+        } else if client_exe {
+            place_copy(&source, &destination)?;
+            report.placed += 1;
         } else {
             place(&source, &destination)?;
             report.placed += 1;
@@ -608,21 +646,97 @@ mod tests {
     fn the_view_is_a_hard_link_and_the_test_folder_is_made_when_it_is_first_synced() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        let folder = version(root, "1", 1, &[(EXE, "exe1")]);
+        let folder = version(root, "1", 1, &[(EXE, "exe1"), ("a.dll", "dll1")]);
         assert!(!root.join("test").exists());
         sync_view(root, GAME, Channel::Test, &name("1")).unwrap();
         // A write through the version shows in the view, which a copy would not.
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .open(folder.join(EXE))
-            .unwrap();
-        std::io::Write::write_all(&mut file, b"EXE1").unwrap();
-        drop(file);
-        assert_eq!(read(root.join("test").join(EXE)), "EXE1");
+        write_through(&folder.join("a.dll"), b"DLL1");
+        assert_eq!(read(root.join("test").join("a.dll")), "DLL1");
         assert!(
             !root.join("live").exists(),
             "a channel switch changes nothing on disk"
         );
+    }
+
+    /// Overwrites the first bytes of a file in place, so every hard link of it shows the change.
+    fn write_through(path: &Path, bytes: &[u8]) {
+        let mut file = fs::OpenOptions::new().write(true).open(path).unwrap();
+        std::io::Write::write_all(&mut file, bytes).unwrap();
+    }
+
+    /// The bootstrapper starts a client exe protected from one path only: Windows shares the image
+    /// of a hard linked exe and the bootstrapper refuses it from a second path (two roots of one
+    /// version, measured with the published release). So the client exe of a view is a copy of its
+    /// own, while every other file stays a link.
+    #[test]
+    fn the_client_exe_of_a_view_is_a_copy_and_every_other_file_is_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let folder = version(
+            root,
+            "1",
+            1,
+            &[
+                (EXE, "exe1"),
+                ("genonline_zerohour_protected.exe", "boot"),
+                ("a.dll", "dll1"),
+            ],
+        );
+        // The same version in both channels, as after a test release is promoted to live.
+        sync_view(root, GAME, Channel::Live, &name("1")).unwrap();
+        sync_view(root, GAME, Channel::Test, &name("1")).unwrap();
+        let (live, test) = (root.join("live"), root.join("test"));
+        for view in [&live, &test] {
+            assert_eq!(read(view.join(EXE)), "exe1");
+        }
+        // A write through any copy of the exe reaches none of the others.
+        write_through(&live.join(EXE), b"LIVE");
+        assert_eq!(read(test.join(EXE)), "exe1");
+        assert_eq!(
+            read(folder.join(EXE)),
+            "exe1",
+            "versions does not share the view's exe"
+        );
+        write_through(&test.join(EXE), b"TEST");
+        assert_eq!(read(live.join(EXE)), "LIVE");
+        assert_eq!(read(folder.join(EXE)), "exe1");
+        // Every other file is one file, the protected exe too.
+        write_through(&folder.join("a.dll"), b"DLL1");
+        write_through(&folder.join("genonline_zerohour_protected.exe"), b"BOOT");
+        for view in [&live, &test] {
+            assert_eq!(read(view.join("a.dll")), "DLL1");
+            assert_eq!(read(view.join("genonline_zerohour_protected.exe")), "BOOT");
+        }
+    }
+
+    #[test]
+    fn a_copied_exe_is_compared_by_its_bytes_and_replaced_when_they_differ() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        version(root, "1", 1, &[(EXE, "exe1"), ("a.dll", "dll1")]);
+        sync_view(root, GAME, Channel::Live, &name("1")).unwrap();
+        // The same version again: the exe is the same bytes, so nothing is copied.
+        let again = sync_view(root, GAME, Channel::Live, &name("1")).unwrap();
+        assert_eq!(
+            again,
+            SyncReport {
+                placed: 0,
+                kept: 2,
+                removed: 0
+            }
+        );
+        // A changed exe of the view is put back, and a same size one too.
+        fs::write(root.join("live").join(EXE), "exeX").unwrap();
+        let fixed = sync_view(root, GAME, Channel::Live, &name("1")).unwrap();
+        assert_eq!(
+            fixed,
+            SyncReport {
+                placed: 1,
+                kept: 1,
+                removed: 0
+            }
+        );
+        assert_eq!(read(root.join("live").join(EXE)), "exe1");
     }
 
     #[test]
