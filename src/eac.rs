@@ -23,10 +23,11 @@ use std::{
 /// setup: CN and O `EasyAntiCheat Oy`, issued by GlobalSign GCC R45 EV CodeSigning CA 2020
 /// (GlobalSign Code Signing Root R45), timestamped by DigiCert.
 pub const SETUP_SIGNER: &str = "EasyAntiCheat Oy";
-/// The signer of the installed service `EasyAntiCheat_EOS.exe`, which takes the setup's
-/// arguments (Repair, and the helper when the service exists). Read from a real install: CN
-/// `Epic Games Inc.`, issued by DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1.
-pub const SERVICE_SIGNER: &str = "Epic Games Inc.";
+/// The signers of the installed service `EasyAntiCheat_EOS.exe`, which takes the setup's
+/// arguments (Repair, and the helper when the service exists). A current service is signed by
+/// CN `Epic Games Inc.` (issued by DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1), an
+/// older one by the signer of the setup, `EasyAntiCheat Oy`. Both are genuine.
+pub const SERVICE_SIGNERS: [&str; 2] = ["Epic Games Inc.", SETUP_SIGNER];
 /// The setup's file name, and the installed service's.
 const SETUP_FILE: &str = "EasyAntiCheat_EOS_Setup.exe";
 const SERVICE_FILE: &str = "EasyAntiCheat_EOS.exe";
@@ -151,7 +152,7 @@ pub fn verify_setup_signature(setup: &std::fs::File, path: &Path) -> Result<(), 
 }
 
 /// The signer check: the name must be exactly the signer of `path`'s file kind, the setup
-/// ([`SETUP_SIGNER`]) or the installed service ([`SERVICE_SIGNER`]); any other file name is
+/// ([`SETUP_SIGNER`]) or the installed service ([`SERVICE_SIGNERS`]); any other file name is
 /// refused. The name passed is the primary signer's leaf certificate
 /// (`WTHelperGetProvSignerFromChain(provider, 0, FALSE, 0)`, then `pasCertChain[0]`): never the
 /// timestamp counter-signer or an intermediate certificate.
@@ -160,16 +161,16 @@ pub fn check_signer(name: Option<&str>, path: &Path) -> Result<(), String> {
         .file_name()
         .and_then(|file| file.to_str())
         .unwrap_or("");
-    let expected = if file.eq_ignore_ascii_case(SETUP_FILE) {
-        SETUP_SIGNER
+    let expected: &[&str] = if file.eq_ignore_ascii_case(SETUP_FILE) {
+        &[SETUP_SIGNER]
     } else if file.eq_ignore_ascii_case(SERVICE_FILE) {
-        SERVICE_SIGNER
+        &SERVICE_SIGNERS
     } else {
         return Err(format!("{file:?} is not an Easy Anti-Cheat setup"));
     };
     match name {
-        Some(name) if name == expected => Ok(()),
-        Some(name) => Err(format!("signed by {name:?}, not {expected:?}")),
+        Some(name) if expected.contains(&name) => Ok(()),
+        Some(name) => Err(format!("signed by {name:?}, not {}", expected.join(" or "))),
         None => Err("the signer is unknown".to_owned()),
     }
 }
@@ -283,6 +284,19 @@ impl EacLocations {
         crate::paths::program_files_x86()
             .map(|pf| pf.join("EasyAntiCheat_EOS").join("EasyAntiCheat_EOS.exe"))
             .filter(|path| path.is_file())
+    }
+
+    /// The first existing setup of the game folder or the cached one, never the installed service.
+    pub fn find_game_setup(&self, game_dir: &Path) -> Option<PathBuf> {
+        [
+            game_dir.join("EasyAntiCheat_EOS_Setup.exe"),
+            game_dir
+                .join("EasyAntiCheat")
+                .join("EasyAntiCheat_EOS_Setup.exe"),
+            self.cached_installer.clone(),
+        ]
+        .into_iter()
+        .find(|path| path.is_file())
     }
 
     /// First existing candidate. The first one is the service executable itself and takes the
@@ -645,7 +659,30 @@ impl EacService {
             Operation::Uninstall
         };
         // Never from (or in) a game folder: staged, locked and verified first.
-        let prepared = self.prepare_elevated(&setup)?;
+        let prepared = match self.prepare_elevated(&setup) {
+            Ok(prepared) => prepared,
+            // An installed service that fails verification is not trusted, but it is not the only
+            // way to change the service: the setup of the game or a downloaded one does the same.
+            Err(EacError::SetupRefused(detail)) if self.is_service_setup(&setup) => {
+                log::warning(
+                    "Anti-cheat",
+                    &format!("The installed service was refused ({detail}), using a setup instead"),
+                );
+                let fallback = match self.locations.find_game_setup(game_dir) {
+                    Some(found) => Some(found),
+                    None if install => match &self.setup_download {
+                        Some(download) => Some(download().map_err(EacError::SetupDownload)?),
+                        None => None,
+                    },
+                    None => None,
+                };
+                let Some(fallback) = fallback else {
+                    return Err(EacError::SetupRefused(detail));
+                };
+                self.prepare_elevated(&fallback)?
+            }
+            Err(error) => return Err(error),
+        };
         let command = create_command(&prepared.path, &self.product_for(game_dir), operation)?;
         let ran = self.runner.run_elevated(&command);
         let staging = prepared.staging.clone();
@@ -918,6 +955,8 @@ mod tests {
     struct SharedService {
         products: Mutex<Vec<String>>,
         commands: Mutex<Vec<(Operation, String)>>,
+        /// The program of every command, in order.
+        programs: Mutex<Vec<PathBuf>>,
     }
 
     impl SharedService {
@@ -925,10 +964,12 @@ mod tests {
             Arc::new(Self {
                 products: Mutex::new(products.iter().map(|id| (*id).to_owned()).collect()),
                 commands: Mutex::default(),
+                programs: Mutex::default(),
             })
         }
 
         fn record(&self, command: &EacCommand) -> (Operation, String) {
+            self.programs.lock().unwrap().push(command.program.clone());
             let seen = (operation_of(command), command.args[1].clone());
             self.commands.lock().unwrap().push(seen.clone());
             seen
@@ -1057,6 +1098,88 @@ mod tests {
                 (Operation::Uninstall, PRODUCT.to_owned())
             ]
         );
+    }
+
+    /// A service that fails verification is not run, but the change goes on with the setup of the
+    /// game, else a downloaded one: only when none exists is the refusal reported.
+    #[test]
+    fn a_service_that_fails_verification_gives_way_to_a_setup() {
+        let dir = tempfile::tempdir().unwrap();
+        let (marker, updates) = (dir.path().join("pending.json"), dir.path().join("Updates"));
+        let program_files = dir.path().join("pf");
+        let service_dir = program_files.join("EasyAntiCheat_EOS");
+        fs::create_dir_all(&service_dir).unwrap();
+        fs::write(service_dir.join("EasyAntiCheat_EOS.exe"), "inert").unwrap();
+        let service_with = |runner: Arc<SharedService>| {
+            EacService::new(
+                runner,
+                EacLocations {
+                    program_files_x86: Some(program_files.clone()),
+                    cached_installer: dir.path().join("cache").join("EasyAntiCheat_EOS_Setup.exe"),
+                },
+                marker.clone(),
+                PRODUCT.to_owned(),
+            )
+            .with_staging_root(updates.clone())
+            // The installed service is signed by someone else, every other file passes.
+            .with_verifier(Arc::new(|_, path| {
+                if path
+                    .file_name()
+                    .is_some_and(|name| name == "EasyAntiCheat_EOS.exe")
+                {
+                    Err("signed by Someone Else".to_owned())
+                } else {
+                    Ok(())
+                }
+            }))
+        };
+
+        // The game has a setup of its own: it runs, staged, and the service does not.
+        let game = new_client_folder(dir.path());
+        let runner = SharedService::with(&[]);
+        let status = service_with(runner.clone())
+            .change(&game, true, &never_running)
+            .unwrap();
+        assert_eq!(status, EacStatus::Installed);
+        // The first command is the elevated install: it ran the staged setup, not the service.
+        let programs = runner.programs.lock().unwrap().clone();
+        assert_eq!(
+            programs[0].file_name().unwrap(),
+            "EasyAntiCheat_EOS_Setup.exe"
+        );
+        assert!(programs[0].starts_with(&updates), "{programs:?}");
+
+        // No setup in the game folder and none to download: the refusal is the answer.
+        let bare = dir.path().join("bare");
+        fs::create_dir_all(&bare).unwrap();
+        let runner = SharedService::with(&[]);
+        let error = service_with(runner.clone())
+            .change(&bare, true, &never_running)
+            .unwrap_err();
+        assert!(
+            matches!(&error, EacError::SetupRefused(detail) if detail.contains("Someone Else"))
+        );
+        assert!(runner.programs.lock().unwrap().is_empty());
+
+        // A download stands in for the missing setup when installing.
+        let downloaded = dir
+            .path()
+            .join("downloaded")
+            .join("EasyAntiCheat_EOS_Setup.exe");
+        fs::create_dir_all(downloaded.parent().unwrap()).unwrap();
+        fs::write(&downloaded, "inert").unwrap();
+        let runner = SharedService::with(&[]);
+        let fetched = downloaded.clone();
+        let status = service_with(runner.clone())
+            .with_setup_download(Arc::new(move || Ok(fetched.clone())))
+            .change(&bare, true, &never_running)
+            .unwrap();
+        assert_eq!(status, EacStatus::Installed);
+        // Removing has nothing to fall back on when the service is refused.
+        let error = service_with(SharedService::with(&[PRODUCT]))
+            .change(&bare, false, &never_running)
+            .unwrap_err();
+        assert!(matches!(error, EacError::SetupRefused(_)));
     }
 
     /// B1 (S17, §4.1 rule 2, §8): without the installed service, a game folder's setup is copied
@@ -1501,8 +1624,13 @@ mod tests {
     #[test]
     fn the_installed_service_has_its_own_exact_signer() {
         let service = Path::new(r"C:\PF\EasyAntiCheat_EOS\EasyAntiCheat_EOS.exe");
-        assert_eq!(SERVICE_SIGNER, "Epic Games Inc.");
+        assert_eq!(SERVICE_SIGNERS, ["Epic Games Inc.", "EasyAntiCheat Oy"]);
         assert_eq!(check_signer(Some("Epic Games Inc."), service), Ok(()));
+        // An older service is signed by the setup's signer, and is accepted all the same.
+        assert_eq!(check_signer(Some("EasyAntiCheat Oy"), service), Ok(()));
+        // The setup keeps its one signer: the service's other signer does not pass for it.
+        let setup = Path::new(r"C:\S\eac\EasyAntiCheat_EOS_Setup.exe");
+        assert!(check_signer(Some("Epic Games Inc."), setup).is_err());
         assert_eq!(
             check_signer(
                 Some("Epic Games Inc."),
@@ -1511,13 +1639,20 @@ mod tests {
             Ok(())
         );
         for other in [
-            "EasyAntiCheat Oy",
             "Epic Games, Inc.",
             "epic games inc.",
+            "easyanticheat oy",
+            "EasyAntiCheat Oy Ltd",
+            "Someone Else",
             "",
         ] {
             assert!(check_signer(Some(other), service).is_err(), "{other}");
         }
+        assert!(
+            check_signer(Some("Someone Else"), service)
+                .unwrap_err()
+                .contains("Epic Games Inc. or EasyAntiCheat Oy")
+        );
         for name in [
             "Setup.exe",
             "EasyAntiCheat_EOS.exe.bak",
