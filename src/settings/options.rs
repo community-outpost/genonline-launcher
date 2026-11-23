@@ -11,6 +11,7 @@
 //! Content & plugins page (Community Patch, Control Bar Pro, anti-cheat provider).
 
 use super::{
+    client,
     ini::{self, IniDocument, IniValues},
     json::{GameSettingsFile, LauncherSettingsFile, SettingsError},
 };
@@ -328,7 +329,11 @@ pub struct Launch {
 /// The three files the page reads and writes.
 #[derive(Clone, Debug)]
 pub struct Files {
+    /// The legacy client settings.json.
     pub settings_json: PathBuf,
+    /// The settings.client.json of the new client. When it is set the page reads and writes it in
+    /// place of `settings_json`, which then stays as it is.
+    pub client_json: Option<PathBuf>,
     pub launcher_json: PathBuf,
     pub options_ini: PathBuf,
 }
@@ -346,6 +351,8 @@ pub struct Applied {
 pub enum ApplyError {
     Launcher(SettingsError),
     Settings(SettingsError),
+    /// settings.client.json.
+    Client(io::Error),
     Ini(io::Error),
 }
 
@@ -354,6 +361,7 @@ impl fmt::Display for ApplyError {
         match self {
             Self::Launcher(e) => write!(f, "launcher.json: {e}"),
             Self::Settings(e) => write!(f, "settings.json: {e}"),
+            Self::Client(e) => write!(f, "settings.client.json: {e}"),
             Self::Ini(e) => write!(f, "Options.ini: {e}"),
         }
     }
@@ -1060,6 +1068,112 @@ impl OptionsModel {
         }
     }
 
+    /// The keys of settings.client.json the page manages, with the values of the page. The new
+    /// client reads the observer settings from this file and not from Options.ini. Everything the
+    /// page does not show, such as the camera factors, the UI style and the network section, is
+    /// not in the list, so a write leaves it as it is.
+    fn client_updates(&self) -> Vec<(&'static [&'static str], serde_json::Value)> {
+        use serde_json::Value as Json;
+        let number = |id: Id, fallback: i32| Json::from(self.parse_int(id, fallback));
+        let observer_size = |id: Id, fallback: i32| Json::from(self.clamp_int(id, fallback, 0, 15));
+        let flag = |id: Id| Json::from(self.check(id));
+        vec![
+            (
+                &["camera", "max_height_only_when_lobby_host"],
+                number(Id::MaxCameraHeight, 310),
+            ),
+            (&["camera", "min_height"], number(Id::MinCameraHeight, 100)),
+            (
+                &["chat", "duration_seconds_until_fade_out"],
+                number(Id::ChatDuration, 30),
+            ),
+            (&["render", "limit_framerate"], flag(Id::LimitFramerate)),
+            (&["render", "fps_limit"], number(Id::FpsLimit, 60)),
+            (
+                &["observer", "stats_font_size"],
+                observer_size(Id::ObserverStatsFontSize, 7),
+            ),
+            (
+                &["observer", "notification_font_size"],
+                observer_size(Id::ObserverNotificationFontSize, 10),
+            ),
+            (
+                &["observer", "notification_special_power_usage"],
+                flag(Id::ObserverPowerUsage),
+            ),
+            (
+                &["observer", "notification_special_power_purchase"],
+                flag(Id::ObserverPowerPurchase),
+            ),
+            (
+                &["observer", "notification_milestone"],
+                flag(Id::ObserverMilestones),
+            ),
+            (
+                &["social", "notification_friend_comes_online_gameplay"],
+                flag(Id::FriendOnlineInGame),
+            ),
+            (
+                &["social", "notification_friend_comes_online_menus"],
+                flag(Id::FriendOnlineInMenus),
+            ),
+            (
+                &["social", "notification_friend_goes_offline_gameplay"],
+                flag(Id::FriendOfflineInGame),
+            ),
+            (
+                &["social", "notification_friend_goes_offline_menus"],
+                flag(Id::FriendOfflineInMenus),
+            ),
+            (
+                &["social", "notification_player_sends_request_gameplay"],
+                flag(Id::FriendRequestInGame),
+            ),
+            (
+                &["social", "notification_player_sends_request_menus"],
+                flag(Id::FriendRequestInMenus),
+            ),
+            (
+                &["social", "notification_player_accepts_request_gameplay"],
+                flag(Id::FriendAcceptedInGame),
+            ),
+            (
+                &["social", "notification_player_accepts_request_menus"],
+                flag(Id::FriendAcceptedInMenus),
+            ),
+        ]
+    }
+
+    /// Takes the observer settings from the `observer` section of settings.client.json, where
+    /// the new client keeps them. A key that is missing or of another type keeps the value read
+    /// from Options.ini, and the page counts the result as loaded.
+    fn read_client_observer(&mut self, root: &serde_json::Value) {
+        let Some(observer) = root.get("observer") else {
+            return;
+        };
+        for (id, key) in [
+            (Id::ObserverStatsFontSize, "stats_font_size"),
+            (Id::ObserverNotificationFontSize, "notification_font_size"),
+        ] {
+            if let Some(size) = observer.get(key).and_then(serde_json::Value::as_f64) {
+                self.put_text(id, (size.clamp(0.0, 15.0) as i32).to_string());
+            }
+        }
+        for (id, key) in [
+            (Id::ObserverPowerUsage, "notification_special_power_usage"),
+            (
+                Id::ObserverPowerPurchase,
+                "notification_special_power_purchase",
+            ),
+            (Id::ObserverMilestones, "notification_milestone"),
+        ] {
+            if let Some(on) = observer.get(key).and_then(serde_json::Value::as_bool) {
+                self.put_check(id, on);
+            }
+        }
+        self.loaded = self.current.clone();
+    }
+
     /// "Apply": `RestoreRequiredDefaults`, then launcher.json, settings.json and Options.ini, each
     /// atomically. Both JSON files are read before anything is written, so an unreadable one
     /// stops the save with nothing changed. On success the page becomes the new baseline.
@@ -1074,7 +1188,7 @@ impl OptionsModel {
 
         let mut launcher = LauncherSettingsFile::load_or_create(&files.launcher_json)
             .map_err(ApplyError::Launcher)?;
-        let mut settings = if self.needs_replacement {
+        let mut settings = if self.needs_replacement || files.client_json.is_some() {
             GameSettingsFile::default()
         } else {
             GameSettingsFile::load_or_default(&files.settings_json).map_err(ApplyError::Settings)?
@@ -1088,9 +1202,17 @@ impl OptionsModel {
         launcher
             .save(&files.launcher_json)
             .map_err(ApplyError::Launcher)?;
-        settings
-            .save(&files.settings_json)
-            .map_err(ApplyError::Settings)?;
+        if let Some(client) = &files.client_json {
+            // A damaged file is set aside and a newer one refuses the write, as for the other
+            // keys the launcher writes there.
+            client::prepare_for_edit(client).map_err(ApplyError::Client)?;
+            client::save_values(client, &self.client_updates(), false)
+                .map_err(ApplyError::Client)?;
+        } else {
+            settings
+                .save(&files.settings_json)
+                .map_err(ApplyError::Settings)?;
+        }
         IniDocument::update_file(&files.options_ini, &self.ini_updates((width, height)))
             .map_err(ApplyError::Ini)?;
 
@@ -1106,6 +1228,25 @@ impl OptionsModel {
     }
 }
 
+/// The shared sections of settings.client.json as settings, or the defaults when it does not
+/// exist. Its `plugins` section is left out, because the new client keeps lists there where the
+/// legacy file has a string, and the page does not manage it.
+fn load_client_settings(path: &std::path::Path) -> Result<GameSettingsFile, SettingsError> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(GameSettingsFile::default());
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
+    let mut root: serde_json::Value = serde_json::from_slice(bytes).map_err(SettingsError::Json)?;
+    if let Some(object) = root.as_object_mut() {
+        object.remove("plugins");
+    }
+    GameSettingsFile::parse(&root.to_string())
+}
+
 /// Loads the model from the three files. An unreadable settings.json stages defaults and asks
 /// for a replacement; an unreadable Options.ini reads as empty. Problems are returned as log
 /// lines so callers decide how to report them.
@@ -1115,10 +1256,20 @@ pub fn load_from_files(
     display: &DisplayFacts,
 ) -> (OptionsModel, Vec<String>) {
     let mut problems = Vec::new();
-    let settings = match GameSettingsFile::load_or_default(&files.settings_json) {
+    // The page edits the file of the client that Play starts.
+    let (path, name) = match &files.client_json {
+        Some(client) => (client, "settings.client.json"),
+        None => (&files.settings_json, "settings.json"),
+    };
+    let loaded = if files.client_json.is_some() {
+        load_client_settings(path)
+    } else {
+        GameSettingsFile::load_or_default(path)
+    };
+    let settings = match loaded {
         Ok(settings) => Some(settings),
         Err(error) => {
-            problems.push(format!("settings.json could not be read: {error}"));
+            problems.push(format!("{name} could not be read: {error}"));
             None
         }
     };
@@ -1129,10 +1280,15 @@ pub fn load_from_files(
             IniValues::default()
         }
     };
-    (
-        OptionsModel::load(settings.as_ref(), &ini, launch, display),
-        problems,
-    )
+    let mut model = OptionsModel::load(settings.as_ref(), &ini, launch, display);
+    if files.client_json.is_some()
+        && let Some(root) = std::fs::read(path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+    {
+        model.read_client_observer(&root);
+    }
+    (model, problems)
 }
 
 /// The select entry of a resolution (`1920 x 1080` with a multiplication sign).
@@ -1214,5 +1370,7 @@ macro_rules! pref_values {
     }};
 }
 
+#[cfg(test)]
+mod client_tests;
 #[cfg(test)]
 mod tests;

@@ -156,6 +156,43 @@ pub fn save_value(path: &Path, keys: &[&str], value: Value, game_running: bool) 
     })
 }
 
+/// Writes several ordinary keys (paths of object keys) in one atomic write, creating the objects
+/// on the way and keeping every other key and the key order. Never while the game runs, and never
+/// `schema_version`. Nothing is written when one path is refused or a value on the way is not an
+/// object.
+pub fn save_values(
+    path: &Path,
+    entries: &[(&[&str], Value)],
+    game_running: bool,
+) -> io::Result<()> {
+    idle(path, game_running)?;
+    let mut root = match read_for_edit(path)? {
+        Existing::Editable(root) => root,
+        Existing::Missing => new_root(),
+        Existing::Newer => return Err(refuse(path, Unsafe::Newer.why())),
+    };
+    for (keys, value) in entries {
+        let Some((last, parents)) = keys.split_last() else {
+            return Err(refuse(path, "an empty key path"));
+        };
+        if *keys == ["schema_version"] {
+            return Err(refuse(path, "that key is not an ordinary key"));
+        }
+        let mut object = root
+            .as_object_mut()
+            .ok_or_else(|| refuse(path, "its top level is not an object"))?;
+        for key in parents {
+            object = object
+                .entry(*key)
+                .or_insert_with(|| Value::Object(Map::new()))
+                .as_object_mut()
+                .ok_or_else(|| refuse(path, &format!("\"{key}\" is not an object")))?;
+        }
+        object.insert((*last).to_owned(), value.clone());
+    }
+    write_root(path, &root)
+}
+
 /// Reads `data.include`; `None` when the key is absent, so the game uses its default list.
 pub fn read_data_include(path: &Path) -> Option<Vec<String>> {
     match read_at(path, &["data", "include"])? {

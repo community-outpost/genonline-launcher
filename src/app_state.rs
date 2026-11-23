@@ -1305,6 +1305,11 @@ impl LauncherState {
         installed_client(paths, self.game, self.retail_dir())
     }
 
+    /// The client that Play starts is the new one: it is installed and the channel allows it.
+    pub fn runs_new_client(&self, paths: &AppPaths) -> bool {
+        self.new_client_folder(paths).is_some()
+    }
+
     /// The new client may run for the game of the rail: always without delivery, with it only
     /// while the channel follows the new feed.
     pub fn new_client_allowed(&self) -> bool {

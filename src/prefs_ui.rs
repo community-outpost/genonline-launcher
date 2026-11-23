@@ -65,6 +65,12 @@ pub fn note_network_selection(shared: &mut Shared, http_version: i32, alternativ
 fn files(shared: &Shared) -> Files {
     Files {
         settings_json: shared.paths.settings_json(),
+        // The page edits the file of the client that Play starts.
+        client_json: shared
+            .launcher
+            .as_ref()
+            .filter(|launcher| launcher.runs_new_client(&shared.paths))
+            .map(|_| shared.paths.client_json()),
         launcher_json: shared.paths.launcher_json(),
         options_ini: shared.paths.options_ini(),
     }

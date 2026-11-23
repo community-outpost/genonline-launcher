@@ -41,6 +41,7 @@ fn sandbox(ini_bytes: Option<&str>) -> Sandbox {
     let dir = tempfile::tempdir().unwrap();
     let files = Files {
         settings_json: dir.path().join("GeneralsOnlineData").join("settings.json"),
+        client_json: None,
         launcher_json: dir.path().join("GeneralsOnlineData").join("launcher.json"),
         options_ini: dir.path().join("Options.ini"),
     };
