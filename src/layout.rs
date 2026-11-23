@@ -1,12 +1,14 @@
 //! The game folders of the client layout (`docs/CLIENT_LAYOUT.md`, S6b to S6d and S15).
 //!
-//! Each game has one folder that is the client folder and the EAC root. It is
+//! Each game has one game folder with `live\`, `test\`, `versions\` and `custom\`. It is
 //! `%LOCALAPPDATA%\genonline\<game>\` by default, or `<picked retail folder>\genonline\` when the
-//! player chose to install inside the game folder. Nothing is shared between the two games.
+//! player chose to install inside the game folder. Nothing is shared between the two games. `live\`
+//! and `test\` are the client folders and the Easy Anti-Cheat roots of their channels.
 
 use crate::{
     detect::{self, Game},
     paths::AppPaths,
+    settings::json::Channel,
 };
 use std::{
     fs, io,
@@ -27,6 +29,12 @@ impl Game {
             Self::ZeroHour => "zerohour",
             Self::Generals => "generals",
         }
+    }
+
+    /// `genonline_<game>`: the name of the folders of `versions\` that hold a client version, and
+    /// the part before the version in them.
+    pub fn version_name(self) -> String {
+        format!("genonline_{}", self.machine_name())
     }
 
     /// `genonline_<game>.exe`, started without Easy Anti-Cheat.
@@ -57,21 +65,96 @@ pub fn game_folder(paths: &AppPaths, game: Game, location: Location, retail: &Pa
     }
 }
 
-/// The game folder that holds the installed client of `game`: the AppData one, else the one
-/// inside the retail folder, else `None`.
+/// The folder of the live client, the exe path of Play on the live channel.
+pub const LIVE_FOLDER: &str = "live";
+/// The folder of the test client, made when the test channel is first installed.
+pub const TEST_FOLDER: &str = "test";
+/// The folder the launcher owns: one folder `<name>@<version>` per kept client version or pack.
+pub const VERSIONS_FOLDER: &str = "versions";
+/// The folder of the player. The launcher never writes, moves or deletes anything in it.
+pub const CUSTOM_FOLDER: &str = "custom";
+/// Separates the name from the version in the name of a folder of `versions\`.
+pub const VERSION_SEPARATOR: char = '@';
+
+/// The live or the test folder of the game folder: a folder of hard links to one client version,
+/// the client folder and the Easy Anti-Cheat root of its channel.
+pub fn channel_folder(game_folder: &Path, channel: Channel) -> PathBuf {
+    game_folder.join(match channel {
+        Channel::Live => LIVE_FOLDER,
+        Channel::Test => TEST_FOLDER,
+    })
+}
+
+/// `<game folder>\versions`.
+pub fn versions_dir(game_folder: &Path) -> PathBuf {
+    game_folder.join(VERSIONS_FOLDER)
+}
+
+/// `<game folder>\custom`.
+pub fn custom_dir(game_folder: &Path) -> PathBuf {
+    game_folder.join(CUSTOM_FOLDER)
+}
+
+/// `<name>@<version>`, the name of a folder of `versions\`.
+pub fn version_folder_name(name: &str, version: &str) -> String {
+    format!("{name}{VERSION_SEPARATOR}{version}")
+}
+
+/// `<game folder>\versions\<name>@<version>`.
+pub fn version_folder(game_folder: &Path, name: &str, version: &str) -> PathBuf {
+    versions_dir(game_folder).join(version_folder_name(name, version))
+}
+
+/// The version of a folder name `<name>@<version>`: the part after the last separator. A name
+/// without a name, a version or the separator is none.
+pub fn split_version_folder(folder_name: &str) -> Option<(&str, &str)> {
+    let (name, version) = folder_name.rsplit_once(VERSION_SEPARATOR)?;
+    (!name.is_empty() && !version.is_empty()).then_some((name, version))
+}
+
+/// Makes the folders of a game folder that are there from the start: `versions` and `custom`,
+/// empty, and the live folder. The test folder follows when the test channel is first installed.
+pub fn prepare_game_folder(game_folder: &Path) -> io::Result<()> {
+    fs::create_dir_all(versions_dir(game_folder))?;
+    fs::create_dir_all(custom_dir(game_folder))?;
+    fs::create_dir_all(channel_folder(game_folder, Channel::Live))
+}
+
+/// The game folder that holds an installed client of `game` in its live or test folder: the
+/// AppData one, else the one inside the retail folder, else `None`.
 pub fn installed_folder(paths: &AppPaths, game: Game, retail: &Path) -> Option<PathBuf> {
     [Location::AppData, Location::InsideRetail]
         .into_iter()
         .map(|location| game_folder(paths, game, location, retail))
+        .find(|folder| {
+            [Channel::Live, Channel::Test].into_iter().any(|channel| {
+                channel_folder(folder, channel)
+                    .join(game.client_exe())
+                    .is_file()
+            })
+        })
+}
+
+/// The client folder of `channel`: the game folder's live or test folder when the client exe is
+/// in it. This is where Play starts the exe and where its plugins and Easy Anti-Cheat files are.
+pub fn installed_client_folder(
+    paths: &AppPaths,
+    game: Game,
+    retail: &Path,
+    channel: Channel,
+) -> Option<PathBuf> {
+    [Location::AppData, Location::InsideRetail]
+        .into_iter()
+        .map(|location| channel_folder(&game_folder(paths, game, location, retail), channel))
         .find(|folder| folder.join(game.client_exe()).is_file())
 }
 
-/// `%LOCALAPPDATA%\genonline\<game>.release.json`: the release the last install of the game left
-/// (`delivery::Marker`).
-pub fn release_marker(paths: &AppPaths, game: Game) -> PathBuf {
+/// `%LOCALAPPDATA%\genonline\<game>.install.json`: the release each channel of the game points at
+/// (`versions::State`). It is kept beside the launcher's state files, not in the game folder.
+pub fn install_state_file(paths: &AppPaths, game: Game) -> PathBuf {
     paths
         .local_root()
-        .join(format!("{}.release.json", game.machine_name()))
+        .join(format!("{}.install.json", game.machine_name()))
 }
 
 /// `%LOCALAPPDATA%\genonline\live-feed.json`: the games whose live channel followed the new feed
@@ -80,7 +163,7 @@ pub fn live_feed_file(paths: &AppPaths) -> PathBuf {
     paths.local_root().join("live-feed.json")
 }
 
-/// `<game folder>\data\`, where every data pack of the game lives.
+/// `<client folder>\data\`, where the baseline data pack of a client lives.
 pub fn data_dir(game_folder: &Path) -> PathBuf {
     game_folder.join("data")
 }
@@ -212,11 +295,13 @@ pub fn move_game_folder(
         if let Err(error) = fs::remove_dir_all(&from) {
             // The copy is whole. The client exe goes first so the new folder is the installed one,
             // and when even that fails both folders stay and the move reports it.
-            match fs::remove_file(from.join(game.client_exe())) {
-                Ok(()) => {}
-                // The partial delete already took the exe.
-                Err(gone) if gone.kind() == io::ErrorKind::NotFound => {}
-                Err(_) => return Err(error),
+            for channel in [Channel::Live, Channel::Test] {
+                match fs::remove_file(channel_folder(&from, channel).join(game.client_exe())) {
+                    Ok(()) => {}
+                    // The partial delete already took the exe, or the channel was never installed.
+                    Err(gone) if gone.kind() == io::ErrorKind::NotFound => {}
+                    Err(_) => return Err(error),
+                }
             }
         }
     }
@@ -236,9 +321,14 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Deletes the partial downloads (`.gdl`) and the replaced exes (`.old`) below `folder`. Called
-/// at start, when no game of the folder runs. Returns how many files went.
+/// Deletes the partial downloads (`.gdl`) and the replaced exes (`.old`) below `folder`, except
+/// in its `custom` folder, which belongs to the player. Called at start, when no game of the
+/// folder runs. Returns how many files went.
 pub fn remove_leftovers(folder: &Path) -> usize {
+    remove_leftovers_in(folder, true)
+}
+
+fn remove_leftovers_in(folder: &Path, top: bool) -> usize {
     let Ok(entries) = fs::read_dir(folder) else {
         return 0;
     };
@@ -249,7 +339,10 @@ pub fn remove_leftovers(folder: &Path) -> usize {
             continue;
         };
         if kind.is_dir() {
-            removed += remove_leftovers(&path);
+            if top && entry.file_name().eq_ignore_ascii_case(CUSTOM_FOLDER) {
+                continue;
+            }
+            removed += remove_leftovers_in(&path, false);
         } else if is_leftover(&path) && fs::remove_file(&path).is_ok() {
             removed += 1;
         }
@@ -305,9 +398,9 @@ mod tests {
         let paths = paths(dir.path());
         let retail = retail(dir.path(), "W3DZH.big");
         let app_data = paths.local_root().join("zerohour");
-        fs::create_dir_all(app_data.join("data")).unwrap();
-        fs::write(app_data.join("genonline_zerohour.exe"), b"exe").unwrap();
-        fs::write(app_data.join("data").join("a@1.gpk"), b"pack").unwrap();
+        fs::create_dir_all(app_data.join("live").join("data")).unwrap();
+        fs::write(app_data.join("live").join("genonline_zerohour.exe"), b"exe").unwrap();
+        fs::write(app_data.join("live").join("data").join("a@1.gpk"), b"pack").unwrap();
 
         assert!(
             move_game_folder(
@@ -328,7 +421,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(moved, retail.join("genonline"));
-        assert!(moved.join("data").join("a@1.gpk").is_file());
+        assert!(moved.join("live").join("data").join("a@1.gpk").is_file());
         assert!(!app_data.exists());
         assert_eq!(
             installed_folder(&paths, Game::ZeroHour, &retail),
@@ -351,7 +444,7 @@ mod tests {
         fs::write(app_data.join("other.txt"), b"x").unwrap();
         let blocked = move_game_folder(&paths, Game::ZeroHour, &retail, Location::AppData, false);
         assert_eq!(blocked.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
-        assert!(moved.join("genonline_zerohour.exe").is_file());
+        assert!(moved.join("live").join("genonline_zerohour.exe").is_file());
     }
 
     #[cfg(windows)]
@@ -362,8 +455,8 @@ mod tests {
         let paths = paths(dir.path());
         let retail = retail(dir.path(), "W3DZH.big");
         let app_data = paths.local_root().join("zerohour");
-        fs::create_dir_all(&app_data).unwrap();
-        fs::write(app_data.join("genonline_zerohour.exe"), b"exe").unwrap();
+        fs::create_dir_all(app_data.join("live")).unwrap();
+        fs::write(app_data.join("live").join("genonline_zerohour.exe"), b"exe").unwrap();
         fs::write(app_data.join("held.dat"), b"x").unwrap();
         // Readable, so the copy works, but not deletable, so neither the rename nor the delete do.
         let _held = fs::OpenOptions::new()
@@ -379,11 +472,93 @@ mod tests {
             false,
         )
         .unwrap();
-        assert!(moved.join("genonline_zerohour.exe").is_file());
+        assert!(moved.join("live").join("genonline_zerohour.exe").is_file());
         assert_eq!(
             installed_folder(&paths, Game::ZeroHour, &retail),
             Some(moved)
         );
+    }
+
+    #[test]
+    fn a_game_folder_has_live_test_versions_and_custom() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("zerohour");
+        assert_eq!(channel_folder(&root, Channel::Live), root.join("live"));
+        assert_eq!(channel_folder(&root, Channel::Test), root.join("test"));
+        assert_eq!(versions_dir(&root), root.join("versions"));
+        assert_eq!(custom_dir(&root), root.join("custom"));
+        assert_eq!(
+            version_folder(&root, "genonline_zerohour", "2026.11.1"),
+            root.join("versions").join("genonline_zerohour@2026.11.1")
+        );
+        assert_eq!(
+            split_version_folder("community_patch@1.0.2"),
+            Some(("community_patch", "1.0.2"))
+        );
+        assert_eq!(split_version_folder("a@b@c"), Some(("a@b", "c")));
+        for bad in ["community_patch", "@1", "a@"] {
+            assert_eq!(split_version_folder(bad), None, "{bad}");
+        }
+        prepare_game_folder(&root).unwrap();
+        for folder in ["live", "versions", "custom"] {
+            assert!(root.join(folder).is_dir(), "{folder}");
+        }
+        assert!(
+            !root.join("test").exists(),
+            "made when test is first chosen"
+        );
+    }
+
+    #[test]
+    fn the_client_folder_follows_the_channel() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        let retail = retail(dir.path(), "W3DZH.big");
+        let root = paths.local_root().join("zerohour");
+        let exe = Game::ZeroHour.client_exe();
+        assert_eq!(installed_folder(&paths, Game::ZeroHour, &retail), None);
+        // An exe in the game folder itself is no client any more.
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join(&exe), b"exe").unwrap();
+        assert_eq!(installed_folder(&paths, Game::ZeroHour, &retail), None);
+        fs::create_dir_all(root.join("test")).unwrap();
+        fs::write(root.join("test").join(&exe), b"exe").unwrap();
+        let find = |channel| installed_client_folder(&paths, Game::ZeroHour, &retail, channel);
+        assert_eq!(find(Channel::Test), Some(root.join("test")));
+        assert_eq!(find(Channel::Live), None);
+        assert_eq!(
+            installed_folder(&paths, Game::ZeroHour, &retail),
+            Some(root.clone())
+        );
+        fs::create_dir_all(root.join("live")).unwrap();
+        fs::write(root.join("live").join(&exe), b"exe").unwrap();
+        assert_eq!(find(Channel::Live), Some(root.join("live")));
+    }
+
+    #[test]
+    fn leftovers_are_removed_but_never_from_the_players_custom_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("zerohour");
+        for folder in ["live", "versions/genonline_zerohour@1", "custom/mod~a"] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        let leftovers = [
+            "live/a.exe.old",
+            "live/b.dll.gdl",
+            "versions/genonline_zerohour@1/c.gdl",
+        ];
+        let theirs = ["custom/x.gdl", "custom/y.old", "custom/mod~a/z.gdl"];
+        for file in leftovers.into_iter().chain(theirs) {
+            fs::write(root.join(file), b"x").unwrap();
+        }
+        fs::write(root.join("live/keep.dll"), b"x").unwrap();
+        assert_eq!(remove_leftovers(&root), 3);
+        for file in leftovers {
+            assert!(!root.join(file).exists(), "{file}");
+        }
+        for file in theirs.into_iter().chain(["live/keep.dll"]) {
+            assert!(root.join(file).is_file(), "{file}");
+        }
     }
 
     #[test]

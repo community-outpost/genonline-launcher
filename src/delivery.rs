@@ -2,14 +2,17 @@
 //!
 //! A channel pointer names a release, the release manifest lists its files, and each file is a
 //! zstd object named by its SHA-256. The pointer and the manifest carry a minisign signature of
-//! the content key. Every file is written as `<file>.gdl`, checked there and then renamed into
-//! place, the client exe last, so a folder that holds the exe holds a whole release.
+//! the content key. A release installs into its own folder of `versions\`. A file whose hash a kept
+//! version has is linked from it and not downloaded, every other file is written as `<file>.gdl`,
+//! checked there and then renamed into place, the client exe last. The folder gets its index when
+//! it is whole, and `versions::sync_view` then makes the channel folder show it.
 
 use crate::{
     detect::Game,
-    fsutil, layout,
+    fsutil, layout, retail_media,
     settings::json::Channel,
     updater::{Cancel, UpdateError},
+    versions,
 };
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -203,24 +206,12 @@ pub struct Latest {
     pub sequence: u64,
 }
 
-/// The release that the last install of a game left. It is kept beside the launcher's state files
-/// and not in the game folder, which holds no state.
+/// The release a channel of a game points at after its last install, one entry of
+/// `versions::State`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Marker {
     pub release: String,
     pub sequence: u64,
-}
-
-impl Marker {
-    /// `None` when the file is missing or not a marker.
-    pub fn read(path: &Path) -> Option<Self> {
-        serde_json::from_slice(&fsutil::read_limited(path, 4096).ok()?).ok()
-    }
-
-    pub fn write(&self, path: &Path) -> io::Result<()> {
-        let json = serde_json::to_vec(self).map_err(io::Error::other)?;
-        fsutil::atomic_write(path, &json)
-    }
 }
 
 /// Whether the live channel of `game` follows the new feed: its pointer exists and is signed. A
@@ -246,8 +237,8 @@ pub fn write_live_games(path: &Path, games: &[Game]) -> io::Result<()> {
     fsutil::atomic_write(path, &json)
 }
 
-/// A newer release is published than the one installed. An install that left no marker, such as
-/// one unpacked by hand, counts as older than any release.
+/// A newer release is published than the one the channel points at. A channel with no entry
+/// counts as older than any release. Sequences are only compared within one channel.
 pub fn update_available(latest: &Latest, installed: Option<&Marker>) -> bool {
     installed.is_none_or(|marker| latest.sequence > marker.sequence)
 }
@@ -276,8 +267,12 @@ pub struct Installed {
     pub release: String,
     /// The sequence of the pointer that named the release.
     pub sequence: u64,
-    /// Files written. The ones already in place with the right hash are not counted.
+    /// The folder of the version in `versions\`.
+    pub version: String,
+    /// Files downloaded. The ones already in place with the right hash are not counted.
     pub written: usize,
+    /// Files linked from a kept version, or copied where the volume cannot link.
+    pub linked: usize,
 }
 
 pub fn channel_name(channel: Channel) -> &'static str {
@@ -494,15 +489,23 @@ pub fn latest(
     })
 }
 
-/// Where an install goes: the game folder, and the lowest pointer sequence it accepts, so an old
-/// signed pointer cannot take the game back to an older release.
+/// Where an install goes: the game folder, and the lowest pointer sequence of the channel it
+/// accepts, so an old signed pointer cannot take the channel back to an older release.
 pub struct Target<'a> {
-    pub folder: &'a Path,
+    /// The game folder, with `versions\` in it.
+    pub root: &'a Path,
     pub floor: u64,
+    /// The retail game folder: its Miles and Bink files are written into the version folder first.
+    /// `None` leaves them out.
+    pub retail: Option<&'a Path>,
+    /// The game folder is inside the retail folder, where no file below `versions\` may end in
+    /// `.big`.
+    pub inside_retail: bool,
 }
 
-/// Installs the release the channel pointer of `game` names. `progress` gets the bytes written and
-/// the bytes to write. The game must not run.
+/// Installs the release the channel pointer of `game` names into its folder of `versions\`. It does
+/// not touch the channel folders. `progress` gets the bytes written and the bytes to write. The
+/// game must not run.
 pub fn install(
     bucket: &dyn Bucket,
     keys: &ContentKeys,
@@ -518,7 +521,6 @@ pub fn install(
             "the channel points at an older release than the installed one".to_owned(),
         ));
     }
-    let folder = target.folder;
     let manifest_key = format!(
         "{PREFIX}/releases/{}/{}/manifest.json",
         game.machine_name(),
@@ -531,16 +533,52 @@ pub fn install(
         ));
     }
     let manifest = Manifest::parse(&manifest_bytes, game, &pointer.release)?;
-
-    fs::create_dir_all(folder)?;
+    // An archive that ends in .big inside the retail folder would be loaded by the game itself.
+    if target.inside_retail
+        && let Some(file) = manifest
+            .files
+            .iter()
+            .find(|file| file.path.to_ascii_lowercase().ends_with(".big"))
+    {
+        return Err(DeliveryError::Invalid(format!(
+            "{} would be a BIG archive inside the retail folder",
+            file.path
+        )));
+    }
+    let version = versions::client_folder_name(game, &pointer.release);
+    let folder = layout::versions_dir(target.root).join(&version);
+    layout::prepare_game_folder(target.root)?;
+    fs::create_dir_all(&folder)?;
+    // The catalog of this version covers the retail Miles and Bink files, so they come first.
+    if let Some(retail) = target.retail {
+        retail_media::sync(game, retail, &folder)
+            .map_err(|error| DeliveryError::RetailFiles(error.to_string()))?;
+    }
+    let reusable = versions::reusable_files(target.root, game, &folder);
+    let index = versions::Index {
+        release: pointer.release.clone(),
+        sequence: pointer.sequence,
+        files: manifest.files.clone(),
+    };
     let mut pending = Vec::new();
+    let mut linked = 0;
     for entry in manifest.files {
-        let target = fsutil::resolve_below(folder, &entry.path)
+        let target = fsutil::resolve_below(&folder, &entry.path)
             .map_err(|error| DeliveryError::Invalid(format!("{}: {error}", entry.path)))?;
-        fsutil::ensure_no_reparse_below(folder, &target)
+        fsutil::ensure_no_reparse_below(&folder, &target)
             .map_err(|error| DeliveryError::Invalid(format!("{}: {error}", entry.path)))?;
-        if !is_current(&target, &entry) {
-            pending.push((entry, target));
+        if is_current(&target, &entry) {
+            continue;
+        }
+        let kept = reusable
+            .get(&entry.sha256.to_ascii_lowercase())
+            .filter(|(source, size)| *size == entry.size && is_current(source, &entry));
+        match kept {
+            Some((source, _)) => {
+                versions::place(source, &target)?;
+                linked += 1;
+            }
+            None => pending.push((entry, target)),
         }
     }
     // The client exe goes last, then the other exes: a folder with the client exe is whole.
@@ -564,9 +602,12 @@ pub fn install(
             progress(done, total);
         })?;
     }
+    index.write(&folder)?;
     Ok(Installed {
         release: pointer.release,
         sequence: pointer.sequence,
+        version,
         written: pending.len(),
+        linked,
     })
 }

@@ -21,7 +21,7 @@ use generals_online_prototype::{
     patch_watch::PatchWatcher,
     paths::AppPaths,
     process::{self, ProcessTable, SystemProcessTable, SystemSpawner},
-    restart, retail_media, role, selfupdate,
+    restart, role, selfupdate,
     settings::{
         self,
         json::{Channel, GameSettingsFile, SettingsError},
@@ -37,6 +37,7 @@ use generals_online_prototype::{
     },
     vcruntime::{self, RuntimeAction, RuntimeStatus},
     version::{self, PatchStatus},
+    versions,
 };
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::{
@@ -589,7 +590,8 @@ fn apply_channel_labels(ui: &App, shared: &Shared) {
     };
     ui.set_release_text(set_text(live));
     // Test: the installed release of the pointer, else the client found in the game folder.
-    let marker = delivery::Marker::read(&layout::release_marker(&shared.paths, launcher.game));
+    let marker =
+        versions::State::read(&layout::install_state_file(&shared.paths, launcher.game)).test;
     let client = shared
         .home
         .as_ref()
@@ -878,7 +880,7 @@ fn spawn_runtime_install(ui: &App, state: &State, action: RuntimeAction) {
 /// the retail folder. Only reachable from the Install button of the home.
 fn spawn_game_install(ui: &App, state: &State) {
     let cancel = Cancel::new();
-    let (game, folder, retail, marker_path, channel, keys, bases, runtime) = {
+    let (game, folder, retail, state_path, channel, keys, bases, runtime) = {
         let mut s = state.borrow_mut();
         let Some(launcher) = s.launcher.as_ref() else {
             return;
@@ -891,7 +893,7 @@ fn spawn_game_install(ui: &App, state: &State) {
             layout::Location::AppData,
             launcher.retail_dir(),
         );
-        let marker_path = layout::release_marker(&s.paths, game);
+        let state_path = layout::install_state_file(&s.paths, game);
         let channel = if launcher.use_test_client() {
             Channel::Test
         } else {
@@ -916,14 +918,7 @@ fn spawn_game_install(ui: &App, state: &State) {
             return;
         }
         (
-            game,
-            folder,
-            retail,
-            marker_path,
-            channel,
-            keys,
-            bases,
-            runtime,
+            game, folder, retail, state_path, channel, keys, bases, runtime,
         )
     };
     apply_home_view(ui, &state.borrow());
@@ -931,33 +926,45 @@ fn spawn_game_install(ui: &App, state: &State) {
     let task = runtime.spawn_blocking(move || {
         let keys = ContentKeys::parse(&keys)?;
         let bucket = HttpBucket::new(&bases)?;
-        // The anti-cheat catalog covers these retail files, so a client without them cannot start protected.
-        retail_media::sync(game, &retail, &folder)
-            .map_err(|error| DeliveryError::RetailFiles(error.to_string()))?;
-        let floor = delivery::Marker::read(&marker_path).map_or(0, |marker| marker.sequence);
+        // Sequences count within one channel, so the floor is the channel's own.
+        let mut install_state = versions::State::read(&state_path);
+        // The anti-cheat catalog of the version covers the retail Miles and Bink files, so the
+        // install writes them into the version folder first.
         let installed = delivery::install(
             &bucket,
             &keys,
             game,
             channel,
             &delivery::Target {
-                folder: &folder,
-                floor,
+                root: &folder,
+                floor: install_state.floor(channel),
+                retail: Some(&retail),
+                inside_retail: false,
             },
             &cancel,
             &|done, total| {
                 let _ = sender.send((done, total));
             },
         )?;
-        let marker = delivery::Marker {
-            release: installed.release.clone(),
-            sequence: installed.sequence,
-        };
-        if let Err(error) = marker.write(&marker_path) {
-            log::warning(
+        install_state.set(
+            channel,
+            delivery::Marker {
+                release: installed.release.clone(),
+                sequence: installed.sequence,
+            },
+        );
+        install_state.write(&state_path)?;
+        // The channel folder shows the new version, the exe last. An interruption here is finished
+        // from the kept versions at the next start.
+        versions::sync_view(&folder, game, channel, &installed.version)
+            .map_err(|error| DeliveryError::Io(std::io::Error::other(error.to_string())))?;
+        match versions::prune(&folder, game, &install_state) {
+            Ok(removed) if !removed.is_empty() => log::info(
                 "Delivery",
-                &format!("Could not write the release marker: {error}"),
-            );
+                &format!("Removed the versions {}", removed.join(", ")),
+            ),
+            Ok(_) => {}
+            Err(error) => log::warning("Delivery", &format!("Could not prune versions: {error}")),
         }
         Ok(installed)
     });
@@ -981,8 +988,8 @@ fn spawn_game_install(ui: &App, state: &State) {
                 log::info(
                     "Delivery",
                     &format!(
-                        "Installed release {} ({} files written)",
-                        installed.release, installed.written
+                        "Installed release {} ({} files written, {} linked)",
+                        installed.release, installed.written, installed.linked
                     ),
                 );
                 None
@@ -1019,7 +1026,7 @@ fn spawn_game_install(ui: &App, state: &State) {
 /// rail, off the UI thread, and shows an Update notice when it is newer than the installed one. A
 /// failed check shows nothing, the next home refresh asks again.
 fn spawn_client_update_check(ui: &App, state: &State) {
-    let (game, channel, keys, bases, marker_path, runtime) = {
+    let (game, channel, keys, bases, state_path, runtime) = {
         let s = state.borrow();
         let Some(launcher) = s.launcher.as_ref() else {
             return;
@@ -1036,7 +1043,7 @@ fn spawn_client_update_check(ui: &App, state: &State) {
             launcher.delivery_channel(),
             s.updater.delivery.content_keys.clone(),
             s.updater.delivery.base_urls.clone(),
-            layout::release_marker(&s.paths, launcher.game),
+            layout::install_state_file(&s.paths, launcher.game),
             s.runtime.clone(),
         )
     };
@@ -1044,9 +1051,9 @@ fn spawn_client_update_check(ui: &App, state: &State) {
         let keys = ContentKeys::parse(&keys)?;
         let bucket = HttpBucket::new(&bases)?;
         let latest = delivery::latest(&bucket, &keys, game, channel)?;
-        let marker = delivery::Marker::read(&marker_path);
+        let state = versions::State::read(&state_path);
         Ok::<_, DeliveryError>(
-            delivery::update_available(&latest, marker.as_ref()).then_some(latest),
+            delivery::update_available(&latest, state.get(channel)).then_some(latest),
         )
     });
     let (weak, state) = (ui.as_weak(), state.clone());

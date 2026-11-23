@@ -5,11 +5,19 @@ use base64::Engine;
 use generals_online_prototype::{
     delivery::{self, Bucket, ContentKeys, DeliveryError, Marker, Target},
     detect::Game,
+    layout,
     settings::json::Channel,
     updater::Cancel,
+    versions::{self, State, ViewState},
 };
 use sha2::{Digest, Sha256};
-use std::{cell::RefCell, collections::HashMap, io::Cursor, io::Read, path::Path};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    io::Cursor,
+    io::Read,
+    path::{Path, PathBuf},
+};
 
 struct Key {
     secret: minisign::SecretKey,
@@ -94,6 +102,18 @@ fn files() -> Vec<(&'static str, Vec<u8>)> {
 
 /// A release of Zero Hour on the test channel, signed by `signer`.
 fn publish(bucket: &FakeBucket, signer: &Key, files: &[(&str, Vec<u8>)]) {
+    publish_release(bucket, signer, Channel::Test, RELEASE, 1, files);
+}
+
+/// The release `release` of Zero Hour as the pointer of `channel` names it with `sequence`.
+fn publish_release(
+    bucket: &FakeBucket,
+    signer: &Key,
+    channel: Channel,
+    release: &str,
+    sequence: u64,
+    files: &[(&str, Vec<u8>)],
+) {
     let entries: Vec<_> = files
         .iter()
         .map(|(path, content)| {
@@ -102,19 +122,38 @@ fn publish(bucket: &FakeBucket, signer: &Key, files: &[(&str, Vec<u8>)]) {
         })
         .collect();
     let manifest = serde_json::json!({
-        "format": 1, "game": "zerohour", "release": RELEASE, "files": entries
+        "format": 1, "game": "zerohour", "release": release, "files": entries
     })
     .to_string();
     bucket.put_signed(
-        &format!("v1/releases/zerohour/{RELEASE}/manifest.json"),
+        &format!("v1/releases/zerohour/{release}/manifest.json"),
         manifest.as_bytes(),
         signer,
     );
     let pointer = serde_json::json!({
-        "format": 1, "release": RELEASE, "manifest_sha256": sha(manifest.as_bytes()), "sequence": 1
+        "format": 1, "release": release, "manifest_sha256": sha(manifest.as_bytes()), "sequence": sequence
     })
     .to_string();
-    bucket.put_signed("v1/channels/test/zerohour.json", pointer.as_bytes(), signer);
+    let channel = delivery::channel_name(channel);
+    bucket.put_signed(
+        &format!("v1/channels/{channel}/zerohour.json"),
+        pointer.as_bytes(),
+        signer,
+    );
+}
+
+/// The folder of a release of Zero Hour in `versions\` of the game folder `root`.
+fn version_dir(root: &Path, release: &str) -> PathBuf {
+    layout::versions_dir(root).join(versions::client_folder_name(Game::ZeroHour, release))
+}
+
+fn target(root: &Path, floor: u64) -> Target<'_> {
+    Target {
+        root,
+        floor,
+        retail: None,
+        inside_retail: false,
+    }
 }
 
 fn run(
@@ -127,7 +166,7 @@ fn run(
         &ContentKeys::parse(&[key.public()]).unwrap(),
         Game::ZeroHour,
         Channel::Test,
-        &Target { folder, floor: 0 },
+        &target(folder, 0),
         &Cancel::new(),
         &|_, _| {},
     )
@@ -164,19 +203,30 @@ fn a_signed_release_installs_every_file_and_leaves_no_partial_download() {
         &ContentKeys::parse(&[key.public()]).unwrap(),
         Game::ZeroHour,
         Channel::Test,
-        &Target {
-            folder: &folder,
-            floor: 0,
-        },
+        &target(&folder, 0),
         &Cancel::new(),
         &|done, total| progress.borrow_mut().push((done, total)),
     )
     .unwrap();
     assert_eq!(installed.release, RELEASE);
-    assert_eq!(installed.written, 4);
+    assert_eq!((installed.written, installed.linked), (4, 0));
+    // The release is a whole folder of `versions\`, and no channel folder is touched.
+    let version = version_dir(&folder, RELEASE);
+    assert_eq!(
+        version.file_name().unwrap().to_string_lossy(),
+        installed.version
+    );
     for (path, content) in files() {
-        assert_eq!(std::fs::read(folder.join(path)).unwrap(), content, "{path}");
+        assert_eq!(
+            std::fs::read(version.join(path)).unwrap(),
+            content,
+            "{path}"
+        );
     }
+    assert_eq!(versions::Index::read(&version).unwrap().files.len(), 4);
+    assert!(!folder.join("live").join("genonline_zerohour.exe").exists());
+    assert!(!folder.join("test").exists());
+    assert!(folder.join("custom").is_dir());
     assert!(leftovers(&folder).is_empty());
     let total: u64 = files()
         .iter()
@@ -213,7 +263,7 @@ fn a_second_install_downloads_only_what_changed() {
     publish(&bucket, &key, &release);
     assert_eq!(run(&bucket, &key, &folder).unwrap().written, 1);
     assert_eq!(
-        std::fs::read(folder.join(release[2].0)).unwrap(),
+        std::fs::read(version_dir(&folder, RELEASE).join(release[2].0)).unwrap(),
         release[2].1
     );
 }
@@ -249,10 +299,7 @@ fn the_next_key_also_verifies() {
         &keys,
         Game::ZeroHour,
         Channel::Test,
-        &Target {
-            folder: &dir.path().join("zerohour"),
-            floor: 0,
-        },
+        &target(&dir.path().join("zerohour"), 0),
         &Cancel::new(),
         &|_, _| {},
     );
@@ -349,8 +396,9 @@ fn an_object_that_does_not_match_its_hash_leaves_the_old_file_and_no_partial_dow
     let release = files();
     publish(&bucket, &key, &release);
     let folder = dir.path().join("zerohour");
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("genonline_zerohour.exe"), b"old").unwrap();
+    let version = version_dir(&folder, RELEASE);
+    std::fs::create_dir_all(&version).unwrap();
+    std::fs::write(version.join("genonline_zerohour.exe"), b"old").unwrap();
     // The object under the exe's hash holds other bytes of the same size.
     let packed = ruzstd::encoding::compress_to_vec(
         &[1u8; 5000][..],
@@ -363,10 +411,14 @@ fn an_object_that_does_not_match_its_hash_leaves_the_old_file_and_no_partial_dow
         "{result:?}"
     );
     assert_eq!(
-        std::fs::read(folder.join("genonline_zerohour.exe")).unwrap(),
+        std::fs::read(version.join("genonline_zerohour.exe")).unwrap(),
         b"old"
     );
     assert!(leftovers(&folder).is_empty());
+    assert!(
+        versions::Index::read(&version).is_none(),
+        "not a whole version"
+    );
 }
 
 #[test]
@@ -407,10 +459,7 @@ fn a_cancelled_install_stops_and_leaves_no_partial_download() {
         &ContentKeys::parse(&[key.public()]).unwrap(),
         Game::ZeroHour,
         Channel::Test,
-        &Target {
-            folder: &folder,
-            floor: 0,
-        },
+        &target(&folder, 0),
         &cancel,
         &|_, _| {},
     );
@@ -419,7 +468,11 @@ fn a_cancelled_install_stops_and_leaves_no_partial_download() {
         "{result:?}"
     );
     assert!(leftovers(&folder).is_empty());
-    assert!(!folder.join("genonline_zerohour.exe").exists());
+    assert!(
+        !version_dir(&folder, RELEASE)
+            .join("genonline_zerohour.exe")
+            .exists()
+    );
 }
 
 #[test]
@@ -435,10 +488,7 @@ fn the_live_pointer_is_not_the_test_pointer() {
         &ContentKeys::parse(&[key.public()]).unwrap(),
         Game::ZeroHour,
         Channel::Live,
-        &Target {
-            folder: &dir.path().join("zerohour"),
-            floor: 0,
-        },
+        &target(&dir.path().join("zerohour"), 0),
         &Cancel::new(),
         &|_, _| {},
     );
@@ -479,17 +529,14 @@ fn a_pointer_older_than_the_installed_release_is_refused() {
             &keys,
             Game::ZeroHour,
             Channel::Test,
-            &Target {
-                folder: &folder,
-                floor,
-            },
+            &target(&folder, floor),
             &Cancel::new(),
             &|_, _| {},
         )
     };
     // The pointer's sequence is 1: a floor of 2 means a newer release is already installed.
     assert!(matches!(install(2), Err(DeliveryError::Invalid(_))));
-    assert!(!folder.join("genonline_zerohour.exe").exists());
+    assert!(!version_dir(&folder, RELEASE).exists());
     assert_eq!(install(1).unwrap().sequence, 1);
 }
 
@@ -510,18 +557,25 @@ fn an_update_is_offered_for_a_newer_sequence_or_an_install_without_a_marker() {
 }
 
 #[test]
-fn the_marker_round_trips_and_a_damaged_one_reads_as_none() {
+fn the_state_keeps_the_release_of_each_channel_and_a_damaged_one_reads_as_empty() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("zerohour.release.json");
-    assert_eq!(Marker::read(&path), None);
-    let marker = Marker {
-        release: RELEASE.to_owned(),
-        sequence: 3,
-    };
-    marker.write(&path).unwrap();
-    assert_eq!(Marker::read(&path), Some(marker));
+    let path = dir.path().join("zerohour.install.json");
+    assert_eq!(State::read(&path), State::default());
+    let mut state = State::default();
+    state.set(
+        Channel::Test,
+        Marker {
+            release: RELEASE.to_owned(),
+            sequence: 3,
+        },
+    );
+    state.write(&path).unwrap();
+    let read = State::read(&path);
+    assert_eq!(read, state);
+    assert_eq!(read.get(Channel::Test).unwrap().sequence, 3);
+    assert!(read.get(Channel::Live).is_none());
     std::fs::write(&path, "{not json").unwrap();
-    assert_eq!(Marker::read(&path), None);
+    assert_eq!(State::read(&path), State::default());
 }
 
 /// A bucket that does not answer at all, like a player without a network.
@@ -602,4 +656,346 @@ fn the_games_on_the_new_feed_are_kept_between_starts() {
     assert_eq!(delivery::read_live_games(&path), [Game::ZeroHour]);
     std::fs::write(&path, "garbage").unwrap();
     assert!(delivery::read_live_games(&path).is_empty());
+}
+
+/// What the launcher does after a download: the state, the channel folder and the pruning.
+fn install_and_show(
+    bucket: &FakeBucket,
+    key: &Key,
+    root: &Path,
+    channel: Channel,
+    state_file: &Path,
+) -> Result<delivery::Installed, DeliveryError> {
+    let mut state = State::read(state_file);
+    let installed = delivery::install(
+        bucket,
+        &ContentKeys::parse(&[key.public()]).unwrap(),
+        Game::ZeroHour,
+        channel,
+        &target(root, state.floor(channel)),
+        &Cancel::new(),
+        &|_, _| {},
+    )?;
+    state.set(
+        channel,
+        Marker {
+            release: installed.release.clone(),
+            sequence: installed.sequence,
+        },
+    );
+    state.write(state_file)?;
+    versions::sync_view(root, Game::ZeroHour, channel, &installed.version).unwrap();
+    versions::prune(root, Game::ZeroHour, &state).unwrap();
+    Ok(installed)
+}
+
+#[test]
+fn a_file_a_kept_version_has_is_linked_and_not_downloaded() {
+    let (bucket, key, dir) = (
+        FakeBucket::default(),
+        Key::generate(),
+        tempfile::tempdir().unwrap(),
+    );
+    let root = dir.path().join("zerohour");
+    let mut release = files();
+    publish_release(&bucket, &key, Channel::Test, "r1", 1, &release);
+    let state_file = dir.path().join("state.json");
+    let first = install_and_show(&bucket, &key, &root, Channel::Test, &state_file).unwrap();
+    assert_eq!((first.written, first.linked), (4, 0));
+
+    // The next release changes only the client exe.
+    release[0].1[0] ^= 0xFF;
+    publish_release(&bucket, &key, Channel::Test, "r2", 2, &release);
+    bucket.opened.borrow_mut().clear();
+    let second = install_and_show(&bucket, &key, &root, Channel::Test, &state_file).unwrap();
+    assert_eq!((second.written, second.linked), (1, 3));
+    let fetched: Vec<_> = bucket
+        .opened
+        .borrow()
+        .iter()
+        .filter(|key| key.starts_with("v1/store/"))
+        .cloned()
+        .collect();
+    assert_eq!(fetched, [format!("v1/store/{}", sha(&release[0].1))]);
+
+    // Both versions are whole, and a linked file is one file on disk.
+    let (one, two) = (version_dir(&root, "r1"), version_dir(&root, "r2"));
+    for (path, content) in files().iter().skip(1) {
+        assert_eq!(std::fs::read(two.join(path)).unwrap(), *content, "{path}");
+    }
+    assert_ne!(
+        std::fs::read(one.join("genonline_zerohour.exe")).unwrap(),
+        std::fs::read(two.join("genonline_zerohour.exe")).unwrap()
+    );
+    let shared = "data/genonline_zerohour@2026.11.0.gpk";
+    let mut through = std::fs::OpenOptions::new()
+        .write(true)
+        .open(one.join(shared))
+        .unwrap();
+    std::io::Write::write_all(&mut through, b"X").unwrap();
+    drop(through);
+    assert_eq!(std::fs::read(two.join(shared)).unwrap()[0], b'X');
+}
+
+#[test]
+fn a_file_that_is_damaged_in_a_kept_version_is_downloaded_again() {
+    let (bucket, key, dir) = (
+        FakeBucket::default(),
+        Key::generate(),
+        tempfile::tempdir().unwrap(),
+    );
+    let root = dir.path().join("zerohour");
+    let release = files();
+    publish_release(&bucket, &key, Channel::Test, "r1", 1, &release);
+    let state_file = dir.path().join("state.json");
+    install_and_show(&bucket, &key, &root, Channel::Test, &state_file).unwrap();
+    // The same bytes are named again in the next release, but the kept copy was changed on disk.
+    std::fs::write(
+        version_dir(&root, "r1").join("plugins/genonline_eos/plugin.json"),
+        b"[]",
+    )
+    .unwrap();
+    publish_release(&bucket, &key, Channel::Test, "r2", 2, &release);
+    let second = install_and_show(&bucket, &key, &root, Channel::Test, &state_file).unwrap();
+    assert_eq!((second.written, second.linked), (1, 3));
+    assert_eq!(
+        std::fs::read(version_dir(&root, "r2").join("plugins/genonline_eos/plugin.json")).unwrap(),
+        b"{}"
+    );
+}
+
+#[test]
+fn the_channel_folders_show_their_own_version_and_a_switch_changes_nothing_on_disk() {
+    let (bucket, key, dir) = (
+        FakeBucket::default(),
+        Key::generate(),
+        tempfile::tempdir().unwrap(),
+    );
+    let root = dir.path().join("zerohour");
+    let state_file = dir.path().join("state.json");
+    let mut release = files();
+    publish_release(&bucket, &key, Channel::Test, "t81", 81, &release);
+    release[0].1[0] ^= 0xFF;
+    publish_release(&bucket, &key, Channel::Live, "l10", 10, &release);
+
+    install_and_show(&bucket, &key, &root, Channel::Test, &state_file).unwrap();
+    assert_eq!(
+        versions::view_state(&root, Game::ZeroHour, Channel::Test),
+        ViewState::Ready
+    );
+    assert_eq!(
+        versions::view_state(&root, Game::ZeroHour, Channel::Live),
+        ViewState::Missing
+    );
+    // The live pointer has a lower number than the test one: its own channel decides.
+    let live = install_and_show(&bucket, &key, &root, Channel::Live, &state_file).unwrap();
+    assert_eq!(live.sequence, 10);
+    let state = State::read(&state_file);
+    assert_eq!(state.get(Channel::Test).unwrap().sequence, 81);
+    assert_eq!(state.get(Channel::Live).unwrap().sequence, 10);
+    assert_ne!(
+        std::fs::read(root.join("live/genonline_zerohour.exe")).unwrap(),
+        std::fs::read(root.join("test/genonline_zerohour.exe")).unwrap()
+    );
+    // The test channel is still refused an older pointer of its own.
+    publish_release(&bucket, &key, Channel::Test, "t80", 80, &files());
+    let refused = install_and_show(&bucket, &key, &root, Channel::Test, &state_file);
+    assert!(matches!(refused, Err(DeliveryError::Invalid(_))));
+    assert_eq!(
+        State::read(&state_file).get(Channel::Test).unwrap().release,
+        "t81"
+    );
+}
+
+#[test]
+fn an_update_that_stopped_is_finished_from_the_kept_version_with_no_network() {
+    let (bucket, key, dir) = (
+        FakeBucket::default(),
+        Key::generate(),
+        tempfile::tempdir().unwrap(),
+    );
+    let root = dir.path().join("zerohour");
+    let state_file = dir.path().join("state.json");
+    let mut release = files();
+    publish_release(&bucket, &key, Channel::Test, "r1", 1, &release);
+    install_and_show(&bucket, &key, &root, Channel::Test, &state_file).unwrap();
+    release[0].1[0] ^= 0xFF;
+    release[3].1 = b"{\"v\":2}".to_vec();
+    publish_release(&bucket, &key, Channel::Test, "r2", 2, &release);
+    let installed = delivery::install(
+        &bucket,
+        &ContentKeys::parse(&[key.public()]).unwrap(),
+        Game::ZeroHour,
+        Channel::Test,
+        &target(&root, 1),
+        &Cancel::new(),
+        &|_, _| {},
+    )
+    .unwrap();
+    // The link of the client exe fails: something sits where its partial file goes.
+    let test = root.join("test");
+    std::fs::create_dir_all(test.join("genonline_zerohour.exe.gdl")).unwrap();
+    assert!(versions::sync_view(&root, Game::ZeroHour, Channel::Test, &installed.version).is_err());
+    assert_eq!(
+        versions::view_state(&root, Game::ZeroHour, Channel::Test),
+        ViewState::Interrupted
+    );
+    assert_eq!(
+        std::fs::read(test.join("plugins/genonline_eos/plugin.json")).unwrap(),
+        b"{\"v\":2}"
+    );
+    assert_eq!(
+        std::fs::read(test.join("genonline_zerohour.exe")).unwrap()[0],
+        7
+    );
+
+    // Offline: the version is on disk, so the repair needs no bucket.
+    std::fs::remove_dir(test.join("genonline_zerohour.exe.gdl")).unwrap();
+    assert!(versions::repair_view(&root, Game::ZeroHour, Channel::Test).unwrap());
+    assert_eq!(
+        versions::view_state(&root, Game::ZeroHour, Channel::Test),
+        ViewState::Ready
+    );
+    assert_eq!(
+        std::fs::read(test.join("genonline_zerohour.exe")).unwrap()[0],
+        7 ^ 0xFF
+    );
+}
+
+#[test]
+fn five_installs_keep_the_pointed_versions_and_at_most_three_in_all() {
+    let (bucket, key, dir) = (
+        FakeBucket::default(),
+        Key::generate(),
+        tempfile::tempdir().unwrap(),
+    );
+    let root = dir.path().join("zerohour");
+    let state_file = dir.path().join("state.json");
+    let mut release = files();
+    // Live is installed first, on release l1, and stays there.
+    publish_release(&bucket, &key, Channel::Live, "l1", 1, &release);
+    install_and_show(&bucket, &key, &root, Channel::Live, &state_file).unwrap();
+    for n in 2..=6u64 {
+        release[0].1[0] = n as u8;
+        publish_release(&bucket, &key, Channel::Test, &format!("t{n}"), n, &release);
+        install_and_show(&bucket, &key, &root, Channel::Test, &state_file).unwrap();
+    }
+    let kept: Vec<String> = versions::list(&root, Game::ZeroHour)
+        .into_iter()
+        .map(|version| version.release)
+        .collect();
+    assert_eq!(kept, ["t6", "t5", "l1"]);
+    assert_eq!(
+        std::fs::read(root.join("live/genonline_zerohour.exe")).unwrap()[0],
+        7
+    );
+    assert_eq!(
+        std::fs::read(root.join("test/genonline_zerohour.exe")).unwrap()[0],
+        6
+    );
+}
+
+#[test]
+fn the_players_custom_folder_is_never_touched() {
+    let (bucket, key, dir) = (
+        FakeBucket::default(),
+        Key::generate(),
+        tempfile::tempdir().unwrap(),
+    );
+    let root = dir.path().join("zerohour");
+    let custom = root.join("custom");
+    std::fs::create_dir_all(custom.join("mod~a")).unwrap();
+    std::fs::write(custom.join("mod~a/pack.gpk"), b"mine").unwrap();
+    std::fs::write(custom.join("partial.gdl"), b"mine").unwrap();
+    let state_file = dir.path().join("state.json");
+    let mut release = files();
+    for n in 1..=5u64 {
+        release[0].1[0] = n as u8;
+        publish_release(&bucket, &key, Channel::Test, &format!("r{n}"), n, &release);
+        install_and_show(&bucket, &key, &root, Channel::Test, &state_file).unwrap();
+    }
+    assert_eq!(layout::remove_leftovers(&root), 0);
+    assert_eq!(
+        std::fs::read(custom.join("mod~a/pack.gpk")).unwrap(),
+        b"mine"
+    );
+    assert_eq!(std::fs::read(custom.join("partial.gdl")).unwrap(), b"mine");
+    let mut names: Vec<_> = std::fs::read_dir(&custom)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["mod~a", "partial.gdl"]);
+}
+
+#[test]
+fn nothing_below_versions_may_be_a_big_archive_inside_the_retail_folder() {
+    let (bucket, key, dir) = (
+        FakeBucket::default(),
+        Key::generate(),
+        tempfile::tempdir().unwrap(),
+    );
+    let mut release = files();
+    release.push(("data/extra.BIG", b"archive".to_vec()));
+    publish(&bucket, &key, &release);
+    let keys = ContentKeys::parse(&[key.public()]).unwrap();
+    let retail_root = dir.path().join("retail").join("genonline");
+    let inside = delivery::install(
+        &bucket,
+        &keys,
+        Game::ZeroHour,
+        Channel::Test,
+        &Target {
+            inside_retail: true,
+            ..target(&retail_root, 0)
+        },
+        &Cancel::new(),
+        &|_, _| {},
+    );
+    assert!(
+        matches!(inside, Err(DeliveryError::Invalid(_))),
+        "{inside:?}"
+    );
+    assert!(!version_dir(&retail_root, RELEASE).exists());
+    // Outside a retail folder the same release installs.
+    let outside = run(&bucket, &key, &dir.path().join("zerohour"));
+    assert!(outside.is_ok(), "{outside:?}");
+}
+
+#[test]
+fn a_retail_folder_without_the_media_files_stops_before_any_download() {
+    let (bucket, key, dir) = (
+        FakeBucket::default(),
+        Key::generate(),
+        tempfile::tempdir().unwrap(),
+    );
+    publish(&bucket, &key, &files());
+    let retail = dir.path().join("retail");
+    std::fs::create_dir_all(&retail).unwrap();
+    let root = dir.path().join("zerohour");
+    let result = delivery::install(
+        &bucket,
+        &ContentKeys::parse(&[key.public()]).unwrap(),
+        Game::ZeroHour,
+        Channel::Test,
+        &Target {
+            retail: Some(&retail),
+            ..target(&root, 0)
+        },
+        &Cancel::new(),
+        &|_, _| {},
+    );
+    assert!(
+        matches!(result, Err(DeliveryError::RetailFiles(_))),
+        "{result:?}"
+    );
+    assert!(
+        !bucket
+            .opened
+            .borrow()
+            .iter()
+            .any(|key| key.starts_with("v1/store/"))
+    );
+    assert!(versions::Index::read(&version_dir(&root, RELEASE)).is_none());
 }

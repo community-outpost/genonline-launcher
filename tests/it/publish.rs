@@ -114,8 +114,10 @@ fn a_published_stage_folder_installs_again_through_the_launcher_code() {
         Game::ZeroHour,
         Channel::Test,
         &Target {
-            folder: &installed_to,
+            root: &installed_to,
             floor: 0,
+            retail: None,
+            inside_retail: false,
         },
         &Cancel::new(),
         &|_, _| {},
@@ -132,7 +134,13 @@ fn a_published_stage_folder_installs_again_through_the_launcher_code() {
         "plugins/genonline_eos/plugin.json",
     ] {
         assert_eq!(
-            fs::read(installed_to.join(relative)).unwrap(),
+            fs::read(
+                installed_to
+                    .join("versions")
+                    .join(&installed.version)
+                    .join(relative)
+            )
+            .unwrap(),
             fs::read(stage.join(relative)).unwrap(),
             "{relative}"
         );

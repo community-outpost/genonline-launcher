@@ -52,6 +52,7 @@ pub mod uninstall;
 pub mod updater;
 pub mod vcruntime;
 pub mod version;
+pub mod versions;
 
 pub use app_state::{Session, Stage, Validation};
 pub use i18n::Language;

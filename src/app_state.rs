@@ -1273,7 +1273,8 @@ impl LauncherState {
     /// Without it Zero Hour always plays and another game needs its client in its game folder.
     pub fn client_installed(&self, paths: &AppPaths) -> bool {
         if self.follows_new_client() {
-            return installed_client(paths, self.game, self.retail_dir()).is_some();
+            return installed_client(paths, self.game, self.retail_dir(), self.delivery_channel())
+                .is_some();
         }
         if self.delivery {
             return self.game == Game::ZeroHour;
@@ -1319,7 +1320,7 @@ impl LauncherState {
         if !self.new_client_allowed() {
             return None;
         }
-        installed_client(paths, self.game, self.retail_dir())
+        installed_client(paths, self.game, self.retail_dir(), self.delivery_channel())
     }
 
     /// The client that Play starts is the new one: it is installed and the channel allows it.
@@ -1347,13 +1348,16 @@ impl LauncherState {
     pub fn can_install_client(&self, paths: &AppPaths) -> bool {
         self.follows_new_client()
             && !self.retail_dir().as_os_str().is_empty()
-            && installed_client(paths, self.game, self.retail_dir()).is_none()
+            && installed_client(paths, self.game, self.retail_dir(), self.delivery_channel())
+                .is_none()
     }
 
     /// The home may offer to update the installed new client: the channel follows the new feed
     /// and there is a client in the game folder.
     pub fn can_update_client(&self, paths: &AppPaths) -> bool {
-        self.follows_new_client() && installed_client(paths, self.game, self.retail_dir()).is_some()
+        self.follows_new_client()
+            && installed_client(paths, self.game, self.retail_dir(), self.delivery_channel())
+                .is_some()
     }
 
     /// The channel selector is offered: delivery serves a test channel, or the legacy test
@@ -1506,7 +1510,11 @@ impl LauncherState {
         eac_installed: bool,
     ) -> Result<LaunchPlan, LaunchError> {
         let game = self.game;
-        let folder = crate::layout::installed_folder(paths, game, self.retail_dir())
+        let channel = self.delivery_channel();
+        // An update that was interrupted is finished from the kept versions before Play starts.
+        repair_view(paths, game, self.retail_dir(), channel)
+            .map_err(|error| LaunchError::Spawn(io::Error::other(error.to_string())))?;
+        let folder = installed_client(paths, game, self.retail_dir(), channel)
             .ok_or_else(|| LaunchError::ExecutableMissing(game.client_exe()))?;
         let anticheat = read_client_anticheat(&paths.client_json());
         let pending = restart::pending_now(&paths.pending_restart()).map(|p| p.component);
@@ -1590,16 +1598,47 @@ pub fn community_patch_enabled_in(path: &Path) -> bool {
     version::community_patch_enabled(GameSettingsFile::try_load(path).ok().flatten().as_ref())
 }
 
-/// The game folder of the installed client (`genonline_<game>.exe` in it), else `None`.
-fn installed_client(paths: &AppPaths, game: Game, game_dir: &Path) -> Option<PathBuf> {
-    crate::layout::installed_folder(paths, game, game_dir)
+/// The client folder of `channel` (`live` or `test`, with `genonline_<game>.exe` in it), else
+/// `None`.
+fn installed_client(
+    paths: &AppPaths,
+    game: Game,
+    game_dir: &Path,
+    channel: Channel,
+) -> Option<PathBuf> {
+    crate::layout::installed_client_folder(paths, game, game_dir, channel)
 }
 
-/// The folder the anti-cheat options and the Easy Anti-Cheat setup lookup use: the game folder of
-/// the installed client (it holds `genonline_<game>_protected.exe`, `EasyAntiCheat\` and
+/// Finishes the update a channel folder of `game` was left in, from `versions\` and with no
+/// network. Returns whether there was one. A game folder without a client has nothing to repair.
+pub fn repair_view(
+    paths: &AppPaths,
+    game: Game,
+    game_dir: &Path,
+    channel: Channel,
+) -> Result<bool, crate::versions::ViewError> {
+    use crate::layout::{Location, game_folder};
+    for location in [Location::AppData, Location::InsideRetail] {
+        let root = game_folder(paths, game, location, game_dir);
+        if crate::versions::view_state(&root, game, channel)
+            == crate::versions::ViewState::Interrupted
+        {
+            return crate::versions::repair_view(&root, game, channel);
+        }
+    }
+    Ok(false)
+}
+
+/// The folder the anti-cheat options and the Easy Anti-Cheat setup lookup use: the client folder
+/// of the channel (it holds `genonline_<game>_protected.exe`, `EasyAntiCheat\` and
 /// `plugins\genonline_eos\`), else the retail game folder.
-pub fn anticheat_folder(paths: &AppPaths, game: Game, game_dir: &Path) -> PathBuf {
-    installed_client(paths, game, game_dir).unwrap_or_else(|| game_dir.to_path_buf())
+pub fn anticheat_folder(
+    paths: &AppPaths,
+    game: Game,
+    game_dir: &Path,
+    channel: Channel,
+) -> PathBuf {
+    installed_client(paths, game, game_dir, channel).unwrap_or_else(|| game_dir.to_path_buf())
 }
 
 /// The Easy Anti-Cheat launcher Play starts online, as `process::plan_game_launch` picks it:
@@ -1643,8 +1682,19 @@ pub fn gather_home(
         .ok()
         .flatten();
     let configured = settings.as_ref().map(|s| s.plugins.anticheat.clone());
+    let channel = if use_test_client {
+        Channel::Test
+    } else {
+        Channel::Live
+    };
+    if new_client && let Err(error) = repair_view(paths, game, game_dir, channel) {
+        log::warning(
+            "Delivery",
+            &format!("The client could not be repaired: {error}"),
+        );
+    }
     let client = new_client
-        .then(|| installed_client(paths, game, game_dir))
+        .then(|| installed_client(paths, game, game_dir, channel))
         .flatten();
     let anticheat_dir = client.clone().unwrap_or_else(|| game_dir.to_path_buf());
     let provider = anticheat::resolve(&anticheat_dir, configured.as_deref());
@@ -2912,7 +2962,7 @@ mod tests {
         let game = game();
         let scratch = tempfile::tempdir().unwrap();
         let paths = AppPaths::with_data_dir(scratch.path());
-        let client = paths.local_root().join("zerohour");
+        let client = paths.local_root().join("zerohour").join("live");
         fs::create_dir_all(&client).unwrap();
         fs::write(client.join("genonline_zerohour.exe"), "inert").unwrap();
         let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
@@ -2939,7 +2989,7 @@ mod tests {
         assert!(state.client_installed(&paths));
         assert!(!state.can_install_client(&paths));
         // A new client left in the game folder from the test channel does not run on live.
-        let client = paths.local_root().join("zerohour");
+        let client = paths.local_root().join("zerohour").join("test");
         fs::create_dir_all(&client).unwrap();
         fs::write(client.join("genonline_zerohour.exe"), "inert").unwrap();
         // The fixture has no legacy exe, so the legacy route is the one that reports it missing.
@@ -2984,7 +3034,13 @@ mod tests {
         assert!(!state.can_update_client(&paths));
         // Once a live pointer is published for the game, live follows the new feed like test.
         state.new_on_live = vec![Game::ZeroHour];
-        assert!(state.follows_new_client() && state.can_update_client(&paths));
+        // The live folder has no client yet: the home offers the install, not the update.
+        assert!(state.follows_new_client() && !state.can_update_client(&paths));
+        assert!(state.can_install_client(&paths));
+        let live = paths.local_root().join("zerohour").join("live");
+        fs::create_dir_all(&live).unwrap();
+        fs::write(live.join("genonline_zerohour.exe"), "inert").unwrap();
+        assert!(state.can_update_client(&paths) && !state.can_install_client(&paths));
         assert_eq!(
             state.plan_route(&paths, &[], false, true).unwrap().exe_name,
             "genonline_zerohour.exe"
@@ -3009,7 +3065,7 @@ mod tests {
         let game = game();
         let scratch = tempfile::tempdir().unwrap();
         let paths = AppPaths::with_data_dir(scratch.path());
-        let client = paths.local_root().join("zerohour");
+        let client = paths.local_root().join("zerohour").join("live");
         fs::create_dir_all(&client).unwrap();
         fs::write(client.join("genonline_zerohour.exe"), "inert").unwrap();
         let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
@@ -3040,7 +3096,7 @@ mod tests {
             Err(LaunchError::ExecutableMissing(name)) if name == "genonline_generals.exe"
         ));
 
-        let client = paths.local_root().join("generals");
+        let client = paths.local_root().join("generals").join("live");
         fs::create_dir_all(&client).unwrap();
         fs::write(client.join("genonline_generals.exe"), "inert").unwrap();
         let plan = state.plan_route(&paths, &[], false, true).unwrap();
@@ -3058,7 +3114,7 @@ mod tests {
         assert!(state.client_installed(&paths));
         state.game = Game::Generals;
         assert!(!state.client_installed(&paths));
-        let client = paths.local_root().join("generals");
+        let client = paths.local_root().join("generals").join("live");
         fs::create_dir_all(&client).unwrap();
         fs::write(client.join("genonline_generals.exe"), "inert").unwrap();
         state.generals_dir = scratch.path().join("retail");
@@ -3257,7 +3313,7 @@ mod tests {
         let scratch = tempfile::tempdir().unwrap();
         let paths = AppPaths::with_data_dir(scratch.path());
         let clients = ClientsConfig::default();
-        let client = paths.local_root().join("zerohour");
+        let client = paths.local_root().join("zerohour").join("test");
         let plugin = client.join("plugins").join("genonline_eos");
         fs::create_dir_all(&plugin).unwrap();
         fs::create_dir_all(client.join("EasyAntiCheat")).unwrap();
@@ -3275,8 +3331,13 @@ mod tests {
         crate::settings::client::save_client_anticheat(&paths.client_json(), ANTICHEAT_EASY)
             .unwrap();
         assert_eq!(
-            anticheat_folder(&paths, Game::ZeroHour, game.path()),
+            anticheat_folder(&paths, Game::ZeroHour, game.path(), Channel::Test),
             client
+        );
+        // The live folder has no client: its anti-cheat files are the retail ones.
+        assert_eq!(
+            anticheat_folder(&paths, Game::ZeroHour, game.path(), Channel::Live),
+            game.path()
         );
         let home = gather_home(
             &paths,
@@ -3302,7 +3363,12 @@ mod tests {
             cached_installer: scratch.path().join("no-cached-setup.exe"),
         };
         assert_eq!(
-            locations.find_setup(&anticheat_folder(&paths, Game::ZeroHour, game.path())),
+            locations.find_setup(&anticheat_folder(
+                &paths,
+                Game::ZeroHour,
+                game.path(),
+                Channel::Test
+            )),
             Some(
                 client
                     .join("EasyAntiCheat")
@@ -3312,7 +3378,7 @@ mod tests {
         // No v2 client installed yet: the retail folder, as the legacy Play uses.
         fs::remove_file(client.join("genonline_zerohour.exe")).unwrap();
         assert_eq!(
-            anticheat_folder(&paths, Game::ZeroHour, game.path()),
+            anticheat_folder(&paths, Game::ZeroHour, game.path(), Channel::Test),
             game.path()
         );
     }
