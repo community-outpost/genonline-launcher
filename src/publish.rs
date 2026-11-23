@@ -7,7 +7,7 @@
 use crate::{
     delivery::{self, FORMAT, FileEntry, Manifest, PREFIX, Pointer},
     detect::Game,
-    fsutil,
+    fsutil, retail_media,
     settings::json::Channel,
 };
 use std::{
@@ -40,6 +40,8 @@ pub struct Published {
     /// The size of all files of the release before compression.
     pub bytes: u64,
     pub manifest_sha256: String,
+    /// Retail Miles and Bink files of the stage folder that were left out of the release.
+    pub excluded: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -155,7 +157,11 @@ pub fn publish(request: &Request, sign: Option<Sign>) -> Result<Published, Publi
         ));
     }
     let machine = request.game.machine_name();
-    let files = list_files(request.stage)?;
+    // The catalog of the stage covers the retail media files, but the release must never carry them.
+    let (excluded, files): (Vec<_>, Vec<_>) = list_files(request.stage)?
+        .into_iter()
+        .partition(|(relative, _)| retail_media::is_retail_media(relative));
+    let excluded: Vec<String> = excluded.into_iter().map(|(relative, _)| relative).collect();
     if files.is_empty() || files.len() > delivery::MAX_FILES {
         return Err(invalid("the stage folder has no files or too many"));
     }
@@ -258,6 +264,7 @@ pub fn publish(request: &Request, sign: Option<Sign>) -> Result<Published, Publi
         objects_written,
         bytes: total,
         manifest_sha256,
+        excluded,
     })
 }
 

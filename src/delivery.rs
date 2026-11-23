@@ -44,6 +44,8 @@ pub enum DeliveryError {
     Signature(String),
     /// A pointer, a manifest or an object is not what it claims to be.
     Invalid(String),
+    /// A retail Miles or Bink file is missing or is not a pinned version.
+    RetailFiles(String),
     Cancelled,
     Io(io::Error),
 }
@@ -56,6 +58,7 @@ impl fmt::Display for DeliveryError {
             Self::NotFound => write!(f, "The release is not published"),
             Self::Signature(detail) => write!(f, "The release is not signed correctly ({detail})"),
             Self::Invalid(detail) => write!(f, "The release is not valid ({detail})"),
+            Self::RetailFiles(detail) => write!(f, "{detail}"),
             Self::Cancelled => write!(f, "The install was cancelled"),
             Self::Io(error) => write!(f, "{error}"),
         }

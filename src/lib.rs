@@ -36,6 +36,7 @@ pub mod process;
 pub mod publish;
 pub mod registry;
 pub mod restart;
+pub mod retail_media;
 pub mod role;
 pub mod selfupdate;
 pub mod settings;

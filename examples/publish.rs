@@ -4,6 +4,7 @@
 //! cargo run --release --example publish -- --stage <stage folder> --game zerohour|generals \
 //!     --release <id> --out <bucket copy> [--channel test|live] [--sequence N] [--key <secret key file>]
 //! cargo run --release --example publish -- keygen --out <name>
+//! cargo run --release --example publish -- retail-media --retail <retail game folder> --into <stage folder>
 //! ```
 //!
 //! Without `--key` nothing is signed. The key password is read from `GENONLINE_KEY_PASSWORD`, or
@@ -13,6 +14,7 @@
 use generals_online_prototype::{
     detect::Game,
     publish::{self, Request},
+    retail_media,
     settings::json::Channel,
 };
 use std::{env, error::Error, fs, path::PathBuf, process::ExitCode};
@@ -51,6 +53,22 @@ fn keygen(args: &[String]) -> Result<(), Box<dyn Error>> {
         base64::engine::general_purpose::STANDARD.encode(public)
     );
     println!("secret key: {name}.key (keep it offline, back it up, never share it)");
+    Ok(())
+}
+
+/// Writes the canonical retail media files of a retail game folder into a stage folder. The
+/// Easy Anti-Cheat catalog then covers them, and the publisher leaves them out of the release.
+fn retail_media_files(args: &[String]) -> Result<(), Box<dyn Error>> {
+    let (retail, into) = (
+        PathBuf::from(required(args, "--retail")?),
+        PathBuf::from(required(args, "--into")?),
+    );
+    let written = retail_media::sync(Game::ZeroHour, &retail, &into)?;
+    println!(
+        "retail media: {written} written of {} files, into {}",
+        retail_media::known_files().len(),
+        into.display()
+    );
     Ok(())
 }
 
@@ -113,6 +131,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         }
     );
     println!("manifest sha256: {}", published.manifest_sha256);
+    for file in &published.excluded {
+        println!("left out, retail file that the launcher copies from the player's game: {file}");
+    }
     Ok(())
 }
 
@@ -120,6 +141,8 @@ fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let result = if args.first().is_some_and(|arg| arg == "keygen") {
         keygen(&args)
+    } else if args.first().is_some_and(|arg| arg == "retail-media") {
+        retail_media_files(&args)
     } else {
         run(&args)
     };

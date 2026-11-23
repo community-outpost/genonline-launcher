@@ -21,7 +21,7 @@ use generals_online_prototype::{
     patch_watch::PatchWatcher,
     paths::AppPaths,
     process::{self, ProcessTable, SystemProcessTable, SystemSpawner},
-    restart, role, selfupdate,
+    restart, retail_media, role, selfupdate,
     settings::{
         self,
         json::{Channel, GameSettingsFile, SettingsError},
@@ -764,12 +764,13 @@ fn spawn_runtime_install(ui: &App, state: &State, action: RuntimeAction) {
 /// the retail folder. Only reachable from the Install button of the home.
 fn spawn_game_install(ui: &App, state: &State) {
     let cancel = Cancel::new();
-    let (game, folder, marker_path, channel, keys, bases, runtime) = {
+    let (game, folder, retail, marker_path, channel, keys, bases, runtime) = {
         let mut s = state.borrow_mut();
         let Some(launcher) = s.launcher.as_ref() else {
             return;
         };
         let game = launcher.game;
+        let retail = launcher.retail_dir().to_path_buf();
         let folder = layout::game_folder(
             &s.paths,
             game,
@@ -800,13 +801,25 @@ fn spawn_game_install(ui: &App, state: &State) {
             apply_home_view(ui, &s);
             return;
         }
-        (game, folder, marker_path, channel, keys, bases, runtime)
+        (
+            game,
+            folder,
+            retail,
+            marker_path,
+            channel,
+            keys,
+            bases,
+            runtime,
+        )
     };
     apply_home_view(ui, &state.borrow());
     let (sender, mut receiver) = tokio::sync::watch::channel((0u64, 0u64));
     let task = runtime.spawn_blocking(move || {
         let keys = ContentKeys::parse(&keys)?;
         let bucket = HttpBucket::new(&bases)?;
+        // The anti-cheat catalog covers these retail files, so a client without them cannot start protected.
+        retail_media::sync(game, &retail, &folder)
+            .map_err(|error| DeliveryError::RetailFiles(error.to_string()))?;
         let floor = delivery::Marker::read(&marker_path).map_or(0, |marker| marker.sequence);
         let installed = delivery::install(
             &bucket,
