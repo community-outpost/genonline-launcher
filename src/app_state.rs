@@ -1372,7 +1372,7 @@ impl LauncherState {
 
     /// The channel selector is offered when the legacy test executable exists.
     pub fn has_test_client(&self) -> bool {
-        process::has_test_client(&self.game_dir, &self.launcher.clients)
+        process::has_test_client(&self.game_dir, ClientsConfig::legacy())
     }
 
     /// `channel` (or the legacy key) selects the test environment.
@@ -1465,7 +1465,7 @@ impl LauncherState {
         let pending = restart::pending_now(&paths.pending_restart()).map(|p| p.component);
         process::plan_launch(&LaunchInputs {
             game_dir: &self.game_dir,
-            clients: &self.launcher.clients,
+            clients: ClientsConfig::legacy(),
             incoming_args: game_args,
             options: self.options,
             use_test_client: self.use_test_client(),
@@ -1477,7 +1477,7 @@ impl LauncherState {
 }
 
 impl LauncherState {
-    /// Play: the client in the game folder when one is installed ([`Self::plan_play_v2`]), else
+    /// Play: the client in the game folder when one is installed ([`Self::plan_play_game`]), else
     /// the legacy [`Self::plan_play`], unchanged.
     pub fn plan_route(
         &self,
@@ -1487,7 +1487,7 @@ impl LauncherState {
         eac_installed: bool,
     ) -> Result<LaunchPlan, LaunchError> {
         if self.new_client_folder(paths).is_some() {
-            self.plan_play_v2(paths, game_args, offline, eac_installed)
+            self.plan_play_game(paths, game_args, offline, eac_installed)
         } else if self.game == Game::Generals {
             Err(LaunchError::ExecutableMissing(Game::Generals.client_exe()))
         } else {
@@ -1498,7 +1498,7 @@ impl LauncherState {
     /// The launch of the client in the game folder (CLIENT_LAYOUT): `-setCwd` is this game
     /// folder, the anti-cheat toggle is settings.client.json's, and the options, offline flag and
     /// pending restart are the legacy Play's.
-    pub fn plan_play_v2(
+    pub fn plan_play_game(
         &self,
         paths: &AppPaths,
         game_args: &[OsString],

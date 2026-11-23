@@ -254,31 +254,21 @@ pub struct LauncherSettingsFile {
     old_width: i32,
     #[serde(rename = "windowed_height", skip_serializing)]
     old_height: i32,
-    /// Per-client launch configuration (`launcher.json` `clients`).
-    #[serde(deserialize_with = "nullable")]
-    pub clients: ClientsConfig,
     /// "Send crash reports" (setup's Ready step, later Options). Use
     /// [`Self::send_crash_reports`]: a file without the key means on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     send_crash_reports: Option<bool>,
-    /// The active profile per game (PATCH_FORMAT 9.2), `{"generalsmd": "<id>", ...}`. Use
-    /// [`Self::active_profile`]: a missing block or entry means the official profile. Left out
-    /// when never set, so older files are saved as before.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    active_profile: Option<Map<String, Value>>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
 
-/// How one client starts: its executable and, optionally, the Easy Anti-Cheat launcher that
-/// starts it when EAC is enabled.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+/// How one legacy client starts: its executable and, optionally, the Easy Anti-Cheat launcher
+/// that starts it when EAC is enabled.
+#[derive(Clone, Debug, PartialEq)]
 pub struct ClientConfig {
     pub exe: String,
-    /// `None` (omitted or `null`): this client never uses Easy Anti-Cheat.
+    /// `None`: this client never uses Easy Anti-Cheat.
     pub eac_launcher: Option<String>,
-    #[serde(flatten)]
-    pub extra: Map<String, Value>,
 }
 
 impl ClientConfig {
@@ -286,7 +276,6 @@ impl ClientConfig {
         Self {
             exe: DEFAULT_LIVE_EXE.to_owned(),
             eac_launcher: Some(DEFAULT_LIVE_EAC_LAUNCHER.to_owned()),
-            extra: Map::new(),
         }
     }
 
@@ -294,18 +283,16 @@ impl ClientConfig {
         Self {
             exe: DEFAULT_TEST_EXE.to_owned(),
             eac_launcher: None,
-            extra: Map::new(),
         }
     }
 }
 
-/// `launcher.json` `clients`: the live and test client.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+/// The live and test client of the legacy launch path. The names are fixed in the code and are
+/// not read from any file.
+#[derive(Clone, Debug, PartialEq)]
 pub struct ClientsConfig {
     pub live: ClientConfig,
     pub test: ClientConfig,
-    #[serde(flatten)]
-    pub extra: Map<String, Value>,
 }
 
 impl Default for ClientsConfig {
@@ -313,55 +300,16 @@ impl Default for ClientsConfig {
         Self {
             live: ClientConfig::default_live(),
             test: ClientConfig::default_test(),
-            extra: Map::new(),
         }
     }
 }
 
-/// A client block as read from disk: absent fields fall back to that client's own default,
-/// while an explicit `null` for `eac_launcher` means "no EAC launcher".
-#[derive(Deserialize)]
-struct RawClient {
-    exe: Option<String>,
-    #[serde(default, deserialize_with = "present")]
-    eac_launcher: Option<Option<String>>,
-    #[serde(flatten)]
-    extra: Map<String, Value>,
-}
-
-fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
-    Option::<String>::deserialize(d).map(Some)
-}
-
-impl RawClient {
-    fn resolve(raw: Option<Self>, default: ClientConfig) -> ClientConfig {
-        match raw {
-            None => default,
-            Some(raw) => ClientConfig {
-                exe: raw.exe.unwrap_or(default.exe),
-                eac_launcher: raw.eac_launcher.unwrap_or(default.eac_launcher),
-                extra: raw.extra,
-            },
-        }
-    }
-}
-
-#[derive(Deserialize)]
-struct RawClients {
-    live: Option<RawClient>,
-    test: Option<RawClient>,
-    #[serde(flatten)]
-    extra: Map<String, Value>,
-}
-
-impl<'de> Deserialize<'de> for ClientsConfig {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let raw = RawClients::deserialize(deserializer)?;
-        Ok(Self {
-            live: RawClient::resolve(raw.live, ClientConfig::default_live()),
-            test: RawClient::resolve(raw.test, ClientConfig::default_test()),
-            extra: raw.extra,
-        })
+impl ClientsConfig {
+    /// The fixed names, shared by every legacy launch.
+    pub fn legacy() -> &'static Self {
+        static LEGACY: std::sync::LazyLock<ClientsConfig> =
+            std::sync::LazyLock::new(ClientsConfig::default);
+        &LEGACY
     }
 }
 
@@ -375,9 +323,7 @@ impl Default for LauncherSettingsFile {
             old_prefer_live: None,
             old_width: 0,
             old_height: 0,
-            clients: ClientsConfig::default(),
             send_crash_reports: None,
-            active_profile: None,
             extra: Map::new(),
         }
     }
@@ -403,34 +349,13 @@ impl LauncherSettingsFile {
         self.channel = Some(channel);
     }
 
-    /// The active profile id of `game` (`"generalsmd"` or `"generals"`, PATCH_FORMAT 9.2);
-    /// `None` means the official built-in profile (`profiles::active_profile_id`).
-    pub fn active_profile(&self, game: &str) -> Option<&str> {
-        self.active_profile.as_ref()?.get(game)?.as_str()
-    }
-
-    /// Sets `game`'s active profile; `None` removes the entry (the official profile again).
-    /// Other games' entries and unknown keys of the block are kept.
-    pub fn set_active_profile(&mut self, game: &str, id: Option<&str>) {
-        match id {
-            Some(id) => {
-                self.active_profile
-                    .get_or_insert_with(Map::new)
-                    .insert(game.to_owned(), Value::String(id.to_owned()));
-            }
-            None => {
-                if let Some(block) = &mut self.active_profile {
-                    block.remove(game);
-                }
-            }
-        }
-    }
-
     /// Parses the file and carries the old C# launcher's keys over: its channel key into
     /// `channel`, its `windowed_*` resolution into `resolution_*`. Saving then writes only the
     /// current keys.
     pub fn parse(text: &str) -> Result<Self, SettingsError> {
         let mut file: Self = parse_object(text)?;
+        // The client names are fixed, so an old `clients` block is dropped and not saved again.
+        file.extra.remove("clients");
         if file.channel.is_none() {
             file.channel = file
                 .old_prefer_live
@@ -801,68 +726,22 @@ mod tests {
     }
 
     #[test]
-    fn clients_block_defaults_and_round_trips() {
-        let defaults = LauncherSettingsFile::default();
-        assert_eq!(defaults.clients.live.exe, "genonline_zerohour.exe");
-        assert_eq!(
-            defaults.clients.live.eac_launcher.as_deref(),
-            Some("eac_launch_genonline.exe")
-        );
-        assert_eq!(defaults.clients.test.exe, "genonline_zerohour_test.exe");
-        assert_eq!(defaults.clients.test.eac_launcher, None);
-        // Without a block the defaults apply, and they round-trip.
-        let without = LauncherSettingsFile::parse(r#"{"windowed":true}"#).unwrap();
-        assert_eq!(without.clients, ClientsConfig::default());
-        let text = without.to_pretty_json();
-        assert!(text.contains("\"clients\""));
-        assert_eq!(LauncherSettingsFile::parse(&text).unwrap(), without);
-        // A null clients block or null client blocks take the defaults too.
-        let nulls = LauncherSettingsFile::parse(r#"{"clients":null}"#).unwrap();
-        assert_eq!(nulls.clients, ClientsConfig::default());
-        let nulls =
-            LauncherSettingsFile::parse(r#"{"clients":{"live":null,"test":null}}"#).unwrap();
-        assert_eq!(nulls.clients, ClientsConfig::default());
-    }
-
-    #[test]
-    fn partial_clients_block_falls_back_per_field() {
-        let s = LauncherSettingsFile::parse(
-            r#"{"clients":{"test":{"exe":"T.exe"},"live":{"eac_launcher":null}}}"#,
+    fn the_clients_block_is_dropped_when_a_file_is_read_and_saved() {
+        let file = LauncherSettingsFile::parse(
+            r#"{"windowed":true,"clients":{"live":{"exe":"L.exe"},"beta":{"exe":"B.exe"}},"future":true}"#,
         )
         .unwrap();
-        assert_eq!(s.clients.test.exe, "T.exe");
-        assert_eq!(s.clients.test.eac_launcher, None);
-        assert_eq!(s.clients.live.exe, DEFAULT_LIVE_EXE);
-        assert_eq!(
-            s.clients.live.eac_launcher, None,
-            "explicit null disables EAC"
+        assert!(!file.extra.contains_key("clients"));
+        let saved: Value = serde_json::from_str(&file.to_pretty_json()).unwrap();
+        assert!(saved.get("clients").is_none());
+        assert_eq!(saved["future"], true);
+        let null = LauncherSettingsFile::parse(r#"{"clients":null}"#).unwrap();
+        assert!(null.extra.is_empty());
+        assert!(
+            !LauncherSettingsFile::default()
+                .to_pretty_json()
+                .contains("clients")
         );
-        let s = LauncherSettingsFile::parse(
-            r#"{"clients":{"test":{"eac_launcher":"EAC_Test.exe"},"live":{"exe":"L.exe"}}}"#,
-        )
-        .unwrap();
-        assert_eq!(s.clients.test.exe, DEFAULT_TEST_EXE);
-        assert_eq!(s.clients.test.eac_launcher.as_deref(), Some("EAC_Test.exe"));
-        assert_eq!(s.clients.live.exe, "L.exe");
-        assert_eq!(
-            s.clients.live.eac_launcher.as_deref(),
-            Some(DEFAULT_LIVE_EAC_LAUNCHER)
-        );
-    }
-
-    #[test]
-    fn clients_unknown_fields_are_kept() {
-        let input = r#"{"clients":{"live":{"exe":"L.exe","eac_launcher":"E.exe","note":1},"test":{"exe":"T.exe","args":["a"]},"beta":{"exe":"B.exe"}},"future":true}"#;
-        let parsed = LauncherSettingsFile::parse(input).unwrap();
-        assert_eq!(parsed.clients.live.extra["note"], 1);
-        assert_eq!(parsed.clients.test.extra["args"][0], "a");
-        assert_eq!(parsed.clients.extra["beta"]["exe"], "B.exe");
-        let again = LauncherSettingsFile::parse(&parsed.to_pretty_json()).unwrap();
-        assert_eq!(parsed, again);
-        let out: Value = serde_json::from_str(&parsed.to_pretty_json()).unwrap();
-        assert_eq!(out["clients"]["live"]["note"], 1);
-        assert_eq!(out["clients"]["beta"]["exe"], "B.exe");
-        assert_eq!(out["future"], true);
     }
 
     #[test]
@@ -871,69 +750,18 @@ mod tests {
   "channel": "live",
   "windowed": false,
   "resolution_width": 0,
-  "resolution_height": 0,
-  "clients": {
-    "live": {
-      "exe": "genonline_zerohour.exe",
-      "eac_launcher": "eac_launch_genonline.exe"
-    },
-    "test": {
-      "exe": "genonline_zerohour_test.exe",
-      "eac_launcher": null
-    }
-  }
+  "resolution_height": 0
 }"#;
         let text = LauncherSettingsFile::default()
             .to_pretty_json()
             .replace("\r\n", "\n");
         assert_eq!(text, expected);
         // A file with every current key keeps them, and gains no key, when saved again.
-        let full = r#"{"channel":"test","windowed":true,"resolution_width":1280,"resolution_height":720,"clients":{"live":{"exe":"L.exe","eac_launcher":null},"test":{"exe":"T.exe","eac_launcher":"E.exe"}},"send_crash_reports":false,"future":[1]}"#;
+        let full = r#"{"channel":"test","windowed":true,"resolution_width":1280,"resolution_height":720,"send_crash_reports":false,"future":[1]}"#;
         let saved: Value =
             serde_json::from_str(&LauncherSettingsFile::parse(full).unwrap().to_pretty_json())
                 .unwrap();
         assert_eq!(saved, serde_json::from_str::<Value>(full).unwrap());
-    }
-
-    #[test]
-    fn active_profile_is_optional_per_game_and_round_trips() {
-        // A file from before profiles: parses, every other field unchanged, no entry per game.
-        let old = r#"{"channel":"test","windowed":true,"resolution_width":1280,"resolution_height":720,"future":{"x":1}}"#;
-        let file = LauncherSettingsFile::parse(old).unwrap();
-        assert_eq!(file.active_profile("generalsmd"), None);
-        assert_eq!(file.active_profile("generals"), None);
-        assert_eq!(file.channel(), Channel::Test);
-        assert!(file.windowed);
-        assert_eq!(file.saved_resolution(), Some((1280, 720)));
-        assert_eq!(file.extra["future"]["x"], 1);
-        assert!(!file.to_pretty_json().contains("active_profile"));
-        // Set per game; other games and unknown keys inside the block are kept.
-        let mut file = LauncherSettingsFile::parse(
-            r#"{"active_profile":{"generals":"test-generals","later":{"k":true}},"future":2}"#,
-        )
-        .unwrap();
-        assert_eq!(file.active_profile("generals"), Some("test-generals"));
-        file.set_active_profile("generalsmd", Some("player-generalsmd-1"));
-        let saved: Value = serde_json::from_str(&file.to_pretty_json()).unwrap();
-        assert_eq!(
-            saved["active_profile"],
-            serde_json::json!({
-                "generals": "test-generals",
-                "later": {"k": true},
-                "generalsmd": "player-generalsmd-1"
-            })
-        );
-        assert_eq!(saved["future"], 2);
-        let again = LauncherSettingsFile::parse(&file.to_pretty_json()).unwrap();
-        assert_eq!(again, file);
-        assert_eq!(
-            again.active_profile("generalsmd"),
-            Some("player-generalsmd-1")
-        );
-        // Clearing an entry means "the official profile" again.
-        file.set_active_profile("generalsmd", None);
-        assert_eq!(file.active_profile("generalsmd"), None);
-        assert_eq!(file.active_profile("generals"), Some("test-generals"));
     }
 
     #[test]

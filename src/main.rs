@@ -1974,7 +1974,7 @@ fn spawn_home_refresh(ui: &App, state: &State) {
             s.updater.clone(),
             launcher.game,
             launcher.retail_dir().to_path_buf(),
-            launcher.launcher.clients.clone(),
+            crate::settings::json::ClientsConfig::legacy().clone(),
             launcher.use_test_client(),
             launcher.new_client_allowed(),
             s.runtime.clone(),

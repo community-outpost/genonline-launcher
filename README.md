@@ -55,31 +55,13 @@ Do **not** point `--data-dir` at your game folder. Pressing Play in a `--data-di
 | Installed executable identity, Community Patch hash and GitHub lookup, file watcher with a 650 ms debounce, 10 s game-state warning log | |
 | Diagnostics suite and copy report, Open logs folder, map-cache repair, integrity | |
 
-## launcher.json clients
+## Client names
 
-`launcher.json` can name the executables each client starts. The block is optional; missing or partial values use the defaults below, and unknown fields are kept.
+The names of the legacy client are fixed in the code and are not read from any file, so `settings.launcher.json` has no `clients` block. An old file that has one loses it the next time the launcher saves. The new clients take their names from the game (`Game`), not from a file.
 
-```json
-{
-  "channel": "live",
-  "clients": {
-    "live": {
-      "exe": "genonline_zerohour.exe",
-      "eac_launcher": "eac_launch_genonline.exe"
-    },
-    "test": {
-      "exe": "genonline_zerohour_test.exe",
-      "eac_launcher": null
-    }
-  }
-}
-```
-
-- `channel` (`"live"` or `"test"`) selects the client Play starts; switching channels never rewrites `clients`. Files from the old C# launcher only have its key `prefer_experiemental_client` (misspelt and inverted: `true` = live) and keep the resolution in `windowed_width`/`windowed_height`. They are read once into `channel` and `resolution_*` and never written again.
-- `eac_launcher` is the Easy Anti-Cheat launcher of that client. It starts instead of `exe` when `settings.json` selects Easy Anti-Cheat and the game is not played offline. `null` or omitted means the client never uses Easy Anti-Cheat, so the live client can have its own launcher and the test client another (or none).
-- The pending-restart gate only applies when an EAC launcher would start.
-- Names must be plain file names ending in `.exe` (no folders, drive letters or `..`). An invalid live name makes Play fail with a message; an invalid test name hides the test client.
-- Client releases before the rename ship `GeneralsOnlineZH_60.exe`, `GeneralsOnlineZH_TestEnvironment.exe` and `EAC_LaunchGeneralsOnline.exe`, and older `launcher.json` files saved those names. A known name, old or new, starts whichever of its pair is installed, the new one first (`process::installed_name`); any other name is used as it is. Each update first removes both names, so only the installed release's names remain.
+- `channel` (`"live"` or `"test"`) selects the client Play starts. Files from the old C# launcher only have its key `prefer_experiemental_client` (misspelt and inverted: `true` = live) and keep the resolution in `windowed_width`/`windowed_height`. They are read once into `channel` and `resolution_*` and never written again.
+- The live client has an Easy Anti-Cheat launcher that starts instead of the client when `settings.json` selects Easy Anti-Cheat and the game is not played offline. The test client has none. The pending-restart gate only applies when that launcher would start.
+- Client releases before the rename ship `GeneralsOnlineZH_60.exe`, `GeneralsOnlineZH_TestEnvironment.exe` and `EAC_LaunchGeneralsOnline.exe`. A known name, old or new, starts whichever of its pair is installed, the new one first (`process::installed_name`). Each update first removes both names, so only the installed release's names remain.
 
 ## Architecture
 

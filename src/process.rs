@@ -19,7 +19,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Default executable names (the `clients` block of launcher.json overrides them).
+/// The fixed executable names of the legacy path.
 pub const LIVE_EXE: &str = DEFAULT_LIVE_EXE;
 pub const TEST_EXE: &str = DEFAULT_TEST_EXE;
 pub const EAC_EXE: &str = DEFAULT_LIVE_EAC_LAUNCHER;
@@ -412,7 +412,7 @@ pub fn runs_test_client(has_test_client: bool, use_test_client: bool) -> bool {
     has_test_client && use_test_client
 }
 
-/// A client executable from launcher.json must be a bare `.exe` file name: no directories,
+/// A client executable name must be a bare `.exe` file name: no directories,
 /// drive letters, parent references or control characters.
 pub fn checked_client_exe(name: &str) -> Result<&str, LaunchError> {
     let has_exe_extension = name
@@ -460,7 +460,7 @@ pub struct LaunchPlan {
 pub enum LaunchError {
     /// The chosen executable is not in the game folder (for example before the first update).
     ExecutableMissing(String),
-    /// A client executable in launcher.json is not a bare `.exe` file name.
+    /// A client executable name is not a bare `.exe` file name.
     InvalidClientExe(String),
     /// Easy Anti-Cheat was installed but Windows has not restarted yet.
     RestartRequired(String),
@@ -489,7 +489,7 @@ impl std::error::Error for LaunchError {}
 
 pub struct LaunchInputs<'a> {
     pub game_dir: &'a Path,
-    /// launcher.json `clients`.
+    /// The fixed client names ([`ClientsConfig::legacy`]).
     pub clients: &'a ClientsConfig,
     /// Arguments the launcher itself received, forwarded verbatim.
     pub incoming_args: &'a [OsString],
@@ -955,7 +955,6 @@ mod tests {
         let custom = ClientConfig {
             exe: "My.EXE".into(),
             eac_launcher: Some("MyEac.exe".into()),
-            extra: Default::default(),
         };
         let cases: [(&ClientConfig, bool, &str); 8] = [
             (&live, false, LIVE_EXE),
@@ -1095,14 +1094,11 @@ mod tests {
             live: ClientConfig {
                 exe: "GeneralsOnlineZH_60.exe".into(),
                 eac_launcher: Some("EAC_LaunchGeneralsOnline.exe".into()),
-                extra: Default::default(),
             },
             test: ClientConfig {
                 exe: "GeneralsOnlineZH_TestEnvironment.exe".into(),
                 eac_launcher: None,
-                extra: Default::default(),
             },
-            extra: Default::default(),
         };
         let eac = settings("easyanticheat");
         let plan = |dir: &tempfile::TempDir,
@@ -1121,7 +1117,7 @@ mod tests {
             })
             .map(|plan| plan.exe_name)
         };
-        // An old release with the defaults (new names) or a launcher.json that saved the old ones.
+        // An old release, whether the names are the new ones or the old ones.
         let before = game_folder(&[
             "GeneralsOnlineZH_60.exe",
             "GeneralsOnlineZH_TestEnvironment.exe",
@@ -1178,7 +1174,6 @@ mod tests {
             live: ClientConfig {
                 exe: "MyClient.exe".into(),
                 eac_launcher: None,
-                extra: Default::default(),
             },
             ..ClientsConfig::default()
         };
@@ -1270,14 +1265,26 @@ mod tests {
         );
     }
 
-    fn clients_from(json: &str) -> ClientsConfig {
-        LauncherSettingsFile::parse(json).unwrap().clients
+    /// The two clients with the given executables and Easy Anti-Cheat launchers.
+    fn clients(
+        live: (&str, Option<&str>),
+        test: (&str, Option<&str>),
+    ) -> ClientsConfig {
+        let one = |(exe, eac): (&str, Option<&str>)| ClientConfig {
+            exe: exe.into(),
+            eac_launcher: eac.map(Into::into),
+        };
+        ClientsConfig {
+            live: one(live),
+            test: one(test),
+        }
     }
 
     #[test]
     fn custom_test_client_and_its_own_eac_launcher() {
-        let clients = clients_from(
-            r#"{"clients":{"test":{"exe":"Test2.exe","eac_launcher":"EAC_LaunchGeneralsOnline_Test.exe"}}}"#,
+        let clients = clients(
+            (LIVE_EXE, Some(EAC_EXE)),
+            ("Test2.exe", Some("EAC_LaunchGeneralsOnline_Test.exe")),
         );
         let dir = game_folder(&[
             LIVE_EXE,
@@ -1311,7 +1318,7 @@ mod tests {
 
     #[test]
     fn live_without_an_eac_launcher_starts_the_plain_exe() {
-        let clients = clients_from(r#"{"clients":{"live":{"eac_launcher":null}}}"#);
+        let clients = clients((LIVE_EXE, None), (TEST_EXE, None));
         let dir = game_folder(&[LIVE_EXE, EAC_EXE]);
         let s = settings("easyanticheat");
         let plan = plan_launch(&LaunchInputs {
@@ -1348,19 +1355,18 @@ mod tests {
                 pending_restart: None,
             })
         };
-        let bad_eac = clients_from(r#"{"clients":{"live":{"eac_launcher":"..\\x.exe"}}}"#);
+        let bad_eac = clients((LIVE_EXE, Some("..\\x.exe")), (TEST_EXE, None));
         assert!(matches!(
             plan(&bad_eac, false),
             Err(LaunchError::InvalidClientExe(n)) if n == "..\\x.exe"
         ));
-        let bad_live =
-            clients_from(r#"{"clients":{"live":{"exe":"C:\\x.exe","eac_launcher":null}}}"#);
+        let bad_live = clients(("C:\\x.exe", None), (TEST_EXE, None));
         assert!(matches!(
             plan(&bad_live, false),
             Err(LaunchError::InvalidClientExe(_))
         ));
         // An invalid test exe means there is no test client: the live client runs.
-        let bad_test = clients_from(r#"{"clients":{"test":{"exe":"sub/x.exe"}}}"#);
+        let bad_test = clients((LIVE_EXE, Some(EAC_EXE)), ("sub/x.exe", None));
         assert!(!has_test_client(dir.path(), &bad_test));
         assert_eq!(plan(&bad_test, true).unwrap().exe_name, EAC_EXE);
     }
@@ -1392,7 +1398,7 @@ mod tests {
             None,
             "the test client has no launcher"
         );
-        let invalid = clients_from(r#"{"clients":{"live":{"eac_launcher":"..\\x.exe"}}}"#);
+        let invalid = clients((LIVE_EXE, Some("..\\x.exe")), (TEST_EXE, None));
         assert_eq!(
             eac_launcher_file(missing.path(), &invalid, false, Some(&easy)),
             None
