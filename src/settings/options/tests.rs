@@ -42,6 +42,8 @@ fn sandbox(ini_bytes: Option<&str>) -> Sandbox {
     let files = Files {
         settings_json: dir.path().join("GeneralsOnlineData").join("settings.json"),
         client_json: None,
+        read_client: false,
+        other_options_ini: Vec::new(),
         launcher_json: dir.path().join("GeneralsOnlineData").join("launcher.json"),
         options_ini: dir.path().join("Options.ini"),
     };

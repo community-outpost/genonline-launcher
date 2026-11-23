@@ -65,12 +65,19 @@ pub fn note_network_selection(shared: &mut Shared, http_version: i32, alternativ
 fn files(shared: &Shared) -> Files {
     Files {
         settings_json: shared.paths.settings_json(),
-        // The page edits the file of the client that Play starts.
-        client_json: shared
+        // The settings are global: the page shows the client that Play starts and writes both
+        // client files and the Options.ini of every installed game.
+        client_json: Some(shared.paths.client_json()),
+        read_client: shared
             .launcher
             .as_ref()
-            .filter(|launcher| launcher.runs_new_client(&shared.paths))
-            .map(|_| shared.paths.client_json()),
+            .is_some_and(|launcher| launcher.runs_new_client(&shared.paths)),
+        other_options_ini: shared
+            .paths
+            .generals_options_ini()
+            .filter(|path| path.parent().is_some_and(std::path::Path::is_dir))
+            .into_iter()
+            .collect(),
         launcher_json: shared.paths.launcher_json(),
         options_ini: shared.paths.options_ini(),
     }

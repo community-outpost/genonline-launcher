@@ -24,14 +24,18 @@ struct Sandbox {
     files: Files,
 }
 
-/// A sandbox whose page edits settings.client.json (`client`) or settings.json (not).
+/// A sandbox whose page shows settings.client.json (`client`) or settings.json (not). Either way
+/// it writes both files and the Options.ini of two games.
 fn sandbox(client: bool) -> Sandbox {
     let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("generals")).unwrap();
     let files = Files {
         settings_json: dir.path().join("settings.json"),
-        client_json: client.then(|| dir.path().join("settings.client.json")),
+        client_json: Some(dir.path().join("settings.client.json")),
+        read_client: client,
         launcher_json: dir.path().join("launcher.json"),
         options_ini: dir.path().join("Options.ini"),
+        other_options_ini: vec![dir.path().join("generals").join("Options.ini")],
     };
     Sandbox { dir, files }
 }
@@ -89,7 +93,7 @@ fn the_new_client_page_reads_its_own_file_and_ignores_settings_json() {
 }
 
 #[test]
-fn the_legacy_page_still_reads_and_writes_settings_json_only() {
+fn the_legacy_page_shows_settings_json_and_still_writes_both_files() {
     let sandbox = sandbox(false);
     fs::write(
         &sandbox.files.settings_json,
@@ -103,7 +107,9 @@ fn the_legacy_page_still_reads_and_writes_settings_json_only() {
     let saved = GameSettingsFile::load_or_default(&sandbox.files.settings_json).unwrap();
     assert_eq!(saved.camera.min_height as i32, 140);
     assert!(saved.extra.contains_key("custom"));
-    assert!(!client_path(&sandbox).exists());
+    let client: serde_json::Value =
+        serde_json::from_slice(&fs::read(client_path(&sandbox)).unwrap()).unwrap();
+    assert_eq!(client["camera"]["min_height"], 140);
 }
 
 #[test]
@@ -166,8 +172,18 @@ fn apply_writes_only_the_managed_keys_of_the_client_file() {
             "maps"
         ]
     );
-    // The legacy file is not touched, and the legacy only keys are not invented.
-    assert!(!sandbox.files.settings_json.exists());
+    // The legacy file gets the same values, and the legacy only keys are not invented in the new
+    // client file.
+    let legacy = GameSettingsFile::load_or_default(&sandbox.files.settings_json).unwrap();
+    assert_eq!(
+        (
+            legacy.camera.min_height as i32,
+            legacy.render.fps_limit,
+            legacy.chat.duration_seconds_until_fade_out
+        ),
+        (150, 144, 20)
+    );
+    assert!(!legacy.social.notification_friend_comes_online_gameplay);
     assert!(after.pointer("/camera/move_speed_ratio").is_none());
     assert!(after.pointer("/network/http_version").is_none());
     // Reading it back gives the saved page.
@@ -193,7 +209,8 @@ fn a_missing_client_file_is_created_with_the_schema_version() {
         serde_json::from_slice(&fs::read(client_path(&sandbox)).unwrap()).unwrap();
     assert_eq!(after["schema_version"], 1);
     assert_eq!(after["render"]["fps_limit"], 90);
-    assert!(!sandbox.files.settings_json.exists());
+    let legacy = GameSettingsFile::load_or_default(&sandbox.files.settings_json).unwrap();
+    assert_eq!(legacy.render.fps_limit, 90);
 }
 
 #[test]
@@ -220,4 +237,55 @@ fn a_damaged_client_file_is_set_aside_and_a_newer_one_is_left_alone() {
     let result = model.apply(&sandbox.files, None);
     assert!(matches!(result, Err(ApplyError::Client(_))));
     assert_eq!(fs::read_to_string(client_path(&sandbox)).unwrap(), newer);
+}
+
+#[test]
+fn every_installed_games_options_ini_gets_the_same_keys_and_keeps_its_other_lines() {
+    let sandbox = sandbox(true);
+    let other = &sandbox.files.other_options_ini[0];
+    fs::write(
+        &sandbox.files.options_ini,
+        "; Zero Hour\r\nCustomZh = keep\r\nMusicVolume = 10\r\n",
+    )
+    .unwrap();
+    fs::write(
+        other,
+        "; Generals\r\nCustomGen = keep\r\nMusicVolume = 20\r\n",
+    )
+    .unwrap();
+    let mut model = load(&sandbox);
+    model.set_text(Id::MusicVolume, "33");
+    model.set_text(Id::Gamma, "60");
+    model.apply(&sandbox.files, None).unwrap();
+    for (path, custom, comment) in [
+        (&sandbox.files.options_ini, "CustomZh = keep", "; Zero Hour"),
+        (other, "CustomGen = keep", "; Generals"),
+    ] {
+        let text = fs::read_to_string(path).unwrap();
+        assert!(text.starts_with(comment) && text.contains(custom), "{text}");
+        let values = IniDocument::parse(&text).values();
+        assert_eq!(values.get("MusicVolume"), Some("33"));
+        assert_eq!(values.get("Gamma"), Some("60"));
+        assert!(
+            text.contains("\r\n") && !text.replace("\r\n", "").contains('\n'),
+            "line endings kept"
+        );
+    }
+}
+
+#[test]
+fn an_unreadable_legacy_file_does_not_block_saving_the_new_client_settings() {
+    let sandbox = sandbox(true);
+    fs::write(&sandbox.files.settings_json, "{not json").unwrap();
+    let mut model = load(&sandbox);
+    model.set_text(Id::FpsLimit, "100");
+    model.apply(&sandbox.files, None).unwrap();
+    assert_eq!(
+        GameSettingsFile::load_or_default(&sandbox.files.settings_json)
+            .unwrap()
+            .render
+            .fps_limit,
+        100
+    );
+    assert!(compact(&client_path(&sandbox)).contains(r#""fps_limit":100"#));
 }

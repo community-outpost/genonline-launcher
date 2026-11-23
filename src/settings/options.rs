@@ -329,13 +329,18 @@ pub struct Launch {
 /// The three files the page reads and writes.
 #[derive(Clone, Debug)]
 pub struct Files {
-    /// The legacy client settings.json.
+    /// The legacy client settings.json. Apply always writes it.
     pub settings_json: PathBuf,
-    /// The settings.client.json of the new client. When it is set the page reads and writes it in
-    /// place of `settings_json`, which then stays as it is.
+    /// The settings.client.json of the new clients, one file for both games and both channels.
+    /// Apply writes it too, and the page reads it when `read_client` is set.
     pub client_json: Option<PathBuf>,
+    /// The page shows the values of the new client file, because Play starts a new client.
+    /// Otherwise it shows the values of `settings_json`.
+    pub read_client: bool,
     pub launcher_json: PathBuf,
     pub options_ini: PathBuf,
+    /// The Options.ini of the other installed game. Apply writes the same keys there.
+    pub other_options_ini: Vec<PathBuf>,
 }
 
 /// What `Apply` saved that the rest of the launcher needs (`LaunchOptions` after a save).
@@ -1188,10 +1193,16 @@ impl OptionsModel {
 
         let mut launcher = LauncherSettingsFile::load_or_create(&files.launcher_json)
             .map_err(ApplyError::Launcher)?;
-        let mut settings = if self.needs_replacement || files.client_json.is_some() {
+        // An unreadable legacy file is replaced when the page shows the new client file, as it
+        // is when the page staged its defaults.
+        let mut settings = if self.needs_replacement {
             GameSettingsFile::default()
         } else {
-            GameSettingsFile::load_or_default(&files.settings_json).map_err(ApplyError::Settings)?
+            match GameSettingsFile::load_or_default(&files.settings_json) {
+                Ok(settings) => settings,
+                Err(_) if files.read_client => GameSettingsFile::default(),
+                Err(error) => return Err(ApplyError::Settings(error)),
+            }
         };
 
         launcher.windowed = windowed;
@@ -1202,19 +1213,21 @@ impl OptionsModel {
         launcher
             .save(&files.launcher_json)
             .map_err(ApplyError::Launcher)?;
+        settings
+            .save(&files.settings_json)
+            .map_err(ApplyError::Settings)?;
+        let ini_updates = self.ini_updates((width, height));
+        IniDocument::update_file(&files.options_ini, &ini_updates).map_err(ApplyError::Ini)?;
+        for other in &files.other_options_ini {
+            IniDocument::update_file(other, &ini_updates).map_err(ApplyError::Ini)?;
+        }
         if let Some(client) = &files.client_json {
             // A damaged file is set aside and a newer one refuses the write, as for the other
             // keys the launcher writes there.
             client::prepare_for_edit(client).map_err(ApplyError::Client)?;
             client::save_values(client, &self.client_updates(), false)
                 .map_err(ApplyError::Client)?;
-        } else {
-            settings
-                .save(&files.settings_json)
-                .map_err(ApplyError::Settings)?;
         }
-        IniDocument::update_file(&files.options_ini, &self.ini_updates((width, height)))
-            .map_err(ApplyError::Ini)?;
 
         self.loaded = self.current.clone();
         self.before_defaults = None;
@@ -1256,12 +1269,12 @@ pub fn load_from_files(
     display: &DisplayFacts,
 ) -> (OptionsModel, Vec<String>) {
     let mut problems = Vec::new();
-    // The page edits the file of the client that Play starts.
-    let (path, name) = match &files.client_json {
-        Some(client) => (client, "settings.client.json"),
-        None => (&files.settings_json, "settings.json"),
+    // The page shows the values of the client that Play starts and writes them to every client.
+    let (path, name) = match (&files.client_json, files.read_client) {
+        (Some(client), true) => (client, "settings.client.json"),
+        _ => (&files.settings_json, "settings.json"),
     };
-    let loaded = if files.client_json.is_some() {
+    let loaded = if files.read_client && files.client_json.is_some() {
         load_client_settings(path)
     } else {
         GameSettingsFile::load_or_default(path)
@@ -1281,7 +1294,8 @@ pub fn load_from_files(
         }
     };
     let mut model = OptionsModel::load(settings.as_ref(), &ini, launch, display);
-    if files.client_json.is_some()
+    if files.read_client
+        && files.client_json.is_some()
         && let Some(root) = std::fs::read(path)
             .ok()
             .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())

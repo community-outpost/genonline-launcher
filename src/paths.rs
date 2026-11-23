@@ -9,6 +9,7 @@ use std::{
 };
 
 const DOCUMENTS_DATA_NAME: &str = "Command and Conquer Generals Zero Hour Data";
+const GENERALS_DOCUMENTS_DATA_NAME: &str = "Command and Conquer Generals Data";
 const REGISTRY_KEY: &str = r"Software\GeneralsOnline";
 const REGISTRY_VALUE: &str = "InstallPath";
 /// The file name of the installed launcher (`updater::helper::HELPER_EXE` names the same file).
@@ -296,6 +297,17 @@ impl AppPaths {
 
     pub fn options_ini(&self) -> PathBuf {
         self.documents_data.join("Options.ini")
+    }
+
+    /// The Options.ini of Generals, which keeps its user data in its own folder next to the one of
+    /// Zero Hour: `Documents\Command and Conquer Generals Data`.
+    pub fn generals_options_ini(&self) -> Option<PathBuf> {
+        Some(
+            self.documents_data
+                .parent()?
+                .join(GENERALS_DOCUMENTS_DATA_NAME)
+                .join("Options.ini"),
+        )
     }
 }
 
