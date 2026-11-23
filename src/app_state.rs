@@ -1410,6 +1410,9 @@ impl LauncherState {
         let Some(folder) = self.new_client_folder(paths) else {
             return;
         };
+        // The client folder is the live or test folder of the game folder, which holds `versions`.
+        let game_folder = folder.parent().unwrap_or(&folder).to_path_buf();
+        let game_folder = game_folder.as_path();
         let settings = paths.client_json();
         let environment = if self.use_test_client() {
             client::Environment::Test
@@ -1432,18 +1435,25 @@ impl LauncherState {
             user: Vec::new(),
             baseline_version: baseline.to_owned(),
             community_patch: community_patch_enabled_in(&paths.settings_json())
-                .then(|| datapacks::newest(&folder, datapacks::COMMUNITY_PATCH))
+                .then(|| datapacks::newest(game_folder, datapacks::COMMUNITY_PATCH))
                 .flatten(),
         };
         let mut include =
             datapacks::user_entries(&client::read_data_include(&settings).unwrap_or_default());
-        include.extend(datapacks::include_list(self.game, &folder, &selection));
+        include.extend(datapacks::include_list(
+            self.game,
+            &folder,
+            game_folder,
+            &selection,
+        ));
         let baseline_file =
             layout::data_dir(&folder).join(datapacks::baseline(self.game, baseline).file_name());
         if !baseline_file.is_file() {
             return;
         }
-        if let Err(error) = datapacks::apply_include(&settings, &folder, &include, false) {
+        if let Err(error) =
+            datapacks::apply_include(&settings, &folder, game_folder, &include, false)
+        {
             log::warning(
                 "Settings",
                 &format!("Could not write data.include: {error}"),
