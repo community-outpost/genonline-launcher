@@ -562,7 +562,8 @@ export component OptionsView inherits Rectangle {
         @tr("Generals Online launcher"),
         "Epic Online Services SDK",
         "GameNetworkingSockets",
-        "Noto Sans",
+        "IBM Plex Sans",
+        "Noto Sans Arabic",
         "Lucide",
         @tr("Rust packages"),
     ];
@@ -1154,20 +1155,25 @@ export component OptionsView inherits Rectangle {
                             view => { About.view(2); }
                         }
                         LicenseRow {
-                            name: "Noto Sans";
-                            detail: @tr("The Noto Project Authors · SIL Open Font License 1.1");
+                            name: "IBM Plex Sans";
+                            detail: @tr("IBM Corp. · the interface typeface · SIL Open Font License 1.1");
                             view => { About.view(3); }
+                        }
+                        LicenseRow {
+                            name: "Noto Sans Arabic";
+                            detail: @tr("The Noto Project Authors · SIL Open Font License 1.1");
+                            view => { About.view(4); }
                         }
                         LicenseRow {
                             name: "Lucide";
                             detail: @tr("Lucide Icons and Contributors · ISC License");
-                            view => { About.view(4); }
+                            view => { About.view(5); }
                         }
                         LicenseRow {
                             name: @tr("Rust packages");
                             detail: @tr("{} open-source packages built into the launcher", About.packages);
                             last: true;
-                            view => { About.view(5); }
+                            view => { About.view(6); }
                         }
                     }
                     Note {

@@ -6,7 +6,7 @@ Copyright (c) 2026 Meta Platforms, Inc.). Astryx is a React library; this docume
 code is copied. Where this document quotes Astryx it quotes short phrases only.
 
 The launcher keeps its own brand: dark green-black surfaces, the gold accent `#E3BA6C`, green
-`#7CC46D` for done/found, the bundled "Noto Sans Launcher" family for Latin, Cyrillic and Arabic,
+`#7CC46D` for done/found, the bundled "IBM Plex Sans Launcher" family (the game's typeface, with Noto Sans Arabic merged in) for Latin, Cyrillic and Arabic,
 right-to-left Arabic (`docs/LOCALIZATION.md`), and Windows 7 / 32-bit support (software renderer
 fallback). Astryx contributes the structure; the Generals Online values fill it, the same way an
 Astryx theme (`defineTheme`) fills the semantic tokens with brand values.
@@ -203,7 +203,7 @@ busy indicators (Spinner, Skeleton) from tempo, not from the user's setting.
 ### 2.7 Typography
 
 **Family.** Astryx's core stack is the system UI font; its bundled `neutral` and `stone` themes use
-Figtree. The launcher keeps **Noto Sans Launcher** for every role. Why not Figtree: the Astryx docs
+Figtree. The launcher uses **IBM Plex Sans Launcher** for every role (it was Noto Sans Launcher until 2026.11.1). Why not Figtree: the Astryx docs
 make no statement about Figtree's script coverage (verified: the CLI only calls it "Figtree type"
 in the theme list). That Figtree covers Latin only, with no Cyrillic and no Arabic, is an
 **assumption** from the upstream font project, not from Astryx. The decisive fact is ours

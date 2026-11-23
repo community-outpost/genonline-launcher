@@ -1634,6 +1634,10 @@ msgid "Generals folder"
 msgstr ""
 
 #: ui/screens/options.slint
+msgid "IBM Corp. · the interface typeface · SIL Open Font License 1.1"
+msgstr ""
+
+#: ui/screens/options.slint
 msgid "Installation integrity"
 msgstr ""
 

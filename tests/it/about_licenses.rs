@@ -71,7 +71,8 @@ fn every_license_opens_in_the_viewer_and_back_returns_to_the_list() {
         "License",
         "Epic Online Services SDK",
         "GameNetworkingSockets",
-        "Noto Sans",
+        "IBM Plex Sans",
+        "Noto Sans Arabic",
         "Lucide",
         "Rust packages",
     ];
@@ -98,7 +99,7 @@ fn every_license_opens_in_the_viewer_and_back_returns_to_the_list() {
     // Leaving the page closes an open text.
     button(&app, "View the license of Lucide").invoke_accessible_default_action();
     slint::platform::update_timers_and_animations();
-    assert_eq!(about.get_viewing(), 4);
+    assert_eq!(about.get_viewing(), 5);
     app.set_options_tab(5);
     slint::platform::update_timers_and_animations();
     assert_eq!(about.get_viewing(), -1);

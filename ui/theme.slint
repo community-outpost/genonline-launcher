@@ -1,14 +1,14 @@
 // Generated from tokens/tokens.json by `npm run build`. Do not edit by hand.
 //
-// Font: "Noto Sans Launcher" (400, 600, 700) for every language, merged into one family because Slint falls
-// back to a system font for a glyph the family lacks instead of trying another bundled family.
-// SIL OFL 1.1 (see fonts/OFL.txt); `fonts/build_fonts.py` builds the files.
-import "./fonts/NotoSansLauncher-Regular.ttf";
-import "./fonts/NotoSansLauncher-SemiBold.ttf";
-import "./fonts/NotoSansLauncher-Bold.ttf";
+// Font: "IBM Plex Sans Launcher" (400, 700) for every language, the typeface of the game. IBM Plex Sans has no
+// Arabic, so Noto Sans Arabic is merged into the same family, because Slint falls back to a system font for a
+// glyph the family lacks instead of trying another bundled family. A 600 weight draws the Bold file.
+// SIL OFL 1.1 (see fonts/IBMPlex-LICENSE.txt and fonts/OFL.txt); `fonts/build_fonts.py` builds the files.
+import "./fonts/IBMPlexSansLauncher-Regular.ttf";
+import "./fonts/IBMPlexSansLauncher-Bold.ttf";
 
 export global Theme {
-    out property <string> font: "Noto Sans Launcher";
+    out property <string> font: "IBM Plex Sans Launcher";
     // The language joins its letters (Arabic): letter spacing would break the connections, so the
     // spaced-out headings and buttons use `tracking()` and lose it. Set by the launcher.
     in-out property <bool> joined-script: false;

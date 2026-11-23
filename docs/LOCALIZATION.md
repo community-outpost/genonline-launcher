@@ -201,23 +201,31 @@ the visible part of the area exists once the area has scrolled to it.
 
 ## Fonts
 
-"Noto Sans Launcher" (400, 600, 700; SIL OFL 1.1, `ui/fonts/OFL.txt`) is the only UI family. It is
-built from two Noto families: Noto Sans (Latin, Cyrillic, symbols) and Noto Sans Arabic. They are
-merged into one family because **Slint 1.18 does not fall back from one bundled family to another**:
-a glyph the requested family lacks is taken from a *system* font (checked: the Arabic captures were
-pixel-identical with Noto Sans Arabic bundled or not, and with Noto Sans Arabic as the family the
-Latin text came from the system font too). Noto Sans Arabic has no Latin letters, digits or
-punctuation and Noto Sans has no Arabic, so a per-language family would still leave the Latin runs of
-an Arabic message (`Visual C++`, paths, numbers) to the system.
+"IBM Plex Sans Launcher" (400, 700; SIL OFL 1.1, `ui/fonts/IBMPlex-LICENSE.txt` and `ui/fonts/OFL.txt`) is
+the only UI family. It is IBM Plex Sans, the typeface of the game itself (the game ships the same files),
+with Noto Sans Arabic merged in for the Arabic letters Plex lacks. They are merged into one family because
+**Slint 1.18 does not fall back from one bundled family to another**: a glyph the requested family lacks is
+taken from a *system* font. Plex has no Arabic and Noto Sans Arabic has no Latin letters, digits or
+punctuation, so a per-language family would still leave the Latin runs of an Arabic message (`Visual C++`,
+paths, numbers) to the system. Noto is the fallback only for what Plex lacks, which is Arabic. Plex covers
+Latin, Cyrillic, punctuation, currency, arrows and maths, and every non-ASCII character the UI and the
+catalogs use is in the merged files.
 
-`ui/fonts/build_fonts.py` builds the three files from the hinted static TTFs of the notofonts
-project (the script's docstring gives the URLs): Noto Sans is subset to Latin, Latin Extended A/B,
-Cyrillic, general punctuation (with the bidi isolates), currency, letterlike symbols, arrows and
-maths, and `fontTools.merge` joins it with the complete Noto Sans Arabic, layout tables included so
-Arabic still shapes (joining, marks, the isolates). Both sources have 1000 units per em.
+Only the Regular and Bold files are bundled. IBM Plex Sans SemiBold is not part of the game, so the 14
+places that ask for weight 600 draw the Bold file, which Slint picks as the nearest weight. Bundling the
+SemiBold file would give the old look back.
+
+`ui/fonts/build_fonts.py` builds the two files from `IBMPlexSans-{Regular,Bold}.ttf` and the hinted static
+`NotoSansArabic-{Regular,Bold}.ttf` of the notofonts project (the script's docstring gives the URLs): the
+Arabic blocks, the presentation forms, the joiners and the bidi isolates of Noto are subset and
+`fontTools.merge` joins them with the complete Plex, layout tables included so Arabic still shapes (joining,
+marks, the isolates). Both sources have 1000 units per em. Plex goes first, so it wins where both have a
+glyph.
 
 The line metrics of the merged files are set to **ascent 1100 and descent 440** (hhea, typo and win
-alike, no line gap; a line is 1.54 em; the stock Noto Sans is 1069/293 = 1.36, and the first merged
+alike, no line gap; a line is 1.54 em, the same as with the Noto family before, so no line or button
+changed its height; the x-height and cap height of Plex are 516 and 698 against 536 and 714, which moves the
+optical middle by less than a pixel; the stock Noto Sans is 1069/293 = 1.36, and the first merged
 build used 1000/440 = 1.44).
 
 * The *descent* has to cover the Arabic final yeh forms ("في", "بي" ...), which reach -421 units

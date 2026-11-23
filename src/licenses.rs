@@ -20,7 +20,10 @@ pub enum Notice {
     EpicOnlineServices,
     /// Valve's GameNetworkingSockets in the game client: BSD 3-Clause.
     GameNetworkingSockets,
-    /// The Noto Sans fonts of the interface: SIL Open Font License 1.1.
+    /// IBM Plex Sans, the typeface of the interface and of the game: SIL Open Font License 1.1.
+    IbmPlexSans,
+    /// Noto Sans Arabic, merged into the interface family for the Arabic letters Plex lacks: SIL
+    /// Open Font License 1.1.
     NotoSans,
     /// The Lucide icons of the interface: ISC.
     LucideIcons,
@@ -29,10 +32,11 @@ pub enum Notice {
 }
 
 impl Notice {
-    pub const ALL: [Notice; 6] = [
+    pub const ALL: [Notice; 7] = [
         Notice::Launcher,
         Notice::EpicOnlineServices,
         Notice::GameNetworkingSockets,
+        Notice::IbmPlexSans,
         Notice::NotoSans,
         Notice::LucideIcons,
         Notice::RustPackages,
@@ -55,6 +59,7 @@ impl Notice {
             Notice::GameNetworkingSockets => Cow::Borrowed(include_str!(
                 "../resources/licenses/GameNetworkingSockets.txt"
             )),
+            Notice::IbmPlexSans => Cow::Borrowed(include_str!("../ui/fonts/IBMPlex-LICENSE.txt")),
             Notice::NotoSans => Cow::Borrowed(include_str!("../ui/fonts/OFL.txt")),
             Notice::LucideIcons => {
                 Cow::Borrowed(include_str!("../ui/assets/icons/LICENSE-lucide.txt"))
@@ -133,6 +138,7 @@ mod tests {
             Notice::GameNetworkingSockets,
             "Copyright (c) 2018, Valve Corporation",
         );
+        starts(Notice::IbmPlexSans, "Copyright \u{a9} 2017 IBM Corp.");
         starts(Notice::NotoSans, "Copyright 2022 The Noto Project Authors");
         starts(Notice::LucideIcons, "ISC License");
         starts(
