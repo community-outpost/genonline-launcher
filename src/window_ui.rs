@@ -6,8 +6,9 @@ use crate::{App, Chrome, Prefs};
 use generals_online_prototype::log;
 use slint::{
     CloseRequestResponse, ComponentHandle,
-    winit_030::{WinitWindowAccessor, winit},
+    winit_030::{EventResult, WinitWindowAccessor, winit},
 };
+use std::sync::atomic::{AtomicBool, Ordering};
 use winit::window::{WindowAttributes, WindowButtons};
 
 /// Window attributes for the frameless window: fixed size, only Minimise and Close, and the
@@ -67,11 +68,90 @@ fn system_display() -> Option<(f64, (f64, f64))> {
     }
 }
 
+/// The player set `SLINT_SCALE_FACTOR`: the factor stays as set, on every screen.
+static PLAYER_SCALE: AtomicBool = AtomicBool::new(false);
+
+/// Whether the window has to be drawn with another factor: they differ by more than a hundredth.
+fn needs_rescale(current: f64, wanted: f64) -> bool {
+    (current - wanted).abs() >= 0.01
+}
+
+/// Draws the window with the factor that suits the screen it is on: the screen's own factor
+/// (`monitor_scale`) times [`UI_SCALE`], fitted to the screen (`screen` in physical pixels), and
+/// asks for the design size again so the window keeps its logical size. Slint ignores the system's
+/// scale changes while `SLINT_SCALE_FACTOR` is set, so the factor is dispatched here.
+fn rescale(window: &slint::Window, monitor_scale: f64, screen: Option<(f64, f64)>) {
+    let wanted = screen.map_or(monitor_scale * UI_SCALE, |screen| {
+        ui_scale(monitor_scale, screen)
+    });
+    if !needs_rescale(f64::from(window.scale_factor()), wanted) {
+        return;
+    }
+    log::info(
+        "Window",
+        &format!("Scale {wanted:.2} (screen {monitor_scale:.2})"),
+    );
+    window.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged {
+        scale_factor: wanted as f32,
+    });
+    window.set_size(slint::LogicalSize::new(
+        DESIGN_SIZE.0 as f32,
+        DESIGN_SIZE.1 as f32,
+    ));
+}
+
+/// The size of the screen the window is on, in physical pixels.
+fn current_screen(window: &winit::window::Window) -> Option<(f64, f64)> {
+    let size = window.current_monitor()?.size();
+    Some((f64::from(size.width), f64::from(size.height)))
+}
+
+/// Keeps the window right when it opens on, or moves to, a screen with another scaling: Windows
+/// reports the new factor (`WM_DPICHANGED`), and the window is drawn with the factor of that screen
+/// at the design size, in place of the factor of the screen it started on.
+fn follow_screen_scale(ui: &App) {
+    if PLAYER_SCALE.load(Ordering::Relaxed) {
+        return;
+    }
+    let weak = ui.as_weak();
+    ui.window().on_winit_window_event(move |window, event| {
+        let winit::event::WindowEvent::ScaleFactorChanged { scale_factor, .. } = event else {
+            return EventResult::Propagate;
+        };
+        let screen = window.with_winit_window(current_screen).flatten();
+        rescale(window, *scale_factor, screen);
+        // The system resizes the window itself after this event: ask again once it is done.
+        let weak = weak.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.window().set_size(slint::LogicalSize::new(
+                    DESIGN_SIZE.0 as f32,
+                    DESIGN_SIZE.1 as f32,
+                ));
+            }
+        });
+        EventResult::PreventDefault
+    });
+    // The window may open on a screen other than the one the start-up factor came from.
+    let weak = ui.as_weak();
+    slint::Timer::single_shot(std::time::Duration::from_millis(250), move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let window = ui.window();
+        if let Some((scale, screen)) =
+            window.with_winit_window(|w| (w.scale_factor(), current_screen(w)))
+        {
+            rescale(window, scale, screen);
+        }
+    });
+}
+
 /// Makes the window and everything in it [`UI_SCALE`] larger: sets the scale factor Slint's winit
 /// backend draws with (`SLINT_SCALE_FACTOR`), before the window exists. A factor the player set
-/// stays. The factor is fixed for the window, also when it is moved to another screen.
+/// stays. The factor of the primary screen starts the window; [`follow_screen_scale`] corrects it
+/// for the screen the window is on, and when it moves to another screen.
 pub fn apply_ui_scale() {
     if std::env::var_os("SLINT_SCALE_FACTOR").is_some() {
+        PLAYER_SCALE.store(true, Ordering::Relaxed);
         return;
     }
     #[cfg(windows)]
@@ -115,6 +195,7 @@ pub fn close_action(stage: i32, launcher_view: i32, unapplied_changes: bool) -> 
 }
 
 pub fn wire(ui: &App) {
+    follow_screen_scale(ui);
     let chrome = ui.global::<Chrome>();
     let weak = ui.as_weak();
     chrome.on_drag(move || {
@@ -254,6 +335,22 @@ mod tests {
         // 125% on full HD would not fit 1.5: it settles where the window fits.
         let scaled = ui_scale(1.25, (1920.0, 1080.0));
         assert!(scaled >= 1.25 && scaled < 1.5, "{scaled}");
+    }
+
+    #[test]
+    fn each_screen_gets_the_factor_that_suits_it() {
+        // 100% on full HD and 200% on 4K draw the window at 1.2 and 2.4, the same logical size.
+        let (full_hd, uhd) = (
+            ui_scale(1.0, (1920.0, 1080.0)),
+            ui_scale(2.0, (3840.0, 2160.0)),
+        );
+        assert!((full_hd - 1.2).abs() < 1e-9 && (uhd - 2.4).abs() < 1e-9);
+        assert!(needs_rescale(full_hd, uhd));
+        // The same screen again changes nothing, and a small difference is not worth a redraw.
+        assert!(!needs_rescale(full_hd, ui_scale(1.0, (1920.0, 1080.0))));
+        assert!(!needs_rescale(1.2, 1.205));
+        // A small screen keeps its system factor, which is below what the big one wants.
+        assert!(needs_rescale(uhd, ui_scale(1.0, (1366.0, 768.0))));
     }
 
     #[cfg(windows)]
