@@ -954,9 +954,9 @@ fn spawn_game_install(ui: &App, state: &State) {
             },
         );
         install_state.write(&state_path)?;
-        // The channel folder shows the new version, the exe last. An interruption here is finished
-        // from the kept versions at the next start.
-        versions::sync_view(&folder, game, channel, &installed.version)
+        // The channel folder is pointed at the new version. An interruption here is finished from
+        // the kept versions at the next start.
+        versions::point_channel(&folder, game, channel, &installed.version)
             .map_err(|error| DeliveryError::Io(std::io::Error::other(error.to_string())))?;
         match versions::prune(&folder, game, &install_state) {
             Ok(removed) if !removed.is_empty() => log::info(

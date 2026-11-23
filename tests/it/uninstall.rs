@@ -364,6 +364,39 @@ fn a_junction_inside_the_data_root_is_not_followed() {
     );
 }
 
+/// The channel folders of a game folder are junctions: an uninstall removes them as links, and a
+/// version folder outside the data root that one points at is not entered.
+#[cfg(windows)]
+#[test]
+fn the_channel_junctions_of_a_game_folder_are_removed_and_not_entered() {
+    let sandbox = Sandbox::installed();
+    let outside = tempfile::tempdir().unwrap();
+    let version = outside.path().join("genonline_zerohour@1");
+    fs::create_dir_all(&version).unwrap();
+    fs::write(version.join("genonline_zerohour.exe"), b"exe").unwrap();
+    let game_folder = sandbox.root().join("zerohour");
+    fs::create_dir_all(game_folder.join("versions").join("genonline_zerohour@2")).unwrap();
+    generals_online_prototype::junction::create(&game_folder.join("live"), &version).unwrap();
+    generals_online_prototype::junction::create(
+        &game_folder.join("test"),
+        &game_folder.join("versions").join("genonline_zerohour@2"),
+    )
+    .unwrap();
+    let entry = FakeEntry::present();
+    let machine = FakeMachine::idle(sandbox.aside.path());
+    let outcome = perform(
+        &interactive(),
+        &sandbox.removal(&entry, &machine),
+        &FakePrompt::answering(Some(true)),
+    );
+    assert_eq!(outcome, Outcome::Removed);
+    assert!(!sandbox.root().exists());
+    assert_eq!(
+        fs::read(version.join("genonline_zerohour.exe")).unwrap(),
+        b"exe"
+    );
+}
+
 /// The deletion guard: a data root that does not look like ours refuses the whole uninstall.
 #[test]
 fn a_data_root_that_is_not_ours_is_refused() {

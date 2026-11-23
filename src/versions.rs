@@ -1,15 +1,16 @@
-//! Client versions, channel views and the state of a game folder (`docs/CLIENT_LAYOUT.md`).
+//! Client versions, channel folders and the state of a game folder (`docs/CLIENT_LAYOUT.md`).
 //!
 //! A release installs into `versions\genonline_<game>@<release>\` as the full tree of its
-//! manifest. The folders `live\` and `test\` are views: each file in them is a hard link to the
-//! file of one version, and the client exe is linked last. A marker names the version an update is
-//! linking, so an interrupted update is finished from `versions\` with no network. The launcher
-//! keeps the versions the channels point at and the newest others, up to [`KEPT`] in all.
+//! manifest. The folders `live\` and `test\` are junctions to one of those folders, so a switch or
+//! an update only points the junction somewhere else, and no exe file is ever one file in two
+//! folders a game starts from. A marker names the version a change is pointing at, so a change
+//! that stopped is finished from `versions\` with no network. The launcher keeps the versions the
+//! channels point at and the newest others, up to [`KEPT`] in all.
 
 use crate::{
     delivery::{FileEntry, Marker},
     detect::Game,
-    fsutil, layout,
+    fsutil, junction, layout, log,
     settings::json::Channel,
 };
 use serde::{Deserialize, Serialize};
@@ -22,10 +23,8 @@ use std::{
 /// Written last into a version folder: the release, its pointer sequence and its files. A folder
 /// without it is not a whole version.
 pub const INDEX_FILE: &str = ".release.json";
-/// In a channel folder: the version it shows.
+/// In a channel folder that is a copy: the version it shows.
 pub const VIEW_FILE: &str = ".view.json";
-/// In a channel folder while an update links a version into it.
-pub const SYNC_FILE: &str = ".view-update.json";
 /// How many client versions of a game are kept, counting the ones the channels point at.
 pub const KEPT: usize = 3;
 
@@ -178,7 +177,8 @@ fn place_with(
 }
 
 /// Puts a copy of `from` at `to`, through `<to>.gdl` and one rename. Returns false, the file is
-/// never a link.
+/// never a link. The client exe is placed this way between version folders: no exe file is one
+/// file in two folders.
 pub fn place_copy(from: &Path, to: &Path) -> io::Result<bool> {
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent)?;
@@ -191,57 +191,6 @@ pub fn place_copy(from: &Path, to: &Path) -> io::Result<bool> {
         return Err(error);
     }
     Ok(false)
-}
-
-/// The two files hold the same bytes.
-fn same_bytes(a: &Path, b: &Path) -> bool {
-    fs::metadata(a)
-        .and_then(|a| fs::metadata(b).map(|b| a.len() == b.len()))
-        .unwrap_or(false)
-        && matches!(
-            (fsutil::sha256_file_hex_upper(a), fsutil::sha256_file_hex_upper(b)),
-            (Ok(a), Ok(b)) if a == b
-        )
-}
-
-/// The files below `root` as `/` separated relative paths, sorted. The bookkeeping files, the
-/// partial downloads and the replaced exes are left out, and so is anything that is not a plain
-/// file or folder.
-pub fn files_below(root: &Path) -> io::Result<Vec<String>> {
-    fn walk(folder: &Path, prefix: &str, out: &mut Vec<String>) -> io::Result<()> {
-        for entry in fs::read_dir(folder)?.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let relative = if prefix.is_empty() {
-                name.clone()
-            } else {
-                format!("{prefix}/{name}")
-            };
-            let kind = entry.file_type()?;
-            if kind.is_symlink() {
-                continue;
-            }
-            if kind.is_dir() {
-                walk(&entry.path(), &relative, out)?;
-            } else if prefix.is_empty()
-                && [INDEX_FILE, VIEW_FILE, SYNC_FILE].contains(&name.as_str())
-            {
-                continue;
-            } else if let Some(extension) = Path::new(&name).extension()
-                && [layout::DOWNLOAD_SUFFIX, layout::REPLACED_SUFFIX]
-                    .iter()
-                    .any(|suffix| extension.eq_ignore_ascii_case(suffix))
-            {
-                continue;
-            } else {
-                out.push(relative);
-            }
-        }
-        Ok(())
-    }
-    let mut out = Vec::new();
-    walk(root, "", &mut out)?;
-    out.sort();
-    Ok(out)
 }
 
 #[derive(Debug)]
@@ -280,13 +229,12 @@ pub enum ViewState {
 }
 
 #[derive(Serialize, Deserialize)]
-struct SyncMarker {
-    /// The version folder the update links.
+struct Pending {
+    /// The version folder the channel is being pointed at.
     target: String,
-    /// The version the view showed before, whose files that are gone from the target go too.
-    from: Option<String>,
 }
 
+/// What a channel folder that is a copy says about itself, since it has no target to read.
 #[derive(Serialize, Deserialize)]
 struct ViewMarker {
     version: String,
@@ -300,158 +248,176 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
     fsutil::atomic_write(path, &serde_json::to_vec(value).map_err(io::Error::other)?)
 }
 
-/// The version folder name a channel folder shows, `None` when it shows none.
+/// `<game folder>\.channel-<live|test>.json`: present from the start of a change of the channel
+/// folder to its end. It names the version, so a stop in between is finished from `versions\`
+/// with no network. It is beside the channel folders, because a channel folder is a junction and
+/// its folder is a version.
+pub fn pending_file(root: &Path, channel: Channel) -> PathBuf {
+    root.join(format!(
+        ".channel-{}.json",
+        crate::delivery::channel_name(channel)
+    ))
+}
+
+/// The version folder name a channel folder shows, `None` when it shows none. A junction names
+/// its target, a copy says it in its marker.
 pub fn shown_version(root: &Path, channel: Channel) -> Option<String> {
-    read_json::<ViewMarker>(&layout::channel_folder(root, channel).join(VIEW_FILE))
-        .map(|marker| marker.version)
+    let view = layout::channel_folder(root, channel);
+    if let Some(target) = junction::target(&view) {
+        return target
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned());
+    }
+    read_json::<ViewMarker>(&view.join(VIEW_FILE)).map(|marker| marker.version)
 }
 
 /// Whether the channel folder is whole, interrupted or empty.
 pub fn view_state(root: &Path, game: Game, channel: Channel) -> ViewState {
-    let view = layout::channel_folder(root, channel);
-    if view.join(SYNC_FILE).is_file() {
+    if pending_file(root, channel).is_file() {
         ViewState::Interrupted
-    } else if view.join(game.client_exe()).is_file() {
+    } else if layout::channel_folder(root, channel)
+        .join(game.client_exe())
+        .is_file()
+    {
         ViewState::Ready
     } else {
         ViewState::Missing
     }
 }
 
-/// The two files look the same: one size and one write time, as a file and its hard link do.
-fn looks_the_same(a: &Path, b: &Path) -> bool {
-    match (fs::metadata(a), fs::metadata(b)) {
-        (Ok(a), Ok(b)) => {
-            a.len() == b.len()
-                && a.modified()
-                    .ok()
-                    .is_some_and(|time| Some(time) == b.modified().ok())
-        }
-        _ => false,
+/// How a channel folder shows its version.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// A junction to the version folder.
+    Junction,
+    /// A copy of the version, where the volume has no junctions (FAT32, exFAT, many network shares).
+    Copy,
+}
+
+/// Removes a channel folder or its temporary twin: a junction as the link it is, a plain folder
+/// (a copy the launcher made) with what is in it. Never what a junction points at.
+fn remove_view(path: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+        Ok(_) if junction::is_link(path) => junction::remove(path),
+        Ok(_) => fs::remove_dir_all(path),
     }
 }
 
-/// What a sync of a view did.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SyncReport {
-    /// Files linked or copied into the view.
-    pub placed: usize,
-    /// Files that were there already.
-    pub kept: usize,
-    /// Files of the version shown before that the new one does not have.
-    pub removed: usize,
+/// Copies a whole version into `to`, without its index, its leftovers and any link.
+fn copy_version(from: &Path, to: &Path, top: bool) -> io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)?.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let kind = entry.file_type()?;
+        let leftover = Path::new(&name).extension().is_some_and(|extension| {
+            [layout::DOWNLOAD_SUFFIX, layout::REPLACED_SUFFIX]
+                .iter()
+                .any(|suffix| extension.eq_ignore_ascii_case(suffix))
+        });
+        if kind.is_symlink() || leftover || (top && name == INDEX_FILE) {
+            continue;
+        }
+        if kind.is_dir() {
+            copy_version(&entry.path(), &to.join(&name), false)?;
+        } else {
+            fs::copy(entry.path(), to.join(&name))?;
+        }
+    }
+    Ok(())
 }
 
-/// Makes `<root>\<live or test>` show the version folder `target_name` of `versions\`: every
-/// file that differs is linked from it, the files of the version shown before that are gone from it
-/// are removed, and the client exe goes last. A marker is there from the start until the end, so an
-/// interrupted sync is finished by [`repair_view`] with no network.
-pub fn sync_view(
+/// Makes `<root>\<live or test>` show the version folder `target_name` of `versions\`: a
+/// junction to it, made under a temporary name and put in place of the old one, so a switch or an
+/// update leaves the old folder in `versions\` as it was. Where the volume has no junctions the
+/// version is copied instead, and that is logged. The version must be whole, and the exe path of
+/// the channel is the same before and after.
+pub fn point_channel(
     root: &Path,
     game: Game,
     channel: Channel,
     target_name: &str,
-) -> Result<SyncReport, ViewError> {
+) -> Result<Mode, ViewError> {
+    point_channel_with(root, game, channel, target_name, &junction::create, &|| {
+        Ok(())
+    })
+}
+
+/// [`point_channel`] with the junction maker and a step between the removal of the old folder and
+/// the rename of the new one, which a test can fail to stand for a crash.
+fn point_channel_with(
+    root: &Path,
+    _game: Game,
+    channel: Channel,
+    target_name: &str,
+    make_junction: &dyn Fn(&Path, &Path) -> io::Result<()>, // (link, target)
+    after_removal: &dyn Fn() -> io::Result<()>,
+) -> Result<Mode, ViewError> {
     let target = layout::versions_dir(root).join(target_name);
     if Index::read(&target).is_none() {
         return Err(ViewError::VersionMissing(target_name.to_owned()));
     }
-    let view = layout::channel_folder(root, channel);
-    fs::create_dir_all(&view)?;
-    // An update that was interrupted keeps the version the view showed before it.
-    let from = read_json::<SyncMarker>(&view.join(SYNC_FILE))
-        .and_then(|marker| marker.from)
-        .or_else(|| shown_version(root, channel));
     write_json(
-        &view.join(SYNC_FILE),
-        &SyncMarker {
+        &pending_file(root, channel),
+        &Pending {
             target: target_name.to_owned(),
-            from: from.clone(),
         },
     )?;
-
-    let wanted = files_below(&target)?;
-    let exe = game.client_exe();
-    let (mut exes, others): (Vec<&String>, Vec<&String>) = wanted
-        .iter()
-        .partition(|path| path.to_ascii_lowercase().ends_with(".exe"));
-    // Every other exe goes before the client exe, which is the very last.
-    exes.sort_by_key(|path| path.eq_ignore_ascii_case(&exe));
-    let mut report = SyncReport::default();
-    let mut link = |relative: &str| -> Result<(), ViewError> {
-        let (source, destination) = (target.join(relative), view.join(relative));
-        fsutil::ensure_no_reparse_below(&view, &destination)
-            .map_err(|error| io::Error::other(error.to_string()))?;
-        // The bootstrapper refuses a client exe that Windows already runs from another path, which
-        // two hard links of one file are, so the exe is a copy and is compared by its bytes.
-        let client_exe = relative.eq_ignore_ascii_case(&exe);
-        let same = if client_exe {
-            same_bytes(&source, &destination)
-        } else {
-            looks_the_same(&source, &destination)
-        };
-        if same {
-            report.kept += 1;
-        } else if client_exe {
-            place_copy(&source, &destination)?;
-            report.placed += 1;
-        } else {
-            place(&source, &destination)?;
-            report.placed += 1;
+    let view = layout::channel_folder(root, channel);
+    let staging = view.with_file_name(format!(
+        "{}.new",
+        view.file_name().unwrap_or_default().to_string_lossy()
+    ));
+    remove_view(&staging)?;
+    let mode = match make_junction(&staging, &target) {
+        Ok(()) => Mode::Junction,
+        Err(error) => {
+            log::warning(
+                "Layout",
+                &format!(
+                    "{} cannot be a junction ({error}), so the version is copied there",
+                    view.display()
+                ),
+            );
+            remove_view(&staging)?;
+            let copied = copy_version(&target, &staging, true).and_then(|()| {
+                write_json(
+                    &staging.join(VIEW_FILE),
+                    &ViewMarker {
+                        version: target_name.to_owned(),
+                    },
+                )
+            });
+            if let Err(error) = copied {
+                let _ = remove_view(&staging);
+                return Err(error.into());
+            }
+            Mode::Copy
         }
-        Ok(())
     };
-    for relative in &others {
-        link(relative)?;
-    }
-    // The files only the version before had: gone before the exe is replaced.
-    let keep: HashSet<String> = wanted
-        .iter()
-        .map(|path| path.to_ascii_lowercase())
-        .collect();
-    if let Some(previous) = from.filter(|previous| previous != target_name) {
-        let before = layout::versions_dir(root).join(previous);
-        for relative in files_below(&before).unwrap_or_default() {
-            if keep.contains(&relative.to_ascii_lowercase()) {
-                continue;
-            }
-            let path = view.join(&relative);
-            if fsutil::ensure_no_reparse_below(&view, &path).is_ok()
-                && fs::remove_file(&path).is_ok()
-            {
-                report.removed += 1;
-            }
-        }
-    }
-    for relative in &exes {
-        link(relative)?;
-    }
-    write_json(
-        &view.join(VIEW_FILE),
-        &ViewMarker {
-            version: target_name.to_owned(),
-        },
-    )?;
-    fs::remove_file(view.join(SYNC_FILE))?;
-    Ok(report)
+    remove_view(&view)?;
+    after_removal()?;
+    fs::rename(&staging, &view)?;
+    fs::remove_file(pending_file(root, channel))?;
+    Ok(mode)
 }
 
-/// Finishes the update a channel folder was left in, from `versions\` and with no network.
+/// Finishes the change a channel folder was left in, from `versions\` and with no network.
 /// Returns whether there was one.
 pub fn repair_view(root: &Path, game: Game, channel: Channel) -> Result<bool, ViewError> {
-    let view = layout::channel_folder(root, channel);
-    let Some(marker) = read_json::<SyncMarker>(&view.join(SYNC_FILE)) else {
-        // A marker that cannot be read is a sync that stopped while it wrote it.
-        if view.join(SYNC_FILE).is_file() {
-            return match shown_version(root, channel) {
-                Some(version) => sync_view(root, game, channel, &version).map(|_| true),
-                None => Err(ViewError::VersionMissing(String::new())),
-            };
-        }
+    let pending = pending_file(root, channel);
+    if !pending.is_file() {
         return Ok(false);
-    };
-    sync_view(root, game, channel, &marker.target)?;
-    Ok(true)
+    }
+    // A marker that cannot be read is a change that stopped while it wrote it.
+    let target = read_json::<Pending>(&pending)
+        .map(|pending| pending.target)
+        .or_else(|| shown_version(root, channel));
+    match target {
+        Some(target) => point_channel(root, game, channel, &target).map(|_| true),
+        None => Err(ViewError::VersionMissing(String::new())),
+    }
 }
 
 /// The files of the whole versions in `versions\` other than `except`, by hash, for an install
@@ -487,9 +453,10 @@ pub fn prune(root: &Path, game: Game, state: &State) -> io::Result<Vec<String>> 
         if let Some(marker) = state.get(channel) {
             pinned.insert(client_folder_name(game, &marker.release));
         }
-        let view = layout::channel_folder(root, channel);
         pinned.extend(shown_version(root, channel));
-        pinned.extend(read_json::<SyncMarker>(&view.join(SYNC_FILE)).map(|marker| marker.target));
+        pinned.extend(
+            read_json::<Pending>(&pending_file(root, channel)).map(|pending| pending.target),
+        );
     }
     let prefix = format!("{}{}", game.version_name(), layout::VERSION_SEPARATOR);
     let name_of = |version: &Version| {
@@ -576,170 +543,6 @@ mod tests {
     const EXE: &str = "genonline_zerohour.exe";
 
     #[test]
-    fn a_view_links_the_files_of_a_version_and_follows_its_changes() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        version(
-            root,
-            "1",
-            1,
-            &[(EXE, "exe1"), ("a.dll", "a"), ("sub/b.dat", "b")],
-        );
-        let report = sync_view(root, GAME, Channel::Live, &name("1")).unwrap();
-        assert_eq!(
-            report,
-            SyncReport {
-                placed: 3,
-                kept: 0,
-                removed: 0
-            }
-        );
-        let live = root.join("live");
-        assert_eq!(read(live.join(EXE)), "exe1");
-        assert_eq!(read(live.join("sub").join("b.dat")), "b");
-        assert_eq!(shown_version(root, Channel::Live), Some(name("1")));
-        assert!(!live.join(SYNC_FILE).exists());
-        assert_eq!(view_state(root, GAME, Channel::Live), ViewState::Ready);
-
-        // The same version again changes nothing.
-        let again = sync_view(root, GAME, Channel::Live, &name("1")).unwrap();
-        assert_eq!(
-            again,
-            SyncReport {
-                placed: 0,
-                kept: 3,
-                removed: 0
-            }
-        );
-
-        // The next version: a changed exe, a new file, a file that is gone. The folder stays.
-        version(
-            root,
-            "2",
-            2,
-            &[(EXE, "exe2"), ("a.dll", "a"), ("c.dll", "c")],
-        );
-        // A file the install linked from the version before is the same file in the next view.
-        let shared = root.join("versions").join(name("2")).join("a.dll");
-        fs::remove_file(&shared).unwrap();
-        fs::hard_link(root.join("versions").join(name("1")).join("a.dll"), shared).unwrap();
-        let report = sync_view(root, GAME, Channel::Live, &name("2")).unwrap();
-        assert_eq!(
-            report,
-            SyncReport {
-                placed: 2,
-                kept: 1,
-                removed: 1
-            }
-        );
-        assert_eq!(read(live.join(EXE)), "exe2");
-        assert_eq!(read(live.join("c.dll")), "c");
-        assert!(!live.join("sub").join("b.dat").exists());
-        // The old version is still whole.
-        assert_eq!(
-            read(root.join("versions").join(name("1")).join(EXE)),
-            "exe1"
-        );
-    }
-
-    #[test]
-    fn the_view_is_a_hard_link_and_the_test_folder_is_made_when_it_is_first_synced() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let folder = version(root, "1", 1, &[(EXE, "exe1"), ("a.dll", "dll1")]);
-        assert!(!root.join("test").exists());
-        sync_view(root, GAME, Channel::Test, &name("1")).unwrap();
-        // A write through the version shows in the view, which a copy would not.
-        write_through(&folder.join("a.dll"), b"DLL1");
-        assert_eq!(read(root.join("test").join("a.dll")), "DLL1");
-        assert!(
-            !root.join("live").exists(),
-            "a channel switch changes nothing on disk"
-        );
-    }
-
-    /// Overwrites the first bytes of a file in place, so every hard link of it shows the change.
-    fn write_through(path: &Path, bytes: &[u8]) {
-        let mut file = fs::OpenOptions::new().write(true).open(path).unwrap();
-        std::io::Write::write_all(&mut file, bytes).unwrap();
-    }
-
-    /// The bootstrapper starts a client exe protected from one path only: Windows shares the image
-    /// of a hard linked exe and the bootstrapper refuses it from a second path (two roots of one
-    /// version, measured with the published release). So the client exe of a view is a copy of its
-    /// own, while every other file stays a link.
-    #[test]
-    fn the_client_exe_of_a_view_is_a_copy_and_every_other_file_is_a_link() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let folder = version(
-            root,
-            "1",
-            1,
-            &[
-                (EXE, "exe1"),
-                ("genonline_zerohour_protected.exe", "boot"),
-                ("a.dll", "dll1"),
-            ],
-        );
-        // The same version in both channels, as after a test release is promoted to live.
-        sync_view(root, GAME, Channel::Live, &name("1")).unwrap();
-        sync_view(root, GAME, Channel::Test, &name("1")).unwrap();
-        let (live, test) = (root.join("live"), root.join("test"));
-        for view in [&live, &test] {
-            assert_eq!(read(view.join(EXE)), "exe1");
-        }
-        // A write through any copy of the exe reaches none of the others.
-        write_through(&live.join(EXE), b"LIVE");
-        assert_eq!(read(test.join(EXE)), "exe1");
-        assert_eq!(
-            read(folder.join(EXE)),
-            "exe1",
-            "versions does not share the view's exe"
-        );
-        write_through(&test.join(EXE), b"TEST");
-        assert_eq!(read(live.join(EXE)), "LIVE");
-        assert_eq!(read(folder.join(EXE)), "exe1");
-        // Every other file is one file, the protected exe too.
-        write_through(&folder.join("a.dll"), b"DLL1");
-        write_through(&folder.join("genonline_zerohour_protected.exe"), b"BOOT");
-        for view in [&live, &test] {
-            assert_eq!(read(view.join("a.dll")), "DLL1");
-            assert_eq!(read(view.join("genonline_zerohour_protected.exe")), "BOOT");
-        }
-    }
-
-    #[test]
-    fn a_copied_exe_is_compared_by_its_bytes_and_replaced_when_they_differ() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        version(root, "1", 1, &[(EXE, "exe1"), ("a.dll", "dll1")]);
-        sync_view(root, GAME, Channel::Live, &name("1")).unwrap();
-        // The same version again: the exe is the same bytes, so nothing is copied.
-        let again = sync_view(root, GAME, Channel::Live, &name("1")).unwrap();
-        assert_eq!(
-            again,
-            SyncReport {
-                placed: 0,
-                kept: 2,
-                removed: 0
-            }
-        );
-        // A changed exe of the view is put back, and a same size one too.
-        fs::write(root.join("live").join(EXE), "exeX").unwrap();
-        let fixed = sync_view(root, GAME, Channel::Live, &name("1")).unwrap();
-        assert_eq!(
-            fixed,
-            SyncReport {
-                placed: 1,
-                kept: 1,
-                removed: 0
-            }
-        );
-        assert_eq!(read(root.join("live").join(EXE)), "exe1");
-    }
-
-    #[test]
     fn a_volume_that_cannot_link_gets_copies() {
         let dir = tempfile::tempdir().unwrap();
         let from = dir.path().join("from.bin");
@@ -756,54 +559,113 @@ mod tests {
         assert!(place(&from, &linked).unwrap());
     }
 
+    /// Overwrites the first bytes of a file in place, so every hard link of it shows the change.
+    fn write_through(path: &Path, bytes: &[u8]) {
+        let mut file = fs::OpenOptions::new().write(true).open(path).unwrap();
+        std::io::Write::write_all(&mut file, bytes).unwrap();
+    }
+
     #[test]
-    fn the_exe_goes_last_and_an_interrupted_update_is_finished_without_the_network() {
+    fn a_channel_is_a_junction_to_its_version() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        version(
-            root,
-            "1",
-            1,
-            &[(EXE, "exe1"), ("a.dll", "a1"), ("old.dll", "o")],
-        );
-        sync_view(root, GAME, Channel::Live, &name("1")).unwrap();
-        version(
-            root,
-            "2",
-            2,
-            &[
-                (EXE, "exe2"),
-                ("a.dll", "a2"),
-                ("b.dll", "b2"),
-                ("z.exe", "z2"),
-            ],
+        let folder = version(root, "1", 1, &[(EXE, "exe1"), ("sub/a.dll", "dll1")]);
+        assert!(!root.join("live").exists());
+        assert_eq!(
+            point_channel(root, GAME, Channel::Live, &name("1")).unwrap(),
+            Mode::Junction
         );
         let live = root.join("live");
-        // The update stops at the last file: the client exe cannot be replaced.
-        fs::create_dir_all(live.join(format!("{EXE}.gdl"))).unwrap();
-        assert!(sync_view(root, GAME, Channel::Live, &name("2")).is_err());
+        assert!(junction::is_link(&live));
+        assert_eq!(read(live.join(EXE)), "exe1");
+        assert_eq!(read(live.join("sub").join("a.dll")), "dll1");
+        assert_eq!(shown_version(root, Channel::Live), Some(name("1")));
+        assert_eq!(view_state(root, GAME, Channel::Live), ViewState::Ready);
+        assert!(!pending_file(root, Channel::Live).exists());
+        assert!(!root.join("live.new").exists());
+        // The folder is the version: a write through one is a write in the other.
+        write_through(&live.join("sub").join("a.dll"), b"DLL1");
+        assert_eq!(read(folder.join("sub").join("a.dll")), "DLL1");
+        // The test folder is made when the test channel is first pointed.
+        assert!(!root.join("test").exists());
+        assert_eq!(view_state(root, GAME, Channel::Test), ViewState::Missing);
+    }
+
+    #[test]
+    fn two_channels_on_one_version_see_one_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let folder = version(root, "1", 1, &[(EXE, "exe1")]);
+        point_channel(root, GAME, Channel::Live, &name("1")).unwrap();
+        point_channel(root, GAME, Channel::Test, &name("1")).unwrap();
+        // Both are junctions to the folder, so no exe file is shared by two folders: there is
+        // one folder, and Windows reports its real path for both.
+        for channel in ["live", "test"] {
+            assert_eq!(
+                junction::target(&root.join(channel))
+                    .unwrap()
+                    .canonicalize()
+                    .unwrap(),
+                folder.canonicalize().unwrap()
+            );
+        }
+        write_through(&root.join("live").join(EXE), b"EXE1");
+        assert_eq!(read(root.join("test").join(EXE)), "EXE1");
+    }
+
+    #[test]
+    fn a_switch_retargets_the_junction_and_leaves_both_versions_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let one = version(root, "1", 1, &[(EXE, "exe1"), ("old.dll", "o")]);
+        let two = version(root, "2", 2, &[(EXE, "exe2"), ("new.dll", "n")]);
+        point_channel(root, GAME, Channel::Live, &name("1")).unwrap();
+        point_channel(root, GAME, Channel::Live, &name("2")).unwrap();
+        let live = root.join("live");
+        assert_eq!(read(live.join(EXE)), "exe2");
+        assert!(live.join("new.dll").is_file() && !live.join("old.dll").exists());
+        assert_eq!(shown_version(root, Channel::Live), Some(name("2")));
+        // Replacing the junction removed the link and nothing of what it pointed at.
+        assert_eq!(read(one.join(EXE)), "exe1");
+        assert_eq!(read(one.join("old.dll")), "o");
+        assert!(Index::read(&one).is_some() && Index::read(&two).is_some());
+        // The same version again is fine, and a switch back too.
+        point_channel(root, GAME, Channel::Live, &name("2")).unwrap();
+        point_channel(root, GAME, Channel::Live, &name("1")).unwrap();
+        assert_eq!(read(live.join(EXE)), "exe1");
+        assert_eq!(read(two.join(EXE)), "exe2");
+    }
+
+    #[test]
+    fn a_crash_between_the_removal_and_the_rename_is_finished_without_the_network() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let one = version(root, "1", 1, &[(EXE, "exe1")]);
+        version(root, "2", 2, &[(EXE, "exe2")]);
+        point_channel(root, GAME, Channel::Live, &name("1")).unwrap();
+        let crashed = point_channel_with(
+            root,
+            GAME,
+            Channel::Live,
+            &name("2"),
+            &junction::create,
+            &|| Err(io::Error::other("the power went")),
+        );
+        assert!(matches!(crashed, Err(ViewError::Io(_))));
+        // The old junction is gone, the new one waits under its temporary name, the marker names
+        // the version, and Play is not allowed.
+        assert!(!root.join("live").exists());
+        assert!(junction::is_link(&root.join("live.new")));
         assert_eq!(
             view_state(root, GAME, Channel::Live),
             ViewState::Interrupted
         );
-        // Everything but the client exe is already new, and the exe is the old one.
-        assert_eq!(read(live.join("a.dll")), "a2");
-        assert_eq!(read(live.join("b.dll")), "b2");
-        assert_eq!(
-            read(live.join("z.exe")),
-            "z2",
-            "other exes go before the client exe"
-        );
-        assert_eq!(read(live.join(EXE)), "exe1");
-        assert!(!live.join("old.dll").exists());
-        assert_eq!(shown_version(root, Channel::Live), Some(name("1")));
-
-        // The obstacle is gone and the repair needs only the folders on disk.
-        fs::remove_dir(live.join(format!("{EXE}.gdl"))).unwrap();
+        // The repair needs the folders on disk and nothing else.
         assert!(repair_view(root, GAME, Channel::Live).unwrap());
         assert_eq!(view_state(root, GAME, Channel::Live), ViewState::Ready);
-        assert_eq!(read(live.join(EXE)), "exe2");
-        assert_eq!(shown_version(root, Channel::Live), Some(name("2")));
+        assert_eq!(read(root.join("live").join(EXE)), "exe2");
+        assert!(!root.join("live.new").exists());
+        assert_eq!(read(one.join(EXE)), "exe1", "the old version is whole");
         assert!(
             !repair_view(root, GAME, Channel::Live).unwrap(),
             "nothing left to do"
@@ -811,19 +673,36 @@ mod tests {
     }
 
     #[test]
+    fn a_first_install_that_stopped_before_the_rename_is_finished_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        version(root, "1", 1, &[(EXE, "exe1")]);
+        let crashed = point_channel_with(
+            root,
+            GAME,
+            Channel::Test,
+            &name("1"),
+            &junction::create,
+            &|| Err(io::Error::other("stop")),
+        );
+        assert!(crashed.is_err());
+        assert_eq!(
+            view_state(root, GAME, Channel::Test),
+            ViewState::Interrupted
+        );
+        assert!(repair_view(root, GAME, Channel::Test).unwrap());
+        assert_eq!(read(root.join("test").join(EXE)), "exe1");
+    }
+
+    #[test]
     fn a_repair_without_its_version_asks_for_the_network() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         version(root, "1", 1, &[(EXE, "exe1")]);
-        sync_view(root, GAME, Channel::Live, &name("1")).unwrap();
-        let live = root.join("live");
-        fs::write(
-            live.join(SYNC_FILE),
-            serde_json::to_vec(&SyncMarker {
-                target: name("2"),
-                from: Some(name("1")),
-            })
-            .unwrap(),
+        point_channel(root, GAME, Channel::Live, &name("1")).unwrap();
+        write_json(
+            &pending_file(root, Channel::Live),
+            &Pending { target: name("2") },
         )
         .unwrap();
         assert!(matches!(
@@ -834,37 +713,88 @@ mod tests {
         let half = version(root, "2", 2, &[(EXE, "exe2")]);
         fs::remove_file(half.join(INDEX_FILE)).unwrap();
         assert!(repair_view(root, GAME, Channel::Live).is_err());
-        assert_eq!(read(live.join(EXE)), "exe1");
+        assert_eq!(
+            read(root.join("live").join(EXE)),
+            "exe1",
+            "the old junction still stands"
+        );
     }
 
     #[test]
-    fn the_players_files_in_the_view_and_custom_are_left_alone() {
+    fn where_junctions_fail_the_version_is_copied_and_a_later_switch_uses_a_junction() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        fs::create_dir_all(root.join("custom")).unwrap();
-        fs::write(root.join("custom").join("mine.gpk"), "mine").unwrap();
-        version(root, "1", 1, &[(EXE, "exe1"), ("a.dll", "a")]);
-        sync_view(root, GAME, Channel::Live, &name("1")).unwrap();
-        fs::write(root.join("live").join("notes.txt"), "mine too").unwrap();
+        let one = version(root, "1", 1, &[(EXE, "exe1"), ("sub/a.dll", "dll1")]);
         version(root, "2", 2, &[(EXE, "exe2")]);
-        sync_view(root, GAME, Channel::Live, &name("2")).unwrap();
-        let kept: Vec<String> = ["custom/mine.gpk", "live/notes.txt"]
-            .iter()
-            .map(|path| read(root.join(path)))
-            .collect();
-        assert_eq!(kept, ["mine", "mine too"]);
-        assert!(!root.join("live").join("a.dll").exists());
+        let no_junctions = |_: &Path, _: &Path| Err(io::Error::other("not an NTFS volume"));
+        let mode = point_channel_with(
+            root,
+            GAME,
+            Channel::Live,
+            &name("1"),
+            &no_junctions,
+            &|| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(mode, Mode::Copy);
+        let live = root.join("live");
+        assert!(!junction::is_link(&live) && live.is_dir());
+        assert_eq!(read(live.join(EXE)), "exe1");
+        assert_eq!(read(live.join("sub").join("a.dll")), "dll1");
+        assert!(
+            !live.join(INDEX_FILE).exists(),
+            "the index stays in versions"
+        );
+        assert_eq!(shown_version(root, Channel::Live), Some(name("1")));
+        assert_eq!(view_state(root, GAME, Channel::Live), ViewState::Ready);
+        // It is a copy: a write in it does not reach the version.
+        write_through(&live.join(EXE), b"EXEX");
+        assert_eq!(read(one.join(EXE)), "exe1");
+        // The next switch removes the copy and makes a junction.
+        assert_eq!(
+            point_channel(root, GAME, Channel::Live, &name("2")).unwrap(),
+            Mode::Junction
+        );
+        assert!(junction::is_link(&live));
+        assert_eq!(read(live.join(EXE)), "exe2");
+        assert_eq!(read(one.join(EXE)), "exe1");
     }
 
     #[test]
-    fn files_below_leaves_out_the_bookkeeping() {
+    fn a_version_a_channel_points_at_is_never_pruned_and_keeps_what_was_dropped_in_it() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        let folder = version(root, "1", 1, &[(EXE, "e"), ("sub/a.dll", "a")]);
-        fs::write(folder.join("b.gdl"), "x").unwrap();
-        fs::write(folder.join("c.exe.old"), "x").unwrap();
-        fs::write(folder.join(VIEW_FILE), "{}").unwrap();
-        assert_eq!(files_below(&folder).unwrap(), [EXE, "sub/a.dll"]);
+        for n in 1..=6u64 {
+            version(root, &format!("r{n}"), n, &[(EXE, &format!("exe{n}"))]);
+        }
+        // Live shows the oldest version, whatever the state file says (it is empty here).
+        point_channel(root, GAME, Channel::Live, &name("r1")).unwrap();
+        fs::write(root.join("live").join("dropped.txt"), "the player's").unwrap();
+        let removed = prune(root, GAME, &State::default()).unwrap();
+        assert_eq!(removed, [name("r2"), name("r3"), name("r4")]);
+        let left: Vec<String> = list(root, GAME).into_iter().map(|v| v.release).collect();
+        assert_eq!(left, ["r6", "r5", "r1"]);
+        assert_eq!(read(root.join("live").join("dropped.txt")), "the player's");
+        assert_eq!(
+            read(root.join("versions").join(name("r1")).join("dropped.txt")),
+            "the player's"
+        );
+        assert_eq!(read(root.join("live").join(EXE)), "exe1");
+        // A version that a stopped change was pointing at stays too.
+        write_json(
+            &pending_file(root, Channel::Test),
+            &Pending { target: name("r5") },
+        )
+        .unwrap();
+        let mut state = State::default();
+        state.set(
+            Channel::Live,
+            Marker {
+                release: "r6".into(),
+                sequence: 6,
+            },
+        );
+        assert!(prune(root, GAME, &state).unwrap().is_empty());
     }
 
     #[test]
@@ -921,8 +851,8 @@ mod tests {
                 sequence: 6,
             },
         );
-        sync_view(root, GAME, Channel::Live, &name("r2")).unwrap();
-        sync_view(root, GAME, Channel::Test, &name("r6")).unwrap();
+        point_channel(root, GAME, Channel::Live, &name("r2")).unwrap();
+        point_channel(root, GAME, Channel::Test, &name("r6")).unwrap();
         let removed = prune(root, GAME, &state).unwrap();
         assert_eq!(removed, [name("r1"), name("r3"), name("r4")]);
         let left: Vec<String> = list(root, GAME).into_iter().map(|v| v.release).collect();
@@ -939,7 +869,7 @@ mod tests {
             version(root, &format!("r{n}"), n, &[(EXE, &format!("exe{n}"))]);
         }
         // The view shows r1 while the state already points at r5 (an update that stopped).
-        sync_view(root, GAME, Channel::Live, &name("r1")).unwrap();
+        point_channel(root, GAME, Channel::Live, &name("r1")).unwrap();
         let mut state = State::default();
         state.set(
             Channel::Live,

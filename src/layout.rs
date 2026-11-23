@@ -76,8 +76,8 @@ pub const CUSTOM_FOLDER: &str = "custom";
 /// Separates the name from the version in the name of a folder of `versions\`.
 pub const VERSION_SEPARATOR: char = '@';
 
-/// The live or the test folder of the game folder: a folder of hard links to one client version,
-/// the client folder and the Easy Anti-Cheat root of its channel.
+/// The live or the test folder of the game folder: a junction to one client version of
+/// `versions`, the client folder and the Easy Anti-Cheat root of its channel.
 pub fn channel_folder(game_folder: &Path, channel: Channel) -> PathBuf {
     game_folder.join(match channel {
         Channel::Live => LIVE_FOLDER,
@@ -113,11 +113,10 @@ pub fn split_version_folder(folder_name: &str) -> Option<(&str, &str)> {
 }
 
 /// Makes the folders of a game folder that are there from the start: `versions` and `custom`,
-/// empty, and the live folder. The test folder follows when the test channel is first installed.
+/// empty. A channel folder is a junction that appears when its channel is first installed.
 pub fn prepare_game_folder(game_folder: &Path) -> io::Result<()> {
     fs::create_dir_all(versions_dir(game_folder))?;
-    fs::create_dir_all(custom_dir(game_folder))?;
-    fs::create_dir_all(channel_folder(game_folder, Channel::Live))
+    fs::create_dir_all(custom_dir(game_folder))
 }
 
 /// The game folder that holds an installed client of `game` in its live or test folder: the
@@ -276,6 +275,10 @@ pub fn move_game_folder(
     if from == target {
         return Ok(target);
     }
+    // A junction names the folder it points at by path, so each channel is pointed again at the
+    // version it showed once the folder is in its new place.
+    let shown = [Channel::Live, Channel::Test]
+        .map(|channel| (channel, crate::versions::shown_version(&from, channel)));
     if fs::read_dir(&target).is_ok_and(|mut entries| entries.next().is_some()) {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
@@ -305,6 +308,17 @@ pub fn move_game_folder(
             }
         }
     }
+    for (channel, version) in shown {
+        let Some(version) = version else { continue };
+        if let Err(error) = crate::versions::point_channel(&target, game, channel, &version) {
+            crate::log::warning(
+                "Layout",
+                &format!(
+                    "The {channel:?} channel could not be pointed again after the move: {error}"
+                ),
+            );
+        }
+    }
     Ok(target)
 }
 
@@ -312,6 +326,10 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)?.flatten() {
         let target = to.join(entry.file_name());
+        // A junction is made again from the version it shows, never copied as a folder.
+        if entry.file_type()?.is_symlink() || crate::junction::is_link(&entry.path()) {
+            continue;
+        }
         if entry.file_type()?.is_dir() {
             copy_tree(&entry.path(), &target)?;
         } else {
@@ -338,6 +356,9 @@ fn remove_leftovers_in(folder: &Path, top: bool) -> usize {
         let Ok(kind) = entry.file_type() else {
             continue;
         };
+        if kind.is_symlink() || crate::junction::is_link(&path) {
+            continue;
+        }
         if kind.is_dir() {
             if top && entry.file_name().eq_ignore_ascii_case(CUSTOM_FOLDER) {
                 continue;
@@ -500,13 +521,15 @@ mod tests {
             assert_eq!(split_version_folder(bad), None, "{bad}");
         }
         prepare_game_folder(&root).unwrap();
-        for folder in ["live", "versions", "custom"] {
+        for folder in ["versions", "custom"] {
             assert!(root.join(folder).is_dir(), "{folder}");
         }
-        assert!(
-            !root.join("test").exists(),
-            "made when test is first chosen"
-        );
+        for folder in ["live", "test"] {
+            assert!(
+                !root.join(folder).exists(),
+                "{folder} is a junction made at its first install"
+            );
+        }
     }
 
     #[test]
@@ -533,6 +556,77 @@ mod tests {
         fs::create_dir_all(root.join("live")).unwrap();
         fs::write(root.join("live").join(&exe), b"exe").unwrap();
         assert_eq!(find(Channel::Live), Some(root.join("live")));
+    }
+
+    /// A game folder with one whole version, shown by the live channel.
+    fn game_folder_with_a_live_junction(root: &Path) -> PathBuf {
+        let name = crate::versions::client_folder_name(Game::ZeroHour, "r1");
+        let version = root.join("versions").join(&name);
+        fs::create_dir_all(version.join("data")).unwrap();
+        fs::write(version.join("genonline_zerohour.exe"), b"exe").unwrap();
+        fs::write(version.join("data").join("a.gpk"), b"pack").unwrap();
+        crate::versions::Index {
+            release: "r1".into(),
+            sequence: 1,
+            files: Vec::new(),
+        }
+        .write(&version)
+        .unwrap();
+        crate::versions::point_channel(root, Game::ZeroHour, Channel::Live, &name).unwrap();
+        version
+    }
+
+    #[test]
+    fn a_move_points_the_channel_folders_at_the_versions_in_the_new_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        let retail = retail(dir.path(), "W3DZH.big");
+        let app_data = paths.local_root().join("zerohour");
+        game_folder_with_a_live_junction(&app_data);
+        fs::create_dir_all(app_data.join("custom")).unwrap();
+        fs::write(app_data.join("custom").join("mine.gpk"), b"mine").unwrap();
+        let moved = move_game_folder(
+            &paths,
+            Game::ZeroHour,
+            &retail,
+            Location::InsideRetail,
+            false,
+        )
+        .unwrap();
+        assert_eq!(moved, retail.join("genonline"));
+        assert!(!app_data.exists());
+        // The junction names its folder by path, so it was made again in the new place.
+        let live = moved.join("live");
+        assert!(crate::junction::is_link(&live));
+        let target = crate::junction::target(&live)
+            .unwrap()
+            .canonicalize()
+            .unwrap();
+        assert!(target.starts_with(moved.join("versions").canonicalize().unwrap()));
+        assert_eq!(
+            fs::read(live.join("genonline_zerohour.exe")).unwrap(),
+            b"exe"
+        );
+        assert_eq!(
+            fs::read(moved.join("custom").join("mine.gpk")).unwrap(),
+            b"mine"
+        );
+        assert_eq!(
+            installed_client_folder(&paths, Game::ZeroHour, &retail, Channel::Live),
+            Some(moved.join("live"))
+        );
+    }
+
+    #[test]
+    fn the_cleanup_of_leftovers_does_not_enter_a_junction() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("zerohour");
+        let version = game_folder_with_a_live_junction(&root);
+        fs::write(version.join("half.gdl"), b"x").unwrap();
+        // The leftover is reached once, in the version, not a second time through live.
+        assert_eq!(remove_leftovers(&root), 1);
+        assert!(!version.join("half.gdl").exists());
+        assert!(root.join("live").join("genonline_zerohour.exe").is_file());
     }
 
     #[test]

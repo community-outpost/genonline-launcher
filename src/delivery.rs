@@ -5,7 +5,7 @@
 //! the content key. A release installs into its own folder of `versions\`. A file whose hash a kept
 //! version has is linked from it and not downloaded, every other file is written as `<file>.gdl`,
 //! checked there and then renamed into place, the client exe last. The folder gets its index when
-//! it is whole, and `versions::sync_view` then makes the channel folder show it.
+//! it is whole, and `versions::point_channel` then points the channel folder at it.
 
 use crate::{
     detect::Game,
@@ -562,6 +562,7 @@ pub fn install(
     };
     let mut pending = Vec::new();
     let mut linked = 0;
+    let exe = game.client_exe();
     for entry in manifest.files {
         let target = fsutil::resolve_below(&folder, &entry.path)
             .map_err(|error| DeliveryError::Invalid(format!("{}: {error}", entry.path)))?;
@@ -575,14 +576,18 @@ pub fn install(
             .filter(|(source, size)| *size == entry.size && is_current(source, &entry));
         match kept {
             Some((source, _)) => {
-                versions::place(source, &target)?;
+                // No exe file is one file in two folders: the client exe is a copy, never a link.
+                if entry.path.eq_ignore_ascii_case(&exe) {
+                    versions::place_copy(source, &target)?;
+                } else {
+                    versions::place(source, &target)?;
+                }
                 linked += 1;
             }
             None => pending.push((entry, target)),
         }
     }
     // The client exe goes last, then the other exes: a folder with the client exe is whole.
-    let exe = game.client_exe();
     pending.sort_by_key(|(entry, _)| {
         if entry.path.eq_ignore_ascii_case(&exe) {
             2

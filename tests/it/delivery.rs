@@ -684,7 +684,7 @@ fn install_and_show(
         },
     );
     state.write(state_file)?;
-    versions::sync_view(root, Game::ZeroHour, channel, &installed.version).unwrap();
+    versions::point_channel(root, Game::ZeroHour, channel, &installed.version).unwrap();
     versions::prune(root, Game::ZeroHour, &state).unwrap();
     Ok(installed)
 }
@@ -832,25 +832,21 @@ fn an_update_that_stopped_is_finished_from_the_kept_version_with_no_network() {
         &|_, _| {},
     )
     .unwrap();
-    // The link of the client exe fails: something sits where its partial file goes.
+    // The power goes after the old junction is removed and before the new one is in place.
     let test = root.join("test");
-    std::fs::create_dir_all(test.join("genonline_zerohour.exe.gdl")).unwrap();
-    assert!(versions::sync_view(&root, Game::ZeroHour, Channel::Test, &installed.version).is_err());
+    std::fs::write(
+        versions::pending_file(&root, Channel::Test),
+        format!("{{\"target\":\"{}\"}}", installed.version),
+    )
+    .unwrap();
+    generals_online_prototype::junction::remove(&test).unwrap();
+    assert!(!test.exists());
     assert_eq!(
         versions::view_state(&root, Game::ZeroHour, Channel::Test),
         ViewState::Interrupted
     );
-    assert_eq!(
-        std::fs::read(test.join("plugins/genonline_eos/plugin.json")).unwrap(),
-        b"{\"v\":2}"
-    );
-    assert_eq!(
-        std::fs::read(test.join("genonline_zerohour.exe")).unwrap()[0],
-        7
-    );
 
     // Offline: the version is on disk, so the repair needs no bucket.
-    std::fs::remove_dir(test.join("genonline_zerohour.exe.gdl")).unwrap();
     assert!(versions::repair_view(&root, Game::ZeroHour, Channel::Test).unwrap());
     assert_eq!(
         versions::view_state(&root, Game::ZeroHour, Channel::Test),
@@ -859,6 +855,57 @@ fn an_update_that_stopped_is_finished_from_the_kept_version_with_no_network() {
     assert_eq!(
         std::fs::read(test.join("genonline_zerohour.exe")).unwrap()[0],
         7 ^ 0xFF
+    );
+    assert_eq!(
+        std::fs::read(test.join("plugins/genonline_eos/plugin.json")).unwrap(),
+        b"{\"v\":2}"
+    );
+    // The version before is whole.
+    assert_eq!(
+        std::fs::read(version_dir(&root, "r1").join("genonline_zerohour.exe")).unwrap()[0],
+        7
+    );
+}
+
+#[test]
+fn no_exe_file_is_one_file_in_two_version_folders_but_the_others_are_shared() {
+    let (bucket, key, dir) = (
+        FakeBucket::default(),
+        Key::generate(),
+        tempfile::tempdir().unwrap(),
+    );
+    let root = dir.path().join("zerohour");
+    let state_file = dir.path().join("state.json");
+    let mut release = files();
+    publish_release(&bucket, &key, Channel::Test, "r1", 1, &release);
+    install_and_show(&bucket, &key, &root, Channel::Test, &state_file).unwrap();
+    // The next release changes only a plugin file: both exes are the same bytes.
+    release[3].1 = b"{\"v\":2}".to_vec();
+    publish_release(&bucket, &key, Channel::Test, "r2", 2, &release);
+    bucket.opened.borrow_mut().clear();
+    let second = install_and_show(&bucket, &key, &root, Channel::Test, &state_file).unwrap();
+    assert_eq!((second.written, second.linked), (1, 3));
+    let (one, two) = (version_dir(&root, "r1"), version_dir(&root, "r2"));
+    // Nothing was downloaded for the exe: it was copied from the kept version.
+    assert_eq!(
+        std::fs::read(two.join("genonline_zerohour.exe")).unwrap(),
+        release[0].1
+    );
+    let write_through = |path: std::path::PathBuf| {
+        let mut file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+        std::io::Write::write_all(&mut file, b"X").unwrap();
+    };
+    write_through(one.join("genonline_zerohour.exe"));
+    assert_eq!(
+        std::fs::read(two.join("genonline_zerohour.exe")).unwrap(),
+        release[0].1,
+        "the client exe is a file of its own"
+    );
+    write_through(one.join("genonline_zerohour_protected.exe"));
+    assert_eq!(
+        std::fs::read(two.join("genonline_zerohour_protected.exe")).unwrap()[0],
+        b'X',
+        "another exe is shared"
     );
 }
 
