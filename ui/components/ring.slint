@@ -1,0 +1,42 @@
+import { Theme } from "../theme.slint";
+
+// A ring that fills clockwise from the top: the track in line colour, the progress in tan.
+export component ProgressRing inherits Rectangle {
+    // 0 to 1; a value of 1 or more draws the full ring.
+    in property <float> progress;
+    in property <length> thickness: 2px;
+    in property <color> track: Theme.line;
+    in property <color> fill: Theme.tan;
+    // The radius of the arc on the 100 unit grid of the path, so the stroke stays inside.
+    private property <float> r: 50 - root.thickness / root.width * 50;
+    Rectangle {
+        border-radius: self.width / 2;
+        border-width: root.thickness;
+        border-color: root.track;
+    }
+    if root.progress >= 0.999: Rectangle {
+        border-radius: self.width / 2;
+        border-width: root.thickness;
+        border-color: root.fill;
+    }
+    if root.progress > 0.001 && root.progress < 0.999: Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        stroke: root.fill;
+        stroke-width: root.thickness;
+        stroke-line-cap: round;
+        // Path elements, not a `commands` string: that would format the numbers with the decimal
+        // separator of the selected translation.
+        MoveTo { x: 50; y: 50 - root.r; }
+        ArcTo {
+            x: 50 + root.r * Math.sin(root.progress * 360deg);
+            y: 50 - root.r * Math.cos(root.progress * 360deg);
+            radius-x: root.r;
+            radius-y: root.r;
+            large-arc: root.progress > 0.5;
+            sweep: true;
+        }
+    }
+}

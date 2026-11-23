@@ -235,8 +235,24 @@ msgstr ""
 msgid "Couldn't save this setting. Check the launcher log for details."
 msgstr ""
 
+#: src/main.rs
+msgid "Easy Anti-Cheat install"
+msgstr ""
+
+#: src/main.rs
+msgid "Install {game}"
+msgstr ""
+
 #: src/main.rs src/text.rs
 msgid "Not available"
+msgstr ""
+
+#: src/main.rs
+msgid "Running"
+msgstr ""
+
+#: src/main.rs
+msgid "{game} update"
 msgstr ""
 
 #: src/options_text.rs
@@ -777,7 +793,7 @@ msgstr ""
 msgid "Picked by hand"
 msgstr ""
 
-#: src/text.rs ui/screens/launcher.slint
+#: src/text.rs
 msgid "Play"
 msgstr ""
 
@@ -1174,7 +1190,7 @@ msgstr ""
 msgid "{value} GB"
 msgstr ""
 
-#: ui/components/window.slint
+#: ui/components/window.slint ui/screens/launcher.slint
 msgid "Close"
 msgstr ""
 
@@ -1476,11 +1492,23 @@ msgid "Upgrade"
 msgstr ""
 
 #: ui/screens/launcher.slint
+msgid "All patch notes"
+msgstr ""
+
+#: ui/screens/launcher.slint
+msgid "Available when the update finishes"
+msgstr ""
+
+#: ui/screens/launcher.slint
 msgid "Coming soon"
 msgstr ""
 
 #: ui/screens/launcher.slint
 msgid "Discord"
+msgstr ""
+
+#: ui/screens/launcher.slint
+msgid "Downloads and installs in progress"
 msgstr ""
 
 #: ui/screens/launcher.slint
@@ -1504,11 +1532,27 @@ msgid "Live"
 msgstr ""
 
 #: ui/screens/launcher.slint
+msgid "Nothing is running."
+msgstr ""
+
+#: ui/screens/launcher.slint
+msgid "Overview"
+msgstr ""
+
+#: ui/screens/launcher.slint
+msgid "Pages"
+msgstr ""
+
+#: ui/screens/launcher.slint
 msgid "Patch notes"
 msgstr ""
 
 #: ui/screens/launcher.slint
 msgid "Settings for Generals and Zero Hour"
+msgstr ""
+
+#: ui/screens/launcher.slint
+msgid "Tasks"
 msgstr ""
 
 #: ui/screens/launcher.slint

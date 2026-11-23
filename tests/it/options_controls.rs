@@ -182,14 +182,14 @@ fn options_controls_report_edits() {
     log.borrow_mut().clear();
     open(&app, 3, &model());
     // "In game" column of "Friend comes online" (checked by default).
-    click(&app, 1122., 237.);
+    click(&app, 1130., 249.);
     assert_eq!(
         *log.borrow(),
         ["check FriendOnlineInGame=false"],
         "{:?}",
         log.borrow()
     );
-    click(&app, 1122., 237.);
+    click(&app, 1130., 249.);
     assert_eq!(
         log.borrow().last().map(String::as_str),
         Some("check FriendOnlineInGame=false"),
@@ -336,8 +336,8 @@ fn options_controls_report_edits() {
     // Social: the "In game" column is the right one of the pair (x 158), "In menus" the left one.
     log.borrow_mut().clear();
     open(&app, 3, &model());
-    click(&app, 158., 237.);
-    click(&app, 74., 237.);
+    click(&app, 158., 249.);
+    click(&app, 74., 249.);
     assert_eq!(
         *log.borrow(),
         [
@@ -357,7 +357,7 @@ fn options_controls_report_edits() {
         .find_first()
         .expect("the Zero Hour tile");
     let (at, size) = (tile.absolute_position(), tile.size());
-    assert!(at.x >= 1280. - 64., "the rail is on the right: {at:?}");
+    assert!(at.x >= 1280. - 72., "the rail is on the right: {at:?}");
     click(&app, at.x + size.width / 2., at.y + size.height / 2.);
     assert_eq!(app.get_launcher_view(), 0);
     app.global::<Locale>().set_rtl(false);

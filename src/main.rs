@@ -604,9 +604,59 @@ fn apply_channel_labels(ui: &App, shared: &Shared) {
     ui.set_test_release_full(set_text(full));
 }
 
+/// The task list and the ring of the Tasks button: what installs and downloads now. A row has a
+/// progress when the task reports one; the ring follows the first of those, or shows a quarter
+/// turn while something runs without a progress.
+fn apply_tasks(ui: &App, shared: &Shared, view: &text::HomeView) {
+    let language = shared.session.language;
+    let game = match shared.launcher.as_ref().map(|launcher| launcher.game) {
+        Some(app_state::Game::Generals) => "Generals",
+        _ => "Zero Hour",
+    };
+    let installing = shared
+        .game_install
+        .as_ref()
+        .is_some_and(|install| install.running);
+    let mut rows = Vec::new();
+    if let Some(progress) = view.progress {
+        rows.push(TaskRow {
+            icon: "download".into(),
+            title: if installing {
+                tr!(language, "Install {game}", game)
+            } else {
+                tr!(language, "{game} update", game)
+            }
+            .into(),
+            state: format!("{}%", (progress * 100.0).round()).into(),
+            detail: set_text(view.bar_detail.clone()),
+            progress,
+            cancellable: view.cancel,
+        });
+    }
+    if shared.eac_busy {
+        rows.push(TaskRow {
+            icon: "shield".into(),
+            title: tr!(language, "Easy Anti-Cheat install").into(),
+            state: tr!(language, "Running").into(),
+            detail: SharedString::new(),
+            progress: -1.0,
+            cancellable: false,
+        });
+    }
+    let ring = rows
+        .iter()
+        .find(|row| row.progress >= 0.0)
+        .map(|row| row.progress)
+        .or_else(|| (!rows.is_empty()).then_some(0.25))
+        .unwrap_or(-1.0);
+    ui.set_tasks_progress(ring);
+    ui.set_tasks(ModelRc::new(VecModel::from(rows)));
+}
+
 fn apply_home_view(ui: &App, shared: &Shared) {
     apply_channel_labels(ui, shared);
     let view = home_view(shared);
+    apply_tasks(ui, shared, &view);
     ui.set_anticheat_value(set_text(view.anticheat.value));
     ui.set_anticheat_warn(view.anticheat.warn);
     ui.set_patch_value(set_text(view.patch.value));

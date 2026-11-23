@@ -1,4 +1,5 @@
 import { Theme } from "../theme.slint";
+import { ProgressRing } from "ring.slint";
 
 // Set from Rust: true when a GPU renderer is active. The software renderer cannot rotate paths,
 // so it keeps the recomputed-wedge sweep; GPU renderers rotate one static, cached sweep layer.
@@ -72,6 +73,9 @@ export component Radar inherits Rectangle {
     // Real data: the number of open lobbies drives how many blips show. Blip positions are
     // decorative; the API has no location data.
     in property <int> lobbies;
+    // An update runs: the outer ring is its progress (0 to 1) and the sweep and the blips are off.
+    // Below 0 the radar is at rest.
+    in property <float> progress: -1;
     private property <length> u: root.width / 560;
     private property <angle> angle: Math.mod(animation-tick() / 5s, 1.0) * 360deg;
     // The sweep reaches the outer ring (r = 256).
@@ -113,7 +117,7 @@ export component Radar inherits Rectangle {
         }
     }
     // Sweep: fading wedges whose geometry follows the rotation (one turn every 5 seconds).
-    if !Render.gpu: Rectangle {
+    if !Render.gpu && root.progress < 0: Rectangle {
         for k in 14: Wedge {
             x: root.width / 2 - root.sweep;
             y: root.height / 2 - root.sweep;
@@ -140,7 +144,7 @@ export component Radar inherits Rectangle {
         }
     }
     // GPU sweep: the same wedges at a fixed geometry inside one layer that only rotates.
-    if Render.gpu: Rectangle {
+    if Render.gpu && root.progress < 0: Rectangle {
         x: root.width / 2 - root.sweep;
         y: root.height / 2 - root.sweep;
         width: root.sweep * 2;
@@ -167,6 +171,15 @@ export component Radar inherits Rectangle {
                 stroke-width: 1.5px;
             }
         }
+    }
+    // The update progress: the outer ring, 10 units inside the edge of the 560 grid.
+    if root.progress >= 0: ProgressRing {
+        x: 10 * root.u;
+        y: 10 * root.u;
+        width: root.width - 20 * root.u;
+        height: self.width;
+        thickness: 4px;
+        progress: root.progress;
     }
     // Blips on the 560 grid, one per open lobby, at player hubs on land. Each position is a dot of
     // `world-dots.svg` (viewBox 360 x 134, drawn at 560/360 scale and centred vertically, so a dot

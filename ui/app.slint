@@ -2,12 +2,12 @@ import { Theme } from "theme.slint";
 import { Locale } from "locale.slint";
 import { InstallerScreen } from "screens/installer.slint";
 import { LauncherScreen } from "screens/launcher.slint";
-import { GameRow, ReadyRow, DiagItem, PrefValues } from "types.slint";
+import { GameRow, ReadyRow, DiagItem, PrefValues, TaskRow } from "types.slint";
 import { Render } from "components/radar.slint";
 import { Diagnostics, ContentInfo, Prefs, About } from "state.slint";
 import { Chrome } from "components/window.slint";
 
-export { Theme, Locale, Render, Chrome, GameRow, ReadyRow, DiagItem, PrefValues, Diagnostics, ContentInfo, Prefs, About }
+export { Theme, Locale, Render, Chrome, GameRow, ReadyRow, DiagItem, PrefValues, TaskRow, Diagnostics, ContentInfo, Prefs, About }
 
 export component App inherits Window {
     title: "Generals Online";
@@ -85,6 +85,10 @@ export component App inherits Window {
     in property <string> test-release-text: "—";
     // The release id of the Test channel as published, for the tooltip.
     in property <string> test-release-full;
+    // The task list (Tasks button of the rail) and the progress ring of that button.
+    in property <[TaskRow]> tasks;
+    in property <float> tasks-progress: -1;
+    in-out property <bool> tasks-open;
     // The status list of the home: a value and whether it needs attention for each row.
     in property <string> anticheat-value;
     in property <bool> anticheat-warn;
@@ -252,6 +256,9 @@ export component App inherits Window {
         release-text: root.release-text;
         test-release-text: root.test-release-text;
         test-release-full: root.test-release-full;
+        tasks: root.tasks;
+        tasks-progress: root.tasks-progress;
+        tasks-open <=> root.tasks-open;
         anticheat-value: root.anticheat-value;
         anticheat-warn: root.anticheat-warn;
         patch-value: root.patch-value;

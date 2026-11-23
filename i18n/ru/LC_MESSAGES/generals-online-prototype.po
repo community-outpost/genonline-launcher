@@ -237,9 +237,25 @@ msgstr "Этими настройками управляет более нова
 msgid "Couldn't save this setting. Check the launcher log for details."
 msgstr "Не удалось сохранить эту настройку. Подробности — в журнале лаунчера."
 
+#: src/main.rs
+msgid "Easy Anti-Cheat install"
+msgstr "Установка Easy Anti-Cheat"
+
+#: src/main.rs
+msgid "Install {game}"
+msgstr "Установка {game}"
+
 #: src/main.rs src/text.rs
 msgid "Not available"
 msgstr "Недоступно"
+
+#: src/main.rs
+msgid "Running"
+msgstr "Выполняется"
+
+#: src/main.rs
+msgid "{game} update"
+msgstr "Обновление {game}"
 
 #: src/options_text.rs
 msgid "All present"
@@ -782,7 +798,7 @@ msgstr "Устарело"
 msgid "Picked by hand"
 msgstr "Выбрана вручную"
 
-#: src/text.rs ui/screens/launcher.slint
+#: src/text.rs
 msgid "Play"
 msgstr "Играть"
 
@@ -1179,7 +1195,7 @@ msgstr "Удалить Generals Online?"
 msgid "{value} GB"
 msgstr "{value} ГБ"
 
-#: ui/components/window.slint
+#: ui/components/window.slint ui/screens/launcher.slint
 msgid "Close"
 msgstr "Закрыть"
 
@@ -1481,12 +1497,24 @@ msgid "Upgrade"
 msgstr "Обновление"
 
 #: ui/screens/launcher.slint
+msgid "All patch notes"
+msgstr "Все заметки к патчам"
+
+#: ui/screens/launcher.slint
+msgid "Available when the update finishes"
+msgstr "Станет доступно после обновления"
+
+#: ui/screens/launcher.slint
 msgid "Coming soon"
 msgstr "Скоро"
 
 #: ui/screens/launcher.slint
 msgid "Discord"
 msgstr "Discord"
+
+#: ui/screens/launcher.slint
+msgid "Downloads and installs in progress"
+msgstr "Загрузки и установки в процессе"
 
 #: ui/screens/launcher.slint
 msgid "Game client"
@@ -1509,12 +1537,28 @@ msgid "Live"
 msgstr "Основной"
 
 #: ui/screens/launcher.slint
+msgid "Nothing is running."
+msgstr "Ничего не выполняется."
+
+#: ui/screens/launcher.slint
+msgid "Overview"
+msgstr "Обзор"
+
+#: ui/screens/launcher.slint
+msgid "Pages"
+msgstr "Страницы"
+
+#: ui/screens/launcher.slint
 msgid "Patch notes"
 msgstr "Список изменений"
 
 #: ui/screens/launcher.slint
 msgid "Settings for Generals and Zero Hour"
 msgstr "Настройки для Generals и Zero Hour"
+
+#: ui/screens/launcher.slint
+msgid "Tasks"
+msgstr "Задачи"
 
 #: ui/screens/launcher.slint
 msgid "Test"

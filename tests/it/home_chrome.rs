@@ -12,8 +12,11 @@ use std::{cell::Cell, rc::Rc};
 
 slint::include_modules!();
 
-/// The game rail at the start edge; the hero, the play bar and Options are beside it.
-const RAIL: f32 = 64.;
+/// The game rail at the start edge, the full height; the title bar, the hero and Options are
+/// beside it.
+const RAIL: f32 = 72.;
+/// The title bar.
+const BAR: f32 = 44.;
 
 fn platform() {
     slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
@@ -84,7 +87,7 @@ fn caption_buttons_are_windows_11_sized_and_flush_with_the_corner() {
     for (button, x) in [(&minimise, 1028.), (&close, 1074.)] {
         let (at, size) = (button.absolute_position(), button.size());
         assert_eq!((at.x, at.y), (x, 0.), "flush with the top of the window");
-        assert_eq!((size.width, size.height), (46., 32.));
+        assert_eq!((size.width, size.height), (46., BAR));
     }
 
     // Right-to-left keeps the controls in the top-right corner.
@@ -95,20 +98,20 @@ fn caption_buttons_are_windows_11_sized_and_flush_with_the_corner() {
 }
 
 #[test]
-fn the_title_bar_names_the_window_in_its_centre() {
+fn the_title_bar_holds_the_overview_tab_and_draws_no_title() {
     let app = home();
-    let texts: Vec<ElementHandle> = texts_labelled(&app, "Generals Online Launcher");
-    let title = texts.first().expect("the title is in the title bar");
-    let (at, size) = (title.absolute_position(), title.size());
+    // The window's name is set for the taskbar and Alt+Tab, but not drawn.
+    assert!(texts_labelled(&app, "Generals Online Launcher").is_empty());
+    assert!(texts_labelled(&app, "Generals Online").is_empty());
+    // Beside the rail, in the title bar: Overview first and only, the current tab.
+    let overview = element(&app, AccessibleRole::Tab, "Overview");
+    assert_eq!(overview.accessible_item_selected(), Some(true));
+    let (at, size) = (overview.absolute_position(), overview.size());
     assert!(
-        at.y >= 0. && at.y + size.height <= 32.,
-        "in the title bar: {at:?} {size:?}"
+        at.x >= RAIL && at.y >= 0. && at.y + size.height <= BAR,
+        "in the title bar, beside the rail: {at:?} {size:?}"
     );
-    // The mark (16 px) and an 8 px gap come first; the pair is centred, as in setup.
-    assert!(
-        (at.x - 24. + (size.width + 24.) / 2. - 560.).abs() < 1.,
-        "centred in the window with the mark: {at:?} {size:?}"
-    );
+    assert_eq!(size.height, BAR, "the tab is as high as the bar");
 }
 
 #[test]
@@ -136,7 +139,7 @@ fn the_title_bar_only_drags_and_the_rail_navigates() {
     );
     let (x, y) = centre(&discord);
     assert!(
-        x > RAIL + 320. && y > 32. && y < 80.,
+        x > RAIL + 412. && y > BAR && y < 90.,
         "radar side, top: {x} {y}"
     );
     click(&app, x, y);
@@ -147,8 +150,13 @@ fn the_title_bar_only_drags_and_the_rail_navigates() {
     click(&app, x, y);
     assert_eq!((closed.get(), dragged.get()), (1, 0));
 
+    // A tab never starts a drag.
+    let (x, y) = centre(&element(&app, AccessibleRole::Tab, "Overview"));
+    click(&app, x, y);
+    assert_eq!(dragged.get(), 0, "a click on a tab is a click");
+
     // Empty title bar and empty rail space: a left press starts a drag.
-    click(&app, 300., 16.);
+    click(&app, 600., 22.);
     assert_eq!(dragged.get(), 1);
     click(&app, RAIL / 2., 330.);
     assert_eq!(dragged.get(), 2);
@@ -175,44 +183,35 @@ fn the_title_bar_only_drags_and_the_rail_navigates() {
 }
 
 #[test]
-fn the_tab_bar_exists_only_with_more_than_one_page() {
+fn only_overview_exists_until_more_pages_do() {
     let app = home();
-    assert!(
-        elements(&app, AccessibleRole::Tab, "Play").is_empty(),
-        "patch notes are off: one page, no tabs"
-    );
+    for patch_notes in [false, true] {
+        app.set_patch_notes_enabled(patch_notes);
+        app.set_patch_notes_available(patch_notes);
+        slint::platform::update_timers_and_animations();
+        assert_eq!(
+            elements(&app, AccessibleRole::Tab, "Overview").len(),
+            1,
+            "patch notes {patch_notes}"
+        );
+        // No dead tabs: Replays, Maps and Mods come with their pages.
+        for label in ["Play", "Patch notes", "Replays", "Maps", "Mods"] {
+            assert!(
+                elements(&app, AccessibleRole::Tab, label).is_empty(),
+                "{label}"
+            );
+        }
+    }
 
-    app.set_patch_notes_enabled(true);
-    app.set_patch_notes_available(true);
-    slint::platform::update_timers_and_animations();
-    let play = element(&app, AccessibleRole::Tab, "Play");
-    let notes = element(&app, AccessibleRole::Tab, "Patch notes");
-    assert_eq!(play.accessible_item_selected(), Some(true));
-    let (play_at, notes_at) = (play.absolute_position(), notes.absolute_position());
-    // A pill centred on the hero's top edge, Play first.
-    let centre_x = (play_at.x + notes_at.x + notes.size().width) / 2.;
-    assert!(
-        (centre_x - (RAIL + (1120. - RAIL) / 2.)).abs() < 4.,
-        "centred on the hero: {centre_x}"
-    );
-    assert!(notes_at.x > play_at.x);
-    assert!(
-        play_at.y >= 32. && play_at.y < 32. + 56.,
-        "on the hero's top edge: {play_at:?}"
-    );
-
-    // Mirrored: Play is the rightmost tab.
+    // Right to left: the tab sits at the start edge, left of the window controls.
     app.global::<Locale>().set_rtl(true);
     slint::platform::update_timers_and_animations();
-    let play = element(&app, AccessibleRole::Tab, "Play");
-    let notes = element(&app, AccessibleRole::Tab, "Patch notes");
-    assert!(play.absolute_position().x > notes.absolute_position().x);
-    app.global::<Locale>().set_rtl(false);
-
-    // Switching the feature off again removes the tabs.
-    app.set_patch_notes_enabled(false);
-    slint::platform::update_timers_and_animations();
-    assert!(elements(&app, AccessibleRole::Tab, "Play").is_empty());
+    let tab = element(&app, AccessibleRole::Tab, "Overview");
+    let minimise = element(&app, AccessibleRole::Button, "Minimise");
+    assert!(
+        tab.absolute_position().x + tab.size().width <= minimise.absolute_position().x,
+        "left of the controls"
+    );
 }
 
 #[test]
@@ -246,23 +245,28 @@ fn the_header_names_the_game_and_has_no_version_line() {
 #[test]
 fn the_client_selector_sits_above_play_and_opens_the_client_menu() {
     let app = home();
-    // Without a test client there is nothing to choose: no selector, the version line says it.
+    // Without a test client there is nothing to choose: the selector shows the version, with no
+    // chevron and nothing to click.
     app.set_has_test_client(false);
     app.set_release_text("240117".into());
     app.set_test_release_text("2026.11.0 rc.1 (build 10)".into());
     app.set_test_release_full("2026.11.0-rc.1-10-gbefb25f5f9-signed".into());
     slint::platform::update_timers_and_animations();
-    assert!(elements(&app, AccessibleRole::Button, "Game client").is_empty());
+    assert_eq!(
+        element(&app, AccessibleRole::Button, "Game client").accessible_enabled(),
+        Some(false)
+    );
 
-    // With a test client it sits 8 px above Play, opens the menu upward, and picking Test
-    // switches and closes it.
+    // With a test client it sits left of Play, opens the menu upward, and picking Test switches
+    // and closes it.
     app.set_has_test_client(true);
     slint::platform::update_timers_and_animations();
     let selector = element(&app, AccessibleRole::Button, "Game client");
     let (at, size) = (selector.absolute_position(), selector.size());
-    assert_eq!((size.width, size.height), (260., 52.));
-    assert_eq!(at.x, RAIL + 28.);
-    assert_eq!(at.y + size.height, 700. - 28. - 60. - 8., "8 px above Play");
+    assert_eq!((size.width, size.height), (200., 52.));
+    // Centred with Play under the radar: the pair is 400 px wide on the 636 px radar side.
+    assert_eq!(at.x, RAIL + 412. + (636. - 400.) / 2.);
+    assert_eq!(at.y + size.height, 700. - 40., "40 px over the bottom edge");
     let picked = Rc::new(std::cell::RefCell::new(Vec::new()));
     let log = picked.clone();
     app.on_channel_changed(move |index| log.borrow_mut().push(index));
@@ -312,8 +316,8 @@ fn the_client_selector_sits_above_play_and_opens_the_client_menu() {
     slint::platform::update_timers_and_animations();
     let link = element(&app, AccessibleRole::Button, "Play offline");
     assert!(
-        link.absolute_position().x > RAIL + 28. + 260.,
-        "beside the button"
+        link.absolute_position().y > at.y + size.height,
+        "under the buttons"
     );
     let (x, y) = centre(&link);
     click(&app, x, y);
@@ -350,10 +354,16 @@ fn the_panel_moves_to_the_end_side_in_a_right_to_left_language() {
     app.set_has_test_client(true);
     app.global::<Locale>().set_rtl(true);
     slint::platform::update_timers_and_animations();
-    // The column, with the client selector, is at the right, beside the rail.
+    // The column is at the right, beside the rail, and the radar side with the selector and Play
+    // under the radar is at the left.
     let selector = element(&app, AccessibleRole::Button, "Game client");
     let (at, size) = (selector.absolute_position(), selector.size());
-    assert_eq!(at.x + size.width, 1120. - RAIL - 28., "{at:?} {size:?}");
+    assert_eq!(at.x, (636. - 400.) / 2., "{at:?} {size:?}");
+    let name = texts_labelled(&app, "ZERO HOUR");
+    assert!(
+        name[0].absolute_position().x > 1120. - RAIL - 412.,
+        "the name starts at the right"
+    );
     // The title bar controls stay in the top-right corner.
     assert_eq!(
         element(&app, AccessibleRole::Button, "Close")
@@ -381,7 +391,7 @@ fn the_notice_button_calls_back() {
     let button = element(&app, AccessibleRole::Button, "Repair");
     let (at, size) = (button.absolute_position(), button.size());
     assert!(
-        at.x >= RAIL + 28. && at.x + size.width <= RAIL + 320.,
+        at.x >= RAIL + 32. && at.x + size.width <= RAIL + 412.,
         "{at:?} {size:?}"
     );
     let (x, y) = centre(&button);
@@ -420,7 +430,7 @@ fn the_game_rail_switches_between_zero_hour_and_generals() {
     for tile in [&zero_hour, &generals] {
         let (at, size) = (tile.absolute_position(), tile.size());
         assert!(
-            at.x >= 0. && at.x + size.width <= RAIL && at.y >= 32.,
+            at.x >= 0. && at.x + size.width <= RAIL && at.y >= 0.,
             "in the rail: {at:?}"
         );
     }
@@ -467,12 +477,13 @@ fn the_game_rail_switches_between_zero_hour_and_generals() {
     click(&app, x, y);
     assert_eq!((app.get_game(), app.get_launcher_view()), (1, 0));
 
-    // Right to left: the rail is at the right edge, under the title bar.
+    // Right to left: the rail is at the right edge, under the title bar, whose window controls
+    // keep the top-right corner.
     app.global::<Locale>().set_rtl(true);
     slint::platform::update_timers_and_animations();
     let tile = element(&app, AccessibleRole::Tab, "Zero Hour");
     let at = tile.absolute_position();
-    assert!(at.x >= 1120. - RAIL && at.y >= 32., "{at:?}");
+    assert!(at.x >= 1120. - RAIL && at.y >= BAR, "{at:?}");
 }
 
 #[test]
@@ -485,12 +496,15 @@ fn the_rail_replaces_back_and_asks_about_unapplied_changes() {
         "no Back button: the rail is the navigation"
     );
 
-    // No brand mark in the rail (the van is in the radar): the games start at the top of the rail,
-    // and the current game's tile returns to its home.
+    // The van at the top of the rail is a picture, not a button: the games come after it, and the
+    // current game's tile returns to its home.
     assert!(elements(&app, AccessibleRole::Button, "Home").is_empty());
     let tile = element(&app, AccessibleRole::Tab, "Zero Hour");
     let (x, y) = centre(&tile);
-    assert!(x < RAIL && y < 32. + 64., "top of the rail: {x} {y}");
+    assert!(
+        x < RAIL && y > 60. && y < 160.,
+        "top of the rail, under the van: {x} {y}"
+    );
     click(&app, x, y);
     assert_eq!(app.get_launcher_view(), 0);
 

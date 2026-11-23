@@ -240,9 +240,25 @@ msgstr "يدير إصدار أحدث من اللعبة هذه الإعدادات
 msgid "Couldn't save this setting. Check the launcher log for details."
 msgstr "تعذّر حفظ هذا الإعداد. راجع سجل المشغّل لمعرفة التفاصيل."
 
+#: src/main.rs
+msgid "Easy Anti-Cheat install"
+msgstr "تثبيت Easy Anti-Cheat"
+
+#: src/main.rs
+msgid "Install {game}"
+msgstr "تثبيت {game}"
+
 #: src/main.rs src/text.rs
 msgid "Not available"
 msgstr "غير متاح"
+
+#: src/main.rs
+msgid "Running"
+msgstr "قيد التنفيذ"
+
+#: src/main.rs
+msgid "{game} update"
+msgstr "تحديث {game}"
 
 #: src/options_text.rs
 msgid "All present"
@@ -794,7 +810,7 @@ msgstr "قديم"
 msgid "Picked by hand"
 msgstr "اختيار يدوي"
 
-#: src/text.rs ui/screens/launcher.slint
+#: src/text.rs
 msgid "Play"
 msgstr "العب"
 
@@ -1191,7 +1207,7 @@ msgstr "هل تريد إلغاء تثبيت Generals Online؟"
 msgid "{value} GB"
 msgstr "{value} غيغابايت"
 
-#: ui/components/window.slint
+#: ui/components/window.slint ui/screens/launcher.slint
 msgid "Close"
 msgstr "إغلاق"
 
@@ -1493,12 +1509,24 @@ msgid "Upgrade"
 msgstr "الترقية"
 
 #: ui/screens/launcher.slint
+msgid "All patch notes"
+msgstr "كل ملاحظات التحديثات"
+
+#: ui/screens/launcher.slint
+msgid "Available when the update finishes"
+msgstr "يتوفر عند انتهاء التحديث"
+
+#: ui/screens/launcher.slint
 msgid "Coming soon"
 msgstr "قريبًا"
 
 #: ui/screens/launcher.slint
 msgid "Discord"
 msgstr "Discord"
+
+#: ui/screens/launcher.slint
+msgid "Downloads and installs in progress"
+msgstr "التنزيلات والتثبيتات الجارية"
 
 #: ui/screens/launcher.slint
 msgid "Game client"
@@ -1521,12 +1549,28 @@ msgid "Live"
 msgstr "الرسمي"
 
 #: ui/screens/launcher.slint
+msgid "Nothing is running."
+msgstr "لا شيء قيد التنفيذ."
+
+#: ui/screens/launcher.slint
+msgid "Overview"
+msgstr "نظرة عامة"
+
+#: ui/screens/launcher.slint
+msgid "Pages"
+msgstr "الصفحات"
+
+#: ui/screens/launcher.slint
 msgid "Patch notes"
 msgstr "ملاحظات التحديث"
 
 #: ui/screens/launcher.slint
 msgid "Settings for Generals and Zero Hour"
 msgstr "إعدادات Generals و Zero Hour"
+
+#: ui/screens/launcher.slint
+msgid "Tasks"
+msgstr "المهام"
 
 #: ui/screens/launcher.slint
 msgid "Test"

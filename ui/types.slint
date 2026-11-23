@@ -107,3 +107,15 @@ export struct PrefValues {
     friend-accepted-game: bool,
     friend-accepted-menus: bool,
 }
+
+// One row of the task list: what installs or downloads. `progress` is below 0 when it has none.
+export struct TaskRow {
+    icon: string,
+    title: string,
+    // The state at the end of the title ("45%", "Running").
+    state: string,
+    detail: string,
+    progress: float,
+    // The row can be cancelled (the update download).
+    cancellable: bool,
+}
