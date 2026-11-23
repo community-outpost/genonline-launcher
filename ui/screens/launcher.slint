@@ -737,6 +737,26 @@ component HomePanel inherits Rectangle {
     }
 }
 
+// The mark of the Test channel: a small lab flask in the secondary text colour on a backing in the
+// panel colour with a 1 px line, so it reads on any game icon. It sits on the icon's bottom corner.
+component FlaskBadge inherits Rectangle {
+    in property <length> size: 16px;
+    width: root.size;
+    height: root.size;
+    border-radius: 4px;
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.line;
+    accessible-role: none;
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        name: "flask";
+        size: root.size * 0.72;
+        tint: Theme.nav;
+    }
+}
+
 // The client selector above the primary button (like the Minecraft launcher's installation
 // picker): the game's emblem, the client in use and its version. With a test client it is a button
 // with a chevron that opens the client menu upward; without one it is a plain label.
@@ -764,7 +784,7 @@ component ClientSelector inherits Rectangle {
     accessible-expanded: root.open;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
     animate background, border-color { duration: 150ms; }
-    if !root.test: Image {
+    Image {
         x: Locale.start-x(12px, self.width, parent.width);
         y: (parent.height - self.height) / 2;
         width: 30px;
@@ -773,14 +793,11 @@ component ClientSelector inherits Rectangle {
         image-fit: contain;
         accessible-role: none;
     }
-    // The test channel has a lab flask of its own, in the colour of its name.
-    if root.test: Icon {
-        x: Locale.start-x(12px, self.width, parent.width);
-        y: (parent.height - self.height) / 2;
-        name: "flask";
-        size: 30px;
-        tint: Theme.tan;
-        accessible-role: none;
+    // The test channel is the game's icon with a lab flask badge on its bottom end corner.
+    if root.test: FlaskBadge {
+        x: Locale.start-x(12px + 30px - 14px, self.width, parent.width);
+        y: (parent.height - 30px) / 2 + 30px - 14px;
+        size: 16px;
     }
     VerticalLayout {
         x: Locale.start-x(52px, self.width, parent.width);
@@ -854,7 +871,7 @@ component ClientMenu inherits Rectangle {
                 width: 3px;
                 background: Theme.green;
             }
-            if i == 0: Image {
+            Image {
                 x: Locale.start-x(10px, self.width, parent.width);
                 y: (parent.height - self.height) / 2;
                 width: 28px;
@@ -863,13 +880,10 @@ component ClientMenu inherits Rectangle {
                 image-fit: contain;
                 accessible-role: none;
             }
-            if i == 1: Icon {
-                x: Locale.start-x(10px, self.width, parent.width);
-                y: (parent.height - self.height) / 2;
-                name: "flask";
-                size: 28px;
-                tint: Theme.tan;
-                accessible-role: none;
+            if i == 1: FlaskBadge {
+                x: Locale.start-x(10px + 28px - 13px, self.width, parent.width);
+                y: (parent.height - 28px) / 2 + 28px - 13px;
+                size: 15px;
             }
             VerticalLayout {
                 x: Locale.start-x(48px, self.width, parent.width);
