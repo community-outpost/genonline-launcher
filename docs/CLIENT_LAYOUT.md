@@ -94,6 +94,8 @@ Everything is under `v1/` of the content hosts (`content_sources.base_urls`). Ev
 
 `delivery::install` follows the pointer, refuses one whose `sequence` is below the installed release's, checks both signatures and that the manifest hash is the pointer's, then writes every file that is missing or differs as `<file>.gdl`, checks size and hash and renames it into place. The client exe goes last. Nothing is deleted. The release an install left is `%LOCALAPPDATA%\genonline\<game>.release.json` (`delivery::Marker`: release and sequence), beside the other state files. Not built: resuming a `.gdl`, a free space check, and the publisher.
 
+**Bucket hosts.** The bucket of delivery format 1 is read from `delivery.base_urls` (now `https://cdn.generals.online/`, the Cloudflare R2 bucket `online-generals-cdn`), tried in order. The legacy `content_sources.base_urls` stay as they are and serve only the legacy manifest and zip, so a host that does not serve `v1/` never sits in the delivery list.
+
 **Publishing (`publish`, `examples/publish.rs`).** The publisher turns the finished stage folder of one game into a local copy of the bucket and uploads nothing:
 
 ```

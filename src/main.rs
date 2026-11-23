@@ -785,7 +785,7 @@ fn spawn_game_install(ui: &App, state: &State) {
         };
         let (keys, bases) = (
             s.updater.delivery.content_keys.clone(),
-            s.updater.content_sources.base_urls.clone(),
+            s.updater.delivery.base_urls.clone(),
         );
         let running = process::is_game_running(s.table.as_ref());
         let runtime = s.runtime.clone();
@@ -921,7 +921,7 @@ fn spawn_client_update_check(ui: &App, state: &State) {
             launcher.game,
             launcher.delivery_channel(),
             s.updater.delivery.content_keys.clone(),
-            s.updater.content_sources.base_urls.clone(),
+            s.updater.delivery.base_urls.clone(),
             layout::release_marker(&s.paths, launcher.game),
             s.runtime.clone(),
         )
@@ -963,7 +963,7 @@ fn spawn_feed_check(ui: &App, state: &State) {
         };
         (
             s.updater.delivery.content_keys.clone(),
-            s.updater.content_sources.base_urls.clone(),
+            s.updater.delivery.base_urls.clone(),
             launcher.new_on_live.clone(),
             s.runtime.clone(),
         )

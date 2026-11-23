@@ -61,6 +61,10 @@ pub struct UpdaterSettings {
 pub struct Delivery {
     #[serde(default)]
     pub content_keys: Vec<String>,
+    /// The hosts of the bucket that holds `v1/`, tried in order. They are separate from the
+    /// legacy content hosts, so each list names only hosts that serve its own content.
+    #[serde(default)]
+    pub base_urls: Vec<String>,
 }
 
 /// Where the pages setup's Agreement step links to are published. For now the website's Code of
@@ -322,6 +326,9 @@ impl UpdaterSettings {
         }
         for url in &self.content_sources.base_urls {
             validate_https_url(url, "content base URL")?;
+        }
+        for url in &self.delivery.base_urls {
+            validate_https_url(url, "delivery base URL")?;
         }
         if self.service_endpoints.stats_urls.is_empty() {
             return invalid("At least one statistics service endpoint is required");
@@ -857,6 +864,25 @@ mod tests {
             s.community_patch_release_page("1.0.1").unwrap(),
             "https://github.com/TheSuperHackers/GeneralsGamePatch2/releases/tag/1.0.1"
         );
+    }
+
+    #[test]
+    fn the_delivery_bucket_is_its_own_https_host_list() {
+        let s = UpdaterSettings::load().unwrap();
+        assert_eq!(s.delivery.base_urls, ["https://cdn.generals.online/"]);
+        assert_eq!(s.delivery.content_keys.len(), 2);
+        // The legacy hosts are untouched.
+        assert_eq!(
+            s.content_sources.base_urls,
+            [
+                "https://cdn.playgenerals.online/",
+                "https://cdn.go.community-outpost.com/"
+            ]
+        );
+        let s = mutated(|v| {
+            v["delivery"]["base_urls"] = serde_json::json!(["http://cdn.example.com/"]);
+        });
+        assert!(s.validate().unwrap_err().0.contains("HTTPS"));
     }
 
     #[test]
