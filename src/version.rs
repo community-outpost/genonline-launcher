@@ -17,8 +17,7 @@ const MAXIMUM_MARKER_BYTES: u64 = 4096;
 /// group.
 pub fn embedded_identity(game_dir: &Path, settings: &UpdaterSettings) -> Option<String> {
     let identity = &settings.release_identity;
-    let file = crate::process::installed_name(game_dir, &identity.installed_file);
-    let path = fsutil::resolve_below(game_dir, &file).ok()?;
+    let path = fsutil::resolve_below(game_dir, &identity.installed_file).ok()?;
     fsutil::ensure_no_reparse_below(game_dir, &path).ok()?;
     let bytes = fsutil::read_limited(&path, MAXIMUM_EXECUTABLE_BYTES).ok()?;
     scan_identity(&bytes, &identity.installed_pattern)
@@ -208,7 +207,7 @@ mod tests {
             Some("240101")
         );
         assert_eq!(marker_identity(dir.path(), &s).as_deref(), Some("999999"));
-        // A renamed client next to the old one is the installed release.
+        // A renamed client next to the old one is not read.
         fs::write(
             dir.path().join("genonline_zerohour.exe"),
             exe_with(b"260101\x00Version:ProductTitle"),
@@ -216,7 +215,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             installed_release_identity(dir.path(), &s).as_deref(),
-            Some("260101")
+            Some("240101")
         );
     }
 

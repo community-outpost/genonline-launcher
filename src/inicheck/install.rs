@@ -228,7 +228,7 @@ pub fn generals_online_info(game_dir: &Path, user_data: &Path) -> GeneralsOnline
     // Show the main client first (the renamed genonline_zerohour.exe, then the legacy
     // GeneralsOnlineZH.exe), then the rest by name.
     client_exes.sort_by_key(|n| {
-        let rank = if n.eq_ignore_ascii_case(crate::settings::json::DEFAULT_LIVE_EXE) {
+        let rank = if n.eq_ignore_ascii_case(&crate::detect::Game::ZeroHour.client_exe()) {
             0
         } else if n.eq_ignore_ascii_case("GeneralsOnlineZH.exe") {
             1

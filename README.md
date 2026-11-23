@@ -61,7 +61,7 @@ The names of the legacy client are fixed in the code and are not read from any f
 
 - `channel` (`"live"` or `"test"`) selects the client Play starts. Files from the old C# launcher only have its key `prefer_experiemental_client` (misspelt and inverted: `true` = live) and keep the resolution in `windowed_width`/`windowed_height`. They are read once into `channel` and `resolution_*` and never written again.
 - The live client has an Easy Anti-Cheat launcher that starts instead of the client when `settings.json` selects Easy Anti-Cheat and the game is not played offline. The test client has none. The pending-restart gate only applies when that launcher would start.
-- Client releases before the rename ship `GeneralsOnlineZH_60.exe`, `GeneralsOnlineZH_TestEnvironment.exe` and `EAC_LaunchGeneralsOnline.exe`. A known name, old or new, starts whichever of its pair is installed, the new one first (`process::installed_name`). Each update first removes both names, so only the installed release's names remain.
+- The legacy client ships `GeneralsOnlineZH_60.exe`, `GeneralsOnlineZH_TestEnvironment.exe` and `EAC_LaunchGeneralsOnline.exe`, and the legacy path starts only those. The renamed clients were never published in the legacy format. Each update still removes the renamed names too, so a folder holds only the installed release's files.
 
 ## Architecture
 

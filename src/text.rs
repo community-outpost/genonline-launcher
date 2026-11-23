@@ -2685,7 +2685,7 @@ mod tests {
         };
         assert_eq!(
             check(no_launcher, Some(EacStatus::Installed)),
-            "LauncherMissing(\"eac_launch_genonline.exe\")"
+            "LauncherMissing(\"EAC_LaunchGeneralsOnline.exe\")"
         );
         let no_files: &dyn Fn(&mut Home) = &|home| home.anticheat_available = false;
         assert_eq!(check(no_files, Some(EacStatus::Installed)), "FilesMissing");

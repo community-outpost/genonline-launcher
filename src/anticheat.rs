@@ -1,9 +1,10 @@
 //! Anti-cheat provider availability (`AntiCheatProviderSelectionService`, porting spec section 7).
 
 use crate::settings::json::{
-    ANTICHEAT_EASY, ANTICHEAT_GENERALS_ONLINE, DEFAULT_LIVE_EXE, is_built_in_anticheat_value,
+    ANTICHEAT_EASY, ANTICHEAT_GENERALS_ONLINE, is_built_in_anticheat_value,
     is_easy_anticheat_value,
 };
+use crate::detect::Game;
 use std::{fs, path::Path};
 
 /// The folders of the Easy Anti-Cheat plugin under `plugins/`, newest name first: the renamed
@@ -62,7 +63,7 @@ pub fn eos_plugin_installed(game_dir: &Path) -> bool {
 
 /// The renamed client (`genonline_zerohour.exe`), the one with EOS P2P, is in `game_dir`.
 pub fn new_client_installed(game_dir: &Path) -> bool {
-    game_dir.join(DEFAULT_LIVE_EXE).is_file()
+    game_dir.join(Game::ZeroHour.client_exe()).is_file()
 }
 
 /// Options' EOS P2P switch was turned `on`: the plugin it needs comes through Repair right away
@@ -132,7 +133,11 @@ mod tests {
         assert!(!eos_plugin_installed(dir.path()));
         provider(dir.path(), "genonline_eos", &["plugin.manifest"]);
         assert!(eos_plugin_installed(dir.path()));
-        fs::write(dir.path().join(DEFAULT_LIVE_EXE), "inert test fixture").unwrap();
+        fs::write(
+            dir.path().join(Game::ZeroHour.client_exe()),
+            "inert test fixture",
+        )
+        .unwrap();
         assert!(new_client_installed(dir.path()));
     }
 

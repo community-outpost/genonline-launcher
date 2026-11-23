@@ -35,10 +35,8 @@ pub fn update_required(
 
 /// `InstalledExecutableMatchesServerGate`.
 pub fn executable_matches_gate(game_dir: &Path, settings: &UpdaterSettings, crc: u32) -> bool {
-    // The installed client, old or renamed (odd/tasks/client-rename.md S2).
-    let file =
-        crate::process::installed_name(game_dir, &settings.server_version_gate.installed_file);
-    let Ok(path) = fsutil::resolve_below(game_dir, &file) else {
+    let file = &settings.server_version_gate.installed_file;
+    let Ok(path) = fsutil::resolve_below(game_dir, file) else {
         return false;
     };
     path.is_file() && fsutil::crc32_file(&path).is_ok_and(|actual| actual == crc)
@@ -130,9 +128,9 @@ mod tests {
         assert!(update_required(game.path(), &s, &manifest("240118"), None));
     }
 
-    /// The gate reads the installed client: the renamed exe when it is there, else the legacy one.
+    /// The gate reads the legacy client and ignores a renamed exe next to it.
     #[test]
-    fn server_gate_reads_the_installed_client_old_or_new() {
+    fn server_gate_reads_the_legacy_client_only() {
         let s = settings();
         let game = tempfile::tempdir().unwrap();
         let old = exe_bytes("240117");
@@ -144,12 +142,12 @@ mod tests {
         ));
         let new = [exe_bytes("240118"), b"renamed".to_vec()].concat();
         fs::write(game.path().join("genonline_zerohour.exe"), &new).unwrap();
-        assert!(executable_matches_gate(
+        assert!(!executable_matches_gate(
             game.path(),
             &s,
             fsutil::crc32_bytes(&new)
         ));
-        assert!(!executable_matches_gate(
+        assert!(executable_matches_gate(
             game.path(),
             &s,
             fsutil::crc32_bytes(&old)

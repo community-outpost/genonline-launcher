@@ -8,8 +8,8 @@ use crate::paths::AppPaths;
 use crate::settings::{
     ini::IniValues,
     json::{
-        ANTICHEAT_EOS, ClientConfig, ClientsConfig, DEFAULT_LIVE_EAC_LAUNCHER, DEFAULT_LIVE_EXE,
-        DEFAULT_TEST_EXE, GameSettingsFile, LauncherSettingsFile, RENAMED_CLIENT_FILES,
+        ANTICHEAT_EOS, ClientConfig, ClientsConfig, GameSettingsFile, LEGACY_LIVE_EAC_LAUNCHER,
+        LEGACY_LIVE_EXE, LEGACY_TEST_EXE, LauncherSettingsFile,
     },
 };
 use std::{
@@ -20,9 +20,9 @@ use std::{
 };
 
 /// The fixed executable names of the legacy path.
-pub const LIVE_EXE: &str = DEFAULT_LIVE_EXE;
-pub const TEST_EXE: &str = DEFAULT_TEST_EXE;
-pub const EAC_EXE: &str = DEFAULT_LIVE_EAC_LAUNCHER;
+pub const LIVE_EXE: &str = LEGACY_LIVE_EXE;
+pub const TEST_EXE: &str = LEGACY_TEST_EXE;
+pub const EAC_EXE: &str = LEGACY_LIVE_EAC_LAUNCHER;
 
 /// A running process whose name looks like the game (name without `.exe`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,26 +41,6 @@ pub fn is_game_process_name(name: &str) -> bool {
         || lower == "eac_launchgeneralsonline"
         || lower == "eac_launch_genonline"
         || lower == "launchgeneralsonline"
-}
-
-/// The file to start for the configured client name `configured`: a known client name, legacy or
-/// new, becomes whichever of its pair is installed in `game_dir`, the new one first, and the new
-/// one when neither is (so a missing client is reported by its new name). Any other name is
-/// kept. Old and new client releases both start (odd/tasks/client-rename.md S2).
-pub fn installed_name(game_dir: &Path, configured: &str) -> String {
-    let pair = RENAMED_CLIENT_FILES.iter().find(|(legacy, new)| {
-        configured.eq_ignore_ascii_case(legacy) || configured.eq_ignore_ascii_case(new)
-    });
-    match pair {
-        Some((legacy, new)) => {
-            if !game_dir.join(new).is_file() && game_dir.join(legacy).is_file() {
-                (*legacy).to_owned()
-            } else {
-                (*new).to_owned()
-            }
-        }
-        None => configured.to_owned(),
-    }
 }
 
 /// Enumerates every process as `(name without extension, pid)`.
@@ -508,7 +488,7 @@ pub struct LaunchInputs<'a> {
 /// configured test executable is a valid name and exists. An invalid name means no test client.
 pub fn has_test_client(game_dir: &Path, clients: &ClientsConfig) -> bool {
     checked_client_exe(&clients.test.exe)
-        .is_ok_and(|exe| game_dir.join(installed_name(game_dir, exe)).is_file())
+        .is_ok_and(|exe| game_dir.join(exe).is_file())
 }
 
 /// The client a launch starts: the test client when it is installed and chosen, else the live one.
@@ -545,10 +525,9 @@ pub fn eac_launcher_file(
         return None;
     }
     let client = selected_client(game_dir, clients, use_test_client);
-    let name = installed_name(
-        game_dir,
-        checked_client_exe(client.eac_launcher.as_deref()?).ok()?,
-    );
+    let name = checked_client_exe(client.eac_launcher.as_deref()?)
+        .ok()?
+        .to_owned();
     Some(EacLauncherFile {
         present: game_dir.join(&name).is_file(),
         name,
@@ -567,7 +546,7 @@ pub fn plan_launch(inputs: &LaunchInputs<'_>) -> Result<LaunchPlan, LaunchError>
     if easy_anticheat && let Some(component) = &inputs.pending_restart {
         return Err(LaunchError::RestartRequired(component.clone()));
     }
-    let exe_name = installed_name(inputs.game_dir, select_executable(client, easy_anticheat)?);
+    let exe_name = select_executable(client, easy_anticheat)?.to_owned();
     let exe_path = inputs.game_dir.join(&exe_name);
     if !exe_path.is_file() {
         return Err(LaunchError::ExecutableMissing(exe_name));
@@ -1086,107 +1065,52 @@ mod tests {
         assert!(!plan.easy_anticheat);
     }
 
-    /// Old and new client releases both start (odd/tasks/client-rename.md S2): a known name, old or
-    /// new, launches whichever of its pair is installed, the new one first; other names are kept.
+    /// The legacy path starts only the legacy names: a folder with only the renamed files offers
+    /// no test client and fails on the legacy live client.
     #[test]
-    fn the_installed_client_name_is_launched_old_or_new() {
-        let old = ClientsConfig {
-            live: ClientConfig {
-                exe: "GeneralsOnlineZH_60.exe".into(),
-                eac_launcher: Some("EAC_LaunchGeneralsOnline.exe".into()),
-            },
-            test: ClientConfig {
-                exe: "GeneralsOnlineZH_TestEnvironment.exe".into(),
-                eac_launcher: None,
-            },
-        };
+    fn the_legacy_path_starts_only_the_legacy_names() {
         let eac = settings("easyanticheat");
-        let plan = |dir: &tempfile::TempDir,
-                    clients: &ClientsConfig,
-                    test: bool,
-                    s: Option<&GameSettingsFile>| {
-            plan_launch(&LaunchInputs {
+        let renamed = game_folder(&[
+            "genonline_zerohour.exe",
+            "genonline_zerohour_test.exe",
+            "eac_launch_genonline.exe",
+        ]);
+        fn inputs<'a>(
+            dir: &'a tempfile::TempDir,
+            test: bool,
+            s: Option<&'a GameSettingsFile>,
+        ) -> LaunchInputs<'a> {
+            LaunchInputs {
                 game_dir: dir.path(),
-                clients,
+                clients: ClientsConfig::legacy(),
                 incoming_args: &[],
                 options: opts(),
                 use_test_client: test,
                 settings: s,
                 offline: false,
                 pending_restart: None,
-            })
-            .map(|plan| plan.exe_name)
-        };
-        // An old release, whether the names are the new ones or the old ones.
-        let before = game_folder(&[
+            }
+        }
+        assert!(!has_test_client(renamed.path(), ClientsConfig::legacy()));
+        for (test, s) in [(false, None), (true, None), (false, Some(&eac))] {
+            let result = plan_launch(&inputs(&renamed, test, s));
+            assert!(
+                matches!(&result, Err(LaunchError::ExecutableMissing(n)) if n == "GeneralsOnlineZH_60.exe" || n == "EAC_LaunchGeneralsOnline.exe"),
+                "{result:?}"
+            );
+        }
+        let old = game_folder(&[
             "GeneralsOnlineZH_60.exe",
             "GeneralsOnlineZH_TestEnvironment.exe",
             "EAC_LaunchGeneralsOnline.exe",
         ]);
-        for clients in [&*DEFAULTS, &old] {
-            assert_eq!(
-                plan(&before, clients, false, None).unwrap(),
-                "GeneralsOnlineZH_60.exe"
-            );
-            assert_eq!(
-                plan(&before, clients, true, None).unwrap(),
-                "GeneralsOnlineZH_TestEnvironment.exe"
-            );
-            assert_eq!(
-                plan(&before, clients, false, Some(&eac)).unwrap(),
-                "EAC_LaunchGeneralsOnline.exe"
-            );
-            assert!(has_test_client(before.path(), clients));
-        }
-        // A renamed release, next to the old files it left behind: the new names win.
-        let after = game_folder(&[
-            "GeneralsOnlineZH_60.exe",
-            "EAC_LaunchGeneralsOnline.exe",
-            "genonline_zerohour.exe",
-            "genonline_zerohour_test.exe",
-            "eac_launch_genonline.exe",
-        ]);
-        for clients in [&*DEFAULTS, &old] {
-            assert_eq!(
-                plan(&after, clients, false, None).unwrap(),
-                "genonline_zerohour.exe"
-            );
-            assert_eq!(
-                plan(&after, clients, true, None).unwrap(),
-                "genonline_zerohour_test.exe"
-            );
-            assert_eq!(
-                plan(&after, clients, false, Some(&eac)).unwrap(),
-                "eac_launch_genonline.exe"
-            );
-            let file = eac_launcher_file(after.path(), clients, false, Some(&eac)).unwrap();
-            assert_eq!(file.name, "eac_launch_genonline.exe");
-            assert!(file.present);
-        }
-        // Nothing installed: the error names the new client.
-        let empty = game_folder(&[]);
-        assert!(matches!(
-            plan(&empty, &old, false, None),
-            Err(LaunchError::ExecutableMissing(name)) if name == "genonline_zerohour.exe"
-        ));
-        // A name the player configured is used as it is.
-        let custom = ClientsConfig {
-            live: ClientConfig {
-                exe: "MyClient.exe".into(),
-                eac_launcher: None,
-            },
-            ..ClientsConfig::default()
+        let start = |test: bool, s: Option<&GameSettingsFile>| {
+            plan_launch(&inputs(&old, test, s)).unwrap().exe_name
         };
-        assert_eq!(
-            plan(
-                &game_folder(&["MyClient.exe", "genonline_zerohour.exe"]),
-                &custom,
-                false,
-                None
-            )
-            .unwrap(),
-            "MyClient.exe"
-        );
+        assert_eq!(start(false, None), "GeneralsOnlineZH_60.exe");
+        assert_eq!(start(true, None), "GeneralsOnlineZH_TestEnvironment.exe");
+        assert_eq!(start(false, Some(&eac)), "EAC_LaunchGeneralsOnline.exe");
+        assert!(has_test_client(old.path(), ClientsConfig::legacy()));
     }
 
     #[test]
@@ -1758,10 +1682,10 @@ mod tests {
             pending_restart: None,
         })
         .unwrap();
-        let name = installed_name(dir.path(), LIVE_EXE);
+        let name = LIVE_EXE;
         assert_eq!(name, "GeneralsOnlineZH_60.exe");
         assert_eq!(plan.exe_name, name);
-        assert_eq!(plan.exe_path, dir.path().join(&name));
+        assert_eq!(plan.exe_path, dir.path().join(name));
         assert_eq!(plan.working_dir, dir.path());
         assert_eq!(plan.args, os(&["-foo", "-xres", "1920", "-yres", "1080"]));
         assert!(!plan.easy_anticheat);

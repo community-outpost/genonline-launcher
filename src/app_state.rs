@@ -3204,7 +3204,7 @@ mod tests {
         assert!(!home.eos_plugin_installed);
 
         fs::write(
-            game.path().join(crate::settings::json::DEFAULT_LIVE_EXE),
+            game.path().join(Game::ZeroHour.client_exe()),
             "inert test fixture",
         )
         .unwrap();

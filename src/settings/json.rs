@@ -26,21 +26,11 @@ pub fn is_built_in_anticheat_value(value: &str) -> bool {
         || value.eq_ignore_ascii_case(ANTICHEAT_BUILT_IN)
 }
 
-/// The client names: the live and test Zero Hour clients and the Easy Anti-Cheat bootstrapper. Releases before the rename use the
-/// `LEGACY_` names; the launcher starts whichever of a pair is installed, the new one first
-/// (`process::installed_name`, odd/tasks/client-rename.md S2).
-pub const DEFAULT_LIVE_EXE: &str = "genonline_zerohour.exe";
-pub const DEFAULT_TEST_EXE: &str = "genonline_zerohour_test.exe";
-pub const DEFAULT_LIVE_EAC_LAUNCHER: &str = "eac_launch_genonline.exe";
+/// The fixed names of the legacy client: the live and test Zero Hour clients and the Easy
+/// Anti-Cheat bootstrapper. The new clients take their names from `Game`.
 pub const LEGACY_LIVE_EXE: &str = "GeneralsOnlineZH_60.exe";
 pub const LEGACY_TEST_EXE: &str = "GeneralsOnlineZH_TestEnvironment.exe";
 pub const LEGACY_LIVE_EAC_LAUNCHER: &str = "EAC_LaunchGeneralsOnline.exe";
-/// Each client name before and after the rename, as (legacy, new).
-pub const RENAMED_CLIENT_FILES: [(&str, &str); 3] = [
-    (LEGACY_LIVE_EXE, DEFAULT_LIVE_EXE),
-    (LEGACY_TEST_EXE, DEFAULT_TEST_EXE),
-    (LEGACY_LIVE_EAC_LAUNCHER, DEFAULT_LIVE_EAC_LAUNCHER),
-];
 
 #[derive(Debug)]
 pub enum SettingsError {
@@ -274,14 +264,14 @@ pub struct ClientConfig {
 impl ClientConfig {
     pub fn default_live() -> Self {
         Self {
-            exe: DEFAULT_LIVE_EXE.to_owned(),
-            eac_launcher: Some(DEFAULT_LIVE_EAC_LAUNCHER.to_owned()),
+            exe: LEGACY_LIVE_EXE.to_owned(),
+            eac_launcher: Some(LEGACY_LIVE_EAC_LAUNCHER.to_owned()),
         }
     }
 
     pub fn default_test() -> Self {
         Self {
-            exe: DEFAULT_TEST_EXE.to_owned(),
+            exe: LEGACY_TEST_EXE.to_owned(),
             eac_launcher: None,
         }
     }

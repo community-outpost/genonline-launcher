@@ -653,7 +653,6 @@ mod tests {
     /// launcher would start first), and uninstall removes both.
     #[test]
     fn updates_and_uninstall_cover_old_and_new_client_names() {
-        use crate::settings::json::RENAMED_CLIENT_FILES;
         let s = settings();
         let deleted: Vec<String> = s
             .delete_before_update
@@ -667,15 +666,20 @@ mod tests {
             .iter()
             .map(|file| file.to_ascii_lowercase())
             .collect();
-        for (legacy, new) in RENAMED_CLIENT_FILES {
-            for name in [legacy, new] {
-                let name = name.to_ascii_lowercase();
-                assert!(deleted.contains(&name), "delete_before_update lists {name}");
-                assert!(
-                    uninstalled.contains(&name),
-                    "uninstall_cleanup lists {name}"
-                );
-            }
+        for name in [
+            "GeneralsOnlineZH_60.exe",
+            "GeneralsOnlineZH_TestEnvironment.exe",
+            "EAC_LaunchGeneralsOnline.exe",
+            "genonline_zerohour.exe",
+            "genonline_zerohour_test.exe",
+            "eac_launch_genonline.exe",
+        ] {
+            let name = name.to_ascii_lowercase();
+            assert!(deleted.contains(&name), "delete_before_update lists {name}");
+            assert!(
+                uninstalled.contains(&name),
+                "uninstall_cleanup lists {name}"
+            );
         }
         // The old Inno launcher keeps its own rules: never installed, always removed.
         assert!(deleted.contains(&"generalsonlinezh.exe".to_owned()));
