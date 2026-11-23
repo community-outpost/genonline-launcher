@@ -689,6 +689,7 @@ LocalAppData.
    share it, 5).
 4. Never touched: the retail game folder (including legacy Generals Online files there, and its
    write access from 4.1, which stays), the Documents data folder, `HKCU\Software\GeneralsOnline`.
+   The legacy files go when the legacy client is retired (7.1), not at uninstall.
 5. The deletion guard: only paths below the data root that the launcher derives itself
    (`%LOCALAPPDATA%\GeneralsOnline\`, or the sandbox's) are deleted, never a path read from the
    registry. The uninstall refuses, and removes nothing, when that folder does not look like ours:
@@ -707,6 +708,58 @@ Switches for scripted use: `--uninstall --silent` asks and shows nothing and kee
 shortcuts and files, no registry. Exit codes: 0 uninstalled, 1 failed, 2 cancelled, 3 blocked by a
 running game, 4 refused by the guard. `--install --silent [--no-desktop-shortcut]` is planned and
 not built yet.
+
+### 7.1 Retiring the legacy client (planned, not built)
+
+Until the sunset, Zero Hour on live plays the legacy client from the retail folder
+(`GeneralsOnlineZH_60.exe`, `CLIENT_LAYOUT.md`). The sunset retires that client: its files in the
+retail folder, its Easy Anti-Cheat product, its Documents leftovers and the launcher code that only
+serves it. The old Inno installer (`setup.iss`, AppId `{F725F676-…}`) and the v1 updater put these
+there; the launcher pieces of that install are already retired at Install (2.3).
+
+**Order.** Live follows the new feed first, and the new client is installed and has started once,
+before anything of the legacy client is removed. The retirement never runs while the legacy client
+is the client of the rail, and never while a game is running.
+
+**What goes, and how it is recognised.**
+
+| Piece | Where | How |
+|---|---|---|
+| `GeneralsOnlineZH_60.exe`, `GeneralsOnlineZH_30.exe`, `GeneralsOnlineZH_TestEnvironment.exe`, `EAC_LaunchGeneralsOnline.exe`, `crashpad_handler.exe`, `sentry.dll`, `libcrypto-3.dll`, `libssl-3.dll`, `libcurl.dll`, `cacert.pem`, `zlib1.dll`, `GameNetworkingSockets.dll`, `abseil_dll.dll`, `libprotobuf.dll`, `discord-rpc.dll`, `EOSSDK-Win32-Shipping.dll`, `xaudio2_9redist.dll` | retail folder, top level | a file goes only when its name is on this list and its SHA-256 is one of a published legacy release (a fixed list in the embedded configuration, built from the published legacy packages) |
+| `EasyAntiCheat\`, `plugins\easyanticheat\`, `plugins\goanticheat\`, `plugins\genonline_eos\` | retail folder | the same rule file by file; a folder goes only when it is empty afterwards |
+| `.generalsonline-version`, `.generalsonline-files.json` | retail folder | by name, last |
+| the files `.generalsonline-files.json` lists | retail folder and Documents | the same hash rule; the inventory only adds candidates, it never makes a file ours on its own |
+| Easy Anti-Cheat product `fc1cc0d936424212b645105f084d08b0` | the shared service | `EasyAntiCheat_EOS_Setup.exe uninstall <id>`, elevated, only when no client folder of this machine names that id in its `EasyAntiCheat\Settings.json`. The service stays: the new clients use it with their own product |
+| `MapCacheGO.ini`, `GeneralsOnlineGameData\` (once the community patch lives in `versions\`), the legacy `settings.json` preference | Documents data folder | by name, below the Documents data folder only |
+
+A file whose name matches and whose hash does not is left alone and logged: a player's own build,
+a mod or a test exe of the same name is never deleted. Nothing is matched by a pattern: a retail
+folder can hold any number of `GeneralsOnlineZH-*.exe` or `genonline_zerohour-*.exe` builds that are
+not ours. The Inno installer gives no inventory (it writes no `.generalsonline-files.json`), so the
+hash list is what makes the rule hold for those installs.
+
+**What stays.** Replays, screenshots, maps and the player's own files in Documents.
+`HKCU\Software\GeneralsOnline\InstallPath`, which stays the store of the retail folder. The retail
+game's own files, including `dbghelp.dll` and other DLLs not on the list. The write access from
+4.1.
+
+**When and with which rights.** One queue item, `retire_legacy_client`, offered once the order
+above holds. The retail folder of a Program Files install and the product uninstall need the
+administrator prompt; a writable retail folder (Steam libraries, `C:\Games`) does not. Each step is
+idempotent and logged; a file that cannot be deleted (in use, no rights) is retried at the next
+start. Players who never start the launcher again keep the files; nothing else removes them.
+
+**Code that goes with it.** The v1 updater (`updater::apply` and its plan), `release_identity`,
+`server_version_gate`, `delete_before_update`, `ignore_archive_paths`, the `easyanticheat` and `eos`
+conditional groups, `uninstall_cleanup` (read and validated today, used by nothing), the
+`LEGACY_*` client names, and `easy_anticheat.product_id` once no client needs it. The retirement
+itself (`legacy::retire_legacy_client`) stays as long as players can still arrive with a legacy
+install.
+
+**Open.** Whether the retirement asks first or runs on its own after the switch; how long the
+launcher keeps offering it; and whether the new client needs any file of the retail folder that
+is on the list above (it starts with `-setCwd <retail folder>`; `retail_media` copies only the
+Miles and Bink files into the version folder).
 
 ## 8. Security
 
