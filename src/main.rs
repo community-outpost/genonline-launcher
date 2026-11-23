@@ -562,7 +562,7 @@ fn apply_page(ui: &App, shared: &Shared) {
 }
 
 /// Maps the home view onto the status list, the play bar and the notice area.
-/// The release of each channel for the version picker, the selector and the header line.
+/// The release of each channel for the version picker and the selector.
 fn apply_channel_labels(ui: &App, shared: &Shared) {
     let language = shared.session.language;
     let Some(launcher) = shared.launcher.as_ref() else {
@@ -570,8 +570,8 @@ fn apply_channel_labels(ui: &App, shared: &Shared) {
     };
     let on_test = launcher.use_test_client();
     // Live: the release of the legacy client, or that no feed offers the game on it.
-    let (live, live_installed) = if !launcher.live_offered() {
-        (tr!(language, "Not available").to_owned(), false)
+    let live = if !launcher.live_offered() {
+        tr!(language, "Not available").to_owned()
     } else {
         let release = if on_test {
             shared.live_release.as_deref()
@@ -582,13 +582,12 @@ fn apply_channel_labels(ui: &App, shared: &Shared) {
                 .and_then(|home| home.release.as_deref())
         };
         match release {
-            Some(release) => (text::release_label(Some(release), language), true),
-            None if on_test => ("\u{2014}".to_owned(), true),
-            None => (text::release_label(None, language), false),
+            Some(release) => text::release_label(Some(release), language),
+            None if on_test => "\u{2014}".to_owned(),
+            None => text::release_label(None, language),
         }
     };
     ui.set_release_text(set_text(live));
-    ui.set_release_installed(live_installed);
     // Test: the installed release of the pointer, else the client found in the game folder.
     let marker = delivery::Marker::read(&layout::release_marker(&shared.paths, launcher.game));
     let client = shared
@@ -601,7 +600,6 @@ fn apply_channel_labels(ui: &App, shared: &Shared) {
         client,
         language,
     );
-    ui.set_test_release_installed(marker.is_some() || client.is_some());
     ui.set_test_release_text(set_text(test));
     ui.set_test_release_full(set_text(full));
 }

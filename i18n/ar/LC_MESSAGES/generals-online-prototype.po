@@ -1533,10 +1533,6 @@ msgid "Test"
 msgstr "اختبار"
 
 #: ui/screens/launcher.slint
-msgid "Version {}"
-msgstr "الإصدار {}"
-
-#: ui/screens/launcher.slint
 msgid "What's new in {}"
 msgstr "الجديد في {}"
 

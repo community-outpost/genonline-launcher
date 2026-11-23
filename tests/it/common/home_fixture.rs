@@ -401,7 +401,6 @@ pub fn apply_home(app: &App, fixture: &HomeFixture) -> MainPage {
     let language = fixture.language;
     let home = fixture.installation();
     app.set_release_text(text::release_label(home.release.as_deref(), language).into());
-    app.set_release_installed(home.release.is_some());
     app.set_has_test_client(fixture.test_client);
     let mut page = fixture.net.page();
     fixture.update.apply(&mut page);

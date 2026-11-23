@@ -85,7 +85,6 @@ export component App inherits Window {
     in property <string> test-release-text: "—";
     // The release id of the Test channel as published, for the tooltip.
     in property <string> test-release-full;
-    in property <bool> test-release-installed: true;
     // The status list of the home: a value and whether it needs attention for each row.
     in property <string> anticheat-value;
     in property <bool> anticheat-warn;
@@ -94,8 +93,6 @@ export component App inherits Window {
     in property <string> runtime-value;
     in property <bool> runtime-warn;
     in property <bool> has-test-client;
-    // The online client is installed (its release shows in the version picker).
-    in property <bool> release-installed: true;
     in property <bool> game-running;
     in property <string> play-text;
     in property <bool> can-play: true;
@@ -255,7 +252,6 @@ export component App inherits Window {
         release-text: root.release-text;
         test-release-text: root.test-release-text;
         test-release-full: root.test-release-full;
-        test-release-installed: root.test-release-installed;
         anticheat-value: root.anticheat-value;
         anticheat-warn: root.anticheat-warn;
         patch-value: root.patch-value;
@@ -263,7 +259,6 @@ export component App inherits Window {
         runtime-value: root.runtime-value;
         runtime-warn: root.runtime-warn;
         has-test-client: root.has-test-client;
-        release-installed: root.release-installed;
         game-running: root.game-running;
         play-text: root.play-text;
         can-play: root.can-play;

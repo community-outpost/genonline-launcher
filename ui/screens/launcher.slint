@@ -597,12 +597,10 @@ component HomePanel inherits Rectangle {
     callback notice-action();
     // The notice starts under the live pill (or where the pill would be, without one).
     private property <length> notice-y: root.pill-visible ? 144px : 104px;
-    // Under the game's name: "Version 240117", with " · Test" on the test client.
-    in property <string> version-line;
     // Where the content ends (set by the owner: above the primary button).
     in property <length> bottom-limit;
     // The game's emblem (the rail's art, pre-scaled to 72 px, drawn at 56), its name (a product
-    // name, not translated) and under it the installed version, or "Coming soon".
+    // name, not translated) and under it "Coming soon" for a game that is not offered yet.
     Image {
         x: Locale.start-x(root.gutter - 4px, self.width, parent.width);
         y: 22px;
@@ -627,9 +625,9 @@ component HomePanel inherits Rectangle {
             letter-spacing: Theme.tracking(0.6px);
             horizontal-alignment: Locale.start;
         }
-        Text {
-            text: root.supported ? root.version-line : @tr("Coming soon");
-            color: root.supported ? Theme.muted : Theme.tan;
+        if !root.supported: Text {
+            text: @tr("Coming soon");
+            color: Theme.tan;
             font-size: 13px;
             font-weight: 600;
             horizontal-alignment: Locale.start;
@@ -713,13 +711,22 @@ component ClientSelector inherits Rectangle {
     accessible-expanded: root.open;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
     animate background, border-color { duration: 150ms; }
-    Image {
+    if !root.test: Image {
         x: Locale.start-x(12px, self.width, parent.width);
         y: (parent.height - self.height) / 2;
         width: 30px;
         height: 30px;
         source: root.emblem;
         image-fit: contain;
+        accessible-role: none;
+    }
+    // The test channel has a lab flask of its own, in the colour of its name.
+    if root.test: Icon {
+        x: Locale.start-x(12px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        name: "flask";
+        size: 30px;
+        tint: Theme.tan;
         accessible-role: none;
     }
     VerticalLayout {
@@ -792,13 +799,21 @@ component ClientMenu inherits Rectangle {
                 width: 3px;
                 background: Theme.green;
             }
-            Image {
+            if i == 0: Image {
                 x: Locale.start-x(10px, self.width, parent.width);
                 y: (parent.height - self.height) / 2;
                 width: 28px;
                 height: 28px;
                 source: root.emblem;
                 image-fit: contain;
+                accessible-role: none;
+            }
+            if i == 1: Icon {
+                x: Locale.start-x(10px, self.width, parent.width);
+                y: (parent.height - self.height) / 2;
+                name: "flask";
+                size: 28px;
+                tint: Theme.tan;
                 accessible-role: none;
             }
             VerticalLayout {
@@ -1000,7 +1015,6 @@ export component LauncherScreen inherits FocusScope {
     in property <string> release-text: "—";
     in property <string> test-release-text: "—";
     in property <string> test-release-full;
-    in property <bool> test-release-installed: true;
     // The status list: a value and whether it needs attention (amber) for each row.
     in property <string> anticheat-value;
     in property <bool> anticheat-warn;
@@ -1009,8 +1023,6 @@ export component LauncherScreen inherits FocusScope {
     in property <string> runtime-value;
     in property <bool> runtime-warn;
     in property <bool> has-test-client;
-    // The online client is installed (its release shows in the version picker).
-    in property <bool> release-installed: true;
     in property <bool> game-running;
     in property <string> play-text;
     in property <bool> can-play: true;
@@ -1330,10 +1342,6 @@ export component LauncherScreen inherits FocusScope {
             notice-body: root.notice-body;
             notice-action-text: root.notice-action-text;
             notice-action-enabled: root.notice-action-enabled;
-            version-line: (root.channel == 1
-                ? (root.test-release-installed ? @tr("Version {}", root.test-release-text) : root.test-release-text)
-                : (root.release-installed ? @tr("Version {}", root.release-text) : root.release-text))
-                + (root.has-test-client && root.channel == 1 ? " · " + @tr("Test") : "");
             bottom-limit: (root.supported && root.has-test-client ? parent.selector-y : parent.play-y) - 16px;
             game: root.game;
             supported: root.supported;
@@ -1347,7 +1355,7 @@ export component LauncherScreen inherits FocusScope {
         if root.channel-menu-open && root.has-test-client && root.supported: ClientMenu {
             x: Locale.start-x(root.gutter, self.width, parent.width);
             y: parent.selector-y - 6px - self.height;
-            emblem: @image-url("../assets/games/zero-hour.png");
+            emblem: root.game == 0 ? @image-url("../assets/games/zero-hour.png") : @image-url("../assets/games/generals.png");
             channel: root.channel;
             versions: [root.release-text, root.test-release-text];
             picked(index) => {

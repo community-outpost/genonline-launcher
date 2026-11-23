@@ -216,6 +216,34 @@ fn the_tab_bar_exists_only_with_more_than_one_page() {
 }
 
 #[test]
+fn the_header_names_the_game_and_has_no_version_line() {
+    let app = home();
+    app.set_has_test_client(true);
+    app.set_release_text("240117".into());
+    app.set_test_release_text("2026.11.0 rc.1 (build 10)".into());
+    for channel in [0, 1] {
+        app.set_channel(channel);
+        slint::platform::update_timers_and_animations();
+        assert!(
+            !elements(&app, AccessibleRole::Text, "ZERO HOUR").is_empty(),
+            "the game name is there"
+        );
+        for line in [
+            "Version 240117",
+            "Version 2026.11.0 rc.1 (build 10)",
+            "Version 2026.11.0 rc.1 (build 10) · Test",
+            "Version 240117 · Test",
+            "Not installed",
+        ] {
+            assert!(
+                elements(&app, AccessibleRole::Text, line).is_empty(),
+                "channel {channel}: the header shows {line:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn the_client_selector_sits_above_play_and_opens_the_client_menu() {
     let app = home();
     // Without a test client there is nothing to choose: no selector, the version line says it.

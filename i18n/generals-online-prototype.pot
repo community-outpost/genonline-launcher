@@ -1516,10 +1516,6 @@ msgid "Test"
 msgstr ""
 
 #: ui/screens/launcher.slint
-msgid "Version {}"
-msgstr ""
-
-#: ui/screens/launcher.slint
 msgid "What's new in {}"
 msgstr ""
 
