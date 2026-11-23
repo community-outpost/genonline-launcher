@@ -79,8 +79,13 @@ export component App inherits Window {
     in property <string> patch-text;
     in property <string> patch-tone: "tan";
     // Launcher home facts and state.
-    // The installed release for the version picker ("240117" or "—").
+    // The release of the Live channel for the version picker ("240117", "Not installed", "Not
+    // available") and of the Test channel (the release of its pointer in a readable form).
     in property <string> release-text: "—";
+    in property <string> test-release-text: "—";
+    // The release id of the Test channel as published, for the tooltip.
+    in property <string> test-release-full;
+    in property <bool> test-release-installed: true;
     // The status list of the home: a value and whether it needs attention for each row.
     in property <string> anticheat-value;
     in property <bool> anticheat-warn;
@@ -248,6 +253,9 @@ export component App inherits Window {
         patch-text: root.patch-text;
         patch-tone: root.patch-tone;
         release-text: root.release-text;
+        test-release-text: root.test-release-text;
+        test-release-full: root.test-release-full;
+        test-release-installed: root.test-release-installed;
         anticheat-value: root.anticheat-value;
         anticheat-warn: root.anticheat-warn;
         patch-value: root.patch-value;

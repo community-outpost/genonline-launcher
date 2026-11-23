@@ -236,6 +236,10 @@ msgstr "Eine neuere Spielversion verwaltet diese Einstellungen. Aktualisiere den
 msgid "Couldn't save this setting. Check the launcher log for details."
 msgstr "Diese Einstellung konnte nicht gespeichert werden. Details findest du im Launcher-Protokoll."
 
+#: src/main.rs src/text.rs
+msgid "Not available"
+msgstr "Nicht verfügbar"
+
 #: src/options_text.rs
 msgid "All present"
 msgstr "Vollständig"
@@ -621,6 +625,14 @@ msgstr "Generals Online für Generals"
 #: src/text.rs
 msgid "Generals Online for Zero Hour"
 msgstr "Generals Online für Zero Hour"
+
+#: src/text.rs
+msgid "Generals Online for {game} has no release on this channel."
+msgstr "Für {game} gibt es auf diesem Kanal kein Generals-Online-Release."
+
+#: src/text.rs
+msgid "Generals Online for {game} has no release on this channel. It is available on the Test channel."
+msgstr "Für {game} gibt es auf diesem Kanal kein Generals-Online-Release. Es ist im Testkanal verfügbar."
 
 #: src/text.rs
 msgid "Generals Online for {game} is not installed yet."
@@ -1503,10 +1515,6 @@ msgstr "Einstellungen für Generals und Zero Hour"
 #: ui/screens/launcher.slint
 msgid "Test"
 msgstr "Test"
-
-#: ui/screens/launcher.slint
-msgid "Test build"
-msgstr "Test-Build"
 
 #: ui/screens/launcher.slint
 msgid "Version {}"

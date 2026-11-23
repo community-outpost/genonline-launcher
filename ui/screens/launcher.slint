@@ -693,6 +693,8 @@ component ClientSelector inherits Rectangle {
     in property <image> emblem;
     in property <string> name;
     in property <string> version;
+    // The full release id, shown as a tooltip on hover.
+    in property <string> tip;
     in property <bool> test;
     in property <bool> enabled;
     in property <bool> open;
@@ -750,6 +752,11 @@ component ClientSelector inherits Rectangle {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
+    }
+    if touch.has-hover && root.tip != "" && !root.open: RailTip {
+        x: 0px;
+        y: -self.height - 6px;
+        text: root.tip;
     }
 }
 
@@ -991,6 +998,9 @@ export component LauncherScreen inherits FocusScope {
     in property <string> patch-tone: "tan";
     // The installed release for the version picker ("240117" or "—").
     in property <string> release-text: "—";
+    in property <string> test-release-text: "—";
+    in property <string> test-release-full;
+    in property <bool> test-release-installed: true;
     // The status list: a value and whether it needs attention (amber) for each row.
     in property <string> anticheat-value;
     in property <bool> anticheat-warn;
@@ -1240,7 +1250,8 @@ export component LauncherScreen inherits FocusScope {
             y: parent.selector-y;
             emblem: root.game == 0 ? @image-url("../assets/games/zero-hour.png") : @image-url("../assets/games/generals.png");
             name: root.channel == 1 ? @tr("Test") : @tr("Live");
-            version: root.channel == 1 ? @tr("Test build") : root.release-text;
+            version: root.channel == 1 ? root.test-release-text : root.release-text;
+            tip: root.channel == 1 ? root.test-release-full : "";
             test: root.channel == 1;
             enabled: root.has-test-client && root.progress < 0;
             open: root.channel-menu-open;
@@ -1319,7 +1330,9 @@ export component LauncherScreen inherits FocusScope {
             notice-body: root.notice-body;
             notice-action-text: root.notice-action-text;
             notice-action-enabled: root.notice-action-enabled;
-            version-line: (root.release-installed ? @tr("Version {}", root.release-text) : root.release-text)
+            version-line: (root.channel == 1
+                ? (root.test-release-installed ? @tr("Version {}", root.test-release-text) : root.test-release-text)
+                : (root.release-installed ? @tr("Version {}", root.release-text) : root.release-text))
                 + (root.has-test-client && root.channel == 1 ? " · " + @tr("Test") : "");
             bottom-limit: (root.supported && root.has-test-client ? parent.selector-y : parent.play-y) - 16px;
             game: root.game;
@@ -1336,7 +1349,7 @@ export component LauncherScreen inherits FocusScope {
             y: parent.selector-y - 6px - self.height;
             emblem: @image-url("../assets/games/zero-hour.png");
             channel: root.channel;
-            versions: [root.release-text, @tr("Test build")];
+            versions: [root.release-text, root.test-release-text];
             picked(index) => {
                 root.channel-menu-open = false;
                 if (root.channel != index) {

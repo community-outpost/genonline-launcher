@@ -221,6 +221,8 @@ fn the_client_selector_sits_above_play_and_opens_the_client_menu() {
     // Without a test client there is nothing to choose: no selector, the version line says it.
     app.set_has_test_client(false);
     app.set_release_text("240117".into());
+    app.set_test_release_text("2026.11.0 rc.1 (build 10)".into());
+    app.set_test_release_full("2026.11.0-rc.1-10-gbefb25f5f9-signed".into());
     slint::platform::update_timers_and_animations();
     assert!(elements(&app, AccessibleRole::Button, "Game client").is_empty());
 
@@ -258,7 +260,8 @@ fn the_client_selector_sits_above_play_and_opens_the_client_menu() {
         element(&app, AccessibleRole::Button, "Game client")
             .accessible_value()
             .as_deref(),
-        Some("Test Test build")
+        Some("Test 2026.11.0 rc.1 (build 10)"),
+        "the Test channel shows the release of its pointer, not a placeholder"
     );
 
     // Picking the client in use again changes nothing; a click elsewhere closes the menu.

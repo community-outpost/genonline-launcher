@@ -276,6 +276,63 @@ pub fn install_failure(item: &str, message: &str, language: Language) -> String 
     )
 }
 
+/// A release id of the new feed in a readable form: `2026.11.0-rc.1-10-gbefb25f5f9-signed` reads
+/// "2026.11.0 rc.1 (build 10)". The version, the pre-release tag and the number of builds after
+/// the tag are kept, the commit and the `signed` mark are left to the tooltip. An id of another
+/// shape is shown as it is.
+pub fn readable_release(id: &str) -> String {
+    let mut parts = id.split('-');
+    let version = parts.next().unwrap_or_default();
+    let is_version = version.split('.').count() == 3
+        && version
+            .split('.')
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()));
+    if !is_version {
+        return id.to_owned();
+    }
+    let (mut tag, mut build) = (None, None);
+    for part in parts {
+        if part.bytes().all(|byte| byte.is_ascii_digit()) && !part.is_empty() {
+            build = Some(part);
+        } else if part == "signed"
+            || (part.len() >= 8
+                && part.starts_with('g')
+                && part[1..].bytes().all(|byte| byte.is_ascii_hexdigit()))
+        {
+            // The commit and the mark of a signed build.
+        } else if tag.is_none() {
+            tag = Some(part);
+        }
+    }
+    let mut text = version.to_owned();
+    if let Some(tag) = tag {
+        text.push(' ');
+        text.push_str(tag);
+    }
+    if let Some(build) = build {
+        text.push_str(&format!(" (build {build})"));
+    }
+    text
+}
+
+/// The release of the Test channel for the version picker: the installed release of its pointer,
+/// else the release of the client in the game folder, else "Not installed". The second value is
+/// the full id for the tooltip.
+pub fn test_release_label(
+    installed: Option<&str>,
+    client_release: Option<&str>,
+    language: Language,
+) -> (String, String) {
+    match (installed, client_release) {
+        (Some(id), _) => (
+            language.isolate(&readable_release(id)).into_owned(),
+            id.to_owned(),
+        ),
+        (None, Some(release)) => (language.isolate(release).into_owned(), String::new()),
+        (None, None) => (tr!(language, "Not installed").to_owned(), String::new()),
+    }
+}
+
 /// The installed release for the version picker (`"240117"`), or "Not installed" when there is none.
 pub fn release_label(release: Option<&str>, language: Language) -> String {
     match release {
@@ -994,6 +1051,47 @@ pub fn not_installed_view(view: HomeView, game: &str, language: Language) -> Hom
                 "Generals Online for {game} is not installed yet.",
                 game
             ),
+            action: None,
+        }),
+        ..view
+    }
+}
+
+/// The home of a game that no feed offers on this channel and that is not installed: nothing to
+/// install, one neutral notice, and where the game is available when the other channel offers it.
+pub fn not_available_view(
+    view: HomeView,
+    game: &str,
+    offered_on_test: bool,
+    language: Language,
+) -> HomeView {
+    let body = if offered_on_test {
+        tr!(
+            language,
+            "Generals Online for {game} has no release on this channel. It is available on the Test channel.",
+            game
+        )
+    } else {
+        tr!(
+            language,
+            "Generals Online for {game} has no release on this channel.",
+            game
+        )
+    };
+    HomeView {
+        bar_title: String::new(),
+        bar_detail: String::new(),
+        progress: None,
+        primary: tr!(language, "Not available").to_owned(),
+        primary_enabled: false,
+        secondary: String::new(),
+        secondary_enabled: false,
+        cancel: false,
+        notice: Some(HomeNotice {
+            tone: "tan",
+            icon: "info",
+            title: tr!(language, "Not available").to_owned(),
+            body,
             action: None,
         }),
         ..view
@@ -2413,6 +2511,70 @@ mod tests {
     /// The bar title of a healthy online page.
     fn before_ready_title() -> String {
         view_of(&online_page()).bar_title
+    }
+
+    #[test]
+    fn a_release_id_reads_as_the_version_the_tag_and_the_build() {
+        for (id, readable) in [
+            (
+                "2026.11.0-rc.1-10-gbefb25f5f9-signed",
+                "2026.11.0 rc.1 (build 10)",
+            ),
+            ("2026.11.0-rc.1-10-gbefb25f5f9", "2026.11.0 rc.1 (build 10)"),
+            ("2026.11.0-rc.1", "2026.11.0 rc.1"),
+            ("2026.11.0-10-gabcdef0123", "2026.11.0 (build 10)"),
+            ("2026.11.0", "2026.11.0"),
+            ("nightly-42", "nightly-42"),
+            ("", ""),
+        ] {
+            assert_eq!(readable_release(id), readable, "{id}");
+        }
+    }
+
+    #[test]
+    fn the_test_channel_shows_its_release_and_keeps_the_full_id_for_the_tooltip() {
+        let id = "2026.11.0-rc.1-10-gbefb25f5f9-signed";
+        let english = Language::English;
+        assert_eq!(
+            test_release_label(Some(id), Some("2026.11.0"), english),
+            ("2026.11.0 rc.1 (build 10)".to_owned(), id.to_owned())
+        );
+        // Without a pointer's release the client in the game folder says what it is.
+        assert_eq!(
+            test_release_label(None, Some("2026.11.0"), english),
+            ("2026.11.0".to_owned(), String::new())
+        );
+        assert_eq!(
+            test_release_label(None, None, english),
+            ("Not installed".to_owned(), String::new())
+        );
+    }
+
+    #[test]
+    fn a_game_no_feed_offers_says_not_available_and_names_the_channel_that_does() {
+        let base = view_of(&MainPage::default());
+        let on_live = not_available_view(base.clone(), "Generals", true, Language::English);
+        assert_eq!(on_live.primary, "Not available");
+        assert!(!on_live.primary_enabled && !on_live.secondary_enabled);
+        let notice = on_live.notice.unwrap();
+        assert_eq!(
+            (notice.tone, notice.icon, notice.title.as_str()),
+            ("tan", "info", "Not available")
+        );
+        assert_eq!(
+            notice.body,
+            "Generals Online for Generals has no release on this channel. It is available on the Test channel."
+        );
+        assert!(notice.action.is_none());
+        // Where no other channel offers it, the hint is left out, and Not installed stays for the
+        // games that can be installed.
+        let alone = not_available_view(base.clone(), "Generals", false, Language::English);
+        assert_eq!(
+            alone.notice.unwrap().body,
+            "Generals Online for Generals has no release on this channel."
+        );
+        let installable = installable_view(base, "Generals", None, Language::English);
+        assert_eq!(installable.notice.unwrap().title, "Not installed");
     }
 
     #[test]

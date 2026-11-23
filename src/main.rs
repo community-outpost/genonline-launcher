@@ -122,6 +122,8 @@ struct Shared {
     home: Option<Home>,
     /// The last failure the home reports in its notice area (cleared by a successful launch).
     home_error: Option<text::HomeError>,
+    /// The release of the legacy client the home last read on the Live channel.
+    live_release: Option<String>,
     /// `None` while the service check runs.
     eac_status: Option<EacStatus>,
     eac_busy: bool,
@@ -388,11 +390,13 @@ fn apply_pills(ui: &App, release: Option<&str>, patch: &PatchStatus, language: L
 fn apply_home(ui: &App, shared: &mut Shared, home: Home) {
     let language = shared.session.language;
     apply_pills(ui, home.release.as_deref(), &home.patch, language);
-    ui.set_release_text(set_text(text::release_label(
-        home.release.as_deref(),
-        language,
-    )));
-    ui.set_release_installed(home.release.is_some());
+    if shared
+        .launcher
+        .as_ref()
+        .is_some_and(|launcher| !launcher.use_test_client())
+    {
+        shared.live_release = home.release.clone();
+    }
     apply_anticheat_choice(ui, &home);
     shared.home = Some(home);
     apply_page(ui, shared);
@@ -486,7 +490,19 @@ fn home_view(shared: &Shared) -> text::HomeView {
                 let failure = install.and_then(|i| i.failure.as_deref());
                 return text::installable_view(view, name, failure, language);
             }
-            text::not_installed_view(view, name, language)
+            let unavailable = shared
+                .launcher
+                .as_ref()
+                .filter(|launcher| launcher.nothing_offered(&shared.paths));
+            match unavailable {
+                Some(launcher) => text::not_available_view(
+                    view,
+                    name,
+                    launcher.test_channel_offered() && !launcher.use_test_client(),
+                    language,
+                ),
+                None => text::not_installed_view(view, name, language),
+            }
         }
         None => {
             let update = shared
@@ -546,7 +562,52 @@ fn apply_page(ui: &App, shared: &Shared) {
 }
 
 /// Maps the home view onto the status list, the play bar and the notice area.
+/// The release of each channel for the version picker, the selector and the header line.
+fn apply_channel_labels(ui: &App, shared: &Shared) {
+    let language = shared.session.language;
+    let Some(launcher) = shared.launcher.as_ref() else {
+        return;
+    };
+    let on_test = launcher.use_test_client();
+    // Live: the release of the legacy client, or that no feed offers the game on it.
+    let (live, live_installed) = if !launcher.live_offered() {
+        (tr!(language, "Not available").to_owned(), false)
+    } else {
+        let release = if on_test {
+            shared.live_release.as_deref()
+        } else {
+            shared
+                .home
+                .as_ref()
+                .and_then(|home| home.release.as_deref())
+        };
+        match release {
+            Some(release) => (text::release_label(Some(release), language), true),
+            None if on_test => ("\u{2014}".to_owned(), true),
+            None => (text::release_label(None, language), false),
+        }
+    };
+    ui.set_release_text(set_text(live));
+    ui.set_release_installed(live_installed);
+    // Test: the installed release of the pointer, else the client found in the game folder.
+    let marker = delivery::Marker::read(&layout::release_marker(&shared.paths, launcher.game));
+    let client = shared
+        .home
+        .as_ref()
+        .and_then(|home| home.release.as_deref())
+        .filter(|_| on_test);
+    let (test, full) = text::test_release_label(
+        marker.as_ref().map(|marker| marker.release.as_str()),
+        client,
+        language,
+    );
+    ui.set_test_release_installed(marker.is_some() || client.is_some());
+    ui.set_test_release_text(set_text(test));
+    ui.set_test_release_full(set_text(full));
+}
+
 fn apply_home_view(ui: &App, shared: &Shared) {
+    apply_channel_labels(ui, shared);
     let view = home_view(shared);
     ui.set_anticheat_value(set_text(view.anticheat.value));
     ui.set_anticheat_warn(view.anticheat.warn);
@@ -1928,8 +1989,6 @@ fn enter_launcher(ui: &App, state: &State) {
         {
             log::error("Startup", "Could not remember the game folder", &error);
         }
-        ui.set_release_text(set_text(text::release_label(None, s.session.language)));
-        ui.set_release_installed(true);
     }
     spawn_home_refresh(ui, state);
     // The home's anti-cheat row needs the service state too (the same check Options runs).
@@ -2661,6 +2720,7 @@ fn run() -> Result<(), String> {
         prefs: prefs_ui::PrefsState::new(),
         home: None,
         home_error: None,
+        live_release: None,
         eac_status: None,
         eac_busy: false,
         eac_message: None,

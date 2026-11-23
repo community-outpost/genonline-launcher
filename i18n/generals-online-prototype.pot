@@ -235,6 +235,10 @@ msgstr ""
 msgid "Couldn't save this setting. Check the launcher log for details."
 msgstr ""
 
+#: src/main.rs src/text.rs
+msgid "Not available"
+msgstr ""
+
 #: src/options_text.rs
 msgid "All present"
 msgstr ""
@@ -619,6 +623,14 @@ msgstr ""
 
 #: src/text.rs
 msgid "Generals Online for Zero Hour"
+msgstr ""
+
+#: src/text.rs
+msgid "Generals Online for {game} has no release on this channel."
+msgstr ""
+
+#: src/text.rs
+msgid "Generals Online for {game} has no release on this channel. It is available on the Test channel."
 msgstr ""
 
 #: src/text.rs
@@ -1501,10 +1513,6 @@ msgstr ""
 
 #: ui/screens/launcher.slint
 msgid "Test"
-msgstr ""
-
-#: ui/screens/launcher.slint
-msgid "Test build"
 msgstr ""
 
 #: ui/screens/launcher.slint

@@ -1281,6 +1281,23 @@ impl LauncherState {
         self.game == Game::ZeroHour || self.new_client_folder(paths).is_some()
     }
 
+    /// No feed offers a client of the game of the rail on this channel: it has no legacy client
+    /// here and no pointer is published for the channel.
+    pub fn nothing_offered(&self, paths: &AppPaths) -> bool {
+        !self.client_installed(paths) && !self.follows_new_client()
+    }
+
+    /// The Live channel has a client of the game of the rail: the legacy client or a published
+    /// live pointer.
+    pub fn live_offered(&self) -> bool {
+        self.game == Game::ZeroHour || self.new_on_live.contains(&self.game)
+    }
+
+    /// The Test channel offers new clients, which the Live channel may not.
+    pub fn test_channel_offered(&self) -> bool {
+        self.delivery
+    }
+
     /// The game of the rail runs the new client: the test channel, or the live channel once its
     /// pointer is published. Without delivery nothing follows the new feed.
     pub fn follows_new_client(&self) -> bool {
@@ -2934,16 +2951,25 @@ mod tests {
         // new client the test channel left in a game folder.
         assert_eq!(state.anticheat_folder(&paths), zero_hour.path());
         assert!(!state.new_client_allowed());
-        // Generals has no legacy client.
+        // Generals has no legacy client and no live pointer: nothing offers it on live, and the
+        // test channel does.
         state.game = Game::Generals;
         assert!(!state.client_installed(&paths));
         assert!(!state.can_install_client(&paths));
+        assert!(state.nothing_offered(&paths));
+        assert!(!state.live_offered() && state.test_channel_offered());
+        // A published live pointer makes it offered, and Zero Hour is always offered on live.
+        state.new_on_live = vec![Game::Generals];
+        assert!(state.live_offered() && !state.nothing_offered(&paths));
+        state.new_on_live.clear();
 
         // Test: the new client runs, and a game without one offers the install.
         state.set_use_test_client(&paths, true).unwrap();
         assert!(!state.client_installed(&paths));
         assert!(state.can_install_client(&paths));
+        assert!(!state.nothing_offered(&paths));
         state.game = Game::ZeroHour;
+        assert!(state.live_offered());
         assert!(state.client_installed(&paths));
         assert!(!state.can_install_client(&paths));
         assert_eq!(
