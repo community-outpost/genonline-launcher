@@ -22,6 +22,7 @@ pub mod install;
 pub mod integrity;
 pub mod inventory;
 pub mod jobpipe;
+pub mod junction;
 pub mod layout;
 pub mod legacy;
 pub mod licenses;
