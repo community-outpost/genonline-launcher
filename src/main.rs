@@ -3613,7 +3613,20 @@ fn launch_game(ui: &App, shared: &State) {
         mapcache::repair_automatically(s.paths.documents_data(), false);
         // Offline (server unavailable) launches without Easy Anti-Cheat (spec 13.5). The client
         // of the game folder starts when one is installed, else the legacy client.
-        launcher.write_client_settings(&s.paths);
+        if let Some(resolved) = launcher.write_client_settings(&s.paths) {
+            if resolved.profile.is_modded() {
+                log::info(
+                    "Game",
+                    &format!("Starting modded with the profile {}", resolved.profile.name),
+                );
+            }
+            for entry in &resolved.missing {
+                log::warning(
+                    "Game",
+                    &format!("{entry} is gone from the custom folder and is skipped"),
+                );
+            }
+        }
         let launched = launcher
             .plan_route(&s.paths, &s.game_args, s.page.offline(), eac_ready(&s))
             .and_then(|plan| s.monitor.launch(&plan, &SystemSpawner));

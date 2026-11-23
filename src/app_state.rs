@@ -17,7 +17,7 @@ use crate::{
         self, LaunchError, LaunchInputs, LaunchOptions, LaunchPlan, ProcessTable, SessionTracker,
         Spawner,
     },
-    restart,
+    profiles, restart,
     settings::{
         client::{self, read_client_anticheat},
         ini::IniDocument,
@@ -1403,16 +1403,13 @@ impl LauncherState {
         Ok(())
     }
 
-    /// Before Play: writes `network.environment` and the ordered `data.include` of the client in
-    /// the game folder into settings.client.json. The game is not running here. Problems are
-    /// logged and the launch goes on with the file as it is.
-    pub fn write_client_settings(&self, paths: &AppPaths) {
-        let Some(folder) = self.new_client_folder(paths) else {
-            return;
-        };
-        // The client folder is the live or test folder of the game folder, which holds `versions`.
-        let game_folder = folder.parent().unwrap_or(&folder).to_path_buf();
-        let game_folder = game_folder.as_path();
+    /// Before Play: writes `network.environment` and the ordered `data.include` and `data.exclude`
+    /// of the client in the game folder into settings.client.json. The game is not running here.
+    /// Problems are logged and the launch goes on with the file as it is. Returns what the active
+    /// profile made of `custom\`, which the caller shows: a modded session is labelled so, and an
+    /// entry that is gone is named.
+    pub fn write_client_settings(&self, paths: &AppPaths) -> Option<profiles::Resolved> {
+        let folder = self.new_client_folder(paths)?;
         let settings = paths.client_json();
         let environment = if self.use_test_client() {
             client::Environment::Test
@@ -1425,12 +1422,45 @@ impl LauncherState {
                 &format!("Could not write network.environment: {error}"),
             );
         }
-        let Ok(info) = exemeta::read(&folder.join(self.game.client_exe())) else {
-            return;
-        };
-        let Some(baseline) = info.baseline_data_pack.as_deref().map(baseline_version) else {
-            return;
-        };
+        let info = exemeta::read(&folder.join(self.game.client_exe())).ok()?;
+        let baseline = info.baseline_data_pack.as_deref().map(baseline_version)?;
+        self.apply_profile(paths, &folder, baseline)
+    }
+
+    /// The profiles of the game of the rail, with the built-in one first.
+    pub fn profiles(&self) -> profiles::GameProfiles {
+        profiles::read(&self.launcher, self.game)
+    }
+
+    /// Makes `id` the active profile of the game of the rail and saves it. The file is read again
+    /// first so edits made elsewhere survive.
+    pub fn set_active_profile(&mut self, paths: &AppPaths, id: &str) -> Result<(), SettingsError> {
+        let path = paths.launcher_json();
+        let mut latest = LauncherSettingsFile::load_or_create(&path)?;
+        let mut all = profiles::read(&latest, self.game);
+        all.set_active(id)
+            .map_err(|error| SettingsError::Io(io::Error::other(error.to_string())))?;
+        profiles::write(&mut latest, self.game, &all);
+        latest.save(&path)?;
+        self.launcher = latest;
+        Ok(())
+    }
+
+    /// Writes `data.include` and `data.exclude` for the active profile: its entries of `custom\`
+    /// first, in order, then the default data packs (the baseline of the client folder `folder`
+    /// and the community patch). `None` when the baseline is not there or the file cannot be
+    /// written. Nothing in `custom\` is touched.
+    pub fn apply_profile(
+        &self,
+        paths: &AppPaths,
+        folder: &Path,
+        baseline: &str,
+    ) -> Option<profiles::Resolved> {
+        // The client folder is the live or test folder of the game folder.
+        let game_folder = folder.parent().unwrap_or(folder);
+        let settings = paths.client_json();
+        let profile = self.profiles().active_profile();
+        let resolved = profiles::resolve(game_folder, &profile);
         let selection = datapacks::Selection {
             user: Vec::new(),
             baseline_version: baseline.to_owned(),
@@ -1438,27 +1468,33 @@ impl LauncherState {
                 .then(|| datapacks::newest(game_folder, datapacks::COMMUNITY_PATCH))
                 .flatten(),
         };
-        let mut include =
-            datapacks::user_entries(&client::read_data_include(&settings).unwrap_or_default());
+        let mut include = resolved.include.clone();
         include.extend(datapacks::include_list(
             self.game,
-            &folder,
+            folder,
             game_folder,
             &selection,
         ));
         let baseline_file =
-            layout::data_dir(&folder).join(datapacks::baseline(self.game, baseline).file_name());
+            layout::data_dir(folder).join(datapacks::baseline(self.game, baseline).file_name());
         if !baseline_file.is_file() {
-            return;
+            return None;
         }
-        if let Err(error) =
-            datapacks::apply_include(&settings, &folder, game_folder, &include, false)
-        {
+        if let Err(error) = datapacks::apply_include(
+            &settings,
+            folder,
+            game_folder,
+            &include,
+            &profile.exclude,
+            false,
+        ) {
             log::warning(
                 "Settings",
                 &format!("Could not write data.include: {error}"),
             );
+            return None;
         }
+        Some(resolved)
     }
 
     /// Resolves the launch (exe choice, EAC, pending restart, arguments) without starting it.
@@ -3311,6 +3347,167 @@ mod tests {
         );
         assert_eq!(home.anticheat_provider, "easyanticheat");
         assert!(home.eos_p2p);
+    }
+
+    /// A game folder with a client in `live` whose baseline pack is in place, and a custom folder
+    /// with two packs and a loose folder.
+    fn profile_fixture() -> (tempfile::TempDir, AppPaths, LauncherState, PathBuf, PathBuf) {
+        let game = game();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let root = paths.local_root().join("zerohour");
+        let client = root.join("live");
+        fs::create_dir_all(client.join("data")).unwrap();
+        fs::write(client.join("genonline_zerohour.exe"), "inert").unwrap();
+        fs::write(
+            client.join("data").join("genonline_zerohour@2026.11.0.gpk"),
+            "baseline",
+        )
+        .unwrap();
+        let custom = root.join("custom");
+        fs::create_dir_all(custom.join("loose~maps")).unwrap();
+        fs::write(custom.join("look.gpk"), "look").unwrap();
+        fs::write(custom.join("units.gpk"), "units").unwrap();
+        fs::write(custom.join("loose~maps").join("a.map"), "map").unwrap();
+        let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
+        (scratch, paths, state, client, custom)
+    }
+
+    fn json_list(paths: &AppPaths, path: &[&str]) -> Vec<String> {
+        let text = fs::read_to_string(paths.client_json()).unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        for key in path {
+            value = value[key].take();
+        }
+        value
+            .as_array()
+            .map(|list| {
+                list.iter()
+                    .map(|item| item.as_str().unwrap().to_owned())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The names, sizes and contents of everything below `folder`.
+    fn snapshot(folder: &Path) -> Vec<(String, Vec<u8>)> {
+        let mut found = Vec::new();
+        let mut stack = vec![folder.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            for entry in fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else {
+                    found.push((path.display().to_string(), fs::read(&path).unwrap()));
+                }
+            }
+        }
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn play_with_the_unmodded_profile_lists_only_the_default_packs() {
+        let (_scratch, paths, state, client, custom) = profile_fixture();
+        let before = snapshot(&custom);
+        let resolved = state.apply_profile(&paths, &client, "2026.11.0").unwrap();
+        assert!(!resolved.profile.is_modded());
+        assert_eq!(resolved.profile.id, profiles::UNMODDED_ID);
+        assert_eq!(
+            json_list(&paths, &["data", "include"]),
+            [client
+                .join("data")
+                .join("genonline_zerohour@2026.11.0.gpk")
+                .display()
+                .to_string()]
+        );
+        assert!(json_list(&paths, &["data", "exclude"]).is_empty());
+        assert_eq!(snapshot(&custom), before, "nothing in custom changed");
+    }
+
+    #[test]
+    fn play_with_a_two_entry_profile_lists_its_entries_first_in_order() {
+        let (_scratch, paths, mut state, client, custom) = profile_fixture();
+        let mut all = state.profiles();
+        all.upsert(profiles::Profile {
+            id: "mine".into(),
+            name: "Mine".into(),
+            entries: vec!["units.gpk".into(), "look.gpk".into()],
+            exclude: vec!["Data\\INI\\Object\\*.ini".into()],
+        })
+        .unwrap();
+        profiles::write(&mut state.launcher, Game::ZeroHour, &all);
+        state.launcher.save(&paths.launcher_json()).unwrap();
+        state.set_active_profile(&paths, "mine").unwrap();
+        let before = snapshot(&custom);
+        let resolved = state.apply_profile(&paths, &client, "2026.11.0").unwrap();
+        assert!(
+            resolved.profile.is_modded(),
+            "a session with entries is modded"
+        );
+        assert!(resolved.missing.is_empty());
+        assert_eq!(
+            json_list(&paths, &["data", "include"]),
+            [
+                custom.join("units.gpk").display().to_string(),
+                custom.join("look.gpk").display().to_string(),
+                client
+                    .join("data")
+                    .join("genonline_zerohour@2026.11.0.gpk")
+                    .display()
+                    .to_string(),
+            ]
+        );
+        assert_eq!(
+            json_list(&paths, &["data", "exclude"]),
+            ["Data\\INI\\Object\\*.ini"]
+        );
+        assert_eq!(snapshot(&custom), before, "nothing in custom changed");
+        // The choice is saved in the launcher settings and read again at the next start.
+        let reread = LauncherState::load(&paths, state.game_dir.clone(), &[]);
+        assert_eq!(reread.profiles().active, "mine");
+        // Back to the unmodded game: the lists are the defaults again.
+        state
+            .set_active_profile(&paths, profiles::UNMODDED_ID)
+            .unwrap();
+        state.apply_profile(&paths, &client, "2026.11.0").unwrap();
+        assert_eq!(json_list(&paths, &["data", "include"]).len(), 1);
+        assert!(json_list(&paths, &["data", "exclude"]).is_empty());
+        assert!(state.set_active_profile(&paths, "nope").is_err());
+        assert_eq!(snapshot(&custom), before);
+    }
+
+    #[test]
+    fn an_entry_that_is_gone_is_skipped_and_named() {
+        let (_scratch, paths, mut state, client, custom) = profile_fixture();
+        let mut all = state.profiles();
+        all.upsert(profiles::Profile {
+            id: "mine".into(),
+            name: "Mine".into(),
+            entries: vec!["look.gpk".into(), "removed.gpk".into(), "loose~maps".into()],
+            exclude: Vec::new(),
+        })
+        .unwrap();
+        all.set_active("mine").unwrap();
+        profiles::write(&mut state.launcher, Game::ZeroHour, &all);
+        let resolved = state.apply_profile(&paths, &client, "2026.11.0").unwrap();
+        assert_eq!(resolved.missing, ["removed.gpk"]);
+        let include = json_list(&paths, &["data", "include"]);
+        assert_eq!(include.len(), 3, "the two that exist and the baseline");
+        assert_eq!(include[0], custom.join("look.gpk").display().to_string());
+        assert_eq!(include[1], custom.join("loose~maps").display().to_string());
+        assert!(
+            !custom.join("removed.gpk").exists(),
+            "nothing is made for it"
+        );
+    }
+
+    #[test]
+    fn play_without_the_baseline_writes_nothing() {
+        let (_scratch, paths, state, client, _custom) = profile_fixture();
+        assert!(state.apply_profile(&paths, &client, "2026.12.0").is_none());
+        assert!(!paths.client_json().exists());
     }
 
     /// A v2-only install of the test channel: the retail folder has no anti-cheat files, the v2

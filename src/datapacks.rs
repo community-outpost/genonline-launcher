@@ -188,17 +188,18 @@ pub fn newest(game_folder: &Path, name: &str) -> Option<String> {
 /// Writes `include` into `data.include` and deletes the managed data pack versions (baselines in
 /// the data folder of the client folder, and the folders of the baselines and the community patch
 /// in `versions`) that neither the new nor the old list names, so the previous version stays until
-/// the next launch and a crash in the middle of an update still has a working set. Returns what
-/// was deleted. Never while the game runs.
+/// the next launch and a crash in the middle of an update still has a working set. `exclude` is
+/// written to `data.exclude`. Returns what was deleted. Never while the game runs.
 pub fn apply_include(
     settings: &Path,
     client_folder: &Path,
     game_folder: &Path,
     include: &[String],
+    exclude: &[String],
     game_running: bool,
 ) -> io::Result<Vec<PathBuf>> {
     let previous = client::read_data_include(settings).unwrap_or_default();
-    client::save_data_lists(settings, include, None, game_running)?;
+    client::save_data_lists(settings, include, Some(exclude), game_running)?;
     let referenced: HashSet<String> = include
         .iter()
         .chain(&previous)
@@ -361,7 +362,7 @@ mod tests {
             [r"C:\x\mod~look@3.gpk", "custom.gpk"]
         );
         let settings = dir.path().join("settings.client.json");
-        apply_include(&settings, &client, dir.path(), &[], false).unwrap();
+        apply_include(&settings, &client, dir.path(), &[], &[], false).unwrap();
         assert!(
             data.join("mod~look@3.gpk").is_file(),
             "a player's pack stays"
@@ -389,14 +390,16 @@ mod tests {
 
         // 1 was listed, 2 replaces it: 3 is unreferenced and goes, 1 stays as the previous.
         client::save_data_lists(&settings, &[entry(0)], None, false).unwrap();
-        let removed = apply_include(&settings, &client, dir.path(), &[entry(1)], false).unwrap();
+        let removed =
+            apply_include(&settings, &client, dir.path(), &[entry(1)], &[], false).unwrap();
         assert_eq!(removed, [folder(2)]);
         assert!(archives[0].is_file());
 
         // The next launch lists 2 again: 1 is no longer the previous one.
-        let removed = apply_include(&settings, &client, dir.path(), &[entry(1)], false).unwrap();
+        let removed =
+            apply_include(&settings, &client, dir.path(), &[entry(1)], &[], false).unwrap();
         assert_eq!(removed, [folder(0)]);
         assert!(layout::versions_dir(dir.path()).join("notes.txt").is_file());
-        assert!(apply_include(&settings, &client, dir.path(), &[entry(1)], true).is_err());
+        assert!(apply_include(&settings, &client, dir.path(), &[entry(1)], &[], true).is_err());
     }
 }
