@@ -566,6 +566,10 @@ msgid "Easy Anti-Cheat change failed"
 msgstr ""
 
 #: src/text.rs
+msgid "Easy Anti-Cheat could not be installed"
+msgstr ""
+
+#: src/text.rs
 msgid "Easy Anti-Cheat is not installed"
 msgstr ""
 
@@ -655,6 +659,10 @@ msgstr ""
 
 #: src/text.rs
 msgid "Installed {version}"
+msgstr ""
+
+#: src/text.rs
+msgid "Installing Easy Anti-Cheat…"
 msgstr ""
 
 #: src/text.rs

@@ -387,6 +387,7 @@ impl HomeFixture {
                 installation: Some(&home),
                 eac_service: Some(&eac_status),
                 eac_busy: matches!(self.eac, Eac::Busy),
+                eac_error: None,
                 error: error.as_ref(),
             },
             self.language,

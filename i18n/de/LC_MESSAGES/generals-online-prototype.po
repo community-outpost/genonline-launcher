@@ -567,6 +567,10 @@ msgid "Easy Anti-Cheat change failed"
 msgstr "Easy-Anti-Cheat-Änderung fehlgeschlagen"
 
 #: src/text.rs
+msgid "Easy Anti-Cheat could not be installed"
+msgstr "Easy Anti-Cheat konnte nicht installiert werden"
+
+#: src/text.rs
 msgid "Easy Anti-Cheat is not installed"
 msgstr "Easy Anti-Cheat ist nicht installiert"
 
@@ -657,6 +661,10 @@ msgstr "Für Generals Online installiert."
 #: src/text.rs
 msgid "Installed {version}"
 msgstr "Installiert {version}"
+
+#: src/text.rs
+msgid "Installing Easy Anti-Cheat…"
+msgstr "Easy Anti-Cheat wird installiert…"
 
 #: src/text.rs
 msgid "Installing game runtime"

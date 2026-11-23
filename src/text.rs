@@ -444,6 +444,8 @@ pub struct HomeFacts<'a> {
     pub eac_service: Option<&'a EacStatus>,
     /// The anti-cheat setup is running (its button is busy).
     pub eac_busy: bool,
+    /// Why the last anti-cheat install or repair failed. Play stays off until it succeeds.
+    pub eac_error: Option<&'a str>,
     pub error: Option<&'a HomeError>,
 }
 
@@ -1088,7 +1090,42 @@ pub fn installing_view(view: HomeView, done: u64, total: u64, language: Language
     }
 }
 
+/// The home view with the anti-cheat setup applied: while it runs Play is off and the bar says so,
+/// and after a failure Play stays off with the error and a retry until the anti-cheat is ready.
 pub fn home_view(page: &MainPage, facts: &HomeFacts<'_>, language: Language) -> HomeView {
+    let mut view = base_home_view(page, facts, language);
+    if page.game_running || view.cancel {
+        return view;
+    }
+    if facts.eac_busy {
+        view.bar_title = tr!(language, "Installing Easy Anti-Cheat…").to_owned();
+        view.bar_detail = String::new();
+        view.progress = None;
+        view.primary_enabled = false;
+        view.secondary_enabled = false;
+    } else if let Some(message) = facts
+        .eac_error
+        .filter(|_| anticheat_health(facts) != Anticheat::Ready)
+    {
+        let (label, enabled) = eac_action(facts.eac_service, false, language);
+        view.bar_title = tr!(language, "Easy Anti-Cheat could not be installed").to_owned();
+        view.primary_enabled = false;
+        view.notice = Some(notice(
+            "danger",
+            "alert",
+            tr!(language, "Easy Anti-Cheat could not be installed"),
+            message,
+            Some(NoticeButton {
+                action: NoticeAction::InstallAnticheat,
+                label: label.to_owned(),
+                enabled: enabled && page.options_enabled(),
+            }),
+        ));
+    }
+    view
+}
+
+fn base_home_view(page: &MainPage, facts: &HomeFacts<'_>, language: Language) -> HomeView {
     let (primary, primary_enabled) = page.primary();
     let (secondary, secondary_enabled) = page.secondary();
     let health = anticheat_health(facts);
@@ -2314,10 +2351,68 @@ mod tests {
                 installation: Some(&home),
                 eac_service: Some(&service),
                 eac_busy: false,
+                eac_error: None,
                 error: None,
             },
             Language::English,
         )
+    }
+
+    /// The home view of an online page while the anti-cheat setup is in the given state.
+    fn setup_view(service: EacStatus, busy: bool, error: Option<&str>) -> HomeView {
+        let home = healthy_home();
+        home_view(
+            &online_page(),
+            &HomeFacts {
+                installation: Some(&home),
+                eac_service: Some(&service),
+                eac_busy: busy,
+                eac_error: error,
+                error: None,
+            },
+            Language::English,
+        )
+    }
+
+    #[test]
+    fn play_waits_for_the_anticheat_setup_and_stays_off_after_it_failed() {
+        // Before the setup runs, Play is not held back.
+        let before = setup_view(EacStatus::NotInstalled, false, None);
+        assert!(before.primary_enabled);
+        // While it runs, Play and the secondary action are off and the bar says why.
+        let running = setup_view(EacStatus::NotInstalled, true, None);
+        assert!(!running.primary_enabled && !running.secondary_enabled);
+        assert_eq!(running.bar_title, "Installing Easy Anti-Cheat…");
+        assert_eq!(running.progress, None);
+        // A failure keeps Play off, shows the error and offers the install again.
+        let failed = setup_view(
+            EacStatus::NotInstalled,
+            false,
+            Some("The setup was refused"),
+        );
+        assert!(!failed.primary_enabled);
+        assert_eq!(failed.bar_title, "Easy Anti-Cheat could not be installed");
+        let notice = failed.notice.unwrap();
+        assert_eq!(
+            (notice.tone, notice.body.as_str()),
+            ("danger", "The setup was refused")
+        );
+        let retry = notice.action.unwrap();
+        assert_eq!(
+            (retry.action, retry.label.as_str(), retry.enabled),
+            (NoticeAction::InstallAnticheat, "Install", true)
+        );
+        // A repair that failed leaves the service as it was, and Play stays off too.
+        assert!(!setup_view(EacStatus::CheckFailed, false, Some("x")).primary_enabled);
+        // Once the service is installed and verified, Play is free again, whatever the old error.
+        let done = setup_view(EacStatus::Installed, false, Some("The setup was refused"));
+        assert!(done.primary_enabled && done.notice.is_none());
+        assert_eq!(done.bar_title, before_ready_title());
+    }
+
+    /// The bar title of a healthy online page.
+    fn before_ready_title() -> String {
+        view_of(&online_page()).bar_title
     }
 
     #[test]
@@ -2397,6 +2492,7 @@ mod tests {
                 installation: Some(&home),
                 eac_service: service_ref,
                 eac_busy: false,
+                eac_error: None,
                 error: None,
             };
             // Copy the result out of the borrowed facts as plain data.
@@ -2672,6 +2768,7 @@ mod tests {
                     installation: Some(&home),
                     eac_service: Some(&service),
                     eac_busy: false,
+                    eac_error: None,
                     error: None,
                 },
                 Language::German,
@@ -2766,6 +2863,7 @@ mod tests {
                 installation: Some(&home),
                 eac_service: Some(&service),
                 eac_busy: false,
+                eac_error: None,
                 error: None,
             },
             Language::German,
@@ -2796,6 +2894,7 @@ mod tests {
                     installation: Some(&home),
                     eac_service: Some(&service),
                     eac_busy: false,
+                    eac_error: None,
                     error,
                 },
                 Language::English,
@@ -2898,6 +2997,7 @@ mod tests {
                 installation: Some(&home),
                 eac_service: Some(&service),
                 eac_busy: false,
+                eac_error: None,
                 error: None,
             },
             Language::English,
@@ -3047,6 +3147,7 @@ mod tests {
                                                 installation: home.as_ref(),
                                                 eac_service: service.as_ref(),
                                                 eac_busy: false,
+                                                eac_error: None,
                                                 error: error.as_ref(),
                                             },
                                             language,

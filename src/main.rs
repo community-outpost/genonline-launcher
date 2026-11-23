@@ -448,6 +448,11 @@ fn home_view(shared: &Shared) -> text::HomeView {
             installation: shared.home.as_ref(),
             eac_service: shared.eac_status.as_ref(),
             eac_busy: shared.eac_busy,
+            eac_error: shared
+                .eac_message
+                .as_ref()
+                .filter(|(_, is_error)| *is_error)
+                .map(|(message, _)| message.as_str()),
             // A launch error of another game does not belong on this one.
             error: if missing.is_some() {
                 None
@@ -3484,8 +3489,9 @@ fn launch_game(ui: &App, shared: &State) {
         let s = shared.borrow();
         let language = s.session.language;
         let Some(launcher) = &s.launcher else { return };
-        // The legacy cleanup moves files of the game folder: Play waits for it.
-        if !page_for_game(&s).can_play() {
+        // The legacy cleanup moves files of the game folder: Play waits for it. So does the
+        // anti-cheat setup, which must have exited before the game starts.
+        if !page_for_game(&s).can_play() || s.eac_busy {
             return;
         }
         // Spec 9.1: the map cache is checked before every launch (the game is not running here).
@@ -3530,6 +3536,10 @@ fn press_primary(ui: &App, shared: &State) {
     }
     let (primary, enabled) = page_for_game(&shared.borrow()).primary();
     if !enabled {
+        return;
+    }
+    // The anti-cheat setup holds the primary button off while it runs and after it failed.
+    if !home_view(&shared.borrow()).primary_enabled {
         return;
     }
     match primary {
