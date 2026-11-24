@@ -2,7 +2,7 @@ Open-source packages in the Generals Online launcher
 
 The launcher is built with these Rust packages. Their license and copyright notices follow; packages that share the same text are listed together above it.
 
-Packages (317):
+Packages (314):
   accesskit 0.24.1 (MIT OR Apache-2.0)
   accesskit_consumer 0.38.0 (MIT OR Apache-2.0)
   accesskit_windows 0.34.0 (MIT OR Apache-2.0)
@@ -299,9 +299,6 @@ Packages (317):
   windows_i686_msvc 0.48.5 (MIT OR Apache-2.0)
   windows_i686_msvc 0.52.6 (MIT OR Apache-2.0)
   windows_i686_msvc 0.53.1 (MIT OR Apache-2.0)
-  windows_x86_64_msvc 0.48.5 (MIT OR Apache-2.0)
-  windows_x86_64_msvc 0.52.6 (MIT OR Apache-2.0)
-  windows_x86_64_msvc 0.53.1 (MIT OR Apache-2.0)
   winit 0.30.13 (Apache-2.0)
   winreg 0.55.0 (MIT)
   writeable 0.6.4 (Unicode-3.0)
@@ -14407,7 +14404,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Used by: windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-link 0.2.1, windows-numerics 0.3.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.48.0, windows-sys 0.52.0, windows-sys 0.59.0, windows-sys 0.60.2, windows-sys 0.61.2, windows-targets 0.48.5, windows-targets 0.52.6, windows-targets 0.53.5, windows-threading 0.2.1, windows_i686_msvc 0.48.5, windows_i686_msvc 0.52.6, windows_i686_msvc 0.53.1, windows_x86_64_msvc 0.48.5, windows_x86_64_msvc 0.52.6, windows_x86_64_msvc 0.53.1
+Used by: windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-link 0.2.1, windows-numerics 0.3.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.48.0, windows-sys 0.52.0, windows-sys 0.59.0, windows-sys 0.60.2, windows-sys 0.61.2, windows-targets 0.48.5, windows-targets 0.52.6, windows-targets 0.53.5, windows-threading 0.2.1, windows_i686_msvc 0.48.5, windows_i686_msvc 0.52.6, windows_i686_msvc 0.53.1
 ================================================================================
 
                                  Apache License
@@ -14613,7 +14610,7 @@ Used by: windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows
    limitations under the License.
 
 ================================================================================
-Used by: windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-link 0.2.1, windows-numerics 0.3.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.48.0, windows-sys 0.52.0, windows-sys 0.59.0, windows-sys 0.60.2, windows-sys 0.61.2, windows-targets 0.48.5, windows-targets 0.52.6, windows-targets 0.53.5, windows-threading 0.2.1, windows_i686_msvc 0.48.5, windows_i686_msvc 0.52.6, windows_i686_msvc 0.53.1, windows_x86_64_msvc 0.48.5, windows_x86_64_msvc 0.52.6, windows_x86_64_msvc 0.53.1
+Used by: windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-link 0.2.1, windows-numerics 0.3.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.48.0, windows-sys 0.52.0, windows-sys 0.59.0, windows-sys 0.60.2, windows-sys 0.61.2, windows-targets 0.48.5, windows-targets 0.52.6, windows-targets 0.53.5, windows-threading 0.2.1, windows_i686_msvc 0.48.5, windows_i686_msvc 0.52.6, windows_i686_msvc 0.53.1
 ================================================================================
 
     MIT License

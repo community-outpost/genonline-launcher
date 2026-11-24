@@ -104,7 +104,9 @@ build's replay (`library::plan_legacy_replay`, `src/legacy_player.rs`) therefore
    with Microsoft Detours (`third_party/detours`, pinned commit in its README) by `build.rs`;
    the launcher embeds them and writes them to `legacy\player`. The player injects the hook
    with `DetourCreateProcessWithDllEx` and keeps the client in a job, so the client ends when
-   the player does.
+   the player does. The launcher is 32-bit too, but the player stays its own process: the game
+   monitor tracks it like any client start, its job ends the client with it, and the launcher
+   links no C++.
 
 The hook moves `SetCurrentDirectory` of the client's own folder to the retail folder, sends paths
 below `<retail>\Maps` and `<retail>\GeneralsOnlineGameData` to the client's own copies (file

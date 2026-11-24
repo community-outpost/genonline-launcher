@@ -3,7 +3,7 @@
 //! ```text
 //! cargo build --manifest-path Cargo.toml
 //! cargo run --example update_smoke -- \
-//!     <empty absolute sandbox dir> target/debug/genonline_launcher.exe
+//!     <empty absolute sandbox dir> target/i686-pc-windows-msvc/debug/genonline_launcher.exe
 //! ```
 //!
 //! Everything happens below the sandbox (a `--data-dir` layout plus a fake game folder): a local

@@ -24,8 +24,9 @@ use std::{
 /// The generated file, relative to the repository root.
 pub const OUTPUT: &str = "resources/licenses/rust-crates.txt";
 
-/// The release targets (installer/README.md): 64-bit Windows 10+ and 32-bit Windows 7.
-const TARGETS: [&str; 2] = ["x86_64-pc-windows-msvc", "i686-win7-windows-msvc"];
+/// The targets the launcher is built for (installer/README.md): 32-bit Windows only, the
+/// development build and the release.
+const TARGETS: [&str; 2] = ["i686-pc-windows-msvc", "i686-win7-windows-msvc"];
 
 /// File name prefixes (upper case) of license and notice files in a package's root folder; every
 /// file of a `LICENSES/` folder counts too.

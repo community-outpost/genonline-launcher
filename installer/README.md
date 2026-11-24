@@ -214,7 +214,7 @@ Inputs:
 
   Put it on `PATH` or pass `-Ssign` / `--ssign`. It is an unofficial tool, not affiliated with Certum.
 
-Linux tools: rustup with stable (plus its `x86_64-pc-windows-msvc` target, for clippy) and the pinned nightly with `rust-src`, `cargo install cargo-xwin cargo-packager --locked`, and `llvm` (for `llvm-rc`: `build.rs` embeds the version resource, icon and manifest whenever the target is Windows). Also `osslsigncode`, `openssl`, `jq`, `curl` and the AWS CLI (NSIS and 7-Zip are not needed). cargo-xwin downloads the MSVC CRT and Windows SDK on first use, which accepts Microsoft's license for them.
+Linux tools: rustup with stable (plus its `i686-pc-windows-msvc` target, for clippy) and the pinned nightly with `rust-src`, `cargo install cargo-xwin cargo-packager --locked`, and `llvm` (for `llvm-rc`: `build.rs` embeds the version resource, icon and manifest whenever the target is Windows). Also `osslsigncode`, `openssl`, `jq`, `curl` and the AWS CLI (NSIS and 7-Zip are not needed). cargo-xwin downloads the MSVC CRT and Windows SDK on first use, which accepts Microsoft's license for them.
 
 ```powershell
 $env:CERTUM_EMAIL = 'you@example.com'; $env:GO_PUBLISHER_CERT_SHA256 = '<64 hex>'

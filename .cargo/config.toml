@@ -1,6 +1,11 @@
+# The launcher is built for 32-bit Windows only: the development build and the tests use the
+# stable i686-pc-windows-msvc target, the release i686-win7-windows-msvc (below).
+[build]
+target = "i686-pc-windows-msvc"
+
 # Link the C runtime statically so Launcher.exe imports no MSVCP140/VCRUNTIME140 DLLs.
 # The renderers are pure Rust (FemtoVG on wgpu, Slint software), so nothing needs the DLL CRT.
-[target.x86_64-pc-windows-msvc]
+[target.i686-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
 
 # The release build (i686-win7-windows-msvc, installer/README.md "Windows 7") links the CRT

@@ -304,8 +304,8 @@ $head"
     # ---- 2. Checks -------------------------------------------------------------------------
     if ((!skip_checks)); then
         cargo fmt --check || die 'cargo fmt --check failed.'
-        # Lints are target-independent here; the stable Windows target needs no build-std.
-        cargo xwin clippy --target x86_64-pc-windows-msvc -j "$jobs" --all-targets -- -D warnings || die 'cargo clippy failed.'
+        # The stable 32-bit Windows target needs no build-std.
+        cargo xwin clippy --target i686-pc-windows-msvc -j "$jobs" --all-targets -- -D warnings || die 'cargo clippy failed.'
         info 'Tests: not run on Linux (the launcher tests need Windows); run cargo test there.'
     fi
 
