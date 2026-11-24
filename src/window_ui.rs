@@ -38,12 +38,18 @@ const DESIGN_SIZE: (f64, f64) = (1120.0, 700.0);
 const SCREEN_FIT: (f64, f64) = (0.96, 0.88);
 
 /// The scale factor to draw with: [`UI_SCALE`] times the system's own factor, but never more than
-/// what lets the whole window fit the screen, and never below the system's factor. A screen too
-/// small for even the design size keeps the system's factor. `screen` is in physical pixels.
+/// what lets the whole window fit the screen, and not below the system's factor while the design
+/// size fits the screen at that factor. A screen the design size does not fit (a portrait 1080 px
+/// wide one, for example) draws smaller, so the whole window fits it, down to half the system's
+/// factor. `screen` is in physical pixels.
 pub fn ui_scale(system: f64, screen: (f64, f64)) -> f64 {
     let wanted = system * UI_SCALE;
     let fits =
         (screen.0 * SCREEN_FIT.0 / DESIGN_SIZE.0).min(screen.1 * SCREEN_FIT.1 / DESIGN_SIZE.1);
+    let whole = (screen.0 / DESIGN_SIZE.0).min(screen.1 / DESIGN_SIZE.1);
+    if whole < system {
+        return fits.max(system * 0.5);
+    }
     wanted.min(fits).max(system)
 }
 
@@ -100,6 +106,27 @@ fn rescale(window: &slint::Window, monitor_scale: f64, screen: Option<(f64, f64)
     ));
 }
 
+/// Moves the window back inside the screen it is on when it reaches past an edge (after it was
+/// drawn at another size for that screen).
+fn keep_on_screen(window: &slint::Window) {
+    let _ = window.with_winit_window(|w| {
+        let monitor = w.current_monitor()?;
+        let (origin, area) = (monitor.position(), monitor.size());
+        let (at, size) = (w.outer_position().ok()?, w.outer_size());
+        let clamp = |at: i32, size: u32, origin: i32, area: u32| {
+            let far = origin + i32::try_from(area).ok()?;
+            let size = i32::try_from(size).ok()?;
+            Some(at.min(far - size).max(origin))
+        };
+        let x = clamp(at.x, size.width, origin.x, area.width)?;
+        let y = clamp(at.y, size.height, origin.y, area.height)?;
+        if (x, y) != (at.x, at.y) {
+            w.set_outer_position(winit::dpi::PhysicalPosition::new(x, y));
+        }
+        Some(())
+    });
+}
+
 /// The size of the screen the window is on, in physical pixels.
 fn current_screen(window: &winit::window::Window) -> Option<(f64, f64)> {
     let size = window.current_monitor()?.size();
@@ -114,7 +141,21 @@ fn follow_screen_scale(ui: &App) {
         return;
     }
     let weak = ui.as_weak();
+    // The screen the window was last fitted to: a move to another screen with the same scaling
+    // (a portrait one beside a wide one) sends no scale change, so a move checks it too.
+    let last_screen = std::cell::Cell::new(None::<(f64, f64)>);
     ui.window().on_winit_window_event(move |window, event| {
+        if let winit::event::WindowEvent::Moved(_) = event {
+            if let Some((scale, screen)) =
+                window.with_winit_window(|w| (w.scale_factor(), current_screen(w)))
+                && screen != last_screen.get()
+            {
+                last_screen.set(screen);
+                rescale(window, scale, screen);
+                keep_on_screen(window);
+            }
+            return EventResult::Propagate;
+        }
         let winit::event::WindowEvent::ScaleFactorChanged { scale_factor, .. } = event else {
             return EventResult::Propagate;
         };
@@ -392,8 +433,12 @@ mod tests {
         let small = ui_scale(1.0, (1600.0, 900.0));
         assert!(small > 1.0 && small < 1.2, "{small}");
         assert!(1120.0 * small <= 1600.0 && 700.0 * small <= 900.0);
-        // A screen that cannot hold the design size keeps the system's factor.
-        assert_eq!(ui_scale(1.0, (1024.0, 600.0)), 1.0);
+        // A screen that cannot hold the design size draws smaller, so the window fits it: a
+        // portrait screen 1080 px wide, and a 1024 x 600 netbook.
+        let portrait = ui_scale(1.0, (1080.0, 1920.0));
+        assert!(portrait < 1.0 && 1120.0 * portrait <= 1080.0, "{portrait}");
+        let netbook = ui_scale(1.0, (1024.0, 600.0));
+        assert!(netbook < 1.0 && 700.0 * netbook <= 600.0, "{netbook}");
         // The system's own factor is kept and scaled: 4K at 150% is 1.8, which fits.
         assert!((ui_scale(1.5, (3840.0, 2160.0)) - 1.8).abs() < 1e-9);
         // 125% on full HD would not fit 1.5: it settles where the window fits.
