@@ -103,7 +103,7 @@ rspolib = "0.1.2"
 minisign = "0.7"
 # The v2 publisher's objects (examples/patch_pack, PATCH_FORMAT 4.3): zstd level 19 with the
 # content size in the frame header. Development only: the launcher decodes with ruzstd.
-zstd = { version = "0.13", default-features = false }
+zstd = { version = "0.14", default-features = false }
 # The publisher's key password prompt without echo (already in the tree through minisign).
 rpassword = "7"
 
