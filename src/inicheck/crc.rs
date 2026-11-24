@@ -9,15 +9,32 @@
 /// (`INI_MAX_CHARS_PER_LINE` in `Core/GameEngine/Include/Common/INI.h`).
 pub const INI_MAX_CHARS_PER_LINE: usize = 1028;
 
+/// Which `XferCRC` a client is built with (`RETAIL_COMPATIBLE_CRC` in `Lib/BaseDefines.h`).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum CrcFlavor {
+    /// Retail Zero Hour 1.04 and Generals 1.08, and the legacy Generals Online client: every word
+    /// and the result are byte-swapped (`htobe`).
+    #[default]
+    Retail,
+    /// The new Generals Online clients (`GENONLINE` builds `RETAIL_COMPATIBLE_CRC` as 0): no
+    /// swaps (GeneralsGameCode #3613), so the same files give another value.
+    GenOnline,
+}
+
 /// Four-byte-block accumulator used by `XferCRC`.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct BlockCrc {
     value: u32,
+    flavor: CrcFlavor,
 }
 
 impl BlockCrc {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn with_flavor(flavor: CrcFlavor) -> Self {
+        Self { value: 0, flavor }
     }
 
     #[inline]
@@ -27,12 +44,15 @@ impl BlockCrc {
     }
 
     /// `XferCRC::xferImplementation`: whole 32-bit words are read in memory
-    /// order and byte-swapped (`htobe` on little-endian x86), the 1..3 byte tail
-    /// is added little-endian without swapping.
+    /// order, byte-swapped (`htobe` on little-endian x86) in the retail flavour, and the 1..3
+    /// byte tail is added little-endian without swapping.
     pub fn add(&mut self, data: &[u8]) {
         let (words, rest) = data.as_chunks::<4>();
         for w in words {
-            self.step(u32::from_be_bytes(*w));
+            self.step(match self.flavor {
+                CrcFlavor::Retail => u32::from_be_bytes(*w),
+                CrcFlavor::GenOnline => u32::from_le_bytes(*w),
+            });
         }
         if !rest.is_empty() {
             let mut v = rest[0] as u32;
@@ -46,9 +66,12 @@ impl BlockCrc {
         }
     }
 
-    /// `XferCRC::getCRC` returns the byte-swapped accumulator.
+    /// `XferCRC::getCRC` returns the accumulator, byte-swapped in the retail flavour.
     pub fn value(&self) -> u32 {
-        self.value.swap_bytes()
+        match self.flavor {
+            CrcFlavor::Retail => self.value.swap_bytes(),
+            CrcFlavor::GenOnline => self.value,
+        }
     }
 }
 
@@ -113,8 +136,26 @@ mod tests {
     }
 
     #[test]
+    fn the_genonline_flavor_adds_words_as_they_are_and_does_not_swap_the_result() {
+        let mut c = BlockCrc::with_flavor(CrcFlavor::GenOnline);
+        c.add(b"ABCD");
+        // The little-endian word of "ABCD".
+        assert_eq!(c.value, 0x4443_4241);
+        c.add(b"E");
+        assert_eq!(c.value, (0x4443_4241u32 << 1) + 0x45);
+        assert_eq!(c.value(), c.value);
+        // The same bytes give another value than the retail flavour.
+        let mut retail = BlockCrc::new();
+        retail.add(b"ABCDE");
+        assert_ne!(retail.value(), c.value());
+    }
+
+    #[test]
     fn block_crc_hibit_rotates() {
-        let mut c = BlockCrc { value: 0x8000_0000 };
+        let mut c = BlockCrc {
+            value: 0x8000_0000,
+            ..BlockCrc::new()
+        };
         c.add(&[0, 0, 0, 0]);
         assert_eq!(c.value, 1);
     }

@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
-use crate::inicheck::crc::{BlockCrc, add_ini_file};
+use crate::inicheck::crc::{BlockCrc, CrcFlavor, add_ini_file};
 use crate::inicheck::known_good::Reference;
 use crate::inicheck::paths::normalize_key;
 
@@ -310,10 +310,15 @@ impl Setup {
         keys
     }
 
-    /// Runs the CRC'd INI load sequence.
+    /// Runs the CRC'd INI load sequence with the retail `XferCRC` (retail and the legacy client).
     pub fn compute(&self, ex: &Exclusions) -> Computation {
+        self.compute_with(ex, CrcFlavor::Retail)
+    }
+
+    /// Runs the CRC'd INI load sequence with the given `XferCRC` flavour.
+    pub fn compute_with(&self, ex: &Exclusions, flavor: CrcFlavor) -> Computation {
         let (order, checkpoint_at) = load_order_for(self.game);
-        let mut crc = BlockCrc::new();
+        let mut crc = BlockCrc::with_flavor(flavor);
         let mut checkpoint_crc = 0;
         let mut files = Vec::new();
         let mut empty_steps = Vec::new();
