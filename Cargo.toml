@@ -93,7 +93,7 @@ embed-resource = "3"
 
 [dev-dependencies]
 tempfile = "3"
-i-slint-backend-testing = { version = "=1.18.1", features = ["renderer-software"] }
+i-slint-backend-testing = { version = "=1.19.1", features = ["renderer-software"] }
 tokio = { version = "1", features = ["net", "io-util", "macros", "rt-multi-thread", "time"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 # Reads and writes the gettext catalogs (examples/i18n_extract.rs, tests/i18n_catalog.rs).
