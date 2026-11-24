@@ -230,10 +230,6 @@ msgid "Checking"
 msgstr "Проверка"
 
 #: src/library.rs
-msgid "Legacy build {build}"
-msgstr "Старая сборка {build}"
-
-#: src/library.rs
 msgid "No known client"
 msgstr "Нет известного клиента"
 
@@ -250,8 +246,16 @@ msgid "Your map"
 msgstr "Ваша карта"
 
 #: src/library_ui.rs
+msgid "Getting the {build} client ready…"
+msgstr "Подготовка клиента {build}…"
+
+#: src/library_ui.rs
 msgid "The replay could not be moved to the Recycle Bin."
 msgstr "Не удалось переместить повтор в корзину."
+
+#: src/library_ui.rs
+msgid "The replay could not be started with the {build} client."
+msgstr "Не удалось запустить повтор в клиенте {build}."
 
 #: src/main.rs
 msgid "A newer game version manages these settings. Update the launcher to change them here."
@@ -1784,6 +1788,10 @@ msgstr "Состояние сервера"
 #: ui/screens/options.slint
 msgid "Lucide Icons and Contributors · ISC License"
 msgstr "Lucide Icons и участники · лицензия ISC"
+
+#: ui/screens/options.slint
+msgid "Microsoft Corporation · in the legacy replay player · MIT License"
+msgstr "Microsoft Corporation · в проигрывателе старых повторов · лицензия MIT"
 
 #: ui/screens/options.slint
 msgid "Network connection"

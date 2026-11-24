@@ -25,6 +25,7 @@ pub mod jobpipe;
 pub mod junction;
 pub mod layout;
 pub mod legacy;
+pub mod legacy_player;
 pub mod library;
 pub mod licenses;
 pub mod log;

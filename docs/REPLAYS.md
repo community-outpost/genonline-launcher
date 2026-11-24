@@ -39,7 +39,7 @@ reports; launchers before it ignore the field, and the version's `.release.json`
 2. **The exact legacy build.** Else the legacy build of `config/legacy-clients.json` with the same
    exe CRC **and** the same build time (a dev build can write another build's CRC, the build time
    tells them apart; release builds are clean, so theirs is unique). It plays through the legacy
-   player (Detours sandbox, not built yet).
+   player (below).
 3. **Unknown.** Else no client plays it.
 
 On the replays of the development machine (71 files), step 2 alone finds 34: 021326_QFE2 (1),
@@ -82,7 +82,43 @@ published no identity gets one computed from its exe (`replays::local_identity`)
 client on the development machine it equals its replay (`09E084C5`, built 2026-11-23 18:57:51).
 **Delete** asks first, then moves the file to the Recycle Bin (`shell::recycle_file`).
 
+## The legacy player
+
+A legacy build cannot be rebuilt and has no `-setCwd`: its `WinMain` makes its own folder the
+working folder, and it reads its user data from the real Documents folder. Play on a legacy
+build's replay (`library::plan_legacy_replay`, `src/legacy_player.rs`) therefore:
+
+1. Fetches the build's archive from the CDN the first time (`config/legacy-clients.json`,
+   checked by size and SHA-256) and extracts only `GeneralsOnlineZH_60.exe` (checked by its
+   `exe_sha256`), the DLLs and `cacert.pem` beside it, and its `Maps` and
+   `GeneralsOnlineGameData` folders into `<LocalAppData>\genonline\legacy\clients\<build>`.
+   The Easy Anti-Cheat files, the plugins, the launcher stub and the bundled installers stay in
+   the archive, so the protected exe is never there to start.
+2. Fills the sandbox Documents folder `legacy\documents`: its Zero Hour user data folder holds
+   only the replay, the replay's map when it is a user map, and the community patch of the
+   replay's data set (the INI CRC in the retail flavour, which the legacy client computes) as
+   `GeneralsOnlineGameData\500_900_CommunityPatch_CoreINI.big`.
+3. Starts `legacy_player.exe <hook> <client> <retail folder> <sandbox Documents> -replay
+   <name>`, offline and without Easy Anti-Cheat. The player and its hook
+   (`legacy_player/player.cpp`, `legacy_player/hook.cpp`) are 32-bit like the client and built
+   with Microsoft Detours (`third_party/detours`, pinned commit in its README) by `build.rs`;
+   the launcher embeds them and writes them to `legacy\player`. The player injects the hook
+   with `DetourCreateProcessWithDllEx` and keeps the client in a job, so the client ends when
+   the player does.
+
+The hook moves `SetCurrentDirectory` of the client's own folder to the retail folder, sends paths
+below `<retail>\Maps` and `<retail>\GeneralsOnlineGameData` to the client's own copies (file
+opens, attributes and searches, in both the ANSI and the wide forms), and answers the Documents
+folder of `SHGetSpecialFolderPath`, `SHGetFolderPath` and `SHGetKnownFolderPath` with the sandbox.
+Without the sandbox settings it refuses to load, so the client never starts outside it.
+`tests/it/legacy_player.rs` runs the player with a stand-in client (`legacy_player/probe.cpp`)
+that does what the client does at start; a real legacy client is not started by the tests.
+
+`build.rs` needs the 32-bit MSVC tools for this. A host without them (the Linux cross-build of
+`installer/release.sh`) builds a launcher without the player, which keeps Play off for legacy
+builds' replays.
+
 ## Not built yet
 
-Playing a legacy build's replay (the legacy player), the release script reporting the identity,
-and deleting maps.
+The legacy player in the Linux cross-build, the release script reporting the identity, and
+deleting maps.

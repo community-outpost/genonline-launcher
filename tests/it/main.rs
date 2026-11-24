@@ -15,6 +15,7 @@ mod inicheck_synthetic;
 mod installer_chrome;
 mod installer_flow;
 mod installer_upgrade;
+mod legacy_player;
 mod network_robustness;
 mod one_launcher;
 mod options_controls;

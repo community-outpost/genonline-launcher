@@ -1668,6 +1668,7 @@ dependencies = [
  "arboard",
  "base64 0.23.1",
  "cargo-packager-updater",
+ "cc",
  "chrono",
  "crc32fast",
  "embed-resource",

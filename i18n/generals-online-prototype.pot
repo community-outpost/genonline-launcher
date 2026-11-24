@@ -228,10 +228,6 @@ msgid "Checking"
 msgstr ""
 
 #: src/library.rs
-msgid "Legacy build {build}"
-msgstr ""
-
-#: src/library.rs
 msgid "No known client"
 msgstr ""
 
@@ -248,7 +244,15 @@ msgid "Your map"
 msgstr ""
 
 #: src/library_ui.rs
+msgid "Getting the {build} client ready…"
+msgstr ""
+
+#: src/library_ui.rs
 msgid "The replay could not be moved to the Recycle Bin."
+msgstr ""
+
+#: src/library_ui.rs
+msgid "The replay could not be started with the {build} client."
 msgstr ""
 
 #: src/main.rs
@@ -1775,6 +1779,10 @@ msgstr ""
 
 #: ui/screens/options.slint
 msgid "Lucide Icons and Contributors · ISC License"
+msgstr ""
+
+#: ui/screens/options.slint
+msgid "Microsoft Corporation · in the legacy replay player · MIT License"
 msgstr ""
 
 #: ui/screens/options.slint

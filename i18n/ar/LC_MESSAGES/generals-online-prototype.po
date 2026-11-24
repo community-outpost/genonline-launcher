@@ -233,10 +233,6 @@ msgid "Checking"
 msgstr "فحص"
 
 #: src/library.rs
-msgid "Legacy build {build}"
-msgstr "إصدار قديم {build}"
-
-#: src/library.rs
 msgid "No known client"
 msgstr "لا يوجد عميل معروف"
 
@@ -253,8 +249,16 @@ msgid "Your map"
 msgstr "خريطتك"
 
 #: src/library_ui.rs
+msgid "Getting the {build} client ready…"
+msgstr "جارٍ تجهيز العميل {build}…"
+
+#: src/library_ui.rs
 msgid "The replay could not be moved to the Recycle Bin."
 msgstr "تعذّر نقل الإعادة إلى سلة المحذوفات."
+
+#: src/library_ui.rs
+msgid "The replay could not be started with the {build} client."
+msgstr "تعذّر تشغيل الإعادة باستخدام العميل {build}."
 
 #: src/main.rs
 msgid "A newer game version manages these settings. Update the launcher to change them here."
@@ -1805,6 +1809,10 @@ msgstr "الحالة المباشرة"
 #: ui/screens/options.slint
 msgid "Lucide Icons and Contributors · ISC License"
 msgstr "Lucide Icons والمساهمون · رخصة ISC"
+
+#: ui/screens/options.slint
+msgid "Microsoft Corporation · in the legacy replay player · MIT License"
+msgstr "Microsoft Corporation · في مشغّل الإعادات القديمة · ترخيص MIT"
 
 #: ui/screens/options.slint
 msgid "Network connection"
