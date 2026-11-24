@@ -37,6 +37,7 @@ pub mod process;
 pub mod profiles;
 pub mod publish;
 pub mod registry;
+pub mod replays;
 pub mod restart;
 pub mod retail_media;
 pub mod role;
