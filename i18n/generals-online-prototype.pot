@@ -227,6 +227,26 @@ msgctxt "diagnostics"
 msgid "Checking"
 msgstr ""
 
+#: src/library.rs
+msgid "Legacy build {build}"
+msgstr ""
+
+#: src/library.rs
+msgid "No known client"
+msgstr ""
+
+#: src/library.rs
+msgid "Official"
+msgstr ""
+
+#: src/library.rs
+msgid "Plays with {release}"
+msgstr ""
+
+#: src/library.rs
+msgid "Your map"
+msgstr ""
+
 #: src/main.rs
 msgid "A newer game version manages these settings. Update the launcher to change them here."
 msgstr ""
@@ -1531,6 +1551,10 @@ msgstr ""
 msgid "Live"
 msgstr ""
 
+#: ui/screens/launcher.slint ui/screens/library.slint
+msgid "Maps"
+msgstr ""
+
 #: ui/screens/launcher.slint
 msgid "Nothing is running."
 msgstr ""
@@ -1545,6 +1569,10 @@ msgstr ""
 
 #: ui/screens/launcher.slint
 msgid "Patch notes"
+msgstr ""
+
+#: ui/screens/launcher.slint ui/screens/library.slint ui/screens/settings-tabs.slint
+msgid "Replays"
 msgstr ""
 
 #: ui/screens/launcher.slint
@@ -1570,6 +1598,34 @@ msgstr ""
 #: ui/screens/launcher.slint
 msgid "open lobby"
 msgid_plural "open lobbies"
+msgstr[0] ""
+msgstr[1] ""
+
+#: ui/screens/library.slint
+msgid "Loading…"
+msgstr ""
+
+#: ui/screens/library.slint
+msgid "No maps found."
+msgstr ""
+
+#: ui/screens/library.slint
+msgid "No replays yet. The game saves one after every match."
+msgstr ""
+
+#: ui/screens/library.slint ui/screens/settings-tabs.slint
+msgid "Open folder"
+msgstr ""
+
+#: ui/screens/library.slint
+msgid "{n} map"
+msgid_plural "{n} maps"
+msgstr[0] ""
+msgstr[1] ""
+
+#: ui/screens/library.slint
+msgid "{n} replay"
+msgid_plural "{n} replays"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -2166,10 +2222,6 @@ msgid "Off"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
-msgid "Open folder"
-msgstr ""
-
-#: ui/screens/settings-tabs.slint
 msgid "Optional animations such as tree movement"
 msgstr ""
 
@@ -2195,10 +2247,6 @@ msgstr ""
 
 #: ui/screens/settings-tabs.slint
 msgid "Rendering and interface"
-msgstr ""
-
-#: ui/screens/settings-tabs.slint
-msgid "Replays"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint

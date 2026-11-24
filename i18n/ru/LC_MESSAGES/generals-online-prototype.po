@@ -229,6 +229,26 @@ msgctxt "diagnostics"
 msgid "Checking"
 msgstr "Проверка"
 
+#: src/library.rs
+msgid "Legacy build {build}"
+msgstr "Старая сборка {build}"
+
+#: src/library.rs
+msgid "No known client"
+msgstr "Нет известного клиента"
+
+#: src/library.rs
+msgid "Official"
+msgstr "Официальная"
+
+#: src/library.rs
+msgid "Plays with {release}"
+msgstr "Запускается в {release}"
+
+#: src/library.rs
+msgid "Your map"
+msgstr "Ваша карта"
+
 #: src/main.rs
 msgid "A newer game version manages these settings. Update the launcher to change them here."
 msgstr "Этими настройками управляет более новая версия игры. Обновите лаунчер, чтобы изменить их здесь."
@@ -1536,6 +1556,10 @@ msgstr "Присоединяйтесь к нам в Discord"
 msgid "Live"
 msgstr "Основной"
 
+#: ui/screens/launcher.slint ui/screens/library.slint
+msgid "Maps"
+msgstr "Карты"
+
 #: ui/screens/launcher.slint
 msgid "Nothing is running."
 msgstr "Ничего не выполняется."
@@ -1551,6 +1575,10 @@ msgstr "Страницы"
 #: ui/screens/launcher.slint
 msgid "Patch notes"
 msgstr "Список изменений"
+
+#: ui/screens/launcher.slint ui/screens/library.slint ui/screens/settings-tabs.slint
+msgid "Replays"
+msgstr "Повторы"
 
 #: ui/screens/launcher.slint
 msgid "Settings for Generals and Zero Hour"
@@ -1578,6 +1606,36 @@ msgid_plural "open lobbies"
 msgstr[0] "открытое лобби"
 msgstr[1] "открытых лобби"
 msgstr[2] "открытых лобби"
+
+#: ui/screens/library.slint
+msgid "Loading…"
+msgstr "Загрузка…"
+
+#: ui/screens/library.slint
+msgid "No maps found."
+msgstr "Карты не найдены."
+
+#: ui/screens/library.slint
+msgid "No replays yet. The game saves one after every match."
+msgstr "Повторов пока нет. Игра сохраняет повтор после каждого матча."
+
+#: ui/screens/library.slint ui/screens/settings-tabs.slint
+msgid "Open folder"
+msgstr "Открыть"
+
+#: ui/screens/library.slint
+msgid "{n} map"
+msgid_plural "{n} maps"
+msgstr[0] "{n} карта"
+msgstr[1] "{n} карты"
+msgstr[2] "{n} карт"
+
+#: ui/screens/library.slint
+msgid "{n} replay"
+msgid_plural "{n} replays"
+msgstr[0] "{n} повтор"
+msgstr[1] "{n} повтора"
+msgstr[2] "{n} повторов"
 
 #: ui/screens/options.slint
 msgid "About"
@@ -2172,10 +2230,6 @@ msgid "Off"
 msgstr "Выкл."
 
 #: ui/screens/settings-tabs.slint
-msgid "Open folder"
-msgstr "Открыть"
-
-#: ui/screens/settings-tabs.slint
 msgid "Optional animations such as tree movement"
 msgstr "Дополнительная анимация, например движение деревьев"
 
@@ -2202,10 +2256,6 @@ msgstr "Объекты и деревья"
 #: ui/screens/settings-tabs.slint
 msgid "Rendering and interface"
 msgstr "Отрисовка и интерфейс"
-
-#: ui/screens/settings-tabs.slint
-msgid "Replays"
-msgstr "Повторы"
 
 #: ui/screens/settings-tabs.slint
 msgid "Resolution"

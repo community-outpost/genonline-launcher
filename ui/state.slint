@@ -1,4 +1,4 @@
-import { DiagItem, PrefValues } from "types.slint";
+import { DiagItem, LibraryRow, PrefValues } from "types.slint";
 
 // Troubleshooting: the diagnostics run, its rows and the repair actions. Written by src/main.rs
 // (and the screenshot example); the Options view only reads it.
@@ -126,4 +126,18 @@ export global About {
     // Opens entry `index`: the owner fills `lines`, then sets `viewing`.
     callback view(int);
     callback open-source();
+}
+
+// The Replays and Maps pages: their rows and the folder they list. Written by src/library_ui.rs.
+export global Library {
+    in property <[LibraryRow]> replays;
+    in property <[LibraryRow]> maps;
+    // 0 not loaded, 1 loading, 2 loaded.
+    in property <int> replays-state: 0;
+    in property <int> maps-state: 0;
+    in property <string> replays-folder;
+    in property <string> maps-folder;
+    // A page was opened: 0 Replays, 1 Maps. Rust loads its rows.
+    callback opened(int);
+    callback open-folder(int);
 }

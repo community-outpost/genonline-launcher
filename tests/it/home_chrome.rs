@@ -103,7 +103,7 @@ fn the_title_bar_holds_the_overview_tab_and_draws_no_title() {
     // The window's name is set for the taskbar and Alt+Tab, but not drawn.
     assert!(texts_labelled(&app, "Generals Online Launcher").is_empty());
     assert!(texts_labelled(&app, "Generals Online").is_empty());
-    // Beside the rail, in the title bar: Overview first and only, the current tab.
+    // Beside the rail, in the title bar: Overview first, the current tab.
     let overview = element(&app, AccessibleRole::Tab, "Overview");
     assert_eq!(overview.accessible_item_selected(), Some(true));
     let (at, size) = (overview.absolute_position(), overview.size());
@@ -191,35 +191,56 @@ fn the_title_bar_only_drags_and_the_rail_navigates() {
 }
 
 #[test]
-fn only_overview_exists_until_more_pages_do() {
+fn the_page_tabs_are_overview_replays_and_maps() {
     let app = home();
     for patch_notes in [false, true] {
         app.set_patch_notes_enabled(patch_notes);
         app.set_patch_notes_available(patch_notes);
         slint::platform::update_timers_and_animations();
-        assert_eq!(
-            elements(&app, AccessibleRole::Tab, "Overview").len(),
-            1,
-            "patch notes {patch_notes}"
-        );
-        // No dead tabs: Replays, Maps and Mods come with their pages.
-        for label in ["Play", "Patch notes", "Replays", "Maps", "Mods"] {
+        for label in ["Overview", "Replays", "Maps"] {
+            assert_eq!(
+                elements(&app, AccessibleRole::Tab, label).len(),
+                1,
+                "{label}, patch notes {patch_notes}"
+            );
+        }
+        // No dead tabs: Mods comes with its page.
+        for label in ["Play", "Patch notes", "Mods"] {
             assert!(
                 elements(&app, AccessibleRole::Tab, label).is_empty(),
                 "{label}"
             );
         }
     }
+    // In reading order, and each one opens its page.
+    let x = |label: &str| {
+        element(&app, AccessibleRole::Tab, label)
+            .absolute_position()
+            .x
+    };
+    assert!(x("Overview") < x("Replays") && x("Replays") < x("Maps"));
+    for (label, view) in [("Replays", 2), ("Maps", 3), ("Overview", 0)] {
+        let (cx, cy) = centre(&element(&app, AccessibleRole::Tab, label));
+        click(&app, cx, cy);
+        assert_eq!(app.get_launcher_view(), view, "{label}");
+        assert_eq!(
+            element(&app, AccessibleRole::Tab, label).accessible_item_selected(),
+            Some(true),
+            "{label}"
+        );
+    }
 
-    // Right to left: the tab sits at the start edge, left of the window controls.
+    // Right to left: the tabs sit at the start edge, left of the window controls.
     app.global::<Locale>().set_rtl(true);
     slint::platform::update_timers_and_animations();
-    let tab = element(&app, AccessibleRole::Tab, "Overview");
     let minimise = element(&app, AccessibleRole::Button, "Minimise");
-    assert!(
-        tab.absolute_position().x + tab.size().width <= minimise.absolute_position().x,
-        "left of the controls"
-    );
+    for label in ["Overview", "Replays", "Maps"] {
+        let tab = element(&app, AccessibleRole::Tab, label);
+        assert!(
+            tab.absolute_position().x + tab.size().width <= minimise.absolute_position().x,
+            "{label} left of the controls"
+        );
+    }
 }
 
 #[test]
@@ -603,4 +624,124 @@ fn the_rail_shows_names_as_tooltips_on_hover_only() {
         at.x + size.width < 1120. - RAIL,
         "left of the rail: {at:?} {size:?}"
     );
+}
+
+/// The Replays page asks for its rows when it opens and lists each one with its thumbnail (or the
+/// map glyph without a preview); Open folder sends the page.
+#[test]
+fn the_replays_page_lists_its_rows_with_the_map_thumbnail() {
+    use slint::{Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
+    let app = home();
+    let library = app.global::<Library>();
+    let opened = Rc::new(Cell::new(-1));
+    let folder = Rc::new(Cell::new(-1));
+    let seen = opened.clone();
+    library.on_opened(move |page| seen.set(page));
+    let asked = folder.clone();
+    library.on_open_folder(move |page| asked.set(page));
+    let thumbnail = Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::new(72, 72));
+    let row = |title: &str, preview: Option<Image>| LibraryRow {
+        title: title.into(),
+        detail: "Alice, Bob · Tansooo · 2026-11-23 18:57".into(),
+        note: "Legacy build 062026".into(),
+        tone: "tan".into(),
+        has_preview: preview.is_some(),
+        preview: preview.unwrap_or_default(),
+    };
+    library.set_replays(ModelRc::new(VecModel::from(vec![
+        row("Last Replay", Some(thumbnail)),
+        row("No preview", None),
+    ])));
+    library.set_replays_state(2);
+    library.set_replays_folder(r"C:\Replays".into());
+    let (x, y) = centre(&element(&app, AccessibleRole::Tab, "Replays"));
+    click(&app, x, y);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(opened.get(), 0, "the page asked for its rows");
+    let items = ElementQuery::from_root(&app)
+        .match_accessible_role(AccessibleRole::ListItem)
+        .find_all();
+    assert_eq!(items.len(), 2);
+    let first = element(&app, AccessibleRole::ListItem, "Last Replay");
+    assert!(
+        first.absolute_position().x >= RAIL && first.absolute_position().y > BAR,
+        "beside the rail, under the bar"
+    );
+    let (x, y) = centre(&element(&app, AccessibleRole::Button, "Open folder"));
+    click(&app, x, y);
+    assert_eq!(folder.get(), 0);
+    // Maps is its own page.
+    let (x, y) = centre(&element(&app, AccessibleRole::Tab, "Maps"));
+    click(&app, x, y);
+    assert_eq!(opened.get(), 1);
+}
+
+/// Renders the Replays and Maps pages with the real folders of this machine (`GO_USER_DATA`,
+/// `GO_ZH_DIR`) into `GO_CAPTURE_DIR\replays.png` and `maps.png`, to look at.
+#[test]
+#[ignore = "reads the real user data and game folders and writes two PNG files"]
+fn capture_the_replays_and_maps_pages_with_real_data() {
+    use generals_online_prototype::{
+        detect::Game,
+        i18n::Language,
+        library::{self, Sources},
+    };
+    use slint::{Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
+    let var = |name: &str| std::path::PathBuf::from(std::env::var_os(name).expect(name));
+    let sources = Sources {
+        language: Language::English,
+        game: Game::ZeroHour,
+        user_data: var("GO_USER_DATA"),
+        retail: var("GO_ZH_DIR"),
+        game_folder: None,
+    };
+    let to_ui = |rows: Vec<library::Row>| -> ModelRc<LibraryRow> {
+        ModelRc::new(VecModel::from(
+            rows.into_iter()
+                .map(|row| {
+                    let preview = row.thumbnail.as_ref().map(|small| {
+                        Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
+                            &small.rgba,
+                            small.width,
+                            small.height,
+                        ))
+                    });
+                    LibraryRow {
+                        title: row.title.into(),
+                        detail: row.detail.into(),
+                        note: row.note.into(),
+                        tone: row.tone.into(),
+                        has_preview: preview.is_some(),
+                        preview: preview.unwrap_or_default(),
+                    }
+                })
+                .collect::<Vec<_>>(),
+        ))
+    };
+    let app = home();
+    let library = app.global::<Library>();
+    library.set_replays(to_ui(library::replay_rows(&sources)));
+    library.set_maps(to_ui(library::map_rows(&sources)));
+    library.set_replays_state(2);
+    library.set_maps_state(2);
+    library.set_replays_folder("Replays".into());
+    library.set_maps_folder("Maps".into());
+    let out = var("GO_CAPTURE_DIR");
+    for (view, name) in [(2, "replays"), (3, "maps")] {
+        app.set_launcher_view(view);
+        // The page fades in: move the mock clock past it.
+        for _ in 0..40 {
+            i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+            slint::platform::update_timers_and_animations();
+        }
+        let pixels = app.window().take_snapshot().unwrap();
+        image::save_buffer(
+            out.join(format!("{name}.png")),
+            pixels.as_bytes(),
+            pixels.width(),
+            pixels.height(),
+            image::ColorType::Rgba8,
+        )
+        .unwrap();
+    }
 }

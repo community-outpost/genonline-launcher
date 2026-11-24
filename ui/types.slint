@@ -119,3 +119,15 @@ export struct TaskRow {
     // The row can be cancelled (the update download).
     cancellable: bool,
 }
+
+// One row of the Replays or Maps page: the map thumbnail (when the map has a preview), a title,
+// a detail line and a note (which client plays a replay, or where a map comes from). `tone` colours
+// the note: "green", "tan" or "muted".
+export struct LibraryRow {
+    title: string,
+    detail: string,
+    note: string,
+    tone: string,
+    preview: image,
+    has-preview: bool,
+}

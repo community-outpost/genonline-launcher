@@ -54,6 +54,7 @@ use std::{
 
 slint::include_modules!();
 
+mod library_ui;
 mod options_ui;
 mod prefs_ui;
 mod selfupdate_ui;
@@ -2808,6 +2809,7 @@ fn run() -> Result<(), String> {
     wire_setup(&ui, &state);
     wire_launcher(&ui, &state);
     options_ui::wire(&ui, &state);
+    library_ui::wire(&ui, &state);
     prefs_ui::wire(&ui, &state);
     let result = ui.run().map_err(|e| e.to_string());
     if let Err(error) = &result

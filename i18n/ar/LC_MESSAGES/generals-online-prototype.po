@@ -232,6 +232,26 @@ msgctxt "diagnostics"
 msgid "Checking"
 msgstr "فحص"
 
+#: src/library.rs
+msgid "Legacy build {build}"
+msgstr "إصدار قديم {build}"
+
+#: src/library.rs
+msgid "No known client"
+msgstr "لا يوجد عميل معروف"
+
+#: src/library.rs
+msgid "Official"
+msgstr "رسمية"
+
+#: src/library.rs
+msgid "Plays with {release}"
+msgstr "تعمل مع {release}"
+
+#: src/library.rs
+msgid "Your map"
+msgstr "خريطتك"
+
 #: src/main.rs
 msgid "A newer game version manages these settings. Update the launcher to change them here."
 msgstr "يدير إصدار أحدث من اللعبة هذه الإعدادات. حدِّث المشغّل لتغييرها من هنا."
@@ -1548,6 +1568,10 @@ msgstr "انضم إلينا على Discord"
 msgid "Live"
 msgstr "الرسمي"
 
+#: ui/screens/launcher.slint ui/screens/library.slint
+msgid "Maps"
+msgstr "الخرائط"
+
 #: ui/screens/launcher.slint
 msgid "Nothing is running."
 msgstr "لا شيء قيد التنفيذ."
@@ -1563,6 +1587,10 @@ msgstr "الصفحات"
 #: ui/screens/launcher.slint
 msgid "Patch notes"
 msgstr "ملاحظات التحديث"
+
+#: ui/screens/launcher.slint ui/screens/library.slint ui/screens/settings-tabs.slint
+msgid "Replays"
+msgstr "الإعادات"
 
 #: ui/screens/launcher.slint
 msgid "Settings for Generals and Zero Hour"
@@ -1593,6 +1621,42 @@ msgstr[2] "ردهتان مفتوحتان"
 msgstr[3] "ردهات مفتوحة"
 msgstr[4] "ردهة مفتوحة"
 msgstr[5] "ردهة مفتوحة"
+
+#: ui/screens/library.slint
+msgid "Loading…"
+msgstr "جارٍ التحميل…"
+
+#: ui/screens/library.slint
+msgid "No maps found."
+msgstr "لم يتم العثور على خرائط."
+
+#: ui/screens/library.slint
+msgid "No replays yet. The game saves one after every match."
+msgstr "لا توجد إعادات بعد. تحفظ اللعبة إعادة بعد كل مباراة."
+
+#: ui/screens/library.slint ui/screens/settings-tabs.slint
+msgid "Open folder"
+msgstr "فتح المجلد"
+
+#: ui/screens/library.slint
+msgid "{n} map"
+msgid_plural "{n} maps"
+msgstr[0] "لا خرائط"
+msgstr[1] "خريطة واحدة"
+msgstr[2] "خريطتان"
+msgstr[3] "{n} خرائط"
+msgstr[4] "{n} خريطة"
+msgstr[5] "{n} خريطة"
+
+#: ui/screens/library.slint
+msgid "{n} replay"
+msgid_plural "{n} replays"
+msgstr[0] "لا إعادات"
+msgstr[1] "إعادة واحدة"
+msgstr[2] "إعادتان"
+msgstr[3] "{n} إعادات"
+msgstr[4] "{n} إعادة"
+msgstr[5] "{n} إعادة"
 
 #: ui/screens/options.slint
 msgid "About"
@@ -2187,10 +2251,6 @@ msgid "Off"
 msgstr "إيقاف"
 
 #: ui/screens/settings-tabs.slint
-msgid "Open folder"
-msgstr "فتح المجلد"
-
-#: ui/screens/settings-tabs.slint
 msgid "Optional animations such as tree movement"
 msgstr "رسوم متحركة اختيارية مثل حركة الأشجار"
 
@@ -2217,10 +2277,6 @@ msgstr "العناصر والأشجار"
 #: ui/screens/settings-tabs.slint
 msgid "Rendering and interface"
 msgstr "العرض والواجهة"
-
-#: ui/screens/settings-tabs.slint
-msgid "Replays"
-msgstr "الإعادات"
 
 #: ui/screens/settings-tabs.slint
 msgid "Resolution"

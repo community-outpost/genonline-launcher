@@ -61,7 +61,19 @@ client and retail byte-swap, the new clients (`RETAIL_COMPATIBLE_CRC` 0) do not.
 
 A value outside the table (a mod, other packs) has no known data set.
 
+## The Replays and Maps pages
+
+The page tabs beside Overview open them (`ui/screens/library.slint`, `src/library.rs`,
+`src/library_ui.rs`); each loads on a worker thread when it opens. Replays lists the `.rep` files
+of the user data folder, newest first: the map thumbnail, the file name, the players (`S=`), the
+map and the date, and which client plays it (`player_for`). Maps lists the folders of
+`<user data>\Maps` that hold `<name>.map`, then the official maps of every archive of the game
+folder and its subfolders (Steam keeps Generals' maps in `ZH_Generals\maps.big`), each with its
+thumbnail. The thumbnail is the map's own preview `<name>.tga`, shrunk to 72 px (`maps::thumbnail`);
+a map without one shows the map glyph. On the development machine all 71 replays find their map
+and all 467 previews decode.
+
 ## Not built yet
 
-The Replays tab, starting a replay with the chosen client and data set, the release script
-reporting the identity, and the legacy player.
+Delete (to the Recycle Bin, with a question), starting a replay with the chosen client and data
+set, the release script reporting the identity, and the legacy player.

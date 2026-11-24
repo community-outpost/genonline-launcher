@@ -2,12 +2,12 @@ import { Theme } from "theme.slint";
 import { Locale } from "locale.slint";
 import { InstallerScreen } from "screens/installer.slint";
 import { LauncherScreen } from "screens/launcher.slint";
-import { GameRow, ReadyRow, DiagItem, PrefValues, TaskRow } from "types.slint";
+import { GameRow, ReadyRow, DiagItem, PrefValues, TaskRow, LibraryRow } from "types.slint";
 import { Render } from "components/radar.slint";
-import { Diagnostics, ContentInfo, Prefs, About } from "state.slint";
+import { Diagnostics, ContentInfo, Prefs, About, Library } from "state.slint";
 import { Chrome } from "components/window.slint";
 
-export { Theme, Locale, Render, Chrome, GameRow, ReadyRow, DiagItem, PrefValues, TaskRow, Diagnostics, ContentInfo, Prefs, About }
+export { Theme, Locale, Render, Chrome, GameRow, ReadyRow, DiagItem, PrefValues, TaskRow, LibraryRow, Diagnostics, ContentInfo, Prefs, About, Library }
 
 export component App inherits Window {
     title: "Generals Online";

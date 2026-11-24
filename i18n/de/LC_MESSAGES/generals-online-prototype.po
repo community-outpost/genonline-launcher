@@ -228,6 +228,26 @@ msgctxt "diagnostics"
 msgid "Checking"
 msgstr "Prüfung"
 
+#: src/library.rs
+msgid "Legacy build {build}"
+msgstr "Alter Build {build}"
+
+#: src/library.rs
+msgid "No known client"
+msgstr "Kein bekannter Client"
+
+#: src/library.rs
+msgid "Official"
+msgstr "Offiziell"
+
+#: src/library.rs
+msgid "Plays with {release}"
+msgstr "Läuft mit {release}"
+
+#: src/library.rs
+msgid "Your map"
+msgstr "Eigene Karte"
+
 #: src/main.rs
 msgid "A newer game version manages these settings. Update the launcher to change them here."
 msgstr "Eine neuere Spielversion verwaltet diese Einstellungen. Aktualisiere den Launcher, um sie hier zu ändern."
@@ -1532,6 +1552,10 @@ msgstr "Tritt uns auf Discord bei"
 msgid "Live"
 msgstr "Live"
 
+#: ui/screens/launcher.slint ui/screens/library.slint
+msgid "Maps"
+msgstr "Karten"
+
 #: ui/screens/launcher.slint
 msgid "Nothing is running."
 msgstr "Es läuft nichts."
@@ -1547,6 +1571,10 @@ msgstr "Seiten"
 #: ui/screens/launcher.slint
 msgid "Patch notes"
 msgstr "Patchnotes"
+
+#: ui/screens/launcher.slint ui/screens/library.slint ui/screens/settings-tabs.slint
+msgid "Replays"
+msgstr "Replays"
 
 #: ui/screens/launcher.slint
 msgid "Settings for Generals and Zero Hour"
@@ -1573,6 +1601,34 @@ msgid "open lobby"
 msgid_plural "open lobbies"
 msgstr[0] "offene Lobby"
 msgstr[1] "offene Lobbys"
+
+#: ui/screens/library.slint
+msgid "Loading…"
+msgstr "Wird geladen…"
+
+#: ui/screens/library.slint
+msgid "No maps found."
+msgstr "Keine Karten gefunden."
+
+#: ui/screens/library.slint
+msgid "No replays yet. The game saves one after every match."
+msgstr "Noch keine Replays. Das Spiel speichert nach jedem Match eines."
+
+#: ui/screens/library.slint ui/screens/settings-tabs.slint
+msgid "Open folder"
+msgstr "Ordner öffnen"
+
+#: ui/screens/library.slint
+msgid "{n} map"
+msgid_plural "{n} maps"
+msgstr[0] "{n} Karte"
+msgstr[1] "{n} Karten"
+
+#: ui/screens/library.slint
+msgid "{n} replay"
+msgid_plural "{n} replays"
+msgstr[0] "{n} Replay"
+msgstr[1] "{n} Replays"
 
 #: ui/screens/options.slint
 msgid "About"
@@ -2167,10 +2223,6 @@ msgid "Off"
 msgstr "Aus"
 
 #: ui/screens/settings-tabs.slint
-msgid "Open folder"
-msgstr "Ordner öffnen"
-
-#: ui/screens/settings-tabs.slint
 msgid "Optional animations such as tree movement"
 msgstr "Optionale Animationen wie Baumbewegung"
 
@@ -2197,10 +2249,6 @@ msgstr "Bäume und Objekte"
 #: ui/screens/settings-tabs.slint
 msgid "Rendering and interface"
 msgstr "Darstellung und Oberfläche"
-
-#: ui/screens/settings-tabs.slint
-msgid "Replays"
-msgstr "Replays"
 
 #: ui/screens/settings-tabs.slint
 msgid "Resolution"

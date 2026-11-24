@@ -9,6 +9,7 @@ import { TaskRow } from "../types.slint";
 import { Chrome, DragArea, TextFocus, TitleBar } from "../components/window.slint";
 import { Prefs } from "../state.slint";
 import { OptionsView } from "options.slint";
+import { LibraryView } from "library.slint";
 
 // Launcher home: the rail at the start edge the full height of the window (the van, the games,
 // Tasks and Options), a 44 px title bar beside it (the page tabs, the drag area, the window
@@ -1292,6 +1293,9 @@ export component LauncherScreen inherits FocusScope {
 
     private property <length> gutter: 32px;
     private property <bool> home: root.launcher-view == 0;
+    // The views the page tabs lead to: the home (0), Replays (2) and Maps (3). Options (1) is not
+    // one of them.
+    private property <bool> pages: root.launcher-view != 1;
     // The game rail at the start edge; everything else is laid out in the content column beside it.
     private property <length> rail-width: 72px;
     private property <length> content-x: Locale.rtl ? 0px : root.rail-width;
@@ -1331,16 +1335,15 @@ export component LauncherScreen inherits FocusScope {
 
     // Title bar, beside the rail: the page tabs, then empty space that drags the window, then the
     // window controls in the top-right corner in every language. The window's name is set (taskbar,
-    // Alt+Tab, screen readers) but not drawn. Only Overview exists, so it is the only tab. The page
-    // tabs belong to the home: Options has its own side navigation, so they are not shown there,
-    // and Esc or a game in the rail leads back.
+    // Alt+Tab, screen readers) but not drawn. The page tabs (Overview, Replays, Maps) are not shown
+    // in Options, which has its own side navigation; Esc or a game in the rail leads back.
     title-bar := TitleBar {
         x: root.side-bar ? root.rail-width : 0px;
         y: 0px;
         width: root.width - (root.side-bar ? root.rail-width : 0px);
         height: root.top-height;
         z: 5;
-        if root.home: HorizontalLayout {
+        if root.pages: HorizontalLayout {
             x: Locale.rtl ? parent.width - 92px - 12px - self.width : 20px;
             width: self.preferred-width;
             height: parent.height;
@@ -1351,6 +1354,18 @@ export component LauncherScreen inherits FocusScope {
                 icon: "radar";
                 current: root.home;
                 clicked => { root.go-home(); }
+            }
+            HeaderTab {
+                text: @tr("Replays");
+                icon: "replays";
+                current: root.launcher-view == 2;
+                clicked => { root.launcher-view = 2; }
+            }
+            HeaderTab {
+                text: @tr("Maps");
+                icon: "maps";
+                current: root.launcher-view == 3;
+                clicked => { root.launcher-view = 3; }
             }
         }
     }
@@ -1363,7 +1378,7 @@ export component LauncherScreen inherits FocusScope {
         height: root.height - self.y;
         z: 6;
         game: root.game;
-        home: root.home;
+        home: root.pages;
         options-enabled: root.options-enabled;
         generals-offered: root.generals-offered;
         tasks-progress: root.tasks-progress;
@@ -1574,6 +1589,22 @@ export component LauncherScreen inherits FocusScope {
             enabled: root.launcher-update-enabled;
             clicked => { root.launcher-update(); }
         }
+    }
+
+    // Two conditions, so switching between Replays and Maps makes the page again and loads it.
+    if root.launcher-view == 2: LibraryView {
+        x: root.content-x;
+        width: root.content-width;
+        y: root.top-height;
+        height: root.height - root.top-height;
+        page: 0;
+    }
+    if root.launcher-view == 3: LibraryView {
+        x: root.content-x;
+        width: root.content-width;
+        y: root.top-height;
+        height: root.height - root.top-height;
+        page: 1;
     }
 
     if root.launcher-view == 1: OptionsView {
