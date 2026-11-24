@@ -68,9 +68,15 @@ impl Logger {
     }
 
     /// Chooses this session's log file in `directory` and prunes older launcher logs so that at
-    /// most [`KEPT_FILES`] remain. Only `launcher-*.log` files are ever deleted.
+    /// most [`KEPT_FILES`] remain. Only `launcher-*.log` files are ever deleted. Until it is
+    /// called the entries are kept in memory only; the ones kept so far are written first, so a
+    /// launcher that waits for setup to be confirmed still logs its start. A second call does
+    /// nothing while file logging is active.
     pub fn initialize(&self, directory: &Path) {
         let mut inner = self.lock();
+        if inner.file_path.is_some() {
+            return;
+        }
         match fs::create_dir_all(directory) {
             Ok(()) => {
                 let name = format!(
@@ -79,7 +85,12 @@ impl Logger {
                     std::process::id()
                 );
                 prune_old_logs(directory);
-                inner.file_path = Some(directory.join(name));
+                let path = directory.join(name);
+                let written = inner
+                    .recent
+                    .iter()
+                    .try_for_each(|entry| append_with_rotation(&path, entry, self.max_file_bytes));
+                inner.file_path = written.is_ok().then_some(path);
             }
             Err(error) => {
                 inner.file_path = None;
@@ -410,6 +421,22 @@ mod tests {
         )
         .unwrap();
         assert!(line.is_match(&text), "{text:?}");
+    }
+
+    #[test]
+    fn entries_before_the_file_wait_in_memory_and_are_written_once_it_is_chosen() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("logs");
+        let logger = Logger::new(None);
+        logger.info("Startup", "before");
+        assert!(!logs.exists(), "nothing is written before the file is chosen");
+        logger.initialize(&logs);
+        logger.info("Startup", "after");
+        logger.initialize(&logs);
+        let text = fs::read_to_string(logger.file_path().unwrap()).unwrap();
+        assert_eq!(text.lines().count(), 2, "{text}");
+        assert!(text.lines().next().unwrap().ends_with("before"));
+        assert!(text.lines().nth(1).unwrap().ends_with("after"));
     }
 
     #[test]

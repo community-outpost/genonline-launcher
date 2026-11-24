@@ -44,17 +44,32 @@ pub fn instance_name(data_root: &Path) -> String {
     format!(r"Local\GeneralsOnline.Launcher.{hex}")
 }
 
-/// The data root as the mutex name sees it: created when missing, then canonical, so two
-/// spellings of one folder (`C:\X` and `c:\x\`, a junction) share one launcher.
+/// The data root as the mutex name sees it: canonical, so two spellings of one folder (`C:\X`
+/// and `c:\x\`, a junction) share one launcher. Nothing is created: a missing root is its
+/// nearest existing folder made canonical plus the missing names, which is the same key the
+/// root has once setup creates it.
 pub fn data_root_key(paths: &AppPaths) -> PathBuf {
-    let root = paths.local_root();
-    if let Err(error) = fs::create_dir_all(root) {
-        log::warning(
-            AREA,
-            &format!("Could not create {}: {error}", root.display()),
-        );
+    canonical_without_creating(paths.local_root())
+}
+
+fn canonical_without_creating(path: &Path) -> PathBuf {
+    let mut missing = Vec::new();
+    let mut existing = path;
+    loop {
+        if let Ok(canonical) = fs::canonicalize(existing) {
+            return missing
+                .iter()
+                .rev()
+                .fold(canonical, |path, name| path.join(name));
+        }
+        match (existing.parent(), existing.file_name()) {
+            (Some(parent), Some(name)) => {
+                missing.push(name);
+                existing = parent;
+            }
+            _ => return path.to_path_buf(),
+        }
     }
-    fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf())
 }
 
 /// The owner's record: process id and creation time (FILETIME ticks), which tells a live owner
@@ -126,6 +141,8 @@ struct Claimed {
     name: String,
     record: PathBuf,
     guard: Option<sys::Guard>,
+    /// The record may be written: setup was confirmed ([`record`]).
+    recorded: bool,
 }
 
 /// What [`claim`] decided.
@@ -138,7 +155,9 @@ pub enum Claim {
 }
 
 /// Claims the data root for this launcher start (see the module docs). A mutex that cannot be
-/// created is logged and the launcher runs: one launcher too many is better than none.
+/// created is logged and the launcher runs: one launcher too many is better than none. The
+/// record is not written yet: [`record`] writes it once setup was confirmed, and until then a
+/// second start only has the mutex, so it waits and then exits without bringing a window forward.
 pub fn claim(paths: &AppPaths) -> Claim {
     let name = instance_name(&data_root_key(paths));
     let record = paths.instance_record();
@@ -148,11 +167,11 @@ pub fn claim(paths: &AppPaths) -> Claim {
     };
     match start(&system, PATIENCE) {
         Ok(Start::First(guard)) => {
-            sys::write_record(&record);
             *CLAIMED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Claimed {
                 name,
                 record,
                 guard: Some(guard),
+                recorded: false,
             });
             Claim::Owner
         }
@@ -173,6 +192,18 @@ pub fn claim(paths: &AppPaths) -> Claim {
         Err(error) => {
             log::error(AREA, "Could not create the single-instance mutex", &error);
             Claim::Owner
+        }
+    }
+}
+
+/// Writes the owner record once setup was confirmed or the launcher is installed, so a second
+/// start can bring this launcher's window forward. Later claims ([`reclaim`]) write it again.
+pub fn record() {
+    let mut claimed = CLAIMED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(claimed) = claimed.as_mut() {
+        claimed.recorded = true;
+        if claimed.guard.is_some() {
+            sys::write_record(&claimed.record);
         }
     }
 }
@@ -204,7 +235,9 @@ pub fn reclaim() {
     };
     match system.try_claim(Duration::ZERO) {
         Ok(Some(guard)) => {
-            sys::write_record(&claimed.record);
+            if claimed.recorded {
+                sys::write_record(&claimed.record);
+            }
             claimed.guard = Some(guard);
         }
         Ok(None) => log::warning(AREA, "Another launcher took the data root meanwhile"),
@@ -440,4 +473,19 @@ pub fn try_claim_named(name: &str, wait: Duration) -> io::Result<Option<impl Dro
         record: PathBuf::new(),
     };
     system.try_claim(wait)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_root_has_its_later_key_and_is_not_created() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("LocalAppData").join("genonline");
+        let before = canonical_without_creating(&root);
+        assert!(!root.parent().unwrap().exists(), "nothing is created");
+        fs::create_dir_all(&root).unwrap();
+        assert_eq!(before, fs::canonicalize(&root).unwrap());
+    }
 }

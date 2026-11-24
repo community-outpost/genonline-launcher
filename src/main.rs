@@ -2610,6 +2610,13 @@ fn run_helper(args: &[OsString], dll_search: std::io::Result<bool>) -> i32 {
     }
 }
 
+/// The launcher may write to LocalAppData from now on (the player confirmed Install, or it is
+/// installed): the session log goes to its file and the instance record is written.
+fn confirm_local_data(paths: &AppPaths) {
+    log::init(&paths.logs_dir());
+    single_instance::record();
+}
+
 fn run() -> Result<(), String> {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let cli = parse_cli(args.clone())?;
@@ -2617,7 +2624,8 @@ fn run() -> Result<(), String> {
         Some(dir) => AppPaths::with_data_dir(dir),
         None => AppPaths::system(),
     };
-    log::init(&paths.logs_dir());
+    // Nothing lands in LocalAppData before the player confirms Install: the log stays in memory
+    // and the instance record waits until `confirm_local_data`.
     install_panic_hook();
     // One launcher at a time per data root: a second start brings the running launcher's window
     // to the front and exits (`single_instance`, which also explains the hand-offs).
@@ -2630,7 +2638,12 @@ fn run() -> Result<(), String> {
     // Every start ends in the one installed copy (LAUNCHER_LIFECYCLE §2.1 step 1, `role`). A
     // `--data-dir` sandbox never reads the real uninstall entry.
     let running = std::env::current_exe().unwrap_or_default();
-    let mut role = role::decide(&role::facts(&paths, &running, &uninstall::RegistryEntry));
+    let facts = role::facts(&paths, &running, &uninstall::RegistryEntry);
+    // An installed launcher logs to its file at once, also when this copy hands over and exits.
+    if facts.installed {
+        log::init(&paths.logs_dir());
+    }
+    let mut role = role::decide(&facts);
     log::info("Startup", &format!("Start-up role: {role:?}"));
     if role == role::Role::OtherBuild {
         match ask_other_build() {
@@ -2654,6 +2667,10 @@ fn run() -> Result<(), String> {
             installed
         }
     };
+    let confirmed = installed || app_state::setup_completed(&paths);
+    if confirmed {
+        confirm_local_data(&paths);
+    }
     // Once installed: retire the old C# launcher (its folder, shortcuts and uninstall entry) and
     // carry its Documents launcher.json over to LocalAppData. While setup runs both wait for
     // Install (LAUNCHER_LIFECYCLE §2.3). A `--data-dir` sandbox never touches the real machine.
@@ -2752,11 +2769,14 @@ fn run() -> Result<(), String> {
     runtime.spawn_blocking(move || prepare::cleanup_stale(&updates_root));
     let self_update = selfupdate_ui::SelfUpdateState::new(&paths, &updater);
     let table: Arc<dyn ProcessTable> = Arc::new(SystemProcessTable);
-    // Spec 9.1: the map cache is checked at startup, before the window is shown.
-    mapcache::repair_automatically(
-        paths.documents_data(),
-        process::is_game_running(table.as_ref()),
-    );
+    // Spec 9.1: the map cache is checked at startup, before the window is shown, once setup was
+    // confirmed; during setup Play repairs it before the first launch.
+    if confirmed {
+        mapcache::repair_automatically(
+            paths.documents_data(),
+            process::is_game_running(table.as_ref()),
+        );
+    }
     let release_client = match ReleaseClient::new(&updater.community_patch) {
         Ok(client) => Some(client),
         Err(error) => {
@@ -3139,6 +3159,7 @@ fn wire_setup(ui: &App, state: &State) {
                 }
             }
             // The acceptance is recorded as Install starts: what was accepted, and when.
+            confirm_local_data(&s.paths);
             if let Err(error) = app_state::record_agreement(&s.paths.launcher_json()) {
                 log::error("Setup", "Could not record the agreement", &error);
             }
