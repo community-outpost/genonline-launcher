@@ -646,7 +646,10 @@ fn the_replays_page_lists_its_rows_with_the_map_thumbnail() {
         note: "Legacy build 062026".into(),
         tone: "tan".into(),
         has_preview: preview.is_some(),
+        // The first row has a client, the second has none.
+        can_play: preview.is_some(),
         preview: preview.unwrap_or_default(),
+        is_replay: true,
     };
     library.set_replays(ModelRc::new(VecModel::from(vec![
         row("Last Replay", Some(thumbnail)),
@@ -670,6 +673,40 @@ fn the_replays_page_lists_its_rows_with_the_map_thumbnail() {
     let (x, y) = centre(&element(&app, AccessibleRole::Button, "Open folder"));
     click(&app, x, y);
     assert_eq!(folder.get(), 0);
+    // Play only where a client plays the replay; Delete on every replay, after a question.
+    let played = Rc::new(Cell::new(-1));
+    let deleted = Rc::new(Cell::new(-1));
+    let seen = played.clone();
+    library.on_play(move |index| seen.set(index));
+    let seen = deleted.clone();
+    library.on_delete(move |index| seen.set(index));
+    assert_eq!(elements(&app, AccessibleRole::Button, "Play").len(), 1);
+    let deletes = elements(&app, AccessibleRole::Button, "Delete");
+    assert_eq!(deletes.len(), 2);
+    let (x, y) = centre(&elements(&app, AccessibleRole::Button, "Play")[0]);
+    click(&app, x, y);
+    assert_eq!(played.get(), 0);
+    let (x, y) = centre(&deletes[1]);
+    click(&app, x, y);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(deleted.get(), -1, "Delete asks first");
+    assert!(!elements(&app, AccessibleRole::Button, "Cancel").is_empty());
+    let (x, y) = centre(&element(&app, AccessibleRole::Button, "Cancel"));
+    click(&app, x, y);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(deleted.get(), -1, "Cancel keeps the replay");
+    assert!(elements(&app, AccessibleRole::Button, "Cancel").is_empty());
+    let (x, y) = centre(&elements(&app, AccessibleRole::Button, "Delete")[1]);
+    click(&app, x, y);
+    slint::platform::update_timers_and_animations();
+    // The question's Delete is the last Delete button.
+    let confirm = elements(&app, AccessibleRole::Button, "Delete")
+        .into_iter()
+        .last()
+        .unwrap();
+    let (x, y) = centre(&confirm);
+    click(&app, x, y);
+    assert_eq!(deleted.get(), 1, "the second replay goes");
     // Maps is its own page.
     let (x, y) = centre(&element(&app, AccessibleRole::Tab, "Maps"));
     click(&app, x, y);
@@ -713,6 +750,8 @@ fn capture_the_replays_and_maps_pages_with_real_data() {
                         tone: row.tone.into(),
                         has_preview: preview.is_some(),
                         preview: preview.unwrap_or_default(),
+                        is_replay: row.replay.is_some(),
+                        can_play: row.replay.as_ref().is_some_and(|r| r.client.is_some()),
                     }
                 })
                 .collect::<Vec<_>>(),

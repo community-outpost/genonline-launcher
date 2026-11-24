@@ -247,6 +247,10 @@ msgstr ""
 msgid "Your map"
 msgstr ""
 
+#: src/library_ui.rs
+msgid "The replay could not be moved to the Recycle Bin."
+msgstr ""
+
 #: src/main.rs
 msgid "A newer game version manages these settings. Update the launcher to change them here."
 msgstr ""
@@ -813,7 +817,7 @@ msgstr ""
 msgid "Picked by hand"
 msgstr ""
 
-#: src/text.rs
+#: src/text.rs ui/screens/library.slint
 msgid "Play"
 msgstr ""
 
@@ -1254,7 +1258,7 @@ msgstr ""
 msgid "CHOOSE YOUR ANTI-CHEAT"
 msgstr ""
 
-#: ui/screens/installer.slint ui/screens/options.slint
+#: ui/screens/installer.slint ui/screens/library.slint ui/screens/options.slint
 msgid "Cancel"
 msgstr ""
 
@@ -1600,6 +1604,14 @@ msgid "open lobby"
 msgid_plural "open lobbies"
 msgstr[0] ""
 msgstr[1] ""
+
+#: ui/screens/library.slint
+msgid "Delete"
+msgstr ""
+
+#: ui/screens/library.slint
+msgid "Delete “{}”? It goes to the Recycle Bin."
+msgstr ""
 
 #: ui/screens/library.slint
 msgid "Loading…"

@@ -130,4 +130,7 @@ export struct LibraryRow {
     tone: string,
     preview: image,
     has-preview: bool,
+    // A replay row: it offers Delete, and Play when `can-play` (a client plays it).
+    is-replay: bool,
+    can-play: bool,
 }

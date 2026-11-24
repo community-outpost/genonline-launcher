@@ -73,7 +73,16 @@ thumbnail. The thumbnail is the map's own preview `<name>.tga`, shrunk to 72 px 
 a map without one shows the map glyph. On the development machine all 71 replays find their map
 and all 467 previews decode.
 
+**Play** (`library::plan_replay`) starts the replay with the installed client version that
+plays it: its plain exe (never Easy Anti-Cheat), `-replay <file>`, `-setCwd <retail folder>` and
+the data the replay ran with as a `-settings` overlay (the client's baseline, plus
+`versions\community_patch@<version>` for a patch data set); nothing is saved. A replay whose INI
+CRC is in no known data set plays with the player's own data. An installed version whose manifest
+published no identity gets one computed from its exe (`replays::local_identity`); for the new
+client on the development machine it equals its replay (`09E084C5`, built 2026-11-23 18:57:51).
+**Delete** asks first, then moves the file to the Recycle Bin (`shell::recycle_file`).
+
 ## Not built yet
 
-Delete (to the Recycle Bin, with a question), starting a replay with the chosen client and data
-set, the release script reporting the identity, and the legacy player.
+Playing a legacy build's replay (the legacy player), the release script reporting the identity,
+and deleting maps.

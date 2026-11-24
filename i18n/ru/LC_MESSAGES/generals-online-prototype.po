@@ -249,6 +249,10 @@ msgstr "Запускается в {release}"
 msgid "Your map"
 msgstr "Ваша карта"
 
+#: src/library_ui.rs
+msgid "The replay could not be moved to the Recycle Bin."
+msgstr "Не удалось переместить повтор в корзину."
+
 #: src/main.rs
 msgid "A newer game version manages these settings. Update the launcher to change them here."
 msgstr "Этими настройками управляет более новая версия игры. Обновите лаунчер, чтобы изменить их здесь."
@@ -818,7 +822,7 @@ msgstr "Устарело"
 msgid "Picked by hand"
 msgstr "Выбрана вручную"
 
-#: src/text.rs
+#: src/text.rs ui/screens/library.slint
 msgid "Play"
 msgstr "Играть"
 
@@ -1259,7 +1263,7 @@ msgstr "Встроен в игровой клиент. Ничего дополн
 msgid "CHOOSE YOUR ANTI-CHEAT"
 msgstr "ВЫБЕРИТЕ АНТИЧИТ"
 
-#: ui/screens/installer.slint ui/screens/options.slint
+#: ui/screens/installer.slint ui/screens/library.slint ui/screens/options.slint
 msgid "Cancel"
 msgstr "Отмена"
 
@@ -1606,6 +1610,14 @@ msgid_plural "open lobbies"
 msgstr[0] "открытое лобби"
 msgstr[1] "открытых лобби"
 msgstr[2] "открытых лобби"
+
+#: ui/screens/library.slint
+msgid "Delete"
+msgstr "Удалить"
+
+#: ui/screens/library.slint
+msgid "Delete “{}”? It goes to the Recycle Bin."
+msgstr "Удалить «{}»? Он будет перемещён в корзину."
 
 #: ui/screens/library.slint
 msgid "Loading…"

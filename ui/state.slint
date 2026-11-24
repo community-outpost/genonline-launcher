@@ -137,7 +137,13 @@ export global Library {
     in property <int> maps-state: 0;
     in property <string> replays-folder;
     in property <string> maps-folder;
+    // The result of the last Play or Delete when it failed; empty hides it.
+    in property <string> message;
     // A page was opened: 0 Replays, 1 Maps. Rust loads its rows.
     callback opened(int);
     callback open-folder(int);
+    // The replay of this row of the Replays list: play it, or move it to the Recycle Bin (the page
+    // asks first).
+    callback play(int);
+    callback delete(int);
 }

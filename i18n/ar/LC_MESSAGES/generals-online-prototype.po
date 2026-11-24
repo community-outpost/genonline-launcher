@@ -252,6 +252,10 @@ msgstr "تعمل مع {release}"
 msgid "Your map"
 msgstr "خريطتك"
 
+#: src/library_ui.rs
+msgid "The replay could not be moved to the Recycle Bin."
+msgstr "تعذّر نقل الإعادة إلى سلة المحذوفات."
+
 #: src/main.rs
 msgid "A newer game version manages these settings. Update the launcher to change them here."
 msgstr "يدير إصدار أحدث من اللعبة هذه الإعدادات. حدِّث المشغّل لتغييرها من هنا."
@@ -830,7 +834,7 @@ msgstr "قديم"
 msgid "Picked by hand"
 msgstr "اختيار يدوي"
 
-#: src/text.rs
+#: src/text.rs ui/screens/library.slint
 msgid "Play"
 msgstr "العب"
 
@@ -1271,7 +1275,7 @@ msgstr "مدمج في عميل اللعبة. لا حاجة لتثبيت أي ش�
 msgid "CHOOSE YOUR ANTI-CHEAT"
 msgstr "اختر نظام مكافحة الغش"
 
-#: ui/screens/installer.slint ui/screens/options.slint
+#: ui/screens/installer.slint ui/screens/library.slint ui/screens/options.slint
 msgid "Cancel"
 msgstr "إلغاء"
 
@@ -1621,6 +1625,14 @@ msgstr[2] "ردهتان مفتوحتان"
 msgstr[3] "ردهات مفتوحة"
 msgstr[4] "ردهة مفتوحة"
 msgstr[5] "ردهة مفتوحة"
+
+#: ui/screens/library.slint
+msgid "Delete"
+msgstr "حذف"
+
+#: ui/screens/library.slint
+msgid "Delete “{}”? It goes to the Recycle Bin."
+msgstr "حذف «{}»؟ سيُنقل إلى سلة المحذوفات."
 
 #: ui/screens/library.slint
 msgid "Loading…"

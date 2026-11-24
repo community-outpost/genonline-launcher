@@ -248,6 +248,10 @@ msgstr "Läuft mit {release}"
 msgid "Your map"
 msgstr "Eigene Karte"
 
+#: src/library_ui.rs
+msgid "The replay could not be moved to the Recycle Bin."
+msgstr "Das Replay konnte nicht in den Papierkorb verschoben werden."
+
 #: src/main.rs
 msgid "A newer game version manages these settings. Update the launcher to change them here."
 msgstr "Eine neuere Spielversion verwaltet diese Einstellungen. Aktualisiere den Launcher, um sie hier zu ändern."
@@ -814,7 +818,7 @@ msgstr "Veraltet"
 msgid "Picked by hand"
 msgstr "Von Hand gewählt"
 
-#: src/text.rs
+#: src/text.rs ui/screens/library.slint
 msgid "Play"
 msgstr "Spielen"
 
@@ -1255,7 +1259,7 @@ msgstr "In den Spiel-Client eingebaut. Es wird nichts zusätzlich installiert."
 msgid "CHOOSE YOUR ANTI-CHEAT"
 msgstr "WÄHLE DEIN ANTI-CHEAT"
 
-#: ui/screens/installer.slint ui/screens/options.slint
+#: ui/screens/installer.slint ui/screens/library.slint ui/screens/options.slint
 msgid "Cancel"
 msgstr "Abbrechen"
 
@@ -1601,6 +1605,14 @@ msgid "open lobby"
 msgid_plural "open lobbies"
 msgstr[0] "offene Lobby"
 msgstr[1] "offene Lobbys"
+
+#: ui/screens/library.slint
+msgid "Delete"
+msgstr "Löschen"
+
+#: ui/screens/library.slint
+msgid "Delete “{}”? It goes to the Recycle Bin."
+msgstr "„{}“ löschen? Es wird in den Papierkorb verschoben."
 
 #: ui/screens/library.slint
 msgid "Loading…"

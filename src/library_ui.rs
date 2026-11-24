@@ -1,16 +1,25 @@
-//! The Replays and Maps pages: lists the game's replays and maps with the map thumbnails. The
-//! files are read and the previews decoded on a worker thread; the images are made on the UI
-//! thread, because a Slint image cannot cross threads.
+//! The Replays and Maps pages: lists the game's replays and maps with the map thumbnails, and
+//! plays or deletes a replay. The files are read and the previews decoded on a worker thread; the
+//! images are made on the UI thread, because a Slint image cannot cross threads.
 
 use crate::{App, Library, LibraryRow, State, set_text};
 use generals_online_prototype::{
     layout,
-    library::{self, Row, Sources},
-    shell,
+    library::{self, ReplayTarget, Row, Sources},
+    log,
+    process::SystemSpawner,
+    shell, text, tr,
 };
 use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
+use std::cell::RefCell;
 
 const REPLAYS: i32 = 0;
+const AREA: &str = "Library";
+
+thread_local! {
+    /// The replays of the shown list, by row: what Play and Delete act on.
+    static REPLAYS_SHOWN: RefCell<Vec<ReplayTarget>> = const { RefCell::new(Vec::new()) };
+}
 
 fn sources(state: &State) -> Option<Sources> {
     let s = state.borrow();
@@ -28,8 +37,8 @@ fn sources(state: &State) -> Option<Sources> {
     })
 }
 
-fn to_ui(rows: Vec<Row>) -> Vec<LibraryRow> {
-    rows.into_iter()
+fn to_ui(rows: &[Row]) -> Vec<LibraryRow> {
+    rows.iter()
         .map(|row| {
             let preview = row.thumbnail.as_ref().map(|small| {
                 Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
@@ -39,12 +48,17 @@ fn to_ui(rows: Vec<Row>) -> Vec<LibraryRow> {
                 ))
             });
             LibraryRow {
-                title: set_text(row.title),
-                detail: set_text(row.detail),
-                note: set_text(row.note),
+                title: set_text(row.title.clone()),
+                detail: set_text(row.detail.clone()),
+                note: set_text(row.note.clone()),
                 tone: row.tone.into(),
                 has_preview: preview.is_some(),
                 preview: preview.unwrap_or_default(),
+                is_replay: row.replay.is_some(),
+                can_play: row
+                    .replay
+                    .as_ref()
+                    .is_some_and(|replay| replay.client.is_some()),
             }
         })
         .collect()
@@ -76,8 +90,11 @@ fn load(ui: &App, state: &State, page: i32) {
         let _ = slint::invoke_from_event_loop(move || {
             let Some(ui) = weak.upgrade() else { return };
             let library = ui.global::<Library>();
-            let model = ModelRc::new(VecModel::from(to_ui(rows)));
+            let model = ModelRc::new(VecModel::from(to_ui(&rows)));
             if page == REPLAYS {
+                REPLAYS_SHOWN.with(|shown| {
+                    *shown.borrow_mut() = rows.into_iter().filter_map(|row| row.replay).collect();
+                });
                 library.set_replays(model);
                 library.set_replays_state(2);
             } else {
@@ -88,6 +105,76 @@ fn load(ui: &App, state: &State, page: i32) {
     });
 }
 
+fn shown_replay(index: i32) -> Option<ReplayTarget> {
+    let index = usize::try_from(index).ok()?;
+    REPLAYS_SHOWN.with(|shown| shown.borrow().get(index).cloned())
+}
+
+/// Starts a replay with the client that plays it, offline and without Easy Anti-Cheat.
+fn play(ui: &App, state: &State, index: i32) {
+    let Some(target) = shown_replay(index) else {
+        return;
+    };
+    let result = {
+        let s = state.borrow();
+        let Some(launcher) = s.launcher.as_ref() else {
+            return;
+        };
+        let retail = launcher.retail_dir();
+        let game_folder =
+            layout::game_folder(&s.paths, launcher.game, layout::Location::AppData, retail);
+        library::plan_replay(
+            launcher.game,
+            &target,
+            &game_folder,
+            retail,
+            launcher.options,
+        )
+        .and_then(|plan| s.monitor.launch(&plan, &SystemSpawner))
+        .map_err(|error| {
+            log::error(AREA, "The replay could not be started", &error);
+            text::HomeError::launch(&error, s.session.language).body
+        })
+    };
+    let library = ui.global::<Library>();
+    match result {
+        Ok(()) => {
+            log::info(AREA, &format!("Playing {}", target.path.display()));
+            library.set_message("".into());
+        }
+        Err(message) => library.set_message(set_text(message)),
+    }
+}
+
+/// Moves a replay to the Recycle Bin (the page asked first) and lists the replays again.
+fn delete(ui: &App, state: &State, index: i32) {
+    let Some(target) = shown_replay(index) else {
+        return;
+    };
+    let language = state.borrow().session.language;
+    let library = ui.global::<Library>();
+    match shell::recycle_file(&target.path) {
+        Ok(()) => {
+            log::info(
+                AREA,
+                &format!("Moved {} to the Recycle Bin", target.path.display()),
+            );
+            library.set_message("".into());
+        }
+        Err(error) => {
+            log::warning(
+                AREA,
+                &format!("Could not delete {}: {error}", target.path.display()),
+            );
+            library.set_message(set_text(tr!(
+                language,
+                "The replay could not be moved to the Recycle Bin."
+            )));
+        }
+    }
+    load(ui, state, REPLAYS);
+}
+
 fn open_folder(state: &State, page: i32) {
     let Some(sources) = sources(state) else {
         return;
@@ -96,8 +183,8 @@ fn open_folder(state: &State, page: i32) {
         .user_data
         .join(if page == REPLAYS { "Replays" } else { "Maps" });
     if let Err(error) = shell::open_folder(&folder) {
-        generals_online_prototype::log::warning(
-            "Library",
+        log::warning(
+            AREA,
             &format!("Could not open {}: {error}", folder.display()),
         );
     }
@@ -109,9 +196,22 @@ pub fn wire(ui: &App, state: &State) {
     let (weak, shared) = (ui.as_weak(), state.clone());
     library.on_opened(move |page| {
         if let Some(ui) = weak.upgrade() {
+            ui.global::<Library>().set_message("".into());
             load(&ui, &shared, page);
         }
     });
     let shared = state.clone();
     library.on_open_folder(move |page| open_folder(&shared, page));
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    library.on_play(move |index| {
+        if let Some(ui) = weak.upgrade() {
+            play(&ui, &shared, index);
+        }
+    });
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    library.on_delete(move |index| {
+        if let Some(ui) = weak.upgrade() {
+            delete(&ui, &shared, index);
+        }
+    });
 }

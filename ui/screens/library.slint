@@ -5,11 +5,46 @@ import { Icon } from "../components/icon.slint";
 import { LibraryRow } from "../types.slint";
 import { Library } from "../state.slint";
 
+// A small button of a row: tan text in a tan ring (`strong`: filled tan).
+component RowAction inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> strong: false;
+    callback clicked();
+    width: label.preferred-width + 24px;
+    height: 30px;
+    border-radius: 4px;
+    border-width: 1.5px;
+    border-color: touch.has-hover ? Theme.tan : Theme.tan-ring;
+    background: root.strong ? (touch.has-hover ? Theme.tan.brighter(0.1) : Theme.tan)
+        : touch.has-hover ? Theme.tan-10 : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    animate background, border-color { duration: Theme.duration-fast; }
+    label := IconLabel {
+        icon: root.icon;
+        icon-size: 14px;
+        tint: root.strong ? Theme.ground : Theme.tan;
+        text: root.text;
+        text-color: root.strong ? Theme.ground : Theme.tan;
+        font-size: 13px;
+        font-weight: 700;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 // One replay or map: the map thumbnail at the start edge (a map glyph when the map has no
-// preview), the title and the detail line, and the note at the end edge.
+// preview), the title and the detail line, the note, and for a replay Play and Delete at the end
+// edge.
 component LibraryItem inherits Rectangle {
     in property <LibraryRow> item;
     in property <bool> last: false;
+    callback play();
+    callback delete();
     height: 88px;
     accessible-role: list-item;
     accessible-label: root.item.title;
@@ -38,9 +73,10 @@ component LibraryItem inherits Rectangle {
     }
     private property <length> text-x: 72px + 16px;
     private property <length> note-width: min(note.preferred-width, 220px);
+    private property <length> actions-width: root.item.is-replay ? actions.preferred-width + 16px : 0px;
     VerticalLayout {
         x: Locale.start-x(root.text-x, self.width, parent.width);
-        width: parent.width - root.text-x - root.note-width - 16px;
+        width: parent.width - root.text-x - root.note-width - root.actions-width - 16px;
         alignment: center;
         spacing: 4px;
         Text {
@@ -62,7 +98,7 @@ component LibraryItem inherits Rectangle {
         }
     }
     note := Text {
-        x: Locale.end-x(0px, self.width, parent.width);
+        x: Locale.end-x(root.actions-width, self.width, parent.width);
         y: (parent.height - self.height) / 2;
         width: root.note-width;
         text: root.item.note;
@@ -70,6 +106,24 @@ component LibraryItem inherits Rectangle {
         font-size: 13px;
         horizontal-alignment: Locale.end;
         wrap: word-wrap;
+    }
+    actions := HorizontalLayout {
+        x: Locale.end-x(0px, self.width, parent.width);
+        y: (parent.height - 30px) / 2;
+        width: root.item.is-replay ? self.preferred-width : 0px;
+        height: 30px;
+        spacing: 8px;
+        visible: root.item.is-replay;
+        if root.item.is-replay && root.item.can-play: RowAction {
+            text: @tr("Play");
+            icon: "play";
+            strong: true;
+            clicked => { root.play(); }
+        }
+        if root.item.is-replay: RowAction {
+            text: @tr("Delete");
+            clicked => { root.delete(); }
+        }
     }
     if !root.last: Rectangle {
         y: parent.height - 1px;
@@ -85,6 +139,9 @@ export component LibraryView inherits Rectangle {
     private property <[LibraryRow]> rows: root.page == 0 ? Library.replays : Library.maps;
     private property <int> state: root.page == 0 ? Library.replays-state : Library.maps-state;
     private property <string> folder: root.page == 0 ? Library.replays-folder : Library.maps-folder;
+    // The row whose replay Delete asks about; -1 for none.
+    in-out property <int> confirm: -1;
+    private property <bool> bar: root.confirm >= 0 || (root.page == 0 && Library.message != "");
     background: Theme.ground;
     // Fades in when opened; input is accepted at once.
     opacity: 0;
@@ -160,13 +217,63 @@ export component LibraryView inherits Rectangle {
         x: 32px;
         y: header.y + header.height + 12px;
         width: parent.width - 64px;
-        height: parent.height - self.y - 16px;
+        height: parent.height - self.y - 16px - (root.bar ? 56px : 0px);
         content-height: column.preferred-height;
         column := VerticalLayout {
             width: list.width;
             for row[index] in root.rows: LibraryItem {
                 item: row;
                 last: index == root.rows.length - 1;
+                play => {
+                    root.confirm = -1;
+                    Library.play(index);
+                }
+                delete => { root.confirm = index; }
+            }
+        }
+    }
+
+    // Docked at the bottom: the Delete question, else the message of a Play or Delete that failed.
+    if root.bar: Rectangle {
+        x: 32px;
+        y: parent.height - self.height - 12px;
+        width: parent.width - 64px;
+        height: 48px;
+        border-radius: Theme.radius-md;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: root.confirm >= 0 ? Theme.tan-ring : Theme.line;
+        Text {
+            x: Locale.start-x(16px, self.width, parent.width);
+            width: parent.width - 32px - (root.confirm >= 0 ? buttons.preferred-width + 16px : 0px);
+            height: parent.height;
+            vertical-alignment: center;
+            horizontal-alignment: Locale.start;
+            text: root.confirm >= 0 && root.confirm < root.rows.length
+                ? @tr("Delete “{}”? It goes to the Recycle Bin.", root.rows[root.confirm].title)
+                : Library.message;
+            color: Theme.text;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+        buttons := HorizontalLayout {
+            x: Locale.end-x(12px, self.width, parent.width);
+            y: (parent.height - 30px) / 2;
+            width: self.preferred-width;
+            height: 30px;
+            spacing: 8px;
+            visible: root.confirm >= 0;
+            RowAction {
+                text: @tr("Cancel");
+                clicked => { root.confirm = -1; }
+            }
+            RowAction {
+                text: @tr("Delete");
+                strong: true;
+                clicked => {
+                    Library.delete(root.confirm);
+                    root.confirm = -1;
+                }
             }
         }
     }

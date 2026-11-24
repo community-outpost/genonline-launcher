@@ -428,7 +428,31 @@ pub struct PublishedClient {
     /// The release tag.
     pub release: String,
     pub identity: ReplayIdentity,
+    /// The client folder of the release (its version folder), which the replay starts from.
+    pub folder: std::path::PathBuf,
 }
+
+/// The replay identity of an installed client whose manifest did not publish one, computed from
+/// its files: the exe CRC the way the game computes it ([`exe_crc`], with the retail scripts of
+/// `retail`) and the build time the exe carries (`__DATE__`, `__TIME__`). A client built with
+/// `RTS_REPLAY_EXE_CRC` writes another CRC than this; the published identity says so.
+pub fn local_identity(client_exe: &Path, retail: &Path) -> Option<ReplayIdentity> {
+    let exe = fs::read(client_exe).ok()?;
+    let scripts = ["SkirmishScripts.scb", "MultiplayerScripts.scb"]
+        .map(|name| fs::read(retail.join("Data").join("Scripts").join(name)).ok());
+    let [Some(skirmish), Some(multiplayer)] = scripts else {
+        return None;
+    };
+    let build_time = BuildTime::find(&String::from_utf8_lossy(&exe))?;
+    Some(ReplayIdentity {
+        exe_crc: exe_crc(&exe, VERSION_1_04, &[&skirmish, &multiplayer]),
+        compatible_exe_crcs: Vec::new(),
+        build_time,
+    })
+}
+
+/// The version number of Zero Hour 1.04 (major in the high 16 bits), which every client reports.
+pub const VERSION_1_04: u32 = (1 << 16) | 4;
 
 /// Which client plays a replay.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -609,6 +633,7 @@ mod tests {
 
     fn published(release: &str, built: &str, written: u32, compatible: &[u32]) -> PublishedClient {
         PublishedClient {
+            folder: std::path::PathBuf::from(release),
             release: release.into(),
             identity: ReplayIdentity {
                 exe_crc: written,
