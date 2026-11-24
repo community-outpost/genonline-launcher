@@ -429,7 +429,10 @@ mod tests {
         let logs = dir.path().join("logs");
         let logger = Logger::new(None);
         logger.info("Startup", "before");
-        assert!(!logs.exists(), "nothing is written before the file is chosen");
+        assert!(
+            !logs.exists(),
+            "nothing is written before the file is chosen"
+        );
         logger.initialize(&logs);
         logger.info("Startup", "after");
         logger.initialize(&logs);
