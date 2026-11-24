@@ -1331,14 +1331,16 @@ export component LauncherScreen inherits FocusScope {
 
     // Title bar, beside the rail: the page tabs, then empty space that drags the window, then the
     // window controls in the top-right corner in every language. The window's name is set (taskbar,
-    // Alt+Tab, screen readers) but not drawn. Only Overview exists, so it is the only tab.
+    // Alt+Tab, screen readers) but not drawn. Only Overview exists, so it is the only tab. The page
+    // tabs belong to the home: Options has its own side navigation, so they are not shown there,
+    // and Esc or a game in the rail leads back.
     title-bar := TitleBar {
         x: root.side-bar ? root.rail-width : 0px;
         y: 0px;
         width: root.width - (root.side-bar ? root.rail-width : 0px);
         height: root.top-height;
         z: 5;
-        HorizontalLayout {
+        if root.home: HorizontalLayout {
             x: Locale.rtl ? parent.width - 92px - 12px - self.width : 20px;
             width: self.preferred-width;
             height: parent.height;

@@ -180,6 +180,14 @@ fn the_title_bar_only_drags_and_the_rail_navigates() {
         Some(false),
         "no game is current while Options is open"
     );
+    // The page tabs belong to the home: Options does not show them.
+    assert!(elements(&app, AccessibleRole::Tab, "Overview").is_empty());
+    assert!(elements(&app, AccessibleRole::TabList, "Pages").is_empty());
+    // A game in the rail leads back, and the tabs return with the home.
+    let (x, y) = centre(&element(&app, AccessibleRole::Tab, "Zero Hour"));
+    click(&app, x, y);
+    assert_eq!(app.get_launcher_view(), 0);
+    assert_eq!(elements(&app, AccessibleRole::Tab, "Overview").len(), 1);
 }
 
 #[test]
