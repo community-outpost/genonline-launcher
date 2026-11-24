@@ -188,7 +188,7 @@ component RailTip inherits Rectangle {
 // edge line. At its top the bare radar van (the app icon drawing), then a short divider and room
 // before the games; Tasks and Options sit at the bottom. It is the navigation: a game tile opens
 // that game's home (the current game's tile leads back from Options), Tasks opens the task list,
-// Options the settings both games share. The van is a picture: not clickable, no hover, not in the
+// Options the settings both games share, and a second click closes either. The van is a picture: not clickable, no hover, not in the
 // Tab order. Empty rail space drags the window, like the title bar.
 component GameRail inherits Rectangle {
     in-out property <int> game;
@@ -1299,7 +1299,7 @@ export component LauncherScreen inherits FocusScope {
             // A question is open: Esc answers it with "stay".
             root.options-prompt = 0;
         } else {
-            root.go-home();
+            root.leave(root.options-from);
         }
         return accept;
     }
@@ -1334,16 +1334,25 @@ export component LauncherScreen inherits FocusScope {
         background: Theme.ground;
     }
 
-    // Leaves Options for the home, asking first when there are unapplied changes.
-    function go-home() {
-        if (root.launcher-view == 0) {
+    // The view Options was opened from, and the view a confirmed leave of Options goes to.
+    private property <int> options-from: 0;
+    private property <int> leave-to: 0;
+
+    // Goes to view `to`, asking first when it leaves Options with unapplied changes.
+    function leave(to: int) {
+        if (root.launcher-view == to) {
             return;
         }
-        if (Prefs.has-changes) {
+        root.leave-to = to;
+        if (root.launcher-view == 1 && Prefs.has-changes) {
             root.options-prompt = 1;
         } else {
-            root.launcher-view = 0;
+            root.launcher-view = to;
         }
+    }
+
+    function go-home() {
+        root.leave(0);
     }
 
     // Title bar, beside the rail: the page tabs, then empty space that drags the window, then the
@@ -1421,7 +1430,15 @@ export component LauncherScreen inherits FocusScope {
             root.game = index;
             root.go-home();
         }
-        options => { root.launcher-view = 1; }
+        // Options again closes it, back to the view it was opened from.
+        options => {
+            if (root.launcher-view == 1) {
+                root.leave(root.options-from);
+            } else {
+                root.options-from = root.launcher-view;
+                root.launcher-view = 1;
+            }
+        }
         tasks => { root.tasks-open = !root.tasks-open; }
     }
 
@@ -1670,7 +1687,7 @@ export component LauncherScreen inherits FocusScope {
         eac-message: root.eac-message;
         eac-message-error: root.eac-message-error;
         eac-action => { root.eac-action(); }
-        back => { root.launcher-view = 0; }
+        back => { root.launcher-view = root.leave-to; }
     }
 
     // The task list, above the Tasks button.

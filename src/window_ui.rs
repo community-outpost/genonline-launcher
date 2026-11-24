@@ -321,7 +321,7 @@ pub fn apply_ui_scale() {
 /// The question the window-close request asks while Options has unapplied changes.
 pub const CLOSE_PROMPT: i32 = 5;
 /// The launcher stage of the `App` (the Options view only exists there).
-const LAUNCHER_STAGE: i32 = 3;
+const LAUNCHER_STAGE: i32 = 4;
 /// `launcher-view` of Options.
 const OPTIONS_VIEW: i32 = 1;
 
@@ -692,10 +692,12 @@ mod tests {
     #[test]
     fn only_options_with_unapplied_changes_asks_before_closing() {
         // Options with changes: ask.
-        assert_eq!(close_action(3, 1, true), CloseAction::AskFirst);
+        assert_eq!(close_action(4, 1, true), CloseAction::AskFirst);
         // Options without changes, the home with a stale flag, and the setup stages close.
-        assert_eq!(close_action(3, 1, false), CloseAction::Close);
-        assert_eq!(close_action(3, 0, true), CloseAction::Close);
+        assert_eq!(close_action(4, 1, false), CloseAction::Close);
+        assert_eq!(close_action(4, 0, true), CloseAction::Close);
+        // The Ready stage (3) has no Options view.
+        assert_eq!(close_action(3, 1, true), CloseAction::Close);
         assert_eq!(close_action(0, 1, true), CloseAction::Close);
         assert_eq!(close_action(2, 0, false), CloseAction::Close);
     }

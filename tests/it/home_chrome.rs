@@ -547,6 +547,44 @@ fn the_rail_replaces_back_and_asks_about_unapplied_changes() {
     app.global::<Prefs>().set_has_changes(false);
 }
 
+#[test]
+fn options_and_tasks_close_when_clicked_again() {
+    let app = home();
+    let press = |label: &str| {
+        let (x, y) = centre(&element(&app, AccessibleRole::Tab, label));
+        click(&app, x, y);
+    };
+    // Opened from Maps, Options again returns to Maps.
+    app.set_launcher_view(3);
+    slint::platform::update_timers_and_animations();
+    press("Options");
+    assert_eq!(app.get_launcher_view(), 1);
+    press("Options");
+    assert_eq!(app.get_launcher_view(), 3);
+
+    // With unapplied changes it asks first, and "Discard and leave" returns to Maps too.
+    press("Options");
+    app.global::<Prefs>().set_has_changes(true);
+    slint::platform::update_timers_and_animations();
+    press("Options");
+    assert_eq!((app.get_launcher_view(), app.get_options_prompt()), (1, 1));
+    let (x, y) = centre(&element(&app, AccessibleRole::Button, "Discard and leave"));
+    click(&app, x, y);
+    assert_eq!(app.get_launcher_view(), 3);
+    app.global::<Prefs>().set_has_changes(false);
+
+    // A game tile still leads to the home.
+    press("Options");
+    press("Zero Hour");
+    assert_eq!(app.get_launcher_view(), 0);
+
+    // Tasks opens the task list and closes it again.
+    press("Tasks");
+    assert!(app.get_tasks_open());
+    press("Tasks");
+    assert!(!app.get_tasks_open());
+}
+
 /// Texts currently shown whose label is `label` (the tooltip's are plain texts).
 fn texts_labelled(app: &App, label: &str) -> Vec<ElementHandle> {
     let wanted = label.to_owned();
