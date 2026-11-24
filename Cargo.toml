@@ -84,7 +84,7 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [build-dependencies]
-slint-build = "=1.18.1"
+slint-build = "=1.19.1"
 # Reads the gettext catalogs in i18n/ (the same files Slint bundles) into the Rust-side table.
 rspolib = "0.1.2"
 # Compiles the version resource, icon and application manifest when the target is Windows; build.rs
