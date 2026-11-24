@@ -82,106 +82,213 @@ fn needs_rescale(current: f64, wanted: f64) -> bool {
     (current - wanted).abs() >= 0.01
 }
 
-/// Draws the window with the factor that suits the screen it is on: the screen's own factor
-/// (`monitor_scale`) times [`UI_SCALE`], fitted to the screen (`screen` in physical pixels), and
-/// asks for the design size again so the window keeps its logical size. Slint ignores the system's
-/// scale changes while `SLINT_SCALE_FACTOR` is set, so the factor is dispatched here.
-fn rescale(window: &slint::Window, monitor_scale: f64, screen: Option<(f64, f64)>) {
-    let wanted = screen.map_or(monitor_scale * UI_SCALE, |screen| {
-        ui_scale(monitor_scale, screen)
-    });
-    if !needs_rescale(f64::from(window.scale_factor()), wanted) {
-        return;
-    }
-    log::info(
-        "Window",
-        &format!("Scale {wanted:.2} (screen {monitor_scale:.2})"),
-    );
-    window.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged {
-        scale_factor: wanted as f32,
-    });
-    window.set_size(slint::LogicalSize::new(
-        DESIGN_SIZE.0 as f32,
-        DESIGN_SIZE.1 as f32,
-    ));
+/// A screen in physical pixels: its top left corner, its size and its scale factor.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Screen {
+    origin: (i32, i32),
+    size: (u32, u32),
+    scale: f64,
 }
 
-/// Moves the window back inside the screen it is on when it reaches past an edge (after it was
-/// drawn at another size for that screen).
-fn keep_on_screen(window: &slint::Window) {
-    let _ = window.with_winit_window(|w| {
-        let monitor = w.current_monitor()?;
-        let (origin, area) = (monitor.position(), monitor.size());
-        let (at, size) = (w.outer_position().ok()?, w.outer_size());
-        let clamp = |at: i32, size: u32, origin: i32, area: u32| {
-            let far = origin + i32::try_from(area).ok()?;
-            let size = i32::try_from(size).ok()?;
-            Some(at.min(far - size).max(origin))
-        };
-        let x = clamp(at.x, size.width, origin.x, area.width)?;
-        let y = clamp(at.y, size.height, origin.y, area.height)?;
-        if (x, y) != (at.x, at.y) {
-            w.set_outer_position(winit::dpi::PhysicalPosition::new(x, y));
+impl Screen {
+    fn of(monitor: &winit::monitor::MonitorHandle) -> Screen {
+        let (origin, size) = (monitor.position(), monitor.size());
+        Screen {
+            origin: (origin.x, origin.y),
+            size: (size.width, size.height),
+            scale: monitor.scale_factor(),
         }
-        Some(())
+    }
+
+    /// The factor the window is drawn with on this screen ([`ui_scale`]).
+    fn fit(&self) -> f64 {
+        ui_scale(self.scale, (f64::from(self.size.0), f64::from(self.size.1)))
+    }
+}
+
+/// What the window does after an event: the factor to draw with, and the screen to keep it inside.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Draw {
+    factor: f64,
+    into: Option<Screen>,
+}
+
+/// Decides how the window follows the screens it moves over. While the title bar is dragged the
+/// window keeps its size: Windows' move loop places it under the cursor at every step, and a
+/// window that shrank or was pulled back mid drag would cross back to the screen it left. Only a
+/// scale change keeps the proportions Windows suggests then. On the drop the window is fitted to
+/// the screen it ended on and kept inside that same screen.
+#[derive(Default)]
+struct Follower {
+    dragging: bool,
+    /// The screen the window was last fitted to.
+    fitted: Option<Screen>,
+    /// The system's scale factor of the screen the window is on.
+    system: f64,
+}
+
+impl Follower {
+    fn fit(&mut self, screen: Screen) -> Option<Draw> {
+        self.fitted = Some(screen);
+        self.system = screen.scale;
+        Some(Draw {
+            factor: screen.fit(),
+            into: Some(screen),
+        })
+    }
+
+    fn opened(&mut self, screen: Screen) -> Option<Draw> {
+        self.fit(screen)
+    }
+
+    fn begin_drag(&mut self) {
+        self.dragging = true;
+    }
+
+    /// A move to another screen with the same scaling sends no scale change, so a move outside a
+    /// drag (the Win+Shift+Arrow keys) fits the window too.
+    fn moved(&mut self, screen: Screen) -> Option<Draw> {
+        if self.dragging || self.fitted == Some(screen) {
+            return None;
+        }
+        self.fit(screen)
+    }
+
+    /// The system's factor changed to `scale` (`WM_DPICHANGED`) while the window is drawn with
+    /// `drawn`.
+    fn scale_changed(&mut self, drawn: f64, scale: f64, screen: Option<Screen>) -> Option<Draw> {
+        let old = std::mem::replace(&mut self.system, scale);
+        match screen {
+            Some(screen) if !self.dragging => self.fit(Screen { scale, ..screen }),
+            _ if old > 0.0 => Some(Draw {
+                factor: drawn * scale / old,
+                into: None,
+            }),
+            _ => None,
+        }
+    }
+
+    fn end_drag(&mut self, drawn: f64, screen: Screen) -> Option<Draw> {
+        self.dragging = false;
+        if self.fitted == Some(screen) && !needs_rescale(drawn, screen.fit()) {
+            return None;
+        }
+        self.fit(screen)
+    }
+}
+
+thread_local! {
+    /// How the window follows the screens; it lives as long as the UI thread.
+    static FOLLOWER: std::cell::RefCell<Follower> = std::cell::RefCell::default();
+}
+
+/// Where the window goes so it stays inside `screen`: its position `at` moved by as little as
+/// takes, and the screen's top left corner when the window is larger than the screen.
+fn place(at: (i32, i32), size: (u32, u32), screen: &Screen) -> (i32, i32) {
+    let axis = |at: i32, size: u32, origin: i32, area: u32| {
+        let far = i64::from(origin) + i64::from(area) - i64::from(size);
+        // Between `origin` and `at`, so it stays an i32.
+        i64::from(at).min(far).max(i64::from(origin)) as i32
+    };
+    (
+        axis(at.0, size.0, screen.origin.0, screen.size.0),
+        axis(at.1, size.1, screen.origin.1, screen.size.1),
+    )
+}
+
+/// The screen the window is on and the factor it is drawn with.
+fn current(window: &slint::Window) -> Option<(Screen, f64)> {
+    let screen = window
+        .with_winit_window(|w| w.current_monitor().map(|m| Screen::of(&m)))
+        .flatten()?;
+    Some((screen, f64::from(window.scale_factor())))
+}
+
+/// Draws the window with `draw.factor` at the design size, then moves it inside `draw.into`.
+/// Slint ignores the system's scale changes while `SLINT_SCALE_FACTOR` is set, so the factor is
+/// dispatched here. The system resizes the window itself after a scale change, so the size and
+/// the place are asked for again once it is done.
+fn apply(ui: &App, draw: Draw) {
+    let window = ui.window();
+    let design = slint::LogicalSize::new(DESIGN_SIZE.0 as f32, DESIGN_SIZE.1 as f32);
+    if needs_rescale(f64::from(window.scale_factor()), draw.factor) {
+        log::info("Window", &format!("Scale {:.2}", draw.factor));
+        window.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged {
+            scale_factor: draw.factor as f32,
+        });
+        window.set_size(design);
+    }
+    let weak = ui.as_weak();
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let window = ui.window();
+        window.set_size(design);
+        let Some(screen) = draw.into else { return };
+        let _ = window.with_winit_window(|w| {
+            let at = w.outer_position().ok()?;
+            let size = w.outer_size();
+            let to = place((at.x, at.y), (size.width, size.height), &screen);
+            if to != (at.x, at.y) {
+                w.set_outer_position(winit::dpi::PhysicalPosition::new(to.0, to.1));
+            }
+            Some(())
+        });
     });
 }
 
-/// The size of the screen the window is on, in physical pixels.
-fn current_screen(window: &winit::window::Window) -> Option<(f64, f64)> {
-    let size = window.current_monitor()?.size();
-    Some((f64::from(size.width), f64::from(size.height)))
-}
-
-/// Keeps the window right when it opens on, or moves to, a screen with another scaling: Windows
-/// reports the new factor (`WM_DPICHANGED`), and the window is drawn with the factor of that screen
-/// at the design size, in place of the factor of the screen it started on.
-fn follow_screen_scale(ui: &App) {
+/// Runs one decision of the [`Follower`] and draws what it asks for.
+fn follow(ui: &App, decide: impl FnOnce(&mut Follower) -> Option<Draw>) {
     if PLAYER_SCALE.load(Ordering::Relaxed) {
         return;
     }
+    // The borrow ends before drawing, which sends window events of its own.
+    if let Some(draw) = FOLLOWER.with(|f| decide(&mut f.borrow_mut())) {
+        apply(ui, draw);
+    }
+}
+
+/// The title bar drag ended (the button is up): fits the window to the screen it was dropped on.
+fn drag_ended(ui: &App) {
+    let Some((screen, drawn)) = current(ui.window()) else {
+        FOLLOWER.with(|f| f.borrow_mut().dragging = false);
+        return;
+    };
+    follow(ui, |f| f.end_drag(drawn, screen));
+}
+
+/// Keeps the window right when it opens on, or moves to, a screen with another scaling or size:
+/// the window is drawn with the factor of that screen at the design size (see [`Follower`]).
+fn follow_screen_scale(ui: &App) {
     let weak = ui.as_weak();
-    // The screen the window was last fitted to: a move to another screen with the same scaling
-    // (a portrait one beside a wide one) sends no scale change, so a move checks it too.
-    let last_screen = std::cell::Cell::new(None::<(f64, f64)>);
     ui.window().on_winit_window_event(move |window, event| {
-        if let winit::event::WindowEvent::Moved(_) = event {
-            if let Some((scale, screen)) =
-                window.with_winit_window(|w| (w.scale_factor(), current_screen(w)))
-                && screen != last_screen.get()
-            {
-                last_screen.set(screen);
-                rescale(window, scale, screen);
-                keep_on_screen(window);
-            }
-            return EventResult::Propagate;
-        }
-        let winit::event::WindowEvent::ScaleFactorChanged { scale_factor, .. } = event else {
+        let Some(ui) = weak.upgrade() else {
             return EventResult::Propagate;
         };
-        let screen = window.with_winit_window(current_screen).flatten();
-        rescale(window, *scale_factor, screen);
-        // The system resizes the window itself after this event: ask again once it is done.
-        let weak = weak.clone();
-        let _ = slint::invoke_from_event_loop(move || {
-            if let Some(ui) = weak.upgrade() {
-                ui.window().set_size(slint::LogicalSize::new(
-                    DESIGN_SIZE.0 as f32,
-                    DESIGN_SIZE.1 as f32,
-                ));
+        match event {
+            winit::event::WindowEvent::Moved(_) => {
+                if let Some((screen, _)) = current(window) {
+                    follow(&ui, |f| f.moved(screen));
+                }
             }
-        });
-        EventResult::PreventDefault
+            winit::event::WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                if PLAYER_SCALE.load(Ordering::Relaxed) {
+                    return EventResult::Propagate;
+                }
+                let screen = current(window).map(|(screen, _)| screen);
+                let drawn = f64::from(window.scale_factor());
+                follow(&ui, |f| f.scale_changed(drawn, *scale_factor, screen));
+                return EventResult::PreventDefault;
+            }
+            _ => {}
+        }
+        EventResult::Propagate
     });
     // The window may open on a screen other than the one the start-up factor came from.
     let weak = ui.as_weak();
     slint::Timer::single_shot(std::time::Duration::from_millis(250), move || {
         let Some(ui) = weak.upgrade() else { return };
-        let window = ui.window();
-        if let Some((scale, screen)) =
-            window.with_winit_window(|w| (w.scale_factor(), current_screen(w)))
-        {
-            rescale(window, scale, screen);
+        if let Some((screen, _)) = current(ui.window()) {
+            follow(&ui, |f| f.opened(screen));
         }
     });
 }
@@ -306,9 +413,12 @@ pub fn wire(ui: &App) {
     chrome.on_drag(move || {
         let Some(ui) = weak.upgrade() else { return };
         // Windows moves the window in its own modal loop until the button is released; the timer
-        // keeps the animations and the rendering going meanwhile.
+        // keeps the animations and the rendering going meanwhile, and ends the drag.
         #[cfg(windows)]
-        move_frames::start(&ui);
+        {
+            FOLLOWER.with(|f| f.borrow_mut().begin_drag());
+            move_frames::start(&ui);
+        }
         let result = ui.window().with_winit_window(|w| w.drag_window());
         if let Some(Err(error)) = result {
             log::warning("Window", &format!("Could not move the window: {error}"));
@@ -411,7 +521,14 @@ mod move_frames {
         let window = WINDOW.with(|window| window.borrow().as_ref().and_then(|w| w.upgrade()));
         let Some(ui) = window.filter(|_| held) else {
             unsafe { KillTimer(hwnd, id) };
-            WINDOW.with(|window| *window.borrow_mut() = None);
+            // The drag ends once the move loop has returned to the event loop.
+            if let Some(weak) = WINDOW.with(|window| window.borrow_mut().take()) {
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        super::drag_ended(&ui);
+                    }
+                });
+            }
             return;
         };
         slint::platform::update_timers_and_animations();
@@ -460,6 +577,107 @@ mod tests {
         assert!(!needs_rescale(1.2, 1.205));
         // A small screen keeps its system factor, which is below what the big one wants.
         assert!(needs_rescale(uhd, ui_scale(1.0, (1366.0, 768.0))));
+    }
+
+    /// A landscape full HD screen and a portrait one at its right, both at 100%.
+    const LANDSCAPE: Screen = Screen {
+        origin: (0, 0),
+        size: (1920, 1080),
+        scale: 1.0,
+    };
+    const PORTRAIT: Screen = Screen {
+        origin: (1920, -420),
+        size: (1080, 1920),
+        scale: 1.0,
+    };
+    /// A 4K screen at 150% at the left.
+    const UHD: Screen = Screen {
+        origin: (-3840, 0),
+        size: (3840, 2160),
+        scale: 1.5,
+    };
+
+    #[test]
+    fn a_drag_between_screens_of_the_same_scaling_fits_the_window_on_the_drop() {
+        let mut follower = Follower::default();
+        let start = follower.opened(LANDSCAPE).unwrap();
+        assert!((start.factor - 1.2).abs() < 1e-9);
+        follower.begin_drag();
+        // Windows reports moves all along the drag, over both screens: the window keeps its size
+        // and its place under the cursor.
+        for screen in [LANDSCAPE, PORTRAIT, LANDSCAPE, PORTRAIT] {
+            assert_eq!(follower.moved(screen), None);
+        }
+        // Dropped on the portrait screen: fitted to it, and kept inside that same screen.
+        let drop = follower.end_drag(start.factor, PORTRAIT).unwrap();
+        assert_eq!(drop.factor, PORTRAIT.fit());
+        assert!(1120.0 * drop.factor <= 1080.0, "{}", drop.factor);
+        assert_eq!(drop.into, Some(PORTRAIT));
+        // The move that keeps it inside changes nothing more.
+        assert_eq!(follower.moved(PORTRAIT), None);
+        // Back to the landscape screen: the larger factor again.
+        follower.begin_drag();
+        assert_eq!(follower.moved(LANDSCAPE), None);
+        let back = follower.end_drag(drop.factor, LANDSCAPE).unwrap();
+        assert!((back.factor - 1.2).abs() < 1e-9);
+        assert_eq!(back.into, Some(LANDSCAPE));
+    }
+
+    #[test]
+    fn a_scale_change_mid_drag_keeps_the_proportions_until_the_drop() {
+        let mut follower = Follower::default();
+        let start = follower.opened(LANDSCAPE).unwrap().factor;
+        follower.begin_drag();
+        // Over the 150% screen and back again: the size Windows suggests, nothing moved.
+        let over = follower.scale_changed(start, 1.5, Some(UHD)).unwrap();
+        assert_eq!((over.factor, over.into), (start * 1.5, None));
+        let back = follower
+            .scale_changed(over.factor, 1.0, Some(LANDSCAPE))
+            .unwrap();
+        assert!((back.factor - start).abs() < 1e-9 && back.into.is_none());
+        let over = follower.scale_changed(back.factor, 1.5, Some(UHD)).unwrap();
+        // Dropped there: the 4K factor, inside the 4K screen.
+        let drop = follower.end_drag(over.factor, UHD).unwrap();
+        assert_eq!((drop.factor, drop.into), (UHD.fit(), Some(UHD)));
+    }
+
+    #[test]
+    fn a_drop_on_the_screen_it_started_on_changes_nothing() {
+        let mut follower = Follower::default();
+        let start = follower.opened(LANDSCAPE).unwrap().factor;
+        follower.begin_drag();
+        assert_eq!(follower.moved(PORTRAIT), None);
+        assert_eq!(follower.end_drag(start, LANDSCAPE), None);
+    }
+
+    #[test]
+    fn a_move_or_scale_change_outside_a_drag_fits_the_window_at_once() {
+        let mut follower = Follower::default();
+        follower.opened(LANDSCAPE);
+        // Win+Shift+Arrow onto the portrait screen.
+        let moved = follower.moved(PORTRAIT).unwrap();
+        assert_eq!((moved.factor, moved.into), (PORTRAIT.fit(), Some(PORTRAIT)));
+        // Then onto the 4K screen, which reports its scale before the move.
+        let scaled = follower
+            .scale_changed(moved.factor, 1.5, Some(Screen { scale: 1.0, ..UHD }))
+            .unwrap();
+        assert_eq!((scaled.factor, scaled.into), (UHD.fit(), Some(UHD)));
+        assert_eq!(follower.moved(UHD), None);
+    }
+
+    #[test]
+    fn the_window_is_placed_inside_the_screen_it_was_fitted_to() {
+        // Inside already: it stays.
+        assert_eq!(place((100, 100), (1344, 840), &LANDSCAPE), (100, 100));
+        // Dropped reaching past the portrait screen's right and bottom edges.
+        assert_eq!(
+            place((2500, 1200), (1000, 625), &PORTRAIT),
+            (3000 - 1000, 1500 - 625)
+        );
+        // Dropped half on the landscape screen: pulled onto the portrait one.
+        assert_eq!(place((1500, 0), (1000, 625), &PORTRAIT), (1920, 0));
+        // Larger than the screen: its top left corner.
+        assert_eq!(place((-3000, 500), (4000, 3000), &UHD), (-3840, 0));
     }
 
     #[cfg(windows)]
