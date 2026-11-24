@@ -454,6 +454,34 @@ pub fn local_identity(client_exe: &Path, retail: &Path) -> Option<ReplayIdentity
 /// The version number of Zero Hour 1.04 (major in the high 16 bits), which every client reports.
 pub const VERSION_1_04: u32 = (1 << 16) | 4;
 
+/// The CRCs of the bytes of the retail 1.04 executables (CD, Steam, EA App), the start value
+/// `GlobalData::generateExeCRC` of a retail compatible build fakes.
+pub const RETAIL_EXE_CRCS: [u32; 3] = [0x3B6F_B2CF, 0xF6A4_221B, 0xC418_1EB9];
+/// The CRC of the Steam `game.dat`, the one retail executable the legacy player starts replays in.
+pub const STEAM_GAME_DAT_CRC: u32 = 0xF6A4_221B;
+
+/// The exe CRCs a retail 1.04 game (or a retail compatible build faking one) writes into
+/// replays: each retail start value, the version and the retail scripts of `retail`.
+pub fn retail_replay_crcs(retail: &Path) -> Option<[u32; 3]> {
+    let scripts = ["SkirmishScripts.scb", "MultiplayerScripts.scb"]
+        .map(|name| fs::read(retail.join("Data").join("Scripts").join(name)).ok());
+    let [Some(skirmish), Some(multiplayer)] = scripts else {
+        return None;
+    };
+    Some(RETAIL_EXE_CRCS.map(|start| {
+        crc_add(
+            crc_add(crc_add(start, &VERSION_1_04.to_le_bytes()), &skirmish),
+            &multiplayer,
+        )
+    }))
+}
+
+/// The Steam `game.dat` of a retail folder, when that is what the folder holds.
+pub fn steam_game_dat(retail: &Path) -> Option<std::path::PathBuf> {
+    let path = retail.join("Game.dat");
+    (crc_add(0, &fs::read(&path).ok()?) == STEAM_GAME_DAT_CRC).then_some(path)
+}
+
 /// Which client plays a replay.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Player<'a> {
@@ -548,6 +576,28 @@ pub fn data_set_for(game: crate::detect::Game, kind: CrcKind, ini_crc: u32) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_retail_replay_crc_starts_from_the_retail_exe_crc() {
+        let dir = tempfile::tempdir().unwrap();
+        let scripts = dir.path().join("Data").join("Scripts");
+        fs::create_dir_all(&scripts).unwrap();
+        fs::write(scripts.join("SkirmishScripts.scb"), b"skirmish").unwrap();
+        fs::write(scripts.join("MultiplayerScripts.scb"), b"multiplayer").unwrap();
+        // A retail exe whose bytes give the CD start value writes the same CRC as the faked one.
+        let crcs = retail_replay_crcs(dir.path()).unwrap();
+        let expected = crc_add(
+            crc_add(
+                crc_add(0x3B6F_B2CF, &VERSION_1_04.to_le_bytes()),
+                b"skirmish",
+            ),
+            b"multiplayer",
+        );
+        assert_eq!(crcs[0], expected);
+        assert_eq!(steam_game_dat(dir.path()), None);
+        fs::write(dir.path().join("Game.dat"), b"MZ not steam").unwrap();
+        assert_eq!(steam_game_dat(dir.path()), None);
+    }
 
     fn text(value: &str) -> Vec<u8> {
         value

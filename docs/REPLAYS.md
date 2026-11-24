@@ -120,6 +120,38 @@ that does what the client does at start; a real legacy client is not started by 
 `installer/release.sh`) builds a launcher without the player, which keeps Play off for legacy
 builds' replays.
 
+## Retail replays in the Steam game.dat
+
+A replay whose exe CRC is one a retail 1.04 game writes (the CD, Steam or EA App start value of
+`replays::RETAIL_EXE_CRCS`, then the version and the retail scripts, `replays::retail_replay_crcs`;
+retail compatible builds fake the CD one) and that no published client plays goes to the retail
+game itself when the retail folder holds the Steam `game.dat` (`replays::steam_game_dat`, CRC
+`F6A4221B`). The legacy player starts it like a legacy build, in the same sandbox, offline.
+
+Retail has no `-replay`, so the hook starts the replay itself, but only in that one file: its PE
+timestamp `0x4230C05B` and the code at every address below must match, or a `game.dat` asked for
+a replay refuses the hook and does not start.
+
+| Address | What it is |
+| --- | --- |
+| `0xA2B9F4` | `RecorderClass* TheRecorder` |
+| `0x48CDB0` | `Bool RecorderClass::playbackFile(AsciiString)`, which the replay menu's `loadReplay` (`0x6C94F8`) calls |
+| `0x4A6D7B` | `GameLogic::update` calling `TheRecorder->update()`, vtable slot 4 |
+| `0xA2BBEC`, `+0x94`, `+0x3C` | `GameLogic* TheGameLogic`, its game mode and its logic frame |
+
+The hook counts logic frames through the recorder's update and, from the game's message pump
+(`PeekMessageA`, between two frames, on the game's thread), calls `playbackFile` with the replay
+name once the shell map runs (game mode 4), as the replay menu does. Starting it without the
+shell map crashes retail in `GameLogic::update` (it then takes the CRC interval of a game info
+that does not exist yet), so the launcher never passes `-quickstart`, and the hook skips only the
+intro videos (`EA_LOGO`, `sizzle_review`) by reporting them missing. The argument is the game's
+`AsciiString` buffer with a reference count far above zero, so the game never frees it. The hook
+writes what it did to `legacy_player.log` in the sandbox Documents folder.
+
+Checked on 2026-11-24 with the Steam `game.dat` and `00000000_Instance07.rep` (Twilight Flame,
+retail data): the replay started 26 seconds after launch, the game ran in mode 3 (`GAME_REPLAY`)
+and showed the replay's base, and nothing was written outside the sandbox.
+
 ## Not built yet
 
 The legacy player in the Linux cross-build, the release script reporting the identity, and

@@ -8,10 +8,16 @@
 //
 // The player sets GO_LEGACY_RETAIL and GO_LEGACY_DOCUMENTS, and without them the hook refuses to
 // load, so the client never runs outside the sandbox.
+//
+// Retail Zero Hour 1.04 has no -replay switch. In the Steam game.dat, and only there, the hook
+// reads -replay <name> from the command line itself and starts that replay the way the replay
+// menu does, with TheRecorder->playbackFile, between two frames once the game runs.
 
 #include <windows.h>
+#include <shellapi.h>
 #include <shlobj.h>
 #include <knownfolders.h>
+#include <stdio.h>
 #include <string>
 #include "detours.h"
 
@@ -22,6 +28,12 @@ std::wstring g_documents;
 std::wstring g_client;
 
 const wchar_t* const kClientFolders[] = {L"Maps", L"GeneralsOnlineGameData"};
+
+// The retail intro videos, which a retail replay start skips as if they were deleted, so the
+// shell map the replay needs comes up at once.
+const wchar_t* const kIntroMovies[] = {L"EA_LOGO.BIK", L"EA_LOGO640.BIK", L"sizzle_review.bik",
+                                       L"sizzle_review640.bik"};
+bool g_skipIntro = false;
 
 auto Real_SetCurrentDirectoryA = SetCurrentDirectoryA;
 auto Real_SetCurrentDirectoryW = SetCurrentDirectoryW;
@@ -40,6 +52,8 @@ auto Real_FindFirstFileA = FindFirstFileA;
 auto Real_FindFirstFileW = FindFirstFileW;
 auto Real_FindFirstFileExA = FindFirstFileExA;
 auto Real_FindFirstFileExW = FindFirstFileExW;
+auto Real_SHGetSpecialFolderLocation = SHGetSpecialFolderLocation;
+auto Real_PeekMessageA = PeekMessageA;
 
 std::wstring Widen(LPCSTR text) {
     int size = MultiByteToWideChar(CP_ACP, 0, text, -1, nullptr, 0);
@@ -96,6 +110,14 @@ bool Redirected(LPCWSTR path, std::wstring& to) {
         return false;
     }
     std::wstring full = FullPath(path);
+    size_t slash = full.find_last_of(L'\\');
+    const wchar_t* file = full.c_str() + (slash == std::wstring::npos ? 0 : slash + 1);
+    for (const wchar_t* movie : kIntroMovies) {
+        if (g_skipIntro && _wcsicmp(file, movie) == 0) {
+            to = g_documents + L"\\skipped intro\\" + file;
+            return true;
+        }
+    }
     for (const wchar_t* name : kClientFolders) {
         if (StartsWithFolder(full, g_retail + L"\\" + name)) {
             to = g_client + full.substr(g_retail.size());
@@ -163,6 +185,17 @@ HRESULT WINAPI Hook_SHGetFolderPathA(HWND window, int csidl, HANDLE token, DWORD
         return Real_SHGetFolderPathA(window, csidl, token, flags, path);
     }
     return path != nullptr && strcpy_s(path, MAX_PATH, Narrow(g_documents).c_str()) == 0 ? S_OK : E_FAIL;
+}
+
+HRESULT WINAPI Hook_SHGetSpecialFolderLocation(HWND window, int csidl, PIDLIST_ABSOLUTE* list) {
+    if (!IsDocuments(csidl)) {
+        return Real_SHGetSpecialFolderLocation(window, csidl, list);
+    }
+    if (list == nullptr) {
+        return E_INVALIDARG;
+    }
+    *list = ILCreateFromPathW(g_documents.c_str());
+    return *list != nullptr ? S_OK : E_FAIL;
 }
 
 HRESULT WINAPI Hook_SHGetKnownFolderPath(REFKNOWNFOLDERID id, DWORD flags, HANDLE token, PWSTR* path) {
@@ -235,6 +268,180 @@ HANDLE WINAPI Hook_FindFirstFileExA(LPCSTR name, FINDEX_INFO_LEVELS level, LPVOI
     return Real_FindFirstFileExA(RedirectedA(name, storage), level, data, search, filter, flags);
 }
 
+// The replay start of the retail Steam game.dat. Every address comes from that one file
+// (docs/REPLAYS.md), and the hook checks the code at each before it uses any of them.
+namespace retail {
+
+constexpr DWORD kTimeDateStamp = 0x4230C05B;
+// RecorderClass* TheRecorder.
+constexpr uintptr_t kTheRecorder = 0x00A2B9F4;
+// Bool RecorderClass::playbackFile(AsciiString), which the replay menu's loadReplay calls.
+constexpr uintptr_t kPlaybackFile = 0x0048CDB0;
+// GameLogic::update calling TheRecorder->update() through vtable slot 4.
+constexpr uintptr_t kRecorderUpdateCall = 0x004A6D7B;
+constexpr int kUpdateSlot = 4;
+// GameLogic* TheGameLogic and its game mode, which playbackFile reads at kPlaybackModeRead.
+constexpr uintptr_t kTheGameLogic = 0x00A2BBEC;
+constexpr uintptr_t kGameModeOffset = 0x94;
+constexpr uintptr_t kPlaybackModeRead = 0x0048CDDC;
+// The replay menu starts a replay over the shell map, and GameLogic::update needs that mode
+// until the replay's game begins, so the hook waits for it too.
+constexpr int kGameShell = 4;
+const unsigned char kPlaybackCode[] = {0x6A, 0xFF, 0x68, 0xDB, 0x80, 0x8F, 0x00,
+                                       0x64, 0xA1, 0x00, 0x00, 0x00, 0x00, 0x50};
+const unsigned char kPlaybackModeCode[] = {0x8B, 0x0D, 0xEC, 0xBB, 0xA2, 0x00, 0x83,
+                                           0xB9, 0x94, 0x00, 0x00, 0x00, 0x06};
+const unsigned char kRecorderUpdateCode[] = {0x8B, 0x0D, 0xF4, 0xB9, 0xA2, 0x00,
+                                             0x8B, 0x11, 0xFF, 0x52, 0x10};
+// The logic frames the game runs before the replay starts, about two seconds.
+constexpr LONG kFramesBeforePlayback = 60;
+
+// The game's AsciiString buffer is a reference count, the allocated size and the text. Its count
+// stays far above zero, so the game never frees this static buffer.
+struct AsciiStringData {
+    unsigned short refCount;
+    unsigned short allocated;
+    char text[MAX_PATH];
+};
+
+AsciiStringData g_name = {0x4000, MAX_PATH, {}};
+bool g_active = false;
+bool g_started = false;
+volatile LONG g_frames = 0;
+DWORD g_thread = 0;
+void* g_realUpdate = nullptr;
+
+void Log(const char* line) {
+    std::wstring path = g_documents + L"\\legacy_player.log";
+    HANDLE file = Real_CreateFileW(path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr,
+                                   OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        return;
+    }
+    DWORD written = 0;
+    WriteFile(file, line, static_cast<DWORD>(strlen(line)), &written, nullptr);
+    WriteFile(file, "\r\n", 2, &written, nullptr);
+    CloseHandle(file);
+}
+
+bool Matches(uintptr_t address, const unsigned char* code, size_t size) {
+    return memcmp(reinterpret_cast<const void*>(address), code, size) == 0;
+}
+
+bool IsSteamGameDat() {
+    auto base = reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+    auto dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    auto nt = reinterpret_cast<const IMAGE_NT_HEADERS32*>(base + dos->e_lfanew);
+    return reinterpret_cast<uintptr_t>(base) == 0x400000 &&
+           nt->FileHeader.TimeDateStamp == kTimeDateStamp &&
+           nt->OptionalHeader.SizeOfImage > kTheRecorder - 0x400000 &&
+           Matches(kPlaybackFile, kPlaybackCode, sizeof(kPlaybackCode)) &&
+           Matches(kPlaybackModeRead, kPlaybackModeCode, sizeof(kPlaybackModeCode)) &&
+           Matches(kRecorderUpdateCall, kRecorderUpdateCode, sizeof(kRecorderUpdateCode));
+}
+
+// The replay name after -replay on the command line, or nothing without one.
+std::string ReplayName() {
+    int count = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &count);
+    std::string name;
+    for (int index = 1; argv != nullptr && index + 1 < count; ++index) {
+        if (_wcsicmp(argv[index], L"-replay") == 0) {
+            name = Narrow(argv[index + 1]);
+            break;
+        }
+    }
+    LocalFree(argv);
+    return name;
+}
+
+bool IsGameDat() {
+    wchar_t exe[MAX_PATH];
+    DWORD size = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    const wchar_t* name = size > 0 && size < MAX_PATH ? wcsrchr(exe, L'\\') : nullptr;
+    return name != nullptr && _wcsicmp(name + 1, L"game.dat") == 0;
+}
+
+// A game.dat asked for a replay must be the Steam game.dat, the only retail executable whose
+// addresses are known, or the hook refuses to load.
+bool Configure() {
+    std::string name = ReplayName();
+    if (name.empty() || !IsGameDat()) {
+        return true;
+    }
+    if (!IsSteamGameDat() || name.size() >= sizeof(g_name.text)) {
+        return false;
+    }
+    strcpy_s(g_name.text, name.c_str());
+    g_active = true;
+    g_skipIntro = true;
+    return true;
+}
+
+// The logic frame of TheGameLogic, which GameLogic::update reads at offset 0x3C.
+constexpr uintptr_t kFrameOffset = 0x3C;
+// Every this many updates after the start the log notes the game mode and frame.
+constexpr LONG kLogEvery = 300;
+
+void __fastcall Hook_RecorderUpdate(void* self, void* unused) {
+    g_thread = GetCurrentThreadId();
+    LONG frames = InterlockedIncrement(&g_frames);
+    const unsigned char* logic = *reinterpret_cast<const unsigned char* const*>(kTheGameLogic);
+    if (g_started && logic != nullptr && frames % kLogEvery == 0) {
+        char line[96];
+        sprintf_s(line, "retail: game mode %d, logic frame %u",
+                  *reinterpret_cast<const int*>(logic + kGameModeOffset),
+                  *reinterpret_cast<const unsigned*>(logic + kFrameOffset));
+        Log(line);
+    }
+    reinterpret_cast<void(__fastcall*)(void*, void*)>(g_realUpdate)(self, unused);
+}
+
+// The game's message pump calls this between frames. It hooks the recorder's update to count
+// logic frames and then starts the replay once, on the thread that runs the game.
+void Tick() {
+    if (g_started) {
+        return;
+    }
+    void* recorder = *reinterpret_cast<void* const*>(kTheRecorder);
+    if (recorder == nullptr) {
+        return;
+    }
+    if (g_realUpdate == nullptr) {
+        void** slot = *reinterpret_cast<void***>(recorder) + kUpdateSlot;
+        DWORD protection = 0;
+        if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &protection)) {
+            g_started = true;
+            Log("retail: the recorder update could not be hooked");
+            return;
+        }
+        g_realUpdate = *slot;
+        *slot = reinterpret_cast<void*>(&Hook_RecorderUpdate);
+        VirtualProtect(slot, sizeof(void*), protection, &protection);
+        Log("retail: counting frames");
+        return;
+    }
+    const unsigned char* logic = *reinterpret_cast<const unsigned char* const*>(kTheGameLogic);
+    if (g_frames < kFramesBeforePlayback || GetCurrentThreadId() != g_thread || logic == nullptr ||
+        *reinterpret_cast<const int*>(logic + kGameModeOffset) != kGameShell) {
+        return;
+    }
+    g_started = true;
+    auto playbackFile =
+        reinterpret_cast<unsigned char(__fastcall*)(void*, void*, AsciiStringData*)>(kPlaybackFile);
+    Log(playbackFile(recorder, nullptr, &g_name) != 0 ? "retail: playback started"
+                                                       : "retail: playback refused");
+}
+
+}  // namespace retail
+
+BOOL WINAPI Hook_PeekMessageA(LPMSG message, HWND window, UINT first, UINT last, UINT remove) {
+    if (retail::g_active) {
+        retail::Tick();
+    }
+    return Real_PeekMessageA(message, window, first, last, remove);
+}
+
 #define HOOKS(X)                 \
     X(SetCurrentDirectoryA)      \
     X(SetCurrentDirectoryW)      \
@@ -243,6 +450,8 @@ HANDLE WINAPI Hook_FindFirstFileExA(LPCSTR name, FINDEX_INFO_LEVELS level, LPVOI
     X(SHGetFolderPathA)          \
     X(SHGetFolderPathW)          \
     X(SHGetKnownFolderPath)      \
+    X(SHGetSpecialFolderLocation) \
+    X(PeekMessageA)              \
     X(CreateFileA)               \
     X(CreateFileW)               \
     X(GetFileAttributesA)        \
@@ -284,7 +493,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
     }
     if (reason == DLL_PROCESS_ATTACH) {
         DetourRestoreAfterWith();
-        if (!Configure()) {
+        if (!Configure() || !retail::Configure()) {
             return FALSE;
         }
         DetourTransactionBegin();

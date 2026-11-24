@@ -39,6 +39,8 @@ pub struct ReplayTarget {
     pub client: Option<PathBuf>,
     /// The legacy build that recorded it, which plays it through the legacy player.
     pub legacy: Option<String>,
+    /// Retail 1.04 recorded it and the Steam `game.dat` plays it through the legacy player.
+    pub retail: bool,
     /// The replay's map folder, when it is a map of the user data folder.
     pub map_folder: Option<PathBuf>,
     /// The data the replay ran with, `None` when its INI CRC is in no known data set.
@@ -113,12 +115,21 @@ fn modified(path: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// The name the replay rows give the retail game.
+pub const RETAIL_RELEASE: &str = "Zero Hour 1.04";
+
 /// The replays of the user data folder, newest first, each with the thumbnail of its map.
 pub fn replay_rows(sources: &Sources) -> Vec<Row> {
     let language = sources.language;
     let maps = all_maps(sources);
     let by_key: HashMap<&str, &MapEntry> = maps.iter().map(|map| (map.key.as_str(), map)).collect();
     let published = published_clients(sources);
+    // A retail replay plays in the Steam game.dat when no published client takes it.
+    let retail_crcs = (sources.game == Game::ZeroHour
+        && !sources.retail.as_os_str().is_empty()
+        && replays::steam_game_dat(&sources.retail).is_some())
+    .then(|| replays::retail_replay_crcs(&sources.retail))
+    .flatten();
     let mut thumbnails = HashMap::<String, Option<Thumbnail>>::new();
     let mut files: Vec<PathBuf> = fs::read_dir(sources.user_data.join("Replays"))
         .into_iter()
@@ -161,8 +172,10 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
                 Player::Legacy(client) => (None, Some(client.build.clone())),
                 Player::Unknown => (None, None),
             };
-            // A legacy build computes the INI CRC with the retail byte swaps.
-            let kind = if legacy.is_some() {
+            let retail = matches!(player, Player::Unknown)
+                && retail_crcs.is_some_and(|crcs| crcs.contains(&header.exe_crc));
+            // A legacy build and retail compute the INI CRC with the retail byte swaps.
+            let kind = if legacy.is_some() || retail {
                 CrcKind::Retail
             } else {
                 CrcKind::GenOnline
@@ -186,6 +199,14 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
                     ),
                     "green",
                 ),
+                Player::Unknown if retail => (
+                    tr!(
+                        language,
+                        "Plays with {release}",
+                        release = RETAIL_RELEASE.to_owned()
+                    ),
+                    "green",
+                ),
                 Player::Unknown => (tr!(language, "No known client").to_owned(), "muted"),
             };
             let detail = [header.players().join(", "), map_name, modified(path)]
@@ -203,6 +224,7 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
                     path: path.clone(),
                     client,
                     legacy,
+                    retail,
                     map_folder,
                     data,
                 }),
@@ -299,19 +321,30 @@ pub fn plan_legacy_replay(
     target: &ReplayTarget,
     inputs: &LegacyInputs<'_>,
 ) -> io::Result<LaunchPlan> {
-    let build = target
-        .legacy
-        .as_deref()
-        .and_then(|build| {
-            replays::legacy_clients()
-                .iter()
-                .find(|client| client.build == build)
-        })
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "The replay has no legacy build"))?;
-    let patch = patch_archive(inputs.game_folder, target.data)
-        .map_err(|error| io::Error::new(io::ErrorKind::NotFound, error.to_string()))?;
+    let missing = |what: String| io::Error::new(io::ErrorKind::NotFound, what);
+    // Retail loads no community patch from the Documents folder.
+    let patch = if target.retail {
+        None
+    } else {
+        patch_archive(inputs.game_folder, target.data)
+            .map_err(|error| missing(error.to_string()))?
+    };
     let player = legacy_player::install_player(inputs.folders)?;
-    let exe = legacy_player::prepare_client(build, inputs.folders, inputs.bucket)?;
+    let exe = if target.retail {
+        replays::steam_game_dat(inputs.retail)
+            .ok_or_else(|| missing("The retail folder has no Steam game.dat".to_owned()))?
+    } else {
+        let build = target
+            .legacy
+            .as_deref()
+            .and_then(|build| {
+                replays::legacy_clients()
+                    .iter()
+                    .find(|client| client.build == build)
+            })
+            .ok_or_else(|| missing("The replay has no legacy build".to_owned()))?;
+        legacy_player::prepare_client(build, inputs.folders, inputs.bucket)?
+    };
     let name = legacy_player::prepare_documents(
         inputs.folders,
         &Sandbox {
@@ -478,6 +511,7 @@ mod tests {
             path: replay.clone(),
             client: Some(client.clone()),
             legacy: None,
+            retail: false,
             map_folder: None,
             data,
         };

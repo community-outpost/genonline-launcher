@@ -58,7 +58,8 @@ fn to_ui(rows: &[Row]) -> Vec<LibraryRow> {
                 is_replay: row.replay.is_some(),
                 can_play: row.replay.as_ref().is_some_and(|replay| {
                     replay.client.is_some()
-                        || (replay.legacy.is_some() && legacy_player::available())
+                        || ((replay.legacy.is_some() || replay.retail)
+                            && legacy_player::available())
                 }),
             }
         })
@@ -114,7 +115,11 @@ fn shown_replay(index: i32) -> Option<ReplayTarget> {
 /// Starts a legacy build's replay through the legacy player. Fetching the build can take a
 /// while, so it runs on a worker thread and the page says so meanwhile.
 fn play_legacy(ui: &App, state: &State, target: ReplayTarget) {
-    let Some(build) = target.legacy.clone() else {
+    let Some(build) = target
+        .legacy
+        .clone()
+        .or_else(|| target.retail.then(|| library::RETAIL_RELEASE.to_owned()))
+    else {
         return;
     };
     let s = state.borrow();
@@ -190,7 +195,7 @@ fn play(ui: &App, state: &State, index: i32) {
     let Some(target) = shown_replay(index) else {
         return;
     };
-    if target.legacy.is_some() {
+    if target.legacy.is_some() || target.retail {
         play_legacy(ui, state, target);
         return;
     }
