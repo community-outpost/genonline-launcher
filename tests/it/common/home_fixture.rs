@@ -354,6 +354,8 @@ impl HomeFixture {
     pub fn installation(&self) -> Home {
         Home {
             release: self.client_installed.then(|| "240117".to_owned()),
+            client_release: None,
+            legacy_release: self.client_installed.then(|| "240117".to_owned()),
             patch: self.patch.status(),
             patch_enabled: true,
             anticheat_provider: "easyanticheat".into(),

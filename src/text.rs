@@ -2357,6 +2357,8 @@ mod tests {
     fn healthy_home() -> Home {
         Home {
             release: Some("240117".into()),
+            client_release: None,
+            legacy_release: Some("240117".into()),
             patch: PatchStatus::Recognized("1.0.1".into()),
             patch_enabled: true,
             anticheat_provider: "easyanticheat".into(),

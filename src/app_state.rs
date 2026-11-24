@@ -1613,7 +1613,13 @@ impl GameMonitor {
 /// What the launcher home shows about the installation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Home {
+    /// The release Play runs: the installed new client's, else the legacy client's.
     pub release: Option<String>,
+    /// The release of the installed new client of the channel that was read, if any.
+    pub client_release: Option<String>,
+    /// The release of the legacy client in the retail folder, if any; Live shows it while it does
+    /// not follow the new feed, whichever channel is selected.
+    pub legacy_release: Option<String>,
     pub patch: PatchStatus,
     /// `data_packs.use_community_data_patch` (a disabled patch never recommends a repair).
     pub patch_enabled: bool,
@@ -1750,14 +1756,15 @@ pub fn gather_home(
         crate::settings::client::read_eos_p2p(&paths.client_json()),
     );
     // The release of the client in the game folder is in its exe resource (S19).
-    let release = client
+    let client_release = client
         .as_ref()
         .and_then(|folder| exemeta::read(&folder.join(game.client_exe())).ok())
         .filter(|info| info.numeric != [0; 4])
-        .map(|info| info.release())
-        .or(facts.release);
+        .map(|info| info.release());
     Home {
-        release,
+        release: client_release.clone().or_else(|| facts.release.clone()),
+        client_release,
+        legacy_release: facts.release,
         patch: facts.patch,
         patch_enabled: version::community_patch_enabled(settings.as_ref()),
         anticheat_provider: provider,

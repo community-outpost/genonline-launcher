@@ -391,13 +391,27 @@ fn apply_pills(ui: &App, release: Option<&str>, patch: &PatchStatus, language: L
 /// the notice (through the page view) from `apply_page`.
 fn apply_home(ui: &App, shared: &mut Shared, home: Home) {
     let language = shared.session.language;
-    apply_pills(ui, home.release.as_deref(), &home.patch, language);
-    if shared
+    // A channel that follows the new feed shows its own client only, never the legacy one.
+    let follows = shared
         .launcher
         .as_ref()
-        .is_some_and(|launcher| !launcher.use_test_client())
-    {
-        shared.live_release = home.release.clone();
+        .is_some_and(|launcher| launcher.follows_new_client());
+    let release = if follows {
+        home.client_release.as_deref()
+    } else {
+        home.release.as_deref()
+    };
+    apply_pills(ui, release, &home.patch, language);
+    match shared.launcher.as_ref() {
+        Some(launcher) if !launcher.use_test_client() => {
+            shared.live_release = home.release.clone();
+        }
+        // Started on Test: Live shows its legacy client from the first read, not only after a
+        // switch to Live.
+        Some(launcher) if !launcher.new_on_live.contains(&launcher.game) => {
+            shared.live_release = home.legacy_release.clone();
+        }
+        _ => {}
     }
     apply_anticheat_choice(ui, &home);
     shared.home = Some(home);
@@ -593,10 +607,11 @@ fn apply_channel_labels(ui: &App, shared: &Shared) {
     // Test: the installed release of the pointer, else the client found in the game folder.
     let marker =
         versions::State::read(&layout::install_state_file(&shared.paths, launcher.game)).test;
+    // Only the new client of Test, never the legacy client of the retail folder.
     let client = shared
         .home
         .as_ref()
-        .and_then(|home| home.release.as_deref())
+        .and_then(|home| home.client_release.as_deref())
         .filter(|_| on_test);
     let (test, full) = text::test_release_label(
         marker.as_ref().map(|marker| marker.release.as_str()),
