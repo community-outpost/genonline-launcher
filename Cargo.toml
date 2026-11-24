@@ -16,6 +16,8 @@ name = "genonline_launcher"
 path = "src/main.rs"
 
 [dependencies]
+# Already in the tree through Slint; decodes the TGA map previews (src/maps.rs).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "tga"] }
 # The GPU renderer is FemtoVG on wgpu (pure Rust, so the CRT can be linked statically, see
 # `.cargo/config.toml`); `renderer-software` is the fallback when no GPU surface can be created.
 slint = { version = "=1.18.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg-wgpu", "renderer-software", "accessibility", "compat-1-2", "unstable-winit-030"] }
@@ -92,7 +94,6 @@ embed-resource = "3"
 tempfile = "3"
 i-slint-backend-testing = { version = "=1.18.1", features = ["renderer-software"] }
 tokio = { version = "1", features = ["net", "io-util", "macros", "rt-multi-thread", "time"] }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 # Reads and writes the gettext catalogs (examples/i18n_extract.rs, tests/i18n_catalog.rs).
 rspolib = "0.1.2"
 # Self-update tests sign a throwaway release with a generated key pair.

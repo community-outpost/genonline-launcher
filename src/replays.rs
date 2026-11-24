@@ -37,6 +37,32 @@ pub struct ReplayHeader {
     pub version_number: u32,
     pub exe_crc: u32,
     pub ini_crc: u32,
+    /// The game options (`GameInfo` as text): `M=` the map, `S=` the slots.
+    pub game_info: String,
+}
+
+impl ReplayHeader {
+    /// The map the game was played on, as [`crate::maps::MapEntry::key`] names it.
+    pub fn map_key(&self) -> Option<String> {
+        crate::maps::replay_map_key(&self.game_info)
+    }
+
+    /// The names of the human players (`S=` slots that start with `H`).
+    pub fn players(&self) -> Vec<String> {
+        self.game_info
+            .split(';')
+            .find_map(|field| field.strip_prefix("S="))
+            .map(|slots| {
+                slots
+                    .split(':')
+                    .filter_map(|slot| slot.strip_prefix('H'))
+                    .filter_map(|slot| slot.split(',').next())
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -69,6 +95,23 @@ impl Reader<'_> {
     }
 
     /// A NUL-terminated UTF-16 string, as `readUnicodeString` reads it.
+    /// A NUL-terminated byte string of at most 1024 bytes (`readAsciiString`).
+    fn ascii(&mut self) -> Result<String, HeaderError> {
+        let rest = self.data.get(self.at..).ok_or(HeaderError::Truncated)?;
+        let end = rest
+            .iter()
+            .take(TEXT_LIMIT + 1)
+            .position(|&byte| byte == 0)
+            .ok_or(if rest.len() > TEXT_LIMIT {
+                HeaderError::BadText
+            } else {
+                HeaderError::Truncated
+            })?;
+        let text = String::from_utf8_lossy(&rest[..end]).into_owned();
+        self.at += end + 1;
+        Ok(text)
+    }
+
     fn text(&mut self) -> Result<String, HeaderError> {
         let mut units = Vec::new();
         loop {
@@ -119,6 +162,7 @@ pub fn parse_header(data: &[u8]) -> Result<ReplayHeader, HeaderError> {
         version_number: reader.u32()?,
         exe_crc: reader.u32()?,
         ini_crc: reader.u32()?,
+        game_info: reader.ascii()?,
     })
 }
 
@@ -489,6 +533,9 @@ mod tests {
             .collect()
     }
 
+    const GAME_INFO: &[u8] =
+        b"US=1;M=00userdata/maps/tansooo;MC=6314F5FD;S=HAlice,0,0,TT,-1:HBob,1,0:X:CE:;";
+
     /// A header laid out the way `RecorderClass::startRecording` writes it.
     fn replay(exe_crc: u32, ini_crc: u32) -> Vec<u8> {
         let mut data = MAGIC.to_vec();
@@ -504,6 +551,8 @@ mod tests {
         data.extend(((1u32 << 16) | 4).to_le_bytes());
         data.extend(exe_crc.to_le_bytes());
         data.extend(ini_crc.to_le_bytes());
+        data.extend(GAME_INFO);
+        data.push(0);
         data.extend(b"moves follow");
         data
     }
@@ -524,6 +573,8 @@ mod tests {
             header.build_time,
             BuildTime::parse_iso("2026-06-20T23:29:03")
         );
+        assert_eq!(header.map_key().as_deref(), Some("userdata/maps/tansooo"));
+        assert_eq!(header.players(), ["Alice", "Bob"]);
         assert_eq!(
             legacy_client_for(header.exe_crc, header.build_time.unwrap())
                 .map(|client| client.build.as_str()),

@@ -29,6 +29,7 @@ pub mod licenses;
 pub mod log;
 pub mod main_page;
 pub mod mapcache;
+pub mod maps;
 pub mod options_text;
 pub mod patch;
 pub mod patch_watch;
