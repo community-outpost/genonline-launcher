@@ -156,7 +156,7 @@ The exe URL must use the manifest's https origin without credentials, query or f
 
 With `--data-dir`, `GO_LAUNCHER_SELF_UPDATE_URL=<manifest url>` enables the self-update for that session and reads the manifest from that URL (plain http allowed, exe URL on the same origin). It is ignored without `--data-dir`. The sandbox's installed exe is `<data dir>\genonline_launcher.exe`; the replacing copy gets the same `--data-dir` and touches no registry entry.
 
-`cargo run --release --example selfupdate_roundtrip -- <absolute scratch data dir>` runs check, download, verification and staging without the UI and prints the staged path (it starts nothing); `cargo test --test selfupdate_security` covers signature, size caps, redirects, origin, the format and the version binding with a local scripted server and throwaway keys.
+`cargo run --release --example selfupdate_roundtrip -- <absolute scratch data dir>` runs check, download, verification and staging without the UI and prints the staged path (it starts nothing); `cargo test --test slow selfupdate_security` covers signature, size caps, redirects, origin, the format and the version binding with a local scripted server and throwaway keys.
 
 ## Windows 7
 
