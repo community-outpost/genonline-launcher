@@ -28,12 +28,25 @@ component HeaderTab inherits Rectangle {
     in property <string> text;
     in property <string> icon;
     in property <bool> current;
+    // Draws its own bar under the label when current; off where one bar slides between the tabs.
+    in property <bool> bar: true;
     callback clicked();
-    width: row.preferred-width + 24px;
+    // As wide as the bold label of the current tab whether or not this one is current, so
+    // choosing a tab never moves the others.
+    width: bold.preferred-width + 24px;
     accessible-role: tab;
     accessible-label: root.text;
     accessible-item-selected: root.current;
     accessible-action-default => { root.clicked(); }
+    bold := IconLabel {
+        visible: false;
+        icon: root.icon;
+        icon-size: 16px;
+        text: root.text;
+        font-size: 14px;
+        font-weight: 700;
+        spacing: 8px;
+    }
     row := IconLabel {
         x: 12px;
         width: parent.width - 24px;
@@ -47,7 +60,7 @@ component HeaderTab inherits Rectangle {
         font-weight: root.current ? 700 : 400;
         spacing: 8px;
     }
-    if root.current: Rectangle {
+    if root.current && root.bar: Rectangle {
         x: 12px;
         y: parent.height - 2px;
         width: parent.width - 24px;
@@ -1343,29 +1356,49 @@ export component LauncherScreen inherits FocusScope {
         width: root.width - (root.side-bar ? root.rail-width : 0px);
         height: root.top-height;
         z: 5;
-        if root.pages: HorizontalLayout {
+        if root.pages: Rectangle {
             x: Locale.rtl ? parent.width - 92px - 12px - self.width : 20px;
-            width: self.preferred-width;
+            width: tabs.preferred-width;
             height: parent.height;
-            accessible-role: tab-list;
-            accessible-label: @tr("Pages");
-            HeaderTab {
-                text: @tr("Overview");
-                icon: "radar";
-                current: root.home;
-                clicked => { root.go-home(); }
+            tabs := HorizontalLayout {
+                width: parent.width;
+                height: parent.height;
+                accessible-role: tab-list;
+                accessible-label: @tr("Pages");
+                overview-tab := HeaderTab {
+                    text: @tr("Overview");
+                    icon: "radar";
+                    current: root.home;
+                    bar: false;
+                    clicked => { root.go-home(); }
+                }
+                replays-tab := HeaderTab {
+                    text: @tr("Replays");
+                    icon: "replays";
+                    current: root.launcher-view == 2;
+                    bar: false;
+                    clicked => { root.launcher-view = 2; }
+                }
+                maps-tab := HeaderTab {
+                    text: @tr("Maps");
+                    icon: "maps";
+                    current: root.launcher-view == 3;
+                    bar: false;
+                    clicked => { root.launcher-view = 3; }
+                }
             }
-            HeaderTab {
-                text: @tr("Replays");
-                icon: "replays";
-                current: root.launcher-view == 2;
-                clicked => { root.launcher-view = 2; }
-            }
-            HeaderTab {
-                text: @tr("Maps");
-                icon: "maps";
-                current: root.launcher-view == 3;
-                clicked => { root.launcher-view = 3; }
+            // One bar under the current tab that slides to the chosen one.
+            Rectangle {
+                property <length> tab-x: root.launcher-view == 2 ? replays-tab.x
+                    : root.launcher-view == 3 ? maps-tab.x : overview-tab.x;
+                property <length> tab-width: root.launcher-view == 2 ? replays-tab.width
+                    : root.launcher-view == 3 ? maps-tab.width : overview-tab.width;
+                x: self.tab-x + 12px;
+                y: parent.height - 2px;
+                width: self.tab-width - 24px;
+                height: 2px;
+                background: Theme.tan;
+                animate x, width { duration: Theme.duration-medium-min; easing: ease-in-out; }
             }
         }
     }

@@ -172,11 +172,12 @@ export component Radar inherits Rectangle {
             }
         }
     }
-    // The update progress: the outer ring, 10 units inside the edge of the 560 grid.
+    // The update progress runs on the outer radar ring (r = 256, where the sweep ends), centred
+    // on the van like the other rings: the stroke's middle lies on the ring.
     if root.progress >= 0: ProgressRing {
-        x: 10 * root.u;
-        y: 10 * root.u;
-        width: root.width - 20 * root.u;
+        x: root.width / 2 - 256 * root.u - self.thickness / 2;
+        y: root.height / 2 - 256 * root.u - self.thickness / 2;
+        width: 512 * root.u + self.thickness;
         height: self.width;
         thickness: 4px;
         progress: root.progress;
