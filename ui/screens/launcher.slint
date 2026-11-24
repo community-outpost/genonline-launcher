@@ -223,10 +223,11 @@ component GameRail inherits Rectangle {
         width: 1px;
         background: Theme.topbar-line;
     }
-    // The van, 34 px high, over the divider that sets it apart from the games.
+    // The van, 34 px high, with 8 px above it and 8 px to the divider that sets it apart from the
+    // games.
     Image {
         x: (parent.width - self.width) / 2;
-        y: 6px;
+        y: 8px;
         height: 34px;
         width: self.height * 760.5 / 824;
         source: @image-url("../assets/generals-online-mark.svg");
