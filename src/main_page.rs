@@ -1079,11 +1079,9 @@ impl MainPage {
                     }
                     // The failure may come from the previous run, or this run's check may have
                     // failed since: read the release again, then install it.
-                    LauncherUpdate::Failed { .. } => {
-                        if !self.launcher_check_in_flight {
-                            self.launcher_retry_requested = true;
-                            self.start_launcher_check(&mut effects);
-                        }
+                    LauncherUpdate::Failed { .. } if !self.launcher_check_in_flight => {
+                        self.launcher_retry_requested = true;
+                        self.start_launcher_check(&mut effects);
                     }
                     _ => {}
                 }

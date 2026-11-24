@@ -563,7 +563,7 @@ mod tests {
         assert!((ui_scale(1.5, (3840.0, 2160.0)) - 1.8).abs() < 1e-9);
         // 125% on full HD would not fit 1.5: it settles where the window fits.
         let scaled = ui_scale(1.25, (1920.0, 1080.0));
-        assert!(scaled >= 1.25 && scaled < 1.5, "{scaled}");
+        assert!((1.25..1.5).contains(&scaled), "{scaled}");
     }
 
     #[test]

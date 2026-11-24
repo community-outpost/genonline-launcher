@@ -1030,6 +1030,7 @@ fn standing_notice(
 ///   the step the update or the runtime is in, then offline, the anti-cheat, the update service
 ///   and the Community Patch.
 /// * The bar title is "Ready to play" only when nothing contradicts it ([`ready_title`]).
+///
 /// The home of a game whose client is not installed: nothing to play or update, one notice that
 /// says so. `view` is the page's own view, kept for the status values.
 pub fn not_installed_view(view: HomeView, game: &str, language: Language) -> HomeView {
