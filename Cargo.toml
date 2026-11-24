@@ -18,7 +18,7 @@ path = "src/main.rs"
 [dependencies]
 # The GPU renderer is FemtoVG on wgpu (pure Rust, so the CRT can be linked statically, see
 # `.cargo/config.toml`); `renderer-software` is the fallback when no GPU surface can be created.
-slint = { version = "=1.18.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg-wgpu", "renderer-software", "accessibility", "compat-1-2", "unstable-winit-030"] }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg-wgpu", "renderer-software", "accessibility", "compat-1-2", "unstable-winit-030"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 regex = "1"
