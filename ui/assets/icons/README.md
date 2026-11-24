@@ -20,10 +20,11 @@ caller; the stroke scales with the size (16 px is 1.33 px, 18 px is 1.5 px, 20 p
 mark). Discord's brand page (https://discord.com/branding) allows the marks on digital assets to
 show that you have a Discord server, in colour, black or white, provided they are not edited,
 distorted or recoloured beyond that, do not imply that Discord endorses the product, and are not
-used in a name, URL or domain. The title bar button links to the community server and uses the
-symbol in the title bar's own muted and hover colours (one flat colour, like the black and white
-variants of the brand kit). Keep the symbol undistorted and do not use it for anything but that
-link.
+used in a name, URL or domain. The "Join us on Discord" pill of the home links to the community
+server: Discord's Blurple (`#5865F2`, `Theme.discord`) with the symbol and the text in white, the
+white variant of the brand kit. The brand page names no hover shade, so the pill darkens Blurple
+by 20 percent on hover (`Theme.discord-hover`). Keep the symbol undistorted and do not use it for
+anything but that link.
 
 ## Updating
 

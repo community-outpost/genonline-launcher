@@ -385,14 +385,13 @@ component DiscordPill inherits Rectangle {
     width: row.preferred-width + 28px;
     height: Theme.pill-height;
     border-radius: Theme.pill-height / 2;
-    background: touch.has-hover ? Theme.radar-pill.brighter(0.4) : Theme.radar-pill;
-    border-width: 1px;
-    border-color: touch.has-hover ? Theme.tan-ring : Theme.line;
+    // Discord's brand colours: Blurple with the white symbol and white text.
+    background: touch.has-hover ? Theme.discord-hover : Theme.discord;
     accessible-role: button;
     accessible-label: @tr("Discord");
     accessible-description: @tr("Join us on Discord");
     accessible-action-default => { root.clicked(); }
-    animate background, border-color { duration: 150ms; }
+    animate background { duration: 150ms; }
     // The row gets the pill's inner width: a layout without one takes the pill's full width, which
     // centres the icon and the text 14 px too far to the end and runs the text into the edge.
     row := IconLabel {
@@ -401,9 +400,9 @@ component DiscordPill inherits Rectangle {
         height: parent.height;
         icon: "discord";
         icon-size: 16px;
-        tint: touch.has-hover ? Theme.text : Theme.nav;
+        tint: white;
         text: @tr("Join us on Discord");
-        text-color: touch.has-hover ? Theme.text : Theme.nav;
+        text-color: white;
         font-size: 13px;
         font-weight: 600;
     }
