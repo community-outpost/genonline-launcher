@@ -593,6 +593,9 @@ fn open_patch_page(state: &State) {
 }
 
 /// Connects the globals' callbacks.
+/// Wires the `Components` global: the optional components and their install state.
+pub fn wire_components(_ui: &App, _state: &State) {}
+
 pub fn wire(ui: &App, state: &State) {
     let d = ui.global::<Diagnostics>();
     let (weak, shared) = (ui.as_weak(), state.clone());

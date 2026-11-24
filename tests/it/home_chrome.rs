@@ -212,6 +212,19 @@ fn the_page_tabs_are_overview_replays_and_maps() {
             );
         }
     }
+    // The Mods tab shows once its page names it, after Maps, and opens view 4.
+    app.set_mods_tab("Mods".into());
+    slint::platform::update_timers_and_animations();
+    let (mods, maps) = (
+        element(&app, AccessibleRole::Tab, "Mods"),
+        element(&app, AccessibleRole::Tab, "Maps"),
+    );
+    assert!(mods.absolute_position().x > maps.absolute_position().x);
+    let (cx, cy) = centre(&mods);
+    click(&app, cx, cy);
+    assert_eq!(app.get_launcher_view(), 4);
+    app.set_mods_tab("".into());
+    slint::platform::update_timers_and_animations();
     // In reading order, and each one opens its page.
     let x = |label: &str| {
         element(&app, AccessibleRole::Tab, label)

@@ -25,6 +25,7 @@ use generals_online_prototype::{
     settings::{
         self,
         json::{Channel, GameSettingsFile, SettingsError},
+        reconcile,
     },
     shell, shortcut, single_instance, text, tr, unelevated, uninstall,
     updater::{
@@ -55,6 +56,7 @@ use std::{
 slint::include_modules!();
 
 mod library_ui;
+mod mods_ui;
 mod options_ui;
 mod prefs_ui;
 mod selfupdate_ui;
@@ -1860,6 +1862,19 @@ fn spawn_stats(ui: &App, state: &State) {
     }
 }
 
+/// The `App` stage of the launcher (`refresh`).
+const LAUNCHER_STAGE: i32 = 4;
+/// How often the settings files' modification times are read.
+const SETTINGS_POLL: Duration = Duration::from_secs(2);
+
+/// Runs the settings reconciliation (`settings::reconcile`), unless the state is in use (a
+/// window event that arrives inside a borrow).
+fn reconcile_now(state: &State, trigger: reconcile::Trigger) {
+    if let Ok(s) = state.try_borrow() {
+        reconcile::reconcile_now(&s.paths, trigger);
+    }
+}
+
 /// One process poll on a blocking worker; at most one at a time.
 fn spawn_process_poll(ui: &App, state: &State) {
     let (monitor, runtime, flag) = {
@@ -1879,7 +1894,11 @@ fn spawn_process_poll(ui: &App, state: &State) {
         let result = handle.await;
         release.store(false, Ordering::SeqCst);
         if let (Some(ui), Ok(running)) = (weak.upgrade(), result) {
+            let was_running = ui.get_game_running();
             dispatch(&ui, &shared, Event::GameRunning(running));
+            if was_running && !running {
+                reconcile_now(&shared, reconcile::Trigger::GameEnded);
+            }
             warn_if_open_state_persists(&shared, running);
         }
     });
@@ -2081,7 +2100,18 @@ fn enter_launcher(ui: &App, state: &State) {
             dispatch(&ui, &shared, Event::RefreshTick);
         }
     });
-    state.borrow_mut().timers = vec![process_timer, refresh_timer];
+    // The settings files the game or the player may change while the launcher runs.
+    let (shared, files) = (state.clone(), reconcile::store_files(&state.borrow().paths));
+    let mut stamps = reconcile::Stamps::default();
+    stamps.changed(&files);
+    let settings_timer = Timer::default();
+    settings_timer.start(TimerMode::Repeated, SETTINGS_POLL, move || {
+        if stamps.changed(&files) {
+            reconcile_now(&shared, reconcile::Trigger::StoreChanged);
+        }
+    });
+    state.borrow_mut().timers = vec![process_timer, refresh_timer, settings_timer];
+    reconcile_now(state, reconcile::Trigger::LauncherStart);
     // First process check, then the page starts: it loads the stats unless the game runs.
     let (monitor, runtime, minimum) = {
         let s = state.borrow();
@@ -2840,12 +2870,23 @@ fn run() -> Result<(), String> {
     if start_in_launcher {
         enter_launcher(&ui, &state);
     }
-    window_ui::wire(&ui);
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    window_ui::wire(&ui, move || {
+        if weak
+            .upgrade()
+            .is_some_and(|ui| ui.get_stage() == LAUNCHER_STAGE)
+        {
+            reconcile_now(&shared, reconcile::Trigger::WindowFocused);
+        }
+    });
     wire_setup(&ui, &state);
     wire_launcher(&ui, &state);
     options_ui::wire(&ui, &state);
+    options_ui::wire_components(&ui, &state);
     library_ui::wire(&ui, &state);
+    mods_ui::wire(&ui, &state);
     prefs_ui::wire(&ui, &state);
+    prefs_ui::wire_reconcile(&ui, &state);
     let result = ui.run().map_err(|e| e.to_string());
     if let Err(error) = &result
         && renderer != "software"
@@ -3472,6 +3513,7 @@ fn wire_launcher(ui: &App, state: &State) {
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.on_options_opened(move || {
         if let Some(ui) = weak.upgrade() {
+            reconcile_now(&shared, reconcile::Trigger::OptionsOpened);
             // The client.json message of an earlier visit (S7) does not carry over.
             ui.global::<ContentInfo>()
                 .set_anticheat_message(SharedString::default());

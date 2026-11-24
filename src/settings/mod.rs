@@ -4,3 +4,5 @@ pub mod client;
 pub mod ini;
 pub mod json;
 pub mod options;
+pub mod reconcile;
+pub mod registry;

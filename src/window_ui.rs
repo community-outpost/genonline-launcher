@@ -258,13 +258,15 @@ fn drag_ended(ui: &App) {
 
 /// Keeps the window right when it opens on, or moves to, a screen with another scaling or size:
 /// the window is drawn with the factor of that screen at the design size (see [`Follower`]).
-fn follow_screen_scale(ui: &App) {
+/// `focused` runs whenever the window gets the focus.
+fn follow_screen_scale(ui: &App, focused: impl Fn() + 'static) {
     let weak = ui.as_weak();
     ui.window().on_winit_window_event(move |window, event| {
         let Some(ui) = weak.upgrade() else {
             return EventResult::Propagate;
         };
         match event {
+            winit::event::WindowEvent::Focused(true) => focused(),
             winit::event::WindowEvent::Moved(_) => {
                 if let Some((screen, _)) = current(window) {
                     follow(&ui, |f| f.moved(screen));
@@ -405,8 +407,9 @@ fn follow_animation_setting(ui: &App) {
     });
 }
 
-pub fn wire(ui: &App) {
-    follow_screen_scale(ui);
+/// Wires the window chrome; `focused` runs whenever the window gets the focus.
+pub fn wire(ui: &App, focused: impl Fn() + 'static) {
+    follow_screen_scale(ui, focused);
     follow_animation_setting(ui);
     let chrome = ui.global::<Chrome>();
     let weak = ui.as_weak();

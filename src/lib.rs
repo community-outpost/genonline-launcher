@@ -5,6 +5,7 @@ pub mod acl;
 pub mod anticheat;
 pub mod api;
 pub mod app_state;
+pub mod components;
 pub mod config;
 pub mod controlbar;
 pub mod datapacks;

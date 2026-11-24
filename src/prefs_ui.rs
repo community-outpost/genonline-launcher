@@ -254,6 +254,9 @@ fn open_replays(state: &State) {
 }
 
 /// Connects the `Prefs` callbacks.
+/// Wires the `Reconcile` global: the settings reconciliation shown in Options.
+pub fn wire_reconcile(_ui: &App, _state: &State) {}
+
 pub fn wire(ui: &App, state: &State) {
     let prefs = ui.global::<Prefs>();
 
