@@ -205,6 +205,14 @@ mod tests {
     use super::*;
 
     const TEST_PARENT: &str = r"Software\GeneralsOnline.LauncherTests";
+    /// Held by every test that writes below `TEST_PARENT`, which removes it again at its end.
+    static TEST_KEYS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn hold_test_keys() -> std::sync::MutexGuard<'static, ()> {
+        TEST_KEYS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 
     /// A throwaway HKCU key of its own, never one the launcher or the game owns.
     fn unique_key(prefix: &str) -> String {
@@ -220,6 +228,7 @@ mod tests {
 
     #[test]
     fn delete_tree_removes_a_key_with_its_subkeys_in_each_view() {
+        let _keys = hold_test_keys();
         let unique = unique_key("delete-tree");
         for view in [View::Registry32, View::Registry64] {
             write_current_user_string(&format!(r"{unique}\child"), "Value", "data").unwrap();
@@ -231,11 +240,18 @@ mod tests {
             // Already gone is not an error.
             delete_tree(Hive::CurrentUser, view, &unique).unwrap();
         }
-        let _ = delete_tree(Hive::CurrentUser, View::Default, TEST_PARENT);
+        remove_test_parent_if_empty();
+    }
+
+    /// Removes the parent of the test keys when it is empty (a plain delete fails while it has
+    /// subkeys), so a test run leaves nothing in the registry.
+    fn remove_test_parent_if_empty() {
+        let _ = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).delete_subkey(TEST_PARENT);
     }
 
     #[test]
     fn replaced_values_read_back_and_replace_every_earlier_value() {
+        let _keys = hold_test_keys();
         let key = unique_key("values");
         assert_eq!(read_current_user_values(&key).unwrap(), None);
         write_current_user_string(&key, "Stale", "left over").unwrap();
@@ -250,6 +266,7 @@ mod tests {
         assert_eq!(read_current_user_values(&key).unwrap(), Some(values));
         delete_tree(Hive::CurrentUser, View::Default, &key).unwrap();
         assert_eq!(read_current_user_values(&key).unwrap(), None);
+        remove_test_parent_if_empty();
     }
 
     #[test]
