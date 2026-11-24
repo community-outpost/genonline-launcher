@@ -487,8 +487,7 @@ pub struct LaunchInputs<'a> {
 /// Whether the game folder offers the test environment (the client selector's visibility): the
 /// configured test executable is a valid name and exists. An invalid name means no test client.
 pub fn has_test_client(game_dir: &Path, clients: &ClientsConfig) -> bool {
-    checked_client_exe(&clients.test.exe)
-        .is_ok_and(|exe| game_dir.join(exe).is_file())
+    checked_client_exe(&clients.test.exe).is_ok_and(|exe| game_dir.join(exe).is_file())
 }
 
 /// The client a launch starts: the test client when it is installed and chosen, else the live one.
@@ -1190,10 +1189,7 @@ mod tests {
     }
 
     /// The two clients with the given executables and Easy Anti-Cheat launchers.
-    fn clients(
-        live: (&str, Option<&str>),
-        test: (&str, Option<&str>),
-    ) -> ClientsConfig {
+    fn clients(live: (&str, Option<&str>), test: (&str, Option<&str>)) -> ClientsConfig {
         let one = |(exe, eac): (&str, Option<&str>)| ClientConfig {
             exe: exe.into(),
             eac_launcher: eac.map(Into::into),

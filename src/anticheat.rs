@@ -1,10 +1,9 @@
 //! Anti-cheat provider availability (`AntiCheatProviderSelectionService`, porting spec section 7).
 
-use crate::settings::json::{
-    ANTICHEAT_EASY, ANTICHEAT_GENERALS_ONLINE, is_built_in_anticheat_value,
-    is_easy_anticheat_value,
-};
 use crate::detect::Game;
+use crate::settings::json::{
+    ANTICHEAT_EASY, ANTICHEAT_GENERALS_ONLINE, is_built_in_anticheat_value, is_easy_anticheat_value,
+};
 use std::{fs, path::Path};
 
 /// The folders of the Easy Anti-Cheat plugin under `plugins/`, newest name first: the renamed
