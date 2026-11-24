@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! cargo run --release --example publish -- --stage <stage folder> --game zerohour|generals \
-//!     --release <id> --out <bucket copy> [--channel test|live] [--sequence N] [--key <secret key file>]
+//!     --release <id> --out <bucket copy> [--channel test|live] [--sequence N] [--key <secret key file>] //!     [--replay-exe-crc <crc> --replay-build-time <time> [--replay-compatible-crcs <crc,...>]]
 //! cargo run --release --example publish -- keygen --out <name>
 //! cargo run --release --example publish -- retail-media --retail <retail game folder> --into <stage folder>
 //! ```
@@ -72,6 +72,41 @@ fn retail_media_files(args: &[String]) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// The replay identity of `--replay-exe-crc <crc> --replay-build-time <time>
+/// [--replay-compatible-crcs <crc,crc,...>]`, the values the built client reports: the exe CRC it
+/// writes into replays, its build time ("2026-11-23T18:57:51" or "Nov 23 2026 18:57:51") and the
+/// other exe CRCs it plays. None of them: no identity.
+fn replay_identity(
+    args: &[String],
+) -> Result<Option<generals_online_prototype::replays::ReplayIdentity>, Box<dyn Error>> {
+    use generals_online_prototype::replays::{BuildTime, ReplayIdentity, parse_crc};
+    let crc = |text: &str| parse_crc(text).ok_or_else(|| format!("not a CRC: {text}"));
+    let (written, built, compatible) = (
+        option(args, "--replay-exe-crc"),
+        option(args, "--replay-build-time"),
+        option(args, "--replay-compatible-crcs"),
+    );
+    let (Some(written), Some(built)) = (written.as_deref(), built.as_deref()) else {
+        if written.is_some() || built.is_some() || compatible.is_some() {
+            return Err("--replay-exe-crc and --replay-build-time go together".into());
+        }
+        return Ok(None);
+    };
+    Ok(Some(ReplayIdentity {
+        exe_crc: crc(written)?,
+        compatible_exe_crcs: compatible
+            .as_deref()
+            .unwrap_or("")
+            .split([',', ';'])
+            .filter(|part| !part.trim().is_empty())
+            .map(crc)
+            .collect::<Result<_, _>>()?,
+        build_time: BuildTime::parse_iso(built)
+            .or_else(|| BuildTime::find(built))
+            .ok_or_else(|| format!("not a build time: {built}"))?,
+    }))
+}
+
 fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let game = match required(args, "--game")?.as_str() {
         "zerohour" => Game::ZeroHour,
@@ -91,6 +126,7 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         PathBuf::from(required(args, "--out")?),
     );
     let release = required(args, "--release")?;
+    let replay = replay_identity(args)?;
     let secret = option(args, "--key")
         .map(|path| -> Result<minisign::SecretKey, Box<dyn Error>> {
             Ok(
@@ -113,6 +149,7 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
             stage: &stage,
             out: &out,
             sequence,
+            replay,
         },
         secret.is_some().then_some(&sign),
     )?;

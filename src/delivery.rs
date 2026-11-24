@@ -259,6 +259,10 @@ pub struct Manifest {
     pub game: String,
     pub release: String,
     pub files: Vec<FileEntry>,
+    /// What the client writes into its replays and which replays it plays. Optional: launchers
+    /// before it ignore the field, and a release without it is matched by the legacy catalog only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replay: Option<crate::replays::ReplayIdentity>,
 }
 
 /// What an install did.
@@ -559,6 +563,7 @@ pub fn install(
         release: pointer.release.clone(),
         sequence: pointer.sequence,
         files: manifest.files.clone(),
+        replay: manifest.replay.clone(),
     };
     let mut pending = Vec::new();
     let mut linked = 0;

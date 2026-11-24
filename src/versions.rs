@@ -40,6 +40,9 @@ pub struct Index {
     /// The sequence of the pointer that named the release.
     pub sequence: u64,
     pub files: Vec<FileEntry>,
+    /// The replay identity of the release's manifest, so a kept version can play its replays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replay: Option<crate::replays::ReplayIdentity>,
 }
 
 impl Index {
@@ -526,6 +529,7 @@ mod tests {
                 .iter()
                 .map(|(path, content)| entry(path, content))
                 .collect(),
+            replay: None,
         }
         .write(&folder)
         .unwrap();

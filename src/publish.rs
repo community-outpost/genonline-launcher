@@ -28,6 +28,8 @@ pub struct Request<'a> {
     pub out: &'a Path,
     /// The pointer's sequence. Without it the current one plus one, or 1 for a new channel.
     pub sequence: Option<u64>,
+    /// What the client writes into its replays and which replays it plays, from the build.
+    pub replay: Option<crate::replays::ReplayIdentity>,
 }
 
 /// What a publish wrote.
@@ -211,6 +213,7 @@ pub fn publish(request: &Request, sign: Option<Sign>) -> Result<Published, Publi
         game: machine.to_owned(),
         release: request.release.to_owned(),
         files: entries.clone(),
+        replay: request.replay.clone(),
     })
     .map_err(io::Error::other)?;
     let manifest_path = version

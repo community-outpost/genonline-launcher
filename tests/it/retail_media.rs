@@ -241,6 +241,7 @@ fn the_publisher_leaves_the_retail_files_out_and_says_which() {
             stage: &stage,
             out: &out,
             sequence: None,
+            replay: None,
         },
         None,
     )

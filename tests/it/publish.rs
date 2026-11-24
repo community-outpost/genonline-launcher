@@ -78,6 +78,7 @@ fn request<'a>(stage: &'a Path, out: &'a Path, release: &'a str) -> Request<'a> 
         stage,
         out,
         sequence: None,
+        replay: None,
     }
 }
 
@@ -145,6 +146,57 @@ fn a_published_stage_folder_installs_again_through_the_launcher_code() {
             "{relative}"
         );
     }
+    // Published without a replay identity: the manifest has no field and the index none.
+    let index = generals_online_prototype::versions::Index::read(
+        &installed_to.join("versions").join(&installed.version),
+    )
+    .unwrap();
+    assert_eq!(index.replay, None);
+}
+
+/// The replay identity rides in the signed manifest and lands in the version's index.
+#[test]
+fn a_replay_identity_is_published_and_kept_with_the_installed_version() {
+    use generals_online_prototype::replays::{BuildTime, ReplayIdentity};
+    let (dir, key) = (tempfile::tempdir().unwrap(), Key::generate());
+    let stage = stage(dir.path());
+    let out = dir.path().join("bucket");
+    let identity = ReplayIdentity {
+        exe_crc: 0x09E0_84C5,
+        compatible_exe_crcs: vec![0x3B6F_B2CF, 0xF6A4_221B, 0xC418_1EB9],
+        build_time: BuildTime::parse_iso("2026-11-23T18:57:51").unwrap(),
+    };
+    publish::publish(
+        &Request {
+            replay: Some(identity.clone()),
+            ..request(&stage, &out, "r1")
+        },
+        Some(&|data| key.sign(data)),
+    )
+    .unwrap();
+    let manifest = fs::read_to_string(out.join("v1/releases/zerohour/r1/manifest.json")).unwrap();
+    assert!(manifest.contains(r#""exe_crc": "09E084C5""#), "{manifest}");
+    let installed_to = dir.path().join("zerohour");
+    let installed = delivery::install(
+        &DirBucket(&out),
+        &ContentKeys::parse(&[key.public()]).unwrap(),
+        Game::ZeroHour,
+        Channel::Test,
+        &Target {
+            root: &installed_to,
+            floor: 0,
+            retail: None,
+            inside_retail: false,
+        },
+        &Cancel::new(),
+        &|_, _| {},
+    )
+    .unwrap();
+    let index = generals_online_prototype::versions::Index::read(
+        &installed_to.join("versions").join(&installed.version),
+    )
+    .unwrap();
+    assert_eq!(index.replay, Some(identity));
 }
 
 #[test]

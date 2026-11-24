@@ -569,6 +569,7 @@ mod tests {
             release: "r1".into(),
             sequence: 1,
             files: Vec::new(),
+            replay: None,
         }
         .write(&version)
         .unwrap();
