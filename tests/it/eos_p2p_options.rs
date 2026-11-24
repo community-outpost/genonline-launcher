@@ -6,7 +6,7 @@ use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::{cell::RefCell, rc::Rc};
 
-slint::include_modules!();
+use generals_online_prototype::ui::*;
 
 const EOS_P2P: &str = "EOS P2P";
 const HINT: &str =

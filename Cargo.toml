@@ -15,6 +15,12 @@ publish = false
 name = "genonline_launcher"
 path = "src/main.rs"
 
+# The slow integration tests stay out of `cargo test`; `cargo test --test slow` runs them.
+[[test]]
+name = "slow"
+path = "tests/slow/main.rs"
+test = false
+
 [dependencies]
 # Already in the tree through Slint; decodes the TGA map previews (src/maps.rs).
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "tga"] }

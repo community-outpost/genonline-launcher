@@ -10,7 +10,7 @@ use slint::{
 };
 use std::{cell::Cell, rc::Rc};
 
-slint::include_modules!();
+use generals_online_prototype::ui::*;
 
 /// The game rail at the start edge, the full height; the title bar, the hero and Options are
 /// beside it.

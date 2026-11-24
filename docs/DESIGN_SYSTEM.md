@@ -28,7 +28,7 @@ the component catalogue (`api/search/_cards.json`: one-line purpose and prop lis
 Astryx states four ideas (components over primitives, semantic tokens over hardcoded values,
 theme-agnostic code, open internals) and eight rules. These are the ones that apply to a Slint
 desktop UI, each with its Slint form and a check a test can make, in the style of the existing
-`elide_is_only_used_for_values` test in `tests/home_layout.rs` (a static scan of `ui/**/*.slint`)
+`elide_is_only_used_for_values` test in `tests/slow/home_layout.rs` (a static scan of `ui/**/*.slint`)
 and the layout checks of `every_home_state_fits_in_every_language` (testing backend).
 
 | # | Rule (from Astryx) | Slint form | Enforceable check |
@@ -39,7 +39,7 @@ and the layout checks of `every_home_state_fits_in_every_language` (testing back
 | P4 | Dense data is rows (List / Item, Table), not Cards; Card is for widgets, galleries, settings groups or a hard boundary. | Options rows and installer review lines are `Item` rows in a `List` inside a `Section`; `Card` only for choice cards and the home widgets. | Scan: no `Card` (or `Plate`) whose direct child is a `for` of `Card`s ("card soup"), and no `Card` inside a `Card`. |
 | P5 | No decorative Badge: Badge for counts and enumerated states, StatusDot or Token for status and metadata. | Three components, three jobs (see 3.6 and conflict C1). | Scan: `Badge { text: ... }` must take its text from an enumerated-state property or a count, never a free literal (hard to scan fully; review item). |
 | P6 | One lead per region, one primary action; rank by weight and colour, not size. Two text colours for content (primary, secondary), nothing dimmer. | `Button { variant: primary; }` at most once per region; secondary text uses `color-text-secondary`, never a smaller size. | Testing backend: per screen state, count visible buttons whose `accessible-description` contains the variant (or a Rust-side fixture count) and assert at most one primary. Scan: `color-text-disabled` only inside system components' disabled states. |
-| P7 | The container owns padding; one content line per region; tight vs generous gaps; one control size per row. | `Section`/`Layout` carry the padding token; rows (`Item`) carry their own small inset. | Testing backend: in each Options row, all controls share one height; every label in a region starts at the same `x` (mirrored for RTL), the check `tests/home_layout.rs` already makes for the panel. |
+| P7 | The container owns padding; one content line per region; tight vs generous gaps; one control size per row. | `Section`/`Layout` carry the padding token; rows (`Item`) carry their own small inset. | Testing backend: in each Options row, all controls share one height; every label in a region starts at the same `x` (mirrored for RTL), the check `tests/slow/home_layout.rs` already makes for the panel. |
 | P8 | Motion only where it explains a change; never on high-frequency hovers beyond the fast band; honour reduced motion. | `animate` reads `Tokens.duration-*` and `Tokens.ease-*`; a `Tokens.reduce-motion` flag set from Rust zeroes them. | Scan: every `animate` uses a `Tokens.duration-*` value. Unit: with `reduce-motion` on, capture equals the final frame. |
 | P9 | Every interactive control is reachable by keyboard and draws the shared focus ring. | System controls contain a `FocusScope` and draw the ring from the `focus-*` tokens. | Testing backend: Tab through each screen and assert every element with role button / switch / checkbox / radio-button / tab / slider / combobox gets focus. Gap today: `Switch`, `Segmented`, `SideNavItem` have no `FocusScope`. |
 | P10 | Messages never truncate; only values may elide with a tooltip. | Unchanged: `overflow: elide` only with `// value` (Astryx `maxLines` + `hasTruncateTooltip`). | Existing `elide_is_only_used_for_values`. Add: an elided value shows its full text in a `Tooltip`. |
@@ -551,7 +551,7 @@ change where the phase says so, and every phase keeps `cargo test` green.
 **Phase 2: installer.** Stepper in the rail; `ScreenLayout` with one primary in the footer;
 language / anti-cheat / game cards -> `SelectableCard` with arrow keys; chips -> Badge / Token (C1);
 Review and Ready -> `Section` + `List`; `ErrorPlate` -> `Banner` (error). Checks:
-`tests/installer_chrome.rs` and `tests/installer_flow.rs` pass with the same roles and labels
+`tests/it/installer_chrome.rs` and `tests/slow/installer_flow.rs` pass with the same roles and labels
 (radio-button cards, "Detected" as description); new `installer_layout` test like
 `every_home_state_fits_in_every_language` (every step, four languages, texts inside their region,
 no overlap, at most one primary); the raw-hex ratchet for `installer.slint` reaches 0; screenshots
@@ -561,7 +561,7 @@ of every step in `en` and `ar` reviewed.
 `Token`; `HeaderTab`/`TabBar` -> `TabList`; `RailTip` -> `Tooltip`; patch notes and client card ->
 `Card` (none elevation), `ClientMenu` -> `DropdownMenu`; play bar keeps the `hero` button and the
 bevel. Radar and key art stay `Art`, with reduced motion stopping the sweep. Checks:
-`tests/home_layout.rs` and `tests/home_chrome.rs` unchanged and passing; ratchet for
+`tests/slow/home_layout.rs` and `tests/it/home_chrome.rs` unchanged and passing; ratchet for
 `launcher.slint` reaches 0 outside `// art`; home captures of every `home_fixture` state.
 
 **Phase 4: Options.** `SettingRow` -> `Item` (+ `Field` for inputs), section titles per C2,

@@ -8,7 +8,7 @@ use slint::{
     platform::{Key, PointerEventButton, WindowEvent},
 };
 
-slint::include_modules!();
+use generals_online_prototype::ui::*;
 
 fn platform() {
     slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(

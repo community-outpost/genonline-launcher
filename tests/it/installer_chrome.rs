@@ -6,7 +6,7 @@ use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use slint::ComponentHandle;
 use std::{cell::Cell, rc::Rc};
 
-slint::include_modules!();
+use generals_online_prototype::ui::*;
 
 fn platform() {
     slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(

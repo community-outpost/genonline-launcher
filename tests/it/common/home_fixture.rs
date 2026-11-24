@@ -1,5 +1,5 @@
 //! The states of the launcher home as fixtures: shared by the screenshot example
-//! (`examples/capture.rs`) and the layout tests (`tests/home_layout.rs`), both of which include it
+//! (`examples/capture.rs`) and the layout tests (`tests/slow/home_layout.rs`), both of which include it
 //! with `#[path]` and define the compiled `App` in their crate root.
 
 #![allow(dead_code)]

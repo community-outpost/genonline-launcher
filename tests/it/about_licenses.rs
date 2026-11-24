@@ -7,7 +7,7 @@ use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::{cell::RefCell, rc::Rc};
 
-slint::include_modules!();
+use generals_online_prototype::ui::*;
 
 fn start() -> App {
     slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(

@@ -1,3 +1,4 @@
+use generals_online_prototype::ui::*;
 use generals_online_prototype::{
     Language,
     app_state::{AntiCheat, CommonFixes, FolderSource, Game, IniFix, ReadyItem, ReadyStep},
@@ -18,7 +19,6 @@ use generals_online_prototype::{
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::{path::PathBuf, time::Duration};
-slint::include_modules!();
 
 #[path = "../tests/it/common/home_fixture.rs"]
 mod home_fixture;

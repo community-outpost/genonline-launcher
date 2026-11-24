@@ -1,5 +1,5 @@
 //! Generals Online launcher (see `docs/PORTING_SPEC.md` and `docs/PORT_STATUS.md`). This crate
-//! holds everything that is not UI; `main.rs` wires it to the Slint `App` component.
+//! holds the generated UI (`ui`) and everything else; `main.rs` wires the two together.
 
 pub mod acl;
 pub mod anticheat;
@@ -54,6 +54,13 @@ pub mod single_instance;
 mod testutil;
 pub mod text;
 pub mod tls;
+/// The launcher UI generated from `ui/app.slint`. It lives here so the app, the integration tests
+/// and the examples share one compiled copy. The library's own unit tests leave it out, since
+/// none of them draws the UI.
+#[cfg(not(test))]
+pub mod ui {
+    slint::include_modules!();
+}
 pub mod unelevated;
 pub mod uninstall;
 pub mod updater;

@@ -5,7 +5,7 @@
 //! cargo run --example third_party_notices
 //! ```
 //!
-//! Run it after changing dependencies; `tests/third_party_notices.rs` fails while the file is out
+//! Run it after changing dependencies; `tests/slow/third_party_notices.rs` fails while the file is out
 //! of date. The packages are the normal (not build or dev) dependencies of the launcher for its
 //! two release targets, without proc-macro crates (they run in the compiler and are not part of the
 //! executable). Each package's license files are copied as they are; packages that share a text are

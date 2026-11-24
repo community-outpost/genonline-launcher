@@ -14,9 +14,9 @@ use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use slint::ComponentHandle;
 use std::path::Path;
 
-slint::include_modules!();
+use generals_online_prototype::ui::*;
 
-#[path = "common/home_fixture.rs"]
+#[path = "../it/common/home_fixture.rs"]
 mod home_fixture;
 use home_fixture::{HomeFixture, apply_home, home_states};
 

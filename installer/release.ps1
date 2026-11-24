@@ -144,9 +144,13 @@ if (-not $SkipTests) {
     Push-Location $project
     try {
         Invoke-Native 'cargo fmt --check' { cargo fmt --check }
-        Invoke-Native 'cargo clippy' { cargo clippy -j $Jobs --all-targets -- -D warnings }
+        Invoke-Native 'cargo clippy' { cargo clippy -j $Jobs --all-targets --test slow -- -D warnings }
         Invoke-Native "cargo +$Toolchain test (Windows 7 target)" {
             cargo "+$Toolchain" test -j 2 -Z build-std --target i686-win7-windows-msvc
+        }
+        # A release also runs the slow integration tests, which `cargo test` leaves out.
+        Invoke-Native "cargo +$Toolchain test --test slow (Windows 7 target)" {
+            cargo "+$Toolchain" test -j 2 -Z build-std --target i686-win7-windows-msvc --test slow
         }
     }
     finally { Pop-Location }

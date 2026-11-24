@@ -9,7 +9,7 @@ use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::{cell::Cell, rc::Rc};
 
-slint::include_modules!();
+use generals_online_prototype::ui::*;
 
 const WIDTH: f32 = 1120.;
 const HEIGHT: f32 = 700.;

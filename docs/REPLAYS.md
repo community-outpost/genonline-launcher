@@ -113,7 +113,7 @@ below `<retail>\Maps` and `<retail>\GeneralsOnlineGameData` to the client's own 
 opens, attributes and searches, in both the ANSI and the wide forms), and answers the Documents
 folder of `SHGetSpecialFolderPath`, `SHGetFolderPath` and `SHGetKnownFolderPath` with the sandbox.
 Without the sandbox settings it refuses to load, so the client never starts outside it.
-`tests/it/legacy_player.rs` runs the player with a stand-in client (`legacy_player/probe.cpp`)
+`tests/slow/legacy_player.rs` runs the player with a stand-in client (`legacy_player/probe.cpp`)
 that does what the client does at start; a real legacy client is not started by the tests.
 
 `build.rs` needs the 32-bit MSVC tools for this. A host without them (the Linux cross-build of

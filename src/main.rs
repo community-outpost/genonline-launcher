@@ -53,7 +53,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-slint::include_modules!();
+use generals_online_prototype::ui::*;
 
 mod library_ui;
 mod mods_ui;

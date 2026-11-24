@@ -22,7 +22,7 @@
 //! never a path read from the registry. A data root that does not look like ours
 //! ([`check_data_root`]) refuses the whole uninstall. Junctions and symbolic links inside it are
 //! removed as links; what they point to is never entered (`std::fs::remove_dir_all` opens every
-//! entry without following reparse points; `tests/uninstall.rs` checks it with a junction).
+//! entry without following reparse points; `tests/slow/uninstall.rs` checks it with a junction).
 //!
 //! Never touched: the retail game folder, the Documents data folder, `HKCU\Software\GeneralsOnline`.
 
