@@ -186,7 +186,7 @@ export component ProgressBar inherits Rectangle {
 
 // Green live dot with a 2s ping ring.
 export component LiveDot inherits Rectangle {
-    private property <float> phase: Math.mod(animation-tick() / 2s, 1.0);
+    private property <float> phase: Math.mod(Theme.clock() / 2s, 1.0);
     width: 18px;
     height: 18px;
     Rectangle {

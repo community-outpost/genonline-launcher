@@ -25,7 +25,7 @@ export component Switch inherits Rectangle {
             root.toggled(!root.checked);
         }
     }
-    animate background { duration: 150ms; }
+    animate background { duration: Theme.duration-fast; }
 
     Rectangle {
         y: 3px;
@@ -34,7 +34,7 @@ export component Switch inherits Rectangle {
         height: 14px;
         border-radius: 7px;
         background: root.checked ? Theme.ink : Theme.muted;
-        animate x { duration: 150ms; }
+        animate x { duration: Theme.duration-fast; }
     }
     TouchArea {
         enabled: root.enabled;

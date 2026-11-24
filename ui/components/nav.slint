@@ -64,7 +64,7 @@ export component SideNavItem inherits Rectangle {
     height: 34px;
     private property <color> tone: root.current ? Theme.tan : (touch.has-hover ? Theme.text : Theme.muted);
     background: root.current ? Theme.tan-10 : (touch.has-hover ? Theme.tan-04 : transparent);
-    animate background { duration: 120ms; }
+    animate background { duration: Theme.duration-fast-min; }
 
     if root.current: Rectangle {
         x: Locale.start-x(0px, self.width, parent.width);
@@ -126,7 +126,7 @@ export component Segmented inherits Rectangle {
             property <int> i: Locale.rtl ? root.options.length - 1 - pos : pos;
             border-radius: 4px;
             background: i == root.index ? Theme.tan-14 : (seg-touch.has-hover ? Theme.tan-08 : transparent);
-            animate background { duration: 150ms; }
+            animate background { duration: Theme.duration-fast; }
             Text {
                 text: root.options[i];
                 width: parent.width;

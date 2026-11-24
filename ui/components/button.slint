@@ -40,8 +40,8 @@ export component GoButton inherits Rectangle {
             : (root.lit ? Theme.tan-10 : transparent);
         border-width: root.kind == "outline" ? 1.5px : 0px;
         border-color: root.lit ? Theme.tan : Theme.tan-ring;
-        animate background { duration: 150ms; }
-        animate border-color { duration: 150ms; }
+        animate background { duration: Theme.duration-fast; }
+        animate border-color { duration: Theme.duration-fast; }
 
         content := IconLabel {
             pad: root.pad;

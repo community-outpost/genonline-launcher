@@ -2,7 +2,7 @@
 //! `ui/components/window.slint`); this wires its drag region, Minimise and Close to the winit
 //! window. The window cannot be resized or maximised.
 
-use crate::{App, Chrome, Prefs};
+use crate::{App, Chrome, Prefs, Theme};
 use generals_online_prototype::log;
 use slint::{
     CloseRequestResponse, ComponentHandle,
@@ -194,8 +194,72 @@ pub fn close_action(stage: i32, launcher_view: i32, unapplied_changes: bool) -> 
     }
 }
 
+/// Whether Windows plays animations in windows: Settings > Accessibility > Visual effects >
+/// Animation effects (`SPI_GETCLIENTAREAANIMATION`, Windows Vista and later). Animations stay on
+/// when the setting cannot be read.
+#[cfg(windows)]
+fn animations_enabled() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+    };
+    let mut enabled = 1i32;
+    // SAFETY: the action writes one BOOL to the pointer, which stays valid for the call.
+    let ok = unsafe {
+        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut enabled).cast(), 0)
+    };
+    ok == 0 || enabled != 0
+}
+
+#[cfg(not(windows))]
+fn animations_enabled() -> bool {
+    true
+}
+
+/// How often the launcher reads the animation setting again while it runs.
+const ANIMATION_SETTING_POLL: std::time::Duration = std::time::Duration::from_secs(2);
+
+thread_local! {
+    /// The timer that follows the animation setting; it lives as long as the UI thread.
+    static ANIMATION_TIMER: slint::Timer = slint::Timer::default();
+}
+
+/// Turns the launcher's animations off while Windows has them off, and follows a change of the
+/// setting while the launcher runs. The winit backend does not pass `WM_SETTINGCHANGE` on, so the
+/// setting is read again every [`ANIMATION_SETTING_POLL`].
+fn follow_animation_setting(ui: &App) {
+    let apply = |ui: &App| {
+        let reduce = !animations_enabled();
+        let theme = ui.global::<Theme>();
+        if theme.get_reduce_motion() != reduce {
+            log::info(
+                "Window",
+                if reduce {
+                    "Animations off (Windows setting)"
+                } else {
+                    "Animations on"
+                },
+            );
+            theme.set_reduce_motion(reduce);
+        }
+    };
+    apply(ui);
+    let weak = ui.as_weak();
+    ANIMATION_TIMER.with(|timer| {
+        timer.start(
+            slint::TimerMode::Repeated,
+            ANIMATION_SETTING_POLL,
+            move || {
+                if let Some(ui) = weak.upgrade() {
+                    apply(&ui);
+                }
+            },
+        );
+    });
+}
+
 pub fn wire(ui: &App) {
     follow_screen_scale(ui);
+    follow_animation_setting(ui);
     let chrome = ui.global::<Chrome>();
     let weak = ui.as_weak();
     chrome.on_drag(move || {

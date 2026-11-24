@@ -194,11 +194,18 @@ band; panels and dialogs the medium band; tooltips, menus and hover cards may va
 animation; an exit mirrors its entrance; nothing waits for an animation before it accepts input.
 
 Reduced motion: Astryx components change at once when the OS asks for less motion. Slint 1.18 has
-no reduced-motion query (assumption, verify), so Rust reads the Windows setting
-(`SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION)`; availability on Windows 7 to verify) and sets
-`Tokens.reduce-motion`; every `duration-*` then resolves to 0 ms. The radar sweep and the live-dot
-ping are continuous decoration: they stop (static sweep) under reduced motion. Astryx exempts only
-busy indicators (Spinner, Skeleton) from tempo, not from the user's setting.
+no reduced-motion query, so Rust reads the Windows setting (Accessibility > Visual effects >
+Animation effects, `SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION)`, Windows Vista and later) and
+sets `Theme.reduce-motion`; every `Theme.duration-*` then resolves to 0 ms. The winit backend does
+not pass `WM_SETTINGCHANGE` on, so `window_ui::follow_animation_setting` reads the setting again
+every 2 seconds and a change applies while the launcher runs. The radar sweep, the radar blips and
+the live-dot pings are continuous decoration: they read `Theme.clock()`, which stands still under
+reduced motion. Astryx exempts only busy indicators (Spinner, Skeleton) from tempo, not from the
+user's setting.
+
+Implemented: hovers and highlights use `duration-fast` (150 ms) or `duration-fast-min` (110 ms);
+the home and the Options view, and each Options page when its tab is chosen, fade in over
+`duration-medium-min` (265 ms) with an ease-out curve and accept input at once.
 
 ### 2.7 Typography
 

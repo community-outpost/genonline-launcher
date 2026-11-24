@@ -16,6 +16,20 @@ export global Theme {
         return root.joined-script ? 0px : spacing;
     }
 
+    // Windows asks for no animations (Accessibility > Visual effects > Animation effects off):
+    // every duration below is 0 and the continuous decoration stands still. Set by the launcher.
+    in-out property <bool> reduce-motion: false;
+    // Motion (DESIGN_SYSTEM 2.6): the fast band for hovers and highlights, the medium band for
+    // pages and views.
+    out property <duration> duration-fast-min: root.reduce-motion ? 0ms : 110ms;
+    out property <duration> duration-fast: root.reduce-motion ? 0ms : 150ms;
+    out property <duration> duration-medium-min: root.reduce-motion ? 0ms : 265ms;
+    // The animation clock of the continuous decoration (radar sweep, pings): stopped under
+    // reduced motion, which also keeps the window from redrawing for it.
+    public pure function clock() -> duration {
+        return root.reduce-motion ? 0ms : animation-tick();
+    }
+
     out property <length> pill-height: 32px;
     out property <length> radius-sm: 2px;
     out property <length> radius-md: 4px;

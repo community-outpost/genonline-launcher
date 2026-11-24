@@ -91,7 +91,7 @@ component RailTile inherits Rectangle {
         border-radius: 4px;
         background: root.current ? Theme.panel-3 : (touch.has-hover && root.enabled ? Theme.surface : transparent);
         opacity: !root.enabled ? 0.45 : 1;
-        animate background { duration: 150ms; }
+        animate background { duration: Theme.duration-fast; }
         // The emblems are pre-scaled to 72 px (2x) with an area filter, so drawing them at 36 px
         // only halves them (ui/assets/games/README.md). The games that are not current are muted.
         if root.icon == "": Image {
@@ -312,7 +312,7 @@ component LivePill inherits Rectangle {
     // Shown instead of the counters ("Checking…", "Online services unavailable").
     in property <string> note;
     in property <bool> checking;
-    private property <float> phase: Math.mod(animation-tick() / 1.2s, 1.0);
+    private property <float> phase: Math.mod(Theme.clock() / 1.2s, 1.0);
     // The width of the row below, from hidden twins of its texts (the row exists twice).
     width: 28px + 8px + 10px + (root.has-stats
         ? m-players.preferred-width + 4px + m-online.preferred-width + 10px + 1px + 10px
@@ -391,7 +391,7 @@ component DiscordPill inherits Rectangle {
     accessible-label: @tr("Discord");
     accessible-description: @tr("Join us on Discord");
     accessible-action-default => { root.clicked(); }
-    animate background { duration: 150ms; }
+    animate background { duration: Theme.duration-fast; }
     // The row gets the pill's inner width: a layout without one takes the pill's full width, which
     // centres the icon and the text 14 px too far to the end and runs the text into the edge.
     row := IconLabel {
@@ -429,7 +429,7 @@ component LauncherUpdateNotice inherits Rectangle {
     accessible-label: root.text;
     accessible-enabled: root.enabled;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
-    animate background, border-color { duration: 150ms; }
+    animate background, border-color { duration: Theme.duration-fast; }
     row := IconLabel {
         x: 14px;
         width: parent.width - 28px;
@@ -782,7 +782,7 @@ component ClientSelector inherits Rectangle {
     accessible-enabled: root.enabled;
     accessible-expanded: root.open;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
-    animate background, border-color { duration: 150ms; }
+    animate background, border-color { duration: Theme.duration-fast; }
     Image {
         x: Locale.start-x(12px, self.width, parent.width);
         y: (parent.height - self.height) / 2;
@@ -926,7 +926,7 @@ component PlayButton inherits Rectangle {
     accessible-label: root.text;
     accessible-enabled: root.enabled;
     accessible-action-default => { root.clicked(); }
-    animate background { duration: 150ms; }
+    animate background { duration: Theme.duration-fast; }
     Rectangle {
         y: touch.pressed && root.enabled ? 1px : 0px;
         IconLabel {
@@ -1385,6 +1385,10 @@ export component LauncherScreen inherits FocusScope {
         height: root.height - root.top-height;
         background: Theme.hero;
         clip: true;
+        // Fades in when the home comes back from Options; input is accepted at once.
+        opacity: 0;
+        init => { self.opacity = 1; }
+        animate opacity { duration: Theme.duration-medium-min; easing: ease-out; }
         // The radar side: everything but the column.
         property <length> area-x: Locale.rtl ? 0px : root.panel-width;
         property <length> area-width: self.width - root.panel-width;
@@ -1571,6 +1575,10 @@ export component LauncherScreen inherits FocusScope {
     }
 
     if root.launcher-view == 1: OptionsView {
+        // Fades in over the home; input is accepted at once.
+        opacity: 0;
+        init => { self.opacity = 1; }
+        animate opacity { duration: Theme.duration-medium-min; easing: ease-out; }
         x: root.content-x;
         width: root.content-width;
         y: root.top-height;

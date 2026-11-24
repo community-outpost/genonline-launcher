@@ -107,6 +107,10 @@ component ScrollColumn inherits Rectangle {
     private property <length> bar-width: 6px;
     private property <length> bar-inset: 4px;
     private property <bool> overflows: flick.content-height > flick.height + 1px;
+    // Each page is made when its tab is chosen and fades in; input is accepted at once.
+    opacity: 0;
+    init => { self.opacity = 1; }
+    animate opacity { duration: Theme.duration-medium-min; easing: ease-out; }
     // The Flickable clips its own content; the bar is drawn past the end of the column.
     flick := Flickable {
         x: 0px;

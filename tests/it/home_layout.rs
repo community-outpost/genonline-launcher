@@ -134,6 +134,9 @@ fn show(app: &App, state: &HomeFixture, language: Language, sandbox: bool) -> Ho
     language.select_for_slint();
     app.global::<Theme>()
         .set_joined_script(language.joins_letters());
+    // The mock clock never advances, so each rendering is checked as its final frame: with the
+    // fade-ins off, as under the Windows setting.
+    app.global::<Theme>().set_reduce_motion(true);
     app.global::<Locale>().set_rtl(language.is_rtl());
     app.window()
         .set_size(slint::LogicalSize::new(WIDTH, HEIGHT));

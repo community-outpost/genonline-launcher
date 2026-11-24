@@ -13,7 +13,7 @@ export component Field inherits Rectangle {
     border-radius: 4px;
     border-width: input.has-focus ? 2px : 1px;
     border-color: root.invalid ? Theme.danger : (input.has-focus ? Theme.tan : Theme.line);
-    animate border-color { duration: 150ms; }
+    animate border-color { duration: Theme.duration-fast; }
 
     input := TextInput {
         x: 14px;
@@ -62,7 +62,7 @@ export component Select inherits Rectangle {
     border-radius: 4px;
     border-width: focus.has-focus || touch.has-hover ? 1.5px : 1px;
     border-color: focus.has-focus ? Theme.tan : (touch.has-hover ? Theme.tan-ring : Theme.line);
-    animate border-color { duration: 150ms; }
+    animate border-color { duration: Theme.duration-fast; }
 
     Text {
         x: Locale.start-x(14px, self.width, parent.width);
@@ -194,8 +194,8 @@ export component Checkbox inherits Rectangle {
         border-width: 1.5px;
         border-color: root.checked ? Theme.tan : (touch.has-hover ? Theme.tan-ring : Theme.line);
         background: root.checked ? Theme.tan : Theme.ground;
-        animate background { duration: 150ms; }
-        animate border-color { duration: 150ms; }
+        animate background { duration: Theme.duration-fast; }
+        animate border-color { duration: Theme.duration-fast; }
         if root.checked: Icon {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;

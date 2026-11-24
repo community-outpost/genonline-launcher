@@ -113,7 +113,7 @@ export component DialogButton inherits Rectangle {
         background: root.primary ? (root.lit ? Theme.sand : Theme.tan) : (root.lit ? Theme.tan-10 : transparent);
         border-width: root.primary ? 0px : 1.5px;
         border-color: root.lit ? Theme.tan : Theme.tan-ring;
-        animate background { duration: 150ms; }
+        animate background { duration: Theme.duration-fast; }
         label := Text {
             text: root.text;
             horizontal-alignment: center;

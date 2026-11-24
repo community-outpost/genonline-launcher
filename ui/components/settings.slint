@@ -148,7 +148,7 @@ export component NumberBox inherits Rectangle {
     border-radius: 4px;
     border-width: input.has-focus ? 2px : 1px;
     border-color: input.has-focus ? Theme.tan : (touch.has-hover ? Theme.tan-ring : Theme.line);
-    animate border-color { duration: 150ms; }
+    animate border-color { duration: Theme.duration-fast; }
 
     init => { input.text = root.text; }
     changed text => {
@@ -266,7 +266,7 @@ export component Slider inherits Rectangle {
         background: Theme.sand;
         border-width: touch.pressed || focus.has-focus ? 3px : 2.5px;
         border-color: touch.has-hover || touch.pressed ? Theme.tan : Theme.ground;
-        animate border-color { duration: 120ms; }
+        animate border-color { duration: Theme.duration-fast-min; }
     }
     // The ring marks keyboard focus only (Tab), not the focus a click or drag leaves behind.
     private property <bool> keyboard-focus;
