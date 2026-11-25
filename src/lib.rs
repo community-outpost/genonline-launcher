@@ -2,6 +2,7 @@
 //! holds the generated UI (`ui`) and everything else; `main.rs` wires the two together.
 
 pub mod acl;
+pub mod adopt;
 pub mod anticheat;
 pub mod api;
 pub mod app_state;

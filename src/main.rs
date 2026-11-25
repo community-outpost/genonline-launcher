@@ -2046,7 +2046,28 @@ fn spawn_home_refresh(ui: &App, state: &State) {
 
 /// Switches to the launcher home: loads launcher.json, shows the real facts and starts the 1 s
 /// game-process timer.
+/// Moves a client that launcher 2026.11.1 installed flat into the version layout before the home
+/// reads it (`adopt`), unless the game runs.
+fn adopt_old_install(s: &Shared) {
+    if s.monitor.poll() {
+        return;
+    }
+    let saved = std::fs::read(s.paths.launcher_json())
+        .ok()
+        .and_then(|bytes| {
+            settings::json::LauncherSettingsFile::parse(&String::from_utf8_lossy(&bytes)).ok()
+        })
+        .map_or(Channel::Live, |settings| settings.channel());
+    let live = delivery::read_live_games(&layout::live_feed_file(&s.paths));
+    generals_online_prototype::adopt::adopt_all(
+        &s.paths,
+        |game| s.session.folder(game),
+        |game| generals_online_prototype::adopt::adopted_channel(saved, live.contains(&game)),
+    );
+}
+
 fn enter_launcher(ui: &App, state: &State) {
+    adopt_old_install(&state.borrow());
     {
         let mut s = state.borrow_mut();
         let game_dir = PathBuf::from(&s.session.game_directory);

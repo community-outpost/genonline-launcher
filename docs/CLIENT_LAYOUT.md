@@ -65,6 +65,19 @@ When the player picks a folder for a game (for example the retail folder) the ga
 
 **Staging (S15).** A download is written to `<file>.gdl` on the same volume, its hash and signature are checked there, and the last step is one atomic replace (`MoveFileEx` with replace). A leftover `.gdl` is a partial download and resumes from its size. A running exe is renamed to `.old`, the `.gdl` is renamed into place and the `.old` is deleted at the next start. At start the launcher deletes stale `.gdl` and `.old` files. Nothing of the launcher ends in `.big`, a BIG data pack the launcher installs is stored under a `.gpk` name.
 
+## Adopting a 2026.11.1 install
+
+Launcher 2026.11.1 installed a game's client straight into its game folder and named the release in
+`<local root>\<game>.release.json` ({"release", "sequence"}). Before the home reads its state, and
+not while the game runs, the launcher adopts such a folder (`adopt`): it moves the client files
+into `versions\genonline_<game>@<release>\` (through `<name>.adopt` and one rename, with an index
+of their hashes), points the channel folder at it, writes `<game>.install.json` and removes the old
+marker last. Nothing is downloaded or deleted; `custom\`, the layout's own folders and unfinished
+downloads stay where they are, and a stop at any step is finished on the next start. The channel
+is test, the only one that installed the new client in 2026.11.1, unless the launcher was on live
+while `live-feed.json` listed the game. Easy Anti-Cheat's files move with the client, so the
+channel folder is their root as for any install.
+
 ## Settings (S12, S13)
 
 The launcher may write any ordinary key of `settings.client.json`, but only while the game is not running, with a temp file and a rename. The game preserves keys it does not know. The launcher writes `network.environment` (`live` or `test`), `plugins.anticheat`, `data.include` and `data.exclude`, and the retail folder per game. A file next to the exe is not used.
