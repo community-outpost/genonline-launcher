@@ -1766,7 +1766,9 @@ pub fn gather_home(
         client_release,
         legacy_release: facts.release,
         patch: facts.patch,
-        patch_enabled: version::community_patch_enabled(settings.as_ref()),
+        // The new client loads the patch from its own data packs (`data.include`), never the
+        // legacy file in Documents, so that file's state asks for no repair there.
+        patch_enabled: !new_client && version::community_patch_enabled(settings.as_ref()),
         anticheat_provider: provider,
         anticheat_available: available,
         anticheat_installed: anticheat::installed(&anticheat_dir),
@@ -3253,6 +3255,12 @@ mod tests {
         );
         assert_eq!(home.release, None);
         assert_eq!(home.patch, PatchStatus::Missing);
+        // The new client does not read the legacy patch file: its absence asks for no repair.
+        assert!(!home.patch_enabled);
+        assert!(!version::community_patch_repair_recommended(
+            &home.patch,
+            home.patch_enabled
+        ));
         assert_eq!(home.anticheat_provider, "goanticheat");
         assert!(!home.anticheat_available);
         // No settings.json: Easy Anti-Cheat is off, so no launcher file is expected.
