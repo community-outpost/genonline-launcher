@@ -1525,8 +1525,9 @@ fn spawn_update(ui: &App, state: &State, repair: bool) {
         // Until it is looked at, a kept download stays kept.
         set_keep(kept.clone());
         let client = client.ok_or_else(|| UpdateError::Download("no HTTP client".into()))?;
-        let game_dir =
-            game_dir.ok_or_else(|| UpdateError::InvalidArguments("no game folder".into()))?;
+        let game_dir = game_dir.ok_or(UpdateError::NoGameFolder)?;
+        // Before the download: the helper cannot update an unknown folder.
+        prepare::require_target(&game_dir)?;
         if process::is_game_running(table.as_ref()) {
             return Err(UpdateError::GameRunning);
         }
@@ -2085,6 +2086,17 @@ fn adopt_old_install(s: &Shared) {
 }
 
 fn enter_launcher(ui: &App, state: &State) {
+    {
+        let mut s = state.borrow_mut();
+        let saved = s.paths.install_store().get();
+        let required = s.updater.installation_discovery.validation_file.clone();
+        if s.session.fill_game_directory(saved, &required) {
+            log::info(
+                "Startup",
+                "The Zero Hour folder comes from the saved install path",
+            );
+        }
+    }
     adopt_old_install(&state.borrow());
     remove_old_replay_player(&state.borrow());
     {

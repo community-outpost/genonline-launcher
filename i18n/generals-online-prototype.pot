@@ -1002,6 +1002,10 @@ msgid "The Visual C++ runtime is up to date."
 msgstr ""
 
 #: src/text.rs
+msgid "The Zero Hour folder is not known. Choose it in Options and try again."
+msgstr ""
+
+#: src/text.rs
 msgid "The disk is full. Free up some space and try again."
 msgstr ""
 

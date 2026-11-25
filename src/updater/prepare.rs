@@ -502,6 +502,7 @@ pub fn start_helper_with_runtime(
     elevator: &dyn Elevator,
     updates_root: &Path,
 ) -> Result<(), UpdateError> {
+    require_target(target)?;
     let request = ApplyRequest {
         staging: prepared.staging.clone(),
         target: target.to_path_buf(),
@@ -551,6 +552,7 @@ pub fn start_update_helper(
     elevator: &dyn Elevator,
     updates_root: &Path,
 ) -> Result<(), UpdateError> {
+    require_target(launch.target)?;
     let request = ApplyRequest {
         staging: prepared.staging.clone(),
         target: launch.target.to_path_buf(),
@@ -572,6 +574,15 @@ pub fn start_update_helper(
         args.extend(helper::set_aside_journal_arguments());
     }
     launch_helper(prepared, &args, elevator, updates_root, true)
+}
+
+/// Refuses an update without a game folder before the helper starts: it would fail at its
+/// arguments with nothing the player can act on.
+pub fn require_target(target: &Path) -> Result<(), UpdateError> {
+    if target.as_os_str().is_empty() {
+        return Err(UpdateError::NoGameFolder);
+    }
+    Ok(())
 }
 
 /// The request the launcher applies itself (`inprocess`) for a prepared update: the same one the
@@ -725,6 +736,27 @@ mod tests {
             *self.0.lock().unwrap() = args.to_vec();
             Ok(())
         }
+    }
+
+    #[test]
+    fn the_helper_never_starts_without_a_game_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let prepared = Prepared {
+            staging: dir.path().join("Updates").join("staging"),
+            helper: dir.path().join("helper").join("genonline_launcher.exe"),
+            identity: "100126_QFE6".into(),
+        };
+        let (docs, exe) = (dir.path().join("docs"), dir.path().join("launcher.exe"));
+        let elevator = Recording::default();
+        let error = start_update_helper(
+            &prepared,
+            &launch(Path::new(""), &docs, &exe),
+            &elevator,
+            &dir.path().join("Updates"),
+        )
+        .unwrap_err();
+        assert!(matches!(error, UpdateError::NoGameFolder), "{error:?}");
+        assert!(elevator.0.lock().unwrap().is_empty(), "the helper started");
     }
 
     fn launch<'a>(game: &'a Path, docs: &'a Path, exe: &'a Path) -> UpdateHelper<'a> {

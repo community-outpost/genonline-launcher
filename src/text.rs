@@ -1503,6 +1503,11 @@ pub fn update_error_text(error: &UpdateError, language: Language) -> String {
             free = format_mb(*free, language)
         ),
         UpdateError::DiskFull(_) => disk_full_text(language).to_owned(),
+        UpdateError::NoGameFolder => tr!(
+            language,
+            "The Zero Hour folder is not known. Choose it in Options and try again."
+        )
+        .to_owned(),
         other => format!(
             "{}: {other}",
             tr!(language, "The update could not be installed")

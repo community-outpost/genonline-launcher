@@ -1019,6 +1019,10 @@ msgid "The Visual C++ runtime is up to date."
 msgstr "بيئة تشغيل ⁦Visual C++⁩ محدّثة."
 
 #: src/text.rs
+msgid "The Zero Hour folder is not known. Choose it in Options and try again."
+msgstr "مجلد Zero Hour غير معروف. اختره في الإعدادات ثم حاول مرة أخرى."
+
+#: src/text.rs
 msgid "The disk is full. Free up some space and try again."
 msgstr "القرص ممتلئ. حرّر بعض المساحة ثم حاول مرة أخرى."
 

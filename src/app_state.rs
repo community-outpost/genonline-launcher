@@ -674,6 +674,24 @@ impl Session {
         }
     }
 
+    /// Fills an empty Zero Hour folder from the saved install path (`saved`) while that folder
+    /// still holds the game, so the legacy client keeps the folder it updates and starts from.
+    /// Returns whether the folder was filled.
+    pub fn fill_game_directory(&mut self, saved: Option<String>, validation_file: &str) -> bool {
+        if !self.game_directory.is_empty() {
+            return false;
+        }
+        let Some(folder) = saved
+            .as_deref()
+            .and_then(detect::normalize_directory)
+            .filter(|folder| detect::has_game_installation(folder, validation_file))
+        else {
+            return false;
+        };
+        self.game_directory = folder.to_string_lossy().into_owned();
+        true
+    }
+
     /// `game` will be set up: it has a folder and is not switched off.
     pub fn is_on(&self, game: Game) -> bool {
         self.folder(game).is_some() && !self.setup(game).skipped
@@ -1868,6 +1886,65 @@ mod tests {
     #[test]
     fn first_frame_is_setup() {
         assert_eq!(Session::default().stage, Stage::Welcome);
+    }
+
+    /// Launcher 2026.11.3 opened the home with no Zero Hour folder while the saved install path
+    /// held the Steam game, so the legacy update started the helper without `--target`.
+    #[test]
+    fn the_legacy_update_request_targets_the_saved_zero_hour_folder() {
+        use crate::updater::{
+            apply::{ApplyRequest, Mode},
+            helper::{self, HelperCommand},
+        };
+        let zero_hour = game();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let updater = updater();
+        let saved = zero_hour.path().to_string_lossy().into_owned();
+        paths.install_store().set(&saved).unwrap();
+        let mut session = Session::launcher(Language::English, String::new());
+
+        assert!(session.fill_game_directory(
+            paths.install_store().get(),
+            &updater.installation_discovery.validation_file
+        ));
+        let launcher = LauncherState::load(&paths, PathBuf::from(&session.game_directory), &[]);
+        assert_eq!(launcher.game_dir, zero_hour.path());
+
+        let request = ApplyRequest {
+            staging: scratch.path().join("Updates").join("staging"),
+            target: launcher.game_dir.clone(),
+            documents: paths.documents_data().to_path_buf(),
+            version: "100126_QFE6".into(),
+            install_eac: false,
+            install_eos: false,
+            mode: Mode::Interactive,
+        };
+        let args = helper::apply_arguments_with_runtime(
+            &request,
+            Path::new("genonline_launcher.exe"),
+            7,
+            None,
+            true,
+            None,
+        );
+        match helper::parse(&args).unwrap() {
+            HelperCommand::Apply { request, .. } => {
+                assert!(!request.target.as_os_str().is_empty());
+                assert_eq!(request.target, zero_hour.path());
+            }
+            other => panic!("not an apply: {other:?}"),
+        }
+
+        // A folder already in use is kept, and a saved path without the game fills nothing.
+        assert!(!session.fill_game_directory(Some("elsewhere".into()), "W3DZH.big"));
+        let mut empty = Session::launcher(Language::English, String::new());
+        let gone = tempfile::tempdir().unwrap();
+        assert!(!empty.fill_game_directory(
+            Some(gone.path().to_string_lossy().into_owned()),
+            "W3DZH.big"
+        ));
+        assert!(empty.game_directory.is_empty());
     }
 
     #[test]
