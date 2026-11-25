@@ -75,7 +75,14 @@ user data folder's for the player's), as the game's `populateMapListbox` does. A
 player's that the cache does not list yet is shown, since the game would then set the flag from its
 start positions. On the retail Steam data that is 64 of 150 official Zero Hour maps and 23 of 55
 Generals maps (2026-11-25); the campaign, challenge and test maps no longer show. Replays still
-find their map among all of them. The thumbnail is the map's own preview `<name>.tga`, shrunk to 72 px (`maps::thumbnail`);
+find their map among all of them.
+
+Each page has a search and filters under its header, kept for the session (`Library` global,
+`library::select`). Replays: the words of the search must all appear in the file name, the players or
+the map; the period (any time, the last 7 or 30 days), the order (newest or oldest first) and
+"Plays here" (a client on this machine plays it). Maps: the name; official or custom, the number of
+start positions (from the game's `MapCache.ini`) and the order (by name, or most players first).
+The game is the rail's: each game keeps its replays and maps in its own user data folder. The thumbnail is the map's own preview `<name>.tga`, shrunk to 72 px (`maps::thumbnail`);
 a map without one shows the map glyph. On the development machine all 71 replays find their map
 and all 467 previews decode.
 

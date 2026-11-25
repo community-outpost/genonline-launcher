@@ -232,7 +232,7 @@ msgstr "Prüfung"
 msgid "No known client"
 msgstr "Kein bekannter Client"
 
-#: src/library.rs
+#: src/library.rs ui/screens/library.slint
 msgid "Official"
 msgstr "Offiziell"
 
@@ -1611,6 +1611,26 @@ msgstr[0] "offene Lobby"
 msgstr[1] "offene Lobbys"
 
 #: ui/screens/library.slint
+msgid "All maps"
+msgstr "Alle Karten"
+
+#: ui/screens/library.slint
+msgid "Any players"
+msgstr "Beliebig viele Spieler"
+
+#: ui/screens/library.slint
+msgid "Any time"
+msgstr "Beliebiger Zeitraum"
+
+#: ui/screens/library.slint
+msgid "By name"
+msgstr "Nach Name"
+
+#: ui/screens/library.slint ui/screens/settings-tabs.slint
+msgid "Custom"
+msgstr "Benutzerdefiniert"
+
+#: ui/screens/library.slint
 msgid "Delete"
 msgstr "Löschen"
 
@@ -1619,8 +1639,24 @@ msgid "Delete “{}”? It goes to the Recycle Bin."
 msgstr "„{}“ löschen? Es wird in den Papierkorb verschoben."
 
 #: ui/screens/library.slint
+msgid "Last 30 days"
+msgstr "Letzte 30 Tage"
+
+#: ui/screens/library.slint
+msgid "Last 7 days"
+msgstr "Letzte 7 Tage"
+
+#: ui/screens/library.slint
 msgid "Loading…"
 msgstr "Wird geladen…"
+
+#: ui/screens/library.slint
+msgid "Most players"
+msgstr "Meiste Spieler"
+
+#: ui/screens/library.slint
+msgid "Newest first"
+msgstr "Neueste zuerst"
 
 #: ui/screens/library.slint
 msgid "No maps found."
@@ -1630,9 +1666,29 @@ msgstr "Keine Karten gefunden."
 msgid "No replays yet. The game saves one after every match."
 msgstr "Noch keine Replays. Das Spiel speichert nach jedem Match eines."
 
+#: ui/screens/library.slint
+msgid "Nothing matches the search and the filters."
+msgstr "Nichts passt zur Suche und zu den Filtern."
+
+#: ui/screens/library.slint
+msgid "Oldest first"
+msgstr "Älteste zuerst"
+
 #: ui/screens/library.slint ui/screens/settings-tabs.slint
 msgid "Open folder"
 msgstr "Ordner öffnen"
+
+#: ui/screens/library.slint
+msgid "Plays here"
+msgstr "Hier abspielbar"
+
+#: ui/screens/library.slint
+msgid "Search maps"
+msgstr "Karten suchen"
+
+#: ui/screens/library.slint
+msgid "Search name, player or map"
+msgstr "Name, Spieler oder Karte suchen"
 
 #: ui/screens/library.slint
 msgid "{n} map"
@@ -1645,6 +1701,10 @@ msgid "{n} replay"
 msgid_plural "{n} replays"
 msgstr[0] "{n} Replay"
 msgstr[1] "{n} Replays"
+
+#: ui/screens/library.slint
+msgid "{} of {}"
+msgstr "{} von {}"
 
 #: ui/screens/options.slint
 msgid "About"
@@ -2029,10 +2089,6 @@ msgstr "Kampf-, Einheiten-, Menü- und Umgebungsgeräusche"
 #: ui/screens/settings-tabs.slint
 msgid "Controls"
 msgstr "Steuerung"
-
-#: ui/screens/settings-tabs.slint
-msgid "Custom"
-msgstr "Benutzerdefiniert"
 
 #: ui/screens/settings-tabs.slint
 msgid "Detail profile"

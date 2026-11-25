@@ -6,7 +6,7 @@ use crate::{App, Library, LibraryRow, State, set_text};
 use generals_online_prototype::{
     delivery::HttpBucket,
     layout, legacy_player,
-    library::{self, LegacyInputs, ReplayTarget, Row, Sources},
+    library::{self, LegacyInputs, Query, ReplayTarget, Row, Sort, Sources},
     log,
     process::SystemSpawner,
     replays, shell, text, tr,
@@ -20,6 +20,79 @@ const AREA: &str = "Library";
 thread_local! {
     /// The replays of the shown list, by row: what Play and Delete act on.
     static REPLAYS_SHOWN: RefCell<Vec<ReplayTarget>> = const { RefCell::new(Vec::new()) };
+    /// Every row of each page and its UI row, before the search and the filters.
+    static LOADED: RefCell<[(Vec<Row>, Vec<LibraryRow>); 2]> = RefCell::default();
+}
+
+/// The search and the filters page `page` shows now.
+fn query(library: &Library<'_>, page: i32) -> Query {
+    if page == REPLAYS {
+        Query {
+            text: library.get_replays_search().into(),
+            playable_only: library.get_replays_playable(),
+            within_days: match library.get_replays_period() {
+                1 => Some(7),
+                2 => Some(30),
+                _ => None,
+            },
+            sort: if library.get_replays_sort() == 1 {
+                Sort::Oldest
+            } else {
+                Sort::Newest
+            },
+            ..Query::default()
+        }
+    } else {
+        Query {
+            text: library.get_maps_search().into(),
+            official: match library.get_maps_kind() {
+                1 => Some(true),
+                2 => Some(false),
+                _ => None,
+            },
+            players: u32::try_from(library.get_maps_players())
+                .ok()
+                .filter(|index| *index > 0)
+                .map(|index| index + 1),
+            sort: if library.get_maps_sort() == 1 {
+                Sort::Players
+            } else {
+                Sort::Name
+            },
+            ..Query::default()
+        }
+    }
+}
+
+/// Shows the rows of page `page` that its search and its filters let pass.
+fn apply_filter(ui: &App, page: i32) {
+    let library = ui.global::<Library>();
+    let query = query(&library, page);
+    let now = chrono::Local::now().timestamp();
+    LOADED.with(|loaded| {
+        let loaded = loaded.borrow();
+        let (rows, ui_rows) = &loaded[usize::from(page != REPLAYS)];
+        let shown = library::select(rows, &query, now);
+        let model = ModelRc::new(VecModel::from(
+            shown
+                .iter()
+                .map(|index| ui_rows[*index].clone())
+                .collect::<Vec<_>>(),
+        ));
+        if page == REPLAYS {
+            REPLAYS_SHOWN.with(|targets| {
+                *targets.borrow_mut() = shown
+                    .iter()
+                    .filter_map(|index| rows[*index].replay.clone())
+                    .collect();
+            });
+            library.set_replays_total(rows.len() as i32);
+            library.set_replays(model);
+        } else {
+            library.set_maps_total(rows.len() as i32);
+            library.set_maps(model);
+        }
+    });
 }
 
 fn sources(state: &State) -> Option<Sources> {
@@ -56,11 +129,7 @@ fn to_ui(rows: &[Row]) -> Vec<LibraryRow> {
                 has_preview: preview.is_some(),
                 preview: preview.unwrap_or_default(),
                 is_replay: row.replay.is_some(),
-                can_play: row.replay.as_ref().is_some_and(|replay| {
-                    replay.client.is_some()
-                        || ((replay.legacy.is_some() || replay.retail)
-                            && legacy_player::available())
-                }),
+                can_play: row.playable,
             }
         })
         .collect()
@@ -92,15 +161,13 @@ fn load(ui: &App, state: &State, page: i32) {
         let _ = slint::invoke_from_event_loop(move || {
             let Some(ui) = weak.upgrade() else { return };
             let library = ui.global::<Library>();
-            let model = ModelRc::new(VecModel::from(to_ui(&rows)));
+            let ui_rows = to_ui(&rows);
+            LOADED
+                .with(|loaded| loaded.borrow_mut()[usize::from(page != REPLAYS)] = (rows, ui_rows));
+            apply_filter(&ui, page);
             if page == REPLAYS {
-                REPLAYS_SHOWN.with(|shown| {
-                    *shown.borrow_mut() = rows.into_iter().filter_map(|row| row.replay).collect();
-                });
-                library.set_replays(model);
                 library.set_replays_state(2);
             } else {
-                library.set_maps(model);
                 library.set_maps_state(2);
             }
         });
@@ -286,6 +353,12 @@ pub fn wire(ui: &App, state: &State) {
     });
     let shared = state.clone();
     library.on_open_folder(move |page| open_folder(&shared, page));
+    let weak = ui.as_weak();
+    library.on_filter(move |page| {
+        if let Some(ui) = weak.upgrade() {
+            apply_filter(&ui, page);
+        }
+    });
     let (weak, shared) = (ui.as_weak(), state.clone());
     library.on_play(move |index| {
         if let Some(ui) = weak.upgrade() {

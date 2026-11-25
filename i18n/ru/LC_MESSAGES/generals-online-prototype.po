@@ -233,7 +233,7 @@ msgstr "Проверка"
 msgid "No known client"
 msgstr "Нет известного клиента"
 
-#: src/library.rs
+#: src/library.rs ui/screens/library.slint
 msgid "Official"
 msgstr "Официальная"
 
@@ -1616,6 +1616,26 @@ msgstr[1] "открытых лобби"
 msgstr[2] "открытых лобби"
 
 #: ui/screens/library.slint
+msgid "All maps"
+msgstr "Все карты"
+
+#: ui/screens/library.slint
+msgid "Any players"
+msgstr "Любое число игроков"
+
+#: ui/screens/library.slint
+msgid "Any time"
+msgstr "За всё время"
+
+#: ui/screens/library.slint
+msgid "By name"
+msgstr "По названию"
+
+#: ui/screens/library.slint ui/screens/settings-tabs.slint
+msgid "Custom"
+msgstr "Своё"
+
+#: ui/screens/library.slint
 msgid "Delete"
 msgstr "Удалить"
 
@@ -1624,8 +1644,24 @@ msgid "Delete “{}”? It goes to the Recycle Bin."
 msgstr "Удалить «{}»? Он будет перемещён в корзину."
 
 #: ui/screens/library.slint
+msgid "Last 30 days"
+msgstr "Последние 30 дней"
+
+#: ui/screens/library.slint
+msgid "Last 7 days"
+msgstr "Последние 7 дней"
+
+#: ui/screens/library.slint
 msgid "Loading…"
 msgstr "Загрузка…"
+
+#: ui/screens/library.slint
+msgid "Most players"
+msgstr "Больше игроков"
+
+#: ui/screens/library.slint
+msgid "Newest first"
+msgstr "Сначала новые"
 
 #: ui/screens/library.slint
 msgid "No maps found."
@@ -1635,9 +1671,29 @@ msgstr "Карты не найдены."
 msgid "No replays yet. The game saves one after every match."
 msgstr "Повторов пока нет. Игра сохраняет повтор после каждого матча."
 
+#: ui/screens/library.slint
+msgid "Nothing matches the search and the filters."
+msgstr "Ничего не найдено по запросу и фильтрам."
+
+#: ui/screens/library.slint
+msgid "Oldest first"
+msgstr "Сначала старые"
+
 #: ui/screens/library.slint ui/screens/settings-tabs.slint
 msgid "Open folder"
 msgstr "Открыть"
+
+#: ui/screens/library.slint
+msgid "Plays here"
+msgstr "Воспроизводится здесь"
+
+#: ui/screens/library.slint
+msgid "Search maps"
+msgstr "Поиск карт"
+
+#: ui/screens/library.slint
+msgid "Search name, player or map"
+msgstr "Поиск по названию, игроку или карте"
 
 #: ui/screens/library.slint
 msgid "{n} map"
@@ -1652,6 +1708,10 @@ msgid_plural "{n} replays"
 msgstr[0] "{n} повтор"
 msgstr[1] "{n} повтора"
 msgstr[2] "{n} повторов"
+
+#: ui/screens/library.slint
+msgid "{} of {}"
+msgstr "{} из {}"
 
 #: ui/screens/options.slint
 msgid "About"
@@ -2036,10 +2096,6 @@ msgstr "Звуки боя, юнитов, интерфейса и окружен�
 #: ui/screens/settings-tabs.slint
 msgid "Controls"
 msgstr "Управление"
-
-#: ui/screens/settings-tabs.slint
-msgid "Custom"
-msgstr "Своё"
 
 #: ui/screens/settings-tabs.slint
 msgid "Detail profile"

@@ -145,6 +145,23 @@ export global Library {
     in property <string> maps-folder;
     // The result of the last Play or Delete when it failed; empty hides it.
     in property <string> message;
+    // The search and the filters of each page, kept while the launcher runs. Replays: the period
+    // (0 any time, 1 the last 7 days, 2 the last 30 days), the order (0 newest, 1 oldest first) and
+    // only the replays a client here plays. Maps: the kind (0 all, 1 official, 2 custom), the start
+    // positions (0 any, else that many plus one) and the order (0 name, 1 most players first).
+    in-out property <string> replays-search;
+    in-out property <int> replays-period;
+    in-out property <int> replays-sort;
+    in-out property <bool> replays-playable;
+    in-out property <string> maps-search;
+    in-out property <int> maps-kind;
+    in-out property <int> maps-players;
+    in-out property <int> maps-sort;
+    // The rows of a page before the search and the filters (the count in the header).
+    in property <int> replays-total;
+    in property <int> maps-total;
+    // A search or a filter of page 0 or 1 changed: Rust shows the rows that pass.
+    callback filter(int);
     // A page was opened: 0 Replays, 1 Maps. Rust loads its rows.
     callback opened(int);
     callback open-folder(int);

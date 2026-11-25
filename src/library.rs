@@ -29,6 +29,77 @@ pub struct Row {
     pub thumbnail: Option<Thumbnail>,
     /// A replay's file and the client that plays it; `None` for a map.
     pub replay: Option<ReplayTarget>,
+    /// What the search matches, lower case: the name, and for a replay its players and map.
+    pub search: String,
+    /// A replay's time (seconds since 1970), for the date filter and the order.
+    pub time: i64,
+    /// A replay a client on this machine plays.
+    pub playable: bool,
+    /// A map shipped with the game.
+    pub official: bool,
+    /// A map's start positions, 0 when the game's cache does not say.
+    pub players: u32,
+}
+
+/// The order of a page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Sort {
+    #[default]
+    Newest,
+    Oldest,
+    Name,
+    Players,
+}
+
+/// The search and the filters of a page. Every filter left at its default lets every row pass.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Query {
+    /// Words that must all appear in [`Row::search`], in any case.
+    pub text: String,
+    pub playable_only: bool,
+    /// Replays of the last this many days only.
+    pub within_days: Option<u32>,
+    /// Official maps only, or custom maps only.
+    pub official: Option<bool>,
+    /// Maps with this many start positions only.
+    pub players: Option<u32>,
+    pub sort: Sort,
+}
+
+/// The rows of `rows` that `query` lets pass, as indexes in the order it asks for. `now` is the
+/// current time in seconds since 1970.
+pub fn select(rows: &[Row], query: &Query, now: i64) -> Vec<usize> {
+    let words: Vec<String> = query
+        .text
+        .split_whitespace()
+        .map(str::to_lowercase)
+        .collect();
+    let mut shown: Vec<usize> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| {
+            words.iter().all(|word| row.search.contains(word.as_str()))
+                && (!query.playable_only || row.playable)
+                && query
+                    .within_days
+                    .is_none_or(|days| now - row.time <= i64::from(days) * 86_400)
+                && query
+                    .official
+                    .is_none_or(|official| row.official == official)
+                && query.players.is_none_or(|players| row.players == players)
+        })
+        .map(|(index, _)| index)
+        .collect();
+    let name = |index: &usize| rows[*index].title.to_lowercase();
+    match query.sort {
+        Sort::Newest => shown.sort_by_key(|index| std::cmp::Reverse(rows[*index].time)),
+        Sort::Oldest => shown.sort_by_key(|index| rows[*index].time),
+        Sort::Name => shown.sort_by_key(name),
+        Sort::Players => {
+            shown.sort_by_key(|index| (std::cmp::Reverse(rows[*index].players), name(index)))
+        }
+    }
+    shown
 }
 
 /// A replay and how it is played.
@@ -104,13 +175,13 @@ fn published_clients(sources: &Sources) -> Vec<PublishedClient> {
         .collect()
 }
 
-fn modified(path: &Path) -> String {
+/// A file's modification time as the rows show it, and in seconds since 1970.
+fn modified(path: &Path) -> (String, i64) {
     fs::metadata(path)
         .and_then(|meta| meta.modified())
         .map(|time| {
-            chrono::DateTime::<chrono::Local>::from(time)
-                .format("%Y-%m-%d %H:%M")
-                .to_string()
+            let time = chrono::DateTime::<chrono::Local>::from(time);
+            (time.format("%Y-%m-%d %H:%M").to_string(), time.timestamp())
         })
         .unwrap_or_default()
 }
@@ -209,17 +280,28 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
                 ),
                 Player::Unknown => (tr!(language, "No known client").to_owned(), "muted"),
             };
-            let detail = [header.players().join(", "), map_name, modified(path)]
+            let (date, time) = modified(path);
+            let title = path.file_stem()?.to_string_lossy().into_owned();
+            let search =
+                format!("{title} {} {map_name}", header.players().join(" ")).to_lowercase();
+            let detail = [header.players().join(", "), map_name, date]
                 .into_iter()
                 .filter(|part| !part.is_empty())
                 .collect::<Vec<_>>()
                 .join(" · ");
+            let playable = client.is_some()
+                || ((legacy.is_some() || retail) && crate::legacy_player::available());
             Some(Row {
-                title: path.file_stem()?.to_string_lossy().into_owned(),
+                title,
                 detail,
                 note,
                 tone,
                 thumbnail,
+                search,
+                time,
+                playable,
+                official: false,
+                players: 0,
                 replay: Some(ReplayTarget {
                     path: path.clone(),
                     client,
@@ -249,6 +331,11 @@ pub fn map_rows(sources: &Sources) -> Vec<Row> {
             },
             tone: if map.official { "muted" } else { "tan" },
             thumbnail: maps::thumbnail(&map.preview),
+            search: map.name.to_lowercase(),
+            time: 0,
+            playable: false,
+            official: map.official,
+            players: map.cache.map_or(0, |cache| cache.players),
             title: map.name,
             replay: None,
         })
@@ -400,6 +487,116 @@ pub fn plan_replay(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn row(
+        title: &str,
+        search: &str,
+        time: i64,
+        playable: bool,
+        official: bool,
+        players: u32,
+    ) -> Row {
+        Row {
+            title: title.into(),
+            detail: String::new(),
+            note: String::new(),
+            tone: "muted",
+            thumbnail: None,
+            replay: None,
+            search: search.into(),
+            time,
+            playable,
+            official,
+            players,
+        }
+    }
+
+    #[test]
+    fn the_search_and_the_filters_pick_and_order_the_rows() {
+        const DAY: i64 = 86_400;
+        let now = 100 * DAY;
+        let replays = [
+            row(
+                "Last Replay",
+                "last replay alice bob tansooo",
+                now - DAY,
+                true,
+                false,
+                0,
+            ),
+            row(
+                "Old",
+                "old alice carol alpine assault",
+                now - 40 * DAY,
+                false,
+                false,
+                0,
+            ),
+            row("Week", "week dave tansooo", now - 6 * DAY, true, false, 0),
+        ];
+        let pick = |query: Query| select(&replays, &query, now);
+        assert_eq!(pick(Query::default()), [0, 2, 1], "newest first");
+        assert_eq!(
+            pick(Query {
+                text: "ALICE".into(),
+                ..Query::default()
+            }),
+            [0, 1]
+        );
+        assert_eq!(
+            pick(Query {
+                text: "alice tansooo".into(),
+                ..Query::default()
+            }),
+            [0],
+            "every word must match"
+        );
+        assert_eq!(
+            pick(Query {
+                playable_only: true,
+                sort: Sort::Oldest,
+                ..Query::default()
+            }),
+            [2, 0]
+        );
+        assert_eq!(
+            pick(Query {
+                within_days: Some(7),
+                ..Query::default()
+            }),
+            [0, 2]
+        );
+        let maps = [
+            row("Tournament Desert", "tournament desert", 0, false, true, 2),
+            row("Alpine Assault", "alpine assault", 0, false, true, 4),
+            row("My Map", "my map", 0, false, false, 4),
+        ];
+        let pick = |query: Query| select(&maps, &query, now);
+        assert_eq!(
+            pick(Query {
+                sort: Sort::Name,
+                ..Query::default()
+            }),
+            [1, 2, 0]
+        );
+        assert_eq!(
+            pick(Query {
+                official: Some(false),
+                sort: Sort::Name,
+                ..Query::default()
+            }),
+            [2]
+        );
+        assert_eq!(
+            pick(Query {
+                players: Some(4),
+                sort: Sort::Players,
+                ..Query::default()
+            }),
+            [1, 2],
+            "most players first, then by name"
+        );
+    }
 
     #[test]
     fn generals_keeps_its_user_data_beside_zero_hours() {

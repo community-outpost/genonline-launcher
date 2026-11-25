@@ -231,7 +231,7 @@ msgstr ""
 msgid "No known client"
 msgstr ""
 
-#: src/library.rs
+#: src/library.rs ui/screens/library.slint
 msgid "Official"
 msgstr ""
 
@@ -1610,6 +1610,26 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: ui/screens/library.slint
+msgid "All maps"
+msgstr ""
+
+#: ui/screens/library.slint
+msgid "Any players"
+msgstr ""
+
+#: ui/screens/library.slint
+msgid "Any time"
+msgstr ""
+
+#: ui/screens/library.slint
+msgid "By name"
+msgstr ""
+
+#: ui/screens/library.slint ui/screens/settings-tabs.slint
+msgid "Custom"
+msgstr ""
+
+#: ui/screens/library.slint
 msgid "Delete"
 msgstr ""
 
@@ -1618,7 +1638,23 @@ msgid "Delete “{}”? It goes to the Recycle Bin."
 msgstr ""
 
 #: ui/screens/library.slint
+msgid "Last 30 days"
+msgstr ""
+
+#: ui/screens/library.slint
+msgid "Last 7 days"
+msgstr ""
+
+#: ui/screens/library.slint
 msgid "Loading…"
+msgstr ""
+
+#: ui/screens/library.slint
+msgid "Most players"
+msgstr ""
+
+#: ui/screens/library.slint
+msgid "Newest first"
 msgstr ""
 
 #: ui/screens/library.slint
@@ -1629,8 +1665,28 @@ msgstr ""
 msgid "No replays yet. The game saves one after every match."
 msgstr ""
 
+#: ui/screens/library.slint
+msgid "Nothing matches the search and the filters."
+msgstr ""
+
+#: ui/screens/library.slint
+msgid "Oldest first"
+msgstr ""
+
 #: ui/screens/library.slint ui/screens/settings-tabs.slint
 msgid "Open folder"
+msgstr ""
+
+#: ui/screens/library.slint
+msgid "Plays here"
+msgstr ""
+
+#: ui/screens/library.slint
+msgid "Search maps"
+msgstr ""
+
+#: ui/screens/library.slint
+msgid "Search name, player or map"
 msgstr ""
 
 #: ui/screens/library.slint
@@ -1644,6 +1700,10 @@ msgid "{n} replay"
 msgid_plural "{n} replays"
 msgstr[0] ""
 msgstr[1] ""
+
+#: ui/screens/library.slint
+msgid "{} of {}"
+msgstr ""
 
 #: ui/screens/options.slint
 msgid "About"
@@ -2027,10 +2087,6 @@ msgstr ""
 
 #: ui/screens/settings-tabs.slint
 msgid "Controls"
-msgstr ""
-
-#: ui/screens/settings-tabs.slint
-msgid "Custom"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint

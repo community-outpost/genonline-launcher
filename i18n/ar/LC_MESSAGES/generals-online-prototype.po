@@ -236,7 +236,7 @@ msgstr "فحص"
 msgid "No known client"
 msgstr "لا يوجد عميل معروف"
 
-#: src/library.rs
+#: src/library.rs ui/screens/library.slint
 msgid "Official"
 msgstr "رسمية"
 
@@ -1631,6 +1631,26 @@ msgstr[4] "ردهة مفتوحة"
 msgstr[5] "ردهة مفتوحة"
 
 #: ui/screens/library.slint
+msgid "All maps"
+msgstr "كل الخرائط"
+
+#: ui/screens/library.slint
+msgid "Any players"
+msgstr "أي عدد من اللاعبين"
+
+#: ui/screens/library.slint
+msgid "Any time"
+msgstr "أي وقت"
+
+#: ui/screens/library.slint
+msgid "By name"
+msgstr "حسب الاسم"
+
+#: ui/screens/library.slint ui/screens/settings-tabs.slint
+msgid "Custom"
+msgstr "مخصص"
+
+#: ui/screens/library.slint
 msgid "Delete"
 msgstr "حذف"
 
@@ -1639,8 +1659,24 @@ msgid "Delete “{}”? It goes to the Recycle Bin."
 msgstr "حذف «{}»؟ سيُنقل إلى سلة المحذوفات."
 
 #: ui/screens/library.slint
+msgid "Last 30 days"
+msgstr "آخر 30 يومًا"
+
+#: ui/screens/library.slint
+msgid "Last 7 days"
+msgstr "آخر 7 أيام"
+
+#: ui/screens/library.slint
 msgid "Loading…"
 msgstr "جارٍ التحميل…"
+
+#: ui/screens/library.slint
+msgid "Most players"
+msgstr "الأكثر لاعبين"
+
+#: ui/screens/library.slint
+msgid "Newest first"
+msgstr "الأحدث أولًا"
 
 #: ui/screens/library.slint
 msgid "No maps found."
@@ -1650,9 +1686,29 @@ msgstr "لم يتم العثور على خرائط."
 msgid "No replays yet. The game saves one after every match."
 msgstr "لا توجد إعادات بعد. تحفظ اللعبة إعادة بعد كل مباراة."
 
+#: ui/screens/library.slint
+msgid "Nothing matches the search and the filters."
+msgstr "لا شيء يطابق البحث والمرشحات."
+
+#: ui/screens/library.slint
+msgid "Oldest first"
+msgstr "الأقدم أولًا"
+
 #: ui/screens/library.slint ui/screens/settings-tabs.slint
 msgid "Open folder"
 msgstr "فتح المجلد"
+
+#: ui/screens/library.slint
+msgid "Plays here"
+msgstr "تُشغَّل هنا"
+
+#: ui/screens/library.slint
+msgid "Search maps"
+msgstr "البحث في الخرائط"
+
+#: ui/screens/library.slint
+msgid "Search name, player or map"
+msgstr "ابحث عن اسم أو لاعب أو خريطة"
 
 #: ui/screens/library.slint
 msgid "{n} map"
@@ -1673,6 +1729,10 @@ msgstr[2] "إعادتان"
 msgstr[3] "{n} إعادات"
 msgstr[4] "{n} إعادة"
 msgstr[5] "{n} إعادة"
+
+#: ui/screens/library.slint
+msgid "{} of {}"
+msgstr "{} من {}"
 
 #: ui/screens/options.slint
 msgid "About"
@@ -2057,10 +2117,6 @@ msgstr "أصوات القتال والوحدات والواجهة والبيئة
 #: ui/screens/settings-tabs.slint
 msgid "Controls"
 msgstr "التحكم"
-
-#: ui/screens/settings-tabs.slint
-msgid "Custom"
-msgstr "مخصص"
 
 #: ui/screens/settings-tabs.slint
 msgid "Detail profile"

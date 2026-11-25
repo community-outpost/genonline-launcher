@@ -640,6 +640,33 @@ fn switching_the_page_tabs_moves_only_the_bar() {
 }
 
 #[test]
+fn the_filters_of_each_page_ask_for_their_rows_and_stay_for_the_session() {
+    let app = home();
+    let library = app.global::<Library>();
+    let asked = Rc::new(Cell::new(-1));
+    let seen = asked.clone();
+    library.on_filter(move |page| seen.set(page));
+    let (x, y) = centre(&element(&app, AccessibleRole::Tab, "Replays"));
+    click(&app, x, y);
+    slint::platform::update_timers_and_animations();
+    let (x, y) = centre(&element(&app, AccessibleRole::Checkbox, "Plays here"));
+    click(&app, x, y);
+    assert_eq!(asked.get(), 0);
+    assert!(library.get_replays_playable());
+    // The header counts what passes of what there is.
+    library.set_replays_total(5);
+    library.set_replays_state(2);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(texts_labelled(&app, "0 of 5").len(), 1);
+    // Leaving the page keeps the choice; Maps has its own filters.
+    let (x, y) = centre(&element(&app, AccessibleRole::Tab, "Maps"));
+    click(&app, x, y);
+    slint::platform::update_timers_and_animations();
+    assert!(elements(&app, AccessibleRole::Checkbox, "Plays here").is_empty());
+    assert!(library.get_replays_playable());
+}
+
+#[test]
 fn the_replays_and_maps_lists_scroll_and_show_a_scroll_bar() {
     use slint::{ModelRc, VecModel};
     let app = home();
