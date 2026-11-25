@@ -21,9 +21,11 @@ pub fn window_attributes(attributes: WindowAttributes) -> WindowAttributes {
     #[cfg(windows)]
     {
         use winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
+        // Files dropped on the window go to the Replays and Maps pages.
         attributes
             .with_undecorated_shadow(true)
             .with_corner_preference(CornerPreference::Round)
+            .with_drag_and_drop(true)
     }
     #[cfg(not(windows))]
     attributes
@@ -258,8 +260,15 @@ fn drag_ended(ui: &App) {
 
 /// Keeps the window right when it opens on, or moves to, a screen with another scaling or size:
 /// the window is drawn with the factor of that screen at the design size (see [`Follower`]).
-/// `focused` runs whenever the window gets the focus.
-fn follow_screen_scale(ui: &App, focused: impl Fn() + 'static) {
+/// Files dragged over the window and dropped on it.
+pub enum FileDrop {
+    Hovered,
+    Cancelled,
+    Dropped(std::path::PathBuf),
+}
+
+/// `focused` runs whenever the window gets the focus, `files` for files dragged onto it.
+fn follow_screen_scale(ui: &App, focused: impl Fn() + 'static, files: impl Fn(FileDrop) + 'static) {
     let weak = ui.as_weak();
     ui.window().on_winit_window_event(move |window, event| {
         let Some(ui) = weak.upgrade() else {
@@ -267,6 +276,9 @@ fn follow_screen_scale(ui: &App, focused: impl Fn() + 'static) {
         };
         match event {
             winit::event::WindowEvent::Focused(true) => focused(),
+            winit::event::WindowEvent::HoveredFile(_) => files(FileDrop::Hovered),
+            winit::event::WindowEvent::HoveredFileCancelled => files(FileDrop::Cancelled),
+            winit::event::WindowEvent::DroppedFile(path) => files(FileDrop::Dropped(path.clone())),
             winit::event::WindowEvent::Moved(_) => {
                 if let Some((screen, _)) = current(window) {
                     follow(&ui, |f| f.moved(screen));
@@ -407,9 +419,10 @@ fn follow_animation_setting(ui: &App) {
     });
 }
 
-/// Wires the window chrome; `focused` runs whenever the window gets the focus.
-pub fn wire(ui: &App, focused: impl Fn() + 'static) {
-    follow_screen_scale(ui, focused);
+/// Wires the window chrome; `focused` runs whenever the window gets the focus, `files` for files
+/// dragged onto it.
+pub fn wire(ui: &App, focused: impl Fn() + 'static, files: impl Fn(FileDrop) + 'static) {
+    follow_screen_scale(ui, focused, files);
     follow_animation_setting(ui);
     let chrome = ui.global::<Chrome>();
     let weak = ui.as_weak();

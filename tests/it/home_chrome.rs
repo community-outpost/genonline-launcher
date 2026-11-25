@@ -640,6 +640,54 @@ fn switching_the_page_tabs_moves_only_the_bar() {
 }
 
 #[test]
+fn maps_of_the_player_can_be_deleted_and_both_pages_add_files() {
+    use slint::{ModelRc, VecModel};
+    let app = home();
+    let library = app.global::<Library>();
+    let map = |title: &str, can_delete: bool| LibraryRow {
+        title: title.into(),
+        can_delete,
+        ..Default::default()
+    };
+    library.set_maps(ModelRc::new(VecModel::from(vec![
+        map("Alpine Assault", false),
+        map("Mine", true),
+    ])));
+    library.set_maps_total(2);
+    library.set_maps_state(2);
+    let (deleted, added) = (Rc::new(Cell::new(-1)), Rc::new(Cell::new(-1)));
+    let seen = deleted.clone();
+    library.on_delete_map(move |index| seen.set(index));
+    let seen = added.clone();
+    library.on_add(move |page| seen.set(page));
+    let (x, y) = centre(&element(&app, AccessibleRole::Tab, "Maps"));
+    click(&app, x, y);
+    slint::platform::update_timers_and_animations();
+    // Only the player's map offers Delete, and it asks first.
+    let deletes = elements(&app, AccessibleRole::Button, "Delete");
+    assert_eq!(deletes.len(), 1);
+    let (x, y) = centre(&deletes[0]);
+    click(&app, x, y);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(deleted.get(), -1);
+    let confirm = elements(&app, AccessibleRole::Button, "Delete");
+    let (x, y) = centre(confirm.last().unwrap());
+    click(&app, x, y);
+    assert_eq!(deleted.get(), 1);
+    let (x, y) = centre(&element(&app, AccessibleRole::Button, "Add maps"));
+    click(&app, x, y);
+    assert_eq!(added.get(), 1);
+    // Files dragged over the window: the list says where they go.
+    library.set_dropping(true);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(
+        texts_labelled(&app, "Drop replays or maps to add them").len(),
+        1
+    );
+    library.set_dropping(false);
+}
+
+#[test]
 fn the_filters_of_each_page_ask_for_their_rows_and_stay_for_the_session() {
     let app = home();
     let library = app.global::<Library>();
@@ -834,6 +882,7 @@ fn the_replays_page_lists_its_rows_with_the_map_thumbnail() {
         can_play: preview.is_some(),
         preview: preview.unwrap_or_default(),
         is_replay: true,
+        can_delete: true,
     };
     library.set_replays(ModelRc::new(VecModel::from(vec![
         row("Last Replay", Some(thumbnail)),
@@ -936,6 +985,7 @@ fn capture_the_replays_and_maps_pages_with_real_data() {
                         preview: preview.unwrap_or_default(),
                         is_replay: row.replay.is_some(),
                         can_play: row.replay.as_ref().is_some_and(|r| r.client.is_some()),
+                        can_delete: row.deletable.is_some(),
                     }
                 })
                 .collect::<Vec<_>>(),

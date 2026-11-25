@@ -162,6 +162,11 @@ export global Library {
     in property <int> maps-total;
     // A search or a filter of page 0 or 1 changed: Rust shows the rows that pass.
     callback filter(int);
+    // Add on page 0 or 1 (a file picker), Delete of the map of this row of the Maps list, and
+    // files dragged over the window (the page shows where they go).
+    callback add(int);
+    callback delete-map(int);
+    in property <bool> dropping;
     // A page was opened: 0 Replays, 1 Maps. Rust loads its rows.
     callback opened(int);
     callback open-folder(int);

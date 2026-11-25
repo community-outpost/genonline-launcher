@@ -82,7 +82,24 @@ Each page has a search and filters under its header, kept for the session (`Libr
 the map; the period (any time, the last 7 or 30 days), the order (newest or oldest first) and
 "Plays here" (a client on this machine plays it). Maps: the name; official or custom, the number of
 start positions (from the game's `MapCache.ini`) and the order (by name, or most players first).
-The game is the rail's: each game keeps its replays and maps in its own user data folder. The thumbnail is the map's own preview `<name>.tga`, shrunk to 72 px (`maps::thumbnail`);
+The game is the rail's: each game keeps its replays and maps in its own user data folder.
+
+**Add** on each page opens a file picker, and files dragged onto the window while Replays or Maps
+is open are added too (winit's `DroppedFile`, with a highlight while they hover; `imports`). A
+replay must read as one (its header) and goes into the `Replays` folder of its game: Generals when
+its INI CRC is a Generals data set, else Zero Hour. A map is a `.map` file with the files beside it,
+a map folder, or a zip file that holds one map; the map file must start as a map does (`CkMp`,
+`EAR`, `ZL<n>`). It goes into its own folder of the rail game's `Maps`, through a hidden staging
+folder and one rename. A name in use gets ` (2)` and on, never an overwrite; a renamed map's own
+files take the new name, since the game finds `<folder>\<folder>.map`. From a zip file only the
+map's folder is taken, without subfolders, and a name that leaves the archive is skipped.
+
+**Delete** on a map of the player's moves its whole folder to the Recycle Bin after the same
+question as a replay (`shell::recycle_folder`). Official maps have no Delete, and neither have the
+quick match maps the launcher installed (the `documents` entries below `Maps` of the inventory in
+the game folder, which the Managed maps check reads); their rows say "Quick match map". The
+launcher keeps no map cache of its own; the game drops a deleted map from its `MapCache.ini` at
+its next start. The thumbnail is the map's own preview `<name>.tga`, shrunk to 72 px (`maps::thumbnail`);
 a map without one shows the map glyph. On the development machine all 71 replays find their map
 and all 467 previews decode.
 

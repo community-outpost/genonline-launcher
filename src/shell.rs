@@ -67,17 +67,37 @@ pub fn open_url(url: &str) -> io::Result<()> {
 /// nothing is asked or shown (the launcher asks first).
 #[cfg(windows)]
 pub fn recycle_file(path: &Path) -> io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::UI::Shell::{
-        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, SHFILEOPSTRUCTW,
-        SHFileOperationW,
-    };
     if !std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()) {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
             "The file does not exist",
         ));
     }
+    recycle(path)
+}
+
+/// Moves a folder with everything in it to the Recycle Bin, like [`recycle_file`]. A link is never
+/// followed: only a real folder is moved.
+#[cfg(windows)]
+pub fn recycle_folder(path: &Path) -> io::Result<()> {
+    if !std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
+        || crate::junction::is_link(path)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "The folder does not exist",
+        ));
+    }
+    recycle(path)
+}
+
+#[cfg(windows)]
+fn recycle(path: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::{
+        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, SHFILEOPSTRUCTW,
+        SHFileOperationW,
+    };
     let absolute = std::path::absolute(path)?;
     // A list of paths ending with an empty one: two NULs.
     let from: Vec<u16> = absolute.as_os_str().encode_wide().chain([0, 0]).collect();

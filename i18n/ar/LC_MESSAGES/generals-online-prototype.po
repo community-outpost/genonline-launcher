@@ -245,12 +245,24 @@ msgid "Plays with {release}"
 msgstr "تعمل مع {release}"
 
 #: src/library.rs
+msgid "Quick match map"
+msgstr "خريطة المباراة السريعة"
+
+#: src/library.rs
 msgid "Your map"
 msgstr "خريطتك"
 
 #: src/library_ui.rs
 msgid "Getting the {build} client ready…"
 msgstr "جارٍ تجهيز العميل {build}…"
+
+#: src/library_ui.rs
+msgid "Not a replay or a map the game can use: {names}"
+msgstr "ليست إعادة أو خريطة يمكن للعبة استخدامها: {names}"
+
+#: src/library_ui.rs
+msgid "The map could not be moved to the Recycle Bin."
+msgstr "تعذّر نقل الخريطة إلى سلة المحذوفات."
 
 #: src/library_ui.rs
 msgid "The replay could not be moved to the Recycle Bin."
@@ -1631,6 +1643,18 @@ msgstr[4] "ردهة مفتوحة"
 msgstr[5] "ردهة مفتوحة"
 
 #: ui/screens/library.slint
+msgid "Add"
+msgstr "إضافة"
+
+#: ui/screens/library.slint
+msgid "Add maps"
+msgstr "إضافة خرائط"
+
+#: ui/screens/library.slint
+msgid "Add replays"
+msgstr "إضافة إعادات"
+
+#: ui/screens/library.slint
 msgid "All maps"
 msgstr "كل الخرائط"
 
@@ -1657,6 +1681,10 @@ msgstr "حذف"
 #: ui/screens/library.slint
 msgid "Delete “{}”? It goes to the Recycle Bin."
 msgstr "حذف «{}»؟ سيُنقل إلى سلة المحذوفات."
+
+#: ui/screens/library.slint
+msgid "Drop replays or maps to add them"
+msgstr "أفلت الإعادات أو الخرائط هنا لإضافتها"
 
 #: ui/screens/library.slint
 msgid "Last 30 days"

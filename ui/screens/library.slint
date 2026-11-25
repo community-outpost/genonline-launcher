@@ -74,7 +74,7 @@ component LibraryItem inherits Rectangle {
     }
     private property <length> text-x: 72px + 16px;
     private property <length> note-width: min(note.preferred-width, 220px);
-    private property <length> actions-width: root.item.is-replay ? actions.preferred-width + 16px : 0px;
+    private property <length> actions-width: root.item.is-replay || root.item.can-delete ? actions.preferred-width + 16px : 0px;
     VerticalLayout {
         x: Locale.start-x(root.text-x, self.width, parent.width);
         width: parent.width - root.text-x - root.note-width - root.actions-width - 16px;
@@ -111,17 +111,17 @@ component LibraryItem inherits Rectangle {
     actions := HorizontalLayout {
         x: Locale.end-x(0px, self.width, parent.width);
         y: (parent.height - 30px) / 2;
-        width: root.item.is-replay ? self.preferred-width : 0px;
+        width: root.item.is-replay || root.item.can-delete ? self.preferred-width : 0px;
         height: 30px;
         spacing: 8px;
-        visible: root.item.is-replay;
+        visible: root.item.is-replay || root.item.can-delete;
         if root.item.is-replay && root.item.can-play: RowAction {
             text: @tr("Play");
             icon: "play";
             strong: true;
             clicked => { root.play(); }
         }
-        if root.item.is-replay: RowAction {
+        if root.item.can-delete: RowAction {
             text: @tr("Delete");
             clicked => { root.delete(); }
         }
@@ -143,7 +143,7 @@ export component LibraryView inherits Rectangle {
     private property <int> total: root.page == 0 ? Library.replays-total : Library.maps-total;
     // The row whose replay Delete asks about; -1 for none.
     in-out property <int> confirm: -1;
-    private property <bool> bar: root.confirm >= 0 || (root.page == 0 && Library.message != "");
+    private property <bool> bar: root.confirm >= 0 || Library.message != "";
     background: Theme.ground;
     // Fades in when opened; input is accepted at once.
     opacity: 0;
@@ -167,7 +167,7 @@ export component LibraryView inherits Rectangle {
             font-weight: 700;
         }
         Text {
-            x: Locale.end-x(open.width + 16px, self.width, parent.width);
+            x: Locale.end-x(open.width + add.width + 24px, self.width, parent.width);
             y: (parent.height - self.height) / 2;
             text: root.state == 1 ? @tr("Loading…")
                 : root.rows.length != root.total ? @tr("{} of {}", root.rows.length, root.total)
@@ -175,6 +175,31 @@ export component LibraryView inherits Rectangle {
                 : @tr("{n} map" | "{n} maps" % root.rows.length);
             color: Theme.muted;
             font-size: 13px;
+        }
+        add := Rectangle {
+            x: Locale.end-x(open.width + 8px, self.width, parent.width);
+            y: (parent.height - self.height) / 2;
+            width: add-label.preferred-width + 28px;
+            height: 30px;
+            border-radius: 4px;
+            border-width: 1.5px;
+            border-color: add-touch.has-hover ? Theme.tan : Theme.tan-ring;
+            background: add-touch.has-hover ? Theme.tan-10 : transparent;
+            accessible-role: button;
+            accessible-label: root.page == 0 ? @tr("Add replays") : @tr("Add maps");
+            accessible-action-default => { Library.add(root.page); }
+            animate background, border-color { duration: Theme.duration-fast; }
+            add-label := IconLabel {
+                icon: "download";
+                tint: Theme.tan;
+                text: @tr("Add");
+                font-size: 14px;
+                font-weight: 700;
+            }
+            add-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Library.add(root.page); }
+            }
         }
         open := Rectangle {
             x: Locale.end-x(0px, self.width, parent.width);
@@ -345,6 +370,27 @@ export component LibraryView inherits Rectangle {
         }
     }
 
+    // While files are dragged over the window: where they go.
+    if Library.dropping: Rectangle {
+        x: list.x;
+        y: list.y;
+        width: list.width;
+        height: list.height;
+        border-radius: Theme.radius-md;
+        border-width: 2px;
+        border-color: Theme.tan;
+        background: Theme.ground.with-alpha(0.85);
+        Text {
+            width: parent.width - 48px;
+            text: @tr("Drop replays or maps to add them");
+            color: Theme.tan;
+            font-size: Theme.font-size-lg;
+            font-weight: 700;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+
     // Docked at the bottom: the Delete question, else the message of a Play or Delete that failed.
     if root.bar: Rectangle {
         x: 32px;
@@ -383,7 +429,11 @@ export component LibraryView inherits Rectangle {
                 text: @tr("Delete");
                 strong: true;
                 clicked => {
-                    Library.delete(root.confirm);
+                    if (root.page == 0) {
+                        Library.delete(root.confirm);
+                    } else {
+                        Library.delete-map(root.confirm);
+                    }
                     root.confirm = -1;
                 }
             }

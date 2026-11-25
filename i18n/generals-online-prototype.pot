@@ -240,11 +240,23 @@ msgid "Plays with {release}"
 msgstr ""
 
 #: src/library.rs
+msgid "Quick match map"
+msgstr ""
+
+#: src/library.rs
 msgid "Your map"
 msgstr ""
 
 #: src/library_ui.rs
 msgid "Getting the {build} client ready…"
+msgstr ""
+
+#: src/library_ui.rs
+msgid "Not a replay or a map the game can use: {names}"
+msgstr ""
+
+#: src/library_ui.rs
+msgid "The map could not be moved to the Recycle Bin."
 msgstr ""
 
 #: src/library_ui.rs
@@ -1610,6 +1622,18 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: ui/screens/library.slint
+msgid "Add"
+msgstr ""
+
+#: ui/screens/library.slint
+msgid "Add maps"
+msgstr ""
+
+#: ui/screens/library.slint
+msgid "Add replays"
+msgstr ""
+
+#: ui/screens/library.slint
 msgid "All maps"
 msgstr ""
 
@@ -1635,6 +1659,10 @@ msgstr ""
 
 #: ui/screens/library.slint
 msgid "Delete “{}”? It goes to the Recycle Bin."
+msgstr ""
+
+#: ui/screens/library.slint
+msgid "Drop replays or maps to add them"
 msgstr ""
 
 #: ui/screens/library.slint

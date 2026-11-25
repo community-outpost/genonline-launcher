@@ -39,6 +39,30 @@ pub struct Row {
     pub official: bool,
     /// A map's start positions, 0 when the game's cache does not say.
     pub players: u32,
+    /// The folder of a map of the player's that Delete moves to the Recycle Bin; `None` for an
+    /// official map, a quick match map the launcher manages, and a replay.
+    pub deletable: Option<PathBuf>,
+}
+
+/// The folder names below `Maps` of the maps the launcher installed for quick match: the
+/// `documents` files of the inventory in the game folder (`inventory`, the Managed maps check),
+/// lower case.
+fn managed_maps(retail: &Path) -> std::collections::HashSet<String> {
+    crate::inventory::load(retail)
+        .map(|inventory| inventory.files)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|file| {
+            file.root
+                .eq_ignore_ascii_case(crate::inventory::DOCUMENTS_ROOT)
+        })
+        .filter_map(|file| {
+            let path = crate::inventory::normalize_path(&file.path).to_lowercase();
+            let rest = path.strip_prefix("maps/")?;
+            Some(rest.split('/').next()?.to_owned())
+        })
+        .filter(|folder| !folder.is_empty())
+        .collect()
 }
 
 /// The order of a page.
@@ -302,6 +326,7 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
                 playable,
                 official: false,
                 players: 0,
+                deletable: Some(path.clone()),
                 replay: Some(ReplayTarget {
                     path: path.clone(),
                     client,
@@ -319,25 +344,36 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
 /// user data folder's first, each with its thumbnail.
 pub fn map_rows(sources: &Sources) -> Vec<Row> {
     let language = sources.language;
+    let managed = managed_maps(&sources.retail);
     all_maps(sources)
         .into_iter()
         .filter(MapEntry::selectable)
-        .map(|map| Row {
-            detail: format!("{} KB", map.size.div_ceil(1024)),
-            note: if map.official {
-                tr!(language, "Official").to_owned()
-            } else {
-                tr!(language, "Your map").to_owned()
-            },
-            tone: if map.official { "muted" } else { "tan" },
-            thumbnail: maps::thumbnail(&map.preview),
-            search: map.name.to_lowercase(),
-            time: 0,
-            playable: false,
-            official: map.official,
-            players: map.cache.map_or(0, |cache| cache.players),
-            title: map.name,
-            replay: None,
+        .map(|map| {
+            let is_managed = !map.official && managed.contains(&map.name.to_lowercase());
+            Row {
+                detail: format!("{} KB", map.size.div_ceil(1024)),
+                note: if map.official {
+                    tr!(language, "Official").to_owned()
+                } else if is_managed {
+                    tr!(language, "Quick match map").to_owned()
+                } else {
+                    tr!(language, "Your map").to_owned()
+                },
+                tone: if map.official || is_managed {
+                    "muted"
+                } else {
+                    "tan"
+                },
+                deletable: map.folder.clone().filter(|_| !map.official && !is_managed),
+                thumbnail: maps::thumbnail(&map.preview),
+                search: map.name.to_lowercase(),
+                time: 0,
+                playable: false,
+                official: map.official,
+                players: map.cache.map_or(0, |cache| cache.players),
+                title: map.name,
+                replay: None,
+            }
         })
         .collect()
 }
@@ -508,7 +544,40 @@ mod tests {
             playable,
             official,
             players,
+            deletable: None,
         }
+    }
+
+    #[test]
+    fn only_the_players_own_maps_can_be_deleted_not_the_quick_match_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let (user_data, retail) = (dir.path().join("user"), dir.path().join("retail"));
+        for name in ["Mine", "QM Arena"] {
+            let folder = user_data.join("Maps").join(name);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join(format!("{name}.map")), b"CkMp").unwrap();
+        }
+        fs::create_dir_all(&retail).unwrap();
+        fs::write(
+            retail.join(crate::inventory::FILE_NAME),
+            r#"{"files":[{"root":"documents","path":"Maps/QM Arena/QM Arena.map"},{"root":"install","path":"Maps/Mine/x"}]}"#,
+        )
+        .unwrap();
+        let sources = Sources {
+            language: Language::English,
+            game: Game::ZeroHour,
+            user_data: user_data.clone(),
+            retail,
+            game_folder: None,
+        };
+        let rows = map_rows(&sources);
+        let of = |title: &str| rows.iter().find(|row| row.title == title).unwrap();
+        assert_eq!(
+            of("Mine").deletable,
+            Some(user_data.join("Maps").join("Mine"))
+        );
+        assert_eq!(of("QM Arena").deletable, None);
+        assert_eq!(of("QM Arena").note, "Quick match map");
     }
 
     #[test]

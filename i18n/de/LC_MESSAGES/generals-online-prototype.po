@@ -241,12 +241,24 @@ msgid "Plays with {release}"
 msgstr "Läuft mit {release}"
 
 #: src/library.rs
+msgid "Quick match map"
+msgstr "Quickmatch-Karte"
+
+#: src/library.rs
 msgid "Your map"
 msgstr "Eigene Karte"
 
 #: src/library_ui.rs
 msgid "Getting the {build} client ready…"
 msgstr "Der Client {build} wird vorbereitet…"
+
+#: src/library_ui.rs
+msgid "Not a replay or a map the game can use: {names}"
+msgstr "Kein Replay und keine Karte, die das Spiel verwenden kann: {names}"
+
+#: src/library_ui.rs
+msgid "The map could not be moved to the Recycle Bin."
+msgstr "Die Karte konnte nicht in den Papierkorb verschoben werden."
 
 #: src/library_ui.rs
 msgid "The replay could not be moved to the Recycle Bin."
@@ -1611,6 +1623,18 @@ msgstr[0] "offene Lobby"
 msgstr[1] "offene Lobbys"
 
 #: ui/screens/library.slint
+msgid "Add"
+msgstr "Hinzufügen"
+
+#: ui/screens/library.slint
+msgid "Add maps"
+msgstr "Karten hinzufügen"
+
+#: ui/screens/library.slint
+msgid "Add replays"
+msgstr "Replays hinzufügen"
+
+#: ui/screens/library.slint
 msgid "All maps"
 msgstr "Alle Karten"
 
@@ -1637,6 +1661,10 @@ msgstr "Löschen"
 #: ui/screens/library.slint
 msgid "Delete “{}”? It goes to the Recycle Bin."
 msgstr "„{}“ löschen? Es wird in den Papierkorb verschoben."
+
+#: ui/screens/library.slint
+msgid "Drop replays or maps to add them"
+msgstr "Replays oder Karten hier ablegen, um sie hinzuzufügen"
 
 #: ui/screens/library.slint
 msgid "Last 30 days"

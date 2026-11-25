@@ -242,12 +242,24 @@ msgid "Plays with {release}"
 msgstr "Запускается в {release}"
 
 #: src/library.rs
+msgid "Quick match map"
+msgstr "Карта быстрой игры"
+
+#: src/library.rs
 msgid "Your map"
 msgstr "Ваша карта"
 
 #: src/library_ui.rs
 msgid "Getting the {build} client ready…"
 msgstr "Подготовка клиента {build}…"
+
+#: src/library_ui.rs
+msgid "Not a replay or a map the game can use: {names}"
+msgstr "Это не повтор и не карта, которую может использовать игра: {names}"
+
+#: src/library_ui.rs
+msgid "The map could not be moved to the Recycle Bin."
+msgstr "Не удалось переместить карту в корзину."
 
 #: src/library_ui.rs
 msgid "The replay could not be moved to the Recycle Bin."
@@ -1616,6 +1628,18 @@ msgstr[1] "открытых лобби"
 msgstr[2] "открытых лобби"
 
 #: ui/screens/library.slint
+msgid "Add"
+msgstr "Добавить"
+
+#: ui/screens/library.slint
+msgid "Add maps"
+msgstr "Добавить карты"
+
+#: ui/screens/library.slint
+msgid "Add replays"
+msgstr "Добавить повторы"
+
+#: ui/screens/library.slint
 msgid "All maps"
 msgstr "Все карты"
 
@@ -1642,6 +1666,10 @@ msgstr "Удалить"
 #: ui/screens/library.slint
 msgid "Delete “{}”? It goes to the Recycle Bin."
 msgstr "Удалить «{}»? Он будет перемещён в корзину."
+
+#: ui/screens/library.slint
+msgid "Drop replays or maps to add them"
+msgstr "Перетащите сюда повторы или карты, чтобы добавить их"
 
 #: ui/screens/library.slint
 msgid "Last 30 days"

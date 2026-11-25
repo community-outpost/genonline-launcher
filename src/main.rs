@@ -2892,14 +2892,23 @@ fn run() -> Result<(), String> {
         enter_launcher(&ui, &state);
     }
     let (weak, shared) = (ui.as_weak(), state.clone());
-    window_ui::wire(&ui, move || {
-        if weak
-            .upgrade()
-            .is_some_and(|ui| ui.get_stage() == LAUNCHER_STAGE)
-        {
-            reconcile_now(&shared, reconcile::Trigger::WindowFocused);
-        }
-    });
+    let (drop_weak, drop_shared) = (ui.as_weak(), state.clone());
+    window_ui::wire(
+        &ui,
+        move || {
+            if weak
+                .upgrade()
+                .is_some_and(|ui| ui.get_stage() == LAUNCHER_STAGE)
+            {
+                reconcile_now(&shared, reconcile::Trigger::WindowFocused);
+            }
+        },
+        move |drop| {
+            if let Some(ui) = drop_weak.upgrade() {
+                library_ui::file_drop(&ui, &drop_shared, drop);
+            }
+        },
+    );
     wire_setup(&ui, &state);
     wire_launcher(&ui, &state);
     options_ui::wire(&ui, &state);

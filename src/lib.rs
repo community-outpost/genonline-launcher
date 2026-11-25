@@ -19,6 +19,7 @@ pub mod eac;
 pub mod exemeta;
 pub mod fsutil;
 pub mod i18n;
+pub mod imports;
 pub mod inicheck;
 pub mod install;
 pub mod integrity;

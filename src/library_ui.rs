@@ -5,7 +5,7 @@
 use crate::{App, Library, LibraryRow, State, set_text};
 use generals_online_prototype::{
     delivery::HttpBucket,
-    layout, legacy_player,
+    imports, layout, legacy_player,
     library::{self, LegacyInputs, Query, ReplayTarget, Row, Sort, Sources},
     log,
     process::SystemSpawner,
@@ -15,6 +15,7 @@ use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecM
 use std::cell::RefCell;
 
 const REPLAYS: i32 = 0;
+const MAPS: i32 = 1;
 const AREA: &str = "Library";
 
 thread_local! {
@@ -22,6 +23,8 @@ thread_local! {
     static REPLAYS_SHOWN: RefCell<Vec<ReplayTarget>> = const { RefCell::new(Vec::new()) };
     /// Every row of each page and its UI row, before the search and the filters.
     static LOADED: RefCell<[(Vec<Row>, Vec<LibraryRow>); 2]> = RefCell::default();
+    /// The folder Delete moves to the Recycle Bin, by row of the shown Maps list.
+    static MAPS_SHOWN: RefCell<Vec<Option<std::path::PathBuf>>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The search and the filters page `page` shows now.
@@ -89,6 +92,12 @@ fn apply_filter(ui: &App, page: i32) {
             library.set_replays_total(rows.len() as i32);
             library.set_replays(model);
         } else {
+            MAPS_SHOWN.with(|folders| {
+                *folders.borrow_mut() = shown
+                    .iter()
+                    .map(|index| rows[*index].deletable.clone())
+                    .collect();
+            });
             library.set_maps_total(rows.len() as i32);
             library.set_maps(model);
         }
@@ -130,6 +139,7 @@ fn to_ui(rows: &[Row]) -> Vec<LibraryRow> {
                 preview: preview.unwrap_or_default(),
                 is_replay: row.replay.is_some(),
                 can_play: row.playable,
+                can_delete: row.deletable.is_some(),
             }
         })
         .collect()
@@ -326,6 +336,115 @@ fn delete(ui: &App, state: &State, index: i32) {
     load(ui, state, REPLAYS);
 }
 
+/// Moves a map of the player's, its whole folder, to the Recycle Bin (the page asked first) and
+/// lists the maps again. Official and quick match maps have no folder to delete.
+fn delete_map(ui: &App, state: &State, index: i32) {
+    let Some(folder) = usize::try_from(index)
+        .ok()
+        .and_then(|index| MAPS_SHOWN.with(|shown| shown.borrow().get(index).cloned().flatten()))
+    else {
+        return;
+    };
+    let language = state.borrow().session.language;
+    let library = ui.global::<Library>();
+    match shell::recycle_folder(&folder) {
+        Ok(()) => {
+            log::info(
+                AREA,
+                &format!("Moved {} to the Recycle Bin", folder.display()),
+            );
+            library.set_message("".into());
+        }
+        Err(error) => {
+            log::warning(
+                AREA,
+                &format!("Could not delete {}: {error}", folder.display()),
+            );
+            library.set_message(set_text(tr!(
+                language,
+                "The map could not be moved to the Recycle Bin."
+            )));
+        }
+    }
+    load(ui, state, MAPS);
+}
+
+/// Adds replays and maps: each goes into the user data folder of its game (a replay) or of the
+/// rail's game (a map), and the page that is open shows them.
+pub fn add_files(ui: &App, state: &State, paths: &[std::path::PathBuf]) {
+    let Some(sources) = sources(state) else {
+        return;
+    };
+    let documents = state.borrow().paths.documents_data().to_path_buf();
+    let mut refused = Vec::new();
+    for path in paths {
+        let added = match imports::kind_of(path) {
+            Some(imports::Kind::Replay) => imports::import_replay(path, |game| {
+                library::user_data(&documents, game).join("Replays")
+            }),
+            Some(imports::Kind::Map) => imports::import_map(path, &sources.user_data.join("Maps")),
+            None => Err(imports::ImportError::NotAMap),
+        };
+        match added {
+            Ok(to) => log::info(
+                AREA,
+                &format!("Added {} as {}", path.display(), to.display()),
+            ),
+            Err(error) => {
+                log::warning(AREA, &format!("Could not add {}: {error}", path.display()));
+                refused.push(
+                    path.file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                );
+            }
+        }
+    }
+    let library = ui.global::<Library>();
+    library.set_message(match refused.as_slice() {
+        [] => "".into(),
+        names => set_text(tr!(
+            sources.language,
+            "Not a replay or a map the game can use: {names}",
+            names = names.join(", ")
+        )),
+    });
+    match ui.get_launcher_view() {
+        2 => load(ui, state, REPLAYS),
+        3 => load(ui, state, MAPS),
+        _ => {}
+    }
+}
+
+/// Files dragged onto the window: the open Replays or Maps page shows where they go and adds them.
+pub fn file_drop(ui: &App, state: &State, drop: crate::window_ui::FileDrop) {
+    use crate::window_ui::FileDrop;
+    let library = ui.global::<Library>();
+    let on_a_page = matches!(ui.get_launcher_view(), 2 | 3);
+    match drop {
+        FileDrop::Hovered => library.set_dropping(on_a_page),
+        FileDrop::Cancelled => library.set_dropping(false),
+        FileDrop::Dropped(path) => {
+            library.set_dropping(false);
+            if on_a_page {
+                add_files(ui, state, &[path]);
+            }
+        }
+    }
+}
+
+/// The file picker of Add: replays on the Replays page, maps (a map file or a zip file) on Maps.
+fn pick_files(ui: &App, state: &State, page: i32) {
+    let dialog = if page == REPLAYS {
+        rfd::FileDialog::new().add_filter("Replays", &["rep"])
+    } else {
+        rfd::FileDialog::new().add_filter("Maps", &["map", "zip"])
+    };
+    if let Some(paths) = dialog.pick_files() {
+        add_files(ui, state, &paths);
+    }
+}
+
 fn open_folder(state: &State, page: i32) {
     let Some(sources) = sources(state) else {
         return;
@@ -353,6 +472,18 @@ pub fn wire(ui: &App, state: &State) {
     });
     let shared = state.clone();
     library.on_open_folder(move |page| open_folder(&shared, page));
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    library.on_delete_map(move |index| {
+        if let Some(ui) = weak.upgrade() {
+            delete_map(&ui, &shared, index);
+        }
+    });
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    library.on_add(move |page| {
+        if let Some(ui) = weak.upgrade() {
+            pick_files(&ui, &shared, page);
+        }
+    });
     let weak = ui.as_weak();
     library.on_filter(move |page| {
         if let Some(ui) = weak.upgrade() {

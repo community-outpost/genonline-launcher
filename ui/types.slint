@@ -133,4 +133,6 @@ export struct LibraryRow {
     // A replay row: it offers Delete, and Play when `can-play` (a client plays it).
     is-replay: bool,
     can-play: bool,
+    // Delete is offered: every replay, and the player's own maps (not the quick match maps).
+    can-delete: bool,
 }
