@@ -146,7 +146,14 @@ shell map crashes retail in `GameLogic::update` (it then takes the CRC interval 
 that does not exist yet), so the launcher never passes `-quickstart`, and the hook skips only the
 intro videos (`EA_LOGO`, `sizzle_review`) by reporting them missing. The argument is the game's
 `AsciiString` buffer with a reference count far above zero, so the game never frees it. The hook
-writes what it did to `legacy_player.log` in the sandbox Documents folder.
+writes what it did, with the seconds since it loaded, to `legacy_player.log` in the sandbox
+Documents folder.
+
+Measured on 2026-11-25 with the Steam `game.dat`, a replay and a per second count in the hook: the
+file hooks ran about 2000 to 7000 times a second while the game loaded and under 40 times a second
+after that, at most 7 ms a second, and with them off the game drew the same 31 frames a second.
+Retail draws and runs its logic at 30 frames a second, so a replay in `game.dat` looks slower than in
+a Generals Online client, which draws faster; the hook does not slow it.
 
 Checked on 2026-11-24 with the Steam `game.dat` and `00000000_Instance07.rep` (Twilight Flame,
 retail data): the replay started 26 seconds after launch, the game ran in mode 3 (`GAME_REPLAY`)

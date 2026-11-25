@@ -34,6 +34,8 @@ const wchar_t* const kClientFolders[] = {L"Maps", L"GeneralsOnlineGameData"};
 const wchar_t* const kIntroMovies[] = {L"EA_LOGO.BIK", L"EA_LOGO640.BIK", L"sizzle_review.bik",
                                        L"sizzle_review640.bik"};
 bool g_skipIntro = false;
+// When the hook was loaded, for the times in the log.
+DWORD g_loaded = 0;
 
 auto Real_SetCurrentDirectoryA = SetCurrentDirectoryA;
 auto Real_SetCurrentDirectoryW = SetCurrentDirectoryW;
@@ -318,7 +320,10 @@ void Log(const char* line) {
     if (file == INVALID_HANDLE_VALUE) {
         return;
     }
+    char time[24];
+    int length = sprintf_s(time, "%8.3f s  ", (GetTickCount() - g_loaded) / 1000.0);
     DWORD written = 0;
+    WriteFile(file, time, static_cast<DWORD>(length), &written, nullptr);
     WriteFile(file, line, static_cast<DWORD>(strlen(line)), &written, nullptr);
     WriteFile(file, "\r\n", 2, &written, nullptr);
     CloseHandle(file);
@@ -473,6 +478,7 @@ std::wstring Variable(LPCWSTR name) {
 }
 
 bool Configure() {
+    g_loaded = GetTickCount();
     g_retail = Variable(L"GO_LEGACY_RETAIL");
     g_documents = Variable(L"GO_LEGACY_DOCUMENTS");
     wchar_t exe[MAX_PATH];
