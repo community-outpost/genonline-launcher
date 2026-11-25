@@ -65,7 +65,16 @@ fn the_hook_moves_the_client_to_retail_and_into_the_sandbox() {
 }
 
 #[test]
-fn without_the_sandbox_the_hook_refuses_to_load_and_the_client_never_runs() {
+fn without_the_sandbox_the_player_starts_nothing() {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn SetErrorMode(mode: u32) -> u32;
+    }
+    const SEM_FAILCRITICALERRORS: u32 = 1;
+    // A regression that starts the client anyway fails quietly instead of in a message box; the
+    // player inherits the error mode.
+    // SAFETY: sets this process's error mode, a plain flag.
+    unsafe { SetErrorMode(SEM_FAILCRITICALERRORS) };
     let dir = tempfile::tempdir().unwrap();
     let folders = Folders::new(dir.path());
     let player = legacy_player::install_player(&folders).unwrap();
@@ -80,6 +89,10 @@ fn without_the_sandbox_the_hook_refuses_to_load_and_the_client_never_runs() {
         .arg(&report)
         .status()
         .unwrap();
-    assert_ne!(status.code(), Some(7));
+    assert_eq!(
+        status.code(),
+        Some(6),
+        "the player refuses without the sandbox"
+    );
     assert!(!report.exists(), "the client did not run");
 }

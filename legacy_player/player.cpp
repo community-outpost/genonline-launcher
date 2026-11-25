@@ -18,7 +18,14 @@ enum Exit : int {
     kDllPath = 3,
     kJob = 4,
     kStart = 5,
+    kSandbox = 6,
 };
+
+// Whether `path` names an existing folder.
+bool IsFolder(const wchar_t* path) {
+    DWORD attributes = path[0] == 0 ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(path);
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+}
 
 // One argument quoted the way CommandLineToArgvW reads it back.
 std::wstring Quoted(const std::wstring& argument) {
@@ -71,6 +78,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &count);
     if (argv == nullptr || count < 5) {
         return kUsage;
+    }
+    // The hook refuses to load without the sandbox, which the loader reports in a message box:
+    // a player without one starts nothing.
+    if (!IsFolder(argv[3]) || !IsFolder(argv[4])) {
+        return kSandbox;
     }
     std::string hook;
     if (!AnsiPath(argv[1], hook)) {

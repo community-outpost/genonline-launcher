@@ -45,9 +45,6 @@ arboard = { version = "3.7.0", default-features = false }
 unicode-segmentation = "1.13.3"
 # Community Patch file watcher (spec 6.1); the closure handler needs no extra channel crate.
 notify = { version = "8", default-features = false }
-# No longer used by the launcher (its self-update replaces the exe itself, src/selfupdate.rs); kept
-# until the NSIS packaging and its third-party notices go (installer/README.md).
-cargo-packager-updater = { version = "0.2.3", default-features = false, features = ["rustls-tls"] }
 minisign-verify = "0.3"
 base64 = "0.23"
 # Reads the version resource of a downloaded launcher exe (binds the offered version to the signed bytes).
