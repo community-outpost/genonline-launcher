@@ -69,7 +69,13 @@ of the user data folder, newest first: the map thumbnail, the file name, the pla
 map and the date, and which client plays it (`player_for`). Maps lists the folders of
 `<user data>\Maps` that hold `<name>.map`, then the official maps of every archive of the game
 folder and its subfolders (Steam keeps Generals' maps in `ZH_Generals\maps.big`), each with its
-thumbnail. The thumbnail is the map's own preview `<name>.tga`, shrunk to 72 px (`maps::thumbnail`);
+thumbnail. It shows only the maps the game offers in its skirmish and multiplayer lists: the ones
+whose `isMultiplayer` is set in the game's `MapCache.ini` (each archive's own for official maps, the
+user data folder's for the player's), as the game's `populateMapListbox` does. A map of the
+player's that the cache does not list yet is shown, since the game would then set the flag from its
+start positions. On the retail Steam data that is 64 of 150 official Zero Hour maps and 23 of 55
+Generals maps (2026-11-25); the campaign, challenge and test maps no longer show. Replays still
+find their map among all of them. The thumbnail is the map's own preview `<name>.tga`, shrunk to 72 px (`maps::thumbnail`);
 a map without one shows the map glyph. On the development machine all 71 replays find their map
 and all 467 previews decode.
 

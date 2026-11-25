@@ -233,11 +233,13 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
         .collect()
 }
 
-/// The maps, the user data folder's first, each with its thumbnail.
+/// The maps the game offers in its skirmish and multiplayer lists ([`MapEntry::selectable`]), the
+/// user data folder's first, each with its thumbnail.
 pub fn map_rows(sources: &Sources) -> Vec<Row> {
     let language = sources.language;
     all_maps(sources)
         .into_iter()
+        .filter(MapEntry::selectable)
         .map(|map| Row {
             detail: format!("{} KB", map.size.div_ceil(1024)),
             note: if map.official {

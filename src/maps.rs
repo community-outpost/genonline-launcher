@@ -5,6 +5,7 @@
 
 use crate::inicheck::big::{self, BigEntry};
 use std::{
+    collections::HashMap,
     fs,
     path::{Path, PathBuf},
 };
@@ -36,6 +37,89 @@ pub struct MapEntry {
     /// The size of the `.map` file in bytes.
     pub size: u64,
     pub preview: Preview,
+    /// What the game's `MapCache.ini` says of the map, `None` when it does not list it.
+    pub cache: Option<CacheFacts>,
+}
+
+impl MapEntry {
+    /// Whether the game offers the map in its skirmish and multiplayer lists (`MapUtil.cpp`,
+    /// `populateMapListbox`): its multiplayer flag. The game sets that flag for a map it has not
+    /// cached yet from its start positions (two or more), so a map of the player's that the cache
+    /// does not list yet is shown; an official map is always in the cache of its archive.
+    pub fn selectable(&self) -> bool {
+        self.cache.map_or(!self.official, |cache| cache.multiplayer)
+    }
+}
+
+/// One entry of a `MapCache.ini`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CacheFacts {
+    /// `isMultiplayer`: the map is in the skirmish and multiplayer lists.
+    pub multiplayer: bool,
+    /// `numPlayers`: its start positions.
+    pub players: u32,
+}
+
+/// The entries of a `MapCache.ini` by the lower case folder name of their map. The game writes a
+/// map's path as the key with every character other than a letter or a digit as `_XX` in hex
+/// (`maps_5Calpine_20assault_5Calpine_20assault_2Emap`).
+pub fn parse_map_cache(text: &str) -> HashMap<String, CacheFacts> {
+    fn decode(key: &str) -> String {
+        let bytes = key.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut at = 0;
+        while at < bytes.len() {
+            let hex = bytes
+                .get(at + 1..at + 3)
+                .and_then(|pair| std::str::from_utf8(pair).ok())
+                .and_then(|pair| u8::from_str_radix(pair, 16).ok());
+            match (bytes[at], hex) {
+                (b'_', Some(byte)) => {
+                    out.push(byte);
+                    at += 3;
+                }
+                (byte, _) => {
+                    out.push(byte);
+                    at += 1;
+                }
+            }
+        }
+        String::from_utf8_lossy(&out).to_lowercase()
+    }
+    let mut found = HashMap::new();
+    let mut current: Option<(String, CacheFacts)> = None;
+    for line in text.lines().map(str::trim) {
+        if let Some(key) = line.strip_prefix("MapCache ") {
+            let path = decode(key.trim());
+            let folder = path
+                .rsplit(['\\', '/'])
+                .nth(1)
+                .unwrap_or_default()
+                .to_owned();
+            current = Some((
+                folder,
+                CacheFacts {
+                    multiplayer: false,
+                    players: 0,
+                },
+            ));
+        } else if line.eq_ignore_ascii_case("END") {
+            if let Some((folder, facts)) = current.take()
+                && !folder.is_empty()
+            {
+                found.entry(folder).or_insert(facts);
+            }
+        } else if let (Some((_, facts)), Some((name, value))) =
+            (current.as_mut(), line.split_once('='))
+        {
+            match name.trim() {
+                "isMultiplayer" => facts.multiplayer = value.trim().eq_ignore_ascii_case("yes"),
+                "numPlayers" => facts.players = value.trim().parse().unwrap_or(0),
+                _ => {}
+            }
+        }
+    }
+    found
 }
 
 fn file_size(path: &Path) -> Option<u64> {
@@ -50,6 +134,9 @@ pub fn user_maps(user_data: &Path) -> Vec<MapEntry> {
     let Ok(entries) = fs::read_dir(user_data.join("Maps")) else {
         return Vec::new();
     };
+    let cache = fs::read(user_data.join("Maps").join("MapCache.ini"))
+        .map(|bytes| parse_map_cache(&String::from_utf8_lossy(&bytes)))
+        .unwrap_or_default();
     let mut maps: Vec<MapEntry> = entries
         .flatten()
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
@@ -68,6 +155,7 @@ pub fn user_maps(user_data: &Path) -> Vec<MapEntry> {
                     Preview::None
                 },
                 folder: Some(folder),
+                cache: cache.get(&name.to_lowercase()).copied(),
                 name,
             })
         })
@@ -112,6 +200,12 @@ pub fn official_maps(game_dir: &Path) -> Vec<MapEntry> {
         let Ok((directory, _)) = big::read_directory(&archive) else {
             continue;
         };
+        // The archive's own cache describes its maps.
+        let cache = directory
+            .get("maps\\mapcache.ini")
+            .and_then(|entry| big::read_entry(&archive, entry).ok())
+            .map(|bytes| parse_map_cache(&String::from_utf8_lossy(&bytes)))
+            .unwrap_or_default();
         for (key, entry) in &directory {
             let Some(rest) = key.strip_prefix("maps\\") else {
                 continue;
@@ -139,6 +233,7 @@ pub fn official_maps(game_dir: &Path) -> Vec<MapEntry> {
                     folder: None,
                     size: entry.size,
                     preview,
+                    cache: cache.get(folder).copied(),
                 },
             );
         }
@@ -340,13 +435,79 @@ mod tests {
                 }
             }
         }
+        let selectable = |official: bool| {
+            maps.iter()
+                .filter(|map| map.official == official && map.selectable())
+                .count()
+        };
         println!(
-            "{} maps ({} official), {previews} previews, {decoded} decoded; replay maps found {found}, missing {missing:?}",
+            "{} maps ({} official), offered in skirmish and multiplayer: {} official, {} user; {previews} previews, {decoded} decoded; replay maps found {found}, missing {missing:?}",
             maps.len(),
-            maps.iter().filter(|map| map.official).count()
+            maps.iter().filter(|map| map.official).count(),
+            selectable(true),
+            selectable(false)
         );
         assert_eq!(decoded, previews, "every preview decodes");
         assert!(found > 0);
+    }
+
+    #[test]
+    fn the_map_cache_marks_the_maps_of_the_skirmish_and_multiplayer_lists() {
+        let text = "; FILE: Maps\\MapCache.ini\r\n\
+            MapCache maps_5Calpine_20assault_5Calpine_20assault_2Emap\r\n  isOfficial = yes\r\n  isMultiplayer = yes\r\n  numPlayers = 4\r\nEND\r\n\r\n\
+            MapCache maps_5C_5Fart_20review_5C_5Fart_20review_2Emap\r\n  isMultiplayer = no\r\n  numPlayers = 1\r\nEND\r\n";
+        let cache = parse_map_cache(text);
+        assert_eq!(
+            cache.get("alpine assault"),
+            Some(&CacheFacts {
+                multiplayer: true,
+                players: 4
+            })
+        );
+        assert_eq!(cache.get("_art review").map(|c| c.multiplayer), Some(false));
+
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("MapsZH.big"),
+            big::build(&[
+                ("Maps\\MapCache.ini", text.as_bytes()),
+                ("Maps\\Alpine Assault\\Alpine Assault.map", b"alpine"),
+                ("Maps\\_Art Review\\_Art Review.map", b"art"),
+                ("Maps\\Uncached\\Uncached.map", b"?"),
+            ]),
+        )
+        .unwrap();
+        let official = official_maps(dir.path());
+        let shown: Vec<&str> = official
+            .iter()
+            .filter(|map| map.selectable())
+            .map(|map| map.name.as_str())
+            .collect();
+        assert_eq!(
+            shown,
+            ["Alpine Assault"],
+            "campaign, test and uncached maps are not offered"
+        );
+        // The player's maps: the user cache decides, and a map it does not know yet is shown.
+        let user = dir.path().join("user");
+        for name in ["Mine", "Solo"] {
+            fs::create_dir_all(user.join("Maps").join(name)).unwrap();
+            fs::write(
+                user.join("Maps").join(name).join(format!("{name}.map")),
+                b"m",
+            )
+            .unwrap();
+        }
+        fs::write(
+            user.join("Maps").join("MapCache.ini"),
+            "MapCache userdata_5Cmaps_5Csolo_5Csolo_2Emap\n  isMultiplayer = no\nEND\n",
+        )
+        .unwrap();
+        let mine: Vec<(String, bool)> = user_maps(&user)
+            .into_iter()
+            .map(|map| (map.name.clone(), map.selectable()))
+            .collect();
+        assert_eq!(mine, [("Mine".into(), true), ("Solo".into(), false)]);
     }
 
     #[test]
