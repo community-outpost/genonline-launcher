@@ -607,6 +607,38 @@ fn texts_labelled(app: &App, label: &str) -> Vec<ElementHandle> {
         .find_all()
 }
 
+#[test]
+fn switching_the_page_tabs_moves_only_the_bar() {
+    let app = home();
+    app.set_mods_tab("Mods".into());
+    slint::platform::update_timers_and_animations();
+    let labels = ["Overview", "Replays", "Maps", "Mods"];
+    let places = |app: &App| -> Vec<(f32, f32)> {
+        labels
+            .iter()
+            .map(|label| {
+                let tab = element(app, AccessibleRole::Tab, label);
+                let text = texts_labelled(app, label)
+                    .into_iter()
+                    .find(|t| {
+                        let (at, size) = (t.absolute_position(), tab.absolute_position());
+                        at.x >= size.x && at.x < size.x + tab.size().width
+                    })
+                    .unwrap_or_else(|| panic!("no label in the {label} tab"));
+                (tab.absolute_position().x, text.absolute_position().x)
+            })
+            .collect()
+    };
+    let before = places(&app);
+    for (label, view) in [("Replays", 2), ("Maps", 3), ("Mods", 4), ("Overview", 0)] {
+        let (x, y) = centre(&element(&app, AccessibleRole::Tab, label));
+        click(&app, x, y);
+        assert_eq!(app.get_launcher_view(), view);
+        assert_eq!(places(&app), before, "after choosing {label}");
+    }
+    app.set_mods_tab("".into());
+}
+
 /// Generals switched off (`app_state::GENERALS_ENABLED`): the rail has only the Zero Hour tile and
 /// Options; where the Generals tile was, nothing reacts to the pointer.
 #[test]

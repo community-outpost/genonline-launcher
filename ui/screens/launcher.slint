@@ -33,7 +33,8 @@ component HeaderTab inherits Rectangle {
     in property <bool> bar: true;
     callback clicked();
     // As wide as the bold label of the current tab whether or not this one is current, so
-    // choosing a tab never moves the others.
+    // choosing a tab never moves the others, and the label packed to the start edge, so a label
+    // that turns bold grows in place instead of moving its icon.
     width: bold.preferred-width + 24px;
     accessible-role: tab;
     accessible-label: root.text;
@@ -60,6 +61,7 @@ component HeaderTab inherits Rectangle {
         font-size: 14px;
         font-weight: root.current ? 700 : 400;
         spacing: 8px;
+        pack: LayoutAlignment.start;
     }
     if root.current && root.bar: Rectangle {
         x: 12px;
