@@ -639,6 +639,80 @@ fn switching_the_page_tabs_moves_only_the_bar() {
     app.set_mods_tab("".into());
 }
 
+#[test]
+fn the_replays_and_maps_lists_scroll_and_show_a_scroll_bar() {
+    use slint::{ModelRc, VecModel};
+    let app = home();
+    let library = app.global::<Library>();
+    let rows: Vec<LibraryRow> = (0..30)
+        .map(|n| LibraryRow {
+            title: format!("Replay {n}").into(),
+            detail: "Alice, Bob".into(),
+            is_replay: true,
+            ..Default::default()
+        })
+        .collect();
+    library.set_replays(ModelRc::new(VecModel::from(rows.clone())));
+    library.set_maps(ModelRc::new(VecModel::from(rows)));
+    library.set_replays_state(2);
+    library.set_maps_state(2);
+    for (tab, page) in [("Replays", 0), ("Maps", 1)] {
+        let (x, y) = centre(&element(&app, AccessibleRole::Tab, tab));
+        click(&app, x, y);
+        slint::platform::update_timers_and_animations();
+        assert_eq!(
+            ElementQuery::from_root(&app)
+                .match_id("LibraryView::scroll-bar")
+                .find_all()
+                .len(),
+            1,
+            "{tab}: a scroll bar while the list overflows"
+        );
+        let first = || {
+            element(&app, AccessibleRole::ListItem, "Replay 3")
+                .absolute_position()
+                .y
+        };
+        let top = first();
+        // The mouse wheel over the list.
+        let position = LogicalPosition::new(600., 400.);
+        app.window()
+            .dispatch_event(WindowEvent::PointerMoved { position });
+        app.window().dispatch_event(WindowEvent::PointerScrolled {
+            position,
+            delta_x: 0.,
+            delta_y: -240.,
+        });
+        slint::platform::update_timers_and_animations();
+        assert!(
+            first() < top - 100.,
+            "{tab}: the wheel scrolls the list ({top} to {})",
+            first()
+        );
+        // Dragging with the middle button scrolls it back.
+        let start = LogicalPosition::new(600., 300.);
+        let end = LogicalPosition::new(600., 540.);
+        let window = app.window();
+        window.dispatch_event(WindowEvent::PointerMoved { position: start });
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position: start,
+            button: PointerEventButton::Middle,
+        });
+        window.dispatch_event(WindowEvent::PointerMoved { position: end });
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position: end,
+            button: PointerEventButton::Middle,
+        });
+        slint::platform::update_timers_and_animations();
+        assert!(
+            (first() - top).abs() < 1.,
+            "{tab}: the middle button drag scrolls ({top} to {})",
+            first()
+        );
+        let _ = page;
+    }
+}
+
 /// Generals switched off (`app_state::GENERALS_ENABLED`): the rail has only the Zero Hour tile and
 /// Options; where the Generals tile was, nothing reacts to the pointer.
 #[test]

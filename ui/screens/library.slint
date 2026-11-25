@@ -213,14 +213,44 @@ export component LibraryView inherits Rectangle {
         wrap: word-wrap;
     }
 
+    // Dragging with the middle button moves the list like a grabbed page. It lies under the list,
+    // which passes the middle button on, so the rows' own buttons keep their clicks.
+    middle-drag := TouchArea {
+        x: list.x;
+        y: list.y;
+        width: list.width;
+        height: list.height;
+        private property <bool> dragging;
+        private property <length> start-y;
+        private property <length> start-viewport;
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.middle && event.kind == PointerEventKind.down) {
+                self.dragging = true;
+                self.start-y = self.mouse-y;
+                self.start-viewport = list.viewport-y;
+            } else if (event.button == PointerEventButton.middle && event.kind != PointerEventKind.move) {
+                self.dragging = false;
+            }
+        }
+        moved => {
+            if (self.dragging) {
+                list.viewport-y = max(min(0px, self.start-viewport + self.mouse-y - self.start-y),
+                    min(0px, list.height - list.viewport-height));
+            }
+        }
+    }
+
     list := Flickable {
         x: 32px;
         y: header.y + header.height + 12px;
+        // The 14 px strip at the end edge holds the scroll bar.
         width: parent.width - 64px;
         height: parent.height - self.y - 16px - (root.bar ? 56px : 0px);
+        content-width: self.width;
         content-height: column.preferred-height;
         column := VerticalLayout {
-            width: list.width;
+            width: list.width - 14px;
+            x: Locale.rtl ? 14px : 0px;
             for row[index] in root.rows: LibraryItem {
                 item: row;
                 last: index == root.rows.length - 1;
@@ -230,6 +260,23 @@ export component LibraryView inherits Rectangle {
                 }
                 delete => { root.confirm = index; }
             }
+        }
+    }
+
+    // A thin scroll bar at the end edge of the list while it overflows, as in Options.
+    if list.viewport-height > list.height + 1px: scroll-bar := Rectangle {
+        x: Locale.rtl ? list.x : list.x + list.width - self.width;
+        y: list.y;
+        width: 6px;
+        height: list.height;
+        border-radius: 3px;
+        background: Theme.line.with-alpha(0.3);
+        Rectangle {
+            width: parent.width;
+            border-radius: parent.border-radius;
+            background: Theme.empty.with-alpha(0.65);
+            height: max(32px, parent.height * list.height / list.viewport-height);
+            y: (parent.height - self.height) * (-list.viewport-y) / max(1px, list.viewport-height - list.height);
         }
     }
 
