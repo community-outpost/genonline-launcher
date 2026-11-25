@@ -24,10 +24,12 @@ export global Theme {
     out property <duration> duration-fast-min: root.reduce-motion ? 0ms : 110ms;
     out property <duration> duration-fast: root.reduce-motion ? 0ms : 150ms;
     out property <duration> duration-medium-min: root.reduce-motion ? 0ms : 265ms;
-    // The animation clock of the continuous decoration (radar sweep, pings): stopped under
-    // reduced motion, which also keeps the window from redrawing for it.
+    // The animation clock of the continuous decoration (radar sweep, pings), advanced 30 times a
+    // second by the launcher (`window_ui`) while the window is in front and no game runs; it stands
+    // still otherwise and under reduced motion, so the window draws nothing for it then.
+    in-out property <duration> tick: 0ms;
     public pure function clock() -> duration {
-        return root.reduce-motion ? 0ms : animation-tick();
+        return root.reduce-motion ? 0ms : root.tick;
     }
 
     out property <length> pill-height: 32px;

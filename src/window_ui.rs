@@ -275,7 +275,11 @@ fn follow_screen_scale(ui: &App, focused: impl Fn() + 'static, files: impl Fn(Fi
             return EventResult::Propagate;
         };
         match event {
-            winit::event::WindowEvent::Focused(true) => focused(),
+            winit::event::WindowEvent::Focused(true) => {
+                FOCUSED.with(|f| f.set(true));
+                focused();
+            }
+            winit::event::WindowEvent::Focused(false) => FOCUSED.with(|f| f.set(false)),
             winit::event::WindowEvent::HoveredFile(_) => files(FileDrop::Hovered),
             winit::event::WindowEvent::HoveredFileCancelled => files(FileDrop::Cancelled),
             winit::event::WindowEvent::DroppedFile(path) => files(FileDrop::Dropped(path.clone())),
@@ -377,6 +381,58 @@ fn animations_enabled() -> bool {
     true
 }
 
+/// How often the animation clock advances: about 30 frames a second.
+const CLOCK_STEP: std::time::Duration = std::time::Duration::from_millis(33);
+
+thread_local! {
+    /// The timer that advances the animation clock; it lives as long as the UI thread.
+    static CLOCK_TIMER: slint::Timer = slint::Timer::default();
+    /// The window has the keyboard focus (winit's `Focused`).
+    static FOCUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Whether the continuous decoration (the radar sweep, the pings) moves: only while the window is
+/// in front, not minimised, no game runs and Windows allows animations. Otherwise the clock stands
+/// still and the window draws nothing for it.
+pub fn clock_runs(focused: bool, minimized: bool, game_running: bool, reduce_motion: bool) -> bool {
+    focused && !minimized && !game_running && !reduce_motion
+}
+
+/// Advances `Theme.tick` 30 times a second while [`clock_runs`]; a pause resumes where it stopped.
+fn drive_clock(ui: &App) {
+    let weak = ui.as_weak();
+    let last = std::cell::Cell::new(std::time::Instant::now());
+    let was_running = std::cell::Cell::new(None::<bool>);
+    CLOCK_TIMER.with(|timer| {
+        timer.start(slint::TimerMode::Repeated, CLOCK_STEP, move || {
+            let now = std::time::Instant::now();
+            let step = now - last.replace(now);
+            let Some(ui) = weak.upgrade() else { return };
+            let theme = ui.global::<Theme>();
+            let runs = clock_runs(
+                FOCUSED.with(std::cell::Cell::get),
+                ui.window().is_minimized(),
+                ui.get_game_running(),
+                theme.get_reduce_motion(),
+            );
+            if was_running.replace(Some(runs)) != Some(runs) {
+                log::info(
+                    "Window",
+                    if runs {
+                        "Animations run"
+                    } else {
+                        "Animations paused"
+                    },
+                );
+            }
+            if runs {
+                let step = i64::try_from(step.as_millis()).unwrap_or(0);
+                theme.set_tick(theme.get_tick() + step.min(100));
+            }
+        });
+    });
+}
+
 /// How often the launcher reads the animation setting again while it runs.
 const ANIMATION_SETTING_POLL: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -424,6 +480,7 @@ fn follow_animation_setting(ui: &App) {
 pub fn wire(ui: &App, focused: impl Fn() + 'static, files: impl Fn(FileDrop) + 'static) {
     follow_screen_scale(ui, focused, files);
     follow_animation_setting(ui);
+    drive_clock(ui);
     let chrome = ui.global::<Chrome>();
     let weak = ui.as_weak();
     chrome.on_drag(move || {
@@ -694,6 +751,18 @@ mod tests {
         assert_eq!(place((1500, 0), (1000, 625), &PORTRAIT), (1920, 0));
         // Larger than the screen: its top left corner.
         assert_eq!(place((-3000, 500), (4000, 3000), &UHD), (-3840, 0));
+    }
+
+    #[test]
+    fn the_decoration_moves_only_in_front_with_no_game_and_animations_on() {
+        assert!(clock_runs(true, false, false, false));
+        assert!(
+            !clock_runs(false, false, false, false),
+            "behind another window"
+        );
+        assert!(!clock_runs(true, true, false, false), "minimised");
+        assert!(!clock_runs(true, false, true, false), "a game runs");
+        assert!(!clock_runs(true, false, false, true), "reduced motion");
     }
 
     #[cfg(windows)]
