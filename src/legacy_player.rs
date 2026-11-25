@@ -313,7 +313,9 @@ pub fn plan(
         folders.documents().into(),
     ];
     args.extend(process::build_args(
-        &["-replay".into(), replay_name],
+        // No logos or shell map: retail's hook starts the replay from the plain menu, and a
+        // legacy client's -replay skips them already.
+        &["-replay".into(), replay_name, "-quickstart".into()],
         &options,
     ));
     LaunchPlan {
@@ -502,6 +504,7 @@ mod tests {
                 r"C:\data\legacy\documents",
                 "-replay",
                 "Last Replay.rep",
+                "-quickstart",
                 "-win",
                 "-xres",
                 "1280",

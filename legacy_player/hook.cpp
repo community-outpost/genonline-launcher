@@ -29,8 +29,8 @@ std::wstring g_client;
 
 const wchar_t* const kClientFolders[] = {L"Maps", L"GeneralsOnlineGameData"};
 
-// The retail intro videos, which a retail replay start skips as if they were deleted, so the
-// shell map the replay needs comes up at once.
+// The retail intro videos, which a retail replay start skips as if they were deleted, should a
+// start without -quickstart play them.
 const wchar_t* const kIntroMovies[] = {L"EA_LOGO.BIK", L"EA_LOGO640.BIK", L"sizzle_review.bik",
                                        L"sizzle_review640.bik"};
 bool g_skipIntro = false;
@@ -286,17 +286,20 @@ constexpr int kUpdateSlot = 4;
 constexpr uintptr_t kTheGameLogic = 0x00A2BBEC;
 constexpr uintptr_t kGameModeOffset = 0x94;
 constexpr uintptr_t kPlaybackModeRead = 0x0048CDDC;
-// The replay menu starts a replay over the shell map, and GameLogic::update needs that mode
-// until the replay's game begins, so the hook waits for it too.
+// GameLogic::update reads TheGameInfo, which only a running game has, in every mode but the shell
+// (the shell map) and none (the menu without it, -quickstart), so the replay starts in one of
+// those, as from the replay menu.
 constexpr int kGameShell = 4;
+constexpr int kGameNone = 6;
 const unsigned char kPlaybackCode[] = {0x6A, 0xFF, 0x68, 0xDB, 0x80, 0x8F, 0x00,
                                        0x64, 0xA1, 0x00, 0x00, 0x00, 0x00, 0x50};
 const unsigned char kPlaybackModeCode[] = {0x8B, 0x0D, 0xEC, 0xBB, 0xA2, 0x00, 0x83,
                                            0xB9, 0x94, 0x00, 0x00, 0x00, 0x06};
 const unsigned char kRecorderUpdateCode[] = {0x8B, 0x0D, 0xF4, 0xB9, 0xA2, 0x00,
                                              0x8B, 0x11, 0xFF, 0x52, 0x10};
-// The logic frames the game runs before the replay starts, about two seconds.
-constexpr LONG kFramesBeforePlayback = 60;
+// The logic frames the game runs before the replay starts, about two seconds at the menu without
+// the shell map, which runs about six a second.
+constexpr LONG kFramesBeforePlayback = 12;
 
 // The game's AsciiString buffer is a reference count, the allocated size and the text. Its count
 // stays far above zero, so the game never frees this static buffer.
@@ -385,26 +388,42 @@ bool Configure() {
 
 // The logic frame of TheGameLogic, which GameLogic::update reads at offset 0x3C.
 constexpr uintptr_t kFrameOffset = 0x3C;
-// Every this many updates after the start the log notes the game mode and frame.
-constexpr LONG kLogEvery = 300;
+// How often the log notes the game mode and the logic frame once the replay runs.
+constexpr DWORD kLogEveryMs = 5000;
 
 void __fastcall Hook_RecorderUpdate(void* self, void* unused) {
     g_thread = GetCurrentThreadId();
-    LONG frames = InterlockedIncrement(&g_frames);
-    const unsigned char* logic = *reinterpret_cast<const unsigned char* const*>(kTheGameLogic);
-    if (g_started && logic != nullptr && frames % kLogEvery == 0) {
-        char line[96];
-        sprintf_s(line, "retail: game mode %d, logic frame %u",
-                  *reinterpret_cast<const int*>(logic + kGameModeOffset),
-                  *reinterpret_cast<const unsigned*>(logic + kFrameOffset));
-        Log(line);
-    }
+    InterlockedIncrement(&g_frames);
     reinterpret_cast<void(__fastcall*)(void*, void*)>(g_realUpdate)(self, unused);
+}
+
+// Notes a change of the game mode at once, and the mode and logic frame every few seconds.
+void LogProgress(const unsigned char* logic) {
+    static int s_mode = -1;
+    static DWORD s_logged = 0;
+    int mode = *reinterpret_cast<const int*>(logic + kGameModeOffset);
+    DWORD now = GetTickCount();
+    if (mode == s_mode && (!g_started || now - s_logged < kLogEveryMs)) {
+        return;
+    }
+    s_mode = mode;
+    s_logged = now;
+    DWORD owner = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &owner);
+    char line[96];
+    sprintf_s(line, "retail: game mode %d, logic frame %u, %s", mode,
+              *reinterpret_cast<const unsigned*>(logic + kFrameOffset),
+              owner == GetCurrentProcessId() ? "in front" : "in the background");
+    Log(line);
 }
 
 // The game's message pump calls this between frames. It hooks the recorder's update to count
 // logic frames and then starts the replay once, on the thread that runs the game.
 void Tick() {
+    const unsigned char* logic = *reinterpret_cast<const unsigned char* const*>(kTheGameLogic);
+    if (logic != nullptr) {
+        LogProgress(logic);
+    }
     if (g_started) {
         return;
     }
@@ -426,9 +445,11 @@ void Tick() {
         Log("retail: counting frames");
         return;
     }
-    const unsigned char* logic = *reinterpret_cast<const unsigned char* const*>(kTheGameLogic);
-    if (g_frames < kFramesBeforePlayback || GetCurrentThreadId() != g_thread || logic == nullptr ||
-        *reinterpret_cast<const int*>(logic + kGameModeOffset) != kGameShell) {
+    if (logic == nullptr || GetCurrentThreadId() != g_thread) {
+        return;
+    }
+    int mode = *reinterpret_cast<const int*>(logic + kGameModeOffset);
+    if (g_frames < kFramesBeforePlayback || (mode != kGameShell && mode != kGameNone)) {
         return;
     }
     g_started = true;

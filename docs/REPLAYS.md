@@ -141,23 +141,33 @@ a replay refuses the hook and does not start.
 
 The hook counts logic frames through the recorder's update and, from the game's message pump
 (`PeekMessageA`, between two frames, on the game's thread), calls `playbackFile` with the replay
-name once the shell map runs (game mode 4), as the replay menu does. Starting it without the
-shell map crashes retail in `GameLogic::update` (it then takes the CRC interval of a game info
-that does not exist yet), so the launcher never passes `-quickstart`, and the hook skips only the
-intro videos (`EA_LOGO`, `sizzle_review`) by reporting them missing. The argument is the game's
+name once the game is at the menu, as the replay menu does. The legacy player passes
+`-quickstart` (no logos, no shell map), so retail's menu runs in game mode 6 (none) about 4
+seconds after the start; with the shell map it is mode 4. `GameLogic::update` reads the CRC
+interval of the game info, which only a running game has, in every other mode, so the hook waits
+for one of these two (an earlier start crashed retail there). Should a start lack `-quickstart`,
+the hook skips the intro videos (`EA_LOGO`, `sizzle_review`) by reporting them missing. Generals
+Online clients need none of this: their `-replay` already turns off the intro, the logos and the
+shell map (`parseReplay`), which leaves `-quickstart` only the window animations, so the new
+clients' replay starts do without it. The argument is the game's
 `AsciiString` buffer with a reference count far above zero, so the game never frees it. The hook
 writes what it did, with the seconds since it loaded, to `legacy_player.log` in the sandbox
-Documents folder.
+Documents folder: each change of the game mode, and every 5 seconds the mode, the logic frame and
+whether the game window is in front.
 
 Measured on 2026-11-25 with the Steam `game.dat`, a replay and a per second count in the hook: the
 file hooks ran about 2000 to 7000 times a second while the game loaded and under 40 times a second
 after that, at most 7 ms a second, and with them off the game drew the same 31 frames a second.
 Retail draws and runs its logic at 30 frames a second, so a replay in `game.dat` looks slower than in
-a Generals Online client, which draws faster; the hook does not slow it.
+a Generals Online client, which draws faster; the hook does not slow it. Later runs that day, with
+the same hook and with or without `-quickstart`, ran at about 6 logic frames a second with the
+window in front, so the speed also depends on the machine at the time; the progress lines of the
+log show the rate a run got.
 
 Checked on 2026-11-24 with the Steam `game.dat` and `00000000_Instance07.rep` (Twilight Flame,
 retail data): the replay started 26 seconds after launch, the game ran in mode 3 (`GAME_REPLAY`)
-and showed the replay's base, and nothing was written outside the sandbox.
+and showed the replay's base, and nothing was written outside the sandbox. A retail replay shows
+"Press F to toggle Fast Forward", which plays it faster.
 
 ## Not built yet
 
