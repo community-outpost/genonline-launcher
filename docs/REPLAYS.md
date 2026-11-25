@@ -38,9 +38,13 @@ reports; launchers before it ignore the field, and the version's `.release.json`
    game logic is compatible.
 2. **The exact legacy build.** Else the legacy build of `config/legacy-clients.json` with the same
    exe CRC **and** the same build time (a dev build can write another build's CRC, the build time
-   tells them apart; release builds are clean, so theirs is unique). It plays through the legacy
-   player (below).
-3. **Unknown.** Else no client plays it.
+   tells them apart; release builds are clean, so theirs is unique). The launcher cannot play it:
+   its row says "Recorded with <build>" and has no Play.
+3. **Retail.** Else, for Zero Hour, an exe CRC a retail 1.04 game writes (the CD, Steam or EA App
+   start value of `replays::RETAIL_EXE_CRCS`, then the version and the retail scripts,
+   `replays::retail_replay_crcs`; retail compatible builds fake the CD one): "Recorded with Zero
+   Hour 1.04", no Play either.
+4. **Unknown.** Else no client is known: "No known client".
 
 On the replays of the development machine (71 files), step 2 alone finds 34: 021326_QFE2 (1),
 032926_QFE1 (1), 032926_QFE2 (1), 032926_QFE5 (9), 062026 (18), 081326_QFE3 (4). The other 37 are
@@ -112,94 +116,8 @@ published no identity gets one computed from its exe (`replays::local_identity`)
 client on the development machine it equals its replay (`09E084C5`, built 2026-11-23 18:57:51).
 **Delete** asks first, then moves the file to the Recycle Bin (`shell::recycle_file`).
 
-## The legacy player
-
-A legacy build cannot be rebuilt and has no `-setCwd`: its `WinMain` makes its own folder the
-working folder, and it reads its user data from the real Documents folder. Play on a legacy
-build's replay (`library::plan_legacy_replay`, `src/legacy_player.rs`) therefore:
-
-1. Fetches the build's archive from the CDN the first time (`config/legacy-clients.json`,
-   checked by size and SHA-256) and extracts only `GeneralsOnlineZH_60.exe` (checked by its
-   `exe_sha256`), the DLLs and `cacert.pem` beside it, and its `Maps` and
-   `GeneralsOnlineGameData` folders into `<LocalAppData>\genonline\legacy\clients\<build>`.
-   The Easy Anti-Cheat files, the plugins, the launcher stub and the bundled installers stay in
-   the archive, so the protected exe is never there to start.
-2. Fills the sandbox Documents folder `legacy\documents`: its Zero Hour user data folder holds
-   only the replay, the replay's map when it is a user map, and the community patch of the
-   replay's data set (the INI CRC in the retail flavour, which the legacy client computes) as
-   `GeneralsOnlineGameData\500_900_CommunityPatch_CoreINI.big`.
-3. Starts `legacy_player.exe <hook> <client> <retail folder> <sandbox Documents> -replay
-   <name>`, offline and without Easy Anti-Cheat. The player and its hook
-   (`legacy_player/player.cpp`, `legacy_player/hook.cpp`) are 32-bit like the client and built
-   with Microsoft Detours (`third_party/detours`, pinned commit in its README) by `build.rs`;
-   the launcher embeds them and writes them to `legacy\player`. The player injects the hook
-   with `DetourCreateProcessWithDllEx` and keeps the client in a job, so the client ends when
-   the player does. The launcher is 32-bit too, but the player stays its own process: the game
-   monitor tracks it like any client start, its job ends the client with it, and the launcher
-   links no C++.
-
-The hook moves `SetCurrentDirectory` of the client's own folder to the retail folder, sends paths
-below `<retail>\Maps` and `<retail>\GeneralsOnlineGameData` to the client's own copies (file
-opens, attributes and searches, in both the ANSI and the wide forms), and answers the Documents
-folder of `SHGetSpecialFolderPath`, `SHGetFolderPath` and `SHGetKnownFolderPath` with the sandbox.
-Without the sandbox settings it refuses to load, so the client never starts outside it.
-`tests/slow/legacy_player.rs` runs the player with a stand-in client (`legacy_player/probe.cpp`)
-that does what the client does at start; a real legacy client is not started by the tests.
-
-`build.rs` needs the 32-bit MSVC tools for this. A host without them (the Linux cross-build of
-`installer/release.sh`) builds a launcher without the player, which keeps Play off for legacy
-builds' replays.
-
-## Retail replays in the Steam game.dat
-
-A replay whose exe CRC is one a retail 1.04 game writes (the CD, Steam or EA App start value of
-`replays::RETAIL_EXE_CRCS`, then the version and the retail scripts, `replays::retail_replay_crcs`;
-retail compatible builds fake the CD one) and that no published client plays goes to the retail
-game itself when the retail folder holds the Steam `game.dat` (`replays::steam_game_dat`, CRC
-`F6A4221B`). The legacy player starts it like a legacy build, in the same sandbox, offline.
-
-Retail has no `-replay`, so the hook starts the replay itself, but only in that one file: its PE
-timestamp `0x4230C05B` and the code at every address below must match, or a `game.dat` asked for
-a replay refuses the hook and does not start.
-
-| Address | What it is |
-| --- | --- |
-| `0xA2B9F4` | `RecorderClass* TheRecorder` |
-| `0x48CDB0` | `Bool RecorderClass::playbackFile(AsciiString)`, which the replay menu's `loadReplay` (`0x6C94F8`) calls |
-| `0x4A6D7B` | `GameLogic::update` calling `TheRecorder->update()`, vtable slot 4 |
-| `0xA2BBEC`, `+0x94`, `+0x3C` | `GameLogic* TheGameLogic`, its game mode and its logic frame |
-
-The hook counts logic frames through the recorder's update and, from the game's message pump
-(`PeekMessageA`, between two frames, on the game's thread), calls `playbackFile` with the replay
-name once the game is at the menu, as the replay menu does. The legacy player passes
-`-quickstart` (no logos, no shell map), so retail's menu runs in game mode 6 (none) about 4
-seconds after the start; with the shell map it is mode 4. `GameLogic::update` reads the CRC
-interval of the game info, which only a running game has, in every other mode, so the hook waits
-for one of these two (an earlier start crashed retail there). Should a start lack `-quickstart`,
-the hook skips the intro videos (`EA_LOGO`, `sizzle_review`) by reporting them missing. Generals
-Online clients need none of this: their `-replay` already turns off the intro, the logos and the
-shell map (`parseReplay`), which leaves `-quickstart` only the window animations, so the new
-clients' replay starts do without it. The argument is the game's
-`AsciiString` buffer with a reference count far above zero, so the game never frees it. The hook
-writes what it did, with the seconds since it loaded, to `legacy_player.log` in the sandbox
-Documents folder: each change of the game mode, and every 5 seconds the mode, the logic frame and
-whether the game window is in front.
-
-Measured on 2026-11-25 with the Steam `game.dat`, a replay and a per second count in the hook: the
-file hooks ran about 2000 to 7000 times a second while the game loaded and under 40 times a second
-after that, at most 7 ms a second, and with them off the game drew the same 31 frames a second.
-Retail draws and runs its logic at 30 frames a second, so a replay in `game.dat` looks slower than in
-a Generals Online client, which draws faster; the hook does not slow it. Later runs that day, with
-the same hook and with or without `-quickstart`, ran at about 6 logic frames a second with the
-window in front, so the speed also depends on the machine at the time; the progress lines of the
-log show the rate a run got.
-
-Checked on 2026-11-24 with the Steam `game.dat` and `00000000_Instance07.rep` (Twilight Flame,
-retail data): the replay started 26 seconds after launch, the game ran in mode 3 (`GAME_REPLAY`)
-and showed the replay's base, and nothing was written outside the sandbox. A retail replay shows
-"Press F to toggle Fast Forward", which plays it faster.
-
 ## Not built yet
 
-The legacy player in the Linux cross-build, the release script reporting the identity, and
-deleting maps.
+Playing legacy and retail replays (an earlier sandboxed replay player did, and was removed; the
+launcher deletes the `%LOCALAPPDATA%\genonline\legacy` folder it left once), and the release
+script reporting the identity.

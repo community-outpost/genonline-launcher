@@ -4,11 +4,9 @@
 
 use crate::{
     datapacks::{self, PackName},
-    delivery::Bucket,
     detect::Game,
     i18n::Language,
     layout,
-    legacy_player::{self, Folders, Sandbox},
     maps::{self, MapEntry, Thumbnail},
     process::{self, LaunchError, LaunchOptions, LaunchPlan},
     replays::{self, CrcKind, DataSet, Player, PublishedClient},
@@ -16,7 +14,7 @@ use crate::{
 };
 use std::{
     collections::HashMap,
-    fs, io,
+    fs,
     path::{Path, PathBuf},
 };
 
@@ -132,12 +130,6 @@ pub struct ReplayTarget {
     pub path: PathBuf,
     /// The client folder that plays it, when one installed client does.
     pub client: Option<PathBuf>,
-    /// The legacy build that recorded it, which plays it through the legacy player.
-    pub legacy: Option<String>,
-    /// Retail 1.04 recorded it and the Steam `game.dat` plays it through the legacy player.
-    pub retail: bool,
-    /// The replay's map folder, when it is a map of the user data folder.
-    pub map_folder: Option<PathBuf>,
     /// The data the replay ran with, `None` when its INI CRC is in no known data set.
     pub data: Option<DataSet>,
 }
@@ -211,7 +203,7 @@ fn modified(path: &Path) -> (String, i64) {
 }
 
 /// The name the replay rows give the retail game.
-pub const RETAIL_RELEASE: &str = "Zero Hour 1.04";
+const RETAIL_RELEASE: &str = "Zero Hour 1.04";
 
 /// The replays of the user data folder, newest first, each with the thumbnail of its map.
 pub fn replay_rows(sources: &Sources) -> Vec<Row> {
@@ -219,12 +211,10 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
     let maps = all_maps(sources);
     let by_key: HashMap<&str, &MapEntry> = maps.iter().map(|map| (map.key.as_str(), map)).collect();
     let published = published_clients(sources);
-    // A retail replay plays in the Steam game.dat when no published client takes it.
-    let retail_crcs = (sources.game == Game::ZeroHour
-        && !sources.retail.as_os_str().is_empty()
-        && replays::steam_game_dat(&sources.retail).is_some())
-    .then(|| replays::retail_replay_crcs(&sources.retail))
-    .flatten();
+    // The exe CRCs a retail 1.04 game writes, so its replays can say what recorded them.
+    let retail_crcs = (sources.game == Game::ZeroHour && !sources.retail.as_os_str().is_empty())
+        .then(|| replays::retail_replay_crcs(&sources.retail))
+        .flatten();
     let mut thumbnails = HashMap::<String, Option<Thumbnail>>::new();
     let mut files: Vec<PathBuf> = fs::read_dir(sources.user_data.join("Replays"))
         .into_iter()
@@ -276,7 +266,7 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
                 CrcKind::GenOnline
             };
             let data = replays::data_set_for(sources.game, kind, header.ini_crc);
-            let map_folder = map.and_then(|map| map.folder.clone());
+            // Only a published client plays a replay here; the others say what recorded it.
             let (note, tone) = match player {
                 Player::Published(client) => (
                     tr!(
@@ -289,18 +279,18 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
                 Player::Legacy(client) => (
                     tr!(
                         language,
-                        "Plays with {release}",
+                        "Recorded with {release}",
                         release = client.build.clone()
                     ),
-                    "green",
+                    "muted",
                 ),
                 Player::Unknown if retail => (
                     tr!(
                         language,
-                        "Plays with {release}",
+                        "Recorded with {release}",
                         release = RETAIL_RELEASE.to_owned()
                     ),
-                    "green",
+                    "muted",
                 ),
                 Player::Unknown => (tr!(language, "No known client").to_owned(), "muted"),
             };
@@ -313,8 +303,7 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
                 .filter(|part| !part.is_empty())
                 .collect::<Vec<_>>()
                 .join(" · ");
-            let playable = client.is_some()
-                || ((legacy.is_some() || retail) && crate::legacy_player::available());
+            let playable = client.is_some();
             Some(Row {
                 title,
                 detail,
@@ -330,9 +319,6 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
                 replay: Some(ReplayTarget {
                     path: path.clone(),
                     client,
-                    legacy,
-                    retail,
-                    map_folder,
                     data,
                 }),
             })
@@ -425,68 +411,6 @@ fn patch_archive(
         return Err(LaunchError::ExecutableMissing(patch.display().to_string()));
     }
     Ok(Some(patch))
-}
-
-/// What the start of a legacy build's replay needs besides the replay.
-pub struct LegacyInputs<'a> {
-    pub folders: &'a Folders,
-    pub bucket: &'a dyn Bucket,
-    /// The launcher's game folder, for the community patch versions.
-    pub game_folder: &'a Path,
-    pub retail: &'a Path,
-    /// `community_patch.file` of the updater settings.
-    pub patch_file: &'a str,
-    pub options: LaunchOptions,
-}
-
-/// The start of a legacy build's replay through the legacy player (`legacy_player`): the
-/// build is downloaded first when it is not there, and the sandbox gets the replay, its map and
-/// the community patch of its data set. Runs off the UI thread.
-pub fn plan_legacy_replay(
-    target: &ReplayTarget,
-    inputs: &LegacyInputs<'_>,
-) -> io::Result<LaunchPlan> {
-    let missing = |what: String| io::Error::new(io::ErrorKind::NotFound, what);
-    // Retail loads no community patch from the Documents folder.
-    let patch = if target.retail {
-        None
-    } else {
-        patch_archive(inputs.game_folder, target.data)
-            .map_err(|error| missing(error.to_string()))?
-    };
-    let player = legacy_player::install_player(inputs.folders)?;
-    let exe = if target.retail {
-        replays::steam_game_dat(inputs.retail)
-            .ok_or_else(|| missing("The retail folder has no Steam game.dat".to_owned()))?
-    } else {
-        let build = target
-            .legacy
-            .as_deref()
-            .and_then(|build| {
-                replays::legacy_clients()
-                    .iter()
-                    .find(|client| client.build == build)
-            })
-            .ok_or_else(|| missing("The replay has no legacy build".to_owned()))?;
-        legacy_player::prepare_client(build, inputs.folders, inputs.bucket)?
-    };
-    let name = legacy_player::prepare_documents(
-        inputs.folders,
-        &Sandbox {
-            replay: &target.path,
-            map: target.map_folder.as_deref(),
-            patch: patch.as_deref(),
-            patch_file: inputs.patch_file,
-        },
-    )?;
-    Ok(legacy_player::plan(
-        &player,
-        &exe,
-        inputs.retail,
-        inputs.folders,
-        name,
-        inputs.options,
-    ))
 }
 
 /// The start of a replay with the client that plays it: that client's plain exe (never Easy
@@ -724,12 +648,12 @@ mod tests {
         );
         assert_eq!(
             (row.note.as_str(), row.tone),
-            ("Plays with 062026", "green")
+            ("Recorded with 062026", "muted"),
+            "a legacy build's replay says what recorded it and offers no Play"
         );
+        assert!(!row.playable);
         let target = row.replay.as_ref().unwrap();
-        assert_eq!(target.legacy.as_deref(), Some("062026"));
         assert_eq!(target.client, None);
-        assert_eq!(target.map_folder.as_deref(), Some(map.as_path()));
         assert_eq!(
             target.data,
             Some(DataSet::Retail),
@@ -778,9 +702,6 @@ mod tests {
         let target = |data| ReplayTarget {
             path: replay.clone(),
             client: Some(client.clone()),
-            legacy: None,
-            retail: false,
-            map_folder: None,
             data,
         };
         let plan = plan_replay(

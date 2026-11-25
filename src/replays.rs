@@ -3,8 +3,8 @@
 //! A replay plays only on the build that recorded it: the header holds that build's exe CRC and
 //! the INI CRC of the data it ran with (`RecorderClass::readReplayHeader`). The exe CRC names the
 //! client ([`exe_crc`] computes it the way `GlobalData::generateExeCRC` does), the INI CRC the data
-//! set (the community patch, data packs). [`legacy_clients`] lists the legacy builds whose archives
-//! the CDN still serves (`config/legacy-clients.json`).
+//! set (the community patch, data packs). [`legacy_clients`] lists the legacy builds a replay can
+//! name (`config/legacy-clients.json`).
 
 use serde::{Deserialize, Serialize};
 use std::{fs, io::Read, path::Path, sync::OnceLock};
@@ -375,14 +375,10 @@ pub fn parse_crc(text: &str) -> Option<u32> {
     hex::parse(text.trim())
 }
 
-/// A legacy build whose portable archive the CDN serves.
+/// A legacy Generals Online build, known by the exe CRC and the build time its replays carry.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct LegacyClient {
     pub build: String,
-    pub archive: String,
-    pub archive_sha256: String,
-    pub archive_size: u64,
-    pub exe_sha256: String,
     #[serde(with = "hex")]
     pub exe_crc: u32,
     pub built: BuildTime,
@@ -392,7 +388,6 @@ pub struct LegacyClient {
 
 #[derive(Deserialize)]
 struct LegacyCatalog {
-    base_urls: Vec<String>,
     clients: Vec<LegacyClient>,
 }
 
@@ -407,11 +402,6 @@ fn catalog() -> &'static LegacyCatalog {
 /// The cataloged legacy clients, oldest first.
 pub fn legacy_clients() -> &'static [LegacyClient] {
     &catalog().clients
-}
-
-/// The CDN bases the legacy archives are downloaded from, in order.
-pub fn legacy_base_urls() -> &'static [String] {
-    &catalog().base_urls
 }
 
 /// The legacy build that recorded a replay: the same exe CRC and the same build time. A dev
@@ -457,8 +447,6 @@ pub const VERSION_1_04: u32 = (1 << 16) | 4;
 /// The CRCs of the bytes of the retail 1.04 executables (CD, Steam, EA App), the start value
 /// `GlobalData::generateExeCRC` of a retail compatible build fakes.
 pub const RETAIL_EXE_CRCS: [u32; 3] = [0x3B6F_B2CF, 0xF6A4_221B, 0xC418_1EB9];
-/// The CRC of the Steam `game.dat`, the one retail executable the legacy player starts replays in.
-pub const STEAM_GAME_DAT_CRC: u32 = 0xF6A4_221B;
 
 /// The exe CRCs a retail 1.04 game (or a retail compatible build faking one) writes into
 /// replays: each retail start value, the version and the retail scripts of `retail`.
@@ -476,18 +464,12 @@ pub fn retail_replay_crcs(retail: &Path) -> Option<[u32; 3]> {
     }))
 }
 
-/// The Steam `game.dat` of a retail folder, when that is what the folder holds.
-pub fn steam_game_dat(retail: &Path) -> Option<std::path::PathBuf> {
-    let path = retail.join("Game.dat");
-    (crc_add(0, &fs::read(&path).ok()?) == STEAM_GAME_DAT_CRC).then_some(path)
-}
-
 /// Which client plays a replay.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Player<'a> {
     /// The newest published client that plays the replay's exe CRC.
     Published(&'a PublishedClient),
-    /// The legacy build that recorded it, through the legacy player.
+    /// No published client plays it; the legacy build that recorded it is known.
     Legacy(&'static LegacyClient),
     Unknown,
 }
@@ -594,9 +576,6 @@ mod tests {
             b"multiplayer",
         );
         assert_eq!(crcs[0], expected);
-        assert_eq!(steam_game_dat(dir.path()), None);
-        fs::write(dir.path().join("Game.dat"), b"MZ not steam").unwrap();
-        assert_eq!(steam_game_dat(dir.path()), None);
     }
 
     fn text(value: &str) -> Vec<u8> {
@@ -867,21 +846,6 @@ mod tests {
                 .count(),
             6
         );
-        for client in clients {
-            assert!(
-                client.archive.starts_with("GeneralsOnline_portable_"),
-                "{}",
-                client.build
-            );
-            assert!(!client.archive.contains(['/', '\\']), "{}", client.build);
-            assert_eq!(client.archive_sha256.len(), 64, "{}", client.build);
-            assert_eq!(client.exe_sha256.len(), 64, "{}", client.build);
-        }
-        assert!(
-            legacy_base_urls()
-                .iter()
-                .all(|url| url.starts_with("https://"))
-        );
         let mut times: Vec<(u32, BuildTime)> = clients
             .iter()
             .map(|client| (client.exe_crc, client.built))
@@ -920,38 +884,5 @@ mod tests {
         }
         println!("legacy builds: {legacy:?}, no client: {unknown}");
         assert!(!legacy.is_empty());
-    }
-
-    /// Recomputes the catalog's CRCs from the archives and the retail scripts on this machine:
-    /// `GO_LEGACY_ZIPS=<folder of the zips> GO_RETAIL=<Zero Hour folder> cargo test -- --ignored`.
-    #[test]
-    #[ignore = "needs the legacy archives and a retail Zero Hour folder"]
-    fn the_catalog_crcs_match_the_archives() {
-        let (Some(zips), Some(retail)) = (
-            std::env::var_os("GO_LEGACY_ZIPS"),
-            std::env::var_os("GO_RETAIL"),
-        ) else {
-            panic!("set GO_LEGACY_ZIPS and GO_RETAIL");
-        };
-        let scripts = ["SkirmishScripts.scb", "MultiplayerScripts.scb"].map(|name| {
-            fs::read(Path::new(&retail).join("Data").join("Scripts").join(name)).unwrap()
-        });
-        for client in legacy_clients() {
-            let file = fs::File::open(Path::new(&zips).join(&client.archive)).unwrap();
-            let mut archive = zip::ZipArchive::new(file).unwrap();
-            let mut exe = Vec::new();
-            archive
-                .by_name("GeneralsOnlineZH_60.exe")
-                .unwrap()
-                .read_to_end(&mut exe)
-                .unwrap();
-            let refs: Vec<&[u8]> = scripts.iter().map(Vec::as_slice).collect();
-            assert_eq!(
-                exe_crc(&exe, 0x0001_0004, &refs),
-                client.exe_crc,
-                "{}",
-                client.build
-            );
-        }
     }
 }

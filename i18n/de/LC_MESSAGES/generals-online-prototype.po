@@ -245,12 +245,12 @@ msgid "Quick match map"
 msgstr "Quickmatch-Karte"
 
 #: src/library.rs
+msgid "Recorded with {release}"
+msgstr "Aufgenommen mit {release}"
+
+#: src/library.rs
 msgid "Your map"
 msgstr "Eigene Karte"
-
-#: src/library_ui.rs
-msgid "Getting the {build} client ready…"
-msgstr "Der Client {build} wird vorbereitet…"
 
 #: src/library_ui.rs
 msgid "Not a replay or a map the game can use: {names}"
@@ -263,10 +263,6 @@ msgstr "Die Karte konnte nicht in den Papierkorb verschoben werden."
 #: src/library_ui.rs
 msgid "The replay could not be moved to the Recycle Bin."
 msgstr "Das Replay konnte nicht in den Papierkorb verschoben werden."
-
-#: src/library_ui.rs
-msgid "The replay could not be started with the {build} client."
-msgstr "Das Replay konnte mit dem Client {build} nicht gestartet werden."
 
 #: src/main.rs
 msgid "A newer game version manages these settings. Update the launcher to change them here."
@@ -1869,10 +1865,6 @@ msgstr "Aktuell"
 #: ui/screens/options.slint
 msgid "Lucide Icons and Contributors · ISC License"
 msgstr "Lucide Icons und Mitwirkende · ISC-Lizenz"
-
-#: ui/screens/options.slint
-msgid "Microsoft Corporation · in the legacy replay player · MIT License"
-msgstr "Microsoft Corporation · im Player für alte Replays · MIT-Lizenz"
 
 #: ui/screens/options.slint
 msgid "Network connection"

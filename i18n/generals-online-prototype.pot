@@ -244,11 +244,11 @@ msgid "Quick match map"
 msgstr ""
 
 #: src/library.rs
-msgid "Your map"
+msgid "Recorded with {release}"
 msgstr ""
 
-#: src/library_ui.rs
-msgid "Getting the {build} client ready…"
+#: src/library.rs
+msgid "Your map"
 msgstr ""
 
 #: src/library_ui.rs
@@ -261,10 +261,6 @@ msgstr ""
 
 #: src/library_ui.rs
 msgid "The replay could not be moved to the Recycle Bin."
-msgstr ""
-
-#: src/library_ui.rs
-msgid "The replay could not be started with the {build} client."
 msgstr ""
 
 #: src/main.rs
@@ -1867,10 +1863,6 @@ msgstr ""
 
 #: ui/screens/options.slint
 msgid "Lucide Icons and Contributors · ISC License"
-msgstr ""
-
-#: ui/screens/options.slint
-msgid "Microsoft Corporation · in the legacy replay player · MIT License"
 msgstr ""
 
 #: ui/screens/options.slint

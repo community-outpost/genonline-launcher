@@ -1562,7 +1562,6 @@ version = "2026.11.2"
 dependencies = [
  "arboard",
  "base64",
- "cc",
  "chrono",
  "crc32fast",
  "embed-resource",

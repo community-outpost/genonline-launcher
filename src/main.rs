@@ -2046,6 +2046,24 @@ fn spawn_home_refresh(ui: &App, state: &State) {
 
 /// Switches to the launcher home: loads launcher.json, shows the real facts and starts the 1 s
 /// game-process timer.
+/// Removes once what the replay player of earlier launchers left (`layout::old_replay_player_dir`),
+/// on a worker thread: it can hold the downloaded legacy clients.
+fn remove_old_replay_player(s: &Shared) {
+    let paths = s.paths.clone();
+    if !layout::old_replay_player_dir(&paths).exists() {
+        return;
+    }
+    std::thread::spawn(move || match layout::remove_old_replay_player(&paths) {
+        Ok(true) => log::info("Layout", "Removed the folder of the old replay player"),
+        Ok(false) => {}
+        Err(error) => log::error(
+            "Layout",
+            "Could not remove the old replay player folder",
+            &error,
+        ),
+    });
+}
+
 /// Moves a client that launcher 2026.11.1 installed flat into the version layout before the home
 /// reads it (`adopt`), unless the game runs.
 fn adopt_old_install(s: &Shared) {
@@ -2068,6 +2086,7 @@ fn adopt_old_install(s: &Shared) {
 
 fn enter_launcher(ui: &App, state: &State) {
     adopt_old_install(&state.borrow());
+    remove_old_replay_player(&state.borrow());
     {
         let mut s = state.borrow_mut();
         let game_dir = PathBuf::from(&s.session.game_directory);
