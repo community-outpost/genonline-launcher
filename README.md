@@ -70,7 +70,7 @@ The names of the legacy client are fixed in the code and are not read from any f
 | Module | Role | Spec |
 |---|---|---|
 | `config` | Embedded `config/updater.settings.json` (copy of the C# file), serde model, `validate()`, base/manifest/asset URL helpers | 1.1 |
-| `log` | `LauncherLog` port: per-session file, retention of 10, 512 KiB rotation to `.previous.log`, 400-entry ring, sanitiser | 14.1 |
+| `log` | `LauncherLog` port: one `genonline_launcher.log` shared by every launcher process, 2 MiB rotation to a single `genonline_launcher.1.log`, 400-entry ring, sanitiser | 14.1 |
 | `fsutil` | Atomic write, containment, reparse-point checks, CRC-32, SHA-256 | 16(a) |
 | `paths` | All state locations, folder providers, install-path store, `--data-dir` override | 1.2-1.4 |
 | `registry` | Thin `winreg` wrapper (HKCU/HKLM, 32/64-bit views) | 16(c) |

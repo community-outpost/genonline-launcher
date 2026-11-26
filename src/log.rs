@@ -1,6 +1,7 @@
-//! The launcher log (porting spec section 14.1): per-session log file with retention and
-//! rotation, an in-memory ring for the diagnostics report, and a sanitiser that never records
-//! URL credentials, query strings, auth values or the Windows user name.
+//! The launcher log: one `genonline_launcher.log` with a single `.1.log` backup, the rule the
+//! game client follows for its own log, an in-memory ring for the diagnostics report, and a
+//! sanitiser that never records URL credentials, query strings, auth values or the Windows user
+//! name.
 
 use chrono::{DateTime, Utc};
 use regex::{Regex, RegexBuilder};
@@ -12,11 +13,11 @@ use std::{
     sync::{Mutex, OnceLock},
 };
 
-const MAXIMUM_FILE_BYTES: u64 = 512 * 1024;
+const MAXIMUM_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const MAXIMUM_REPORT_CHARACTERS: usize = 64 * 1024;
 const MAXIMUM_ENTRY_CHARACTERS: usize = 8192;
 const RECENT_ENTRIES: usize = 400;
-const KEPT_FILES: usize = 10;
+const FILE_NAME: &str = "genonline_launcher.log";
 
 #[cfg(windows)]
 const NEW_LINE: &str = "\r\n";
@@ -67,11 +68,11 @@ impl Logger {
         }
     }
 
-    /// Chooses this session's log file in `directory` and prunes older launcher logs so that at
-    /// most [`KEPT_FILES`] remain. Only `launcher-*.log` files are ever deleted. Until it is
-    /// called the entries are kept in memory only; the ones kept so far are written first, so a
-    /// launcher that waits for setup to be confirmed still logs its start. A second call does
-    /// nothing while file logging is active.
+    /// Starts appending to `genonline_launcher.log` in `directory` with a session header naming
+    /// the process, which tells a helper or uninstall run apart from the launcher it runs beside,
+    /// since they share the file. Until it is called the entries are kept in memory only; the
+    /// ones kept so far are written first, so a launcher that waits for setup to be confirmed
+    /// still logs its start. A second call does nothing while file logging is active.
     pub fn initialize(&self, directory: &Path) {
         let mut inner = self.lock();
         if inner.file_path.is_some() {
@@ -79,16 +80,13 @@ impl Logger {
         }
         match fs::create_dir_all(directory) {
             Ok(()) => {
-                let name = format!(
-                    "launcher-{}-{}.log",
-                    Utc::now().format("%Y%m%d-%H%M%S"),
+                let path = directory.join(FILE_NAME);
+                let header = format!(
+                    "==================== Generals Online launcher session start, process {} ====================",
                     std::process::id()
                 );
-                prune_old_logs(directory);
-                let path = directory.join(name);
-                let written = inner
-                    .recent
-                    .iter()
+                let written = std::iter::once(&header)
+                    .chain(inner.recent.iter())
                     .try_for_each(|entry| append_with_rotation(&path, entry, self.max_file_bytes));
                 inner.file_path = written.is_ok().then_some(path);
             }
@@ -205,35 +203,6 @@ fn describe(error: &dyn std::error::Error) -> String {
     text
 }
 
-fn is_launcher_log(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    lower.starts_with("launcher-") && lower.ends_with(".log")
-}
-
-fn prune_old_logs(directory: &Path) {
-    let Ok(read) = fs::read_dir(directory) else {
-        return;
-    };
-    let mut files: Vec<_> = read
-        .filter_map(Result::ok)
-        .filter(|entry| is_launcher_log(&entry.file_name().to_string_lossy()))
-        .filter_map(|entry| {
-            let metadata = entry.metadata().ok()?;
-            metadata.is_file().then(|| {
-                (
-                    metadata.modified().unwrap_or(std::time::UNIX_EPOCH),
-                    entry.path(),
-                )
-            })
-        })
-        .collect();
-    files.sort_by_key(|file| std::cmp::Reverse(file.0));
-    // The new session file counts towards the limit, so keep one fewer existing file.
-    for (_, path) in files.into_iter().skip(KEPT_FILES - 1) {
-        let _ = fs::remove_file(path);
-    }
-}
-
 fn append_with_rotation(path: &Path, entry: &str, max_bytes: u64) -> std::io::Result<()> {
     let line = format!("{entry}{NEW_LINE}");
     if let Ok(metadata) = fs::metadata(path)
@@ -249,9 +218,9 @@ fn append_with_rotation(path: &Path, entry: &str, max_bytes: u64) -> std::io::Re
     file.write_all(line.as_bytes())
 }
 
-/// `launcher-….log` becomes `launcher-….previous.log`.
+/// `genonline_launcher.log` becomes `genonline_launcher.1.log`.
 fn previous_path(path: &Path) -> PathBuf {
-    path.with_extension("previous.log")
+    path.with_extension("1.log")
 }
 
 /// The case-insensitive `pattern`, compiled once into `cell`.
@@ -413,11 +382,10 @@ mod tests {
         logger.info("Game", "Launching x");
         let path = logger.file_path().unwrap();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        let pattern = Regex::new(r"^launcher-\d{8}-\d{6}-\d+\.log$").unwrap();
-        assert!(pattern.is_match(&name), "{name}");
+        assert_eq!(name, "genonline_launcher.log");
         let text = fs::read_to_string(&path).unwrap();
         let line = Regex::new(
-            r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{7}Z \[INFO\] \[Game\] Launching x\r?\n$",
+            r"^=+ Generals Online launcher session start, process \d+ =+\r?\n\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{7}Z \[INFO\] \[Game\] Launching x\r?\n$",
         )
         .unwrap();
         assert!(line.is_match(&text), "{text:?}");
@@ -437,9 +405,9 @@ mod tests {
         logger.info("Startup", "after");
         logger.initialize(&logs);
         let text = fs::read_to_string(logger.file_path().unwrap()).unwrap();
-        assert_eq!(text.lines().count(), 2, "{text}");
-        assert!(text.lines().next().unwrap().ends_with("before"));
-        assert!(text.lines().nth(1).unwrap().ends_with("after"));
+        assert_eq!(text.lines().count(), 3, "{text}");
+        assert!(text.lines().nth(1).unwrap().ends_with("before"));
+        assert!(text.lines().nth(2).unwrap().ends_with("after"));
     }
 
     #[test]
@@ -495,7 +463,7 @@ mod tests {
     }
 
     #[test]
-    fn file_rotates_to_previous_log() {
+    fn file_rotates_to_one_backup() {
         let dir = tempfile::tempdir().unwrap();
         let logger = logger_in(dir.path(), 400);
         for i in 0..10 {
@@ -505,35 +473,20 @@ mod tests {
         assert!(fs::metadata(&path).unwrap().len() <= 400 + 200);
         assert!(previous_path(&path).exists());
         assert!(
-            previous_path(&path)
-                .file_name()
-                .unwrap()
-                .to_string_lossy()
-                .ends_with(".previous.log")
+            previous_path(&path).file_name().unwrap().to_string_lossy()
+                == "genonline_launcher.1.log"
         );
     }
 
     #[test]
-    fn retention_keeps_only_launcher_logs_and_nine_old_ones() {
+    fn a_second_session_appends_to_the_same_file() {
         let dir = tempfile::tempdir().unwrap();
-        for i in 0..14 {
-            fs::write(dir.path().join(format!("launcher-old-{i:02}.log")), "x").unwrap();
-            std::thread::sleep(std::time::Duration::from_millis(15));
-        }
-        fs::write(dir.path().join("notes.txt"), "keep me").unwrap();
-        fs::write(dir.path().join("other.log"), "keep me too").unwrap();
-        let _logger = logger_in(dir.path(), MAXIMUM_FILE_BYTES);
-        let launcher_logs = fs::read_dir(dir.path())
-            .unwrap()
-            .filter_map(Result::ok)
-            .filter(|e| is_launcher_log(&e.file_name().to_string_lossy()))
-            .count();
-        assert_eq!(launcher_logs, 9);
-        assert!(dir.path().join("notes.txt").exists());
-        assert!(dir.path().join("other.log").exists());
-        // The newest old files survive.
-        assert!(dir.path().join("launcher-old-13.log").exists());
-        assert!(!dir.path().join("launcher-old-00.log").exists());
+        logger_in(dir.path(), MAXIMUM_FILE_BYTES).info("t", "first");
+        logger_in(dir.path(), MAXIMUM_FILE_BYTES).info("t", "second");
+        let text = fs::read_to_string(dir.path().join(FILE_NAME)).unwrap();
+        assert_eq!(text.matches("session start").count(), 2, "{text}");
+        assert!(text.contains("first") && text.contains("second"));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]

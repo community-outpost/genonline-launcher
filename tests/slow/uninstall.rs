@@ -147,7 +147,7 @@ impl Sandbox {
         )
         .unwrap();
         fs::create_dir_all(root.join("logs")).unwrap();
-        fs::write(root.join("logs").join("launcher-1.log"), b"log").unwrap();
+        fs::write(root.join("logs").join("genonline_launcher.log"), b"log").unwrap();
         fs::create_dir_all(root.join("packs")).unwrap();
         fs::write(root.join("packs").join("content.big"), vec![0u8; 4096]).unwrap();
         let shortcuts = SystemShortcuts::sandbox(dir.path());
@@ -299,7 +299,7 @@ fn an_uninstall_without_the_option_keeps_the_data() {
     for kept in [
         "settings.launcher.json",
         "queue.json",
-        r"logs\launcher-1.log",
+        r"logs\genonline_launcher.log",
         r"packs\content.big",
     ] {
         assert!(root.join(kept).exists(), "{kept}");
