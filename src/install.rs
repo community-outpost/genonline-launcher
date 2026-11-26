@@ -2946,19 +2946,19 @@ mod tests {
     /// the switch for Generals Online Anti-Cheat, always on for Easy Anti-Cheat.
     #[test]
     fn the_install_writes_the_anticheat_and_eos_p2p_into_client_json() {
-        for (anticheat, switch, client_anticheat, transport) in [
+        for (anticheat, switch, plugins) in [
             (
                 AntiCheat::GeneralsOnline,
                 true,
-                "",
-                serde_json::json!(["genonline_eos"]),
+                serde_json::json!([{"name": "genonline_eos", "transport": true}]),
             ),
-            (AntiCheat::GeneralsOnline, false, "", serde_json::json!([])),
+            (AntiCheat::GeneralsOnline, false, serde_json::json!([])),
             (
                 AntiCheat::Easy,
                 false,
-                "genonline_eos",
-                serde_json::json!(["genonline_eos"]),
+                serde_json::json!([
+                    {"name": "genonline_eos", "anticheat": true, "transport": true}
+                ]),
             ),
         ] {
             let fx = fixture();
@@ -2966,17 +2966,7 @@ mod tests {
             session.eos_p2p = switch;
             let (outcome, _) = install(&fx, &session, &FakeSystem::accepting());
             assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
-            let plugins = client_plugins(&fx);
-            assert_eq!(
-                plugins["anticheat"],
-                if client_anticheat.is_empty() {
-                    serde_json::json!([])
-                } else {
-                    serde_json::json!([client_anticheat])
-                },
-                "{anticheat:?} {switch}"
-            );
-            assert_eq!(plugins["transport"], transport, "{anticheat:?} {switch}");
+            assert_eq!(client_plugins(&fx), plugins, "{anticheat:?} {switch}");
             // settings.json still carries the choice for the legacy client.
             let settings = GameSettingsFile::try_load(&fx.paths.settings_json())
                 .unwrap()
@@ -3009,17 +2999,15 @@ mod tests {
     #[test]
     fn a_damaged_client_json_is_backed_up_and_the_install_finishes() {
         let fx = fixture();
-        let path = client_json_before(&fx, r#"{"plugins":{"transport":"genonline_eos"}}"#);
+        let path = client_json_before(&fx, r#"{"plugins":"genonline_eos"}"#);
         let mut session = ready(&fx, AntiCheat::GeneralsOnline, true);
         session.eos_p2p = false;
         let (outcome, _) = install(&fx, &session, &FakeSystem::accepting());
         assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
-        let plugins = client_plugins(&fx);
-        assert_eq!(plugins["anticheat"], serde_json::json!([]));
-        assert_eq!(plugins["transport"], serde_json::json!([]));
+        assert_eq!(client_plugins(&fx), serde_json::json!([]));
         assert_eq!(
             fs::read_to_string(client::backup_path(&path)).unwrap(),
-            r#"{"plugins":{"transport":"genonline_eos"}}"#
+            r#"{"plugins":"genonline_eos"}"#
         );
     }
 
@@ -3081,7 +3069,7 @@ mod tests {
         fs::create_dir_all(fx.paths.local_root()).unwrap();
         fs::write(
             fx.paths.client_json(),
-            r#"{"schema_version": 1, "plugins": {"transport": []}}"#,
+            r#"{"schema_version": 1, "plugins": [{"name": "genonline_eos", "anticheat": true, "transport": true}]}"#,
         )
         .unwrap();
         let (outcome, _) = install(
@@ -3090,9 +3078,10 @@ mod tests {
             &FakeSystem::accepting(),
         );
         assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
-        let plugins = client_plugins(&fx);
-        assert_eq!(plugins["anticheat"], serde_json::json!([]));
-        assert_eq!(plugins["transport"], serde_json::json!([]));
+        assert_eq!(
+            client_plugins(&fx),
+            serde_json::json!([{"name": "genonline_eos", "transport": true}])
+        );
 
         // No recorded choice: client.json is not created.
         let fx = fixture();

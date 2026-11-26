@@ -64,7 +64,7 @@ const CLIENT_FILE: &str = r#"{
   "chat": { "duration_seconds_until_fade_out": 45 },
   "social": { "presence_status": "idle", "notification_friend_goes_offline_menus": false },
   "network": { "server": { "mode": "custom", "address": "https://example.test" } },
-  "plugins": { "anticheat": ["genonline_eos"] },
+  "plugins": [{ "name": "genonline_eos", "anticheat": true }],
   "maps": { "favourites": ["a", "b"] },
   "unknown_section": { "keep": true }
 }"#;
@@ -150,7 +150,7 @@ fn apply_writes_only_the_managed_keys_of_the_client_file() {
             "/network/server/address",
             serde_json::json!("https://example.test"),
         ),
-        ("/plugins/anticheat", serde_json::json!(["genonline_eos"])),
+        ("/plugins/0/anticheat", serde_json::json!(true)),
         ("/maps/favourites", serde_json::json!(["a", "b"])),
         ("/unknown_section/keep", serde_json::json!(true)),
         ("/schema_version", serde_json::json!(1)),

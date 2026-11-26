@@ -80,9 +80,9 @@ channel folder is their root as for any install.
 
 ## Settings (S12, S13)
 
-The launcher may write any ordinary key of `settings.client.json`, but only while the game is not running, with a temp file and a rename. The game preserves keys it does not know. The launcher writes `network.environment` (`live` or `test`), `plugins.anticheat`, `data.include` and `data.exclude`, and the retail folder per game. A file next to the exe is not used.
+The launcher may write any ordinary key of `settings.client.json`, but only while the game is not running, with a temp file and a rename. The game preserves keys it does not know. The launcher writes `network.environment` (`live` or `test`), the `anticheat` and `transport` flags of the `genonline_eos` entry in the `plugins` list, `data.include` and `data.exclude`, and the retail folder per game. A file next to the exe is not used.
 
-**Anti-cheat toggle (S12).** One toggle per user. On: the protected exe through the EAC Anti-Cheat Bootstrapper and `plugins.anticheat = ["genonline_eos"]`. Off: the plain exe and `plugins.anticheat = []`, the built in GenOnline Anti-Cheat runs. When the EAC service is not installed the launcher falls back to off for that launch and says so.
+**Anti-cheat toggle (S12).** One toggle per user. On: the protected exe through the EAC Anti-Cheat Bootstrapper and `plugins = [{"name": "genonline_eos", "anticheat": true, "transport": true}]`. Off: the plain exe and no `anticheat` flag (`[{"name": "genonline_eos", "transport": true}]` with EOS P2P, else `[]`), the built in GenOnline Anti-Cheat runs. `plugins` is an ordered list of plugin objects: `name` is required, `anticheat` and `transport` default to false, every other key is that plugin's own settings. The first `anticheat` entry loads with its transport; without one, the first `transport` entry loads for transport only. The old object form loads no plugin, and the launcher replaces it on install, repair and the Options saves. When the EAC service is not installed the launcher falls back to off for that launch and says so.
 
 **Two Easy Anti-Cheat installs (live and test).** The system service (`%ProgramFiles(x86)%\EasyAntiCheat_EOS\EasyAntiCheat_EOS.exe`) is shared, but a product is not: `install`, `uninstall` and `verify-installation` take a product id and only change or answer for that product.
 
@@ -179,7 +179,7 @@ Built (modules `layout`, `datapacks`, `exemeta`, `settings::client`, `process::p
 
 - Names and paths: `genonline_launcher.exe`, `%LOCALAPPDATA%\genonline\`, `logs\`, `settings.client.json`, one `settings.launcher.json` (the UI state is its `ui` object, other keys round trip).
 - Game folders per game, the card steps (`layout::card_step`), `.gdl` commit and leftover cleanup (`layout::commit_download`, `remove_leftovers`).
-- Writers for `network.environment`, `plugins.anticheat` (off is an empty list), `data.include`, `data.exclude` and any ordinary key, refused while the game runs.
+- Writers for `network.environment`, the `genonline_eos` flags in the `plugins` list (off is an empty list), `data.include`, `data.exclude` and any ordinary key, refused while the game runs.
 - The launch plan: `-setCwd`, repeated `-settings`, protected or plain exe, fallback flag when the EAC service is missing. `-packs` and the profile file are gone from the launch.
 - Data pack names, the `data.include` order and the cleanup that keeps the previous version.
 - The exe version resource reader.

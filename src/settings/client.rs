@@ -1,7 +1,8 @@
 //! `%LOCALAPPDATA%\genonline\settings.client.json`, the game's settings (CLIENT_LAYOUT):
-//! `{"schema_version": 1, "plugins": {"anticheat": [..], "transport": [..], "settings": {..}}}`.
-//! The launcher edits only `plugins.transport` (EOS P2P) and `plugins.anticheat`, and keeps every
-//! other key and the key order as it is.
+//! `{"schema_version": 1, "plugins": [{"name": "genonline_eos", "anticheat": true, "transport": true}]}`.
+//! `plugins` is an ordered list of plugin objects: `name`, the `anticheat` and `transport` flags
+//! (false when absent) and that plugin's own settings. The launcher edits only the flags of the
+//! `genonline_eos` entry, and keeps every other entry, every other key and the key order as it is.
 
 use super::json::{ANTICHEAT_BUILT_IN, ANTICHEAT_EOS, is_easy_anticheat_value, pretty};
 use crate::fsutil;
@@ -15,71 +16,94 @@ use std::{
 /// `GenOnlineClientFile::SchemaVersion`. A file with a newer version is never rewritten.
 pub const CLIENT_JSON_SCHEMA_VERSION: u64 = 1;
 
-/// The transport plugin list; EOS P2P is on when it names [`ANTICHEAT_EOS`].
-const TRANSPORT_PATH: [&str; 2] = ["plugins", "transport"];
-/// The anti-cheat plugin list.
-const ANTICHEAT_PATH: [&str; 2] = ["plugins", "anticheat"];
+const PLUGINS_PATH: [&str; 1] = ["plugins"];
+const ANTICHEAT: &str = "anticheat";
+const TRANSPORT: &str = "transport";
 
-fn names_eos(entry: &Value) -> bool {
-    entry
-        .as_str()
-        .is_some_and(|name| name.eq_ignore_ascii_case(ANTICHEAT_EOS))
-}
-
-/// EOS P2P: `plugins.transport` lists `genonline_eos` (case-insensitive). True when the file,
-/// `plugins` or a list there is missing or unusable (the launcher installs the plugin whenever
-/// EOS P2P is on, so on is its default).
-pub fn read_eos_p2p(path: &Path) -> bool {
-    match read_at(path, &TRANSPORT_PATH) {
-        Some(Value::Array(list)) => list.iter().any(names_eos),
-        _ => true,
+/// The plugin entries of `plugins`; `None` when the file, the key or the list is missing or
+/// unusable.
+fn read_plugins(path: &Path) -> Option<Vec<Value>> {
+    match read_at(path, &PLUGINS_PATH)? {
+        Value::Array(list) => Some(list),
+        _ => None,
     }
 }
 
-/// The anti-cheat provider the client uses (6.8): the first entry of `plugins.anticheat`;
-/// `genonline_anticheat` when the file, the key or the list is missing, empty or unusable.
+fn is_eos(entry: &Value) -> bool {
+    entry
+        .get("name")
+        .and_then(Value::as_str)
+        .is_some_and(|name| name.eq_ignore_ascii_case(ANTICHEAT_EOS))
+}
+
+fn flag(entry: &Value, key: &str) -> bool {
+    entry.get(key) == Some(&Value::Bool(true))
+}
+
+/// EOS P2P: the `genonline_eos` entry of `plugins` (case-insensitive) has `transport`. True when
+/// the file or the list is missing or unusable (the launcher installs the plugin whenever EOS P2P
+/// is on, so on is its default).
+pub fn read_eos_p2p(path: &Path) -> bool {
+    read_plugins(path).is_none_or(|list| list.iter().any(|e| is_eos(e) && flag(e, TRANSPORT)))
+}
+
+/// The anti-cheat provider the client uses (6.8): the name of the first `plugins` entry with
+/// `anticheat`; `genonline_anticheat` when there is none or the file or the list is unusable.
 pub fn read_client_anticheat(path: &Path) -> String {
-    let first = match read_at(path, &ANTICHEAT_PATH) {
-        Some(Value::Array(list)) => list.first().and_then(Value::as_str).map(str::to_owned),
-        _ => None,
-    };
-    first.unwrap_or_else(|| ANTICHEAT_BUILT_IN.to_owned())
+    read_plugins(path)
+        .and_then(|list| {
+            list.iter()
+                .find(|entry| flag(entry, ANTICHEAT))
+                .and_then(|entry| entry.get("name")?.as_str().map(str::to_owned))
+        })
+        .unwrap_or_else(|| ANTICHEAT_BUILT_IN.to_owned())
 }
 
-/// Turns EOS P2P on (appends `genonline_eos` to `plugins.transport` when it is missing) or off
-/// (removes every `genonline_eos` entry), keeping the other entries, every other key and the key
-/// order. A missing file is created with `schema_version`. A file the launcher cannot safely edit
-/// is left untouched.
+/// Sets or clears `key` on the `genonline_eos` entry of `plugins`, adding the entry when it is
+/// missing and dropping it once only its name is left. A `plugins` that is not a list (the old
+/// object form) is replaced by one. Every other entry, key and the key order stay. A missing
+/// file is created with `schema_version`; a file the launcher cannot safely edit is left
+/// untouched.
+fn save_eos_flag(path: &Path, key: &str, on: bool) -> io::Result<()> {
+    update_at(path, &PLUGINS_PATH, |plugins| {
+        if !plugins.is_array() {
+            *plugins = Value::Array(Vec::new());
+        }
+        let list = plugins.as_array_mut().expect("plugins was made a list");
+        let found = list.iter().position(is_eos);
+        let index = match (found, on) {
+            (Some(index), _) => index,
+            (None, true) => {
+                list.push(serde_json::json!({ "name": ANTICHEAT_EOS }));
+                list.len() - 1
+            }
+            (None, false) => return Ok(()),
+        };
+        let entry = list[index]
+            .as_object_mut()
+            .expect("is_eos matched an object");
+        if on {
+            entry.insert(key.to_owned(), Value::Bool(true));
+        } else {
+            entry.shift_remove(key);
+            if entry.len() == 1 {
+                list.remove(index);
+            }
+        }
+        Ok(())
+    })
+}
+
+/// Turns EOS P2P on or off: `transport` of the `genonline_eos` entry. Same rules as
+/// [`save_eos_flag`].
 pub fn save_eos_p2p(path: &Path, on: bool) -> io::Result<()> {
-    update_at(path, &TRANSPORT_PATH, |transport| {
-        if transport.is_null() {
-            *transport = Value::Array(Vec::new());
-        }
-        let list = transport
-            .as_array_mut()
-            .ok_or("\"transport\" is not a list")?;
-        if !on {
-            list.retain(|entry| !names_eos(entry));
-        } else if !list.iter().any(names_eos) {
-            list.push(Value::from(ANTICHEAT_EOS));
-        }
-        Ok(())
-    })
+    save_eos_flag(path, TRANSPORT, on)
 }
 
-/// Sets `plugins.anticheat` for the per user toggle (S12): `["genonline_eos"]` for Easy
-/// Anti-Cheat, an empty list otherwise, so the built in GenOnline Anti-Cheat runs. Same rules as
-/// [`save_eos_p2p`].
+/// Sets the per user toggle (S12): `anticheat` on the `genonline_eos` entry for Easy Anti-Cheat,
+/// cleared otherwise, so the built in GenOnline Anti-Cheat runs. Same rules as [`save_eos_flag`].
 pub fn save_client_anticheat(path: &Path, provider: &str) -> io::Result<()> {
-    let list = if is_easy_anticheat_value(provider) {
-        vec![Value::from(ANTICHEAT_EOS)]
-    } else {
-        Vec::new()
-    };
-    update_at(path, &ANTICHEAT_PATH, |anticheat| {
-        *anticheat = Value::Array(list);
-        Ok(())
-    })
+    save_eos_flag(path, ANTICHEAT, is_easy_anticheat_value(provider))
 }
 
 /// The services the game talks to (`network.environment`, S11). The same bytes can be promoted
@@ -293,9 +317,9 @@ impl Unsafe {
 }
 
 /// The file as JSON when the launcher may edit it: valid UTF-8 JSON, an object at the top level,
-/// `schema_version` absent or a number not above [`CLIENT_JSON_SCHEMA_VERSION`], and, when
-/// present, `plugins` an object, `plugins.transport` a list and `plugins.anticheat` a list or a
-/// string (`null` counts as absent there). A newer file is [`Unsafe::Newer`] whatever its shape.
+/// `schema_version` absent or a number not above [`CLIENT_JSON_SCHEMA_VERSION`], and `plugins`
+/// absent, `null`, a list or an object (the old form, which the plugin saves replace). A newer
+/// file is [`Unsafe::Newer`] whatever its shape.
 fn editable(bytes: &[u8]) -> Result<Value, Unsafe> {
     let root = parse(bytes).ok_or(Unsafe::Damaged("it is not valid JSON"))?;
     let object = root
@@ -314,23 +338,11 @@ fn editable(bytes: &[u8]) -> Result<Value, Unsafe> {
         }
         Some(_) => return Err(Unsafe::Damaged("\"schema_version\" is not a number")),
     }
-    match object.get("plugins") {
-        None | Some(Value::Null) => {}
-        Some(Value::Object(plugins)) => {
-            if !matches!(
-                plugins.get("transport"),
-                None | Some(Value::Null | Value::Array(_))
-            ) {
-                return Err(Unsafe::Damaged("\"transport\" is not a list"));
-            }
-            if !matches!(
-                plugins.get("anticheat"),
-                None | Some(Value::Null | Value::Array(_) | Value::String(_))
-            ) {
-                return Err(Unsafe::Damaged("\"anticheat\" is not a list"));
-            }
-        }
-        Some(_) => return Err(Unsafe::Damaged("\"plugins\" is not an object")),
+    if !matches!(
+        object.get("plugins"),
+        None | Some(Value::Null | Value::Array(_) | Value::Object(_))
+    ) {
+        return Err(Unsafe::Damaged("\"plugins\" is not a list"));
     }
     Ok(root)
 }
@@ -418,34 +430,49 @@ mod tests {
     }
 
     #[test]
-    fn read_follows_the_transport_list() {
+    fn read_follows_the_plugin_list() {
         let dir = tempfile::tempdir().unwrap();
         assert!(read_eos_p2p(&dir.path().join("client.json")));
         assert!(read_eos_p2p(&file(&dir, r#"{"schema_version":1}"#)));
-        assert!(read_eos_p2p(&file(&dir, r#"{"plugins":{"anticheat":[]}}"#)));
         assert!(read_eos_p2p(&file(
             &dir,
-            r#"{"plugins":{"transport":["genonline_eos"]}}"#
+            r#"{"plugins":[{"name":"genonline_eos","transport":true}]}"#
         )));
         assert!(read_eos_p2p(&file(
             &dir,
-            r#"{"plugins":{"transport":["x","GenOnline_EOS"]}}"#
+            r#"{"plugins":[1,{"name":"x"},{"name":"GenOnline_EOS","transport":true}]}"#
+        )));
+        assert!(!read_eos_p2p(&file(&dir, r#"{"plugins":[]}"#)));
+        assert!(!read_eos_p2p(&file(
+            &dir,
+            r#"{"plugins":[{"name":"genonline_eos","transport":false}]}"#
         )));
         assert!(!read_eos_p2p(&file(
             &dir,
-            r#"{"plugins":{"transport":[]}}"#
+            r#"{"plugins":[{"name":"other","transport":true}]}"#
         )));
-        assert!(!read_eos_p2p(&file(
-            &dir,
-            r#"{"plugins":{"transport":["other"]}}"#
-        )));
-        // Unusable: on.
+        // Unusable, or the old object form: on.
         assert!(read_eos_p2p(&file(&dir, "{not json")));
-        assert!(read_eos_p2p(&file(
-            &dir,
-            r#"{"plugins":{"transport":"other"}}"#
-        )));
-        assert!(read_eos_p2p(&file(&dir, r#"{"plugins":[]}"#)));
+        assert!(read_eos_p2p(&file(&dir, r#"{"plugins":{"transport":[]}}"#)));
+
+        assert_eq!(
+            read_client_anticheat(&file(
+                &dir,
+                r#"{"plugins":[{"name":"a","transport":true},{"name":"genonline_eos","anticheat":true}]}"#
+            )),
+            "genonline_eos"
+        );
+        for text in [
+            r#"{"plugins":[{"name":"genonline_eos","transport":true}]}"#,
+            r#"{"plugins":{"anticheat":["genonline_eos"]}}"#,
+            "{not json",
+        ] {
+            assert_eq!(
+                read_client_anticheat(&file(&dir, text)),
+                ANTICHEAT_BUILT_IN,
+                "{text}"
+            );
+        }
     }
 
     #[test]
@@ -469,73 +496,62 @@ mod tests {
         assert_eq!(read_data_include(&dir.path().join("none.json")), None);
     }
 
+    /// The three shapes the client reads: Easy Anti-Cheat, EOS P2P only, and off.
     #[test]
-    fn toggling_anticheat_off_leaves_an_empty_list() {
+    fn the_saves_write_the_plugin_list() {
         let dir = tempfile::tempdir().unwrap();
-        let path = file(&dir, r#"{"schema_version":1}"#);
+        let path = dir.path().join("sub").join("client.json");
         save_client_anticheat(&path, "easyanticheat").unwrap();
+        save_eos_p2p(&path, true).unwrap();
         assert_eq!(
             compact(&path),
-            r#"{"schema_version":1,"plugins":{"anticheat":["genonline_eos"]}}"#
+            r#"{"schema_version":1,"plugins":[{"name":"genonline_eos","anticheat":true,"transport":true}]}"#
         );
+        assert_eq!(read_client_anticheat(&path), ANTICHEAT_EOS);
+        assert!(read_eos_p2p(&path));
         save_client_anticheat(&path, "goanticheat").unwrap();
         assert_eq!(
             compact(&path),
-            r#"{"schema_version":1,"plugins":{"anticheat":[]}}"#
+            r#"{"schema_version":1,"plugins":[{"name":"genonline_eos","transport":true}]}"#
         );
         assert_eq!(read_client_anticheat(&path), ANTICHEAT_BUILT_IN);
-    }
-
-    #[test]
-    fn save_creates_a_missing_file_with_the_schema_version() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("sub").join("client.json");
         save_eos_p2p(&path, false).unwrap();
-        assert_eq!(
-            compact(&path),
-            r#"{"schema_version":1,"plugins":{"transport":[]}}"#
-        );
+        assert_eq!(compact(&path), r#"{"schema_version":1,"plugins":[]}"#);
         assert!(!read_eos_p2p(&path));
+        // Off on a missing file still writes the empty list.
         fs::remove_file(&path).unwrap();
-        save_eos_p2p(&path, true).unwrap();
-        assert_eq!(
-            compact(&path),
-            r#"{"schema_version":1,"plugins":{"transport":["genonline_eos"]}}"#
-        );
+        save_client_anticheat(&path, "goanticheat").unwrap();
+        assert_eq!(compact(&path), r#"{"schema_version":1,"plugins":[]}"#);
     }
 
     #[test]
-    fn save_adds_and_removes_the_eos_transport_keeping_the_rest() {
+    fn the_saves_keep_other_entries_and_the_eos_settings() {
         let dir = tempfile::tempdir().unwrap();
         let path = file(
             &dir,
-            r#"{"zz":1,"schema_version":1,"plugins":{"anticheat":["genonline_anticheat"],"transport":["a","b"],"settings":{"genonline_eos":{}}},"aa":null}"#,
+            r#"{"zz":1,"schema_version":1,"plugins":[{"name":"a","transport":true},{"name":"GenOnline_EOS","x":2},"odd"],"aa":null}"#,
         );
         save_eos_p2p(&path, true).unwrap();
+        save_eos_p2p(&path, true).unwrap();
+        save_client_anticheat(&path, "GenOnline_EOS").unwrap();
         assert_eq!(
             compact(&path),
-            r#"{"zz":1,"schema_version":1,"plugins":{"anticheat":["genonline_anticheat"],"transport":["a","b","genonline_eos"],"settings":{"genonline_eos":{}}},"aa":null}"#
+            r#"{"zz":1,"schema_version":1,"plugins":[{"name":"a","transport":true},{"name":"GenOnline_EOS","x":2,"transport":true,"anticheat":true},"odd"],"aa":null}"#
         );
-        // Already on: nothing is added twice.
-        save_eos_p2p(&path, true).unwrap();
-        assert!(compact(&path).contains(r#""transport":["a","b","genonline_eos"]"#));
-        // Off removes every entry, whatever its case, and keeps the others in order.
+        // Its own settings keep the entry when both flags are off.
+        save_eos_p2p(&path, false).unwrap();
+        save_client_anticheat(&path, "goanticheat").unwrap();
+        assert_eq!(
+            compact(&path),
+            r#"{"zz":1,"schema_version":1,"plugins":[{"name":"a","transport":true},{"name":"GenOnline_EOS","x":2},"odd"],"aa":null}"#
+        );
+        // The old object form is replaced by the list.
         let path = file(
             &dir,
-            r#"{"plugins":{"transport":["GenOnline_EOS","a","genonline_eos","b"],"k":1}}"#,
+            r#"{"schema_version":1,"plugins":{"anticheat":["genonline_eos"],"transport":["genonline_eos"]},"z":2}"#,
         );
-        save_eos_p2p(&path, false).unwrap();
-        assert_eq!(
-            compact(&path),
-            r#"{"plugins":{"transport":["a","b"],"k":1}}"#
-        );
-        // A file without plugins gets the object appended at the end.
-        let path = file(&dir, r#"{"schema_version":1,"k":"v"}"#);
-        save_eos_p2p(&path, true).unwrap();
-        assert_eq!(
-            compact(&path),
-            r#"{"schema_version":1,"k":"v","plugins":{"transport":["genonline_eos"]}}"#
-        );
+        save_client_anticheat(&path, "goanticheat").unwrap();
+        assert_eq!(compact(&path), r#"{"schema_version":1,"plugins":[],"z":2}"#);
     }
 
     #[test]
@@ -545,12 +561,9 @@ mod tests {
             "{not json",
             "[1,2]",
             "null",
-            r#"{"plugins":[1]}"#,
             r#"{"plugins":"x"}"#,
-            r#"{"plugins":{"transport":"genonline_eos"}}"#,
-            r#"{"plugins":{"transport":{}}}"#,
-            r#"{"plugins":{"anticheat":5}}"#,
-            r#"{"schema_version":2,"plugins":{}}"#,
+            r#"{"plugins":5}"#,
+            r#"{"schema_version":2,"plugins":[]}"#,
             r#"{"schema_version":2.0,"plugins":{}}"#,
             r#"{"schema_version":"2"}"#,
         ] {
@@ -562,31 +575,12 @@ mod tests {
     }
 
     #[test]
-    fn save_client_anticheat_writes_the_new_provider_name() {
+    fn save_client_anticheat_refuses_a_file_it_cannot_safely_edit() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("client.json");
-        save_client_anticheat(&path, "easyanticheat").unwrap();
-        assert_eq!(
-            compact(&path),
-            r#"{"schema_version":1,"plugins":{"anticheat":["genonline_eos"]}}"#
-        );
-        let path = file(
-            &dir,
-            r#"{"schema_version":1,"plugins":{"anticheat":["genonline_eos"],"transport":["genonline_eos"]},"z":2}"#,
-        );
-        save_client_anticheat(&path, "goanticheat").unwrap();
-        assert_eq!(
-            compact(&path),
-            r#"{"schema_version":1,"plugins":{"anticheat":[],"transport":["genonline_eos"]},"z":2}"#
-        );
-        save_client_anticheat(&path, "GenOnline_EOS").unwrap();
-        assert!(compact(&path).contains(r#""anticheat":["genonline_eos"]"#));
         for text in [
             "{not json",
             "[]",
             r#"{"plugins":"x"}"#,
-            r#"{"plugins":{"anticheat":{}}}"#,
-            r#"{"plugins":{"transport":"x"}}"#,
             r#"{"schema_version":2}"#,
         ] {
             let path = file(&dir, text);
@@ -620,8 +614,9 @@ mod tests {
     fn prepare_leaves_a_good_file_alone() {
         let dir = tempfile::tempdir().unwrap();
         for text in [
-            r#"{"schema_version":1,"plugins":{"anticheat":["genonline_eos"],"transport":[]}}"#,
-            r#"{"plugins":{"anticheat":"genonline_eos"},"other":[1]}"#,
+            r#"{"schema_version":1,"plugins":[{"name":"genonline_eos","anticheat":true}]}"#,
+            r#"{"plugins":{"anticheat":["genonline_eos"]},"other":[1]}"#,
+            r#"{"plugins":[1,"x"]}"#,
             "\u{feff}{}",
             r#"{"schema_version":1.0}"#,
             r#"{"schema_version":0}"#,
@@ -644,12 +639,9 @@ mod tests {
             "",
             "[1,2]",
             "null",
-            r#"{"plugins":[1]}"#,
             r#"{"plugins":"x"}"#,
-            r#"{"plugins":{"transport":"genonline_eos"}}"#,
-            r#"{"plugins":{"transport":{}}}"#,
-            r#"{"plugins":{"anticheat":5}}"#,
-            r#"{"plugins":{"anticheat":{}}}"#,
+            r#"{"plugins":5}"#,
+            r#"{"plugins":true}"#,
             r#"{"schema_version":"9"}"#,
             r#"{"schema_version":"2","plugins":{}}"#,
             r#"{"schema_version":null}"#,
@@ -670,7 +662,7 @@ mod tests {
             save_eos_p2p(&path, true).unwrap();
             assert_eq!(
                 compact(&path),
-                r#"{"schema_version":1,"plugins":{"transport":["genonline_eos"]}}"#
+                r#"{"schema_version":1,"plugins":[{"name":"genonline_eos","transport":true}]}"#
             );
         }
     }
@@ -694,7 +686,7 @@ mod tests {
         // Newer wins over a shape this launcher would call damaged.
         for text in [
             r#"{"schema_version":2,"plugins":{}}"#,
-            r#"{"schema_version":3,"plugins":[]}"#,
+            r#"{"schema_version":3,"plugins":"x"}"#,
             r#"{"schema_version":2.0}"#,
             r#"{"schema_version":1.5,"plugins":"x"}"#,
         ] {
@@ -715,7 +707,7 @@ mod tests {
     fn invalid_utf8_is_damaged() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("client.json");
-        let bytes = b"{\"plugins\":{\"transport\":[\"\xff\"]}}";
+        let bytes = b"{\"plugins\":[\"\xff\"]}";
         fs::write(&path, bytes).unwrap();
         assert!(save_eos_p2p(&path, true).is_err());
         assert!(save_client_anticheat(&path, "goanticheat").is_err());
@@ -729,9 +721,6 @@ mod tests {
         fs::write(&path, b"\xef\xbb\xbf{\"schema_version\":1}").unwrap();
         assert_eq!(prepare_for_edit(&path).unwrap(), ClientJsonState::Ready);
         save_eos_p2p(&path, false).unwrap();
-        assert_eq!(
-            compact(&path),
-            r#"{"schema_version":1,"plugins":{"transport":[]}}"#
-        );
+        assert_eq!(compact(&path), r#"{"schema_version":1,"plugins":[]}"#);
     }
 }

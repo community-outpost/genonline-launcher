@@ -3848,7 +3848,7 @@ mod tests {
         // No files: EOS P2P defaults to on.
         assert!(eos_p2p_on(&paths));
         // Turned off in client.json, with the built-in anti-cheat: off.
-        write(paths.client_json(), r#"{"plugins":{"transport":[]}}"#);
+        write(paths.client_json(), r#"{"plugins":[]}"#);
         write(
             paths.settings_json(),
             r#"{"plugins":{"anticheat":"goanticheat"}}"#,
@@ -3866,13 +3866,18 @@ mod tests {
     }
 
     /// Options' provider pick reaches both clients: settings.json `plugins.anticheat` (legacy) and
-    /// client.json `plugins.anticheat` (renamed client), whose transport stays as it is.
+    /// the `anticheat` flag of client.json's `genonline_eos` entry (renamed client), whose
+    /// transport stays as it is.
     #[test]
     fn the_options_provider_is_saved_for_both_clients() {
         let dir = tempfile::tempdir().unwrap();
         let paths = AppPaths::with_data_dir(dir.path());
         std::fs::create_dir_all(paths.client_json().parent().unwrap()).unwrap();
-        std::fs::write(paths.client_json(), r#"{"plugins":{"transport":[]}}"#).unwrap();
+        std::fs::write(
+            paths.client_json(),
+            r#"{"plugins":[{"name":"genonline_eos","transport":true}]}"#,
+        )
+        .unwrap();
         let client = |paths: &AppPaths| -> serde_json::Value {
             serde_json::from_slice(&std::fs::read(paths.client_json()).unwrap()).unwrap()
         };
@@ -3883,12 +3888,8 @@ mod tests {
             .unwrap();
         assert_eq!(settings.plugins.anticheat, "goanticheat");
         assert_eq!(
-            client(&paths)["plugins"]["anticheat"],
-            serde_json::json!([])
-        );
-        assert_eq!(
-            client(&paths)["plugins"]["transport"],
-            serde_json::json!([])
+            client(&paths)["plugins"],
+            serde_json::json!([{"name": "genonline_eos", "transport": true}])
         );
 
         save_anticheat_provider(&paths, "easyanticheat").unwrap();
@@ -3899,8 +3900,8 @@ mod tests {
                 .is_easy_anticheat()
         );
         assert_eq!(
-            client(&paths)["plugins"]["anticheat"],
-            serde_json::json!(["genonline_eos"])
+            client(&paths)["plugins"],
+            serde_json::json!([{"name": "genonline_eos", "transport": true, "anticheat": true}])
         );
 
         // S7: a damaged client.json is kept as client.json.bak and a fresh one is written.
@@ -3911,13 +3912,10 @@ mod tests {
         );
         let backup = settings::client::backup_path(&paths.client_json());
         assert_eq!(std::fs::read(&backup).unwrap(), b"{not json");
-        assert_eq!(
-            client(&paths)["plugins"]["anticheat"],
-            serde_json::json!([])
-        );
+        assert_eq!(client(&paths)["plugins"], serde_json::json!([]));
 
         // A newer game's client.json is left alone; settings.json still counts.
-        let newer = r#"{"schema_version":2,"plugins":{"anticheat":["genonline_anticheat"]}}"#;
+        let newer = r#"{"schema_version":2,"plugins":[]}"#;
         std::fs::write(paths.client_json(), newer).unwrap();
         assert_eq!(
             save_anticheat_provider(&paths, "easyanticheat").unwrap(),
@@ -3943,15 +3941,15 @@ mod tests {
         assert_eq!(save(false), ClientSave::Saved);
         assert!(!settings::client::read_eos_p2p(&path));
 
-        std::fs::write(&path, r#"{"plugins":[]}"#).unwrap();
+        std::fs::write(&path, r#"{"plugins":5}"#).unwrap();
         assert_eq!(save(false), ClientSave::Saved);
         assert!(!settings::client::read_eos_p2p(&path));
         assert_eq!(
             std::fs::read_to_string(settings::client::backup_path(&path)).unwrap(),
-            r#"{"plugins":[]}"#
+            r#"{"plugins":5}"#
         );
 
-        let newer = r#"{"schema_version":2,"plugins":{"transport":["genonline_eos"]}}"#;
+        let newer = r#"{"schema_version":2,"plugins":[{"name":"genonline_eos","transport":true}]}"#;
         std::fs::write(&path, newer).unwrap();
         assert_eq!(save(false), ClientSave::Newer);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), newer);

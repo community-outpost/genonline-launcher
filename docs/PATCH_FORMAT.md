@@ -859,26 +859,24 @@ still needs the client team's agreement). Each file has one job:
   should be created with defaults", the user, 2026-11-14), opening it with `CREATE_NEW` so it
   never replaces a file the launcher just wrote. It never writes an unusable file or one with a
   newer `schema_version`. The launcher's first-run import (13.1) may still come first.
-- `plugins` in `client.json` (confirmed by the user, 2026-11-14):
+- `plugins` in `client.json` (the list form, client release 2026.11.0, 2026-11-26):
 
   ```json
   { "schema_version": 1,
-    "plugins": { "anticheat": ["genonline_anticheat"], "transport": ["genonline_eos"],
-                 "settings": { "genonline_eos": {} } } }
+    "plugins": [ { "name": "genonline_eos", "anticheat": true, "transport": true } ] }
   ```
 
-  - `anticheat`: the providers whose anti-cheat part runs, `"genonline_eos"` (Easy Anti-Cheat
-    through the EOS plugin in `plugins\genonline_eos\`) or `"genonline_anticheat"` (built in, no
-    plugin folder). The client uses the first entry and logs one line for more; `[]` means
-    `genonline_anticheat`.
-  - `transport`: the plugin transports tried after a direct connection fails and before
-    Cloudflare TURN, in order. `["genonline_eos"]` is EOS P2P on, `[]` off. `"genonline_eos"` in
-    `anticheat` always puts it in `transport` too (the launcher shows the switch on and locked).
-  - `settings.<plugin>`: settings that concern only that plugin; empty for now.
-  - A plugin loads when `anticheat` or `transport` names it. Defaults when a key is absent:
-    `anticheat` `["genonline_anticheat"]`; `transport` `["genonline_eos"]` when the plugin is
-    installed, else `[]`. The launcher reads an absent `transport` as EOS P2P on and installs the
-    plugin, so the two meet.
+  - An ordered list of plugin objects. `name` is required; `anticheat` and `transport` are
+    booleans that default to false; every other key is that plugin's own settings.
+  - The first entry with `anticheat` loads and always gets its transport. Without one, the first
+    entry with `transport` loads, for transport only, and the built in `genonline_anticheat`
+    runs. The transport is tried after a direct connection fails and before Cloudflare TURN.
+  - The launcher writes only the flags of the `genonline_eos` entry: Easy Anti-Cheat
+    `[{"name":"genonline_eos","anticheat":true,"transport":true}]`, EOS P2P only
+    `[{"name":"genonline_eos","transport":true}]`, off `[]`. The entry is dropped once only its
+    name is left. The old object form (`{"anticheat": [..], "transport": [..]}`) loads no plugin;
+    the launcher replaces it with the list on its next plugin save (no migration). The launcher
+    reads an absent or unusable `plugins` as EOS P2P on and installs the plugin.
   - The legacy names `"easyanticheat"` and `"goanticheat"` stay in `settings.json` for the legacy
     client, which has no EOS P2P switch. The launcher writes the choice to both files; the
     settings import (13.1 step 4) maps the legacy names.

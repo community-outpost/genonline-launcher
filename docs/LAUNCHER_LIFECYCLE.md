@@ -236,8 +236,8 @@ Finished shows the recorded one, none when none was recorded) and the old
    an acceptance here (step 1). Changeable later in Options › Anti-cheat.
    Below the cards, an **EOS P2P** switch (on by default): with it on, a connection that cannot
    go direct goes through Epic's relay before Cloudflare TURN. It is on and locked with Easy
-   Anti-Cheat. Install writes the choice and the anti-cheat to `client.json` (`plugins.transport`,
-   `plugins.anticheat`, PATCH_FORMAT 6.8) besides `settings.json`; Options › Content & plugins
+   Anti-Cheat. Install writes the choice and the anti-cheat to `client.json` (the `transport` and
+   `anticheat` flags of the `genonline_eos` entry in the `plugins` list, PATCH_FORMAT 6.8) besides `settings.json`; Options › Content & plugins
    has the same switch (shown once the renamed client is installed), and turning it on there
    without the EOS plugin starts a Repair to download it.
 4. **Ready to install.** One line ("Setup will set up Generals and Zero Hour and download about
