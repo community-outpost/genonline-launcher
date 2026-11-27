@@ -1084,15 +1084,26 @@ pub fn home_view(page: &MainPage, facts: &HomeFacts<'_>, language: Language) -> 
         view.spinner = true;
         return view;
     }
+    let repair_link = |view: HomeView| {
+        let enabled = page.options_enabled();
+        view.link(HomeAction::Repair, tr!(language, "Repair"), enabled)
+    };
+    let launch_failed = |view: HomeView, error: &HomeError| {
+        repair_link(view.line(
+            "danger",
+            format!("{}: {}", tr!(language, "Launch failed"), error.body),
+        ))
+    };
+    // The update checks after the game ends are no news: the failed start stays on the line.
+    let checking = page.launcher == LauncherUpdate::Checking || page.update == Update::Checking;
+    if let Some(error) = facts.error.filter(|error| error.launch && checking) {
+        return launch_failed(view, error);
+    }
     let view = match launcher_view(page, view, language).or_else(|view| {
         update_view(page, view, language)
     }) {
         Ok(view) => return view,
         Err(view) => view,
-    };
-    let repair_link = |view: HomeView| {
-        let enabled = page.options_enabled();
-        view.link(HomeAction::Repair, tr!(language, "Repair"), enabled)
     };
     let play_anyway = |view: HomeView| {
         let enabled = page.can_play();
@@ -1116,10 +1127,7 @@ pub fn home_view(page: &MainPage, facts: &HomeFacts<'_>, language: Language) -> 
     }
     if let Some(error) = facts.error {
         return if error.launch {
-            repair_link(view.line(
-                "danger",
-                format!("{}: {}", tr!(language, "Launch failed"), error.body),
-            ))
+            launch_failed(view, error)
         } else {
             view.line("tan", format!("{}: {}", error.title, error.body))
         };
@@ -2634,6 +2642,21 @@ mod tests {
                     true,
                     Primary,
                     "Launch failed: Easy Anti-Cheat 210: Unrecognized game client. Cannot continue.",
+                    "danger",
+                    Some(("Repair", Repair)),
+                ),
+            ),
+            (
+                "launch failed, then the update check after the game",
+                Case {
+                    error: Some(HomeError::closed_while_starting(Language::English)),
+                    ..Case::new().page(|p| p.update = Update::Checking)
+                },
+                row(
+                    "Play",
+                    false,
+                    Primary,
+                    "Launch failed: The game closed before its window opened",
                     "danger",
                     Some(("Repair", Repair)),
                 ),
