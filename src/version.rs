@@ -47,6 +47,12 @@ pub fn marker_identity(game_dir: &Path, settings: &UpdaterSettings) -> Option<St
 
 /// The release identity for display and patch notes: the embedded identity first, then the
 /// marker file. The updater's update-required check uses the opposite preference.
+/// The legacy client (the release identity's file, `GeneralsOnlineZH_60.exe`) is in `game_dir`.
+pub fn legacy_client_installed(game_dir: &Path, settings: &UpdaterSettings) -> bool {
+    fsutil::resolve_below(game_dir, &settings.release_identity.installed_file)
+        .is_ok_and(|path| path.is_file())
+}
+
 pub fn installed_release_identity(game_dir: &Path, settings: &UpdaterSettings) -> Option<String> {
     embedded_identity(game_dir, settings).or_else(|| marker_identity(game_dir, settings))
 }
@@ -150,6 +156,18 @@ pub fn gather_facts(
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn the_legacy_client_is_found_by_its_exe() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!legacy_client_installed(dir.path(), &settings()));
+        fs::write(dir.path().join("GeneralsOnlineZH_60.exe"), b"MZ").unwrap();
+        assert!(legacy_client_installed(dir.path(), &settings()));
+        assert!(!legacy_client_installed(
+            &dir.path().join("missing"),
+            &settings()
+        ));
+    }
 
     fn settings() -> UpdaterSettings {
         UpdaterSettings::load_validated().unwrap()

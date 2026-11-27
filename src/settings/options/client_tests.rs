@@ -31,6 +31,7 @@ fn sandbox(client: bool) -> Sandbox {
     fs::create_dir(dir.path().join("generals")).unwrap();
     let files = Files {
         settings_json: dir.path().join("settings.json"),
+        write_settings_json: true,
         client_json: Some(dir.path().join("settings.client.json")),
         read_client: client,
         launcher_json: dir.path().join("launcher.json"),
@@ -288,4 +289,74 @@ fn an_unreadable_legacy_file_does_not_block_saving_the_new_client_settings() {
         100
     );
     assert!(compact(&client_path(&sandbox)).contains(r#""fps_limit":100"#));
+}
+
+/// Only our client installed: its settings.client.json is written, the legacy settings.json is
+/// neither read nor written, so an unreadable one does not stop the save either.
+#[test]
+fn apply_writes_only_the_file_of_the_installed_client() {
+    let mut ours_only = sandbox(true);
+    ours_only.files.write_settings_json = false;
+    fs::write(&ours_only.files.settings_json, "{not json").unwrap();
+    let mut model = load(&ours_only);
+    model.set_text(Id::ChatDuration, "45");
+    model.apply(&ours_only.files, None).unwrap();
+    assert_eq!(
+        fs::read_to_string(&ours_only.files.settings_json).unwrap(),
+        "{not json"
+    );
+    assert!(compact(&client_path(&ours_only)).contains(r#""duration_seconds_until_fade_out":45"#));
+
+    // Only the legacy client installed: settings.client.json is not created.
+    let mut legacy_only = sandbox(false);
+    legacy_only.files.client_json = None;
+    let mut model = load(&legacy_only);
+    model.set_text(Id::ChatDuration, "45");
+    model.apply(&legacy_only.files, None).unwrap();
+    assert!(!client_path(&legacy_only).exists());
+    let legacy = GameSettingsFile::load_or_default(&legacy_only.files.settings_json).unwrap();
+    assert_eq!(legacy.chat.duration_seconds_until_fade_out, 45);
+}
+
+/// Apply writes only keys whose value changed: a file that already holds the page's values is
+/// left byte for byte, whatever its formatting (and 310.0 is the same number as 310).
+#[test]
+fn an_apply_without_changes_rewrites_neither_client_file() {
+    let sandbox = sandbox(true);
+    let mut model = load(&sandbox);
+    model.apply(&sandbox.files, None).unwrap();
+    // The files as the game might format them, holding the same values.
+    let client: serde_json::Value =
+        serde_json::from_slice(&fs::read(client_path(&sandbox)).unwrap()).unwrap();
+    let mut client_text = serde_json::to_string(&client).unwrap();
+    client_text = client_text.replace(
+        r#""max_height_only_when_lobby_host":310"#,
+        r#""max_height_only_when_lobby_host":310.0"#,
+    );
+    assert!(client_text.contains("310.0"));
+    fs::write(client_path(&sandbox), &client_text).unwrap();
+    let legacy = GameSettingsFile::load_or_default(&sandbox.files.settings_json).unwrap();
+    let legacy_text = serde_json::to_string(&legacy).unwrap();
+    fs::write(&sandbox.files.settings_json, &legacy_text).unwrap();
+
+    let mut model = load(&sandbox);
+    model.apply(&sandbox.files, None).unwrap();
+    assert_eq!(
+        fs::read_to_string(client_path(&sandbox)).unwrap(),
+        client_text
+    );
+    assert_eq!(
+        fs::read_to_string(&sandbox.files.settings_json).unwrap(),
+        legacy_text
+    );
+
+    // One change writes that key and keeps the rest of the file.
+    model.set_text(Id::MinCameraHeight, "120");
+    model.apply(&sandbox.files, None).unwrap();
+    let after = compact(&client_path(&sandbox));
+    assert!(after.contains(r#""min_height":120"#), "{after}");
+    assert!(
+        after.contains(r#""max_height_only_when_lobby_host":310.0"#),
+        "{after}"
+    );
 }

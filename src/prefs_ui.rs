@@ -62,12 +62,36 @@ pub fn note_network_selection(shared: &mut Shared, http_version: i32, alternativ
     shared.prefs.network = Some((http_version, alternative));
 }
 
+/// Which client files Apply writes, from the clients installed: the legacy client's settings.json
+/// and our client's settings.client.json. With neither found, both, so nothing set here is lost.
+fn client_files(legacy: bool, ours: bool) -> (bool, bool) {
+    if legacy || ours {
+        (legacy, ours)
+    } else {
+        (true, true)
+    }
+}
+
 fn files(shared: &Shared) -> Files {
+    use generals_online_prototype::{detect::Game, layout, settings::json::Channel, version};
+    let legacy = shared
+        .session
+        .folder(Game::ZeroHour)
+        .is_some_and(|dir| version::legacy_client_installed(&dir, &shared.updater));
+    let ours = [Game::ZeroHour, Game::Generals].into_iter().any(|game| {
+        shared.session.folder(game).is_some_and(|retail| {
+            [Channel::Live, Channel::Test].into_iter().any(|channel| {
+                layout::installed_client_folder(&shared.paths, game, &retail, channel).is_some()
+            })
+        })
+    });
+    let (write_settings_json, write_client_json) = client_files(legacy, ours);
     Files {
+        write_settings_json,
         settings_json: shared.paths.settings_json(),
-        // The settings are global: the page shows the client that Play starts and writes both
-        // client files and the Options.ini of every installed game.
-        client_json: Some(shared.paths.client_json()),
+        // The settings are global: the page shows the client that Play starts and writes the file
+        // of each installed client and the Options.ini of every installed game.
+        client_json: write_client_json.then(|| shared.paths.client_json()),
         read_client: shared
             .launcher
             .as_ref()
@@ -364,6 +388,15 @@ pub fn wire(ui: &App, state: &State) {
 mod tests {
     use super::*;
     use generals_online_prototype::{detect::Game, paths::AppPaths};
+
+    /// Each installed client gets its own file; with none found, both are written.
+    #[test]
+    fn apply_writes_the_files_of_the_installed_clients() {
+        assert_eq!(client_files(true, true), (true, true));
+        assert_eq!(client_files(true, false), (true, false));
+        assert_eq!(client_files(false, true), (false, true));
+        assert_eq!(client_files(false, false), (true, true));
+    }
 
     /// Apply reads and writes the selected game's Options.ini and also writes the other game's,
     /// never the same file twice; a game without its Documents folder is left out.

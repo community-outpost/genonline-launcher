@@ -41,6 +41,7 @@ fn sandbox(ini_bytes: Option<&str>) -> Sandbox {
     let dir = tempfile::tempdir().unwrap();
     let files = Files {
         settings_json: dir.path().join("GeneralsOnlineData").join("settings.json"),
+        write_settings_json: true,
         client_json: None,
         read_client: false,
         other_options_ini: Vec::new(),

@@ -234,6 +234,29 @@ pub fn save_values(
     write_root(path, &root)
 }
 
+/// The entries whose value differs from the file's: a missing file, key or a value of another
+/// type counts as different, and numbers compare by value (`310` is `310.0`).
+pub fn changed_values<'a>(
+    path: &Path,
+    entries: Vec<(&'a [&'a str], Value)>,
+) -> Vec<(&'a [&'a str], Value)> {
+    let Some(root) = fs::read(path).ok().and_then(|bytes| parse(&bytes)) else {
+        return entries;
+    };
+    let same = |stored: &Value, value: &Value| match (stored.as_f64(), value.as_f64()) {
+        (Some(stored), Some(value)) => stored == value,
+        _ => stored == value,
+    };
+    entries
+        .into_iter()
+        .filter(|(keys, value)| {
+            keys.iter()
+                .try_fold(&root, |node, key| node.get(*key))
+                .is_none_or(|stored| !same(stored, value))
+        })
+        .collect()
+}
+
 /// Reads `data.include`; `None` when the key is absent, so the game uses its default list.
 pub fn read_data_include(path: &Path) -> Option<Vec<String>> {
     match read_at(path, &["data", "include"])? {

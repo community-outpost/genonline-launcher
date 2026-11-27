@@ -329,10 +329,13 @@ pub struct Launch {
 /// The three files the page reads and writes.
 #[derive(Clone, Debug)]
 pub struct Files {
-    /// The legacy client settings.json. Apply always writes it.
+    /// The legacy client's settings.json (`Documents\<user data>\GeneralsOnlineData`).
     pub settings_json: PathBuf,
-    /// The settings.client.json of the new clients, one file for both games and both channels.
-    /// Apply writes it too, and the page reads it when `read_client` is set.
+    /// The legacy client is installed: Apply writes settings.json. Otherwise Apply neither reads
+    /// nor writes it.
+    pub write_settings_json: bool,
+    /// The settings.client.json of the new clients, one file for both games and both channels,
+    /// when one is installed. Apply writes it too, and the page reads it when `read_client` is set.
     pub client_json: Option<PathBuf>,
     /// The page shows the values of the new client file, because Play starts a new client.
     /// Otherwise it shows the values of `settings_json`.
@@ -1194,13 +1197,15 @@ impl OptionsModel {
         let mut launcher = LauncherSettingsFile::load_or_create(&files.launcher_json)
             .map_err(ApplyError::Launcher)?;
         // An unreadable legacy file is replaced when the page shows the new client file, as it
-        // is when the page staged its defaults.
-        let mut settings = if self.needs_replacement {
-            GameSettingsFile::default()
+        // is when the page staged its defaults. Without the legacy client it is not touched.
+        let legacy = if !files.write_settings_json {
+            None
+        } else if self.needs_replacement {
+            Some((GameSettingsFile::default(), None))
         } else {
             match GameSettingsFile::load_or_default(&files.settings_json) {
-                Ok(settings) => settings,
-                Err(_) if files.read_client => GameSettingsFile::default(),
+                Ok(settings) => Some((settings.clone(), Some(settings))),
+                Err(_) if files.read_client => Some((GameSettingsFile::default(), None)),
                 Err(error) => return Err(ApplyError::Settings(error)),
             }
         };
@@ -1208,14 +1213,18 @@ impl OptionsModel {
         launcher.windowed = windowed;
         launcher.resolution_width = width;
         launcher.resolution_height = height;
-        self.merge_settings(&mut settings, network);
-
         launcher
             .save(&files.launcher_json)
             .map_err(ApplyError::Launcher)?;
-        settings
-            .save(&files.settings_json)
-            .map_err(ApplyError::Settings)?;
+        if let Some((mut settings, on_disk)) = legacy {
+            self.merge_settings(&mut settings, network);
+            // Only a change is written: the same values leave the file as it is.
+            if on_disk.as_ref() != Some(&settings) || !files.settings_json.exists() {
+                settings
+                    .save(&files.settings_json)
+                    .map_err(ApplyError::Settings)?;
+            }
+        }
         let ini_updates = self.ini_updates((width, height));
         IniDocument::update_file(&files.options_ini, &ini_updates).map_err(ApplyError::Ini)?;
         for other in &files.other_options_ini {
@@ -1223,10 +1232,12 @@ impl OptionsModel {
         }
         if let Some(client) = &files.client_json {
             // A damaged file is set aside and a newer one refuses the write, as for the other
-            // keys the launcher writes there.
+            // keys the launcher writes there. Only the keys whose value changed are written.
             client::prepare_for_edit(client).map_err(ApplyError::Client)?;
-            client::save_values(client, &self.client_updates(), false)
-                .map_err(ApplyError::Client)?;
+            let changed = client::changed_values(client, self.client_updates());
+            if !changed.is_empty() {
+                client::save_values(client, &changed, false).map_err(ApplyError::Client)?;
+            }
         }
 
         self.loaded = self.current.clone();
