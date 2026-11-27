@@ -117,8 +117,8 @@ export component Select inherits Rectangle {
                 area-y: options-flick.absolute-position.y;
                 area-width: options-flick.width;
                 area-height: options-flick.height;
-                viewport-height: options-flick.viewport-height;
-                viewport-y <=> options-flick.viewport-y;
+                viewport-height: options-flick.content-height;
+                viewport-y <=> options-flick.content-y;
             }
             options-flick := Flickable {
                 x: 0px;

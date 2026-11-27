@@ -759,8 +759,8 @@ component TextBox inherits Rectangle {
         area-y: flick.absolute-position.y;
         area-width: flick.width;
         area-height: flick.height;
-        viewport-height: flick.viewport-height;
-        viewport-y <=> flick.viewport-y;
+        viewport-height: flick.content-height;
+        viewport-y <=> flick.content-y;
     }
     flick := Flickable {
         x: 16px;

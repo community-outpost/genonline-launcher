@@ -118,8 +118,8 @@ component ScrollColumn inherits Rectangle {
         area-y: flick.absolute-position.y;
         area-width: flick.width;
         area-height: flick.height;
-        viewport-height: flick.viewport-height;
-        viewport-y <=> flick.viewport-y;
+        viewport-height: flick.content-height;
+        viewport-y <=> flick.content-y;
     }
     flick := Flickable {
         x: 0px;
@@ -1257,8 +1257,8 @@ export component OptionsView inherits Rectangle {
                         area-y: about-list.absolute-position.y;
                         area-width: about-list.width;
                         area-height: about-list.height;
-                        viewport-height: about-list.viewport-height;
-                        viewport-y <=> about-list.viewport-y;
+                        viewport-height: about-list.content-height;
+                        viewport-y <=> about-list.content-y;
                     }
                     about-list := ListView {
                         x: 12px;

@@ -333,8 +333,8 @@ export component LibraryView inherits Rectangle {
         area-y: list.absolute-position.y;
         area-width: list.width;
         area-height: list.height;
-        viewport-height: list.viewport-height;
-        viewport-y <=> list.viewport-y;
+        viewport-height: list.content-height;
+        viewport-y <=> list.content-y;
     }
 
     // A thin scroll bar at the end edge of the list while it overflows, as in Options.
