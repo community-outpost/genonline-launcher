@@ -303,6 +303,10 @@ msgstr ""
 msgid "Running"
 msgstr ""
 
+#: src/main.rs
+msgid "Unknown release"
+msgstr ""
+
 #: src/options_text.rs
 msgid "All present"
 msgstr ""

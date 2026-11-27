@@ -502,8 +502,22 @@ fn selected_release(shared: &Shared) -> Option<String> {
         );
         return Some(test);
     }
-    let release = shared.home.as_ref()?.release.as_deref()?;
-    Some(text::release_label(Some(release), language))
+    let home = shared.home.as_ref()?;
+    Some(live_release_label(shared, home.release.as_deref()))
+}
+
+/// The Live release as the client selector and the Ready line show it. A legacy client whose
+/// release cannot be read (no embedded identity, no marker) is installed, its release unknown.
+fn live_release_label(shared: &Shared, release: Option<&str>) -> String {
+    let language = shared.session.language;
+    let client_present = shared
+        .launcher
+        .as_ref()
+        .is_some_and(|launcher| launcher.game_dir.join(process::LIVE_EXE).is_file());
+    match release {
+        None if client_present => tr!(language, "Unknown release").to_owned(),
+        release => text::release_label(release, language),
+    }
 }
 
 /// The home view of the current state: the status list and the one status place (the button,
@@ -672,7 +686,7 @@ fn apply_channel_labels(ui: &App, shared: &Shared) {
         match release {
             Some(release) => text::release_label(Some(release), language),
             None if on_test => "\u{2014}".to_owned(),
-            None => text::release_label(None, language),
+            None => live_release_label(shared, None),
         }
     };
     ui.set_release_text(set_text(live));

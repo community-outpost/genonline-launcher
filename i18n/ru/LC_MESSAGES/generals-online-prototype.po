@@ -305,6 +305,10 @@ msgstr "Недоступно"
 msgid "Running"
 msgstr "Выполняется"
 
+#: src/main.rs
+msgid "Unknown release"
+msgstr "Неизвестная версия"
+
 #: src/options_text.rs
 msgid "All present"
 msgstr "Всё на месте"

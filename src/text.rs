@@ -553,11 +553,12 @@ pub fn anticheat_health<'a>(facts: &HomeFacts<'a>) -> Anticheat<'a> {
     if let Some(EacStatus::RestartRequired { component }) = facts.eac_service {
         return Anticheat::RestartRequired(component.as_str());
     }
-    if !home.anticheat_available {
-        return Anticheat::FilesMissing;
-    }
+    // The launcher the launch starts comes first: without it Play fails, so no "Play anyway".
     if let Some(file) = home.eac_launcher.as_ref().filter(|file| !file.present) {
         return Anticheat::LauncherMissing(file.name.as_str());
+    }
+    if !home.anticheat_available {
+        return Anticheat::FilesMissing;
     }
     // The built-in provider has no service to check.
     if !crate::settings::json::is_easy_anticheat_value(&home.anticheat_provider) {
@@ -2357,6 +2358,15 @@ mod tests {
         );
         let no_files: &dyn Fn(&mut Home) = &|home| home.anticheat_available = false;
         assert_eq!(check(no_files, Some(EacStatus::Installed)), "FilesMissing");
+        // Both missing: the launcher is named, since a launch would fail on it.
+        let neither: &dyn Fn(&mut Home) = &|home| {
+            home.anticheat_available = false;
+            home.eac_launcher.as_mut().unwrap().present = false;
+        };
+        assert_eq!(
+            check(neither, Some(EacStatus::Installed)),
+            "LauncherMissing(\"EAC_LaunchGeneralsOnline.exe\")"
+        );
         // The built-in provider has no service to check, and a game folder not read yet is pending.
         let builtin: &dyn Fn(&mut Home) = &|home| {
             home.anticheat_provider = "goanticheat".into();

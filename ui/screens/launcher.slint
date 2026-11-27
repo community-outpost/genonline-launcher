@@ -775,6 +775,24 @@ component ClientMenu inherits Rectangle {
     }
 }
 
+// The link of the line under the Play button ("Cancel", "Repair", "Retry").
+component LineLink inherits Text {
+    in property <bool> enabled;
+    callback clicked();
+    color: !root.enabled ? Theme.muted : (touch.has-hover ? Theme.sand : Theme.tan);
+    font-size: 13px;
+    font-weight: 700;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
 // The home's one status place: the button always shows the next step. `style` is play (tan, with
 // the play triangle), go (tan: a fix or another step), stop (the running game) or danger (the stop
 // question); while something downloads or installs the
@@ -1388,40 +1406,50 @@ export component LauncherScreen inherits FocusScope {
             clicked => { root.play(); }
         }
         // The one line under the button: the reason or the progress, and the link at its end
-        // ("120 MB of 260 MB · Cancel").
-        if root.supported && root.status-line != "": HorizontalLayout {
+        // ("120 MB of 260 MB · Cancel"). A line too long for one row wraps and the link goes on
+        // its own row under it, so the dot never sits apart from what it joins.
+        m-line := Text {
+            visible: false;
+            text: root.status-line + (root.status-link-text != "" ? " \u{00B7} " + root.status-link-text : "");
+            font-size: 13px;
+            font-weight: 700;
+        }
+        property <bool> link-inline: m-line.preferred-width <= self.cta-width;
+        if root.supported && root.status-line != "": VerticalLayout {
             x: parent.cta-x;
             y: parent.cta-y + 52px + 10px;
             width: parent.cta-width;
-            height: min(self.preferred-height, 68px);
-            alignment: center;
-            Text {
-                text: root.status-line;
-                wrap: word-wrap;
-                overflow: elide;
-                color: root.status-tone == "danger" ? Theme.danger-text
-                    : root.status-tone == "tan" ? Theme.tan : Theme.muted;
-                font-size: 13px;
-                horizontal-alignment: center;
-            }
-            if root.status-link-text != "": Text {
-                text: " \u{00B7} ";
-                color: Theme.muted;
-                font-size: 13px;
-                accessible-role: none;
-            }
-            if root.status-link-text != "": Text {
-                text: root.status-link-text;
-                color: !root.status-link-enabled ? Theme.muted : (link-touch.has-hover ? Theme.sand : Theme.tan);
-                font-size: 13px;
-                font-weight: 700;
-                accessible-role: button;
-                accessible-label: root.status-link-text;
-                accessible-enabled: root.status-link-enabled;
-                accessible-action-default => { if (root.status-link-enabled) { root.status-link(); } }
-                link-touch := TouchArea {
+            height: min(self.preferred-height, 86px);
+            spacing: 2px;
+            HorizontalLayout {
+                alignment: center;
+                Text {
+                    text: root.status-line;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    max-height: 68px;
+                    color: root.status-tone == "danger" ? Theme.danger-text
+                        : root.status-tone == "tan" ? Theme.tan : Theme.muted;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                }
+                if root.status-link-text != "" && hero.link-inline: Text {
+                    text: " \u{00B7} ";
+                    color: Theme.muted;
+                    font-size: 13px;
+                    accessible-role: none;
+                }
+                if root.status-link-text != "" && hero.link-inline: LineLink {
+                    text: root.status-link-text;
                     enabled: root.status-link-enabled;
-                    mouse-cursor: root.status-link-enabled ? pointer : default;
+                    clicked => { root.status-link(); }
+                }
+            }
+            if root.status-link-text != "" && !hero.link-inline: HorizontalLayout {
+                alignment: center;
+                LineLink {
+                    text: root.status-link-text;
+                    enabled: root.status-link-enabled;
                     clicked => { root.status-link(); }
                 }
             }

@@ -308,6 +308,10 @@ msgstr "غير متاح"
 msgid "Running"
 msgstr "قيد التنفيذ"
 
+#: src/main.rs
+msgid "Unknown release"
+msgstr "إصدار غير معروف"
+
 #: src/options_text.rs
 msgid "All present"
 msgstr "كل الملفات موجودة"
