@@ -297,10 +297,6 @@ msgstr "Не удалось сохранить эту настройку. Под
 msgid "Easy Anti-Cheat install"
 msgstr "Установка Easy Anti-Cheat"
 
-#: src/main.rs
-msgid "Install {game}"
-msgstr "Установка {game}"
-
 #: src/main.rs src/text.rs
 msgid "Not available"
 msgstr "Недоступно"
@@ -308,10 +304,6 @@ msgstr "Недоступно"
 #: src/main.rs
 msgid "Running"
 msgstr "Выполняется"
-
-#: src/main.rs
-msgid "{game} update"
-msgstr "Обновление {game}"
 
 #: src/options_text.rs
 msgid "All present"
@@ -499,16 +491,8 @@ msgid "Already installed"
 msgstr "Уже установлено"
 
 #: src/text.rs
-msgid "Also installs the Microsoft Visual C++ runtime"
-msgstr "Также установит среду Microsoft Visual C++"
-
-#: src/text.rs
 msgid "An interrupted update was undone. Try again."
 msgstr "Прерванное обновление отменено. Повторите."
-
-#: src/text.rs
-msgid "An update was interrupted"
-msgstr "Обновление было прервано"
 
 #: src/text.rs
 msgid "Another update is being installed"
@@ -519,24 +503,16 @@ msgid "Another update is being installed."
 msgstr "Уже устанавливается другое обновление."
 
 #: src/text.rs
-msgid "Another update is running"
-msgstr "Выполняется другое обновление"
-
-#: src/text.rs
 msgid "Anti-cheat files missing"
 msgstr "Файлы античита отсутствуют"
 
 #: src/text.rs
-msgid "Anti-cheat launcher missing"
-msgstr "Не найден загрузчик античита"
+msgid "Anti-cheat · needs administrator"
+msgstr "Античит · нужны права администратора"
 
-#: src/text.rs
-msgid "Can't launch"
-msgstr "Запуск невозможен"
-
-#: src/text.rs
-msgid "Cancel download"
-msgstr "Отменить загрузку"
+#: src/text.rs ui/screens/installer.slint ui/screens/launcher.slint ui/screens/library.slint ui/screens/options.slint
+msgid "Cancel"
+msgstr "Отмена"
 
 #: src/text.rs
 msgid "Cancelled."
@@ -553,6 +529,10 @@ msgstr "Отменено. Среда Visual C++ не установлена."
 #: src/text.rs
 msgid "Changed game files: {files}"
 msgstr "Изменённые файлы игры: {files}"
+
+#: src/text.rs
+msgid "Checking anti-cheat"
+msgstr "Проверка античита"
 
 #: src/text.rs
 msgid "Checking for updates…"
@@ -595,10 +575,6 @@ msgid "Community Patch needs repair"
 msgstr "Community Patch нужно восстановить"
 
 #: src/text.rs
-msgid "Confirm the Windows prompt"
-msgstr "Подтвердите запрос Windows"
-
-#: src/text.rs
 msgid "Connected"
 msgstr "Подключено"
 
@@ -631,16 +607,8 @@ msgid "Downloading launcher update {version} · {percent}%"
 msgstr "Загрузка обновления лаунчера {version} · {percent}%"
 
 #: src/text.rs
-msgid "Downloading the game runtime"
-msgstr "Загрузка игровой среды"
-
-#: src/text.rs
 msgid "Downloading · {percent}%"
 msgstr "Загрузка · {percent}%"
-
-#: src/text.rs
-msgid "Downloading…"
-msgstr "Загрузка…"
 
 #: src/text.rs
 msgid "Easy Anti-Cheat change failed"
@@ -649,10 +617,6 @@ msgstr "Не удалось изменить Easy Anti-Cheat"
 #: src/text.rs
 msgid "Easy Anti-Cheat could not be installed"
 msgstr "Не удалось установить Easy Anti-Cheat"
-
-#: src/text.rs
-msgid "Easy Anti-Cheat is not installed"
-msgstr "Easy Anti-Cheat не установлен"
 
 #: src/text.rs
 msgid "Easy Anti-Cheat is up to date."
@@ -685,14 +649,6 @@ msgstr "Доступ к папке игры: {folders}"
 #: src/text.rs
 msgid "Game running"
 msgstr "Игра запущена"
-
-#: src/text.rs
-msgid "Game runtime missing"
-msgstr "Игровая среда отсутствует"
-
-#: src/text.rs
-msgid "Game runtime outdated"
-msgstr "Игровая среда устарела"
 
 #: src/text.rs
 msgid "Generals Online for Generals"
@@ -755,18 +711,6 @@ msgid "Installing Easy Anti-Cheat…"
 msgstr "Установка Easy Anti-Cheat…"
 
 #: src/text.rs
-msgid "Installing game runtime"
-msgstr "Установка игровой среды"
-
-#: src/text.rs
-msgid "Installing it needs administrator permission."
-msgstr "Для установки нужны права администратора."
-
-#: src/text.rs
-msgid "Installing update"
-msgstr "Установка обновления"
-
-#: src/text.rs
 msgid "Installing…"
 msgstr "Установка…"
 
@@ -775,8 +719,8 @@ msgid "Installs a small Windows service."
 msgstr "Устанавливает небольшую службу Windows."
 
 #: src/text.rs
-msgid "Its record is unusable. Repair the game reinstalls the current release; the record is kept next to the game."
-msgstr "Его журнал непригоден. «Восстановить игру» заново установит текущую версию; журнал сохранится рядом с игрой."
+msgid "Keep playing"
+msgstr "Продолжить игру"
 
 #: src/text.rs
 msgid "Keep the launcher open until it is done"
@@ -793,6 +737,14 @@ msgstr "Ошибка обновления лаунчера · Повторить
 #: src/text.rs
 msgid "Launcher update {version} available · Restart to update"
 msgstr "Доступно обновление лаунчера {version} · Перезапустите"
+
+#: src/text.rs ui/screens/launcher.slint
+msgid "Live"
+msgstr "Основной"
+
+#: src/text.rs
+msgid "Loading anti-cheat"
+msgstr "Загрузка античита"
 
 #: src/text.rs
 msgid "Locate Command & Conquer: Generals"
@@ -833,14 +785,6 @@ msgstr "Не установлено для Generals Online."
 #: src/text.rs
 msgid "Not installed. Setup will be downloaded when needed."
 msgstr "Не установлено. Установщик будет загружен при необходимости."
-
-#: src/text.rs
-msgid "Offline"
-msgstr "Офлайн"
-
-#: src/text.rs
-msgid "Online play needs the anti-cheat service. Installing it asks for administrator permission."
-msgstr "Для онлайн-игры нужна служба античита. При установке будет запрошено разрешение администратора."
 
 #: src/text.rs
 msgid "Online services unavailable"
@@ -897,10 +841,6 @@ msgstr "Восстановить игру"
 #: src/text.rs
 msgid "Repairing · {percent}%"
 msgstr "Восстановление · {percent}%"
-
-#: src/text.rs ui/screens/options.slint
-msgid "Repairing…"
-msgstr "Восстановление…"
 
 #: src/text.rs
 msgid "Restart Windows to finish Easy Anti-Cheat setup."
@@ -967,10 +907,6 @@ msgid "Select the Zero Hour folder, not a drive root."
 msgstr "Выберите папку Zero Hour, а не корень диска."
 
 #: src/text.rs
-msgid "Server unavailable"
-msgstr "Сервер недоступен"
-
-#: src/text.rs
 msgid "Setup can't fix these. Verify the game files in Steam or the EA app."
 msgstr "Установщик не может их исправить. Проверьте файлы игры в Steam или приложении EA."
 
@@ -987,28 +923,40 @@ msgid "Skipped"
 msgstr "Пропущено"
 
 #: src/text.rs
+msgid "Starting"
+msgstr "Запуск"
+
+#: src/text.rs
 msgid "Starting the download…"
 msgstr "Начало загрузки…"
+
+#: src/text.rs
+msgid "Still starting"
+msgstr "Всё ещё запускается"
+
+#: src/text.rs
+msgid "Stop"
+msgstr "Остановить"
+
+#: src/text.rs
+msgid "Stop now"
+msgstr "Остановить сейчас"
 
 #: src/text.rs ui/screens/installer.slint
 msgid "Switch on at least one game to continue."
 msgstr "Включите хотя бы одну игру, чтобы продолжить."
+
+#: src/text.rs ui/screens/launcher.slint
+msgid "Test"
+msgstr "Тестовый"
 
 #: src/text.rs
 msgid "Test data folder"
 msgstr "Папка тестовых данных"
 
 #: src/text.rs
-msgid "The Community Patch file is not a published release. Repairing the installation restores it."
-msgstr "Файл Community Patch не соответствует ни одному выпуску. Восстановление установки вернёт его."
-
-#: src/text.rs
-msgid "The Community Patch is missing. Repairing the installation restores it."
-msgstr "Community Patch отсутствует. Восстановление установки вернёт его."
-
-#: src/text.rs
-msgid "The Easy Anti-Cheat files are not in the game folder. Repairing the installation restores them."
-msgstr "Файлов Easy Anti-Cheat нет в папке игры. Восстановление установки вернёт их."
+msgid "The Community Patch file is not a published release"
+msgstr "Файл Community Patch не соответствует ни одному выпуску"
 
 #: src/text.rs
 msgid "The Easy Anti-Cheat setup could not be downloaded. Check your connection and try again."
@@ -1063,20 +1011,12 @@ msgid "The interrupted update cannot be undone"
 msgstr "Прерванное обновление нельзя отменить"
 
 #: src/text.rs
-msgid "The launcher checks again every few seconds and continues when it is done."
-msgstr "Лаунчер проверяет снова каждые несколько секунд и продолжит, когда оно завершится."
-
-#: src/text.rs
 msgid "The launcher restarts when it is done"
 msgstr "Лаунчер перезапустится по завершении"
 
 #: src/text.rs
 msgid "The runtime cannot be changed while the game runs or an update is being installed."
 msgstr "Среду нельзя изменить, пока игра запущена или устанавливается обновление."
-
-#: src/text.rs
-msgid "The server did not answer and the launcher retries automatically. Play offline starts the game without Easy Anti-Cheat."
-msgstr "Сервер не ответил, лаунчер повторяет попытку автоматически. Офлайн-игра запускает игру без Easy Anti-Cheat."
 
 #: src/text.rs
 msgid "The service check timed out. Reopen Options to retry."
@@ -1127,14 +1067,6 @@ msgid "Update"
 msgstr "Обновить"
 
 #: src/text.rs
-msgid "Update and play"
-msgstr "Обновить и играть"
-
-#: src/text.rs
-msgid "Update available"
-msgstr "Доступно обновление"
-
-#: src/text.rs
 msgid "Update available · {size} MB"
 msgstr "Доступно обновление · {size} МБ"
 
@@ -1179,6 +1111,10 @@ msgid "Waiting for permission"
 msgstr "Ожидание разрешения"
 
 #: src/text.rs
+msgid "Waiting for the game window"
+msgstr "Ожидание окна игры"
+
+#: src/text.rs
 msgid "Windows must restart before {component} protected play is available. Restart Windows, then reopen Generals Online."
 msgstr "Для игры с защитой {component} нужно перезагрузить Windows. Перезагрузите систему и снова откройте Generals Online."
 
@@ -1189,10 +1125,6 @@ msgstr "Реестр Windows"
 #: src/text.rs
 msgid "Working…"
 msgstr "Подождите…"
-
-#: src/text.rs
-msgid "You can still play. The launcher checks again after the game closes."
-msgstr "Играть всё равно можно. Лаунчер проверит снова после закрытия игры."
 
 #: src/text.rs
 msgid "Zero Hour folder is protected: INI fix skipped"
@@ -1207,12 +1139,20 @@ msgid "Zero Hour needs the Microsoft Visual C++ runtime (x86)."
 msgstr "Zero Hour требуется среда Microsoft Visual C++ (x86)."
 
 #: src/text.rs
+msgid "{game} closes without saving, an online match is lost"
+msgstr "{game} закроется без сохранения, онлайн-матч будет потерян"
+
+#: src/text.rs
+msgid "{game} is running · Stop asks first"
+msgstr "{game} работает · перед остановкой будет вопрос"
+
+#: src/text.rs
 msgid "{item} could not be installed: {message}"
 msgstr "Не удалось установить {item}: {message}"
 
 #: src/text.rs
-msgid "{name} was not found in the game folder. Game updates are not part of this build yet."
-msgstr "{name} не найден в папке игры. Обновления игры в эту сборку пока не входят."
+msgid "{name} was not found in the game folder."
+msgstr "{name} не найден в папке игры."
 
 #: src/text.rs
 msgid "{received} of {total} MB"
@@ -1298,10 +1238,6 @@ msgstr "Встроен в игровой клиент. Ничего дополн
 #: ui/screens/installer.slint
 msgid "CHOOSE YOUR ANTI-CHEAT"
 msgstr "ВЫБЕРИТЕ АНТИЧИТ"
-
-#: ui/screens/installer.slint ui/screens/library.slint ui/screens/options.slint
-msgid "Cancel"
-msgstr "Отмена"
 
 #: ui/screens/installer.slint
 msgid "Change folder…"
@@ -1561,10 +1497,6 @@ msgid "All patch notes"
 msgstr "Все заметки к патчам"
 
 #: ui/screens/launcher.slint
-msgid "Available when the update finishes"
-msgstr "Станет доступно после обновления"
-
-#: ui/screens/launcher.slint
 msgid "Coming soon"
 msgstr "Скоро"
 
@@ -1591,10 +1523,6 @@ msgstr "Перейти к Zero Hour"
 #: ui/screens/launcher.slint
 msgid "Join us on Discord"
 msgstr "Присоединяйтесь к нам в Discord"
-
-#: ui/screens/launcher.slint
-msgid "Live"
-msgstr "Основной"
 
 #: ui/screens/launcher.slint ui/screens/library.slint
 msgid "Maps"
@@ -1627,10 +1555,6 @@ msgstr "Настройки для Generals и Zero Hour"
 #: ui/screens/launcher.slint
 msgid "Tasks"
 msgstr "Задачи"
-
-#: ui/screens/launcher.slint
-msgid "Test"
-msgstr "Тестовый"
 
 #: ui/screens/launcher.slint
 msgid "What's new in {}"
@@ -1940,6 +1864,10 @@ msgstr "Исправить установку"
 #: ui/screens/options.slint
 msgid "Repair map cache"
 msgstr "Исправить кэш карт"
+
+#: ui/screens/options.slint
+msgid "Repairing…"
+msgstr "Восстановление…"
 
 #: ui/screens/options.slint
 msgid "Reset"

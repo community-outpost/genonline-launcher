@@ -428,6 +428,8 @@ const LOCALIZED: &[&str] = &[
     "home-eac-launcher-missing",
     "home-eac-restart",
     "home-launch-error",
+    "home-launch-error-anticheat",
+    "launcher-home-starting",
     "home-launch-error-long",
     "home-patch-notes",
     "home-patch-notes-warnings",
@@ -520,8 +522,10 @@ struct Shot {
     patch_notes: bool,
     /// The online client is installed (its release shows in the version picker).
     client_installed: bool,
-    /// The failure shown in the notice area of the home.
+    /// The failure shown on the line under the home's button.
     fail: Fail,
+    /// The game was started and its window is not visible yet (with `Net::Running`).
+    starting: Option<text::Starting>,
     /// The Easy Anti-Cheat launcher file is not in the game folder.
     eac_launcher_missing: bool,
     /// The pointer rests here (logical pixels) while the shot is taken, to show a hover state.
@@ -560,6 +564,7 @@ const BASE: Shot = Shot {
     patch_notes: false,
     client_installed: true,
     fail: Fail::None,
+    starting: None,
     eac_launcher_missing: false,
     pointer: None,
     size: (1120., 700.),
@@ -1185,6 +1190,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             name: "launcher-home-running",
             stage: 4,
             net: Net::Running,
+            ..BASE
+        },
+        // T25: from the Play click until the game window shows, with the bootstrapper's step.
+        Shot {
+            name: "launcher-home-starting",
+            stage: 4,
+            net: Net::Running,
+            starting: Some(text::Starting::Loading),
+            ..BASE
+        },
+        Shot {
+            name: "launcher-home-starting-slow",
+            stage: 4,
+            net: Net::Running,
+            starting: Some(text::Starting::Slow),
+            ..BASE
+        },
+        // T25: the bootstrapper ended with its own result, not "loaded in-game".
+        Shot {
+            name: "home-launch-error-anticheat",
+            stage: 4,
+            fail: Fail::Anticheat,
             ..BASE
         },
         Shot {
@@ -2216,6 +2243,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             client_installed: shot.client_installed,
             launcher_update: shot.launcher_update,
             patch_notes: shot.patch_notes,
+            starting: shot.starting,
         };
         let page = home_fixture::apply_home(&app, &fixture);
         let (detail, status, tone) = text::network_row(&page, language);

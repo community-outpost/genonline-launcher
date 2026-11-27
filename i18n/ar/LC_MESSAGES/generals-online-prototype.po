@@ -300,10 +300,6 @@ msgstr "تعذّر حفظ هذا الإعداد. راجع سجل المشغّل 
 msgid "Easy Anti-Cheat install"
 msgstr "تثبيت Easy Anti-Cheat"
 
-#: src/main.rs
-msgid "Install {game}"
-msgstr "تثبيت {game}"
-
 #: src/main.rs src/text.rs
 msgid "Not available"
 msgstr "غير متاح"
@@ -311,10 +307,6 @@ msgstr "غير متاح"
 #: src/main.rs
 msgid "Running"
 msgstr "قيد التنفيذ"
-
-#: src/main.rs
-msgid "{game} update"
-msgstr "تحديث {game}"
 
 #: src/options_text.rs
 msgid "All present"
@@ -511,16 +503,8 @@ msgid "Already installed"
 msgstr "مثبّت بالفعل"
 
 #: src/text.rs
-msgid "Also installs the Microsoft Visual C++ runtime"
-msgstr "يثبّت أيضًا بيئة تشغيل ⁦Microsoft Visual C++⁩"
-
-#: src/text.rs
 msgid "An interrupted update was undone. Try again."
 msgstr "جرى التراجع عن تحديث متوقف. حاول مجددًا."
-
-#: src/text.rs
-msgid "An update was interrupted"
-msgstr "توقّف تحديث قبل اكتماله"
 
 #: src/text.rs
 msgid "Another update is being installed"
@@ -531,24 +515,16 @@ msgid "Another update is being installed."
 msgstr "يجري تثبيت تحديث آخر."
 
 #: src/text.rs
-msgid "Another update is running"
-msgstr "يجري تحديث آخر"
-
-#: src/text.rs
 msgid "Anti-cheat files missing"
 msgstr "ملفات مكافحة الغش مفقودة"
 
 #: src/text.rs
-msgid "Anti-cheat launcher missing"
-msgstr "مشغّل مكافحة الغش مفقود"
+msgid "Anti-cheat · needs administrator"
+msgstr "مكافحة الغش · تتطلب صلاحيات المسؤول"
 
-#: src/text.rs
-msgid "Can't launch"
-msgstr "تعذّر التشغيل"
-
-#: src/text.rs
-msgid "Cancel download"
-msgstr "إلغاء التنزيل"
+#: src/text.rs ui/screens/installer.slint ui/screens/launcher.slint ui/screens/library.slint ui/screens/options.slint
+msgid "Cancel"
+msgstr "إلغاء"
 
 #: src/text.rs
 msgid "Cancelled."
@@ -565,6 +541,10 @@ msgstr "أُلغي. لم تُثبَّت بيئة تشغيل ⁦Visual C++⁩."
 #: src/text.rs
 msgid "Changed game files: {files}"
 msgstr "ملفات لعبة معدّلة: {files}"
+
+#: src/text.rs
+msgid "Checking anti-cheat"
+msgstr "جارٍ فحص مكافحة الغش"
 
 #: src/text.rs
 msgid "Checking for updates…"
@@ -607,10 +587,6 @@ msgid "Community Patch needs repair"
 msgstr "يحتاج Community Patch إلى إصلاح"
 
 #: src/text.rs
-msgid "Confirm the Windows prompt"
-msgstr "أكّد نافذة Windows"
-
-#: src/text.rs
 msgid "Connected"
 msgstr "متصل"
 
@@ -643,16 +619,8 @@ msgid "Downloading launcher update {version} · {percent}%"
 msgstr "تنزيل تحديث المشغّل {version} · ⁦{percent}%⁩"
 
 #: src/text.rs
-msgid "Downloading the game runtime"
-msgstr "تنزيل بيئة تشغيل اللعبة"
-
-#: src/text.rs
 msgid "Downloading · {percent}%"
 msgstr "تنزيل · ⁦{percent}%⁩"
-
-#: src/text.rs
-msgid "Downloading…"
-msgstr "جارٍ التنزيل…"
 
 #: src/text.rs
 msgid "Easy Anti-Cheat change failed"
@@ -661,10 +629,6 @@ msgstr "فشل تغيير Easy Anti-Cheat"
 #: src/text.rs
 msgid "Easy Anti-Cheat could not be installed"
 msgstr "تعذّر تثبيت Easy Anti-Cheat"
-
-#: src/text.rs
-msgid "Easy Anti-Cheat is not installed"
-msgstr "⁦Easy Anti-Cheat⁩ غير مثبّت"
 
 #: src/text.rs
 msgid "Easy Anti-Cheat is up to date."
@@ -697,14 +661,6 @@ msgstr "الوصول إلى مجلد اللعبة: {folders}"
 #: src/text.rs
 msgid "Game running"
 msgstr "اللعبة قيد التشغيل"
-
-#: src/text.rs
-msgid "Game runtime missing"
-msgstr "بيئة تشغيل اللعبة مفقودة"
-
-#: src/text.rs
-msgid "Game runtime outdated"
-msgstr "بيئة تشغيل اللعبة قديمة"
 
 #: src/text.rs
 msgid "Generals Online for Generals"
@@ -767,18 +723,6 @@ msgid "Installing Easy Anti-Cheat…"
 msgstr "جارٍ تثبيت Easy Anti-Cheat…"
 
 #: src/text.rs
-msgid "Installing game runtime"
-msgstr "تثبيت بيئة تشغيل اللعبة"
-
-#: src/text.rs
-msgid "Installing it needs administrator permission."
-msgstr "يتطلب التثبيت إذن المسؤول."
-
-#: src/text.rs
-msgid "Installing update"
-msgstr "تثبيت التحديث"
-
-#: src/text.rs
 msgid "Installing…"
 msgstr "جارٍ التثبيت…"
 
@@ -787,8 +731,8 @@ msgid "Installs a small Windows service."
 msgstr "يثبّت خدمة Windows صغيرة."
 
 #: src/text.rs
-msgid "Its record is unusable. Repair the game reinstalls the current release; the record is kept next to the game."
-msgstr "سجله غير صالح للاستخدام. يعيد «إصلاح اللعبة» تثبيت الإصدار الحالي، ويُحتفظ بالسجل بجانب اللعبة."
+msgid "Keep playing"
+msgstr "مواصلة اللعب"
 
 #: src/text.rs
 msgid "Keep the launcher open until it is done"
@@ -805,6 +749,14 @@ msgstr "فشل تحديث المشغّل · أعد المحاولة"
 #: src/text.rs
 msgid "Launcher update {version} available · Restart to update"
 msgstr "تحديث المشغّل {version} متاح · أعد التشغيل للتحديث"
+
+#: src/text.rs ui/screens/launcher.slint
+msgid "Live"
+msgstr "الرسمي"
+
+#: src/text.rs
+msgid "Loading anti-cheat"
+msgstr "جارٍ تحميل مكافحة الغش"
 
 #: src/text.rs
 msgid "Locate Command & Conquer: Generals"
@@ -845,14 +797,6 @@ msgstr "غير مثبّت لـ Generals Online."
 #: src/text.rs
 msgid "Not installed. Setup will be downloaded when needed."
 msgstr "غير مثبّت. سيُنزَّل برنامج الإعداد عند الحاجة."
-
-#: src/text.rs
-msgid "Offline"
-msgstr "غير متصل"
-
-#: src/text.rs
-msgid "Online play needs the anti-cheat service. Installing it asks for administrator permission."
-msgstr "يحتاج اللعب عبر الإنترنت إلى خدمة مكافحة الغش. سيطلب التثبيت إذن المسؤول."
 
 #: src/text.rs
 msgid "Online services unavailable"
@@ -909,10 +853,6 @@ msgstr "إصلاح اللعبة"
 #: src/text.rs
 msgid "Repairing · {percent}%"
 msgstr "إصلاح · ⁦{percent}%⁩"
-
-#: src/text.rs ui/screens/options.slint
-msgid "Repairing…"
-msgstr "جارٍ الإصلاح…"
 
 #: src/text.rs
 msgid "Restart Windows to finish Easy Anti-Cheat setup."
@@ -979,10 +919,6 @@ msgid "Select the Zero Hour folder, not a drive root."
 msgstr "اختر مجلد Zero Hour وليس جذر القرص."
 
 #: src/text.rs
-msgid "Server unavailable"
-msgstr "الخادم غير متاح"
-
-#: src/text.rs
 msgid "Setup can't fix these. Verify the game files in Steam or the EA app."
 msgstr "لا يمكن لبرنامج الإعداد إصلاحها. تحقّق من ملفات اللعبة في Steam أو تطبيق EA."
 
@@ -999,28 +935,40 @@ msgid "Skipped"
 msgstr "تم التخطي"
 
 #: src/text.rs
+msgid "Starting"
+msgstr "جارٍ التشغيل"
+
+#: src/text.rs
 msgid "Starting the download…"
 msgstr "جارٍ بدء التنزيل…"
+
+#: src/text.rs
+msgid "Still starting"
+msgstr "لا يزال قيد التشغيل"
+
+#: src/text.rs
+msgid "Stop"
+msgstr "إيقاف"
+
+#: src/text.rs
+msgid "Stop now"
+msgstr "إيقاف الآن"
 
 #: src/text.rs ui/screens/installer.slint
 msgid "Switch on at least one game to continue."
 msgstr "فعّل لعبة واحدة على الأقل للمتابعة."
+
+#: src/text.rs ui/screens/launcher.slint
+msgid "Test"
+msgstr "اختبار"
 
 #: src/text.rs
 msgid "Test data folder"
 msgstr "مجلد بيانات الاختبار"
 
 #: src/text.rs
-msgid "The Community Patch file is not a published release. Repairing the installation restores it."
-msgstr "ملف Community Patch ليس إصدارًا منشورًا. سيعيده إصلاح التثبيت."
-
-#: src/text.rs
-msgid "The Community Patch is missing. Repairing the installation restores it."
-msgstr "⁦Community Patch⁩ مفقود. سيعيده إصلاح التثبيت."
-
-#: src/text.rs
-msgid "The Easy Anti-Cheat files are not in the game folder. Repairing the installation restores them."
-msgstr "ملفات Easy Anti-Cheat غير موجودة في مجلد اللعبة. سيعيدها إصلاح التثبيت."
+msgid "The Community Patch file is not a published release"
+msgstr "ملف Community Patch ليس إصدارًا منشورًا"
 
 #: src/text.rs
 msgid "The Easy Anti-Cheat setup could not be downloaded. Check your connection and try again."
@@ -1075,20 +1023,12 @@ msgid "The interrupted update cannot be undone"
 msgstr "لا يمكن التراجع عن التحديث المتوقف"
 
 #: src/text.rs
-msgid "The launcher checks again every few seconds and continues when it is done."
-msgstr "يتحقق المشغّل مجددًا كل بضع ثوانٍ ويتابع عند انتهائه."
-
-#: src/text.rs
 msgid "The launcher restarts when it is done"
 msgstr "يعاد تشغيل المشغّل عند الانتهاء"
 
 #: src/text.rs
 msgid "The runtime cannot be changed while the game runs or an update is being installed."
 msgstr "لا يمكن تغيير بيئة التشغيل أثناء تشغيل اللعبة أو تثبيت تحديث."
-
-#: src/text.rs
-msgid "The server did not answer and the launcher retries automatically. Play offline starts the game without Easy Anti-Cheat."
-msgstr "لم يستجب الخادم، وسيعيد المشغّل المحاولة تلقائيًا. يبدأ اللعب دون اتصال اللعبة بدون Easy Anti-Cheat."
 
 #: src/text.rs
 msgid "The service check timed out. Reopen Options to retry."
@@ -1139,14 +1079,6 @@ msgid "Update"
 msgstr "تحديث"
 
 #: src/text.rs
-msgid "Update and play"
-msgstr "حدّث والعب"
-
-#: src/text.rs
-msgid "Update available"
-msgstr "يتوفر تحديث"
-
-#: src/text.rs
 msgid "Update available · {size} MB"
 msgstr "تحديث متاح · {size} ميغابايت"
 
@@ -1191,6 +1123,10 @@ msgid "Waiting for permission"
 msgstr "بانتظار الإذن"
 
 #: src/text.rs
+msgid "Waiting for the game window"
+msgstr "في انتظار نافذة اللعبة"
+
+#: src/text.rs
 msgid "Windows must restart before {component} protected play is available. Restart Windows, then reopen Generals Online."
 msgstr "يجب إعادة تشغيل Windows قبل توفر اللعب المحمي بـ {component}. أعد تشغيل Windows ثم افتح Generals Online مجددًا."
 
@@ -1201,10 +1137,6 @@ msgstr "سجل Windows"
 #: src/text.rs
 msgid "Working…"
 msgstr "جارٍ العمل…"
-
-#: src/text.rs
-msgid "You can still play. The launcher checks again after the game closes."
-msgstr "لا يزال بإمكانك اللعب. سيفحص المشغّل مجددًا بعد إغلاق اللعبة."
 
 #: src/text.rs
 msgid "Zero Hour folder is protected: INI fix skipped"
@@ -1219,12 +1151,20 @@ msgid "Zero Hour needs the Microsoft Visual C++ runtime (x86)."
 msgstr "تحتاج Zero Hour إلى بيئة تشغيل ⁦Microsoft Visual C++⁩ (x86)."
 
 #: src/text.rs
+msgid "{game} closes without saving, an online match is lost"
+msgstr "سيُغلق {game} دون حفظ، وستضيع أي مباراة عبر الإنترنت"
+
+#: src/text.rs
+msgid "{game} is running · Stop asks first"
+msgstr "{game} قيد التشغيل · الإيقاف يسأل أولًا"
+
+#: src/text.rs
 msgid "{item} could not be installed: {message}"
 msgstr "تعذّر تثبيت {item}: {message}"
 
 #: src/text.rs
-msgid "{name} was not found in the game folder. Game updates are not part of this build yet."
-msgstr "لم يُعثر على {name} في مجلد اللعبة. تحديثات اللعبة ليست جزءًا من هذا الإصدار بعد."
+msgid "{name} was not found in the game folder."
+msgstr "لم يُعثر على {name} في مجلد اللعبة."
 
 #: src/text.rs
 msgid "{received} of {total} MB"
@@ -1310,10 +1250,6 @@ msgstr "مدمج في عميل اللعبة. لا حاجة لتثبيت أي ش�
 #: ui/screens/installer.slint
 msgid "CHOOSE YOUR ANTI-CHEAT"
 msgstr "اختر نظام مكافحة الغش"
-
-#: ui/screens/installer.slint ui/screens/library.slint ui/screens/options.slint
-msgid "Cancel"
-msgstr "إلغاء"
 
 #: ui/screens/installer.slint
 msgid "Change folder…"
@@ -1573,10 +1509,6 @@ msgid "All patch notes"
 msgstr "كل ملاحظات التحديثات"
 
 #: ui/screens/launcher.slint
-msgid "Available when the update finishes"
-msgstr "يتوفر عند انتهاء التحديث"
-
-#: ui/screens/launcher.slint
 msgid "Coming soon"
 msgstr "قريبًا"
 
@@ -1603,10 +1535,6 @@ msgstr "الانتقال إلى Zero Hour"
 #: ui/screens/launcher.slint
 msgid "Join us on Discord"
 msgstr "انضم إلينا على Discord"
-
-#: ui/screens/launcher.slint
-msgid "Live"
-msgstr "الرسمي"
 
 #: ui/screens/launcher.slint ui/screens/library.slint
 msgid "Maps"
@@ -1639,10 +1567,6 @@ msgstr "إعدادات Generals و Zero Hour"
 #: ui/screens/launcher.slint
 msgid "Tasks"
 msgstr "المهام"
-
-#: ui/screens/launcher.slint
-msgid "Test"
-msgstr "اختبار"
 
 #: ui/screens/launcher.slint
 msgid "What's new in {}"
@@ -1961,6 +1885,10 @@ msgstr "إصلاح التثبيت"
 #: ui/screens/options.slint
 msgid "Repair map cache"
 msgstr "إصلاح ذاكرة الخرائط"
+
+#: ui/screens/options.slint
+msgid "Repairing…"
+msgstr "جارٍ الإصلاح…"
 
 #: ui/screens/options.slint
 msgid "Reset"

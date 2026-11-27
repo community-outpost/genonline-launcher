@@ -16,7 +16,7 @@ use std::{
     ffi::{OsStr, OsString},
     io,
     path::{Path, PathBuf},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 /// The fixed executable names of the legacy path.
@@ -43,9 +43,35 @@ pub fn is_game_process_name(name: &str) -> bool {
         || lower == "launchgeneralsonline"
 }
 
+/// The Easy Anti-Cheat bootstrappers: they start the game but are not the game, so their own
+/// window (a splash) does not end a start.
+pub fn is_bootstrapper_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower == "eac_launchgeneralsonline"
+        || lower == "eac_launch_genonline"
+        || lower == "launchgeneralsonline"
+        || (lower.starts_with("genonline_") && lower.ends_with("_protected"))
+}
+
 /// Enumerates every process as `(name without extension, pid)`.
 pub trait ProcessTable: Send + Sync {
     fn processes(&self) -> io::Result<Vec<GameProcess>>;
+
+    /// The processes that own a visible top-level window.
+    fn visible_window_pids(&self) -> io::Result<Vec<u32>> {
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    }
+}
+
+/// A game process (not a bootstrapper) shows a window. A table that cannot tell counts as yes, so
+/// a start never hangs on it.
+fn game_window_visible(table: &dyn ProcessTable) -> bool {
+    let (Ok(pids), Ok(all)) = (table.visible_window_pids(), table.processes()) else {
+        return true;
+    };
+    all.iter().any(|p| {
+        is_game_process_name(&p.name) && !is_bootstrapper_name(&p.name) && pids.contains(&p.pid)
+    })
 }
 
 /// Enumeration failures count as "not running".
@@ -118,6 +144,37 @@ impl ProcessTable for SystemProcessTable {
     #[cfg(not(windows))]
     fn processes(&self) -> io::Result<Vec<GameProcess>> {
         Ok(Vec::new())
+    }
+
+    #[cfg(windows)]
+    fn visible_window_pids(&self) -> io::Result<Vec<u32>> {
+        use windows_sys::{
+            Win32::{
+                Foundation::{HWND, LPARAM},
+                UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsWindowVisible},
+            },
+            core::BOOL,
+        };
+        unsafe extern "system" fn visit(window: HWND, data: LPARAM) -> BOOL {
+            // SAFETY: `data` is the `Vec` below, alive for the whole `EnumWindows` call.
+            let pids = unsafe { &mut *(data as *mut Vec<u32>) };
+            let mut pid = 0;
+            // SAFETY: `window` comes from `EnumWindows`; `pid` is a valid out pointer.
+            unsafe {
+                if IsWindowVisible(window) != 0 && GetWindowThreadProcessId(window, &mut pid) != 0
+                {
+                    pids.push(pid);
+                }
+            }
+            1
+        }
+        let mut pids: Vec<u32> = Vec::new();
+        // SAFETY: the callback only touches `pids` through the pointer passed here.
+        let ok = unsafe { EnumWindows(Some(visit), &mut pids as *mut Vec<u32> as LPARAM) };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(pids)
     }
 }
 
@@ -703,27 +760,64 @@ pub fn launch(
 /// Consecutive quiet one-second polls after which a session counts as ended.
 pub const QUIET_POLLS_TO_END: u8 = 3;
 
+/// What a process poll found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GameState {
+    Idle,
+    /// The launcher started the game at `since` and no game window is visible yet.
+    Starting { since: SystemTime },
+    Running,
+}
+
+impl GameState {
+    /// Starting or running: everything that waits for the game to close waits.
+    pub fn running(self) -> bool {
+        self != Self::Idle
+    }
+}
+
 /// The "3 quiet polls" exit rule: the session ends only after
 /// three consecutive polls in which the started process has exited and no game-named process
-/// exists, which covers the Easy Anti-Cheat hand-off.
+/// exists, which covers the Easy Anti-Cheat hand-off. A session is starting until a game process
+/// (not a bootstrapper) shows a window.
 #[derive(Default)]
 pub struct SessionTracker {
     child: Option<Box<dyn GameChild>>,
     quiet_polls: u8,
+    started: Option<SystemTime>,
+    window_seen: bool,
 }
 
 impl SessionTracker {
     pub fn start(&mut self, child: Box<dyn GameChild>) {
         self.child = Some(child);
         self.quiet_polls = 0;
+        self.started = Some(SystemTime::now());
+        self.window_seen = false;
     }
 
     pub fn has_session(&self) -> bool {
         self.child.is_some()
     }
 
-    /// One 1 s poll. Returns whether the game counts as running.
-    pub fn poll(&mut self, table: &dyn ProcessTable) -> bool {
+    /// One 1 s poll.
+    pub fn poll(&mut self, table: &dyn ProcessTable) -> GameState {
+        let running = self.poll_running(table);
+        match self.started {
+            Some(since) if self.child.is_some() && !self.window_seen => {
+                self.window_seen = game_window_visible(table);
+                if self.window_seen {
+                    GameState::Running
+                } else {
+                    GameState::Starting { since }
+                }
+            }
+            _ if running => GameState::Running,
+            _ => GameState::Idle,
+        }
+    }
+
+    fn poll_running(&mut self, table: &dyn ProcessTable) -> bool {
         let any_game_process = is_game_running(table);
         if let Some(child) = self.child.as_mut() {
             let started_process_running = !child.has_exited();
@@ -1471,28 +1565,116 @@ mod tests {
         assert!(tracker.has_session());
 
         assert!(
-            tracker.poll(&table),
+            tracker.poll(&table).running(),
             "running while the started process lives"
         );
         // The EAC launcher exits but the game process lives on: still running, counter resets.
         exited.store(true, Ordering::SeqCst);
         for _ in 0..5 {
-            assert!(tracker.poll(&table));
+            assert!(tracker.poll(&table).running());
         }
         assert!(tracker.has_session());
         // The game exits: two quiet polls are not enough.
         processes.lock().unwrap().clear();
-        assert!(tracker.poll(&table));
-        assert!(tracker.poll(&table));
+        assert!(tracker.poll(&table).running());
+        assert!(tracker.poll(&table).running());
         // A game process reappearing (hand-off) resets the counter.
         processes.lock().unwrap().push("GeneralsOnlineZH_60");
-        assert!(tracker.poll(&table));
+        assert!(tracker.poll(&table).running());
         processes.lock().unwrap().clear();
-        assert!(tracker.poll(&table));
-        assert!(tracker.poll(&table));
-        assert!(!tracker.poll(&table), "third quiet poll ends the session");
+        assert!(tracker.poll(&table).running());
+        assert!(tracker.poll(&table).running());
+        assert!(!tracker.poll(&table).running(), "third quiet poll ends the session");
         assert!(!tracker.has_session());
-        assert!(!tracker.poll(&table));
+        assert!(!tracker.poll(&table).running());
+    }
+
+    /// A table whose processes own visible windows by name.
+    struct WindowTable {
+        processes: Vec<&'static str>,
+        windows: Arc<Mutex<Vec<&'static str>>>,
+        fail: bool,
+    }
+
+    impl ProcessTable for WindowTable {
+        fn processes(&self) -> io::Result<Vec<GameProcess>> {
+            FakeTable(Arc::new(Mutex::new(self.processes.clone()))).processes()
+        }
+
+        fn visible_window_pids(&self) -> io::Result<Vec<u32>> {
+            if self.fail {
+                return Err(io::Error::other("denied"));
+            }
+            let windows = self.windows.lock().unwrap();
+            Ok(self
+                .processes
+                .iter()
+                .enumerate()
+                .filter(|(_, name)| windows.contains(name))
+                .map(|(i, _)| 100 + i as u32)
+                .collect())
+        }
+    }
+
+    #[test]
+    fn a_launch_is_starting_until_a_game_process_shows_a_window() {
+        for (bootstrapper, game) in [
+            ("EAC_LaunchGeneralsOnline", "GeneralsOnlineZH_60"),
+            ("genonline_zerohour_protected", "genonline_zerohour"),
+        ] {
+            let windows = Arc::new(Mutex::new(Vec::new()));
+            let table = WindowTable {
+                processes: vec!["explorer", bootstrapper, game],
+                windows: windows.clone(),
+                fail: false,
+            };
+            let spawner = FakeSpawner {
+                exited: Arc::default(),
+                spawned: RefCell::default(),
+                fail: false,
+            };
+            let mut tracker = SessionTracker::default();
+            launch(&sample_plan(), &spawner, &mut tracker).unwrap();
+            assert!(matches!(tracker.poll(&table), GameState::Starting { .. }));
+            // The bootstrapper's own splash is not the game window.
+            windows.lock().unwrap().push(bootstrapper);
+            let state = tracker.poll(&table);
+            assert!(matches!(state, GameState::Starting { .. }), "{bootstrapper}");
+            assert!(state.running());
+            windows.lock().unwrap().push(game);
+            assert_eq!(tracker.poll(&table), GameState::Running);
+            // Once seen, a hidden window (minimized to a dialog, alt-tab) stays running.
+            windows.lock().unwrap().clear();
+            assert_eq!(tracker.poll(&table), GameState::Running);
+        }
+        // The plain exe has no bootstrapper: its own window ends the start.
+        let table = WindowTable {
+            processes: vec!["genonline_generals"],
+            windows: Arc::new(Mutex::new(vec!["genonline_generals"])),
+            fail: false,
+        };
+        let mut tracker = SessionTracker::default();
+        launch(&sample_plan(), &FakeSpawner {
+            exited: Arc::default(),
+            spawned: RefCell::default(),
+            fail: false,
+        }, &mut tracker)
+        .unwrap();
+        assert_eq!(tracker.poll(&table), GameState::Running);
+        // Windows that cannot be listed never hold the button in Starting.
+        let table = WindowTable {
+            processes: vec!["genonline_generals"],
+            windows: Arc::default(),
+            fail: true,
+        };
+        let mut tracker = SessionTracker::default();
+        launch(&sample_plan(), &FakeSpawner {
+            exited: Arc::default(),
+            spawned: RefCell::default(),
+            fail: false,
+        }, &mut tracker)
+        .unwrap();
+        assert_eq!(tracker.poll(&table), GameState::Running);
     }
 
     #[test]
@@ -1500,9 +1682,9 @@ mod tests {
         let processes = Arc::new(Mutex::new(vec!["GeneralsOnlineZH_60"]));
         let table = FakeTable(processes.clone());
         let mut tracker = SessionTracker::default();
-        assert!(tracker.poll(&table));
+        assert!(tracker.poll(&table).running());
         processes.lock().unwrap().clear();
-        assert!(!tracker.poll(&table), "no session, so no quiet-poll grace");
+        assert!(!tracker.poll(&table).running(), "no session, so no quiet-poll grace");
     }
 
     #[test]

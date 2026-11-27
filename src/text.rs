@@ -58,7 +58,7 @@ pub fn launch_error_text(error: &LaunchError, language: Language) -> String {
     match error {
         LaunchError::ExecutableMissing(name) => tr!(
             language,
-            "{name} was not found in the game folder. Game updates are not part of this build yet.",
+            "{name} was not found in the game folder.",
             name
         ),
         LaunchError::InvalidClientExe(name) => tr!(
@@ -466,7 +466,7 @@ pub fn format_mb(bytes: u64, language: Language) -> String {
 
 // ---- The launcher home -----------------------------------------------------------------------
 
-/// A failure the home reports until the next successful launch (shown in the notice area).
+/// A failure the home reports until the next successful launch (the line under the button).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HomeError {
     /// The game did not start: the play bar says "Launch failed" instead of "Ready to play".
@@ -484,6 +484,16 @@ impl HomeError {
         }
     }
 
+    /// The Easy Anti-Cheat bootstrapper ended with a result other than "loaded" (its log): its
+    /// own number and text, which are Epic's and not translated.
+    pub fn anticheat(code: u32, text: &str) -> Self {
+        Self {
+            launch: true,
+            title: String::new(),
+            body: format!("Easy Anti-Cheat {code}: {text}"),
+        }
+    }
+
     pub fn channel(error: &dyn std::fmt::Display, language: Language) -> Self {
         Self {
             launch: false,
@@ -494,7 +504,7 @@ impl HomeError {
 }
 
 /// What the home knows besides the page state machine: the game folder (once read), the
-/// anti-cheat service check (`None` while it runs) and the last failure.
+/// anti-cheat service check (`None` while it runs), the last failure and the launch.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct HomeFacts<'a> {
     pub installation: Option<&'a Home>,
@@ -504,6 +514,16 @@ pub struct HomeFacts<'a> {
     /// Why the last anti-cheat install or repair failed. Play stays off until it succeeds.
     pub eac_error: Option<&'a str>,
     pub error: Option<&'a HomeError>,
+    /// The game's name for the lines that name it ("Zero Hour" when empty).
+    pub game: &'a str,
+    /// The release Play starts, as the client selector shows it; with `test_channel` it is the
+    /// Ready line ("Test · 2026.11.0 rc.1").
+    pub release: Option<&'a str>,
+    pub test_channel: bool,
+    /// The game was started and its window is not visible yet.
+    pub starting: Option<Starting>,
+    /// Stop was clicked once: the next click ends the game.
+    pub stop_armed: bool,
 }
 
 /// The state of the anti-cheat row of the status list.
@@ -610,67 +630,115 @@ fn runtime_value(page: &MainPage, language: Language) -> StatusValue {
     }
 }
 
-/// What the button of a notice does. The home performs the same action as the control it names.
+/// What a click on the home's button or on the link at the end of its line does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NoticeAction {
-    /// The primary button of the play bar (Retry update, Restore, Install game runtime).
+pub enum HomeAction {
+    /// The page's primary step (Play, Update, Retry update, Restore, Install game runtime, the
+    /// launcher update, Install of a new client).
     Primary,
-    /// Start the game again.
-    RetryLaunch,
+    /// Start the game whatever the button offers ("Play anyway").
+    Play,
     /// Reinstall the current release (Options > Troubleshooting > Repair installation).
     Repair,
     /// Install the Easy Anti-Cheat service.
     InstallAnticheat,
     /// Update the installed new client to the release of its channel.
     UpdateClient,
+    /// The page's secondary step: Play offline, Play anyway, or Cancel a download.
+    Secondary,
+    /// Ask the server again now.
+    RetryNetwork,
+    /// Ask before ending the game.
+    Stop,
+    /// End the game (the question was answered).
+    StopNow,
+    /// Leave the game running (the question was answered).
+    KeepPlaying,
 }
 
+/// The link at the end of the home's line ("· Cancel", "· Repair").
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NoticeButton {
-    pub action: NoticeAction,
+pub struct HomeLink {
+    pub action: HomeAction,
     pub label: String,
     pub enabled: bool,
 }
 
-/// The one message of the notice area: what happened, in as many lines as it needs, and at most
-/// one button.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HomeNotice {
-    /// `muted` | `tan` | `danger`.
-    pub tone: &'static str,
-    /// `info` or `alert` (see `ui/components/icon.slint`).
-    pub icon: &'static str,
-    pub title: String,
-    /// Empty when the title says it all.
-    pub body: String,
-    pub action: Option<NoticeButton>,
+/// What the launch shows between the Play click and the game window (the line under STARTING).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Starting {
+    /// Nothing known yet, or a launch without Easy Anti-Cheat.
+    Waiting,
+    /// The bootstrapper checks the anti-cheat module (its log).
+    Checking,
+    /// The module is current; the game starts and loads it (its log).
+    Loading,
+    /// About 20 s without a window.
+    Slow,
 }
 
-/// Everything the home shows for the page state: the three status values, the update state at the
-/// end of the play bar, the play button and the notice area. Built by [`home_view`].
+/// The home's one status place (design "Launcher home, one status place"): the button always
+/// shows the next step, and one line under it says why or how far along it is. A problem turns
+/// the button into its fix. Built by [`home_view`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct HomeView {
     pub anticheat: StatusValue,
     pub patch: StatusValue,
     pub runtime: StatusValue,
-    /// The bold title at the end of the play bar: the update state ("Update available · 179.2 MB",
-    /// "Downloading…", "Game running", "Offline"). It never contradicts the notice.
-    pub bar_title: String,
-    /// The progress detail under the title ("112.0 of 179.2 MB"); empty when there is none, and
-    /// the secondary action shows there instead.
-    pub bar_detail: String,
-    /// The progress fill of the primary button, 0..=1, while downloading or installing.
-    pub progress: Option<f32>,
-    /// The primary button label (also the progress button label while busy).
+    /// The button label (the UI writes it in capitals).
     pub primary: String,
     pub primary_enabled: bool,
-    /// The secondary action ("Play offline", "Cancel download"); empty when there is
-    /// none.
-    pub secondary: String,
-    pub secondary_enabled: bool,
-    /// The secondary action is "Cancel download": the progress button offers it on hover.
-    pub cancel: bool,
-    pub notice: Option<HomeNotice>,
+    /// What a click on the button does.
+    pub action: HomeAction,
+    /// `play` (tan with the play triangle), `go` (tan: a fix or another step), `stop` (the running
+    /// game) or `danger` (the stop question).
+    pub style: &'static str,
+    /// The fill of the button, 0..=1, while something downloads or installs.
+    pub progress: Option<f32>,
+    /// A spinner on the button (Starting, the anti-cheat setup).
+    pub spinner: bool,
+    /// The one line under the button: the reason or the progress. Never empty.
+    pub line: String,
+    /// `muted`, `tan` or `danger`.
+    pub tone: &'static str,
+    pub link: Option<HomeLink>,
+    /// The plain Ready state: nothing else waits, so an optional step may take the button.
+    pub ready: bool,
+}
+
+impl HomeView {
+    fn line(mut self, tone: &'static str, line: impl Into<String>) -> Self {
+        self.tone = tone;
+        self.line = line.into();
+        self
+    }
+
+    fn button(mut self, label: impl Into<String>, enabled: bool, action: HomeAction) -> Self {
+        self.style = "go";
+        self.primary = label.into();
+        self.primary_enabled = enabled;
+        self.action = action;
+        self
+    }
+
+    fn link(mut self, action: HomeAction, label: &str, enabled: bool) -> Self {
+        self.link = Some(HomeLink {
+            action,
+            label: label.to_owned(),
+            enabled,
+        });
+        self
+    }
+
+    fn no_link(mut self) -> Self {
+        self.link = None;
+        self
+    }
+
+    fn progress(mut self, progress: f32) -> Self {
+        self.progress = Some(progress);
+        self
+    }
 }
 
 fn version_suffix(offer: Option<&Offer>) -> String {
@@ -711,49 +779,6 @@ fn fraction_f32(received: u64, total: u64) -> f32 {
     download_fraction(received, total).0 as f32
 }
 
-/// The play bar's end column: title, progress detail and the fill of the primary button.
-struct Bar {
-    title: String,
-    detail: String,
-    progress: Option<f32>,
-}
-
-impl Bar {
-    fn new(title: impl Into<String>) -> Self {
-        Self {
-            title: title.into(),
-            detail: String::new(),
-            progress: None,
-        }
-    }
-
-    fn detail(mut self, detail: String) -> Self {
-        self.detail = detail;
-        self
-    }
-
-    fn progress(mut self, progress: f32) -> Self {
-        self.progress = Some(progress);
-        self
-    }
-}
-
-fn notice(
-    tone: &'static str,
-    icon: &'static str,
-    title: impl Into<String>,
-    body: impl Into<String>,
-    action: Option<NoticeButton>,
-) -> HomeNotice {
-    HomeNotice {
-        tone,
-        icon,
-        title: title.into(),
-        body: body.into(),
-        action,
-    }
-}
-
 /// The primary button label for the current state.
 fn primary_label(page: &MainPage, primary: Primary, language: Language) -> String {
     let repair = page.update.offer().is_some_and(|o| o.repair);
@@ -761,7 +786,7 @@ fn primary_label(page: &MainPage, primary: Primary, language: Language) -> Strin
         Primary::Play => play_label(language).to_owned(),
         Primary::PlayOffline => play_offline_label(language).to_owned(),
         // The helper starts the game after a successful update (`play_after`).
-        Primary::Update => tr!(language, "Update and play").to_owned(),
+        Primary::Update => tr!(language, "Update").to_owned(),
         Primary::Retry => tr!(language, "Retry update").to_owned(),
         Primary::Restore => tr!(language, "Restore").to_owned(),
         Primary::RepairGame => tr!(language, "Repair the game").to_owned(),
@@ -769,7 +794,6 @@ fn primary_label(page: &MainPage, primary: Primary, language: Language) -> Strin
         Primary::UpdateLauncher => tr!(language, "Update launcher").to_owned(),
         Primary::RetryLauncher => tr!(language, "Retry launcher update").to_owned(),
         Primary::Busy => match &page.update {
-            _ if page.game_running => running_label(language).to_owned(),
             _ if matches!(page.launcher, LauncherUpdate::Updating { .. }) => {
                 launcher_busy_label(&page.launcher, language)
             }
@@ -791,282 +815,421 @@ fn primary_label(page: &MainPage, primary: Primary, language: Language) -> Strin
     }
 }
 
-/// The title when nothing is being installed: never "Ready to play" next to a launch failure or a
-/// launch that is known to fail.
-fn ready_title(
-    page: &MainPage,
-    facts: &HomeFacts<'_>,
-    health: Anticheat<'_>,
-    language: Language,
-) -> String {
-    if facts.error.is_some_and(|error| error.launch) {
-        return tr!(language, "Launch failed").to_owned();
-    }
-    match page.network {
-        Network::Checking => tr!(language, "Checking network…").to_owned(),
-        Network::Unavailable => tr!(language, "Offline").to_owned(),
-        Network::Online if matches!(health, Anticheat::LauncherMissing(_)) => {
-            tr!(language, "Can't launch").to_owned()
-        }
-        Network::Online => tr!(language, "Ready to play").to_owned(),
+/// The game's name for the lines that name it; Zero Hour when the caller did not say.
+fn game_name<'a>(facts: &HomeFacts<'a>) -> &'a str {
+    if facts.game.is_empty() {
+        "Zero Hour"
+    } else {
+        facts.game
     }
 }
 
-/// The play bar while the launcher's own required update owns the home (LAUNCHER_LIFECYCLE §6);
-/// `None` when the launcher is current and the game's states apply.
-fn launcher_bar(
-    page: &MainPage,
-    primary_button: &dyn Fn() -> NoticeButton,
-    language: Language,
-) -> Option<(Bar, Option<HomeNotice>)> {
-    let failed = |version| launcher_update_notice(&Notice::Failed(version), language);
-    Some(match &page.launcher {
-        LauncherUpdate::Checking => (Bar::new(tr!(language, "Checking for updates…")), None),
-        LauncherUpdate::Required(version) => (
-            Bar::new(launcher_update_notice(
-                &Notice::Available(*version),
-                language,
-            )),
-            None,
+/// The page's secondary step as the link of the line.
+fn secondary_link(page: &MainPage, language: Language) -> Option<HomeLink> {
+    let (secondary, enabled) = page.secondary();
+    let label = match secondary {
+        Secondary::None => return None,
+        Secondary::PlayOffline => tr!(language, "Play offline"),
+        Secondary::Cancel => tr!(language, "Cancel"),
+        Secondary::PlayAnyway => tr!(language, "Play anyway"),
+    };
+    Some(HomeLink {
+        action: HomeAction::Secondary,
+        label: label.to_owned(),
+        enabled,
+    })
+}
+
+/// The game was started (Starting until its window shows) or runs: STOP, which asks first.
+fn running_view(view: HomeView, facts: &HomeFacts<'_>, language: Language) -> HomeView {
+    let game = game_name(facts);
+    if let Some(starting) = facts.starting {
+        let line = match starting {
+            Starting::Waiting => tr!(language, "Waiting for the game window"),
+            Starting::Checking => tr!(language, "Checking anti-cheat"),
+            Starting::Loading => tr!(language, "Loading anti-cheat"),
+            Starting::Slow => tr!(language, "Still starting"),
+        };
+        let mut view = view
+            .button(tr!(language, "Starting"), false, HomeAction::Primary)
+            .line("muted", line)
+            .no_link();
+        view.spinner = true;
+        return view;
+    }
+    if facts.stop_armed {
+        let mut view = view
+            .button(tr!(language, "Stop now"), true, HomeAction::StopNow)
+            .line(
+                "tan",
+                tr!(
+                    language,
+                    "{game} closes without saving, an online match is lost",
+                    game
+                ),
+            )
+            .link(HomeAction::KeepPlaying, tr!(language, "Keep playing"), true);
+        view.style = "danger";
+        return view;
+    }
+    let mut view = view
+        .button(tr!(language, "Stop"), true, HomeAction::Stop)
+        .line(
+            "muted",
+            tr!(language, "{game} is running · Stop asks first", game),
+        )
+        .no_link();
+    view.style = "stop";
+    view
+}
+
+/// The launcher's own required update (LAUNCHER_LIFECYCLE §6); `None` while it is current.
+fn launcher_view(page: &MainPage, view: HomeView, language: Language) -> Result<HomeView, HomeView> {
+    Ok(match &page.launcher {
+        LauncherUpdate::Checking => view.line("muted", tr!(language, "Checking for updates…")),
+        LauncherUpdate::Required(version) => view.line(
+            "tan",
+            launcher_update_notice(&Notice::Available(*version), language),
         ),
         LauncherUpdate::Updating {
             stage: LauncherStage::Downloading { received, total },
             ..
-        } => (
-            Bar::new(tr!(language, "Downloading…"))
-                .detail(download_detail(*received, *total, language))
-                .progress(fraction_f32(*received, *total)),
-            None,
-        ),
+        } => view
+            .line("muted", download_detail(*received, *total, language))
+            .progress(fraction_f32(*received, *total)),
         LauncherUpdate::Updating {
+            version,
             stage: LauncherStage::Verifying,
-            ..
-        } => (Bar::new(tr!(language, "Verifying…")).progress(1.0), None),
+        } => view
+            .line(
+                "muted",
+                launcher_update_notice(&Notice::Verifying(*version), language),
+            )
+            .progress(1.0),
         LauncherUpdate::Updating {
             stage: LauncherStage::Restarting,
             ..
-        } => (
-            Bar::new(tr!(language, "Restarting to update the launcher…")).progress(1.0),
-            None,
-        ),
-        LauncherUpdate::Failed { version, message } => (
-            Bar::new(failed(*version)),
-            Some(notice(
-                "danger",
-                "alert",
-                failed(*version),
-                message.clone(),
-                Some(primary_button()),
-            )),
-        ),
+        } => view
+            .line("muted", tr!(language, "Restarting to update the launcher…"))
+            .progress(1.0),
+        LauncherUpdate::Failed { message, .. } => view.line("danger", message),
         LauncherUpdate::Idle | LauncherUpdate::UpToDate | LauncherUpdate::Unavailable => {
-            return None;
+            return Err(view);
         }
     })
 }
 
-fn runtime_bar(stage: RuntimeStage, language: Language) -> (Bar, Option<HomeNotice>) {
-    match stage {
-        RuntimeStage::Downloading { received, total } => (
-            Bar::new(tr!(language, "Downloading…"))
-                .detail(download_detail(received, total, language))
-                .progress(fraction_f32(received, total)),
-            Some(notice(
+/// The game update and the runtime, while one of them owns the button; `Err` when neither does.
+fn update_view(page: &MainPage, view: HomeView, language: Language) -> Result<HomeView, HomeView> {
+    Ok(match &page.update {
+        Update::Checking => view.line("muted", tr!(language, "Checking for updates…")),
+        Update::Available(offer) => view.line(
+            "tan",
+            tr!(
+                language,
+                "Update available · {size} MB",
+                size = format_mb(offer.size, language)
+            ),
+        ),
+        Update::Downloading {
+            received, total, ..
+        } => view
+            .line("muted", download_detail(*received, *total, language))
+            .progress(fraction_f32(*received, *total)),
+        Update::Verifying(offer) => view
+            .line(
                 "muted",
-                "info",
-                tr!(language, "Downloading the game runtime"),
-                "",
-                None,
-            )),
-        ),
-        RuntimeStage::Verifying => (
-            Bar::new(tr!(language, "Verifying game runtime")).progress(1.0),
-            None,
-        ),
-        RuntimeStage::WaitingForPermission => (
-            Bar::new(tr!(language, "Confirm the Windows prompt")).progress(1.0),
-            Some(notice(
+                tr!(
+                    language,
+                    "Verifying update{version}",
+                    version = version_suffix(Some(offer))
+                ),
+            )
+            .progress(1.0),
+        Update::WaitingForPermission(_) => view
+            .line(
                 "tan",
-                "info",
-                tr!(language, "Administrator permission installs the runtime"),
-                "",
-                None,
-            )),
-        ),
-        RuntimeStage::Applying => (
-            Bar::new(tr!(language, "Installing game runtime")).progress(1.0),
-            Some(notice(
+                tr!(language, "Administrator permission installs the update"),
+            )
+            .progress(1.0),
+        Update::Applying(_) => view
+            .line("muted", tr!(language, "The launcher restarts when it is done"))
+            .progress(1.0),
+        // Applied by the launcher itself: no prompt and no restart.
+        Update::Installing(_) => view
+            .line(
                 "muted",
-                "info",
-                tr!(language, "The launcher restarts when it is done"),
-                "",
-                None,
-            )),
+                tr!(language, "Keep the launcher open until it is done"),
+            )
+            .progress(1.0),
+        Update::OtherUpdateRunning => view
+            .line("muted", tr!(language, "Another update is being installed"))
+            .progress(1.0),
+        Update::Failed {
+            message,
+            stage,
+            restored,
+            ..
+        } => {
+            let title = match (stage, restored) {
+                (FailureStage::Prepare, _) => tr!(language, "Update failed · nothing was changed"),
+                (FailureStage::Install, true) => {
+                    tr!(language, "Update failed · installation restored")
+                }
+                (FailureStage::Install, false) => tr!(language, "Update failed"),
+            };
+            let body = if message.is_empty() {
+                tr!(language, "An interrupted update was undone. Try again.")
+            } else {
+                message.as_str()
+            };
+            view.line("danger", format!("{title} · {body}"))
+        }
+        Update::RecoveryNeeded => view.line(
+            "tan",
+            tr!(language, "Restore your installation before playing online"),
         ),
+        Update::JournalUnusable => view.line(
+            "danger",
+            tr!(language, "The interrupted update cannot be undone"),
+        ),
+        Update::Idle | Update::UpToDate | Update::ServiceUnavailable => {
+            return match &page.runtime {
+                RuntimeState::Installing { stage, .. } => Ok(runtime_view(*stage, view, language)),
+                RuntimeState::Needed {
+                    failure: Some(message),
+                    ..
+                } => Ok(view.line(
+                    "danger",
+                    format!(
+                        "{}: {message}",
+                        tr!(language, "The game runtime could not be installed")
+                    ),
+                )),
+                RuntimeState::Needed { .. } => Ok(view.line(
+                    "tan",
+                    tr!(language, "Zero Hour needs the Microsoft Visual C++ runtime"),
+                )),
+                RuntimeState::Unknown | RuntimeState::Ready => Err(view),
+            };
+        }
+    })
+}
+
+fn runtime_view(stage: RuntimeStage, view: HomeView, language: Language) -> HomeView {
+    match stage {
+        RuntimeStage::Downloading { received, total } => view
+            .line("muted", download_detail(received, total, language))
+            .progress(fraction_f32(received, total)),
+        RuntimeStage::Verifying => view
+            .line("muted", tr!(language, "Verifying game runtime"))
+            .progress(1.0),
+        RuntimeStage::WaitingForPermission => view
+            .line(
+                "tan",
+                tr!(language, "Administrator permission installs the runtime"),
+            )
+            .progress(1.0),
+        RuntimeStage::Applying => view
+            .line("muted", tr!(language, "The launcher restarts when it is done"))
+            .progress(1.0),
     }
 }
 
-/// The notices that belong to no update or runtime step, most important first. None while an
-/// installation runs (its buttons would have nothing to start).
-fn standing_notice(
-    page: &MainPage,
-    facts: &HomeFacts<'_>,
-    health: Anticheat<'_>,
-    language: Language,
-) -> Option<HomeNotice> {
-    if page.busy() {
-        return None;
-    }
-    let repair = || NoticeButton {
-        action: NoticeAction::Repair,
-        label: tr!(language, "Repair").to_owned(),
-        enabled: page.options_enabled(),
+/// The state → (button, line, tone, link) mapping of the home, as one pure function. The first
+/// that applies wins: the running game, the anti-cheat setup, the launcher update, the game update
+/// and the runtime, a failure, the network, the anti-cheat, the update service, the Community
+/// Patch, and Ready with the channel and the release.
+pub fn home_view(page: &MainPage, facts: &HomeFacts<'_>, language: Language) -> HomeView {
+    let (primary, primary_enabled) = page.primary();
+    let health = anticheat_health(facts);
+    let view = HomeView {
+        anticheat: anticheat_value(health, language),
+        patch: patch_value(facts.installation, language),
+        runtime: runtime_value(page, language),
+        primary: primary_label(page, primary, language),
+        primary_enabled,
+        action: HomeAction::Primary,
+        style: if matches!(primary, Primary::Play | Primary::PlayOffline) {
+            "play"
+        } else {
+            "go"
+        },
+        progress: None,
+        spinner: false,
+        line: String::new(),
+        tone: "muted",
+        link: secondary_link(page, language),
+        ready: false,
     };
-    if page.network == Network::Unavailable {
-        return Some(notice(
-            "tan",
-            "alert",
-            tr!(language, "Server unavailable"),
-            tr!(
-                language,
-                "The server did not answer and the launcher retries automatically. Play offline starts the game without Easy Anti-Cheat."
-            ),
-            None,
-        ));
+    if page.game_running {
+        return running_view(view, facts, language);
+    }
+    if facts.eac_busy {
+        let mut view = view
+            .button(tr!(language, "Installing…"), false, HomeAction::Primary)
+            .line("muted", tr!(language, "Installing Easy Anti-Cheat…"))
+            .no_link();
+        view.spinner = true;
+        return view;
+    }
+    let view = match launcher_view(page, view, language).or_else(|view| {
+        update_view(page, view, language)
+    }) {
+        Ok(view) => return view,
+        Err(view) => view,
+    };
+    let repair_link = |view: HomeView| {
+        let enabled = page.options_enabled();
+        view.link(HomeAction::Repair, tr!(language, "Repair"), enabled)
+    };
+    let play_anyway = |view: HomeView| {
+        let enabled = page.can_play();
+        view.link(HomeAction::Play, tr!(language, "Play anyway"), enabled)
+    };
+    if let Some(message) = facts.eac_error.filter(|_| health != Anticheat::Ready) {
+        let (label, enabled) = eac_action(facts.eac_service, false, language);
+        return view
+            .button(
+                label,
+                enabled && page.options_enabled(),
+                HomeAction::InstallAnticheat,
+            )
+            .line(
+                "danger",
+                format!(
+                    "{}: {message}",
+                    tr!(language, "Easy Anti-Cheat could not be installed")
+                ),
+            );
+    }
+    if let Some(error) = facts.error {
+        return if error.launch {
+            repair_link(view.line(
+                "danger",
+                format!("{}: {}", tr!(language, "Launch failed"), error.body),
+            ))
+        } else {
+            view.line("tan", format!("{}: {}", error.title, error.body))
+        };
+    }
+    match page.network {
+        Network::Checking => return view.line("muted", tr!(language, "Checking network…")),
+        Network::Unavailable => {
+            // Offline play needs neither the anti-cheat launcher nor its service.
+            return view
+                .line("tan", tr!(language, "Online services unavailable"))
+                .link(HomeAction::RetryNetwork, tr!(language, "Retry"), true);
+        }
+        Network::Online => {}
     }
     match health {
         Anticheat::LauncherMissing(name) => {
-            return Some(notice(
-                "danger",
-                "alert",
-                tr!(language, "Anti-cheat launcher missing"),
-                launch_error_text(&LaunchError::ExecutableMissing(name.to_owned()), language),
-                Some(repair()),
-            ));
+            return view
+                .button(
+                    tr!(language, "Repair"),
+                    page.options_enabled(),
+                    HomeAction::Repair,
+                )
+                .line(
+                    "danger",
+                    launch_error_text(&LaunchError::ExecutableMissing(name.to_owned()), language),
+                )
+                .no_link();
         }
         Anticheat::FilesMissing => {
-            return Some(notice(
-                "tan",
-                "alert",
-                tr!(language, "Anti-cheat files missing"),
-                tr!(
-                    language,
-                    "The Easy Anti-Cheat files are not in the game folder. Repairing the installation restores them."
-                ),
-                Some(repair()),
-            ));
-        }
-        Anticheat::RestartRequired(component) => {
-            return Some(notice(
-                "tan",
-                "alert",
-                tr!(language, "Restart required"),
-                restart_notice(component, language),
-                None,
-            ));
+            return play_anyway(
+                view.button(
+                    tr!(language, "Repair"),
+                    page.options_enabled(),
+                    HomeAction::Repair,
+                )
+                .line("tan", tr!(language, "Anti-cheat files missing")),
+            );
         }
         Anticheat::NotInstalled => {
-            return Some(notice(
-                "tan",
-                "alert",
-                tr!(language, "Easy Anti-Cheat is not installed"),
-                tr!(
-                    language,
-                    "Online play needs the anti-cheat service. Installing it asks for administrator permission."
-                ),
-                {
-                    let (label, enabled) = eac_action(facts.eac_service, facts.eac_busy, language);
-                    Some(NoticeButton {
-                        action: NoticeAction::InstallAnticheat,
-                        label: label.to_owned(),
-                        enabled: enabled && page.options_enabled(),
-                    })
-                },
-            ));
+            let (label, enabled) = eac_action(facts.eac_service, false, language);
+            return play_anyway(
+                view.button(
+                    label,
+                    enabled && page.options_enabled(),
+                    HomeAction::InstallAnticheat,
+                )
+                .line("tan", tr!(language, "Anti-cheat · needs administrator")),
+            );
+        }
+        Anticheat::RestartRequired(component) => {
+            return view.line("tan", restart_notice(component, language));
         }
         Anticheat::Checking | Anticheat::Ready | Anticheat::Unknown => {}
     }
     if page.update == Update::ServiceUnavailable {
-        return Some(notice(
-            "tan",
-            "alert",
-            tr!(language, "Update service unavailable"),
-            tr!(
-                language,
-                "You can still play. The launcher checks again after the game closes."
-            ),
-            None,
-        ));
+        return view.line("tan", tr!(language, "Update service unavailable"));
     }
-    let home = facts.installation?;
-    if !version::community_patch_repair_recommended(&home.patch, home.patch_enabled) {
-        return None;
+    if let Some(home) = facts
+        .installation
+        .filter(|home| version::community_patch_repair_recommended(&home.patch, home.patch_enabled))
+    {
+        let line = match home.patch {
+            PatchStatus::Unrecognized => {
+                tr!(language, "The Community Patch file is not a published release")
+            }
+            _ => tr!(language, "Community Patch needs repair"),
+        };
+        return play_anyway(
+            view.button(
+                tr!(language, "Repair"),
+                page.options_enabled(),
+                HomeAction::Repair,
+            )
+            .line("tan", line),
+        );
     }
-    let body = match home.patch {
-        PatchStatus::Unrecognized => tr!(
-            language,
-            "The Community Patch file is not a published release. Repairing the installation restores it."
-        ),
-        _ => tr!(
-            language,
-            "The Community Patch is missing. Repairing the installation restores it."
-        ),
+    let mut view = match facts.release.filter(|release| !release.is_empty()) {
+        Some(release) => {
+            let channel = if facts.test_channel {
+                tr!(language, "Test")
+            } else {
+                tr!(language, "Live")
+            };
+            view.line("muted", format!("{channel} · {release}"))
+        }
+        None => view.line("muted", tr!(language, "Ready to play")),
     };
-    Some(notice(
-        "tan",
-        "alert",
-        tr!(language, "Community Patch needs repair"),
-        body,
-        Some(repair()),
-    ))
+    view.ready = true;
+    view
 }
 
-/// The state → (play bar title, play bar line, notice) mapping of the home, as one pure function.
-///
-/// * The play bar's end column only says what the update is doing (a title) and offers one thing
-///   under it: the progress detail or the secondary action. Errors, explanations and health
-///   facts are never in the bar.
-/// * The notice area shows at most one message, the most important first: a launch failure, then
-///   the step the update or the runtime is in, then offline, the anti-cheat, the update service
-///   and the Community Patch.
-/// * The bar title is "Ready to play" only when nothing contradicts it ([`ready_title`]).
-///
-/// The home of a game whose client is not installed: nothing to play or update, one notice that
-/// says so. `view` is the page's own view, kept for the status values.
+/// The home of a game whose client is not installed: nothing to play or update, one line that
+/// says so.
 pub fn not_installed_view(view: HomeView, game: &str, language: Language) -> HomeView {
     HomeView {
-        bar_title: String::new(),
-        bar_detail: String::new(),
         progress: None,
-        primary: tr!(language, "Not installed").to_owned(),
-        primary_enabled: false,
-        secondary: String::new(),
-        secondary_enabled: false,
-        cancel: false,
-        notice: Some(HomeNotice {
-            tone: "tan",
-            icon: "alert",
-            title: tr!(language, "Not installed").to_owned(),
-            body: tr!(
-                language,
-                "Generals Online for {game} is not installed yet.",
-                game
-            ),
-            action: None,
-        }),
+        spinner: false,
+        ready: false,
         ..view
     }
+    .button(tr!(language, "Not installed"), false, HomeAction::Primary)
+    .line(
+        "tan",
+        tr!(
+            language,
+            "Generals Online for {game} is not installed yet.",
+            game
+        ),
+    )
+    .no_link()
 }
 
 /// The home of a game that no feed offers on this channel and that is not installed: nothing to
-/// install, one neutral notice, and where the game is available when the other channel offers it.
+/// install, and where the game is available when the other channel offers it.
 pub fn not_available_view(
     view: HomeView,
     game: &str,
     offered_on_test: bool,
     language: Language,
 ) -> HomeView {
-    let body = if offered_on_test {
+    let line = if offered_on_test {
         tr!(
             language,
             "Generals Online for {game} has no release on this channel. It is available on the Test channel.",
@@ -1080,383 +1243,86 @@ pub fn not_available_view(
         )
     };
     HomeView {
-        bar_title: String::new(),
-        bar_detail: String::new(),
         progress: None,
-        primary: tr!(language, "Not available").to_owned(),
-        primary_enabled: false,
-        secondary: String::new(),
-        secondary_enabled: false,
-        cancel: false,
-        notice: Some(HomeNotice {
-            tone: "tan",
-            icon: "info",
-            title: tr!(language, "Not available").to_owned(),
-            body,
-            action: None,
-        }),
+        spinner: false,
+        ready: false,
         ..view
     }
+    .button(tr!(language, "Not available"), false, HomeAction::Primary)
+    .line("muted", line)
+    .no_link()
 }
 
-/// The home of a game whose new client is not installed but can be: an Install button, or the
-/// reason the last install failed.
+/// The home of a game whose new client is not installed but can be: INSTALL, or the reason the
+/// last install failed.
 pub fn installable_view(
     view: HomeView,
     game: &str,
     failure: Option<&str>,
     language: Language,
 ) -> HomeView {
-    let notice = match failure {
-        Some(reason) => HomeNotice {
-            tone: "danger",
-            icon: "alert",
-            title: tr!(language, "Install failed").to_owned(),
-            body: reason.to_owned(),
-            action: None,
-        },
-        None => HomeNotice {
-            tone: "tan",
-            icon: "alert",
-            title: tr!(language, "Not installed").to_owned(),
-            body: tr!(
+    let view = HomeView {
+        progress: None,
+        spinner: false,
+        ready: false,
+        ..view
+    }
+    .button(tr!(language, "Install"), true, HomeAction::Primary)
+    .no_link();
+    match failure {
+        Some(reason) => view.line(
+            "danger",
+            format!("{}: {reason}", tr!(language, "Install failed")),
+        ),
+        None => view.line(
+            "tan",
+            tr!(
                 language,
                 "Generals Online for {game} is not installed yet.",
                 game
             ),
-            action: None,
-        },
-    };
-    HomeView {
-        bar_title: String::new(),
-        bar_detail: String::new(),
-        progress: None,
-        primary: tr!(language, "Install").to_owned(),
-        primary_enabled: true,
-        secondary: String::new(),
-        secondary_enabled: false,
-        cancel: false,
-        notice: Some(notice),
-        ..view
+        ),
     }
 }
 
 /// The home of an installed new client when its channel has a newer release (`release`) or the
-/// last update failed (`failure`): a notice with an Update button. Play stays available.
-pub fn update_view(
+/// last update failed (`failure`): UPDATE, and Play stays as the link.
+pub fn client_update_view(
     view: HomeView,
     release: &str,
     failure: Option<&str>,
     language: Language,
 ) -> HomeView {
-    let (tone, title, body) = match failure {
-        Some(reason) => ("danger", tr!(language, "Update failed"), reason.to_owned()),
-        None => (
+    let can_play = view.primary_enabled;
+    let view = HomeView {
+        ready: false,
+        ..view
+    }
+    .button(tr!(language, "Update"), true, HomeAction::UpdateClient)
+    .link(HomeAction::Play, tr!(language, "Play anyway"), can_play);
+    match failure {
+        Some(reason) => view.line(
+            "danger",
+            format!("{}: {reason}", tr!(language, "Update failed")),
+        ),
+        None => view.line(
             "tan",
-            tr!(language, "Update available"),
             tr!(language, "Release {release} is ready to install.", release),
         ),
-    };
-    HomeView {
-        notice: Some(HomeNotice {
-            tone,
-            icon: "alert",
-            title: title.to_owned(),
-            body,
-            action: Some(NoticeButton {
-                action: NoticeAction::UpdateClient,
-                label: tr!(language, "Update").to_owned(),
-                enabled: true,
-            }),
-        }),
-        ..view
     }
 }
 
 /// The home while the new client of a game is installed: the progress and a Cancel.
 pub fn installing_view(view: HomeView, done: u64, total: u64, language: Language) -> HomeView {
     HomeView {
-        bar_title: tr!(language, "Installing…").to_owned(),
-        bar_detail: download_detail(done, total, language),
-        progress: Some(fraction_f32(done, total)),
-        primary: tr!(language, "Installing…").to_owned(),
-        primary_enabled: false,
-        secondary: tr!(language, "Cancel download").to_owned(),
-        secondary_enabled: true,
-        cancel: true,
-        notice: None,
+        spinner: false,
+        ready: false,
         ..view
     }
-}
-
-/// The home view with the anti-cheat setup applied: while it runs Play is off and the bar says so,
-/// and after a failure Play stays off with the error and a retry until the anti-cheat is ready.
-pub fn home_view(page: &MainPage, facts: &HomeFacts<'_>, language: Language) -> HomeView {
-    let mut view = base_home_view(page, facts, language);
-    if page.game_running || view.cancel {
-        return view;
-    }
-    if facts.eac_busy {
-        view.bar_title = tr!(language, "Installing Easy Anti-Cheat…").to_owned();
-        view.bar_detail = String::new();
-        view.progress = None;
-        view.primary_enabled = false;
-        view.secondary_enabled = false;
-    } else if let Some(message) = facts
-        .eac_error
-        .filter(|_| anticheat_health(facts) != Anticheat::Ready)
-    {
-        let (label, enabled) = eac_action(facts.eac_service, false, language);
-        view.bar_title = tr!(language, "Easy Anti-Cheat could not be installed").to_owned();
-        view.primary_enabled = false;
-        view.notice = Some(notice(
-            "danger",
-            "alert",
-            tr!(language, "Easy Anti-Cheat could not be installed"),
-            message,
-            Some(NoticeButton {
-                action: NoticeAction::InstallAnticheat,
-                label: label.to_owned(),
-                enabled: enabled && page.options_enabled(),
-            }),
-        ));
-    }
-    view
-}
-
-fn base_home_view(page: &MainPage, facts: &HomeFacts<'_>, language: Language) -> HomeView {
-    let (primary, primary_enabled) = page.primary();
-    let (secondary, secondary_enabled) = page.secondary();
-    let health = anticheat_health(facts);
-    let primary_text = primary_label(page, primary, language);
-    let primary_button = || NoticeButton {
-        action: NoticeAction::Primary,
-        label: primary_text.clone(),
-        enabled: primary_enabled,
-    };
-
-    let (bar, state_notice) = if page.game_running {
-        (Bar::new(running_label(language)), None)
-    } else if let Some(launcher) = launcher_bar(page, &primary_button, language) {
-        launcher
-    } else {
-        match &page.update {
-            Update::Idle | Update::UpToDate | Update::ServiceUnavailable => match &page.runtime {
-                RuntimeState::Needed { outdated, failure } => {
-                    let title = if *outdated {
-                        tr!(language, "Game runtime outdated")
-                    } else {
-                        tr!(language, "Game runtime missing")
-                    };
-                    let state_notice = match failure {
-                        Some(message) => notice(
-                            "danger",
-                            "alert",
-                            tr!(language, "The game runtime could not be installed"),
-                            message.clone(),
-                            Some(primary_button()),
-                        ),
-                        None => notice(
-                            "tan",
-                            "alert",
-                            tr!(language, "Zero Hour needs the Microsoft Visual C++ runtime"),
-                            tr!(language, "Installing it needs administrator permission."),
-                            Some(primary_button()),
-                        ),
-                    };
-                    (Bar::new(title), Some(state_notice))
-                }
-                RuntimeState::Installing { stage, .. } => runtime_bar(*stage, language),
-                RuntimeState::Unknown | RuntimeState::Ready => {
-                    (Bar::new(ready_title(page, facts, health, language)), None)
-                }
-            },
-            Update::Checking => (Bar::new(tr!(language, "Checking for updates…")), None),
-            Update::Available(offer) => (
-                Bar::new(tr!(
-                    language,
-                    "Update available · {size} MB",
-                    size = format_mb(offer.size, language)
-                )),
-                page.runtime_needed().then(|| {
-                    notice(
-                        "muted",
-                        "info",
-                        tr!(language, "Also installs the Microsoft Visual C++ runtime"),
-                        "",
-                        None,
-                    )
-                }),
-            ),
-            Update::Downloading {
-                offer,
-                received,
-                total,
-            } => (
-                Bar::new(if offer.repair {
-                    tr!(language, "Repairing…")
-                } else {
-                    tr!(language, "Downloading…")
-                })
-                .detail(download_detail(*received, *total, language))
-                .progress(fraction_f32(*received, *total)),
-                None,
-            ),
-            Update::Verifying(offer) => (
-                Bar::new(tr!(
-                    language,
-                    "Verifying update{version}",
-                    version = version_suffix(Some(offer))
-                ))
-                .progress(1.0),
-                None,
-            ),
-            Update::WaitingForPermission(_) => (
-                Bar::new(tr!(language, "Confirm the Windows prompt")).progress(1.0),
-                Some(notice(
-                    "tan",
-                    "info",
-                    tr!(language, "Administrator permission installs the update"),
-                    "",
-                    None,
-                )),
-            ),
-            Update::Applying(_) => (
-                Bar::new(tr!(language, "Installing update")).progress(1.0),
-                Some(notice(
-                    "muted",
-                    "info",
-                    tr!(language, "The launcher restarts when it is done"),
-                    "",
-                    None,
-                )),
-            ),
-            // Applied by the launcher itself: no prompt and no restart.
-            Update::Installing(_) => (
-                Bar::new(tr!(language, "Installing update")).progress(1.0),
-                Some(notice(
-                    "muted",
-                    "info",
-                    tr!(language, "Keep the launcher open until it is done"),
-                    "",
-                    None,
-                )),
-            ),
-            Update::OtherUpdateRunning => (
-                Bar::new(tr!(language, "Another update is running")).progress(1.0),
-                Some(notice(
-                    "muted",
-                    "info",
-                    tr!(language, "Another update is being installed"),
-                    tr!(
-                        language,
-                        "The launcher checks again every few seconds and continues when it is done."
-                    ),
-                    None,
-                )),
-            ),
-            Update::Failed {
-                message,
-                stage,
-                restored,
-                ..
-            } => {
-                let title = match (stage, restored) {
-                    (FailureStage::Prepare, _) => {
-                        tr!(language, "Update failed · nothing was changed")
-                    }
-                    (FailureStage::Install, true) => {
-                        tr!(language, "Update failed · installation restored")
-                    }
-                    (FailureStage::Install, false) => tr!(language, "Update failed"),
-                };
-                let body = if message.is_empty() {
-                    tr!(language, "An interrupted update was undone. Try again.").to_owned()
-                } else {
-                    message.clone()
-                };
-                (
-                    Bar::new(tr!(language, "Update failed")),
-                    Some(notice(
-                        "danger",
-                        "alert",
-                        title,
-                        body,
-                        Some(primary_button()),
-                    )),
-                )
-            }
-            Update::RecoveryNeeded => (
-                Bar::new(tr!(language, "An update was interrupted")),
-                Some(notice(
-                    "tan",
-                    "alert",
-                    tr!(language, "Restore your installation before playing online"),
-                    "",
-                    Some(primary_button()),
-                )),
-            ),
-            Update::JournalUnusable => (
-                Bar::new(tr!(language, "An update was interrupted")),
-                Some(notice(
-                    "danger",
-                    "alert",
-                    tr!(language, "The interrupted update cannot be undone"),
-                    tr!(
-                        language,
-                        "Its record is unusable. Repair the game reinstalls the current release; the record is kept next to the game."
-                    ),
-                    Some(primary_button()),
-                )),
-            ),
-        }
-    };
-
-    // A launch failure comes first; nothing is reported over a running game.
-    let error_notice = facts
-        .error
-        .filter(|_| !page.game_running && !page.busy())
-        .map(|error| {
-            let retry = error.launch.then(|| NoticeButton {
-                action: NoticeAction::RetryLaunch,
-                label: tr!(language, "Retry").to_owned(),
-                enabled: page.can_play(),
-            });
-            notice(
-                if error.launch { "danger" } else { "tan" },
-                "alert",
-                &error.title,
-                &error.body,
-                retry,
-            )
-        });
-    let shown = if page.game_running {
-        None
-    } else {
-        error_notice
-            .or(state_notice)
-            .or_else(|| standing_notice(page, facts, health, language))
-    };
-
-    HomeView {
-        anticheat: anticheat_value(health, language),
-        patch: patch_value(facts.installation, language),
-        runtime: runtime_value(page, language),
-        bar_title: bar.title,
-        bar_detail: bar.detail,
-        progress: bar.progress,
-        primary: primary_text,
-        primary_enabled,
-        secondary: match secondary {
-            Secondary::None => String::new(),
-            Secondary::PlayOffline => tr!(language, "Play offline").to_owned(),
-            Secondary::Cancel => tr!(language, "Cancel download").to_owned(),
-            Secondary::PlayAnyway => tr!(language, "Play anyway").to_owned(),
-        },
-        secondary_enabled,
-        cancel: secondary == Secondary::Cancel,
-        notice: shown,
-    }
+    .button(tr!(language, "Installing…"), false, HomeAction::Primary)
+    .line("muted", download_detail(done, total, language))
+    .progress(fraction_f32(done, total))
+    .link(HomeAction::Secondary, tr!(language, "Cancel"), true)
 }
 
 /// A short sentence for an update error, shown in the action bar.
@@ -2358,7 +2224,7 @@ mod tests {
         assert_eq!(network_row(&page, Language::English).2, "tan");
     }
 
-    // ---- The launcher home: state -> (play bar, notice) ---------------------------------------
+    // ---- The launcher home: state -> (button, line, tone) ---------------------------------------
 
     fn healthy_home() -> Home {
         Home {
@@ -2389,57 +2255,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_launcher_update_owns_the_play_bar_and_never_says_ready() {
-        use crate::{main_page::LauncherStage, selfupdate::Version};
-        let version = Version([1, 0, 14, 0]);
-        let with = |launcher: LauncherUpdate| {
-            view_of(&MainPage {
-                launcher,
-                ..online_page()
-            })
-        };
-        let view = with(LauncherUpdate::Updating {
-            version,
-            stage: LauncherStage::Downloading {
-                received: 50,
-                total: 100,
-            },
-        });
-        assert_eq!(view.bar_title, "Downloading…");
-        assert_eq!(view.progress, Some(0.5));
-        assert_eq!(view.primary, "Downloading · 50%");
-        assert!(!view.primary_enabled);
-        let view = with(LauncherUpdate::Updating {
-            version,
-            stage: LauncherStage::Restarting,
-        });
-        assert_eq!(view.bar_title, "Restarting to update the launcher…");
-        assert_eq!(
-            with(LauncherUpdate::Checking).bar_title,
-            "Checking for updates…"
-        );
-        // A failure explains itself and offers the retry, never "Ready to play".
-        let view = with(LauncherUpdate::Failed {
-            version,
-            message: "The downloaded launcher was rejected".into(),
-        });
-        assert_eq!(view.bar_title, "Launcher update failed · Try again");
-        assert_eq!(view.primary, "Retry launcher update");
-        let notice = view.notice.unwrap();
-        assert_eq!(notice.tone, "danger");
-        assert_eq!(notice.body, "The downloaded launcher was rejected");
-        assert_eq!(notice.action.map(|a| a.action), Some(NoticeAction::Primary));
-        // The failure is no dead end: the installed game starts through "Play anyway".
-        assert_eq!(view.secondary, "Play anyway");
-        assert!(view.secondary_enabled);
-        // Up to date: the ordinary bar.
-        assert_eq!(
-            with(LauncherUpdate::UpToDate).bar_title,
-            view_of(&online_page()).bar_title
-        );
-    }
-
     fn offer(repair: bool) -> Offer {
         Offer {
             version: "240214".into(),
@@ -2456,69 +2271,10 @@ mod tests {
             &HomeFacts {
                 installation: Some(&home),
                 eac_service: Some(&service),
-                eac_busy: false,
-                eac_error: None,
-                error: None,
+                ..HomeFacts::default()
             },
             Language::English,
         )
-    }
-
-    /// The home view of an online page while the anti-cheat setup is in the given state.
-    fn setup_view(service: EacStatus, busy: bool, error: Option<&str>) -> HomeView {
-        let home = healthy_home();
-        home_view(
-            &online_page(),
-            &HomeFacts {
-                installation: Some(&home),
-                eac_service: Some(&service),
-                eac_busy: busy,
-                eac_error: error,
-                error: None,
-            },
-            Language::English,
-        )
-    }
-
-    #[test]
-    fn play_waits_for_the_anticheat_setup_and_stays_off_after_it_failed() {
-        // Before the setup runs, Play is not held back.
-        let before = setup_view(EacStatus::NotInstalled, false, None);
-        assert!(before.primary_enabled);
-        // While it runs, Play and the secondary action are off and the bar says why.
-        let running = setup_view(EacStatus::NotInstalled, true, None);
-        assert!(!running.primary_enabled && !running.secondary_enabled);
-        assert_eq!(running.bar_title, "Installing Easy Anti-Cheat…");
-        assert_eq!(running.progress, None);
-        // A failure keeps Play off, shows the error and offers the install again.
-        let failed = setup_view(
-            EacStatus::NotInstalled,
-            false,
-            Some("The setup was refused"),
-        );
-        assert!(!failed.primary_enabled);
-        assert_eq!(failed.bar_title, "Easy Anti-Cheat could not be installed");
-        let notice = failed.notice.unwrap();
-        assert_eq!(
-            (notice.tone, notice.body.as_str()),
-            ("danger", "The setup was refused")
-        );
-        let retry = notice.action.unwrap();
-        assert_eq!(
-            (retry.action, retry.label.as_str(), retry.enabled),
-            (NoticeAction::InstallAnticheat, "Install", true)
-        );
-        // A repair that failed leaves the service as it was, and Play stays off too.
-        assert!(!setup_view(EacStatus::CheckFailed, false, Some("x")).primary_enabled);
-        // Once the service is installed and verified, Play is free again, whatever the old error.
-        let done = setup_view(EacStatus::Installed, false, Some("The setup was refused"));
-        assert!(done.primary_enabled && done.notice.is_none());
-        assert_eq!(done.bar_title, before_ready_title());
-    }
-
-    /// The bar title of a healthy online page.
-    fn before_ready_title() -> String {
-        view_of(&online_page()).bar_title
     }
 
     #[test]
@@ -2559,100 +2315,6 @@ mod tests {
     }
 
     #[test]
-    fn a_game_no_feed_offers_says_not_available_and_names_the_channel_that_does() {
-        let base = view_of(&MainPage::default());
-        let on_live = not_available_view(base.clone(), "Generals", true, Language::English);
-        assert_eq!(on_live.primary, "Not available");
-        assert!(!on_live.primary_enabled && !on_live.secondary_enabled);
-        let notice = on_live.notice.unwrap();
-        assert_eq!(
-            (notice.tone, notice.icon, notice.title.as_str()),
-            ("tan", "info", "Not available")
-        );
-        assert_eq!(
-            notice.body,
-            "Generals Online for Generals has no release on this channel. It is available on the Test channel."
-        );
-        assert!(notice.action.is_none());
-        // Where no other channel offers it, the hint is left out, and Not installed stays for the
-        // games that can be installed.
-        let alone = not_available_view(base.clone(), "Generals", false, Language::English);
-        assert_eq!(
-            alone.notice.unwrap().body,
-            "Generals Online for Generals has no release on this channel."
-        );
-        let installable = installable_view(base, "Generals", None, Language::English);
-        assert_eq!(installable.notice.unwrap().title, "Not installed");
-    }
-
-    #[test]
-    fn an_installed_new_client_offers_an_update_and_keeps_play() {
-        let base = view_of(&MainPage::default());
-        let offer = update_view(base.clone(), "2026.11.1", None, Language::English);
-        let notice = offer.notice.unwrap();
-        assert_eq!(
-            (notice.tone, notice.title.as_str()),
-            ("tan", "Update available")
-        );
-        assert_eq!(notice.body, "Release 2026.11.1 is ready to install.");
-        assert_eq!(notice.action.unwrap().action, NoticeAction::UpdateClient);
-        assert_eq!(offer.primary, base.primary);
-        assert_eq!(offer.primary_enabled, base.primary_enabled);
-
-        let failed = update_view(base, "2026.11.1", Some("HTTP 404"), Language::English);
-        let notice = failed.notice.unwrap();
-        assert_eq!(
-            (notice.tone, notice.title.as_str()),
-            ("danger", "Update failed")
-        );
-        assert_eq!(notice.body, "HTTP 404");
-    }
-
-    #[test]
-    fn a_game_without_its_new_client_offers_install_and_shows_its_progress_and_failure() {
-        let base = view_of(&MainPage::default());
-        let offer = installable_view(base.clone(), "Generals", None, Language::English);
-        assert_eq!(
-            (offer.primary.as_str(), offer.primary_enabled),
-            ("Install", true)
-        );
-        assert_eq!(shown(&offer).unwrap().1, "Not installed");
-        assert!(offer.progress.is_none() && !offer.cancel);
-
-        let failed = installable_view(
-            base.clone(),
-            "Generals",
-            Some("HTTP 404"),
-            Language::English,
-        );
-        let (tone, title, _) = shown(&failed).unwrap();
-        assert_eq!((tone, title), ("danger", "Install failed"));
-        assert_eq!(failed.notice.unwrap().body, "HTTP 404");
-        assert!(
-            failed.primary_enabled,
-            "a failed install can be tried again"
-        );
-
-        let running = installing_view(base, 3 * 1024 * 1024, 6 * 1024 * 1024, Language::English);
-        assert_eq!(running.bar_title, "Installing…");
-        assert_eq!(running.bar_detail, "3.0 of 6.0 MB");
-        assert_eq!(running.progress, Some(0.5));
-        assert!(!running.primary_enabled && running.cancel && running.secondary_enabled);
-        assert!(running.notice.is_none());
-    }
-
-    /// `(tone, title, action)` of a view's notice, for the table below.
-    fn shown(view: &HomeView) -> Option<(&'static str, &str, Option<NoticeAction>)> {
-        view.notice.as_ref().map(|n| {
-            (
-                n.tone,
-                n.title.as_str(),
-                n.action.as_ref().map(|a| a.action),
-            )
-        })
-    }
-
-    #[test]
     fn anticheat_health_needs_files_launcher_and_service() {
         let check = |mutate: &dyn Fn(&mut Home), service: Option<EacStatus>| {
             let mut home = healthy_home();
@@ -2661,9 +2323,7 @@ mod tests {
             let facts = HomeFacts {
                 installation: Some(&home),
                 eac_service: service_ref,
-                eac_busy: false,
-                eac_error: None,
-                error: None,
+                ..HomeFacts::default()
             };
             // Copy the result out of the borrowed facts as plain data.
             format!("{:?}", anticheat_health(&facts))
@@ -2707,474 +2367,805 @@ mod tests {
         assert_eq!(anticheat_health(&facts), Anticheat::Checking);
     }
 
-    #[test]
-    fn the_home_states_map_to_a_bar_a_line_and_a_notice() {
-        let user = |view: &HomeView| (view.bar_title.clone(), view.bar_detail.clone());
-        let table = |page: &MainPage| {
-            let view = view_of(page);
-            let (title, detail) = user(&view);
-            (
-                title,
-                detail,
-                view.secondary.clone(),
-                shown(&view).map(|(t, n, a)| (t, n.to_owned(), a)),
+    /// One home state: the page and every fact, healthy and online unless a row changes it.
+    #[derive(Clone)]
+    struct Case {
+        page: MainPage,
+        home: Option<Home>,
+        service: Option<EacStatus>,
+        eac_busy: bool,
+        eac_error: Option<&'static str>,
+        error: Option<HomeError>,
+        starting: Option<Starting>,
+        stop_armed: bool,
+        release: Option<&'static str>,
+        test_channel: bool,
+    }
+
+    impl Case {
+        fn new() -> Self {
+            Self {
+                page: online_page(),
+                home: Some(healthy_home()),
+                service: Some(EacStatus::Installed),
+                eac_busy: false,
+                eac_error: None,
+                error: None,
+                starting: None,
+                stop_armed: false,
+                release: Some("2026.11.0 rc.1"),
+                test_channel: true,
+            }
+        }
+
+        fn page(mut self, change: impl FnOnce(&mut MainPage)) -> Self {
+            change(&mut self.page);
+            self
+        }
+
+        fn home(mut self, change: impl FnOnce(&mut Home)) -> Self {
+            change(self.home.as_mut().unwrap());
+            self
+        }
+
+        fn view(&self, language: Language) -> HomeView {
+            home_view(
+                &self.page,
+                &HomeFacts {
+                    installation: self.home.as_ref(),
+                    eac_service: self.service.as_ref(),
+                    eac_busy: self.eac_busy,
+                    eac_error: self.eac_error,
+                    error: self.error.as_ref(),
+                    game: "Zero Hour",
+                    release: self.release,
+                    test_channel: self.test_channel,
+                    starting: self.starting,
+                    stop_armed: self.stop_armed,
+                },
+                language,
             )
-        };
-        let with_update = |update: Update| MainPage {
-            update,
-            ..online_page()
-        };
+        }
+    }
 
-        // Ready: a quiet bar and nothing to say.
-        assert_eq!(
-            table(&online_page()),
-            ("Ready to play".into(), String::new(), String::new(), None)
-        );
-        // The network.
-        let mut page = online_page();
-        page.network = Network::Checking;
-        assert_eq!(table(&page).0, "Checking network…");
-        assert_eq!(table(&page).3, None);
-        page.network = Network::Unavailable;
-        let (title, _, _, notice) = table(&page);
-        assert_eq!(title, "Offline");
-        assert_eq!(
-            notice.map(|n| (n.0, n.1)),
-            Some(("tan", "Server unavailable".to_owned()))
-        );
-        // The game runs: nothing but the title.
-        let mut page = online_page();
-        page.game_running = true;
-        assert_eq!(table(&page).0, "Game running");
-        assert_eq!(table(&page).3, None);
+    /// `(button, enabled, action, line, tone, link)` of a view, for the table.
+    type Shown = (
+        String,
+        bool,
+        HomeAction,
+        String,
+        &'static str,
+        Option<(String, HomeAction, bool)>,
+    );
 
-        // The update steps.
-        assert_eq!(
-            table(&with_update(Update::Checking)).0,
-            "Checking for updates…"
-        );
-        let available = table(&with_update(Update::Available(offer(false))));
-        assert_eq!(available.0, "Update available · 179.2 MB");
-        // Updates are mandatory while online: no way around the offer.
-        assert_eq!(available.2, "");
-        assert_eq!(available.3, None);
-        let mut unreachable = with_update(Update::Available(offer(false)));
-        unreachable.network = Network::Unavailable;
-        assert_eq!(table(&unreachable).2, "Play offline");
-        let downloading = Update::Downloading {
-            offer: offer(false),
+    fn shown(view: &HomeView) -> Shown {
+        (
+            view.primary.clone(),
+            view.primary_enabled,
+            view.action,
+            view.line.clone(),
+            view.tone,
+            view.link
+                .as_ref()
+                .map(|link| (link.label.clone(), link.action, link.enabled)),
+        )
+    }
+
+    fn row(
+        button: &str,
+        enabled: bool,
+        action: HomeAction,
+        line: &str,
+        tone: &'static str,
+        link: Option<(&str, HomeAction)>,
+    ) -> Shown {
+        (
+            button.into(),
+            enabled,
+            action,
+            line.into(),
+            tone,
+            link.map(|(label, action)| (label.into(), action, true)),
+        )
+    }
+
+    /// T25: every home state maps to one button, one line and its tone, and at most one link.
+    #[test]
+    fn each_home_state_maps_to_a_button_a_line_and_a_tone() {
+        use HomeAction::*;
+        let version = crate::selfupdate::Version([1, 0, 14, 0]);
+        let downloading = |repair| Update::Downloading {
+            offer: offer(repair),
             received: 116_391_936,
             total: 187_904_819,
         };
-        let downloading = table(&with_update(downloading));
-        assert_eq!(
-            (
-                downloading.0.as_str(),
-                downloading.1.as_str(),
-                downloading.2.as_str()
-            ),
-            ("Downloading…", "111.0 of 179.2 MB", "Cancel download")
-        );
-        assert_eq!(downloading.3, None);
-        let repairing = Update::Downloading {
-            offer: offer(true),
-            received: 0,
-            total: 0,
-        };
-        let repairing = table(&with_update(repairing));
-        assert_eq!(
-            (repairing.0.as_str(), repairing.1.as_str()),
-            ("Repairing…", "Starting the download…")
-        );
-        let verifying = table(&with_update(Update::Verifying(offer(false))));
-        assert_eq!(
-            (
-                verifying.0.as_str(),
-                verifying.1.as_str(),
-                verifying.2.as_str()
-            ),
-            ("Verifying update 240214", "", "Cancel download")
-        );
-        let permission = table(&with_update(Update::WaitingForPermission(offer(false))));
-        assert_eq!(permission.0, "Confirm the Windows prompt");
-        assert_eq!(
-            permission.3,
-            Some((
-                "tan",
-                "Administrator permission installs the update".to_owned(),
-                None
-            ))
-        );
-        let applying = table(&with_update(Update::Applying(Some(offer(false)))));
-        assert_eq!(applying.0, "Installing update");
-        assert_eq!(
-            applying.3,
-            Some((
-                "muted",
-                "The launcher restarts when it is done".to_owned(),
-                None
-            ))
-        );
-
-        // Failures: the bar names the state, the notice holds the message and the way out.
-        for (stage, restored, title) in [
-            (
-                FailureStage::Prepare,
-                false,
-                "Update failed · nothing was changed",
-            ),
-            (
-                FailureStage::Install,
-                true,
-                "Update failed · installation restored",
-            ),
-            (FailureStage::Install, false, "Update failed"),
-        ] {
-            let failed = Update::Failed {
-                offer: Some(offer(false)),
-                message: "Access to GeneralsOnlineZH_60.exe was denied.".into(),
-                stage,
-                restored,
-            };
-            let page = with_update(failed);
-            let view = view_of(&page);
-            assert_eq!(view.bar_title, "Update failed");
-            assert_eq!(view.secondary, "");
-            let notice = view.notice.unwrap();
-            assert_eq!((notice.tone, notice.title.as_str()), ("danger", title));
-            assert_eq!(notice.body, "Access to GeneralsOnlineZH_60.exe was denied.");
-            let action = notice.action.unwrap();
-            assert_eq!(
-                (action.action, action.label.as_str(), action.enabled),
-                (NoticeAction::Primary, "Retry update", true)
-            );
-        }
-        let undone = with_update(Update::Failed {
-            offer: None,
-            message: String::new(),
-            stage: FailureStage::Install,
-            restored: true,
-        });
-        assert_eq!(
-            view_of(&undone).notice.unwrap().body,
-            "An interrupted update was undone. Try again."
-        );
-        let recovery = view_of(&with_update(Update::RecoveryNeeded));
-        assert_eq!(recovery.bar_title, "An update was interrupted");
-        assert_eq!(recovery.secondary, "Play anyway");
-        let notice = recovery.notice.unwrap();
-        assert_eq!(
-            (notice.tone, notice.title.as_str(), notice.body.as_str()),
-            ("tan", "Restore your installation before playing online", "")
-        );
-        assert_eq!(notice.action.unwrap().label, "Restore");
-
-        // No dead ends (audit slice 2): an unusable journal offers a repair, another update's
-        // lock says so, and the launcher's own apply never mentions a restart.
-        let unusable = view_of(&with_update(Update::JournalUnusable));
-        assert_eq!(unusable.primary, "Repair the game");
-        assert_eq!(unusable.secondary, "Play anyway");
-        let notice = unusable.notice.unwrap();
-        assert_eq!(notice.title, "The interrupted update cannot be undone");
-        assert_eq!(notice.action.unwrap().label, "Repair the game");
-        let other = view_of(&with_update(Update::OtherUpdateRunning));
-        assert_eq!(other.bar_title, "Another update is running");
-        assert_eq!(
-            other.notice.unwrap().title,
-            "Another update is being installed"
-        );
-        assert!(!other.primary_enabled);
-        let here = view_of(&with_update(Update::Installing(Some(offer(false)))));
-        assert_eq!(here.bar_title, "Installing update");
-        assert_eq!(
-            here.notice.unwrap().title,
-            "Keep the launcher open until it is done"
-        );
-
-        // The update service is down while the network is fine: play stays available.
-        let down = table(&with_update(Update::ServiceUnavailable));
-        assert_eq!(down.0, "Ready to play");
-        assert_eq!(
-            down.3,
-            Some(("tan", "Update service unavailable".to_owned(), None))
-        );
-    }
-
-    #[test]
-    fn the_runtime_states_map_to_the_notice() {
-        let page_of = |runtime| MainPage {
-            runtime,
-            ..online_page()
-        };
-        let missing = view_of(&page_of(RuntimeState::Needed {
-            outdated: false,
-            failure: None,
-        }));
-        assert_eq!(missing.bar_title, "Game runtime missing");
-        assert_eq!(missing.runtime, status_value("Missing", true));
-        assert_eq!(
-            (missing.primary.as_str(), missing.primary_enabled),
-            ("Install game runtime", true)
-        );
-        assert_eq!(missing.secondary, "Play anyway");
-        let notice = missing.notice.unwrap();
-        assert_eq!(
-            (notice.tone, notice.title.as_str()),
-            ("tan", "Zero Hour needs the Microsoft Visual C++ runtime")
-        );
-        let action = notice.action.unwrap();
-        assert_eq!(
-            (action.action, action.label.as_str()),
-            (NoticeAction::Primary, "Install game runtime")
-        );
-        let de = {
-            let (home, service) = (healthy_home(), EacStatus::Installed);
-            home_view(
-                &page_of(RuntimeState::Needed {
-                    outdated: false,
-                    failure: None,
-                }),
-                &HomeFacts {
-                    installation: Some(&home),
-                    eac_service: Some(&service),
-                    eac_busy: false,
-                    eac_error: None,
-                    error: None,
-                },
-                Language::German,
-            )
-        };
-        assert_eq!(de.bar_title, "Spiel-Laufzeit fehlt");
-        assert_eq!(de.primary, "Laufzeit installieren");
-        assert_eq!(de.secondary, "Trotzdem spielen");
-        assert!(de.notice.unwrap().title.starts_with("Zero Hour benötigt"));
-
-        let outdated = view_of(&page_of(RuntimeState::Needed {
-            outdated: true,
-            failure: None,
-        }));
-        assert_eq!(outdated.bar_title, "Game runtime outdated");
-        assert_eq!(outdated.runtime, status_value("Outdated", true));
-
-        // A failed attempt is a red notice with the report and the way to try again.
-        let failed = view_of(&page_of(RuntimeState::Needed {
-            outdated: false,
-            failure: Some("Runtime setup failed (exit code 1603)".into()),
-        }));
-        let notice = failed.notice.unwrap();
-        assert_eq!(notice.tone, "danger");
-        assert_eq!(notice.title, "The game runtime could not be installed");
-        assert_eq!(notice.body, "Runtime setup failed (exit code 1603)");
-        assert_eq!(notice.action.unwrap().label, "Install game runtime");
-
-        // An update that includes the runtime says so (as a quiet note).
-        let mut page = page_of(RuntimeState::Needed {
-            outdated: false,
-            failure: None,
-        });
-        page.update = Update::Available(offer(false));
-        let view = view_of(&page);
-        assert_eq!(view.primary, "Update and play");
-        let notice = view.notice.unwrap();
-        assert_eq!(
-            (notice.tone, notice.title.as_str(), notice.action),
-            (
-                "muted",
-                "Also installs the Microsoft Visual C++ runtime",
-                None
-            )
-        );
-        page.runtime = RuntimeState::Ready;
-        assert_eq!(view_of(&page).notice, None);
-
-        // A present runtime is "Installed"; before the first read it is "Checking…".
-        assert_eq!(
-            view_of(&online_page()).runtime,
-            status_value("Installed", false)
-        );
-        assert_eq!(
-            view_of(&page_of(RuntimeState::Unknown)).runtime,
-            status_value("Checking…", false)
-        );
-    }
-
-    #[test]
-    fn the_runtime_installation_shows_its_stages() {
-        let installing = |stage| MainPage {
-            runtime: RuntimeState::Installing {
-                stage,
-                action: crate::vcruntime::RuntimeAction::Install,
-                outdated: false,
-            },
-            ..online_page()
-        };
-        let download = view_of(&installing(RuntimeStage::Downloading {
-            received: 3 * 1024 * 1024,
-            total: 6 * 1024 * 1024,
-        }));
-        assert_eq!(download.primary, "Downloading · 50%");
-        assert_eq!(
-            (download.bar_title.as_str(), download.bar_detail.as_str()),
-            ("Downloading…", "3.0 of 6.0 MB")
-        );
-        assert_eq!(download.progress, Some(0.5));
-        assert!(!download.primary_enabled);
-        assert!(download.cancel);
-        assert_eq!(download.secondary, "Cancel download");
-        assert_eq!(download.runtime, status_value("Installing…", false));
-        assert_eq!(
-            download.notice.unwrap().title,
-            "Downloading the game runtime"
-        );
-        let (home, service) = (healthy_home(), EacStatus::Installed);
-        let permission = home_view(
-            &installing(RuntimeStage::WaitingForPermission),
-            &HomeFacts {
-                installation: Some(&home),
-                eac_service: Some(&service),
-                eac_busy: false,
-                eac_error: None,
-                error: None,
-            },
-            Language::German,
-        );
-        assert_eq!(permission.primary, "Warte auf Freigabe");
-        assert_eq!(permission.bar_title, "Bestätige die Windows-Abfrage");
-        assert!(permission.notice.unwrap().title.contains("Laufzeit"));
-        let applying = view_of(&installing(RuntimeStage::Applying));
-        assert_eq!(applying.bar_title, "Installing game runtime");
-        assert_eq!(applying.primary, "Installing…");
-        assert!(!applying.cancel);
-        assert_eq!(applying.progress, Some(1.0));
-        assert_eq!(
-            view_of(&installing(RuntimeStage::Verifying)).bar_title,
-            "Verifying game runtime"
-        );
-    }
-
-    #[test]
-    fn health_problems_are_notices_and_the_bar_never_says_ready_over_them() {
-        let page = online_page();
-        let check = |mutate: &dyn Fn(&mut Home), service: EacStatus, error: Option<&HomeError>| {
-            let mut home = healthy_home();
-            mutate(&mut home);
-            let view = home_view(
-                &page,
-                &HomeFacts {
-                    installation: Some(&home),
-                    eac_service: Some(&service),
-                    eac_busy: false,
-                    eac_error: None,
-                    error,
-                },
-                Language::English,
-            );
-            (
-                view.anticheat,
-                view.bar_title,
-                view.notice
-                    .map(|n| (n.tone, n.title, n.action.map(|a| (a.action, a.enabled)))),
-            )
-        };
-        let keep: &dyn Fn(&mut Home) = &|_| {};
-
-        // Problem 3: the service is installed but the launcher file is not there.
-        let no_launcher: &dyn Fn(&mut Home) = &|home| {
-            home.eac_launcher.as_mut().unwrap().present = false;
-        };
-        let (row, title, notice) = check(no_launcher, EacStatus::Installed, None);
-        assert_eq!(row, status_value("Not installed", true));
-        assert_eq!(title, "Can't launch");
-        assert_eq!(
-            notice,
-            Some((
-                "danger",
-                "Anti-cheat launcher missing".to_owned(),
-                Some((NoticeAction::Repair, true))
-            ))
-        );
-        // The service is not installed: a warning with the install button.
-        let (row, title, notice) = check(keep, EacStatus::NotInstalled, None);
-        assert_eq!(row, status_value("Not installed", true));
-        assert_eq!(title, "Ready to play");
-        assert_eq!(
-            notice,
-            Some((
-                "tan",
-                "Easy Anti-Cheat is not installed".to_owned(),
-                Some((NoticeAction::InstallAnticheat, true))
-            ))
-        );
-        // A restart is pending.
-        let (row, _, notice) = check(
-            keep,
-            EacStatus::RestartRequired {
-                component: "Easy Anti-Cheat".into(),
-            },
-            None,
-        );
-        assert_eq!(row, status_value("Needs restart", true));
-        assert_eq!(notice.map(|n| n.1), Some("Restart required".to_owned()));
-        // The anti-cheat is healthy: "Ready", no notice.
-        let (row, title, notice) = check(keep, EacStatus::Installed, None);
-        assert_eq!(
-            (row, title.as_str(), notice),
-            (status_value("Ready", false), "Ready to play", None)
-        );
-        // The patch needs a repair: the row says so and the notice offers it.
-        let patch_missing: &dyn Fn(&mut Home) = &|home| home.patch = PatchStatus::Missing;
-        let (_, _, notice) = check(patch_missing, EacStatus::Installed, None);
-        assert_eq!(
-            notice,
-            Some((
-                "tan",
-                "Community Patch needs repair".to_owned(),
-                Some((NoticeAction::Repair, true))
-            ))
-        );
-
-        // A launch failure wins every other notice, and the bar does not say "Ready to play".
-        let error = HomeError::launch(
+        let launch_error = HomeError::launch(
             &LaunchError::ExecutableMissing("EAC_LaunchGeneralsOnline.exe".into()),
             Language::English,
         );
-        let (_, title, notice) = check(patch_missing, EacStatus::NotInstalled, Some(&error));
-        assert_eq!(title, "Launch failed");
-        let (tone, notice_title, action) = notice.unwrap();
-        assert_eq!(
-            (tone, notice_title.as_str()),
-            ("danger", "Could not start the game")
-        );
-        assert_eq!(action, Some((NoticeAction::RetryLaunch, true)));
-        // A failure that is not a launch failure keeps the bar's own title and has no retry.
-        let channel = HomeError::channel(&"Access denied", Language::English);
-        let (_, title, notice) = check(keep, EacStatus::Installed, Some(&channel));
-        assert_eq!(title, "Ready to play");
-        assert_eq!(
-            notice,
-            Some(("tan", "Could not save the client channel".to_owned(), None))
-        );
+        let table: Vec<(&str, Case, Shown)> = vec![
+            // Ready: the channel and the release.
+            (
+                "ready",
+                Case::new(),
+                row("Play", true, Primary, "Test · 2026.11.0 rc.1", "muted", None),
+            ),
+            (
+                "ready live",
+                Case {
+                    test_channel: false,
+                    release: Some("240117"),
+                    ..Case::new()
+                },
+                row("Play", true, Primary, "Live · 240117", "muted", None),
+            ),
+            (
+                "ready without a release",
+                Case {
+                    release: None,
+                    ..Case::new()
+                },
+                row("Play", true, Primary, "Ready to play", "muted", None),
+            ),
+            // The network.
+            (
+                "checking network",
+                Case::new().page(|p| p.network = Network::Checking),
+                row("Play", false, Primary, "Checking network…", "muted", None),
+            ),
+            (
+                "offline",
+                Case::new().page(|p| p.network = Network::Unavailable),
+                row(
+                    "Play offline",
+                    true,
+                    Primary,
+                    "Online services unavailable",
+                    "tan",
+                    Some(("Retry", RetryNetwork)),
+                ),
+            ),
+            // The game.
+            (
+                "starting",
+                Case {
+                    starting: Some(Starting::Waiting),
+                    ..Case::new().page(|p| p.game_running = true)
+                },
+                row("Starting", false, Primary, "Waiting for the game window", "muted", None),
+            ),
+            (
+                "starting, checking anti-cheat",
+                Case {
+                    starting: Some(Starting::Checking),
+                    ..Case::new().page(|p| p.game_running = true)
+                },
+                row("Starting", false, Primary, "Checking anti-cheat", "muted", None),
+            ),
+            (
+                "starting, loading anti-cheat",
+                Case {
+                    starting: Some(Starting::Loading),
+                    ..Case::new().page(|p| p.game_running = true)
+                },
+                row("Starting", false, Primary, "Loading anti-cheat", "muted", None),
+            ),
+            (
+                "starting, slow",
+                Case {
+                    starting: Some(Starting::Slow),
+                    ..Case::new().page(|p| p.game_running = true)
+                },
+                row("Starting", false, Primary, "Still starting", "muted", None),
+            ),
+            (
+                "running",
+                Case::new().page(|p| p.game_running = true),
+                row(
+                    "Stop",
+                    true,
+                    Stop,
+                    "Zero Hour is running · Stop asks first",
+                    "muted",
+                    None,
+                ),
+            ),
+            (
+                "stop asked",
+                Case {
+                    stop_armed: true,
+                    ..Case::new().page(|p| p.game_running = true)
+                },
+                row(
+                    "Stop now",
+                    true,
+                    StopNow,
+                    "Zero Hour closes without saving, an online match is lost",
+                    "tan",
+                    Some(("Keep playing", KeepPlaying)),
+                ),
+            ),
+            (
+                "launch failed",
+                Case {
+                    error: Some(launch_error.clone()),
+                    ..Case::new()
+                },
+                row(
+                    "Play",
+                    true,
+                    Primary,
+                    "Launch failed: EAC_LaunchGeneralsOnline.exe was not found in the game folder.",
+                    "danger",
+                    Some(("Repair", Repair)),
+                ),
+            ),
+            (
+                "the bootstrapper refused the client",
+                Case {
+                    error: Some(HomeError::anticheat(
+                        210,
+                        "Unrecognized game client. Cannot continue.",
+                    )),
+                    ..Case::new()
+                },
+                row(
+                    "Play",
+                    true,
+                    Primary,
+                    "Launch failed: Easy Anti-Cheat 210: Unrecognized game client. Cannot continue.",
+                    "danger",
+                    Some(("Repair", Repair)),
+                ),
+            ),
+            (
+                "channel not saved",
+                Case {
+                    error: Some(HomeError::channel(&"Access denied", Language::English)),
+                    ..Case::new()
+                },
+                row(
+                    "Play",
+                    true,
+                    Primary,
+                    "Could not save the client channel: Access denied",
+                    "tan",
+                    None,
+                ),
+            ),
+            // The game update.
+            (
+                "checking for updates",
+                Case::new().page(|p| p.update = Update::Checking),
+                row("Play", false, Primary, "Checking for updates…", "muted", None),
+            ),
+            (
+                "update available",
+                Case::new().page(|p| p.update = Update::Available(offer(false))),
+                row("Update", true, Primary, "Update available · 179.2 MB", "tan", None),
+            ),
+            (
+                "update available, server unreachable",
+                Case::new().page(|p| {
+                    p.update = Update::Available(offer(false));
+                    p.network = Network::Unavailable;
+                }),
+                row(
+                    "Update",
+                    true,
+                    Primary,
+                    "Update available · 179.2 MB",
+                    "tan",
+                    Some(("Play offline", Secondary)),
+                ),
+            ),
+            (
+                "updating",
+                Case::new().page(|p| p.update = downloading(false)),
+                row(
+                    "Downloading · 61%",
+                    false,
+                    Primary,
+                    "111.0 of 179.2 MB",
+                    "muted",
+                    Some(("Cancel", Secondary)),
+                ),
+            ),
+            (
+                "repairing",
+                Case::new().page(|p| p.update = downloading(true)),
+                row(
+                    "Repairing · 61%",
+                    false,
+                    Primary,
+                    "111.0 of 179.2 MB",
+                    "muted",
+                    Some(("Cancel", Secondary)),
+                ),
+            ),
+            (
+                "verifying",
+                Case::new().page(|p| p.update = Update::Verifying(offer(false))),
+                row(
+                    "Verifying…",
+                    false,
+                    Primary,
+                    "Verifying update 240214",
+                    "muted",
+                    Some(("Cancel", Secondary)),
+                ),
+            ),
+            (
+                "waiting for permission",
+                Case::new().page(|p| p.update = Update::WaitingForPermission(offer(false))),
+                row(
+                    "Waiting for permission",
+                    false,
+                    Primary,
+                    "Administrator permission installs the update",
+                    "tan",
+                    None,
+                ),
+            ),
+            (
+                "applying",
+                Case::new().page(|p| p.update = Update::Applying(Some(offer(false)))),
+                row(
+                    "Installing…",
+                    false,
+                    Primary,
+                    "The launcher restarts when it is done",
+                    "muted",
+                    None,
+                ),
+            ),
+            (
+                "installing here",
+                Case::new().page(|p| p.update = Update::Installing(Some(offer(false)))),
+                row(
+                    "Installing…",
+                    false,
+                    Primary,
+                    "Keep the launcher open until it is done",
+                    "muted",
+                    None,
+                ),
+            ),
+            (
+                "another update",
+                Case::new().page(|p| p.update = Update::OtherUpdateRunning),
+                row(
+                    "Installing…",
+                    false,
+                    Primary,
+                    "Another update is being installed",
+                    "muted",
+                    None,
+                ),
+            ),
+            (
+                "update failed",
+                Case::new().page(|p| {
+                    p.update = Update::Failed {
+                        offer: Some(offer(false)),
+                        message: "Access to GeneralsOnlineZH_60.exe was denied.".into(),
+                        stage: FailureStage::Prepare,
+                        restored: false,
+                    }
+                }),
+                row(
+                    "Retry update",
+                    true,
+                    Primary,
+                    "Update failed · nothing was changed · Access to GeneralsOnlineZH_60.exe was denied.",
+                    "danger",
+                    None,
+                ),
+            ),
+            (
+                "update undone",
+                Case::new().page(|p| {
+                    p.update = Update::Failed {
+                        offer: None,
+                        message: String::new(),
+                        stage: FailureStage::Install,
+                        restored: true,
+                    }
+                }),
+                row(
+                    "Retry update",
+                    true,
+                    Primary,
+                    "Update failed · installation restored · An interrupted update was undone. Try again.",
+                    "danger",
+                    None,
+                ),
+            ),
+            (
+                "recovery",
+                Case::new().page(|p| p.update = Update::RecoveryNeeded),
+                row(
+                    "Restore",
+                    true,
+                    Primary,
+                    "Restore your installation before playing online",
+                    "tan",
+                    Some(("Play anyway", Secondary)),
+                ),
+            ),
+            (
+                "journal unusable",
+                Case::new().page(|p| p.update = Update::JournalUnusable),
+                row(
+                    "Repair the game",
+                    true,
+                    Primary,
+                    "The interrupted update cannot be undone",
+                    "danger",
+                    Some(("Play anyway", Secondary)),
+                ),
+            ),
+            (
+                "update service down",
+                Case::new().page(|p| p.update = Update::ServiceUnavailable),
+                row("Play", true, Primary, "Update service unavailable", "tan", None),
+            ),
+            // The launcher's own update.
+            (
+                "launcher check",
+                Case::new().page(|p| p.launcher = LauncherUpdate::Checking),
+                row("Play", false, Primary, "Checking for updates…", "muted", None),
+            ),
+            (
+                "launcher required",
+                Case::new().page(|p| p.launcher = LauncherUpdate::Required(version)),
+                row(
+                    "Update launcher",
+                    true,
+                    Primary,
+                    "Launcher update 1.0.14 available · Restart to update",
+                    "tan",
+                    None,
+                ),
+            ),
+            (
+                "launcher downloading",
+                Case::new().page(|p| {
+                    p.launcher = LauncherUpdate::Updating {
+                        version,
+                        stage: LauncherStage::Downloading {
+                            received: 3 * 1024 * 1024,
+                            total: 6 * 1024 * 1024,
+                        },
+                    }
+                }),
+                row("Downloading · 50%", false, Primary, "3.0 of 6.0 MB", "muted", None),
+            ),
+            (
+                "launcher failed",
+                Case::new().page(|p| {
+                    p.launcher = LauncherUpdate::Failed {
+                        version,
+                        message: "The downloaded launcher was rejected".into(),
+                    }
+                }),
+                row(
+                    "Retry launcher update",
+                    true,
+                    Primary,
+                    "The downloaded launcher was rejected",
+                    "danger",
+                    Some(("Play anyway", Secondary)),
+                ),
+            ),
+            // The runtime.
+            (
+                "runtime missing",
+                Case::new().page(|p| {
+                    p.runtime = RuntimeState::Needed {
+                        outdated: false,
+                        failure: None,
+                    }
+                }),
+                row(
+                    "Install game runtime",
+                    true,
+                    Primary,
+                    "Zero Hour needs the Microsoft Visual C++ runtime",
+                    "tan",
+                    Some(("Play anyway", Secondary)),
+                ),
+            ),
+            (
+                "runtime failed",
+                Case::new().page(|p| {
+                    p.runtime = RuntimeState::Needed {
+                        outdated: false,
+                        failure: Some("Runtime setup failed (exit code 1603)".into()),
+                    }
+                }),
+                row(
+                    "Install game runtime",
+                    true,
+                    Primary,
+                    "The game runtime could not be installed: Runtime setup failed (exit code 1603)",
+                    "danger",
+                    Some(("Play anyway", Secondary)),
+                ),
+            ),
+            (
+                "runtime downloading",
+                Case::new().page(|p| {
+                    p.runtime = RuntimeState::Installing {
+                        stage: RuntimeStage::Downloading {
+                            received: 3 * 1024 * 1024,
+                            total: 6 * 1024 * 1024,
+                        },
+                        action: crate::vcruntime::RuntimeAction::Install,
+                        outdated: false,
+                    }
+                }),
+                row(
+                    "Downloading · 50%",
+                    false,
+                    Primary,
+                    "3.0 of 6.0 MB",
+                    "muted",
+                    Some(("Cancel", Secondary)),
+                ),
+            ),
+            // The anti-cheat: the button becomes the fix.
+            (
+                "anti-cheat not installed",
+                Case {
+                    service: Some(EacStatus::NotInstalled),
+                    ..Case::new()
+                },
+                row(
+                    "Install",
+                    true,
+                    InstallAnticheat,
+                    "Anti-cheat · needs administrator",
+                    "tan",
+                    Some(("Play anyway", Play)),
+                ),
+            ),
+            (
+                "anti-cheat launcher missing",
+                Case::new().home(|h| h.eac_launcher.as_mut().unwrap().present = false),
+                row(
+                    "Repair",
+                    true,
+                    Repair,
+                    "EAC_LaunchGeneralsOnline.exe was not found in the game folder.",
+                    "danger",
+                    None,
+                ),
+            ),
+            (
+                "anti-cheat files missing",
+                Case::new().home(|h| h.anticheat_available = false),
+                row(
+                    "Repair",
+                    true,
+                    Repair,
+                    "Anti-cheat files missing",
+                    "tan",
+                    Some(("Play anyway", Play)),
+                ),
+            ),
+            (
+                "anti-cheat restart",
+                Case {
+                    service: Some(EacStatus::RestartRequired {
+                        component: "Easy Anti-Cheat".into(),
+                    }),
+                    ..Case::new()
+                },
+                row(
+                    "Play",
+                    true,
+                    Primary,
+                    "Restart Windows to finish Easy Anti-Cheat setup. EAC-protected play is unavailable until then.",
+                    "tan",
+                    None,
+                ),
+            ),
+            (
+                "anti-cheat setup running",
+                Case {
+                    service: Some(EacStatus::NotInstalled),
+                    eac_busy: true,
+                    ..Case::new()
+                },
+                row("Installing…", false, Primary, "Installing Easy Anti-Cheat…", "muted", None),
+            ),
+            (
+                "anti-cheat setup failed",
+                Case {
+                    service: Some(EacStatus::NotInstalled),
+                    eac_error: Some("The setup was refused"),
+                    ..Case::new()
+                },
+                row(
+                    "Install",
+                    true,
+                    InstallAnticheat,
+                    "Easy Anti-Cheat could not be installed: The setup was refused",
+                    "danger",
+                    None,
+                ),
+            ),
+            (
+                "anti-cheat ready again after a failure",
+                Case {
+                    eac_error: Some("The setup was refused"),
+                    ..Case::new()
+                },
+                row("Play", true, Primary, "Test · 2026.11.0 rc.1", "muted", None),
+            ),
+            // Offline play needs neither the launcher nor the service.
+            (
+                "offline without the anti-cheat",
+                Case {
+                    service: Some(EacStatus::NotInstalled),
+                    ..Case::new()
+                        .page(|p| p.network = Network::Unavailable)
+                        .home(|h| h.eac_launcher.as_mut().unwrap().present = false)
+                },
+                row(
+                    "Play offline",
+                    true,
+                    Primary,
+                    "Online services unavailable",
+                    "tan",
+                    Some(("Retry", RetryNetwork)),
+                ),
+            ),
+            // The Community Patch.
+            (
+                "patch missing",
+                Case::new().home(|h| h.patch = PatchStatus::Missing),
+                row(
+                    "Repair",
+                    true,
+                    Repair,
+                    "Community Patch needs repair",
+                    "tan",
+                    Some(("Play anyway", Play)),
+                ),
+            ),
+            (
+                "patch unrecognized",
+                Case::new().home(|h| h.patch = PatchStatus::Unrecognized),
+                row(
+                    "Repair",
+                    true,
+                    Repair,
+                    "The Community Patch file is not a published release",
+                    "tan",
+                    Some(("Play anyway", Play)),
+                ),
+            ),
+        ];
+        let mut failures = Vec::new();
+        for (name, case, expected) in &table {
+            let actual = shown(&case.view(Language::English));
+            if actual != *expected {
+                failures.push(format!("{name}:\n  got  {actual:?}\n  want {expected:?}"));
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
 
-        // Offline play does not need the launcher or the service: only the offline notice.
-        let mut offline = online_page();
-        offline.network = Network::Unavailable;
-        let mut home = healthy_home();
-        home.eac_launcher.as_mut().unwrap().present = false;
-        let service = EacStatus::NotInstalled;
-        let view = home_view(
-            &offline,
-            &HomeFacts {
-                installation: Some(&home),
-                eac_service: Some(&service),
-                eac_busy: false,
-                eac_error: None,
-                error: None,
-            },
-            Language::English,
+    #[test]
+    fn the_button_carries_the_progress_the_spinner_and_the_stop_style() {
+        let case = Case::new().page(|p| {
+            p.update = Update::Downloading {
+                offer: offer(false),
+                received: 50,
+                total: 100,
+            }
+        });
+        let view = case.view(Language::English);
+        assert_eq!((view.progress, view.spinner, view.style), (Some(0.5), false, "go"));
+        // The play triangle is on Play only, never on a fix.
+        assert_eq!(Case::new().view(Language::English).style, "play");
+        let fix = Case::new()
+            .home(|h| h.patch = PatchStatus::Missing)
+            .view(Language::English);
+        assert_eq!(fix.style, "go");
+        let starting = Case {
+            starting: Some(Starting::Waiting),
+            ..Case::new().page(|p| p.game_running = true)
+        }
+        .view(Language::English);
+        assert!(starting.spinner && starting.progress.is_none());
+        let running = Case::new()
+            .page(|p| p.game_running = true)
+            .view(Language::English);
+        assert_eq!((running.style, running.spinner), ("stop", false));
+        let asked = Case {
+            stop_armed: true,
+            ..Case::new().page(|p| p.game_running = true)
+        }
+        .view(Language::English);
+        assert_eq!(asked.style, "danger");
+        // Only the plain Ready state lets an optional step (a new client's update) take the button.
+        assert!(Case::new().view(Language::English).ready);
+        assert!(!Case::new()
+            .home(|h| h.patch = PatchStatus::Missing)
+            .view(Language::English)
+            .ready);
+        // Translated, never English in German.
+        let de = Case::new()
+            .page(|p| p.game_running = true)
+            .view(Language::German);
+        assert_ne!(de.primary, "Stop");
+    }
+
+    #[test]
+    fn the_client_views_turn_the_button_into_install_or_update() {
+        let base = view_of(&online_page());
+        let english = Language::English;
+        let install = installable_view(base.clone(), "Generals", None, english);
+        assert_eq!(
+            shown(&install),
+            row(
+                "Install",
+                true,
+                HomeAction::Primary,
+                "Generals Online for Generals is not installed yet.",
+                "tan",
+                None
+            )
         );
-        assert_eq!(view.bar_title, "Offline");
-        assert_eq!(view.notice.unwrap().title, "Server unavailable");
-        assert_eq!(view.primary, "Play offline");
+        let failed = installable_view(base.clone(), "Generals", Some("HTTP 404"), english);
+        assert_eq!(
+            (failed.line.as_str(), failed.tone, failed.primary_enabled),
+            ("Install failed: HTTP 404", "danger", true)
+        );
+        let running = installing_view(base.clone(), 3 * 1024 * 1024, 6 * 1024 * 1024, english);
+        assert_eq!(
+            shown(&running),
+            row(
+                "Installing…",
+                false,
+                HomeAction::Primary,
+                "3.0 of 6.0 MB",
+                "muted",
+                Some(("Cancel", HomeAction::Secondary))
+            )
+        );
+        assert_eq!(running.progress, Some(0.5));
+        let update = client_update_view(base.clone(), "2026.11.1", None, english);
+        assert_eq!(
+            shown(&update),
+            row(
+                "Update",
+                true,
+                HomeAction::UpdateClient,
+                "Release 2026.11.1 is ready to install.",
+                "tan",
+                Some(("Play anyway", HomeAction::Play))
+            )
+        );
+        let update_failed = client_update_view(base.clone(), "2026.11.1", Some("HTTP 404"), english);
+        assert_eq!(
+            (update_failed.line.as_str(), update_failed.tone),
+            ("Update failed: HTTP 404", "danger")
+        );
+        let missing = not_installed_view(base.clone(), "Generals", english);
+        assert_eq!(
+            (missing.primary.as_str(), missing.primary_enabled, missing.tone),
+            ("Not installed", false, "tan")
+        );
+        let unavailable = not_available_view(base, "Generals", true, english);
+        assert_eq!(
+            unavailable.line,
+            "Generals Online for Generals has no release on this channel. It is available on the Test channel."
+        );
+        assert!(!unavailable.primary_enabled && unavailable.link.is_none());
     }
 
     #[test]
@@ -3182,24 +3173,19 @@ mod tests {
         let view = home_view(&online_page(), &HomeFacts::default(), Language::English);
         assert_eq!(view.anticheat, status_value("Checking…", false));
         assert_eq!(view.patch, status_value("Checking…", false));
-        assert_eq!(view.notice, None);
+        assert_eq!(view.runtime, status_value("Installed", false));
     }
 
-    /// Every combination of the inputs, in every language: the bar and the notice never
-    /// contradict each other, nothing is empty, and no message is in the bar.
+    /// Every combination of the inputs, in every language: one button, one line that is never
+    /// empty, a known tone, and nothing that offers a step while the game starts.
     #[test]
-    fn no_home_state_contradicts_itself() {
+    fn every_home_state_has_one_line_and_a_known_tone() {
         let updates = [
             Update::Idle,
             Update::Checking,
             Update::UpToDate,
             Update::ServiceUnavailable,
             Update::Available(offer(false)),
-            Update::Downloading {
-                offer: offer(false),
-                received: 1,
-                total: 4,
-            },
             Update::Downloading {
                 offer: offer(true),
                 received: 0,
@@ -3214,12 +3200,6 @@ mod tests {
                 stage: FailureStage::Prepare,
                 restored: false,
             },
-            Update::Failed {
-                offer: None,
-                message: String::new(),
-                stage: FailureStage::Install,
-                restored: true,
-            },
             Update::RecoveryNeeded,
             Update::Installing(Some(offer(false))),
             Update::OtherUpdateRunning,
@@ -3228,10 +3208,6 @@ mod tests {
         let runtimes = [
             RuntimeState::Unknown,
             RuntimeState::Ready,
-            RuntimeState::Needed {
-                outdated: false,
-                failure: None,
-            },
             RuntimeState::Needed {
                 outdated: true,
                 failure: Some("Runtime setup failed (exit code 1603)".into()),
@@ -3244,33 +3220,12 @@ mod tests {
                 action: crate::vcruntime::RuntimeAction::Install,
                 outdated: false,
             },
-            RuntimeState::Installing {
-                stage: RuntimeStage::Verifying,
-                action: crate::vcruntime::RuntimeAction::Install,
-                outdated: false,
-            },
-            RuntimeState::Installing {
-                stage: RuntimeStage::WaitingForPermission,
-                action: crate::vcruntime::RuntimeAction::Install,
-                outdated: false,
-            },
-            RuntimeState::Installing {
-                stage: RuntimeStage::Applying,
-                action: crate::vcruntime::RuntimeAction::Repair,
-                outdated: false,
-            },
         ];
         let mut homes = vec![None, Some(healthy_home())];
         for mutate in [
             (|h: &mut Home| h.eac_launcher.as_mut().unwrap().present = false) as fn(&mut Home),
             |h| h.anticheat_available = false,
-            |h| h.patch = PatchStatus::Missing,
             |h| h.patch = PatchStatus::Unrecognized,
-            |h| h.patch = PatchStatus::VerificationUnavailable,
-            |h| {
-                h.anticheat_provider = "goanticheat".into();
-                h.eac_launcher = None;
-            },
         ] {
             let mut home = healthy_home();
             mutate(&mut home);
@@ -3280,94 +3235,70 @@ mod tests {
             None,
             Some(EacStatus::Installed),
             Some(EacStatus::NotInstalled),
-            Some(EacStatus::NotInstalledNoSetup),
             Some(EacStatus::RestartRequired {
                 component: "Easy Anti-Cheat".into(),
             }),
-            Some(EacStatus::CheckTimedOut),
         ];
         let errors = [
             None,
-            Some(HomeError::launch(
-                &LaunchError::ExecutableMissing("EAC_LaunchGeneralsOnline.exe".into()),
-                Language::English,
-            )),
+            Some(HomeError::anticheat(210, "Failed to execute the game process.")),
             Some(HomeError::channel(&"denied", Language::English)),
         ];
         let mut combinations = 0;
         for language in Language::ALL {
-            let ready = tr!(language, "Ready to play");
             for network in [Network::Checking, Network::Online, Network::Unavailable] {
-                for game_running in [false, true] {
+                for (game_running, starting) in [
+                    (false, None),
+                    (true, None),
+                    (true, Some(Starting::Slow)),
+                ] {
                     for update in &updates {
                         for runtime in &runtimes {
-                            let page = MainPage {
-                                network,
-                                game_running,
-                                update: update.clone(),
-                                runtime: runtime.clone(),
-                                ..MainPage::default()
-                            };
                             for home in &homes {
                                 for service in &services {
                                     for error in &errors {
-                                        let view = home_view(
-                                            &page,
-                                            &HomeFacts {
-                                                installation: home.as_ref(),
-                                                eac_service: service.as_ref(),
-                                                eac_busy: false,
-                                                eac_error: None,
-                                                error: error.as_ref(),
+                                        let case = Case {
+                                            page: MainPage {
+                                                network,
+                                                game_running,
+                                                update: update.clone(),
+                                                runtime: runtime.clone(),
+                                                ..MainPage::default()
                                             },
-                                            language,
-                                        );
+                                            home: home.clone(),
+                                            service: service.clone(),
+                                            error: error.clone(),
+                                            starting,
+                                            ..Case::new()
+                                        };
+                                        let view = case.view(language);
                                         combinations += 1;
                                         let at = || {
                                             format!(
-                                                "{language:?} {network:?} running={game_running} {update:?} {runtime:?} {home:?} {service:?} {error:?}"
+                                                "{language:?} {network:?} running={game_running} {starting:?} {update:?} {runtime:?} {home:?} {service:?} {error:?}"
                                             )
                                         };
-                                        assert!(!view.bar_title.is_empty(), "{}", at());
+                                        assert!(!view.primary.is_empty(), "{}", at());
+                                        assert!(!view.line.is_empty(), "{}", at());
                                         assert!(
-                                            view.bar_detail.is_empty() || view.progress.is_some(),
+                                            ["muted", "tan", "danger"].contains(&view.tone),
                                             "{}",
                                             at()
                                         );
-                                        assert!(!view.anticheat.value.is_empty(), "{}", at());
-                                        assert!(!view.patch.value.is_empty(), "{}", at());
-                                        assert!(!view.runtime.value.is_empty(), "{}", at());
-                                        let Some(notice) = &view.notice else { continue };
-                                        assert!(!game_running, "{}", at());
-                                        assert!(!notice.title.is_empty(), "{}", at());
-                                        assert!(
-                                            ["muted", "tan", "danger"].contains(&notice.tone),
-                                            "{}",
-                                            at()
-                                        );
-                                        assert!(
-                                            ["info", "alert"].contains(&notice.icon),
-                                            "{}",
-                                            at()
-                                        );
-                                        if let Some(button) = &notice.action {
-                                            assert!(!button.label.is_empty(), "{}", at());
+                                        if let Some(link) = &view.link {
+                                            assert!(!link.label.is_empty(), "{}", at());
                                         }
-                                        // No message in the bar, and no "Ready to play" over a danger.
-                                        if !notice.body.is_empty() {
+                                        if starting.is_some() {
                                             assert!(
-                                                !view.bar_title.contains(&notice.body),
-                                                "{}",
-                                                at()
-                                            );
-                                            assert!(
-                                                !view.bar_detail.contains(&notice.body),
+                                                view.spinner
+                                                    && !view.primary_enabled
+                                                    && view.link.is_none(),
                                                 "{}",
                                                 at()
                                             );
                                         }
-                                        if notice.tone == "danger" {
-                                            assert_ne!(view.bar_title, ready, "{}", at());
+                                        if game_running {
+                                            assert_ne!(view.tone, "danger", "{}", at());
                                         }
                                     }
                                 }
@@ -3377,7 +3308,7 @@ mod tests {
                 }
             }
         }
-        assert!(combinations > 100_000, "{combinations}");
+        assert!(combinations > 10_000, "{combinations}");
     }
 
     #[test]

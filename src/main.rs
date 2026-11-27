@@ -10,6 +10,7 @@ use generals_online_prototype::{
     detect::{self, SystemSources},
     dll_search,
     eac::{EacError, EacLocations, EacService, EacStatus, SystemEacRunner},
+    eaclog,
     install::{self, LineState},
     layout, legacy, log,
     main_page::{
@@ -50,7 +51,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use generals_online_prototype::ui::*;
@@ -126,8 +127,13 @@ struct Shared {
     prefs: prefs_ui::PrefsState,
     /// What the home read from the game folder (`None` until the first read).
     home: Option<Home>,
-    /// The last failure the home reports in its notice area (cleared by a successful launch).
+    /// The last failure the home reports on its line (cleared by a successful launch).
     home_error: Option<text::HomeError>,
+    /// The launch is starting (no game window yet): since when, and what the Easy Anti-Cheat
+    /// bootstrapper's log said last.
+    starting: Option<(SystemTime, Option<eaclog::Progress>)>,
+    /// Stop was clicked once at this time: a second click within [`STOP_ASKS_FOR`] ends the game.
+    stop_asked: Option<Instant>,
     /// The release of the legacy client the home last read on the Live channel.
     live_release: Option<String>,
     /// `None` while the service check runs.
@@ -458,7 +464,50 @@ fn page_for_game(shared: &Shared) -> MainPage {
     }
 }
 
-/// The home view of the current state: the status list, the play bar's end column and the notice.
+/// A second Stop click within this time ends the game; later the question is dropped.
+const STOP_ASKS_FOR: Duration = Duration::from_secs(5);
+/// About this long without a game window the Starting line says "Still starting".
+const SLOW_START: Duration = Duration::from_secs(20);
+
+/// The line under STARTING: the bootstrapper's step when its log says one, "Still starting" past
+/// [`SLOW_START`]. The button state never depends on the log.
+fn starting_step(since: SystemTime, progress: Option<&eaclog::Progress>) -> text::Starting {
+    if since.elapsed().unwrap_or_default() >= SLOW_START {
+        return text::Starting::Slow;
+    }
+    match progress {
+        Some(eaclog::Progress::Checking) => text::Starting::Checking,
+        Some(eaclog::Progress::Loading | eaclog::Progress::Finished { .. }) => {
+            text::Starting::Loading
+        }
+        None => text::Starting::Waiting,
+    }
+}
+
+/// The release of the selected channel, as the client selector shows it.
+fn selected_release(shared: &Shared) -> Option<String> {
+    let launcher = shared.launcher.as_ref()?;
+    let language = shared.session.language;
+    if launcher.use_test_client() {
+        let marker =
+            versions::State::read(&layout::install_state_file(&shared.paths, launcher.game)).test;
+        let client = shared
+            .home
+            .as_ref()
+            .and_then(|home| home.client_release.as_deref());
+        let (test, _) = text::test_release_label(
+            marker.as_ref().map(|marker| marker.release.as_str()),
+            client,
+            language,
+        );
+        return Some(test);
+    }
+    let release = shared.home.as_ref()?.release.as_deref()?;
+    Some(text::release_label(Some(release), language))
+}
+
+/// The home view of the current state: the status list and the one status place (the button,
+/// its line and link).
 fn home_view(shared: &Shared) -> text::HomeView {
     let page = page_for_game(shared);
     let missing = shared
@@ -466,9 +515,28 @@ fn home_view(shared: &Shared) -> text::HomeView {
         .as_ref()
         .filter(|launcher| !launcher.client_installed(&shared.paths))
         .map(|launcher| launcher.game);
+    let game = match shared.launcher.as_ref().map(|launcher| launcher.game) {
+        Some(app_state::Game::Generals) => "Generals",
+        _ => "Zero Hour",
+    };
+    let test_channel = shared
+        .launcher
+        .as_ref()
+        .is_some_and(LauncherState::use_test_client);
+    let release = selected_release(shared);
     let view = text::home_view(
         &page,
         &text::HomeFacts {
+            game,
+            release: release.as_deref(),
+            test_channel,
+            starting: shared
+                .starting
+                .as_ref()
+                .map(|(since, progress)| starting_step(*since, progress.as_ref())),
+            stop_armed: shared
+                .stop_asked
+                .is_some_and(|asked| asked.elapsed() < STOP_ASKS_FOR),
             installation: shared.home.as_ref(),
             eac_service: shared.eac_status.as_ref(),
             eac_busy: shared.eac_busy,
@@ -534,9 +602,9 @@ fn home_view(shared: &Shared) -> text::HomeView {
                 .as_ref()
                 .is_some_and(|launcher| launcher.can_update_client(&shared.paths));
             match update {
-                Some((_, latest)) if can_update && view.notice.is_none() => {
+                Some((_, latest)) if can_update && view.ready => {
                     let failure = install.and_then(|install| install.failure.as_deref());
-                    text::update_view(view, &latest.release, failure, language)
+                    text::client_update_view(view, &latest.release, failure, language)
                 }
                 _ => view,
             }
@@ -626,35 +694,11 @@ fn apply_channel_labels(ui: &App, shared: &Shared) {
     ui.set_test_release_full(set_text(full));
 }
 
-/// The task list and the ring of the Tasks button: what installs and downloads now. A row has a
-/// progress when the task reports one; the ring follows the first of those, or shows a quarter
-/// turn while something runs without a progress.
-fn apply_tasks(ui: &App, shared: &Shared, view: &text::HomeView) {
+/// The task list and the ring of the Tasks button: background work Play did not start (the
+/// Easy Anti-Cheat setup of Options). Downloads and installs Play started are on the button.
+fn apply_tasks(ui: &App, shared: &Shared) {
     let language = shared.session.language;
-    let game = match shared.launcher.as_ref().map(|launcher| launcher.game) {
-        Some(app_state::Game::Generals) => "Generals",
-        _ => "Zero Hour",
-    };
-    let installing = shared
-        .game_install
-        .as_ref()
-        .is_some_and(|install| install.running);
     let mut rows = Vec::new();
-    if let Some(progress) = view.progress {
-        rows.push(TaskRow {
-            icon: "download".into(),
-            title: if installing {
-                tr!(language, "Install {game}", game)
-            } else {
-                tr!(language, "{game} update", game)
-            }
-            .into(),
-            state: format!("{}%", (progress * 100.0).round()).into(),
-            detail: set_text(view.bar_detail.clone()),
-            progress,
-            cancellable: view.cancel,
-        });
-    }
     if shared.eac_busy {
         rows.push(TaskRow {
             icon: "shield".into(),
@@ -665,53 +709,34 @@ fn apply_tasks(ui: &App, shared: &Shared, view: &text::HomeView) {
             cancellable: false,
         });
     }
-    let ring = rows
-        .iter()
-        .find(|row| row.progress >= 0.0)
-        .map(|row| row.progress)
-        .or_else(|| (!rows.is_empty()).then_some(0.25))
-        .unwrap_or(-1.0);
-    ui.set_tasks_progress(ring);
+    ui.set_tasks_progress(if rows.is_empty() { -1.0 } else { 0.25 });
     ui.set_tasks(ModelRc::new(VecModel::from(rows)));
 }
 
 fn apply_home_view(ui: &App, shared: &Shared) {
     apply_channel_labels(ui, shared);
     let view = home_view(shared);
-    apply_tasks(ui, shared, &view);
+    apply_tasks(ui, shared);
     ui.set_anticheat_value(set_text(view.anticheat.value));
     ui.set_anticheat_warn(view.anticheat.warn);
     ui.set_patch_value(set_text(view.patch.value));
     ui.set_patch_warn(view.patch.warn);
     ui.set_runtime_value(set_text(view.runtime.value));
     ui.set_runtime_warn(view.runtime.warn);
-    ui.set_bar_title(set_text(view.bar_title));
-    ui.set_bar_detail(set_text(view.bar_detail));
     ui.set_progress(view.progress.unwrap_or(-1.0));
     ui.set_play_text(set_text(view.primary));
     ui.set_can_play(view.primary_enabled);
-    ui.set_secondary_text(set_text(view.secondary));
-    ui.set_secondary_enabled(view.secondary_enabled);
-    ui.set_cancel_available(view.cancel);
-    let notice = view.notice.unwrap_or_else(|| text::HomeNotice {
-        tone: "muted",
-        icon: "info",
-        title: String::new(),
-        body: String::new(),
-        action: None,
+    ui.set_play_style(view.style.into());
+    ui.set_play_spinner(view.spinner);
+    ui.set_status_line(set_text(view.line));
+    ui.set_status_tone(view.tone.into());
+    let link = view.link.unwrap_or(text::HomeLink {
+        action: text::HomeAction::Primary,
+        label: String::new(),
+        enabled: false,
     });
-    ui.set_notice_tone(notice.tone.into());
-    ui.set_notice_icon(notice.icon.into());
-    ui.set_notice_title(set_text(notice.title));
-    ui.set_notice_body(set_text(notice.body));
-    ui.set_notice_action_text(set_text(
-        notice
-            .action
-            .as_ref()
-            .map(|a| a.label.clone())
-            .unwrap_or_default(),
-    ));
-    ui.set_notice_action_enabled(notice.action.as_ref().is_some_and(|a| a.enabled));
+    ui.set_status_link_text(set_text(link.label));
+    ui.set_status_link_enabled(link.enabled);
 }
 
 /// Maps the Visual C++ runtime state onto the Troubleshooting row, its Install / Repair button
@@ -1891,13 +1916,25 @@ fn spawn_process_poll(ui: &App, state: &State) {
     if flag.swap(true, Ordering::SeqCst) {
         return;
     }
-    let handle = runtime.spawn_blocking(move || monitor.poll());
+    // While a launch starts, the Easy Anti-Cheat log gives the line under the button.
+    let handle = runtime.spawn_blocking(move || {
+        let game = monitor.poll();
+        let log = match game {
+            process::GameState::Starting { since } => {
+                eaclog::root().and_then(|root| eaclog::read_since(&root, since))
+            }
+            _ => None,
+        };
+        (game, log)
+    });
     let (weak, shared, release) = (ui.as_weak(), state.clone(), flag.clone());
     let spawned = slint::spawn_local(async move {
         let result = handle.await;
         release.store(false, Ordering::SeqCst);
-        if let (Some(ui), Ok(running)) = (weak.upgrade(), result) {
+        if let (Some(ui), Ok((game, log))) = (weak.upgrade(), result) {
             let was_running = ui.get_game_running();
+            let running = game.running();
+            note_start(&shared, game, log);
             dispatch(&ui, &shared, Event::GameRunning(running));
             if was_running && !running {
                 reconcile_now(&shared, reconcile::Trigger::GameEnded);
@@ -1908,6 +1945,28 @@ fn spawn_process_poll(ui: &App, state: &State) {
     if spawned.is_err() {
         flag.store(false, Ordering::SeqCst);
     }
+}
+
+/// Keeps the Starting state of the home: since when and the bootstrapper's last step. A result
+/// other than "loaded" becomes the home's launch failure (the red line with Repair).
+fn note_start(state: &State, game: process::GameState, log: Option<eaclog::Progress>) {
+    let mut s = state.borrow_mut();
+    if !game.running() {
+        s.stop_asked = None;
+    }
+    let process::GameState::Starting { since } = game else {
+        s.starting = None;
+        return;
+    };
+    if let Some((code, text)) = log.as_ref().and_then(eaclog::Progress::failure) {
+        let error = text::HomeError::anticheat(code, text);
+        if s.home_error.as_ref() != Some(&error) {
+            log::warning("Game", &format!("Easy Anti-Cheat ended the start: {}", error.body));
+            s.home_error = Some(error);
+        }
+    }
+    let known = s.starting.as_ref().and_then(|(_, progress)| progress.clone());
+    s.starting = Some((since, log.or(known)));
 }
 
 /// After the game-running state lasted 10 s, one warning with the process list (read on a
@@ -2070,7 +2129,7 @@ fn remove_old_replay_player(s: &Shared) {
 /// Moves a client that launcher 2026.11.1 installed flat into the version layout before the home
 /// reads it (`adopt`), unless the game runs.
 fn adopt_old_install(s: &Shared) {
-    if s.monitor.poll() {
+    if s.monitor.poll().running() {
         return;
     }
     let saved = std::fs::read(s.paths.launcher_json())
@@ -2100,7 +2159,7 @@ fn reconcile_client_plugins(s: &Shared) -> bool {
         return false;
     };
     client_plugins_at_start(&s.paths, &launcher.anticheat_folder(&s.paths), || {
-        s.monitor.poll()
+        s.monitor.poll().running()
     })
 }
 
@@ -2236,7 +2295,9 @@ fn enter_launcher(ui: &App, state: &State) {
     // The runtime is read with the first process check, so the home knows it from the start
     // (and the previous helper's report below can attach to it).
     let handle =
-        runtime.spawn_blocking(move || (monitor.poll(), vcruntime::detect_system(&minimum)));
+        runtime.spawn_blocking(move || {
+            (monitor.poll().running(), vcruntime::detect_system(&minimum))
+        });
     let (weak, shared) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
         let (running, runtime_status) = handle.await.unwrap_or((false, RuntimeStatus::Missing));
@@ -2969,6 +3030,8 @@ fn run() -> Result<(), String> {
         auto_launch: false,
         patch_watcher: None,
         open_watch: process::OpenStateWatch::default(),
+        starting: None,
+        stop_asked: None,
         self_update,
         install_plan: None,
         install: None,
@@ -3505,24 +3568,17 @@ fn wire_launcher(ui: &App, state: &State) {
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.on_play(move || {
         if let Some(ui) = weak.upgrade() {
-            press_primary(&ui, &shared);
+            press_button(&ui, &shared);
         }
     });
 
-    // The button of the notice area does what the control it names does.
+    // The link at the end of the home's line.
     let (weak, shared) = (ui.as_weak(), state.clone());
-    ui.on_notice_action(move || {
+    ui.on_status_link(move || {
         let Some(ui) = weak.upgrade() else { return };
-        let button = home_view(&shared.borrow()).notice.and_then(|n| n.action);
-        let Some(button) = button.filter(|button| button.enabled) else {
-            return;
-        };
-        match button.action {
-            text::NoticeAction::Primary => press_primary(&ui, &shared),
-            text::NoticeAction::RetryLaunch => launch_game(&ui, &shared),
-            text::NoticeAction::Repair => dispatch(&ui, &shared, Event::RepairRequested),
-            text::NoticeAction::InstallAnticheat => spawn_eac_install(&ui, &shared),
-            text::NoticeAction::UpdateClient => spawn_game_install(&ui, &shared),
+        let link = home_view(&shared.borrow()).link;
+        if let Some(link) = link.filter(|link| link.enabled) {
+            home_action(&ui, &shared, link.action);
         }
     });
 
@@ -3838,7 +3894,11 @@ fn launch_game(ui: &App, shared: &State) {
     };
     match outcome {
         Ok(()) => {
-            shared.borrow_mut().home_error = None;
+            {
+                let mut s = shared.borrow_mut();
+                s.home_error = None;
+                s.starting = Some((SystemTime::now(), None));
+            }
             dispatch(ui, shared, Event::GameRunning(true));
         }
         Err(error) => {
@@ -3848,8 +3908,57 @@ fn launch_game(ui: &App, shared: &State) {
     }
 }
 
-/// The primary button of the play bar (Play, Update, Retry update, Restore, Install game
-/// runtime); the notice area's button calls it too.
+/// What a click on the home's button or line link does.
+fn home_action(ui: &App, shared: &State, action: text::HomeAction) {
+    use text::HomeAction;
+    match action {
+        HomeAction::Primary => press_primary(ui, shared),
+        HomeAction::Play => launch_game(ui, shared),
+        HomeAction::Repair => dispatch(ui, shared, Event::RepairRequested),
+        HomeAction::InstallAnticheat => spawn_eac_install(ui, shared),
+        HomeAction::UpdateClient => spawn_game_install(ui, shared),
+        HomeAction::Secondary => ui.invoke_secondary_action(),
+        HomeAction::RetryNetwork => dispatch(ui, shared, Event::RefreshTick),
+        HomeAction::Stop => {
+            shared.borrow_mut().stop_asked = Some(Instant::now());
+            apply_home_view(ui, &shared.borrow());
+        }
+        HomeAction::KeepPlaying => {
+            shared.borrow_mut().stop_asked = None;
+            apply_home_view(ui, &shared.borrow());
+        }
+        HomeAction::StopNow => {
+            let (table, runtime) = {
+                let mut s = shared.borrow_mut();
+                s.stop_asked = None;
+                (s.table.clone(), s.runtime.clone())
+            };
+            apply_home_view(ui, &shared.borrow());
+            // The next process polls see the game gone and end the session.
+            runtime.spawn_blocking(move || {
+                for game in table.processes().unwrap_or_default() {
+                    if process::is_game_process_name(&game.name)
+                        && let Err(error) = process::terminate(game.pid, Duration::from_secs(5))
+                    {
+                        log::error("Game", &format!("Could not stop {}", game.name), &error);
+                    }
+                }
+            });
+        }
+    }
+}
+
+/// The home's button: the action the view gives it (Play, Update, Retry update, Restore, Install
+/// game runtime, or the fix a problem turned it into).
+fn press_button(ui: &App, shared: &State) {
+    let view = home_view(&shared.borrow());
+    if view.primary_enabled {
+        home_action(ui, shared, view.action);
+    }
+}
+
+/// The page's primary step (Play, Update, Retry update, Restore, Install game runtime, the
+/// launcher update, Install of a new client).
 fn press_primary(ui: &App, shared: &State) {
     let install_offered = {
         let s = shared.borrow();

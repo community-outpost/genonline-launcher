@@ -296,10 +296,6 @@ msgstr "Diese Einstellung konnte nicht gespeichert werden. Details findest du im
 msgid "Easy Anti-Cheat install"
 msgstr "Easy-Anti-Cheat-Installation"
 
-#: src/main.rs
-msgid "Install {game}"
-msgstr "{game} installieren"
-
 #: src/main.rs src/text.rs
 msgid "Not available"
 msgstr "Nicht verfügbar"
@@ -307,10 +303,6 @@ msgstr "Nicht verfügbar"
 #: src/main.rs
 msgid "Running"
 msgstr "Läuft"
-
-#: src/main.rs
-msgid "{game} update"
-msgstr "{game}-Update"
 
 #: src/options_text.rs
 msgid "All present"
@@ -495,16 +487,8 @@ msgid "Already installed"
 msgstr "Bereits installiert"
 
 #: src/text.rs
-msgid "Also installs the Microsoft Visual C++ runtime"
-msgstr "Installiert auch die Microsoft-Visual-C++-Laufzeit"
-
-#: src/text.rs
 msgid "An interrupted update was undone. Try again."
 msgstr "Ein unterbrochenes Update wurde rückgängig gemacht. Versuche es erneut."
-
-#: src/text.rs
-msgid "An update was interrupted"
-msgstr "Ein Update wurde unterbrochen"
 
 #: src/text.rs
 msgid "Another update is being installed"
@@ -515,24 +499,16 @@ msgid "Another update is being installed."
 msgstr "Ein anderes Update wird gerade installiert."
 
 #: src/text.rs
-msgid "Another update is running"
-msgstr "Ein anderes Update läuft"
-
-#: src/text.rs
 msgid "Anti-cheat files missing"
 msgstr "Anti-Cheat-Dateien fehlen"
 
 #: src/text.rs
-msgid "Anti-cheat launcher missing"
-msgstr "Anti-Cheat-Starter fehlt"
+msgid "Anti-cheat · needs administrator"
+msgstr "Anti-Cheat · braucht Administratorrechte"
 
-#: src/text.rs
-msgid "Can't launch"
-msgstr "Start nicht möglich"
-
-#: src/text.rs
-msgid "Cancel download"
-msgstr "Download abbrechen"
+#: src/text.rs ui/screens/installer.slint ui/screens/launcher.slint ui/screens/library.slint ui/screens/options.slint
+msgid "Cancel"
+msgstr "Abbrechen"
 
 #: src/text.rs
 msgid "Cancelled."
@@ -549,6 +525,10 @@ msgstr "Abgebrochen. Die Visual-C++-Laufzeit wurde nicht installiert."
 #: src/text.rs
 msgid "Changed game files: {files}"
 msgstr "Geänderte Spieldateien: {files}"
+
+#: src/text.rs
+msgid "Checking anti-cheat"
+msgstr "Anti-Cheat wird geprüft"
 
 #: src/text.rs
 msgid "Checking for updates…"
@@ -591,10 +571,6 @@ msgid "Community Patch needs repair"
 msgstr "Community Patch muss repariert werden"
 
 #: src/text.rs
-msgid "Confirm the Windows prompt"
-msgstr "Bestätige die Windows-Abfrage"
-
-#: src/text.rs
 msgid "Connected"
 msgstr "Verbunden"
 
@@ -627,16 +603,8 @@ msgid "Downloading launcher update {version} · {percent}%"
 msgstr "Launcher-Update {version} wird geladen · {percent} %"
 
 #: src/text.rs
-msgid "Downloading the game runtime"
-msgstr "Spiel-Laufzeit wird geladen"
-
-#: src/text.rs
 msgid "Downloading · {percent}%"
 msgstr "Wird geladen · {percent}%"
-
-#: src/text.rs
-msgid "Downloading…"
-msgstr "Wird geladen…"
 
 #: src/text.rs
 msgid "Easy Anti-Cheat change failed"
@@ -645,10 +613,6 @@ msgstr "Easy-Anti-Cheat-Änderung fehlgeschlagen"
 #: src/text.rs
 msgid "Easy Anti-Cheat could not be installed"
 msgstr "Easy Anti-Cheat konnte nicht installiert werden"
-
-#: src/text.rs
-msgid "Easy Anti-Cheat is not installed"
-msgstr "Easy Anti-Cheat ist nicht installiert"
 
 #: src/text.rs
 msgid "Easy Anti-Cheat is up to date."
@@ -681,14 +645,6 @@ msgstr "Zugriff auf den Spielordner: {folders}"
 #: src/text.rs
 msgid "Game running"
 msgstr "Spiel läuft"
-
-#: src/text.rs
-msgid "Game runtime missing"
-msgstr "Spiel-Laufzeit fehlt"
-
-#: src/text.rs
-msgid "Game runtime outdated"
-msgstr "Spiel-Laufzeit veraltet"
 
 #: src/text.rs
 msgid "Generals Online for Generals"
@@ -751,18 +707,6 @@ msgid "Installing Easy Anti-Cheat…"
 msgstr "Easy Anti-Cheat wird installiert…"
 
 #: src/text.rs
-msgid "Installing game runtime"
-msgstr "Spiel-Laufzeit wird installiert"
-
-#: src/text.rs
-msgid "Installing it needs administrator permission."
-msgstr "Die Installation benötigt Administratorrechte."
-
-#: src/text.rs
-msgid "Installing update"
-msgstr "Update wird installiert"
-
-#: src/text.rs
 msgid "Installing…"
 msgstr "Wird installiert…"
 
@@ -771,8 +715,8 @@ msgid "Installs a small Windows service."
 msgstr "Installiert einen kleinen Windows-Dienst."
 
 #: src/text.rs
-msgid "Its record is unusable. Repair the game reinstalls the current release; the record is kept next to the game."
-msgstr "Sein Protokoll ist unbrauchbar. „Spiel reparieren“ installiert die aktuelle Version neu; das Protokoll bleibt neben dem Spiel erhalten."
+msgid "Keep playing"
+msgstr "Weiterspielen"
 
 #: src/text.rs
 msgid "Keep the launcher open until it is done"
@@ -789,6 +733,14 @@ msgstr "Launcher-Update fehlgeschlagen · Erneut versuchen"
 #: src/text.rs
 msgid "Launcher update {version} available · Restart to update"
 msgstr "Launcher-Update {version} verfügbar · Neu starten zum Aktualisieren"
+
+#: src/text.rs ui/screens/launcher.slint
+msgid "Live"
+msgstr "Live"
+
+#: src/text.rs
+msgid "Loading anti-cheat"
+msgstr "Anti-Cheat wird geladen"
 
 #: src/text.rs
 msgid "Locate Command & Conquer: Generals"
@@ -829,14 +781,6 @@ msgstr "Für Generals Online nicht installiert."
 #: src/text.rs
 msgid "Not installed. Setup will be downloaded when needed."
 msgstr "Nicht installiert. Das Setup wird bei Bedarf geladen."
-
-#: src/text.rs
-msgid "Offline"
-msgstr "Offline"
-
-#: src/text.rs
-msgid "Online play needs the anti-cheat service. Installing it asks for administrator permission."
-msgstr "Für Online-Spiele wird der Anti-Cheat-Dienst benötigt. Die Installation fragt nach Administratorrechten."
 
 #: src/text.rs
 msgid "Online services unavailable"
@@ -893,10 +837,6 @@ msgstr "Spiel reparieren"
 #: src/text.rs
 msgid "Repairing · {percent}%"
 msgstr "Reparatur · {percent}%"
-
-#: src/text.rs ui/screens/options.slint
-msgid "Repairing…"
-msgstr "Repariere…"
 
 #: src/text.rs
 msgid "Restart Windows to finish Easy Anti-Cheat setup."
@@ -963,10 +903,6 @@ msgid "Select the Zero Hour folder, not a drive root."
 msgstr "Wähle den Zero-Hour-Ordner, nicht das Laufwerk selbst."
 
 #: src/text.rs
-msgid "Server unavailable"
-msgstr "Server nicht erreichbar"
-
-#: src/text.rs
 msgid "Setup can't fix these. Verify the game files in Steam or the EA app."
 msgstr "Die Einrichtung kann sie nicht reparieren. Überprüfe die Spieldateien in Steam oder der EA App."
 
@@ -983,28 +919,40 @@ msgid "Skipped"
 msgstr "Übersprungen"
 
 #: src/text.rs
+msgid "Starting"
+msgstr "Startet"
+
+#: src/text.rs
 msgid "Starting the download…"
 msgstr "Download wird gestartet…"
+
+#: src/text.rs
+msgid "Still starting"
+msgstr "Startet noch"
+
+#: src/text.rs
+msgid "Stop"
+msgstr "Beenden"
+
+#: src/text.rs
+msgid "Stop now"
+msgstr "Jetzt beenden"
 
 #: src/text.rs ui/screens/installer.slint
 msgid "Switch on at least one game to continue."
 msgstr "Schalte mindestens ein Spiel ein, um fortzufahren."
+
+#: src/text.rs ui/screens/launcher.slint
+msgid "Test"
+msgstr "Test"
 
 #: src/text.rs
 msgid "Test data folder"
 msgstr "Testdatenordner"
 
 #: src/text.rs
-msgid "The Community Patch file is not a published release. Repairing the installation restores it."
-msgstr "Die Community-Patch-Datei ist kein veröffentlichter Stand. Eine Reparatur der Installation stellt ihn wieder her."
-
-#: src/text.rs
-msgid "The Community Patch is missing. Repairing the installation restores it."
-msgstr "Der Community Patch fehlt. Eine Reparatur der Installation stellt ihn wieder her."
-
-#: src/text.rs
-msgid "The Easy Anti-Cheat files are not in the game folder. Repairing the installation restores them."
-msgstr "Die Easy-Anti-Cheat-Dateien fehlen im Spielordner. Eine Reparatur der Installation stellt sie wieder her."
+msgid "The Community Patch file is not a published release"
+msgstr "Die Community-Patch-Datei ist kein veröffentlichter Stand"
 
 #: src/text.rs
 msgid "The Easy Anti-Cheat setup could not be downloaded. Check your connection and try again."
@@ -1059,20 +1007,12 @@ msgid "The interrupted update cannot be undone"
 msgstr "Das unterbrochene Update kann nicht rückgängig gemacht werden"
 
 #: src/text.rs
-msgid "The launcher checks again every few seconds and continues when it is done."
-msgstr "Der Launcher prüft alle paar Sekunden erneut und macht weiter, sobald es fertig ist."
-
-#: src/text.rs
 msgid "The launcher restarts when it is done"
 msgstr "Der Launcher startet danach neu"
 
 #: src/text.rs
 msgid "The runtime cannot be changed while the game runs or an update is being installed."
 msgstr "Die Laufzeit kann nicht geändert werden, solange das Spiel läuft oder ein Update installiert wird."
-
-#: src/text.rs
-msgid "The server did not answer and the launcher retries automatically. Play offline starts the game without Easy Anti-Cheat."
-msgstr "Der Server hat nicht geantwortet, der Launcher versucht es automatisch erneut. „Offline spielen“ startet das Spiel ohne Easy Anti-Cheat."
 
 #: src/text.rs
 msgid "The service check timed out. Reopen Options to retry."
@@ -1123,14 +1063,6 @@ msgid "Update"
 msgstr "Aktualisieren"
 
 #: src/text.rs
-msgid "Update and play"
-msgstr "Update und spielen"
-
-#: src/text.rs
-msgid "Update available"
-msgstr "Update verfügbar"
-
-#: src/text.rs
 msgid "Update available · {size} MB"
 msgstr "Update verfügbar · {size} MB"
 
@@ -1175,6 +1107,10 @@ msgid "Waiting for permission"
 msgstr "Warte auf Freigabe"
 
 #: src/text.rs
+msgid "Waiting for the game window"
+msgstr "Warte auf das Spielfenster"
+
+#: src/text.rs
 msgid "Windows must restart before {component} protected play is available. Restart Windows, then reopen Generals Online."
 msgstr "Windows muss neu gestartet werden, bevor das Spielen mit {component} möglich ist. Starte Windows neu und öffne Generals Online erneut."
 
@@ -1185,10 +1121,6 @@ msgstr "Windows-Registrierung"
 #: src/text.rs
 msgid "Working…"
 msgstr "Wird ausgeführt…"
-
-#: src/text.rs
-msgid "You can still play. The launcher checks again after the game closes."
-msgstr "Du kannst trotzdem spielen. Der Launcher prüft nach dem Beenden des Spiels erneut."
 
 #: src/text.rs
 msgid "Zero Hour folder is protected: INI fix skipped"
@@ -1203,12 +1135,20 @@ msgid "Zero Hour needs the Microsoft Visual C++ runtime (x86)."
 msgstr "Zero Hour benötigt die Microsoft-Visual-C++-Laufzeit (x86)."
 
 #: src/text.rs
+msgid "{game} closes without saving, an online match is lost"
+msgstr "{game} wird ohne Speichern geschlossen, ein Online-Match geht verloren"
+
+#: src/text.rs
+msgid "{game} is running · Stop asks first"
+msgstr "{game} läuft · Beenden fragt vorher nach"
+
+#: src/text.rs
 msgid "{item} could not be installed: {message}"
 msgstr "{item} konnte nicht installiert werden: {message}"
 
 #: src/text.rs
-msgid "{name} was not found in the game folder. Game updates are not part of this build yet."
-msgstr "{name} wurde im Spielordner nicht gefunden. Spiel-Updates sind in diesem Build noch nicht enthalten."
+msgid "{name} was not found in the game folder."
+msgstr "{name} wurde im Spielordner nicht gefunden."
 
 #: src/text.rs
 msgid "{received} of {total} MB"
@@ -1294,10 +1234,6 @@ msgstr "In den Spiel-Client eingebaut. Es wird nichts zusätzlich installiert."
 #: ui/screens/installer.slint
 msgid "CHOOSE YOUR ANTI-CHEAT"
 msgstr "WÄHLE DEIN ANTI-CHEAT"
-
-#: ui/screens/installer.slint ui/screens/library.slint ui/screens/options.slint
-msgid "Cancel"
-msgstr "Abbrechen"
 
 #: ui/screens/installer.slint
 msgid "Change folder…"
@@ -1557,10 +1493,6 @@ msgid "All patch notes"
 msgstr "Alle Patchnotizen"
 
 #: ui/screens/launcher.slint
-msgid "Available when the update finishes"
-msgstr "Verfügbar, wenn das Update fertig ist"
-
-#: ui/screens/launcher.slint
 msgid "Coming soon"
 msgstr "Demnächst"
 
@@ -1587,10 +1519,6 @@ msgstr "Zu Zero Hour"
 #: ui/screens/launcher.slint
 msgid "Join us on Discord"
 msgstr "Tritt uns auf Discord bei"
-
-#: ui/screens/launcher.slint
-msgid "Live"
-msgstr "Live"
 
 #: ui/screens/launcher.slint ui/screens/library.slint
 msgid "Maps"
@@ -1623,10 +1551,6 @@ msgstr "Einstellungen für Generals und Zero Hour"
 #: ui/screens/launcher.slint
 msgid "Tasks"
 msgstr "Aufgaben"
-
-#: ui/screens/launcher.slint
-msgid "Test"
-msgstr "Test"
 
 #: ui/screens/launcher.slint
 msgid "What's new in {}"
@@ -1933,6 +1857,10 @@ msgstr "Installation reparieren"
 #: ui/screens/options.slint
 msgid "Repair map cache"
 msgstr "Kartencache reparieren"
+
+#: ui/screens/options.slint
+msgid "Repairing…"
+msgstr "Repariere…"
 
 #: ui/screens/options.slint
 msgid "Reset"

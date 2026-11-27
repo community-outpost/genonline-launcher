@@ -207,10 +207,12 @@ impl Rt {
     }
 }
 
-/// The failure the home reports in its notice area.
+/// The failure the home reports on the line under the button.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Fail {
     None,
+    /// The Easy Anti-Cheat bootstrapper refused the client (its log).
+    Anticheat,
     /// The launch failed with an operating system message of a few lines.
     Launch,
     /// A launch failure long enough to scroll the notice area.
@@ -224,6 +226,10 @@ impl Fail {
         let spawn = |detail: &str| LaunchError::Spawn(std::io::Error::other(detail.to_owned()));
         match self {
             Self::None => None,
+            Self::Anticheat => Some(text::HomeError::anticheat(
+                210,
+                "Unrecognized game client. Cannot continue.",
+            )),
             Self::Launch => Some(text::HomeError::launch(
                 &spawn(
                     "The requested operation requires elevation. (os error 740) while starting C:\\Demo\\Zero Hour (screenshot fixture)\\GeneralsOnlineZH_60.exe",
@@ -279,6 +285,8 @@ impl Net {
         page.reduce(Event::Entered {
             game_running: self == Self::Running,
         });
+        // The launcher's own release check answers first in the app: this launcher is current.
+        page.reduce(Event::LauncherChecked(None));
         match self {
             Self::Online => {
                 page.reduce(Event::StatsSucceeded {
@@ -319,6 +327,8 @@ pub struct HomeFixture {
     pub launcher_update: Notice,
     /// The patch notes feature switch forced on.
     pub patch_notes: bool,
+    /// The game was started and its window is not visible yet (with `Net::Running`).
+    pub starting: Option<text::Starting>,
 }
 
 impl HomeFixture {
@@ -336,6 +346,7 @@ impl HomeFixture {
             client_installed: true,
             launcher_update: Notice::None,
             patch_notes: false,
+            starting: None,
         }
     }
 
@@ -391,6 +402,11 @@ impl HomeFixture {
                 eac_busy: matches!(self.eac, Eac::Busy),
                 eac_error: None,
                 error: error.as_ref(),
+                game: "Zero Hour",
+                release: home.release.as_deref(),
+                test_channel: false,
+                starting: self.starting,
+                stop_armed: false,
             },
             self.language,
         )
@@ -414,40 +430,21 @@ pub fn apply_home(app: &App, fixture: &HomeFixture) -> MainPage {
     app.set_patch_warn(view.patch.warn);
     app.set_runtime_value(view.runtime.value.into());
     app.set_runtime_warn(view.runtime.warn);
-    app.set_bar_title(view.bar_title.into());
-    app.set_bar_detail(view.bar_detail.into());
     app.set_progress(view.progress.unwrap_or(-1.0));
     app.set_play_text(view.primary.into());
     app.set_can_play(view.primary_enabled);
-    app.set_secondary_text(view.secondary.into());
-    app.set_secondary_enabled(view.secondary_enabled);
-    app.set_cancel_available(view.cancel);
-    let notice = view.notice;
-    app.set_notice_tone(notice.as_ref().map_or("muted", |n| n.tone).into());
-    app.set_notice_icon(notice.as_ref().map_or("info", |n| n.icon).into());
-    app.set_notice_title(
-        notice
-            .as_ref()
-            .map(|n| n.title.clone())
+    app.set_play_style(view.style.into());
+    app.set_play_spinner(view.spinner);
+    app.set_status_line(view.line.into());
+    app.set_status_tone(view.tone.into());
+    let link = view.link;
+    app.set_status_link_text(
+        link.as_ref()
+            .map(|link| link.label.clone())
             .unwrap_or_default()
             .into(),
     );
-    app.set_notice_body(
-        notice
-            .as_ref()
-            .map(|n| n.body.clone())
-            .unwrap_or_default()
-            .into(),
-    );
-    let action = notice.and_then(|n| n.action);
-    app.set_notice_action_text(
-        action
-            .as_ref()
-            .map(|a| a.label.clone())
-            .unwrap_or_default()
-            .into(),
-    );
-    app.set_notice_action_enabled(action.is_none_or(|a| a.enabled));
+    app.set_status_link_enabled(link.is_some_and(|link| link.enabled));
 
     app.set_game_running(page.game_running);
     app.set_launcher_update_text(

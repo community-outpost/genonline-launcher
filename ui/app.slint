@@ -121,23 +121,16 @@ export component App inherits Window {
     in property <bool> eac-action-enabled;
     in property <string> eac-message;
     in property <bool> eac-message-error;
-    // Play bar, end column: the update state (title and progress detail), the primary button's
-    // progress (0..1, hidden below 0), the secondary action and whether it is "Cancel download", the
-    // Options button and the patch notes (with the release they describe).
-    in property <string> bar-title;
-    in property <string> bar-detail;
-    // The notice area of the home: tone muted | tan | danger, icon info | alert, the message and an
-    // optional button (empty text: none).
-    in property <string> notice-tone: "muted";
-    in property <string> notice-icon: "info";
-    in property <string> notice-title;
-    in property <string> notice-body;
-    in property <string> notice-action-text;
-    in property <bool> notice-action-enabled: true;
+    // The home's one status place: the button's fill (0..1, hidden below 0), its style (play | go
+    // | stop | danger) and spinner, the one line under it with its tone (muted | tan | danger) and the
+    // link at its end (empty text: none).
     in property <float> progress: -1;
-    in property <string> secondary-text;
-    in property <bool> secondary-enabled;
-    in property <bool> cancel-available;
+    in property <string> play-style: "play";
+    in property <bool> play-spinner;
+    in property <string> status-line;
+    in property <string> status-tone: "muted";
+    in property <string> status-link-text;
+    in property <bool> status-link-enabled;
     in property <bool> options-enabled: true;
     // The patch notes feature switch (`PATCH_NOTES_ENABLED` in `src/main_page.rs`): off hides the
     // header tab and the home card.
@@ -191,7 +184,7 @@ export component App inherits Window {
     // Install or repair the anti-cheat service (elevated, user click only).
     callback eac-action();
     // The button of the notice area.
-    callback notice-action();
+    callback status-link();
     // Download, verify and run the launcher Setup (user click only).
     callback launcher-update();
 
@@ -288,18 +281,13 @@ export component App inherits Window {
         eac-action-enabled: root.eac-action-enabled;
         eac-message: root.eac-message;
         eac-message-error: root.eac-message-error;
-        bar-title: root.bar-title;
-        bar-detail: root.bar-detail;
-        notice-tone: root.notice-tone;
-        notice-icon: root.notice-icon;
-        notice-title: root.notice-title;
-        notice-body: root.notice-body;
-        notice-action-text: root.notice-action-text;
-        notice-action-enabled: root.notice-action-enabled;
         progress: root.progress;
-        secondary-text: root.secondary-text;
-        secondary-enabled: root.secondary-enabled;
-        cancel-available: root.cancel-available;
+        play-style: root.play-style;
+        play-spinner: root.play-spinner;
+        status-line: root.status-line;
+        status-tone: root.status-tone;
+        status-link-text: root.status-link-text;
+        status-link-enabled: root.status-link-enabled;
         options-enabled: root.options-enabled;
         generals-offered: root.generals-offered;
         patch-notes-enabled: root.patch-notes-enabled;
@@ -323,7 +311,7 @@ export component App inherits Window {
         channel-changed(index) => { root.channel-changed(index); }
         options-opened => { root.options-opened(); }
         eac-action => { root.eac-action(); }
-        notice-action => { root.notice-action(); }
+        status-link => { root.status-link(); }
         launcher-update => { root.launcher-update(); }
     }
 

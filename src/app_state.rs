@@ -1612,8 +1612,8 @@ impl GameMonitor {
         }
     }
 
-    /// One poll; returns whether the game counts as running.
-    pub fn poll(&self) -> bool {
+    /// One poll: idle, starting (no game window yet) or running.
+    pub fn poll(&self) -> process::GameState {
         self.lock().poll(self.table.as_ref())
     }
 
@@ -3079,14 +3079,14 @@ mod tests {
         let exited = Arc::new(AtomicBool::new(false));
         let spawner = RecordingSpawner(exited.clone(), Default::default());
         let monitor = GameMonitor::new(Arc::new(NoProcesses));
-        assert!(!monitor.poll());
+        assert!(!monitor.poll().running());
         monitor.launch(&plan, &spawner).unwrap();
         assert_eq!(spawner.1.borrow().len(), 1);
-        assert!(monitor.poll());
+        assert!(monitor.poll().running());
         exited.store(true, Ordering::SeqCst);
-        assert!(monitor.poll());
-        assert!(monitor.poll());
-        assert!(!monitor.poll(), "three quiet polls end the session");
+        assert!(monitor.poll().running());
+        assert!(monitor.poll().running());
+        assert!(!monitor.poll().running(), "three quiet polls end the session");
     }
 
     #[test]

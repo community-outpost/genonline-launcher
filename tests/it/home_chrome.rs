@@ -308,7 +308,7 @@ fn the_client_selector_sits_above_play_and_opens_the_client_menu() {
     assert_eq!((size.width, size.height), (200., 52.));
     // Centred with Play under the radar: the pair is 400 px wide on the 636 px radar side.
     assert_eq!(at.x, RAIL + 412. + (636. - 400.) / 2.);
-    assert_eq!(at.y + size.height, 700. - 40., "40 px over the bottom edge");
+    assert_eq!(at.y + size.height, 700. - 80., "80 px over the bottom edge");
     let picked = Rc::new(std::cell::RefCell::new(Vec::new()));
     let log = picked.clone();
     app.on_channel_changed(move |index| log.borrow_mut().push(index));
@@ -349,12 +349,13 @@ fn the_client_selector_sits_above_play_and_opens_the_client_menu() {
     click(&app, 700., 300.);
     assert!(elements(&app, AccessibleRole::Button, "Live").is_empty());
 
-    // The secondary action stays visible beside Play.
+    // The link at the end of the line stays visible under the buttons.
     let offline = Rc::new(Cell::new(0));
     let counter = offline.clone();
-    app.on_secondary_action(move || counter.set(counter.get() + 1));
-    app.set_secondary_text("Play offline".into());
-    app.set_secondary_enabled(true);
+    app.on_status_link(move || counter.set(counter.get() + 1));
+    app.set_status_line("Update available \u{b7} 179.2 MB".into());
+    app.set_status_link_text("Play offline".into());
+    app.set_status_link_enabled(true);
     slint::platform::update_timers_and_animations();
     let link = element(&app, AccessibleRole::Button, "Play offline");
     assert!(
@@ -369,8 +370,8 @@ fn the_client_selector_sits_above_play_and_opens_the_client_menu() {
 #[test]
 fn the_home_has_no_install_status_lines() {
     let app = home();
-    // Healthy or not, the install facts are not listed on the home: a problem is the notice's
-    // job (with its button), and Options > Troubleshooting has the details.
+    // Healthy or not, the install facts are not listed on the home: a problem turns the Play
+    // button into its fix, and Options > Troubleshooting has the details.
     app.set_anticheat_value("Not installed".into());
     app.set_anticheat_warn(true);
     app.set_patch_value("Missing \u{b7} repair".into());
@@ -416,32 +417,34 @@ fn the_panel_moves_to_the_end_side_in_a_right_to_left_language() {
 }
 
 #[test]
-fn the_notice_button_calls_back() {
+fn the_line_under_play_is_the_only_status_and_its_link_calls_back() {
     let app = home();
     let presses = Rc::new(Cell::new(0));
     let counter = presses.clone();
-    app.on_notice_action(move || counter.set(counter.get() + 1));
-    // No notice: nothing is shown in the area.
+    app.on_status_link(move || counter.set(counter.get() + 1));
+    // No link: only the line.
+    app.set_play_text("Play".into());
+    app.set_status_line("Launch failed: the anti-cheat service did not start".into());
+    app.set_status_tone("danger".into());
+    slint::platform::update_timers_and_animations();
     assert!(elements(&app, AccessibleRole::Button, "Repair").is_empty());
 
-    app.set_notice_tone("danger".into());
-    app.set_notice_icon("alert".into());
-    app.set_notice_title("Anti-cheat launcher missing".into());
-    app.set_notice_body("EAC_LaunchGeneralsOnline.exe was not found in the game folder.".into());
-    app.set_notice_action_text("Repair".into());
+    app.set_status_link_text("Repair".into());
+    app.set_status_link_enabled(true);
     slint::platform::update_timers_and_animations();
-    let button = element(&app, AccessibleRole::Button, "Repair");
-    let (at, size) = (button.absolute_position(), button.size());
+    let play = element(&app, AccessibleRole::Button, "Play");
+    let link = element(&app, AccessibleRole::Button, "Repair");
+    let (at, size) = (link.absolute_position(), link.size());
     assert!(
-        at.x >= RAIL + 32. && at.x + size.width <= RAIL + 412.,
-        "{at:?} {size:?}"
+        at.y > play.absolute_position().y + play.size().height,
+        "under Play: {at:?} {size:?}"
     );
-    let (x, y) = centre(&button);
+    let (x, y) = centre(&link);
     click(&app, x, y);
     assert_eq!(presses.get(), 1);
 
-    // Disabled: the button does not call back.
-    app.set_notice_action_enabled(false);
+    // Disabled: the link does not call back.
+    app.set_status_link_enabled(false);
     slint::platform::update_timers_and_animations();
     click(&app, x, y);
     assert_eq!(presses.get(), 1);

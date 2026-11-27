@@ -8,7 +8,6 @@ import { ProgressRing } from "../components/ring.slint";
 import { TaskRow } from "../types.slint";
 import { Chrome, DragArea, TextFocus, TitleBar } from "../components/window.slint";
 import { Prefs } from "../state.slint";
-import { Autoscroller } from "../components/autoscroll.slint";
 import { OptionsView } from "options.slint";
 import { LibraryView } from "library.slint";
 import { ModsView } from "mods.slint";
@@ -431,144 +430,6 @@ component DiscordPill inherits Rectangle {
     }
 }
 
-component LauncherUpdateNotice inherits Rectangle {
-    in property <string> text;
-    in property <bool> enabled;
-    // The widest the pill may be: the message is never cut, so it gets the whole radar side.
-    in property <length> limit: 520px;
-    callback clicked();
-    private property <bool> lit: touch.has-hover && root.enabled;
-    width: min(row.preferred-width + 28px, root.limit);
-    height: Theme.pill-height;
-    border-radius: Theme.pill-height / 2;
-    background: root.lit ? Theme.tan-14 : Theme.panel.with-alpha(0.88);
-    border-width: 1px;
-    border-color: root.lit ? Theme.tan : Theme.tan-ring;
-    accessible-role: button;
-    accessible-label: root.text;
-    accessible-enabled: root.enabled;
-    accessible-action-default => { if (root.enabled) { root.clicked(); } }
-    animate background, border-color { duration: Theme.duration-fast; }
-    row := IconLabel {
-        x: 14px;
-        width: parent.width - 28px;
-        icon: root.enabled ? "download" : "refresh";
-        icon-size: 14px;
-        tint: Theme.tan;
-        text: root.text;
-        font-size: 12px;
-        font-weight: 700;
-    }
-    touch := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: root.enabled ? pointer : default;
-        clicked => { root.clicked(); }
-    }
-}
-
-// The notice area: one message with an icon, a title, a body that wraps over as many lines as it
-// needs and an optional button under it. A message longer than the area scrolls (mouse wheel, a
-// thin bar at the end edge); nothing is ever cut off. The wrapping texts sit in one-child
-// layouts, which measure them right, and everything below follows their heights.
-component NoticeArea inherits Rectangle {
-    in property <string> tone: "muted";
-    in property <string> icon: "info";
-    in property <string> title;
-    in property <string> body;
-    in property <string> action-text;
-    in property <bool> action-enabled: true;
-    callback action();
-    private property <color> accent: root.tone == "danger" ? Theme.danger-text : root.tone == "tan" ? Theme.tan : Theme.text;
-    // The icon column, and the room kept free at the end edge for the scroll bar.
-    private property <length> indent: 26px;
-    private property <length> bar-room: 10px;
-    private property <length> inner: root.width - root.bar-room;
-    private property <length> body-y: title-box.height + (root.body == "" ? 0px : 4px);
-    private property <length> button-y: root.body-y + (root.body == "" ? 0px : body-box.height) + 12px;
-    private property <length> content: root.action-text == "" ? root.button-y - 12px : root.button-y + 32px;
-    private property <bool> overflows: root.content > root.height + 1px;
-    clip: true;
-    Autoscroller {
-        area-x: flick.absolute-position.x;
-        area-y: flick.absolute-position.y;
-        area-width: flick.width;
-        area-height: flick.height;
-        viewport-height: flick.viewport-height;
-        viewport-y <=> flick.viewport-y;
-    }
-    flick := Flickable {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        content-width: self.width;
-        content-height: max(root.content, self.height);
-        Icon {
-            x: Locale.start-x(0px, self.width, root.inner);
-            y: 2px;
-            name: root.icon;
-            size: 16px;
-            tint: root.accent;
-        }
-        title-box := HorizontalLayout {
-            x: 0px;
-            y: 0px;
-            width: root.inner;
-            height: self.preferred-height;
-            padding-left: Locale.left(root.indent, 0px);
-            padding-right: Locale.right(root.indent, 0px);
-            Text {
-                text: root.title;
-                wrap: word-wrap;
-                horizontal-alignment: Locale.start;
-                color: root.accent;
-                font-size: 13px;
-                font-weight: 700;
-            }
-        }
-        body-box := HorizontalLayout {
-            x: 0px;
-            y: root.body-y;
-            width: root.inner;
-            height: root.body == "" ? 0px : self.preferred-height;
-            padding-left: Locale.left(root.indent, 0px);
-            padding-right: Locale.right(root.indent, 0px);
-            Text {
-                text: root.body;
-                wrap: word-wrap;
-                horizontal-alignment: Locale.start;
-                color: root.tone == "danger" ? Theme.danger-text.with-alpha(0.85) : Theme.muted;
-                font-size: 13px;
-            }
-        }
-        if root.action-text != "": GoButton {
-            x: Locale.start-x(root.indent, self.width, root.inner);
-            y: root.button-y;
-            width: self.preferred-width;
-            text: root.action-text;
-            kind: "outline";
-            compact: true;
-            enabled: root.action-enabled;
-            clicked => { root.action(); }
-        }
-    }
-    if root.overflows: Rectangle {
-        x: Locale.end-x(0px, self.width, parent.width);
-        y: 0px;
-        width: 4px;
-        height: parent.height;
-        border-radius: 2px;
-        background: Theme.line.with-alpha(0.3);
-        Rectangle {
-            width: parent.width;
-            border-radius: parent.border-radius;
-            background: Theme.empty.with-alpha(0.65);
-            height: max(24px, parent.height * flick.height / flick.content-height);
-            y: (parent.height - self.height) * (-flick.content-y) / max(1px, flick.content-height - flick.height);
-        }
-    }
-}
-
 // The patch notes as a card with a timeline: the release the notes describe, and a link to all of
 // them. It is the card of the home's start column, under the live pill.
 component NotesCard inherits Rectangle {
@@ -640,7 +501,7 @@ component NotesCard inherits Rectangle {
 }
 
 // The start-side column of the home, laid straight over the hero (no ground of its own): the
-// game's big name, the live pill, the notice area and the patch notes card.
+// game's big name, the live pill and the patch notes card. Status is on the Play button only.
 component HomePanel inherits Rectangle {
     // The start gutter; the end side keeps 12 px.
     in property <length> gutter: 32px;
@@ -653,12 +514,6 @@ component HomePanel inherits Rectangle {
     in property <int> lobbies;
     in property <string> home-note;
     in property <bool> checking;
-    in property <string> notice-tone: "muted";
-    in property <string> notice-icon: "info";
-    in property <string> notice-title;
-    in property <string> notice-body;
-    in property <string> notice-action-text;
-    in property <bool> notice-action-enabled: true;
     // The patch notes card: shown when there is a release to describe.
     in property <bool> notes-visible;
     in property <string> notes-release;
@@ -667,14 +522,9 @@ component HomePanel inherits Rectangle {
     in property <int> game;
     in property <bool> supported: true;
     callback play-zero-hour();
-    callback notice-action();
     callback open-notes();
-    // The notice starts under the live pill (or where the pill would be, without one).
-    private property <length> notice-y: root.pill-visible ? 132px : 92px;
-    // With the patch notes card the notice keeps a part of the column and the card the rest.
-    private property <length> notice-height: root.notes-visible
-        ? min(150px, max(0px, root.bottom-limit - root.notice-y - 120px))
-        : max(0px, root.bottom-limit - root.notice-y);
+    // The patch notes card starts under the live pill (or where the pill would be, without one).
+    private property <length> notes-y: root.pill-visible ? 132px : 92px;
     // Where the content ends (set by the owner: above the bottom edge of the hero).
     in property <length> bottom-limit;
     // The game's name (a product name, not translated), big, and under it "Coming soon" for a game
@@ -740,22 +590,9 @@ component HomePanel inherits Rectangle {
         note: root.home-note;
         checking: root.checking;
     }
-    if root.notice-title != "" && root.supported: NoticeArea {
-        x: Locale.start-x(root.gutter, self.width, parent.width);
-        y: root.notice-y;
-        width: root.inner;
-        height: root.notice-height;
-        tone: root.notice-tone;
-        icon: root.notice-icon;
-        title: root.notice-title;
-        body: root.notice-body;
-        action-text: root.notice-action-text;
-        action-enabled: root.notice-action-enabled;
-        action => { root.notice-action(); }
-    }
     if root.notes-visible && root.supported: NotesCard {
         x: Locale.start-x(root.gutter, self.width, parent.width);
-        y: root.notice-title != "" ? root.notice-y + root.notice-height + 12px : root.notice-y;
+        y: root.notes-y;
         width: root.inner;
         limit: max(0px, root.bottom-limit - self.y);
         release: root.notes-release;
@@ -938,36 +775,97 @@ component ClientMenu inherits Rectangle {
     }
 }
 
-// The Play button: one flat tan slab (the only tan element when the game is ready), the surface
-// colour with a dim label when it is disabled, never tan then.
+// The home's one status place: the button always shows the next step. `style` is play (tan, with
+// the play triangle), go (tan: a fix or another step), stop (the running game) or danger (the stop
+// question); while something downloads or installs the
+// button fills with the progress, and while the game starts it shows a spinner.
 component PlayButton inherits Rectangle {
     in property <string> text;
     in property <bool> enabled;
+    in property <string> style: "play";
+    in property <float> progress: -1;
+    in property <bool> spinner;
     callback clicked();
     private property <bool> lit: touch.has-hover && root.enabled;
+    private property <bool> filling: root.progress >= 0;
+    private property <string> label: root.text.to-uppercase();
+    // Long German labels step down so they stay inside the button.
+    private property <length> label-size: root.text.character-count > 12 ? 15px : 18px;
+    private property <length> label-tracking: Theme.tracking(root.text.character-count > 12 ? 0.4px : 0.8px);
+    private property <color> ink: root.filling ? Theme.sand
+        : root.style == "stop" || root.style == "danger" ? Theme.text
+        : root.enabled ? Theme.ink : Theme.empty;
     width: 192px;
     height: 52px;
     border-radius: 4px;
-    background: !root.enabled ? Theme.surface : root.lit ? Theme.sand : Theme.tan;
+    clip: true;
+    background: root.filling ? #3A3020
+        : root.style == "stop" ? (root.lit ? #4A5C60 : #3A4A4E)
+        : root.style == "danger" ? (root.lit ? Theme.danger.brighter(0.15) : Theme.danger)
+        : !root.enabled ? Theme.surface : root.lit ? Theme.sand : Theme.tan;
     accessible-role: button;
     accessible-label: root.text;
     accessible-enabled: root.enabled;
     accessible-action-default => { root.clicked(); }
     animate background { duration: Theme.duration-fast; }
+    // The progress: a tan fill from the start edge, the label in ink over it and in sand beside it.
+    if root.filling: fill := Rectangle {
+        x: Locale.start-x(0px, self.width, parent.width);
+        width: parent.width * clamp(root.progress, 0, 1);
+        background: Theme.tan;
+        clip: true;
+        animate width { duration: Theme.duration-fast; }
+        Text {
+            x: Locale.rtl ? self.width - parent.width - (root.width - parent.width) : 0px;
+            width: root.width;
+            height: root.height;
+            text: root.label;
+            color: Theme.ink;
+            font-size: root.label-size;
+            font-weight: 700;
+            letter-spacing: root.label-tracking;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
     Rectangle {
         y: touch.pressed && root.enabled ? 1px : 0px;
         IconLabel {
             spacing: 10px;
-            icon: "play";
+            icon: root.style == "play" && !root.filling && !root.spinner ? "play" : "";
             icon-size: 20px;
-            tint: root.enabled ? Theme.ink : Theme.empty;
-            text: root.text.to-uppercase();
-            text-color: root.enabled ? Theme.ink : Theme.empty;
-            // Long German labels step down so they stay inside the button.
-            font-size: root.text.character-count > 12 ? 15px : 18px;
+            tint: root.ink;
+            text: root.label;
+            text-color: root.ink;
+            font-size: root.label-size;
             font-weight: 700;
-            letter-spacing: Theme.tracking(root.text.character-count > 12 ? 0.4px : 0.8px);
+            letter-spacing: root.label-tracking;
+            // Over the fill the ink copy above shows instead.
+            opacity: root.filling ? 0 : 1;
         }
+        if root.filling: Text {
+            width: root.width;
+            height: root.height;
+            text: root.label;
+            color: Theme.sand;
+            font-size: root.label-size;
+            font-weight: 700;
+            letter-spacing: root.label-tracking;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+    // Starting: a turning arrow at the start edge (it only redraws while it shows).
+    if root.spinner: Icon {
+        x: Locale.start-x(18px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        name: "refresh";
+        size: 18px;
+        tint: root.ink;
+        transform-rotation: (animation-tick() / 1s) * 300deg;
+        accessible-role: none;
     }
     // The ring marks keyboard focus only (Tab), not the focus a click leaves behind.
     private property <bool> keyboard-focus;
@@ -1001,51 +899,6 @@ component PlayButton inherits Rectangle {
                 focus.focus();
                 root.clicked();
             }
-        }
-    }
-}
-
-// The pill under the van on the radar: the state ("Ready to play", "Updating Zero Hour 45%") and
-// under it a detail ("1.2 of 2.6 GB, about 3 minutes left").
-component RadarLabel inherits Rectangle {
-    in property <string> title;
-    // The percentage after the title, in tan; empty for none.
-    in property <string> percent;
-    in property <string> detail;
-    // The width of the lines, from hidden twins (the visible ones sit in layouts).
-    m-title := Text { visible: false; text: root.title + " " + root.percent; font-size: 14px; font-weight: 700; }
-    m-detail := Text { visible: false; text: root.detail; font-size: 12px; }
-    width: max(m-title.preferred-width, m-detail.preferred-width) + 36px;
-    height: 12px + 20px + (root.detail != "" ? 17px : 0px);
-    border-radius: min(self.height / 2, 24px);
-    background: Theme.radar-pill;
-    VerticalLayout {
-        padding-top: 6px;
-        padding-bottom: 6px;
-        alignment: center;
-        HorizontalLayout {
-            alignment: center;
-            spacing: 6px;
-            Text {
-                text: root.title;
-                color: Theme.text;
-                font-size: 14px;
-                font-weight: 700;
-                vertical-alignment: center;
-            }
-            if root.percent != "": Text {
-                text: root.percent;
-                color: Theme.tan;
-                font-size: 14px;
-                font-weight: 700;
-                vertical-alignment: center;
-            }
-        }
-        if root.detail != "": Text {
-            text: root.detail;
-            color: Theme.pill-text;
-            font-size: 12px;
-            horizontal-alignment: center;
         }
     }
 }
@@ -1237,24 +1090,17 @@ export component LauncherScreen inherits FocusScope {
     in property <bool> eac-action-enabled;
     in property <string> eac-message;
     in property <bool> eac-message-error;
-    // Play bar, end column: the update state (a title) and under it the progress detail, else the
-    // secondary action. Messages are not here: they go to the notice area of the panel.
-    in property <string> bar-title;
-    in property <string> bar-detail;
-    // The notice area: tone muted | tan | danger, the icon (info | alert), the message and an
-    // optional button (empty text: none).
-    in property <string> notice-tone: "muted";
-    in property <string> notice-icon: "info";
-    in property <string> notice-title;
-    in property <string> notice-body;
-    in property <string> notice-action-text;
-    in property <bool> notice-action-enabled: true;
-    // The primary button's progress (0..1, hidden below 0) and the secondary action.
+    // The one status place (design "Launcher home, one status place"): the Play button shows the
+    // next step, with its fill (0..1, hidden below 0), style (play | go | stop | danger) and spinner; one
+    // line under it says why or how far along it is, in its tone (muted | tan | danger), with an
+    // optional link at its end (empty text: none).
     in property <float> progress: -1;
-    in property <string> secondary-text;
-    in property <bool> secondary-enabled;
-    // The secondary action is "Cancel download" (offered on hover of the progress button).
-    in property <bool> cancel-available;
+    in property <string> play-style: "play";
+    in property <bool> play-spinner;
+    in property <string> status-line;
+    in property <string> status-tone: "muted";
+    in property <string> status-link-text;
+    in property <bool> status-link-enabled;
     in property <bool> options-enabled: true;
     // Off hides the Generals tile of the rail (`app_state::GENERALS_ENABLED`).
     in property <bool> generals-offered: true;
@@ -1289,7 +1135,7 @@ export component LauncherScreen inherits FocusScope {
     callback channel-changed(int);
     callback options-opened();
     callback eac-action();
-    callback notice-action();
+    callback status-link();
     callback launcher-update();
 
     init => { root.focus(); }
@@ -1337,13 +1183,6 @@ export component LauncherScreen inherits FocusScope {
     // The column at the start edge of the hero; the radar fills the rest.
     private property <length> panel-width: 412px;
     in-out property <bool> channel-menu-open;
-    // The line under the bar title: the progress detail, else the secondary action. Cancel is also
-    // offered on the progress button, so the link shows it only while there is no detail.
-    private property <bool> bar-link: root.bar-detail == "" && root.secondary-text != "";
-    // The second line of the primary button: the progress detail, else the state title unless it
-    // only repeats the button's own label ("Game running").
-    private property <string> button-detail: root.bar-detail != "" ? root.bar-detail
-        : root.bar-title == root.play-text ? "" : root.bar-title;
 
     Rectangle {
         background: Theme.ground;
@@ -1486,11 +1325,12 @@ export component LauncherScreen inherits FocusScope {
         // The radar side: everything but the column.
         property <length> area-x: Locale.rtl ? 0px : root.panel-width;
         property <length> area-width: self.width - root.panel-width;
-        // The client selector and the Play button side by side, centred under the radar, 28 px over
-        // the bottom edge: the selector 200 px, Play the rest of the 400.
+        // The client selector and the Play button side by side, centred under the radar, 80 px over
+        // the bottom edge so the line under them has room for a long reason: the selector 200 px,
+        // Play the rest of the 400.
         property <length> cta-width: 400px;
         property <length> cta-x: self.area-x + (self.area-width - self.cta-width) / 2;
-        property <length> cta-y: self.height - 40px - 52px;
+        property <length> cta-y: self.height - 80px - 52px;
         // The key art, faded into the hero ground: half its strength, darker still behind the
         // column (so its text reads) and towards the bottom edge.
         Image {
@@ -1515,40 +1355,12 @@ export component LauncherScreen inherits FocusScope {
         Rectangle {
             background: @linear-gradient(0deg, #0A1210D9 0%, #0A121000 35%);
         }
-        // The radar fills its side. While an update runs its outer ring is the progress, and the
-        // sweep and the blips are off: one thing moves at a time.
+        // The radar is decoration and live lobbies only: no label, no progress ring.
         radar := Radar {
             width: 500px;
             x: parent.area-x + (parent.area-width - self.width) / 2;
             y: 16px;
-            lobbies: root.has-stats && root.supported && root.progress < 0 ? min(root.lobbies, 5) : 0;
-            progress: root.supported ? root.progress : -1;
-        }
-        // The state under the van: "Ready to play", or "Updating" with the percentage and the detail.
-        if root.supported: RadarLabel {
-            x: radar.x + (radar.width - self.width) / 2;
-            y: radar.y + radar.height / 2 + 96px * radar.width / 560px;
-            title: root.bar-title;
-            percent: root.progress >= 0 ? Math.round(root.progress * 100) + "%" : "";
-            detail: root.bar-detail;
-        }
-        // Cancelling a download, the link of the old progress button, under the label.
-        if root.supported && root.progress >= 0 && root.cancel-available && root.secondary-enabled: Text {
-            x: radar.x + (radar.width - self.width) / 2;
-            y: radar.y + radar.height / 2 + 96px * radar.width / 560px + 58px;
-            width: 260px;
-            text: root.secondary-text;
-            horizontal-alignment: center;
-            color: cancel-touch.has-hover ? Theme.text : Theme.nav;
-            font-size: 13px;
-            font-weight: 600;
-            accessible-role: button;
-            accessible-label: root.secondary-text;
-            accessible-action-default => { root.secondary-action(); }
-            cancel-touch := TouchArea {
-                mouse-cursor: pointer;
-                clicked => { root.secondary-action(); }
-            }
+            lobbies: root.has-stats && root.supported ? min(root.lobbies, 5) : 0;
         }
         // The channel and the version, always shown for a game that is offered; a chevron and a menu
         // only when there is a test client to choose.
@@ -1569,41 +1381,48 @@ export component LauncherScreen inherits FocusScope {
             y: parent.cta-y;
             width: parent.cta-width - 200px - 8px;
             text: root.supported ? root.play-text : @tr("Coming soon");
-            enabled: root.can-play && root.supported && root.progress < 0;
+            enabled: root.can-play && root.supported;
+            style: root.play-style;
+            progress: root.supported ? root.progress : -1;
+            spinner: root.play-spinner && root.supported;
             clicked => { root.play(); }
         }
-        // Under Play: why it waits while an update runs, else the secondary action (Play offline,
-        // Play anyway), which wraps instead of eliding.
-        if root.supported && root.progress >= 0: Text {
+        // The one line under the button: the reason or the progress, and the link at its end
+        // ("120 MB of 260 MB · Cancel").
+        if root.supported && root.status-line != "": HorizontalLayout {
             x: parent.cta-x;
             y: parent.cta-y + 52px + 10px;
             width: parent.cta-width;
-            text: @tr("Available when the update finishes");
-            horizontal-alignment: center;
-            color: Theme.muted;
-            font-size: 12px;
-        }
-        if root.supported && root.progress < 0 && root.bar-link: HorizontalLayout {
-            x: parent.cta-x;
-            y: parent.cta-y + 52px + 10px;
-            width: parent.cta-width;
-            height: self.preferred-height;
+            height: min(self.preferred-height, 68px);
             alignment: center;
-            link := Text {
-                text: root.secondary-text + (root.cancel-available ? "" : Locale.rtl ? " \u{2190}" : " \u{2192}");
+            Text {
+                text: root.status-line;
                 wrap: word-wrap;
-                color: !root.secondary-enabled ? Theme.muted : (link-touch.has-hover ? Theme.sand : Theme.tan);
+                overflow: elide;
+                color: root.status-tone == "danger" ? Theme.danger-text
+                    : root.status-tone == "tan" ? Theme.tan : Theme.muted;
+                font-size: 13px;
+                horizontal-alignment: center;
+            }
+            if root.status-link-text != "": Text {
+                text: " \u{00B7} ";
+                color: Theme.muted;
+                font-size: 13px;
+                accessible-role: none;
+            }
+            if root.status-link-text != "": Text {
+                text: root.status-link-text;
+                color: !root.status-link-enabled ? Theme.muted : (link-touch.has-hover ? Theme.sand : Theme.tan);
                 font-size: 13px;
                 font-weight: 700;
-                horizontal-alignment: center;
                 accessible-role: button;
-                accessible-label: root.secondary-text;
-                accessible-enabled: root.secondary-enabled;
-                accessible-action-default => { if (root.secondary-enabled) { root.secondary-action(); } }
+                accessible-label: root.status-link-text;
+                accessible-enabled: root.status-link-enabled;
+                accessible-action-default => { if (root.status-link-enabled) { root.status-link(); } }
                 link-touch := TouchArea {
-                    enabled: root.secondary-enabled;
-                    mouse-cursor: root.secondary-enabled ? pointer : default;
-                    clicked => { root.secondary-action(); }
+                    enabled: root.status-link-enabled;
+                    mouse-cursor: root.status-link-enabled ? pointer : default;
+                    clicked => { root.status-link(); }
                 }
             }
         }
@@ -1619,19 +1438,12 @@ export component LauncherScreen inherits FocusScope {
             lobbies: root.lobbies;
             home-note: root.home-note;
             checking: root.home-state == 1;
-            notice-tone: root.notice-tone;
-            notice-icon: root.notice-icon;
-            notice-title: root.notice-title;
-            notice-body: root.notice-body;
-            notice-action-text: root.notice-action-text;
-            notice-action-enabled: root.notice-action-enabled;
             notes-visible: root.patch-notes-enabled && root.patch-notes-available;
             notes-release: root.patch-notes-release;
             bottom-limit: parent.height - 24px;
             game: root.game;
             supported: root.supported;
             play-zero-hour => { root.game = 0; }
-            notice-action => { root.notice-action(); }
             open-notes => { root.open-patch-notes(); }
         }
         // The client menu, opening upward from the selector; a click anywhere else closes it.
@@ -1652,19 +1464,11 @@ export component LauncherScreen inherits FocusScope {
                 }
             }
         }
-        // The top corners of the radar side: Discord at the end, the launcher update at the start.
+        // Discord in the radar side's top end corner (the launcher update is on the button).
         discord := DiscordPill {
             x: Locale.end-x(root.gutter, self.width, parent.width);
             y: 16px;
             clicked => { root.open-discord(); }
-        }
-        if root.launcher-update-text != "" && !root.game-running: LauncherUpdateNotice {
-            x: Locale.rtl ? parent.area-x + parent.area-width - root.gutter - self.width : parent.area-x + root.gutter;
-            y: 16px;
-            limit: parent.area-width - 2 * root.gutter - discord.width - 12px;
-            text: root.launcher-update-text;
-            enabled: root.launcher-update-enabled;
-            clicked => { root.launcher-update(); }
         }
     }
 
@@ -1730,7 +1534,7 @@ export component LauncherScreen inherits FocusScope {
         y: root.height - 12px - self.height;
         z: 15;
         tasks: root.tasks;
-        cancel-text: root.secondary-text;
+        cancel-text: @tr("Cancel");
         close => { root.tasks-open = false; }
         cancel => { root.secondary-action(); }
     }
