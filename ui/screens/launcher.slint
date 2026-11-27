@@ -8,6 +8,7 @@ import { ProgressRing } from "../components/ring.slint";
 import { TaskRow } from "../types.slint";
 import { Chrome, DragArea, TextFocus, TitleBar } from "../components/window.slint";
 import { Prefs } from "../state.slint";
+import { Autoscroller } from "../components/autoscroll.slint";
 import { OptionsView } from "options.slint";
 import { LibraryView } from "library.slint";
 import { ModsView } from "mods.slint";
@@ -487,6 +488,14 @@ component NoticeArea inherits Rectangle {
     private property <length> content: root.action-text == "" ? root.button-y - 12px : root.button-y + 32px;
     private property <bool> overflows: root.content > root.height + 1px;
     clip: true;
+    Autoscroller {
+        area-x: flick.absolute-position.x;
+        area-y: flick.absolute-position.y;
+        area-width: flick.width;
+        area-height: flick.height;
+        viewport-height: flick.viewport-height;
+        viewport-y <=> flick.viewport-y;
+    }
     flick := Flickable {
         x: 0px;
         y: 0px;

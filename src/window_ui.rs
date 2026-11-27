@@ -2,7 +2,7 @@
 //! `ui/components/window.slint`); this wires its drag region, Minimise and Close to the winit
 //! window. The window cannot be resized or maximised.
 
-use crate::{App, Chrome, Prefs, Theme};
+use crate::{App, Autoscroll, Chrome, Prefs, Theme};
 use generals_online_prototype::log;
 use slint::{
     CloseRequestResponse, ComponentHandle,
@@ -267,6 +267,30 @@ pub enum FileDrop {
     Dropped(std::path::PathBuf),
 }
 
+/// Within this distance (logical px) of the press, autoscroll stands still.
+const AUTOSCROLL_DEAD_ZONE: f32 = 12.0;
+/// The fastest autoscroll, in logical px per 16 ms tick (about 3000 px a second).
+const AUTOSCROLL_MAX_STEP: f32 = 48.0;
+
+/// How far an autoscrolling list moves per tick for the pointer `offset` px below (positive) or
+/// above the press: nothing near it, then a quarter of the distance beyond, up to the cap.
+fn autoscroll_step(offset: f32) -> f32 {
+    let beyond = (offset.abs() - AUTOSCROLL_DEAD_ZONE).max(0.0);
+    (beyond / 4.0).min(AUTOSCROLL_MAX_STEP).copysign(offset)
+}
+
+/// Starts autoscroll where the pointer is, or ends it.
+fn autoscroll(ui: &App, pressed: bool) {
+    let autoscroll = ui.global::<Autoscroll>();
+    if pressed {
+        let (x, y) = CURSOR.with(std::cell::Cell::get);
+        autoscroll.set_origin_x(x);
+        autoscroll.set_origin_y(y);
+    }
+    autoscroll.set_step(0.0);
+    autoscroll.set_active(pressed);
+}
+
 /// `focused` runs whenever the window gets the focus, `files` for files dragged onto it.
 fn follow_screen_scale(ui: &App, focused: impl Fn() + 'static, files: impl Fn(FileDrop) + 'static) {
     let weak = ui.as_weak();
@@ -279,7 +303,27 @@ fn follow_screen_scale(ui: &App, focused: impl Fn() + 'static, files: impl Fn(Fi
                 FOCUSED.with(|f| f.set(true));
                 focused();
             }
-            winit::event::WindowEvent::Focused(false) => FOCUSED.with(|f| f.set(false)),
+            winit::event::WindowEvent::Focused(false) => {
+                FOCUSED.with(|f| f.set(false));
+                autoscroll(&ui, false);
+            }
+            // Middle button autoscroll: the rows never see the middle button, so none grabs it.
+            winit::event::WindowEvent::MouseInput {
+                state,
+                button: winit::event::MouseButton::Middle,
+                ..
+            } => {
+                autoscroll(&ui, *state == winit::event::ElementState::Pressed);
+                return EventResult::PreventDefault;
+            }
+            winit::event::WindowEvent::CursorMoved { position, .. } => {
+                let cursor = position.to_logical::<f32>(f64::from(window.scale_factor()));
+                CURSOR.with(|c| c.set((cursor.x, cursor.y)));
+                let autoscroll = ui.global::<Autoscroll>();
+                if autoscroll.get_active() {
+                    autoscroll.set_step(autoscroll_step(cursor.y - autoscroll.get_origin_y()));
+                }
+            }
             winit::event::WindowEvent::HoveredFile(_) => files(FileDrop::Hovered),
             winit::event::WindowEvent::HoveredFileCancelled => files(FileDrop::Cancelled),
             winit::event::WindowEvent::DroppedFile(path) => files(FileDrop::Dropped(path.clone())),
@@ -389,6 +433,8 @@ thread_local! {
     static CLOCK_TIMER: slint::Timer = slint::Timer::default();
     /// The window has the keyboard focus (winit's `Focused`).
     static FOCUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    /// The pointer in the window, in logical px: where a middle button press starts autoscroll.
+    static CURSOR: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0.0, 0.0)) };
 }
 
 /// Whether the continuous decoration (the radar sweep, the pings) moves: only while the window is
@@ -612,6 +658,21 @@ mod move_frames {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Middle button autoscroll: still within a small circle around the press, then faster the
+    /// farther the pointer moves, in its direction, up to a cap.
+    #[test]
+    fn autoscroll_speeds_up_with_the_distance_from_the_press() {
+        assert_eq!(autoscroll_step(0.0), 0.0);
+        assert_eq!(autoscroll_step(AUTOSCROLL_DEAD_ZONE), 0.0);
+        assert_eq!(autoscroll_step(-AUTOSCROLL_DEAD_ZONE), 0.0);
+        let near = autoscroll_step(40.0);
+        let far = autoscroll_step(160.0);
+        assert!(0.0 < near && near < far, "{near} {far}");
+        assert_eq!(autoscroll_step(-160.0), -far, "up scrolls up as fast");
+        assert_eq!(autoscroll_step(10_000.0), AUTOSCROLL_MAX_STEP);
+        assert_eq!(autoscroll_step(-10_000.0), -AUTOSCROLL_MAX_STEP);
+    }
 
     #[test]
     fn the_ui_is_drawn_larger_but_always_fits_the_screen() {

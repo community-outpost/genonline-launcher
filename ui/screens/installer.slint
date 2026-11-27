@@ -3,6 +3,7 @@ import { Locale, StartBox } from "../locale.slint";
 import { Icon } from "../components/icon.slint";
 import { GoButton } from "../components/button.slint";
 import { Checkbox } from "../components/field.slint";
+import { Autoscroller } from "../components/autoscroll.slint";
 import { Switch } from "../components/switch.slint";
 import { IconLabel } from "../components/iconlabel.slint";
 import { ProgressBar } from "../components/surface.slint";
@@ -753,6 +754,14 @@ component TextBox inherits Rectangle {
     clip: true;
     accessible-role: AccessibleRole.text;
     accessible-label: root.label;
+    Autoscroller {
+        area-x: flick.absolute-position.x;
+        area-y: flick.absolute-position.y;
+        area-width: flick.width;
+        area-height: flick.height;
+        viewport-height: flick.viewport-height;
+        viewport-y <=> flick.viewport-y;
+    }
     flick := Flickable {
         x: 16px;
         y: 12px;

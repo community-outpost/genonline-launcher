@@ -4,6 +4,7 @@ import { IconLabel } from "../components/iconlabel.slint";
 import { Icon } from "../components/icon.slint";
 import { LibraryRow } from "../types.slint";
 import { Library } from "../state.slint";
+import { Autoscroller } from "../components/autoscroll.slint";
 import { Field, Select, Checkbox } from "../components/field.slint";
 
 // A small button of a row: tan text in a tan ring (`strong`: filled tan).
@@ -303,33 +304,6 @@ export component LibraryView inherits Rectangle {
         wrap: word-wrap;
     }
 
-    // Dragging with the middle button moves the list like a grabbed page. It lies under the list,
-    // which passes the middle button on, so the rows' own buttons keep their clicks.
-    middle-drag := TouchArea {
-        x: list.x;
-        y: list.y;
-        width: list.width;
-        height: list.height;
-        private property <bool> dragging;
-        private property <length> start-y;
-        private property <length> start-viewport;
-        pointer-event(event) => {
-            if (event.button == PointerEventButton.middle && event.kind == PointerEventKind.down) {
-                self.dragging = true;
-                self.start-y = self.mouse-y;
-                self.start-viewport = list.content-y;
-            } else if (event.button == PointerEventButton.middle && event.kind != PointerEventKind.move) {
-                self.dragging = false;
-            }
-        }
-        moved => {
-            if (self.dragging) {
-                list.content-y = max(min(0px, self.start-viewport + self.mouse-y - self.start-y),
-                    min(0px, list.height - list.content-height));
-            }
-        }
-    }
-
     list := Flickable {
         x: 32px;
         y: tools.y + tools.height + 12px;
@@ -351,6 +325,15 @@ export component LibraryView inherits Rectangle {
                 delete => { root.confirm = index; }
             }
         }
+    }
+
+    Autoscroller {
+        area-x: list.absolute-position.x;
+        area-y: list.absolute-position.y;
+        area-width: list.width;
+        area-height: list.height;
+        viewport-height: list.viewport-height;
+        viewport-y <=> list.viewport-y;
     }
 
     // A thin scroll bar at the end edge of the list while it overflows, as in Options.

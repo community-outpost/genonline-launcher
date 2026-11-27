@@ -764,26 +764,36 @@ fn the_replays_and_maps_lists_scroll_and_show_a_scroll_bar() {
             "{tab}: the wheel scrolls the list ({top} to {})",
             first()
         );
-        // Dragging with the middle button scrolls it back.
-        let start = LogicalPosition::new(600., 300.);
-        let end = LogicalPosition::new(600., 540.);
-        let window = app.window();
-        window.dispatch_event(WindowEvent::PointerMoved { position: start });
-        window.dispatch_event(WindowEvent::PointerPressed {
-            position: start,
-            button: PointerEventButton::Middle,
-        });
-        window.dispatch_event(WindowEvent::PointerMoved { position: end });
-        window.dispatch_event(WindowEvent::PointerReleased {
-            position: end,
-            button: PointerEventButton::Middle,
-        });
-        slint::platform::update_timers_and_animations();
+        // Middle button autoscroll, as the window hook drives it: held above the press, the list
+        // keeps scrolling back up; a press outside the list moves nothing.
+        let autoscroll = app.global::<Autoscroll>();
+        let tick = || {
+            i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+            slint::platform::update_timers_and_animations();
+        };
+        let scrolled = first();
+        autoscroll.set_origin_x(600.);
+        autoscroll.set_origin_y(20.);
+        autoscroll.set_active(true);
+        autoscroll.set_step(-40.);
+        tick();
+        tick();
         assert!(
-            (first() - top).abs() < 1.,
-            "{tab}: the middle button drag scrolls ({top} to {})",
+            (first() - scrolled).abs() < 1.,
+            "{tab}: a press above the list leaves it ({scrolled} to {})",
             first()
         );
+        autoscroll.set_origin_y(400.);
+        for _ in 0..40 {
+            tick();
+        }
+        assert!(
+            (first() - top).abs() < 1.,
+            "{tab}: autoscroll goes back to the top and stops there ({top} to {})",
+            first()
+        );
+        autoscroll.set_active(false);
+        autoscroll.set_step(0.);
         let _ = page;
     }
 }

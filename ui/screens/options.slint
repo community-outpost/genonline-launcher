@@ -7,6 +7,7 @@ import { StatusPill, KeyValue } from "../components/surface.slint";
 import { SideNavItem } from "../components/nav.slint";
 import { Diagnostics, ContentInfo, Prefs, About } from "../state.slint";
 import { ListView } from "std-widgets.slint";
+import { Autoscroller } from "../components/autoscroll.slint";
 import { Chrome } from "../components/window.slint";
 import { Section, SettingRow } from "../components/settings.slint";
 import { Select } from "../components/field.slint";
@@ -112,6 +113,14 @@ component ScrollColumn inherits Rectangle {
     init => { self.opacity = 1; }
     animate opacity { duration: Theme.duration-medium-min; easing: ease-out; }
     // The Flickable clips its own content; the bar is drawn past the end of the column.
+    Autoscroller {
+        area-x: flick.absolute-position.x;
+        area-y: flick.absolute-position.y;
+        area-width: flick.width;
+        area-height: flick.height;
+        viewport-height: flick.viewport-height;
+        viewport-y <=> flick.viewport-y;
+    }
     flick := Flickable {
         x: 0px;
         y: 0px;
@@ -1243,7 +1252,15 @@ export component OptionsView inherits Rectangle {
                     border-radius: 4px;
                     border-width: 1px;
                     border-color: Theme.line.with-alpha(0.6);
-                    ListView {
+                    Autoscroller {
+                        area-x: about-list.absolute-position.x;
+                        area-y: about-list.absolute-position.y;
+                        area-width: about-list.width;
+                        area-height: about-list.height;
+                        viewport-height: about-list.viewport-height;
+                        viewport-y <=> about-list.viewport-y;
+                    }
+                    about-list := ListView {
                         x: 12px;
                         y: 8px;
                         width: parent.width - 16px;

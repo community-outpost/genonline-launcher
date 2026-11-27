@@ -1,6 +1,7 @@
 import { Theme } from "../theme.slint";
 import { Icon } from "icon.slint";
 import { Locale } from "../locale.slint";
+import { Autoscroller } from "autoscroll.slint";
 
 export component Field inherits Rectangle {
     in-out property <string> text;
@@ -111,6 +112,14 @@ export component Select inherits Rectangle {
             border-width: 1px;
             border-color: Theme.line;
             clip: true;
+            Autoscroller {
+                area-x: options-flick.absolute-position.x;
+                area-y: options-flick.absolute-position.y;
+                area-width: options-flick.width;
+                area-height: options-flick.height;
+                viewport-height: options-flick.viewport-height;
+                viewport-y <=> options-flick.viewport-y;
+            }
             options-flick := Flickable {
                 x: 0px;
                 y: 0px;

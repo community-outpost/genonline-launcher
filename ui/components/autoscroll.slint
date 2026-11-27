@@ -1,0 +1,35 @@
+// Middle button autoscroll: hold the wheel button and move the mouse up or down; the list under
+// the press scrolls, the faster the farther the pointer is from where it went down. The window's
+// event hook (`window_ui.rs`) sets `Autoscroll` and keeps the middle button from the lists' rows.
+export global Autoscroll {
+    in property <bool> active;
+    // Where the middle button went down, in window coordinates.
+    in property <length> origin-x;
+    in property <length> origin-y;
+    // How far the list moves per tick; positive scrolls down.
+    in property <length> step;
+}
+
+// Placed beside a Flickable or a ListView: the area is that list's absolute geometry, and
+// `viewport-y` is bound to its own.
+export component Autoscroller {
+    in property <length> area-x;
+    in property <length> area-y;
+    in property <length> area-width;
+    in property <length> area-height;
+    in property <length> viewport-height;
+    in-out property <length> viewport-y;
+    width: 0px;
+    height: 0px;
+    private property <bool> pressed-here: Autoscroll.active
+        && Autoscroll.origin-x >= root.area-x && Autoscroll.origin-x < root.area-x + root.area-width
+        && Autoscroll.origin-y >= root.area-y && Autoscroll.origin-y < root.area-y + root.area-height;
+    Timer {
+        interval: 16ms;
+        running: root.pressed-here && Autoscroll.step != 0px;
+        triggered => {
+            root.viewport-y = max(min(0px, root.area-height - root.viewport-height),
+                min(0px, root.viewport-y - Autoscroll.step));
+        }
+    }
+}
