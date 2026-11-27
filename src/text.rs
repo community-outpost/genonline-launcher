@@ -466,11 +466,24 @@ pub fn format_mb(bytes: u64, language: Language) -> String {
 
 // ---- The launcher home -----------------------------------------------------------------------
 
+/// What fixes a failed launch. The big button is the fix the launcher knows works; the small
+/// Repair link is only the second thing to try when the cause is unknown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LaunchFix {
+    /// Unknown cause (an exit code, a crash, a refused start): Play stays, with a Repair link.
+    Unknown,
+    /// A file of the installation is missing: the button becomes Repair, and Play would fail.
+    Repair,
+    /// Only a Windows restart helps, which the launcher cannot do: Play stays, no link.
+    Restart,
+}
+
 /// A failure the home reports until the next successful launch (the line under the button).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HomeError {
-    /// The game did not start: the play bar says "Launch failed" instead of "Ready to play".
+    /// The game did not start: the line says "Launch failed", with `fix` deciding the button.
     pub launch: bool,
+    pub fix: LaunchFix,
     pub title: String,
     pub body: String,
 }
@@ -479,26 +492,34 @@ impl HomeError {
     pub fn launch(error: &LaunchError, language: Language) -> Self {
         Self {
             launch: true,
+            fix: match error {
+                LaunchError::ExecutableMissing(_) => LaunchFix::Repair,
+                LaunchError::RestartRequired(_) => LaunchFix::Restart,
+                LaunchError::InvalidClientExe(_) | LaunchError::Spawn(_) => LaunchFix::Unknown,
+            },
             title: tr!(language, "Could not start the game").to_owned(),
             body: launch_error_text(error, language),
         }
     }
 
-    /// The Easy Anti-Cheat bootstrapper ended with a result other than "loaded" (its log): its
-    /// own number and text, which are Epic's and not translated.
     /// The game's processes ended while it was starting: its window never showed (a crash at
     /// start-up, or a bootstrapper that gave up without a log).
     pub fn closed_while_starting(language: Language) -> Self {
         Self {
             launch: true,
+            fix: LaunchFix::Unknown,
             title: String::new(),
             body: tr!(language, "The game closed before its window opened").to_owned(),
         }
     }
 
+    /// The Easy Anti-Cheat bootstrapper ended with a result other than "loaded" (its log): its
+    /// own number and text, which are Epic's and not translated. Its codes are not a documented
+    /// contract, so the cause counts as unknown.
     pub fn anticheat(code: u32, text: &str) -> Self {
         Self {
             launch: true,
+            fix: LaunchFix::Unknown,
             title: String::new(),
             body: format!("Easy Anti-Cheat {code}: {text}"),
         }
@@ -507,6 +528,7 @@ impl HomeError {
     pub fn channel(error: &dyn std::fmt::Display, language: Language) -> Self {
         Self {
             launch: false,
+            fix: LaunchFix::Unknown,
             title: tr!(language, "Could not save the client channel").to_owned(),
             body: error.to_string(),
         }
@@ -1089,10 +1111,21 @@ pub fn home_view(page: &MainPage, facts: &HomeFacts<'_>, language: Language) -> 
         view.link(HomeAction::Repair, tr!(language, "Repair"), enabled)
     };
     let launch_failed = |view: HomeView, error: &HomeError| {
-        repair_link(view.line(
+        let view = view.line(
             "danger",
             format!("{}: {}", tr!(language, "Launch failed"), error.body),
-        ))
+        );
+        match error.fix {
+            LaunchFix::Unknown => repair_link(view),
+            LaunchFix::Repair => view
+                .button(
+                    tr!(language, "Repair"),
+                    page.options_enabled(),
+                    HomeAction::Repair,
+                )
+                .no_link(),
+            LaunchFix::Restart => view.no_link(),
+        }
     };
     // The update checks after the game ends are no news: the failed start stays on the line.
     let checking = page.launcher == LauncherUpdate::Checking || page.update == Update::Checking;
@@ -2614,18 +2647,57 @@ mod tests {
                 ),
             ),
             (
-                "launch failed",
+                // A known cause: the button is its fix, and Play would only fail again.
+                "launch failed, a file is missing",
                 Case {
                     error: Some(launch_error.clone()),
+                    ..Case::new()
+                },
+                row(
+                    "Repair",
+                    true,
+                    Repair,
+                    "Launch failed: EAC_LaunchGeneralsOnline.exe was not found in the game folder.",
+                    "danger",
+                    None,
+                ),
+            ),
+            (
+                // An unknown cause: Play stays, Repair is the second thing to try.
+                "launch failed, the system refused to start it",
+                Case {
+                    error: Some(HomeError::launch(
+                        &LaunchError::Spawn(std::io::Error::other("Access is denied. (os error 5)")),
+                        Language::English,
+                    )),
                     ..Case::new()
                 },
                 row(
                     "Play",
                     true,
                     Primary,
-                    "Launch failed: EAC_LaunchGeneralsOnline.exe was not found in the game folder.",
+                    "Launch failed: Failed to launch game: Access is denied. (os error 5)",
                     "danger",
                     Some(("Repair", Repair)),
+                ),
+            ),
+            (
+                // A restart is the fix, and the launcher cannot do it: no Repair.
+                "launch failed, Windows must restart",
+                Case {
+                    error: Some(HomeError::launch(
+                        &LaunchError::RestartRequired("Easy Anti-Cheat".into()),
+                        Language::English,
+                    )),
+                    ..Case::new()
+                },
+                row(
+                    "Play",
+                    true,
+                    Primary,
+                    "Launch failed: Windows must restart before Easy Anti-Cheat protected play is available. Restart Windows, then reopen Generals Online.",
+                    "danger",
+                    None,
                 ),
             ),
             (
