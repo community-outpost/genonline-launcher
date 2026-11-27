@@ -290,31 +290,40 @@ fn autoscroll(ui: &App, pressed: bool) {
         });
 }
 
-/// Registers the window as a drop target once it exists (the event loop runs). `files` gets
-/// the drags and answers whether the files are welcome. The registration ends with the window
-/// (`WindowEvent::Destroyed`) or, at the latest, with the UI thread.
+/// Keeps `files` until the window exists: it gets the drags and answers whether the files are
+/// welcome. [`register_drop_target`] makes the window a drop target at its first event. The
+/// registration ends with the window (`WindowEvent::Destroyed`) or, at the latest, with the UI
+/// thread.
 fn accept_dropped_files(ui: &App, files: impl Fn(crate::drop_target::DropEvent) -> bool + 'static) {
+    let _ = ui;
+    PENDING_DROP_HANDLER.with(|pending| *pending.borrow_mut() = Some(Box::new(files)));
+}
+
+/// Registers the drop target kept by [`accept_dropped_files`], once: called with each event of
+/// the window, when its native window is sure to exist.
+fn register_drop_target(window: &slint::Window) {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    let weak = ui.as_weak();
-    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-        let Some(ui) = weak.upgrade() else { return };
-        let window = ui
-            .window()
-            .with_winit_window(|w| match w.window_handle().map(|h| h.as_raw()) {
-                Ok(RawWindowHandle::Win32(handle)) => Some(handle.hwnd.get() as _),
-                _ => None,
-            })
-            .flatten();
-        let Some(window) = window else {
-            log::warning(
-                "Window",
-                "Files cannot be dropped on the window: no window yet",
-            );
-            return;
-        };
-        let registration = crate::drop_target::register(window, Box::new(files));
-        DROP_TARGET.with(|target| *target.borrow_mut() = registration);
-    });
+    let Some(files) = PENDING_DROP_HANDLER.with(|pending| pending.borrow_mut().take()) else {
+        return;
+    };
+    let native = window
+        .with_winit_window(|w| match w.window_handle().map(|h| h.as_raw()) {
+            Ok(RawWindowHandle::Win32(handle)) => Some(handle.hwnd.get() as _),
+            _ => None,
+        })
+        .flatten();
+    let Some(native) = native else {
+        log::warning(
+            "Window",
+            "Files cannot be dropped on the window: no native window",
+        );
+        return;
+    };
+    let registration = crate::drop_target::register(native, files);
+    if registration.is_some() {
+        log::info("Window", "Files can be dropped on the window");
+    }
+    DROP_TARGET.with(|target| *target.borrow_mut() = registration);
 }
 
 /// Keeps the window right when it opens on, or moves to, a screen with another scaling or size:
@@ -326,6 +335,7 @@ fn follow_screen_scale(ui: &App, focused: impl Fn() + 'static) {
         let Some(ui) = weak.upgrade() else {
             return EventResult::Propagate;
         };
+        register_drop_target(window);
         match event {
             winit::event::WindowEvent::Focused(true) => {
                 FOCUSED.with(|f| f.set(true));
@@ -462,6 +472,9 @@ thread_local! {
     static CLOCK_TIMER: slint::Timer = slint::Timer::default();
     /// The window has the keyboard focus (winit's `Focused`).
     static FOCUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    /// The drop handler waiting for the window to exist.
+    static PENDING_DROP_HANDLER: std::cell::RefCell<Option<crate::drop_target::DropHandler>> =
+        const { std::cell::RefCell::new(None) };
     /// The window's drop target while it is registered.
     static DROP_TARGET: std::cell::RefCell<Option<crate::drop_target::Registration>> =
         const { std::cell::RefCell::new(None) };
