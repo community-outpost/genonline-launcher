@@ -257,6 +257,18 @@ msgid "Your map"
 msgstr "خريطتك"
 
 #: src/library_ui.rs
+msgid "A map named “{name}” is already there, with other content."
+msgstr "توجد بالفعل خريطة باسم «{name}» بمحتوى مختلف."
+
+#: src/library_ui.rs
+msgid "A replay named “{name}” is already there, with other content."
+msgstr "توجد بالفعل إعادة باسم «{name}» بمحتوى مختلف."
+
+#: src/library_ui.rs
+msgid "Added {added}, replaced {replaced}, skipped {skipped}."
+msgstr "أُضيف: {added}، استُبدل: {replaced}، تم التخطي: {skipped}."
+
+#: src/library_ui.rs
 msgid "Not a replay or a map the game can use: {names}"
 msgstr "ليست إعادة أو خريطة يمكن للعبة استخدامها: {names}"
 
@@ -267,6 +279,14 @@ msgstr "تعذّر نقل الخريطة إلى سلة المحذوفات."
 #: src/library_ui.rs
 msgid "The replay could not be moved to the Recycle Bin."
 msgstr "تعذّر نقل الإعادة إلى سلة المحذوفات."
+
+#: src/library_ui.rs
+msgid "“{name}” is the same map as “{other}”, which is already there."
+msgstr "«{name}» هي نفس الخريطة «{other}» الموجودة بالفعل."
+
+#: src/library_ui.rs
+msgid "“{name}” is the same replay as “{other}”, which is already there."
+msgstr "«{name}» هي نفس الإعادة «{other}» الموجودة بالفعل."
 
 #: src/main.rs
 msgid "A newer game version manages these settings. Update the launcher to change them here."
@@ -1667,6 +1687,10 @@ msgid "Any time"
 msgstr "أي وقت"
 
 #: ui/screens/library.slint
+msgid "Apply to all {}"
+msgstr "تطبيق على الكل {}"
+
+#: ui/screens/library.slint
 msgid "By name"
 msgstr "حسب الاسم"
 
@@ -1685,6 +1709,10 @@ msgstr "حذف «{}»؟ سيُنقل إلى سلة المحذوفات."
 #: ui/screens/library.slint
 msgid "Drop replays or maps to add them"
 msgstr "أفلت الإعادات أو الخرائط هنا لإضافتها"
+
+#: ui/screens/library.slint
+msgid "Keep both"
+msgstr "الاحتفاظ بالاثنين"
 
 #: ui/screens/library.slint
 msgid "Last 30 days"
@@ -1731,12 +1759,20 @@ msgid "Plays here"
 msgstr "تُشغَّل هنا"
 
 #: ui/screens/library.slint
+msgid "Replace"
+msgstr "استبدال"
+
+#: ui/screens/library.slint
 msgid "Search maps"
 msgstr "البحث في الخرائط"
 
 #: ui/screens/library.slint
 msgid "Search name, player or map"
 msgstr "ابحث عن اسم أو لاعب أو خريطة"
+
+#: ui/screens/library.slint
+msgid "Skip"
+msgstr "تخطي"
 
 #: ui/screens/library.slint
 msgid "{n} map"

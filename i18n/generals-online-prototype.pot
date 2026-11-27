@@ -252,6 +252,18 @@ msgid "Your map"
 msgstr ""
 
 #: src/library_ui.rs
+msgid "A map named “{name}” is already there, with other content."
+msgstr ""
+
+#: src/library_ui.rs
+msgid "A replay named “{name}” is already there, with other content."
+msgstr ""
+
+#: src/library_ui.rs
+msgid "Added {added}, replaced {replaced}, skipped {skipped}."
+msgstr ""
+
+#: src/library_ui.rs
 msgid "Not a replay or a map the game can use: {names}"
 msgstr ""
 
@@ -261,6 +273,14 @@ msgstr ""
 
 #: src/library_ui.rs
 msgid "The replay could not be moved to the Recycle Bin."
+msgstr ""
+
+#: src/library_ui.rs
+msgid "“{name}” is the same map as “{other}”, which is already there."
+msgstr ""
+
+#: src/library_ui.rs
+msgid "“{name}” is the same replay as “{other}”, which is already there."
 msgstr ""
 
 #: src/main.rs
@@ -1646,6 +1666,10 @@ msgid "Any time"
 msgstr ""
 
 #: ui/screens/library.slint
+msgid "Apply to all {}"
+msgstr ""
+
+#: ui/screens/library.slint
 msgid "By name"
 msgstr ""
 
@@ -1663,6 +1687,10 @@ msgstr ""
 
 #: ui/screens/library.slint
 msgid "Drop replays or maps to add them"
+msgstr ""
+
+#: ui/screens/library.slint
+msgid "Keep both"
 msgstr ""
 
 #: ui/screens/library.slint
@@ -1710,11 +1738,19 @@ msgid "Plays here"
 msgstr ""
 
 #: ui/screens/library.slint
+msgid "Replace"
+msgstr ""
+
+#: ui/screens/library.slint
 msgid "Search maps"
 msgstr ""
 
 #: ui/screens/library.slint
 msgid "Search name, player or map"
+msgstr ""
+
+#: ui/screens/library.slint
+msgid "Skip"
 msgstr ""
 
 #: ui/screens/library.slint

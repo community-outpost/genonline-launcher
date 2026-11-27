@@ -253,6 +253,18 @@ msgid "Your map"
 msgstr "Eigene Karte"
 
 #: src/library_ui.rs
+msgid "A map named “{name}” is already there, with other content."
+msgstr "Eine Karte namens „{name}“ ist schon da, mit anderem Inhalt."
+
+#: src/library_ui.rs
+msgid "A replay named “{name}” is already there, with other content."
+msgstr "Ein Replay namens „{name}“ ist schon da, mit anderem Inhalt."
+
+#: src/library_ui.rs
+msgid "Added {added}, replaced {replaced}, skipped {skipped}."
+msgstr "Hinzugefügt: {added}, ersetzt: {replaced}, übersprungen: {skipped}."
+
+#: src/library_ui.rs
 msgid "Not a replay or a map the game can use: {names}"
 msgstr "Kein Replay und keine Karte, die das Spiel verwenden kann: {names}"
 
@@ -263,6 +275,14 @@ msgstr "Die Karte konnte nicht in den Papierkorb verschoben werden."
 #: src/library_ui.rs
 msgid "The replay could not be moved to the Recycle Bin."
 msgstr "Das Replay konnte nicht in den Papierkorb verschoben werden."
+
+#: src/library_ui.rs
+msgid "“{name}” is the same map as “{other}”, which is already there."
+msgstr "„{name}“ ist dieselbe Karte wie „{other}“, die schon da ist."
+
+#: src/library_ui.rs
+msgid "“{name}” is the same replay as “{other}”, which is already there."
+msgstr "„{name}“ ist dasselbe Replay wie „{other}“, das schon da ist."
 
 #: src/main.rs
 msgid "A newer game version manages these settings. Update the launcher to change them here."
@@ -1647,6 +1667,10 @@ msgid "Any time"
 msgstr "Beliebiger Zeitraum"
 
 #: ui/screens/library.slint
+msgid "Apply to all {}"
+msgstr "Für alle {} übernehmen"
+
+#: ui/screens/library.slint
 msgid "By name"
 msgstr "Nach Name"
 
@@ -1665,6 +1689,10 @@ msgstr "„{}“ löschen? Es wird in den Papierkorb verschoben."
 #: ui/screens/library.slint
 msgid "Drop replays or maps to add them"
 msgstr "Replays oder Karten hier ablegen, um sie hinzuzufügen"
+
+#: ui/screens/library.slint
+msgid "Keep both"
+msgstr "Beide behalten"
 
 #: ui/screens/library.slint
 msgid "Last 30 days"
@@ -1711,12 +1739,20 @@ msgid "Plays here"
 msgstr "Hier abspielbar"
 
 #: ui/screens/library.slint
+msgid "Replace"
+msgstr "Ersetzen"
+
+#: ui/screens/library.slint
 msgid "Search maps"
 msgstr "Karten suchen"
 
 #: ui/screens/library.slint
 msgid "Search name, player or map"
 msgstr "Name, Spieler oder Karte suchen"
+
+#: ui/screens/library.slint
+msgid "Skip"
+msgstr "Überspringen"
 
 #: ui/screens/library.slint
 msgid "{n} map"

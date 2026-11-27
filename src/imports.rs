@@ -102,21 +102,37 @@ fn replay_game(header: &replays::ReplayHeader) -> Game {
 }
 
 /// Copies a replay into the `Replays` folder of its game (`replays_of` gives the folder) under a
-/// free name. Returns where it went.
+/// free name, beside any replay already there. Returns where it went.
 pub fn import_replay(
     source: &Path,
     replays_of: impl Fn(Game) -> PathBuf,
 ) -> Result<PathBuf, ImportError> {
+    prepare_replay(source, replays_of)?
+        .apply(Choice::KeepBoth, |_| Ok(()))
+        .map(Outcome::into_path)
+}
+
+/// Reads a replay for adding it to the `Replays` folder of its game (`replays_of` gives the
+/// folder), and finds what is already there under its name or with its content. Writes nothing.
+pub fn prepare_replay(
+    source: &Path,
+    replays_of: impl Fn(Game) -> PathBuf,
+) -> Result<Prepared, ImportError> {
     let header = replays::read_header(source).map_err(|_| ImportError::NotAReplay)?;
     let folder = replays_of(replay_game(&header));
-    fs::create_dir_all(&folder)?;
     let name = source
         .file_stem()
         .ok_or(ImportError::NotAReplay)?
-        .to_string_lossy();
-    let target = free_path(&folder, &name, Some("rep"));
-    fs::copy(source, &target)?;
-    Ok(target)
+        .to_string_lossy()
+        .into_owned();
+    let bytes = fs::read(source)?;
+    let duplicate = replay_duplicate(&folder, &name, &bytes)?;
+    Ok(Prepared {
+        name,
+        folder,
+        payload: Payload::Replay(bytes),
+        duplicate,
+    })
 }
 
 /// Whether `data` starts like a map file: plain (`CkMp`) or compressed (`EAR`, `ZL<n>`).
@@ -278,6 +294,14 @@ fn folder_map_file(folder: &Path) -> Result<PathBuf, ImportError> {
 /// Adds a map: a `.map` file with the files beside it, a map folder (`<folder>\<folder>.map`), or a
 /// zip file that holds one map. It goes into its own folder of `maps_dir`. Returns that folder.
 pub fn import_map(source: &Path, maps_dir: &Path) -> Result<PathBuf, ImportError> {
+    prepare_map(source, maps_dir)?
+        .apply(Choice::KeepBoth, |_| Ok(()))
+        .map(Outcome::into_path)
+}
+
+/// Reads a map (as [`import_map`] takes it) for adding it to `maps_dir`, and finds the map already
+/// there under its name or with the same map file. Writes nothing.
+pub fn prepare_map(source: &Path, maps_dir: &Path) -> Result<Prepared, ImportError> {
     let map = if source.is_dir() {
         let map_file = folder_map_file(source)?;
         if !is_map_file(&map_file) {
@@ -314,7 +338,214 @@ pub fn import_map(source: &Path, maps_dir: &Path) -> Result<PathBuf, ImportError
     if !valid || map.name.trim().is_empty() {
         return Err(ImportError::NotAMap);
     }
-    write_map(maps_dir, map)
+    let map_bytes = map
+        .files
+        .iter()
+        .find(|(file, _)| file.to_lowercase() == map_name)
+        .map(|(_, bytes)| bytes.as_slice())
+        .unwrap_or_default();
+    let duplicate = map_duplicate(maps_dir, &map.name, map_bytes)?;
+    Ok(Prepared {
+        name: map.name.clone(),
+        folder: maps_dir.to_path_buf(),
+        payload: Payload::Map(map),
+        duplicate,
+    })
+}
+
+/// What is already there of a replay or a map being added.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Duplicate {
+    /// The same name and the same content (the replay, or the map file).
+    Identical(PathBuf),
+    /// The same name, other content.
+    SameName(PathBuf),
+    /// The same content under another name.
+    SameContent(PathBuf),
+}
+
+impl Duplicate {
+    /// The replay file or the map folder already there.
+    pub fn existing(&self) -> &Path {
+        match self {
+            Self::Identical(path) | Self::SameName(path) | Self::SameContent(path) => path,
+        }
+    }
+
+    /// Its name as the lists show it: the replay without `.rep`, the map folder.
+    pub fn existing_name(&self) -> String {
+        let path = self.existing();
+        let name = if path.is_dir() {
+            path.file_name()
+        } else {
+            path.file_stem()
+        };
+        name.map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+}
+
+/// What to do with a replay or a map that has a duplicate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    /// The existing one goes (the remover decides where: the launcher's Recycle Bin), the new
+    /// one is added under its own name.
+    Replace,
+    /// Both stay: the new one gets a free numbered name.
+    KeepBoth,
+    /// Nothing changes.
+    Skip,
+}
+
+/// What adding did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Added(PathBuf),
+    Replaced(PathBuf),
+    Skipped,
+}
+
+impl Outcome {
+    fn into_path(self) -> PathBuf {
+        match self {
+            Self::Added(path) | Self::Replaced(path) => path,
+            Self::Skipped => PathBuf::new(),
+        }
+    }
+}
+
+enum Payload {
+    Replay(Vec<u8>),
+    Map(MapFiles),
+}
+
+/// A replay or a map read and checked, not written yet: [`Prepared::apply`] writes it.
+pub struct Prepared {
+    name: String,
+    /// The `Replays` folder of its game, or the `Maps` folder.
+    folder: PathBuf,
+    payload: Payload,
+    duplicate: Option<Duplicate>,
+}
+
+impl Prepared {
+    /// The name it is added under (a replay without `.rep`, the map's folder).
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn is_replay(&self) -> bool {
+        matches!(self.payload, Payload::Replay(_))
+    }
+
+    pub fn duplicate(&self) -> Option<&Duplicate> {
+        self.duplicate.as_ref()
+    }
+
+    /// Adds it as the player chose. Without a duplicate it is always added; with one, Replace
+    /// first hands the existing one to `remove` (nothing is written when that fails).
+    pub fn apply(
+        self,
+        choice: Choice,
+        remove: impl FnOnce(&Path) -> io::Result<()>,
+    ) -> Result<Outcome, ImportError> {
+        let replacing = match (&self.duplicate, choice) {
+            (None, _) => false,
+            (Some(_), Choice::Skip) => return Ok(Outcome::Skipped),
+            (Some(_), Choice::KeepBoth) => false,
+            (Some(duplicate), Choice::Replace) => {
+                remove(duplicate.existing())?;
+                true
+            }
+        };
+        let written = match self.payload {
+            Payload::Replay(bytes) => {
+                fs::create_dir_all(&self.folder)?;
+                let target = free_path(&self.folder, &self.name, Some("rep"));
+                fs::write(&target, bytes)?;
+                target
+            }
+            Payload::Map(map) => write_map(&self.folder, map)?,
+        };
+        Ok(if replacing {
+            Outcome::Replaced(written)
+        } else {
+            Outcome::Added(written)
+        })
+    }
+}
+
+fn digest(bytes: &[u8]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes).into()
+}
+
+/// The first of `candidates` whose bytes are `bytes` (by size, then by SHA-256).
+fn same_content(
+    candidates: impl Iterator<Item = (PathBuf, PathBuf)>,
+    bytes: &[u8],
+) -> Option<PathBuf> {
+    let wanted = digest(bytes);
+    candidates
+        .filter(|(_, file)| fs::metadata(file).is_ok_and(|meta| meta.len() == bytes.len() as u64))
+        .find(|(_, file)| fs::read(file).is_ok_and(|other| digest(&other) == wanted))
+        .map(|(existing, _)| existing)
+}
+
+/// A replay already in `folder`: `<name>.rep`, else one with the same bytes.
+fn replay_duplicate(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<Option<Duplicate>> {
+    let named = folder.join(format!("{name}.rep"));
+    if named.is_file() {
+        return Ok(Some(if digest(&fs::read(&named)?) == digest(bytes) {
+            Duplicate::Identical(named)
+        } else {
+            Duplicate::SameName(named)
+        }));
+    }
+    let Ok(entries) = fs::read_dir(folder) else {
+        return Ok(None);
+    };
+    let replays = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.is_file()
+                && path
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("rep"))
+        });
+    Ok(same_content(replays.map(|path| (path.clone(), path)), bytes).map(Duplicate::SameContent))
+}
+
+/// A map already in `maps_dir`: the folder `<name>`, else a map folder whose map file has the
+/// same bytes. The launcher's own staging folders (`.<name>.adding`) do not count.
+fn map_duplicate(maps_dir: &Path, name: &str, map_bytes: &[u8]) -> io::Result<Option<Duplicate>> {
+    let named = maps_dir.join(name);
+    if named.is_dir() {
+        let identical = folder_map_file(&named)
+            .ok()
+            .and_then(|file| fs::read(file).ok())
+            .is_some_and(|existing| digest(&existing) == digest(map_bytes));
+        return Ok(Some(if identical {
+            Duplicate::Identical(named)
+        } else {
+            Duplicate::SameName(named)
+        }));
+    }
+    let Ok(entries) = fs::read_dir(maps_dir) else {
+        return Ok(None);
+    };
+    let folders = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.is_dir()
+                && !path
+                    .file_name()
+                    .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+        })
+        .filter_map(|folder| folder_map_file(&folder).ok().map(|file| (folder, file)));
+    Ok(same_content(folders, map_bytes).map(Duplicate::SameContent))
 }
 
 #[cfg(test)]
@@ -470,6 +701,165 @@ mod tests {
         replay.extend(ini_crc.to_le_bytes());
         replay.extend(b"US=1;M=00userdata/maps/tansooo;S=HAlice,0:HBob,1:X:;\0");
         replay
+    }
+
+    /// What `apply` was asked to remove (the player's Recycle Bin in the launcher).
+    fn removed_into(log: &RefCell<Vec<PathBuf>>) -> impl FnOnce(&Path) -> io::Result<()> + '_ {
+        move |path| {
+            log.borrow_mut().push(path.to_path_buf());
+            if path.is_dir() {
+                fs::remove_dir_all(path)
+            } else {
+                fs::remove_file(path)
+            }
+        }
+    }
+
+    fn never_removes(path: &Path) -> io::Result<()> {
+        panic!("nothing may be removed: {}", path.display())
+    }
+
+    use std::cell::RefCell;
+
+    /// Same name and same content: identical, nothing to ask (the launcher skips it).
+    #[test]
+    fn the_same_map_again_is_identical_and_skip_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let maps = dir.path().join("Maps");
+        write(&maps.join(r"Arabia\Arabia.map"), b"CkMp arabia");
+        write(&dir.path().join(r"in\Arabia\Arabia.map"), b"CkMp arabia");
+        let prepared = prepare_map(&dir.path().join(r"in\Arabia"), &maps).unwrap();
+        assert_eq!(prepared.name(), "Arabia");
+        assert_eq!(
+            prepared.duplicate(),
+            Some(&Duplicate::Identical(maps.join("Arabia")))
+        );
+        assert!(matches!(
+            prepared.apply(Choice::Skip, never_removes),
+            Ok(Outcome::Skipped)
+        ));
+        assert_eq!(fs::read_dir(&maps).unwrap().count(), 1);
+    }
+
+    /// Same name, other content: Keep both adds a numbered copy, Replace removes the old one first.
+    #[test]
+    fn a_map_with_the_same_name_and_other_content_is_kept_both_or_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let maps = dir.path().join("Maps");
+        write(&maps.join(r"Arabia\Arabia.map"), b"CkMp old");
+        write(&dir.path().join(r"in\Arabia.map"), b"CkMp new");
+        let source = dir.path().join(r"in\Arabia.map");
+        let prepared = prepare_map(&source, &maps).unwrap();
+        assert_eq!(
+            prepared.duplicate(),
+            Some(&Duplicate::SameName(maps.join("Arabia")))
+        );
+        let kept = prepare_map(&source, &maps)
+            .unwrap()
+            .apply(Choice::KeepBoth, never_removes)
+            .unwrap();
+        assert_eq!(kept, Outcome::Added(maps.join("Arabia (2)")));
+        assert_eq!(
+            fs::read(maps.join(r"Arabia\Arabia.map")).unwrap(),
+            b"CkMp old"
+        );
+
+        let removed = RefCell::new(Vec::new());
+        let replaced = prepared
+            .apply(Choice::Replace, removed_into(&removed))
+            .unwrap();
+        assert_eq!(replaced, Outcome::Replaced(maps.join("Arabia")));
+        assert_eq!(*removed.borrow(), [maps.join("Arabia")]);
+        assert_eq!(
+            fs::read(maps.join(r"Arabia\Arabia.map")).unwrap(),
+            b"CkMp new"
+        );
+    }
+
+    /// Same content under another name: the existing map is named; Replace swaps it for the new
+    /// name.
+    #[test]
+    fn the_same_map_under_another_name_is_found_by_its_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let maps = dir.path().join("Maps");
+        write(&maps.join(r"Old Name\Old Name.map"), b"CkMp same");
+        write(&maps.join(r"Other\Other.map"), b"CkMp diff"); // same size, other bytes
+        write(&dir.path().join(r"in\New Name.map"), b"CkMp same");
+        let prepared = prepare_map(&dir.path().join(r"in\New Name.map"), &maps).unwrap();
+        let duplicate = prepared.duplicate().cloned();
+        assert_eq!(
+            duplicate,
+            Some(Duplicate::SameContent(maps.join("Old Name")))
+        );
+        assert_eq!(duplicate.unwrap().existing_name(), "Old Name");
+        let removed = RefCell::new(Vec::new());
+        assert_eq!(
+            prepared
+                .apply(Choice::Replace, removed_into(&removed))
+                .unwrap(),
+            Outcome::Replaced(maps.join("New Name"))
+        );
+        assert!(!maps.join("Old Name").exists());
+        assert!(maps.join(r"New Name\New Name.map").is_file());
+    }
+
+    #[test]
+    fn a_new_map_has_no_duplicate_and_is_added() {
+        let dir = tempfile::tempdir().unwrap();
+        let maps = dir.path().join("Maps");
+        write(&dir.path().join(r"in\Fresh.map"), b"CkMp fresh");
+        let prepared = prepare_map(&dir.path().join(r"in\Fresh.map"), &maps).unwrap();
+        assert_eq!(prepared.duplicate(), None);
+        assert_eq!(
+            prepared.apply(Choice::Skip, never_removes).unwrap(),
+            Outcome::Added(maps.join("Fresh")),
+            "without a duplicate there is nothing to skip"
+        );
+    }
+
+    /// Replays: the same three cases, in the Replays folder of the replay's game.
+    #[test]
+    fn replay_duplicates_are_found_by_name_and_by_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("Replays");
+        let replays_of = |_: Game| folder.clone();
+        write(&folder.join("Match.rep"), &replay(0xFEAA_E3F3));
+        let same = dir.path().join(r"in\Match.rep");
+        write(&same, &replay(0xFEAA_E3F3));
+        assert_eq!(
+            prepare_replay(&same, replays_of).unwrap().duplicate(),
+            Some(&Duplicate::Identical(folder.join("Match.rep")))
+        );
+        let other = dir.path().join(r"in2\Match.rep");
+        write(&other, &replay(0x1234_5678));
+        let prepared = prepare_replay(&other, replays_of).unwrap();
+        assert_eq!(
+            prepared.duplicate(),
+            Some(&Duplicate::SameName(folder.join("Match.rep")))
+        );
+        assert_eq!(
+            prepared.apply(Choice::KeepBoth, never_removes).unwrap(),
+            Outcome::Added(folder.join("Match (2).rep"))
+        );
+        let renamed = dir.path().join(r"in\Renamed.rep");
+        write(&renamed, &replay(0xFEAA_E3F3));
+        let prepared = prepare_replay(&renamed, replays_of).unwrap();
+        assert_eq!(
+            prepared.duplicate(),
+            Some(&Duplicate::SameContent(folder.join("Match.rep")))
+        );
+        let removed = RefCell::new(Vec::new());
+        assert_eq!(
+            prepared
+                .apply(Choice::Replace, removed_into(&removed))
+                .unwrap(),
+            Outcome::Replaced(folder.join("Renamed.rep"))
+        );
+        assert!(!folder.join("Match.rep").exists());
+        assert_eq!(
+            fs::read(folder.join("Renamed.rep")).unwrap(),
+            replay(0xFEAA_E3F3)
+        );
     }
 
     #[test]

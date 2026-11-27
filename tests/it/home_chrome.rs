@@ -807,6 +807,39 @@ fn the_replays_and_maps_lists_scroll_and_show_a_scroll_bar() {
     }
 }
 
+/// A duplicate being added: the question docks at the bottom of the page with Skip, Keep both and
+/// Replace; "apply to all" shows only while more than one question is left; a button answers.
+#[test]
+fn the_duplicate_question_offers_replace_keep_both_and_skip() {
+    let app = home();
+    let library = app.global::<Library>();
+    let answers = Rc::new(Cell::new(-1));
+    let seen = answers.clone();
+    library.on_answer(move |choice| seen.set(choice));
+    let (x, y) = centre(&element(&app, AccessibleRole::Tab, "Maps"));
+    click(&app, x, y);
+    library.set_question("A map named “Arabia” is already there, with other content.".into());
+    library.set_questions_left(2);
+    slint::platform::update_timers_and_animations();
+    for label in ["Skip", "Keep both", "Replace"] {
+        element(&app, AccessibleRole::Button, label);
+    }
+    assert_eq!(
+        elements(&app, AccessibleRole::Checkbox, "Apply to all 2").len(),
+        1
+    );
+    assert!(elements(&app, AccessibleRole::Button, "Delete").is_empty());
+    let (x, y) = centre(&element(&app, AccessibleRole::Button, "Keep both"));
+    click(&app, x, y);
+    assert_eq!(answers.get(), 1);
+    library.set_questions_left(1);
+    slint::platform::update_timers_and_animations();
+    assert!(elements(&app, AccessibleRole::Checkbox, "Apply to all 1").is_empty());
+    library.set_question("".into());
+    slint::platform::update_timers_and_animations();
+    assert!(elements(&app, AccessibleRole::Button, "Replace").is_empty());
+}
+
 /// Generals switched off (`app_state::GENERALS_ENABLED`): the rail has only the Zero Hour tile and
 /// Options; where the Generals tile was, nothing reacts to the pointer.
 #[test]

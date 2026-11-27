@@ -144,7 +144,8 @@ export component LibraryView inherits Rectangle {
     private property <int> total: root.page == 0 ? Library.replays-total : Library.maps-total;
     // The row whose replay Delete asks about; -1 for none.
     in-out property <int> confirm: -1;
-    private property <bool> bar: root.confirm >= 0 || Library.message != "";
+    private property <bool> asking: Library.question != "";
+    private property <bool> bar: root.asking || root.confirm >= 0 || Library.message != "";
     background: Theme.ground;
     // Fades in when opened; input is accepted at once.
     opacity: 0;
@@ -374,7 +375,8 @@ export component LibraryView inherits Rectangle {
         }
     }
 
-    // Docked at the bottom: the Delete question, else the message of a Play or Delete that failed.
+    // Docked at the bottom: the question about a duplicate being added, else the Delete question,
+    // else the message of the last Play, Delete or Add.
     if root.bar: Rectangle {
         x: 32px;
         y: parent.height - self.height - 12px;
@@ -383,14 +385,15 @@ export component LibraryView inherits Rectangle {
         border-radius: Theme.radius-md;
         background: Theme.panel;
         border-width: 1px;
-        border-color: root.confirm >= 0 ? Theme.tan-ring : Theme.line;
+        border-color: root.asking || root.confirm >= 0 ? Theme.tan-ring : Theme.line;
         Text {
             x: Locale.start-x(16px, self.width, parent.width);
-            width: parent.width - 32px - (root.confirm >= 0 ? buttons.preferred-width + 16px : 0px);
+            width: parent.width - 32px - (root.asking || root.confirm >= 0 ? buttons.preferred-width + 16px : 0px);
             height: parent.height;
             vertical-alignment: center;
             horizontal-alignment: Locale.start;
-            text: root.confirm >= 0 && root.confirm < root.rows.length
+            text: root.asking ? Library.question
+                : root.confirm >= 0 && root.confirm < root.rows.length
                 ? @tr("Delete “{}”? It goes to the Recycle Bin.", root.rows[root.confirm].title)
                 : Library.message;
             color: Theme.text;
@@ -403,12 +406,29 @@ export component LibraryView inherits Rectangle {
             width: self.preferred-width;
             height: 30px;
             spacing: 8px;
-            visible: root.confirm >= 0;
-            RowAction {
+            visible: root.asking || root.confirm >= 0;
+            if root.asking && Library.questions-left > 1: Checkbox {
+                text: @tr("Apply to all {}", Library.questions-left);
+                checked <=> Library.answer-all;
+            }
+            if root.asking: RowAction {
+                text: @tr("Skip");
+                clicked => { Library.answer(2); }
+            }
+            if root.asking: RowAction {
+                text: @tr("Keep both");
+                clicked => { Library.answer(1); }
+            }
+            if root.asking: RowAction {
+                text: @tr("Replace");
+                strong: true;
+                clicked => { Library.answer(0); }
+            }
+            if !root.asking: RowAction {
                 text: @tr("Cancel");
                 clicked => { root.confirm = -1; }
             }
-            RowAction {
+            if !root.asking: RowAction {
                 text: @tr("Delete");
                 strong: true;
                 clicked => {

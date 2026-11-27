@@ -254,6 +254,18 @@ msgid "Your map"
 msgstr "Ваша карта"
 
 #: src/library_ui.rs
+msgid "A map named “{name}” is already there, with other content."
+msgstr "Карта с именем «{name}» уже есть, но с другим содержимым."
+
+#: src/library_ui.rs
+msgid "A replay named “{name}” is already there, with other content."
+msgstr "Повтор с именем «{name}» уже есть, но с другим содержимым."
+
+#: src/library_ui.rs
+msgid "Added {added}, replaced {replaced}, skipped {skipped}."
+msgstr "Добавлено: {added}, заменено: {replaced}, пропущено: {skipped}."
+
+#: src/library_ui.rs
 msgid "Not a replay or a map the game can use: {names}"
 msgstr "Это не повтор и не карта, которую может использовать игра: {names}"
 
@@ -264,6 +276,14 @@ msgstr "Не удалось переместить карту в корзину.
 #: src/library_ui.rs
 msgid "The replay could not be moved to the Recycle Bin."
 msgstr "Не удалось переместить повтор в корзину."
+
+#: src/library_ui.rs
+msgid "“{name}” is the same map as “{other}”, which is already there."
+msgstr "«{name}» — та же карта, что и уже имеющаяся «{other}»."
+
+#: src/library_ui.rs
+msgid "“{name}” is the same replay as “{other}”, which is already there."
+msgstr "«{name}» — тот же повтор, что и уже имеющийся «{other}»."
 
 #: src/main.rs
 msgid "A newer game version manages these settings. Update the launcher to change them here."
@@ -1652,6 +1672,10 @@ msgid "Any time"
 msgstr "За всё время"
 
 #: ui/screens/library.slint
+msgid "Apply to all {}"
+msgstr "Применить ко всем: {}"
+
+#: ui/screens/library.slint
 msgid "By name"
 msgstr "По названию"
 
@@ -1670,6 +1694,10 @@ msgstr "Удалить «{}»? Он будет перемещён в корзи�
 #: ui/screens/library.slint
 msgid "Drop replays or maps to add them"
 msgstr "Перетащите сюда повторы или карты, чтобы добавить их"
+
+#: ui/screens/library.slint
+msgid "Keep both"
+msgstr "Оставить оба"
 
 #: ui/screens/library.slint
 msgid "Last 30 days"
@@ -1716,12 +1744,20 @@ msgid "Plays here"
 msgstr "Воспроизводится здесь"
 
 #: ui/screens/library.slint
+msgid "Replace"
+msgstr "Заменить"
+
+#: ui/screens/library.slint
 msgid "Search maps"
 msgstr "Поиск карт"
 
 #: ui/screens/library.slint
 msgid "Search name, player or map"
 msgstr "Поиск по названию, игроку или карте"
+
+#: ui/screens/library.slint
+msgid "Skip"
+msgstr "Пропустить"
 
 #: ui/screens/library.slint
 msgid "{n} map"

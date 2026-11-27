@@ -143,7 +143,8 @@ export global Library {
     in property <int> maps-state: 0;
     in property <string> replays-folder;
     in property <string> maps-folder;
-    // The result of the last Play or Delete when it failed; empty hides it.
+    // The result of the last Add (what it added, replaced and skipped), or of a Play or Delete
+    // that failed; empty hides it.
     in property <string> message;
     // The search and the filters of each page, kept while the launcher runs. Replays: the period
     // (0 any time, 1 the last 7 days, 2 the last 30 days), the order (0 newest, 1 oldest first) and
@@ -174,4 +175,11 @@ export global Library {
     // asks first).
     callback play(int);
     callback delete(int);
+    // A replay or a map being added is already there: the question (empty: none), how many
+    // questions the batch still has (the "apply to all" box shows from 2), and the answer:
+    // 0 replace, 1 keep both, 2 skip, for this one or, with `answer-all`, for all that are left.
+    in property <string> question;
+    in property <int> questions-left;
+    in-out property <bool> answer-all;
+    callback answer(int);
 }
