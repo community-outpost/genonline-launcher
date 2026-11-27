@@ -1962,11 +1962,16 @@ fn spawn_process_poll(ui: &App, state: &State) {
 }
 
 /// Keeps the Starting state of the home: since when and the bootstrapper's last step. A result
-/// other than "loaded" becomes the home's launch failure (the red line with Repair).
+/// other than "loaded" becomes the home's launch failure (the red line with Repair), and so does
+/// a start that ended before any game window showed.
 fn note_start(state: &State, game: process::GameState, log: Option<eaclog::Progress>) {
     let mut s = state.borrow_mut();
     if !game.running() {
         s.stop_asked = None;
+        if s.starting.is_some() && s.home_error.is_none() {
+            log::warning("Game", "The game closed before its window opened");
+            s.home_error = Some(text::HomeError::closed_while_starting(s.session.language));
+        }
     }
     let process::GameState::Starting { since } = game else {
         s.starting = None;

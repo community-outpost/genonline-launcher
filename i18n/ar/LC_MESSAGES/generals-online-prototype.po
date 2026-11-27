@@ -1007,6 +1007,10 @@ msgid "The folder must contain Generals.exe and W3DZH.big."
 msgstr "يجب أن يحتوي المجلد على ⁦Generals.exe⁩ و⁦W3DZH.big⁩."
 
 #: src/text.rs
+msgid "The game closed before its window opened"
+msgstr "أُغلقت اللعبة قبل أن تظهر نافذتها"
+
+#: src/text.rs
 msgid "The game folder path must not pass through file-system links."
 msgstr "يجب ألا يمر مسار مجلد اللعبة عبر روابط نظام الملفات."
 

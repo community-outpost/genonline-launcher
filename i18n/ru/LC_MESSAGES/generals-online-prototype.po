@@ -995,6 +995,10 @@ msgid "The folder must contain Generals.exe and W3DZH.big."
 msgstr "В папке должны быть Generals.exe и W3DZH.big."
 
 #: src/text.rs
+msgid "The game closed before its window opened"
+msgstr "Игра закрылась до появления своего окна"
+
+#: src/text.rs
 msgid "The game folder path must not pass through file-system links."
 msgstr "Путь к папке игры не должен содержать ссылок файловой системы."
 

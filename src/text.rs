@@ -486,6 +486,16 @@ impl HomeError {
 
     /// The Easy Anti-Cheat bootstrapper ended with a result other than "loaded" (its log): its
     /// own number and text, which are Epic's and not translated.
+    /// The game's processes ended while it was starting: its window never showed (a crash at
+    /// start-up, or a bootstrapper that gave up without a log).
+    pub fn closed_while_starting(language: Language) -> Self {
+        Self {
+            launch: true,
+            title: String::new(),
+            body: tr!(language, "The game closed before its window opened").to_owned(),
+        }
+    }
+
     pub fn anticheat(code: u32, text: &str) -> Self {
         Self {
             launch: true,
@@ -2624,6 +2634,21 @@ mod tests {
                     true,
                     Primary,
                     "Launch failed: Easy Anti-Cheat 210: Unrecognized game client. Cannot continue.",
+                    "danger",
+                    Some(("Repair", Repair)),
+                ),
+            ),
+            (
+                "the game closed while starting",
+                Case {
+                    error: Some(HomeError::closed_while_starting(Language::English)),
+                    ..Case::new()
+                },
+                row(
+                    "Play",
+                    true,
+                    Primary,
+                    "Launch failed: The game closed before its window opened",
                     "danger",
                     Some(("Repair", Repair)),
                 ),
