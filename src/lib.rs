@@ -16,6 +16,7 @@ pub mod diagnostics;
 pub mod display;
 pub mod dll_search;
 pub mod eac;
+pub mod eaclog;
 pub mod exemeta;
 pub mod fsutil;
 pub mod i18n;
