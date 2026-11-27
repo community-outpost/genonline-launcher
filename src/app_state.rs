@@ -3086,7 +3086,10 @@ mod tests {
         exited.store(true, Ordering::SeqCst);
         assert!(monitor.poll().running());
         assert!(monitor.poll().running());
-        assert!(!monitor.poll().running(), "three quiet polls end the session");
+        assert!(
+            !monitor.poll().running(),
+            "three quiet polls end the session"
+        );
     }
 
     #[test]

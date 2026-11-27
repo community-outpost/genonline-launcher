@@ -56,11 +56,9 @@ pub fn save_failed_text(error: &std::io::Error, language: Language) -> String {
 
 pub fn launch_error_text(error: &LaunchError, language: Language) -> String {
     match error {
-        LaunchError::ExecutableMissing(name) => tr!(
-            language,
-            "{name} was not found in the game folder.",
-            name
-        ),
+        LaunchError::ExecutableMissing(name) => {
+            tr!(language, "{name} was not found in the game folder.", name)
+        }
         LaunchError::InvalidClientExe(name) => tr!(
             language,
             "\"{name}\" in launcher.json is not a valid client executable. Use a plain file name ending in .exe.",
@@ -917,7 +915,11 @@ fn running_view(view: HomeView, facts: &HomeFacts<'_>, language: Language) -> Ho
 }
 
 /// The launcher's own required update (LAUNCHER_LIFECYCLE §6); `None` while it is current.
-fn launcher_view(page: &MainPage, view: HomeView, language: Language) -> Result<HomeView, HomeView> {
+fn launcher_view(
+    page: &MainPage,
+    view: HomeView,
+    language: Language,
+) -> Result<HomeView, HomeView> {
     Ok(match &page.launcher {
         LauncherUpdate::Checking => view.line("muted", tr!(language, "Checking for updates…")),
         LauncherUpdate::Required(version) => view.line(
@@ -986,7 +988,10 @@ fn update_view(page: &MainPage, view: HomeView, language: Language) -> Result<Ho
             )
             .progress(1.0),
         Update::Applying(_) => view
-            .line("muted", tr!(language, "The launcher restarts when it is done"))
+            .line(
+                "muted",
+                tr!(language, "The launcher restarts when it is done"),
+            )
             .progress(1.0),
         // Applied by the launcher itself: no prompt and no restart.
         Update::Installing(_) => view
@@ -1064,7 +1069,10 @@ fn runtime_view(stage: RuntimeStage, view: HomeView, language: Language) -> Home
             )
             .progress(1.0),
         RuntimeStage::Applying => view
-            .line("muted", tr!(language, "The launcher restarts when it is done"))
+            .line(
+                "muted",
+                tr!(language, "The launcher restarts when it is done"),
+            )
             .progress(1.0),
     }
 }
@@ -1132,9 +1140,9 @@ pub fn home_view(page: &MainPage, facts: &HomeFacts<'_>, language: Language) -> 
     if let Some(error) = facts.error.filter(|error| error.launch && checking) {
         return launch_failed(view, error);
     }
-    let view = match launcher_view(page, view, language).or_else(|view| {
-        update_view(page, view, language)
-    }) {
+    let view = match launcher_view(page, view, language)
+        .or_else(|view| update_view(page, view, language))
+    {
         Ok(view) => return view,
         Err(view) => view,
     };
@@ -1224,7 +1232,10 @@ pub fn home_view(page: &MainPage, facts: &HomeFacts<'_>, language: Language) -> 
     {
         let line = match home.patch {
             PatchStatus::Unrecognized => {
-                tr!(language, "The Community Patch file is not a published release")
+                tr!(
+                    language,
+                    "The Community Patch file is not a published release"
+                )
             }
             _ => tr!(language, "Community Patch needs repair"),
         };
@@ -2549,7 +2560,14 @@ mod tests {
             (
                 "ready",
                 Case::new(),
-                row("Play", true, Primary, "Test · 2026.11.0 rc.1", "muted", None),
+                row(
+                    "Play",
+                    true,
+                    Primary,
+                    "Test · 2026.11.0 rc.1",
+                    "muted",
+                    None,
+                ),
             ),
             (
                 "ready live",
@@ -2593,7 +2611,14 @@ mod tests {
                     starting: Some(Starting::Waiting),
                     ..Case::new().page(|p| p.game_running = true)
                 },
-                row("Starting", false, Primary, "Waiting for the game window", "muted", None),
+                row(
+                    "Starting",
+                    false,
+                    Primary,
+                    "Waiting for the game window",
+                    "muted",
+                    None,
+                ),
             ),
             (
                 "starting, checking anti-cheat",
@@ -2601,7 +2626,14 @@ mod tests {
                     starting: Some(Starting::Checking),
                     ..Case::new().page(|p| p.game_running = true)
                 },
-                row("Starting", false, Primary, "Checking anti-cheat", "muted", None),
+                row(
+                    "Starting",
+                    false,
+                    Primary,
+                    "Checking anti-cheat",
+                    "muted",
+                    None,
+                ),
             ),
             (
                 "starting, loading anti-cheat",
@@ -2609,7 +2641,14 @@ mod tests {
                     starting: Some(Starting::Loading),
                     ..Case::new().page(|p| p.game_running = true)
                 },
-                row("Starting", false, Primary, "Loading anti-cheat", "muted", None),
+                row(
+                    "Starting",
+                    false,
+                    Primary,
+                    "Loading anti-cheat",
+                    "muted",
+                    None,
+                ),
             ),
             (
                 "starting, slow",
@@ -2667,7 +2706,9 @@ mod tests {
                 "launch failed, the system refused to start it",
                 Case {
                     error: Some(HomeError::launch(
-                        &LaunchError::Spawn(std::io::Error::other("Access is denied. (os error 5)")),
+                        &LaunchError::Spawn(std::io::Error::other(
+                            "Access is denied. (os error 5)",
+                        )),
                         Language::English,
                     )),
                     ..Case::new()
@@ -2767,12 +2808,26 @@ mod tests {
             (
                 "checking for updates",
                 Case::new().page(|p| p.update = Update::Checking),
-                row("Play", false, Primary, "Checking for updates…", "muted", None),
+                row(
+                    "Play",
+                    false,
+                    Primary,
+                    "Checking for updates…",
+                    "muted",
+                    None,
+                ),
             ),
             (
                 "update available",
                 Case::new().page(|p| p.update = Update::Available(offer(false))),
-                row("Update", true, Primary, "Update available · 179.2 MB", "tan", None),
+                row(
+                    "Update",
+                    true,
+                    Primary,
+                    "Update available · 179.2 MB",
+                    "tan",
+                    None,
+                ),
             ),
             (
                 "update available, server unreachable",
@@ -2938,13 +2993,27 @@ mod tests {
             (
                 "update service down",
                 Case::new().page(|p| p.update = Update::ServiceUnavailable),
-                row("Play", true, Primary, "Update service unavailable", "tan", None),
+                row(
+                    "Play",
+                    true,
+                    Primary,
+                    "Update service unavailable",
+                    "tan",
+                    None,
+                ),
             ),
             // The launcher's own update.
             (
                 "launcher check",
                 Case::new().page(|p| p.launcher = LauncherUpdate::Checking),
-                row("Play", false, Primary, "Checking for updates…", "muted", None),
+                row(
+                    "Play",
+                    false,
+                    Primary,
+                    "Checking for updates…",
+                    "muted",
+                    None,
+                ),
             ),
             (
                 "launcher required",
@@ -2969,7 +3038,14 @@ mod tests {
                         },
                     }
                 }),
-                row("Downloading · 50%", false, Primary, "3.0 of 6.0 MB", "muted", None),
+                row(
+                    "Downloading · 50%",
+                    false,
+                    Primary,
+                    "3.0 of 6.0 MB",
+                    "muted",
+                    None,
+                ),
             ),
             (
                 "launcher failed",
@@ -3108,7 +3184,14 @@ mod tests {
                     eac_busy: true,
                     ..Case::new()
                 },
-                row("Installing…", false, Primary, "Installing Easy Anti-Cheat…", "muted", None),
+                row(
+                    "Installing…",
+                    false,
+                    Primary,
+                    "Installing Easy Anti-Cheat…",
+                    "muted",
+                    None,
+                ),
             ),
             (
                 "anti-cheat setup failed",
@@ -3132,7 +3215,14 @@ mod tests {
                     eac_error: Some("The setup was refused"),
                     ..Case::new()
                 },
-                row("Play", true, Primary, "Test · 2026.11.0 rc.1", "muted", None),
+                row(
+                    "Play",
+                    true,
+                    Primary,
+                    "Test · 2026.11.0 rc.1",
+                    "muted",
+                    None,
+                ),
             ),
             // Offline play needs neither the launcher nor the service.
             (
@@ -3198,7 +3288,10 @@ mod tests {
             }
         });
         let view = case.view(Language::English);
-        assert_eq!((view.progress, view.spinner, view.style), (Some(0.5), false, "go"));
+        assert_eq!(
+            (view.progress, view.spinner, view.style),
+            (Some(0.5), false, "go")
+        );
         // The play triangle is on Play only, never on a fix.
         assert_eq!(Case::new().view(Language::English).style, "play");
         let fix = Case::new()
@@ -3223,10 +3316,12 @@ mod tests {
         assert_eq!(asked.style, "danger");
         // Only the plain Ready state lets an optional step (a new client's update) take the button.
         assert!(Case::new().view(Language::English).ready);
-        assert!(!Case::new()
-            .home(|h| h.patch = PatchStatus::Missing)
-            .view(Language::English)
-            .ready);
+        assert!(
+            !Case::new()
+                .home(|h| h.patch = PatchStatus::Missing)
+                .view(Language::English)
+                .ready
+        );
         // Translated, never English in German.
         let de = Case::new()
             .page(|p| p.game_running = true)
@@ -3280,14 +3375,19 @@ mod tests {
                 Some(("Play anyway", HomeAction::Play))
             )
         );
-        let update_failed = client_update_view(base.clone(), "2026.11.1", Some("HTTP 404"), english);
+        let update_failed =
+            client_update_view(base.clone(), "2026.11.1", Some("HTTP 404"), english);
         assert_eq!(
             (update_failed.line.as_str(), update_failed.tone),
             ("Update failed: HTTP 404", "danger")
         );
         let missing = not_installed_view(base.clone(), "Generals", english);
         assert_eq!(
-            (missing.primary.as_str(), missing.primary_enabled, missing.tone),
+            (
+                missing.primary.as_str(),
+                missing.primary_enabled,
+                missing.tone
+            ),
             ("Not installed", false, "tan")
         );
         let unavailable = not_available_view(base, "Generals", true, english);
@@ -3371,17 +3471,18 @@ mod tests {
         ];
         let errors = [
             None,
-            Some(HomeError::anticheat(210, "Failed to execute the game process.")),
+            Some(HomeError::anticheat(
+                210,
+                "Failed to execute the game process.",
+            )),
             Some(HomeError::channel(&"denied", Language::English)),
         ];
         let mut combinations = 0;
         for language in Language::ALL {
             for network in [Network::Checking, Network::Online, Network::Unavailable] {
-                for (game_running, starting) in [
-                    (false, None),
-                    (true, None),
-                    (true, Some(Starting::Slow)),
-                ] {
+                for (game_running, starting) in
+                    [(false, None), (true, None), (true, Some(Starting::Slow))]
+                {
                     for update in &updates {
                         for runtime in &runtimes {
                             for home in &homes {

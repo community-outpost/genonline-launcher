@@ -1984,11 +1984,17 @@ fn note_start(state: &State, game: process::GameState, log: Option<eaclog::Progr
     if let Some((code, text)) = log.as_ref().and_then(eaclog::Progress::failure) {
         let error = text::HomeError::anticheat(code, text);
         if s.home_error.as_ref() != Some(&error) {
-            log::warning("Game", &format!("Easy Anti-Cheat ended the start: {}", error.body));
+            log::warning(
+                "Game",
+                &format!("Easy Anti-Cheat ended the start: {}", error.body),
+            );
             s.home_error = Some(error);
         }
     }
-    let known = s.starting.as_ref().and_then(|(_, progress)| progress.clone());
+    let known = s
+        .starting
+        .as_ref()
+        .and_then(|(_, progress)| progress.clone());
     s.starting = Some((since, log.or(known)));
 }
 
@@ -2317,10 +2323,8 @@ fn enter_launcher(ui: &App, state: &State) {
     };
     // The runtime is read with the first process check, so the home knows it from the start
     // (and the previous helper's report below can attach to it).
-    let handle =
-        runtime.spawn_blocking(move || {
-            (monitor.poll().running(), vcruntime::detect_system(&minimum))
-        });
+    let handle = runtime
+        .spawn_blocking(move || (monitor.poll().running(), vcruntime::detect_system(&minimum)));
     let (weak, shared) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
         let (running, runtime_status) = handle.await.unwrap_or((false, RuntimeStatus::Missing));

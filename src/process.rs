@@ -161,8 +161,7 @@ impl ProcessTable for SystemProcessTable {
             let mut pid = 0;
             // SAFETY: `window` comes from `EnumWindows`; `pid` is a valid out pointer.
             unsafe {
-                if IsWindowVisible(window) != 0 && GetWindowThreadProcessId(window, &mut pid) != 0
-                {
+                if IsWindowVisible(window) != 0 && GetWindowThreadProcessId(window, &mut pid) != 0 {
                     pids.push(pid);
                 }
             }
@@ -765,7 +764,9 @@ pub const QUIET_POLLS_TO_END: u8 = 3;
 pub enum GameState {
     Idle,
     /// The launcher started the game at `since` and no game window is visible yet.
-    Starting { since: SystemTime },
+    Starting {
+        since: SystemTime,
+    },
     Running,
 }
 
@@ -1584,7 +1585,10 @@ mod tests {
         processes.lock().unwrap().clear();
         assert!(tracker.poll(&table).running());
         assert!(tracker.poll(&table).running());
-        assert!(!tracker.poll(&table).running(), "third quiet poll ends the session");
+        assert!(
+            !tracker.poll(&table).running(),
+            "third quiet poll ends the session"
+        );
         assert!(!tracker.has_session());
         assert!(!tracker.poll(&table).running());
     }
@@ -1639,7 +1643,10 @@ mod tests {
             // The bootstrapper's own splash is not the game window.
             windows.lock().unwrap().push(bootstrapper);
             let state = tracker.poll(&table);
-            assert!(matches!(state, GameState::Starting { .. }), "{bootstrapper}");
+            assert!(
+                matches!(state, GameState::Starting { .. }),
+                "{bootstrapper}"
+            );
             assert!(state.running());
             windows.lock().unwrap().push(game);
             assert_eq!(tracker.poll(&table), GameState::Running);
@@ -1654,11 +1661,15 @@ mod tests {
             fail: false,
         };
         let mut tracker = SessionTracker::default();
-        launch(&sample_plan(), &FakeSpawner {
-            exited: Arc::default(),
-            spawned: RefCell::default(),
-            fail: false,
-        }, &mut tracker)
+        launch(
+            &sample_plan(),
+            &FakeSpawner {
+                exited: Arc::default(),
+                spawned: RefCell::default(),
+                fail: false,
+            },
+            &mut tracker,
+        )
         .unwrap();
         assert_eq!(tracker.poll(&table), GameState::Running);
         // Windows that cannot be listed never hold the button in Starting.
@@ -1668,11 +1679,15 @@ mod tests {
             fail: true,
         };
         let mut tracker = SessionTracker::default();
-        launch(&sample_plan(), &FakeSpawner {
-            exited: Arc::default(),
-            spawned: RefCell::default(),
-            fail: false,
-        }, &mut tracker)
+        launch(
+            &sample_plan(),
+            &FakeSpawner {
+                exited: Arc::default(),
+                spawned: RefCell::default(),
+                fail: false,
+            },
+            &mut tracker,
+        )
         .unwrap();
         assert_eq!(tracker.poll(&table), GameState::Running);
     }
@@ -1684,7 +1699,10 @@ mod tests {
         let mut tracker = SessionTracker::default();
         assert!(tracker.poll(&table).running());
         processes.lock().unwrap().clear();
-        assert!(!tracker.poll(&table).running(), "no session, so no quiet-poll grace");
+        assert!(
+            !tracker.poll(&table).running(),
+            "no session, so no quiet-poll grace"
+        );
     }
 
     #[test]

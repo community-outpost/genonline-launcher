@@ -39,7 +39,10 @@ impl Progress {
 pub fn parse(text: &str) -> Option<Progress> {
     let mut progress = None;
     for line in text.lines() {
-        if let Some(rest) = line.split_once("Launcher finished with: ").map(|(_, rest)| rest) {
+        if let Some(rest) = line
+            .split_once("Launcher finished with: ")
+            .map(|(_, rest)| rest)
+        {
             let (code, text) = rest.split_once(", ").unwrap_or((rest, ""));
             if let Ok(code) = code.trim().parse() {
                 let text = text.trim_end();
@@ -126,8 +129,8 @@ mod tests {
         );
         assert_eq!(progress.failure(), None);
         // Seen on the owner's machine with a client whose product was not registered.
-        let failed =
-            text + &log(&["Launcher finished with: 210, 'Unrecognized game client. Cannot continue.'."]);
+        let failed = text
+            + &log(&["Launcher finished with: 210, 'Unrecognized game client. Cannot continue.'."]);
         assert_eq!(
             parse(&failed).unwrap().failure(),
             Some((210, "Unrecognized game client. Cannot continue."))
@@ -150,7 +153,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(read_since(root.path(), since), None);
-        fs::write(product.join("anticheatlauncher.log"), log(&["Loader initializing"])).unwrap();
+        fs::write(
+            product.join("anticheatlauncher.log"),
+            log(&["Loader initializing"]),
+        )
+        .unwrap();
         assert_eq!(read_since(root.path(), since), Some(Progress::Checking));
         // A log from before the click belongs to another launch.
         let later = SystemTime::now() + Duration::from_secs(60);
