@@ -30,7 +30,8 @@ const RAIL: f32 = 72.;
 const BAR: f32 = 44.;
 /// The client selector and Play side by side, centred under the radar, 40 px over the bottom edge.
 const CTA_WIDTH: f32 = 400.;
-const CTA_BOTTOM: f32 = 40.;
+/// The pair stands 80 px over the bottom edge, higher when a long line under it needs the room.
+const CTA_BOTTOM: f32 = 80.;
 const TOLERANCE: f32 = 0.6;
 const SANDBOX: &str = "Screenshot fixture \u{2014} no installation, profile or game files created.";
 
@@ -205,19 +206,14 @@ fn check(
         h: hero_bottom - hero_y,
     };
 
-    let in_notice = |label: &str| {
-        view.notice
-            .as_ref()
-            .is_some_and(|n| label == n.title || label == n.body)
-    };
     for (label, rect) in &all {
-        if !in_notice(label) && !rect.within(window) {
+        if !rect.within(window) {
             fail(format!("{label:?} leaves the window: {rect:?}"));
         }
     }
 
     // The call to action: the client selector (200 x 52) and Play (192 x 52) side by side, centred
-    // under the radar, 40 px over the bottom edge.
+    // under the radar, at least 80 px over the bottom edge.
     let buttons: Vec<Rect> = ElementQuery::from_root(app)
         .match_accessible_role(AccessibleRole::Button)
         .find_all()
@@ -247,7 +243,7 @@ fn check(
             RAIL + PANEL + (WIDTH - RAIL - PANEL) / 2.
         };
         let pair_centre = (select.x.min(button.x) + select.right().max(button.right())) / 2.;
-        if (button.bottom() - (HEIGHT - CTA_BOTTOM)).abs() > TOLERANCE
+        if button.bottom() > HEIGHT - CTA_BOTTOM + TOLERANCE
             || (select.bottom() - button.bottom()).abs() > TOLERANCE
             || (pair_centre - area_centre).abs() > TOLERANCE
             || (button.x - select.right() - 8.).abs() > TOLERANCE
@@ -257,8 +253,8 @@ fn check(
             ));
         }
     }
-    // The play state sits in the pill under the van: the title and the detail, each shown once,
-    // inside the radar side.
+    // The play state is the one line under Play, on the radar side, shown once; its link (Play
+    // offline, Play anyway, Cancel) is shown once too, on the line or under it.
     let radar_side = Rect {
         x: if rtl { 0. } else { RAIL + PANEL },
         y: hero_y,
@@ -266,53 +262,51 @@ fn check(
         h: HEIGHT - hero_y,
     };
     let mut state_texts: Vec<(String, Rect)> = Vec::new();
-    for label in [&view.bar_title, &view.bar_detail] {
-        if label.is_empty() {
-            continue;
-        }
-        // The label of the disabled Play button can be the same word ("Game running"), which only
-        // an upper case language tells apart: that one is on the button, in the call to action.
-        let found: Vec<Rect> = find_in(&all, label, hero)
+    let under_play = |rect: Rect| primary.is_none_or(|b| rect.y >= b.bottom() - TOLERANCE);
+    if !view.line.is_empty() {
+        // The label of the disabled Play button can be the same words ("Game running"), which
+        // only an upper case language tells apart: that one is on the button.
+        // The live pill on the panel side may say the same ("Online services unavailable").
+        let found: Vec<Rect> = find_in(&all, &view.line, radar_side)
             .into_iter()
-            .filter(|r| !(label == &view.primary && primary.is_some_and(|b| r.within(b))))
+            .filter(|r| !(view.line == view.primary && primary.is_some_and(|b| r.within(b))))
             .collect();
         match found.as_slice() {
             [rect] => {
-                state_texts.push((label.clone(), *rect));
-                if !rect.within(radar_side) {
+                state_texts.push((view.line.clone(), *rect));
+                if !rect.within(radar_side) || !under_play(*rect) {
                     fail(format!(
-                        "the play state {label:?} is not on the radar side: {rect:?}"
+                        "the play state {:?} is not under Play on the radar side: {rect:?}",
+                        view.line
                     ));
                 }
             }
             other => fail(format!(
-                "the play state {label:?} is shown {} times",
+                "the play state {:?} is shown {} times",
+                view.line,
                 other.len()
             )),
         }
     }
-    // The secondary action (Play offline, Play anyway) is a link under Play, centred on the pair;
-    // while an update runs, Cancel is a link under the pill. Either one is shown once.
-    let under_play = view.progress.is_none() && view.bar_detail.is_empty();
-    let cancel_link = view.progress.is_some() && view.cancel;
-    if !view.secondary.is_empty() && (under_play || cancel_link) {
-        match buttons_in(app, &view.secondary, hero).as_slice() {
+    if let Some(link) = view.link.as_ref().filter(|_| !view.line.is_empty()) {
+        match buttons_in(app, &link.label, hero)
+            .into_iter()
+            .filter(|r| (r.h - 52.).abs() > 0.5)
+            .collect::<Vec<Rect>>()
+            .as_slice()
+        {
             [rect] => {
-                state_texts.push((view.secondary.clone(), *rect));
-                if !rect.within(radar_side) {
+                state_texts.push((link.label.clone(), *rect));
+                if !rect.within(radar_side) || !under_play(*rect) {
                     fail(format!(
-                        "the secondary action is not on the radar side: {rect:?}"
-                    ));
-                }
-                if under_play && primary.is_some_and(|b| rect.y < b.bottom() - TOLERANCE) {
-                    fail(format!(
-                        "the secondary action is not under Play: {rect:?} {primary:?}"
+                        "the link {:?} is not under Play on the radar side: {rect:?}",
+                        link.label
                     ));
                 }
             }
             other => fail(format!(
-                "the secondary action {:?} is shown {} times on the home",
-                view.secondary,
+                "the link {:?} is shown {} times on the home",
+                link.label,
                 other.len()
             )),
         }
@@ -368,109 +362,9 @@ fn check(
         w: inner.w,
         h: (notice_bottom - notice_top).max(0.),
     };
-    match &view.notice {
-        // The patch notes card fills the column when there is no notice.
-        None if notes_card => {}
-        None => {
-            if let Some((label, rect)) = all.iter().find(|(_, r)| r.overlaps(area)) {
-                fail(format!("{label:?} is in an empty notice area: {rect:?}"));
-            }
-        }
-        Some(notice) => {
-            let mut parts = vec![("title", &notice.title)];
-            if !notice.body.is_empty() {
-                parts.push(("body", &notice.body));
-            }
-            let notice_texts: Vec<(String, Rect)> = all
-                .iter()
-                // In the column only: a status line in the corner may carry the same words.
-                .filter(|(_, r)| {
-                    r.x >= inner.x - TOLERANCE
-                        && r.right() <= inner.right() + TOLERANCE
-                        && r.y >= notice_top - 4.
-                })
-                .cloned()
-                .collect();
-            for (name, label) in &parts {
-                match find(&notice_texts, label).as_slice() {
-                    [rect] => {
-                        if rect.x < inner.x - TOLERANCE || rect.right() > inner.right() + TOLERANCE
-                        {
-                            fail(format!(
-                                "the notice {name} leaves the content column: {rect:?} {inner:?}"
-                            ));
-                        }
-                        if rect.h < 12. {
-                            fail(format!("the notice {name} has no room: {rect:?}"));
-                        }
-                    }
-                    other => fail(format!(
-                        "the notice {name} {label:?} is shown {} times",
-                        other.len()
-                    )),
-                }
-            }
-            if let Some(title) = find(&notice_texts, &notice.title).first()
-                && (title.y < notice_top - TOLERANCE || title.y > notice_top + 8.)
-            {
-                fail(format!(
-                    "the notice title does not start the area: {title:?}, area top {notice_top}"
-                ));
-            }
-            let in_panel = Rect {
-                x: inner.x,
-                y: hero_y,
-                w: inner.w,
-                h: hero_bottom - hero_y,
-            };
-            // Scroll to the end: the last part of the notice must then be inside the area.
-            if area.h > 20. {
-                let scroll = |delta: f32| {
-                    app.window()
-                        .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
-                            position: slint::LogicalPosition::new(
-                                area.x + area.w / 2.,
-                                area.y + area.h / 2.,
-                            ),
-                            delta_x: 0.,
-                            delta_y: delta,
-                        });
-                    slint::platform::update_timers_and_animations();
-                };
-                scroll(-100_000.);
-                let end = match &notice.action {
-                    // The primary button may carry the same label ("Retry update"): skip it.
-                    Some(action) => match buttons_in(app, &action.label, in_panel)
-                        .into_iter()
-                        .filter(|r| (r.h - 52.).abs() > 0.5)
-                        .collect::<Vec<Rect>>()
-                        .as_slice()
-                    {
-                        [button] => Some(*button),
-                        other => {
-                            fail(format!(
-                                "the notice button {:?} is shown {} times after scrolling to the end",
-                                action.label,
-                                other.len()
-                            ));
-                            None
-                        }
-                    },
-                    None if !notice.body.is_empty() => {
-                        find(&texts(app), &notice.body).into_iter().last()
-                    }
-                    None => find(&texts(app), &notice.title).into_iter().last(),
-                };
-                match end {
-                    Some(end) if end.bottom() <= notice_bottom + TOLERANCE => {}
-                    None if notice.action.is_some() => {}
-                    other => fail(format!(
-                        "the end of the notice cannot be scrolled into view: {other:?}, area bottom {notice_bottom}"
-                    )),
-                }
-                scroll(100_000.);
-            }
-        }
+    // The patch notes card fills the column; without it the column under the pill stays empty.
+    if !notes_card && let Some((label, rect)) = all.iter().find(|(_, r)| r.overlaps(area)) {
+        fail(format!("{label:?} is in the empty column: {rect:?}"));
     }
 
     problems

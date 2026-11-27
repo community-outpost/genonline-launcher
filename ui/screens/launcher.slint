@@ -1351,11 +1351,16 @@ export component LauncherScreen inherits FocusScope {
         property <length> area-x: Locale.rtl ? 0px : root.panel-width;
         property <length> area-width: self.width - root.panel-width;
         // The client selector and the Play button side by side, centred under the radar, 80 px over
-        // the bottom edge so the line under them has room for a long reason: the selector 200 px,
-        // Play the rest of the 400.
+        // the bottom edge so the line under them has room for a reason: the selector 200 px, Play
+        // the rest of the 400. A line longer than that room lifts them, so the whole line and its
+        // link stay in the window.
         property <length> cta-width: 400px;
         property <length> cta-x: self.area-x + (self.area-width - self.cta-width) / 2;
-        property <length> cta-y: self.height - 80px - 52px;
+        property <length> line-block: root.supported && root.status-line != ""
+            ? m-wrap.preferred-height
+                + (root.status-link-text != "" && !self.link-inline ? 2px + m-line.preferred-height : 0px)
+            : 0px;
+        property <length> cta-y: self.height - max(80px, 10px + self.line-block + 16px) - 52px;
         // The key art, faded into the hero ground: half its strength, darker still behind the
         // column (so its text reads) and towards the bottom edge.
         Image {
@@ -1421,20 +1426,26 @@ export component LauncherScreen inherits FocusScope {
             font-size: 13px;
             font-weight: 700;
         }
+        // The line as it wraps in the width of the pair, for the room it needs.
+        m-wrap := Text {
+            visible: false;
+            width: parent.cta-width;
+            text: root.status-line;
+            wrap: word-wrap;
+            font-size: 13px;
+        }
         property <bool> link-inline: m-line.preferred-width <= self.cta-width;
         if root.supported && root.status-line != "": VerticalLayout {
             x: parent.cta-x;
             y: parent.cta-y + 52px + 10px;
             width: parent.cta-width;
-            height: min(self.preferred-height, 86px);
+            height: self.preferred-height;
             spacing: 2px;
             HorizontalLayout {
                 alignment: center;
                 Text {
                     text: root.status-line;
                     wrap: word-wrap;
-                    overflow: elide;
-                    max-height: 68px;
                     color: root.status-tone == "danger" ? Theme.danger-text
                         : root.status-tone == "tan" ? Theme.tan : Theme.muted;
                     font-size: 13px;
