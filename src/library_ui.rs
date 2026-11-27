@@ -22,6 +22,8 @@ thread_local! {
     static REPLAYS_SHOWN: RefCell<Vec<ReplayTarget>> = const { RefCell::new(Vec::new()) };
     /// Every row of each page and its UI row, before the search and the filters.
     static LOADED: RefCell<[(Vec<Row>, Vec<LibraryRow>); 2]> = RefCell::default();
+    /// Paths of the drop in progress, added together once it ends.
+    static DROPPED: RefCell<Vec<std::path::PathBuf>> = const { RefCell::new(Vec::new()) };
     /// The folder Delete moves to the Recycle Bin, by row of the shown Maps list.
     static MAPS_SHOWN: RefCell<Vec<Option<std::path::PathBuf>>> = const { RefCell::new(Vec::new()) };
 }
@@ -334,6 +336,9 @@ pub fn add_files(ui: &App, state: &State, paths: &[std::path::PathBuf]) {
 }
 
 /// Files dragged onto the window: the open Replays or Maps page shows where they go and adds them.
+/// Windows hands over one path per event inside its drop call; they are collected and added as
+/// one batch right after it, so the drop returns at once and one message covers every file.
+/// Dropped elsewhere in the launcher (Overview), they open the page of the first one.
 pub fn file_drop(ui: &App, state: &State, drop: crate::window_ui::FileDrop) {
     use crate::window_ui::FileDrop;
     let library = ui.global::<Library>();
@@ -343,10 +348,37 @@ pub fn file_drop(ui: &App, state: &State, drop: crate::window_ui::FileDrop) {
         FileDrop::Cancelled => library.set_dropping(false),
         FileDrop::Dropped(path) => {
             library.set_dropping(false);
-            if on_a_page {
-                add_files(ui, state, &[path]);
+            if state.borrow().launcher.is_none() {
+                return;
             }
+            let first = DROPPED.with(|dropped| {
+                let mut dropped = dropped.borrow_mut();
+                dropped.push(path);
+                dropped.len() == 1
+            });
+            if !first {
+                return;
+            }
+            let (weak, shared) = (ui.as_weak(), state.clone());
+            slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                let paths = DROPPED.with(|dropped| std::mem::take(&mut *dropped.borrow_mut()));
+                let Some(ui) = weak.upgrade() else { return };
+                log::info(AREA, &format!("{} file(s) dropped", paths.len()));
+                if !matches!(ui.get_launcher_view(), 2 | 3) {
+                    ui.set_launcher_view(drop_page(&paths));
+                }
+                add_files(&ui, &shared, &paths);
+            });
         }
+    }
+}
+
+/// The page dropped files open when they land outside Replays and Maps: Replays when the first
+/// one is a replay, else Maps.
+fn drop_page(paths: &[std::path::PathBuf]) -> i32 {
+    match paths.first().and_then(|path| imports::kind_of(path)) {
+        Some(imports::Kind::Replay) => 2,
+        _ => 3,
     }
 }
 
@@ -419,4 +451,22 @@ pub fn wire(ui: &App, state: &State) {
             delete(&ui, &shared, index);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    /// Files dropped outside Replays and Maps open the page of the first one.
+    #[test]
+    fn a_drop_elsewhere_opens_the_page_of_the_first_file() {
+        assert_eq!(
+            drop_page(&[PathBuf::from("a.rep"), PathBuf::from("b.map")]),
+            2
+        );
+        assert_eq!(drop_page(&[PathBuf::from("b.MAP")]), 3);
+        assert_eq!(drop_page(&[PathBuf::from("pack.zip")]), 3);
+        assert_eq!(drop_page(&[PathBuf::from("notes.txt")]), 3);
+    }
 }

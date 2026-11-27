@@ -174,8 +174,13 @@ fn write_map(maps_dir: &Path, map: MapFiles) -> Result<PathBuf, ImportError> {
     Ok(folder)
 }
 
-/// The files beside a map file in its folder (no subfolders), with the map file first.
-fn map_from_folder(folder: &Path, map_file: &Path) -> Result<MapFiles, ImportError> {
+/// The files beside a map file in its folder (no subfolders). `whole_folder` is false for a map
+/// file in a shared folder (Downloads): then only the files named after the map come along.
+fn map_from_folder(
+    folder: &Path,
+    map_file: &Path,
+    whole_folder: bool,
+) -> Result<MapFiles, ImportError> {
     let name = map_file
         .file_stem()
         .ok_or(ImportError::NotAMap)?
@@ -192,7 +197,11 @@ fn map_from_folder(folder: &Path, map_file: &Path) -> Result<MapFiles, ImportErr
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("map"))
             && entry.path() != map_file;
-        if !other_map {
+        let belongs = whole_folder
+            || Path::new(&file)
+                .file_stem()
+                .is_some_and(|stem| stem.to_string_lossy().eq_ignore_ascii_case(&name));
+        if !other_map && belongs {
             files.push((file, fs::read(entry.path())?));
         }
     }
@@ -243,16 +252,38 @@ fn map_from_zip(source: &Path) -> Result<MapFiles, ImportError> {
     Ok(MapFiles { name, files })
 }
 
+/// The map file of a map folder: `<folder>\<folder>.map`, else its only `.map` file (a folder
+/// renamed on download or unzip).
+fn folder_map_file(folder: &Path) -> Result<PathBuf, ImportError> {
+    let name = folder.file_name().ok_or(ImportError::NotAMap)?;
+    let named = folder.join(format!("{}.map", name.to_string_lossy()));
+    if named.is_file() {
+        return Ok(named);
+    }
+    let mut maps = fs::read_dir(folder)?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.is_file()
+                && path
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("map"))
+        });
+    match (maps.next(), maps.next()) {
+        (Some(map), None) => Ok(map),
+        _ => Err(ImportError::NotAMap),
+    }
+}
+
 /// Adds a map: a `.map` file with the files beside it, a map folder (`<folder>\<folder>.map`), or a
 /// zip file that holds one map. It goes into its own folder of `maps_dir`. Returns that folder.
 pub fn import_map(source: &Path, maps_dir: &Path) -> Result<PathBuf, ImportError> {
     let map = if source.is_dir() {
-        let name = source.file_name().ok_or(ImportError::NotAMap)?;
-        let map_file = source.join(format!("{}.map", name.to_string_lossy()));
+        let map_file = folder_map_file(source)?;
         if !is_map_file(&map_file) {
             return Err(ImportError::NotAMap);
         }
-        map_from_folder(source, &map_file)?
+        map_from_folder(source, &map_file, true)?
     } else if source
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
@@ -262,7 +293,18 @@ pub fn import_map(source: &Path, maps_dir: &Path) -> Result<PathBuf, ImportError
         if !is_map_file(source) {
             return Err(ImportError::NotAMap);
         }
-        map_from_folder(source.parent().ok_or(ImportError::NotAMap)?, source)?
+        let folder = source.parent().ok_or(ImportError::NotAMap)?;
+        // In the map's own folder (`<map>\<map>.map`) everything there belongs to the map.
+        let own_folder =
+            folder
+                .file_name()
+                .zip(source.file_stem())
+                .is_some_and(|(folder, stem)| {
+                    folder
+                        .to_string_lossy()
+                        .eq_ignore_ascii_case(&stem.to_string_lossy())
+                });
+        map_from_folder(folder, source, own_folder)?
     };
     let map_name = format!("{}.map", map.name.to_lowercase());
     let valid = map
@@ -317,6 +359,45 @@ mod tests {
             fs::read(first.join("Tansooo.map")).unwrap(),
             b"EAR\0compressed"
         );
+    }
+
+    /// A map file dropped from a shared folder (Downloads) takes only the files named after it,
+    /// never the rest of that folder.
+    #[test]
+    fn a_loose_map_file_takes_only_the_files_named_after_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let downloads = dir.path().join("Downloads");
+        write(&downloads.join("Arabia.map"), b"CkMp map");
+        write(&downloads.join("arabia.tga"), b"tga");
+        write(&downloads.join("map.str"), b"someone else's");
+        write(&downloads.join("setup.exe"), b"unrelated");
+        let maps = dir.path().join("Maps");
+        let folder = import_map(&downloads.join("Arabia.map"), &maps).unwrap();
+        let mut files: Vec<String> = fs::read_dir(&folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        files.sort();
+        assert_eq!(files, ["Arabia.map", "Arabia.tga"]);
+    }
+
+    /// A map folder renamed on download or unzip (`Arabia (1)`) with its one map file still adds.
+    #[test]
+    fn a_map_folder_with_another_name_adds_its_one_map() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("Arabia (1)");
+        write(&source.join("Arabia.map"), b"CkMp map");
+        write(&source.join("map.ini"), b"ini");
+        let maps = dir.path().join("Maps");
+        let folder = import_map(&source, &maps).unwrap();
+        assert_eq!(folder, maps.join("Arabia"));
+        assert!(folder.join("Arabia.map").is_file() && folder.join("map.ini").is_file());
+        // Two maps in one folder: which one is meant is unknown.
+        write(&source.join("Other.map"), b"CkMp other");
+        assert!(matches!(
+            import_map(&source, &maps),
+            Err(ImportError::NotAMap)
+        ));
     }
 
     #[test]
