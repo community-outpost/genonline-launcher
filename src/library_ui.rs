@@ -22,8 +22,6 @@ thread_local! {
     static REPLAYS_SHOWN: RefCell<Vec<ReplayTarget>> = const { RefCell::new(Vec::new()) };
     /// Every row of each page and its UI row, before the search and the filters.
     static LOADED: RefCell<[(Vec<Row>, Vec<LibraryRow>); 2]> = RefCell::default();
-    /// Paths of the drop in progress, added together once it ends.
-    static DROPPED: RefCell<Vec<std::path::PathBuf>> = const { RefCell::new(Vec::new()) };
     /// The folder Delete moves to the Recycle Bin, by row of the shown Maps list.
     static MAPS_SHOWN: RefCell<Vec<Option<std::path::PathBuf>>> = const { RefCell::new(Vec::new()) };
 }
@@ -335,33 +333,29 @@ pub fn add_files(ui: &App, state: &State, paths: &[std::path::PathBuf]) {
     }
 }
 
-/// Files dragged onto the window: the open Replays or Maps page shows where they go and adds them.
-/// Windows hands over one path per event inside its drop call; they are collected and added as
-/// one batch right after it, so the drop returns at once and one message covers every file.
-/// Dropped elsewhere in the launcher (Overview), they open the page of the first one.
-pub fn file_drop(ui: &App, state: &State, drop: crate::window_ui::FileDrop) {
-    use crate::window_ui::FileDrop;
+/// Files dragged onto the window: welcome in the launcher when one of them is a replay, a map,
+/// a map folder or a zip file; the open Replays or Maps page then shows where they go. A drop
+/// adds them as one batch right after the drop call returns. Dropped elsewhere in the launcher
+/// (Overview), they open the page of the first one.
+pub fn file_drop(ui: &App, state: &State, drop: crate::drop_target::DropEvent) -> bool {
+    use crate::drop_target::DropEvent;
     let library = ui.global::<Library>();
-    let on_a_page = matches!(ui.get_launcher_view(), 2 | 3);
     match drop {
-        FileDrop::Hovered => library.set_dropping(on_a_page),
-        FileDrop::Cancelled => library.set_dropping(false),
-        FileDrop::Dropped(path) => {
+        DropEvent::Hovered(paths) => {
+            // Busy (a dialog holds the state): not now.
+            let in_launcher = state.try_borrow().is_ok_and(|s| s.launcher.is_some());
+            let welcome = in_launcher && accepts(&paths);
+            library.set_dropping(welcome && matches!(ui.get_launcher_view(), 2 | 3));
+            welcome
+        }
+        DropEvent::Cancelled => {
             library.set_dropping(false);
-            if state.borrow().launcher.is_none() {
-                return;
-            }
-            let first = DROPPED.with(|dropped| {
-                let mut dropped = dropped.borrow_mut();
-                dropped.push(path);
-                dropped.len() == 1
-            });
-            if !first {
-                return;
-            }
+            false
+        }
+        DropEvent::Dropped(paths) => {
+            library.set_dropping(false);
             let (weak, shared) = (ui.as_weak(), state.clone());
             slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-                let paths = DROPPED.with(|dropped| std::mem::take(&mut *dropped.borrow_mut()));
                 let Some(ui) = weak.upgrade() else { return };
                 log::info(AREA, &format!("{} file(s) dropped", paths.len()));
                 if !matches!(ui.get_launcher_view(), 2 | 3) {
@@ -369,8 +363,14 @@ pub fn file_drop(ui: &App, state: &State, drop: crate::window_ui::FileDrop) {
                 }
                 add_files(&ui, &shared, &paths);
             });
+            true
         }
     }
+}
+
+/// A drag is welcome when one of its paths is something the pages add.
+fn accepts(paths: &[std::path::PathBuf]) -> bool {
+    paths.iter().any(|path| imports::kind_of(path).is_some())
 }
 
 /// The page dropped files open when they land outside Replays and Maps: Replays when the first
@@ -468,5 +468,20 @@ mod tests {
         assert_eq!(drop_page(&[PathBuf::from("b.MAP")]), 3);
         assert_eq!(drop_page(&[PathBuf::from("pack.zip")]), 3);
         assert_eq!(drop_page(&[PathBuf::from("notes.txt")]), 3);
+    }
+
+    /// Only drags with something the pages add are welcome; the rest show No.
+    #[test]
+    fn a_drag_is_welcome_with_a_replay_or_a_map() {
+        assert!(accepts(&[
+            PathBuf::from("notes.txt"),
+            PathBuf::from("a.rep")
+        ]));
+        assert!(accepts(&[PathBuf::from("pack.ZIP")]));
+        assert!(!accepts(&[
+            PathBuf::from("notes.txt"),
+            PathBuf::from("setup.exe")
+        ]));
+        assert!(!accepts(&[]));
     }
 }

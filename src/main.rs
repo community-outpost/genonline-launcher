@@ -55,6 +55,8 @@ use std::{
 
 use generals_online_prototype::ui::*;
 
+#[cfg(windows)]
+mod drop_target;
 mod library_ui;
 mod mods_ui;
 mod options_ui;
@@ -2993,9 +2995,9 @@ fn run() -> Result<(), String> {
             }
         },
         move |drop| {
-            if let Some(ui) = drop_weak.upgrade() {
-                library_ui::file_drop(&ui, &drop_shared, drop);
-            }
+            drop_weak
+                .upgrade()
+                .is_some_and(|ui| library_ui::file_drop(&ui, &drop_shared, drop))
         },
     );
     wire_setup(&ui, &state);

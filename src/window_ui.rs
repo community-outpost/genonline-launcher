@@ -21,11 +21,12 @@ pub fn window_attributes(attributes: WindowAttributes) -> WindowAttributes {
     #[cfg(windows)]
     {
         use winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
-        // Files dropped on the window go to the Replays and Maps pages.
+        // Files dropped on the window go through `drop_target`: winit's own target writes
+        // through a bad pointer on 32-bit Windows.
         attributes
             .with_undecorated_shadow(true)
             .with_corner_preference(CornerPreference::Round)
-            .with_drag_and_drop(true)
+            .with_drag_and_drop(false)
     }
     #[cfg(not(windows))]
     attributes
@@ -258,15 +259,6 @@ fn drag_ended(ui: &App) {
     follow(ui, |f| f.end_drag(drawn, screen));
 }
 
-/// Keeps the window right when it opens on, or moves to, a screen with another scaling or size:
-/// the window is drawn with the factor of that screen at the design size (see [`Follower`]).
-/// Files dragged over the window and dropped on it.
-pub enum FileDrop {
-    Hovered,
-    Cancelled,
-    Dropped(std::path::PathBuf),
-}
-
 /// Within this distance (logical px) of the press, autoscroll stands still.
 const AUTOSCROLL_DEAD_ZONE: f32 = 12.0;
 /// The fastest autoscroll, in logical px per 16 ms tick (about 3000 px a second).
@@ -298,8 +290,37 @@ fn autoscroll(ui: &App, pressed: bool) {
         });
 }
 
-/// `focused` runs whenever the window gets the focus, `files` for files dragged onto it.
-fn follow_screen_scale(ui: &App, focused: impl Fn() + 'static, files: impl Fn(FileDrop) + 'static) {
+/// Registers the window as a drop target once it exists (the event loop runs). `files` gets
+/// the drags and answers whether the files are welcome. The registration ends with the window
+/// (`WindowEvent::Destroyed`) or, at the latest, with the UI thread.
+fn accept_dropped_files(ui: &App, files: impl Fn(crate::drop_target::DropEvent) -> bool + 'static) {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let weak = ui.as_weak();
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let window = ui
+            .window()
+            .with_winit_window(|w| match w.window_handle().map(|h| h.as_raw()) {
+                Ok(RawWindowHandle::Win32(handle)) => Some(handle.hwnd.get() as _),
+                _ => None,
+            })
+            .flatten();
+        let Some(window) = window else {
+            log::warning(
+                "Window",
+                "Files cannot be dropped on the window: no window yet",
+            );
+            return;
+        };
+        let registration = crate::drop_target::register(window, Box::new(files));
+        DROP_TARGET.with(|target| *target.borrow_mut() = registration);
+    });
+}
+
+/// Keeps the window right when it opens on, or moves to, a screen with another scaling or size:
+/// the window is drawn with the factor of that screen at the design size (see [`Follower`]).
+/// `focused` runs whenever the window gets the focus.
+fn follow_screen_scale(ui: &App, focused: impl Fn() + 'static) {
     let weak = ui.as_weak();
     ui.window().on_winit_window_event(move |window, event| {
         let Some(ui) = weak.upgrade() else {
@@ -331,9 +352,10 @@ fn follow_screen_scale(ui: &App, focused: impl Fn() + 'static, files: impl Fn(Fi
                     autoscroll.set_step(autoscroll_step(cursor.y - autoscroll.get_origin_y()));
                 }
             }
-            winit::event::WindowEvent::HoveredFile(_) => files(FileDrop::Hovered),
-            winit::event::WindowEvent::HoveredFileCancelled => files(FileDrop::Cancelled),
-            winit::event::WindowEvent::DroppedFile(path) => files(FileDrop::Dropped(path.clone())),
+            #[cfg(windows)]
+            winit::event::WindowEvent::Destroyed => {
+                DROP_TARGET.with(|target| target.borrow_mut().take());
+            }
             winit::event::WindowEvent::Moved(_) => {
                 if let Some((screen, _)) = current(window) {
                     follow(&ui, |f| f.moved(screen));
@@ -440,6 +462,9 @@ thread_local! {
     static CLOCK_TIMER: slint::Timer = slint::Timer::default();
     /// The window has the keyboard focus (winit's `Focused`).
     static FOCUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    /// The window's drop target while it is registered.
+    static DROP_TARGET: std::cell::RefCell<Option<crate::drop_target::Registration>> =
+        const { std::cell::RefCell::new(None) };
     /// The pointer in the window, in logical px: where a middle button press starts autoscroll.
     static CURSOR: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0.0, 0.0)) };
 }
@@ -530,8 +555,13 @@ fn follow_animation_setting(ui: &App) {
 
 /// Wires the window chrome; `focused` runs whenever the window gets the focus, `files` for files
 /// dragged onto it.
-pub fn wire(ui: &App, focused: impl Fn() + 'static, files: impl Fn(FileDrop) + 'static) {
-    follow_screen_scale(ui, focused, files);
+pub fn wire(
+    ui: &App,
+    focused: impl Fn() + 'static,
+    files: impl Fn(crate::drop_target::DropEvent) -> bool + 'static,
+) {
+    follow_screen_scale(ui, focused);
+    accept_dropped_files(ui, files);
     follow_animation_setting(ui);
     drive_clock(ui);
     let chrome = ui.global::<Chrome>();
