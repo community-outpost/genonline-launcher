@@ -792,8 +792,17 @@ fn the_replays_and_maps_lists_scroll_and_show_a_scroll_bar() {
             "{tab}: autoscroll goes back to the top and stops there ({top} to {})",
             first()
         );
+        // While it runs, a window-wide area shows the scroll cursor; it goes with the release.
+        let cursor_areas = || {
+            ElementQuery::from_root(&app)
+                .match_id("App::autoscroll-cursor")
+                .find_all()
+                .len()
+        };
+        assert_eq!(cursor_areas(), 1, "{tab}: the autoscroll cursor shows");
         autoscroll.set_active(false);
         autoscroll.set_step(0.);
+        assert_eq!(cursor_areas(), 0, "{tab}: the normal cursor is back");
         let _ = page;
     }
 }

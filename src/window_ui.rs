@@ -289,6 +289,13 @@ fn autoscroll(ui: &App, pressed: bool) {
     }
     autoscroll.set_step(0.0);
     autoscroll.set_active(pressed);
+    // Slint picks the cursor again only on a pointer event: one where the pointer is, so the
+    // scroll cursor shows at the press and goes at the release without waiting for a move.
+    let (x, y) = CURSOR.with(std::cell::Cell::get);
+    ui.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(x, y),
+        });
 }
 
 /// `focused` runs whenever the window gets the focus, `files` for files dragged onto it.

@@ -326,4 +326,11 @@ export component App inherits Window {
         notice-action => { root.notice-action(); }
         launcher-update => { root.launcher-update(); }
     }
+
+    // Middle button autoscroll: while the button is held, the whole window shows the scroll
+    // cursor (four arrows at the press, up/down arrows once it scrolls). Slint picks the cursor of
+    // the topmost item under the pointer, so it takes over from the rows and goes with the release.
+    if Autoscroll.active: autoscroll-cursor := TouchArea {
+        mouse-cursor: Autoscroll.step == 0px ? MouseCursor.move : MouseCursor.ns-resize;
+    }
 }
