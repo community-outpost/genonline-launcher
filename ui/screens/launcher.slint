@@ -849,7 +849,10 @@ component PlayButton inherits Rectangle {
     }
     Rectangle {
         y: touch.pressed && root.enabled ? 1px : 0px;
-        IconLabel {
+        label := IconLabel {
+            // With the spinner, the label moves half the spinner's room towards the end, so the
+            // two are centred as one group.
+            x: !root.spinner ? 0px : Locale.rtl ? -root.spin-room / 2 : root.spin-room / 2;
             spacing: 10px;
             icon: root.style == "play" && !root.filling && !root.spinner ? "play" : "";
             icon-size: 20px;
@@ -875,9 +878,11 @@ component PlayButton inherits Rectangle {
             accessible-role: none;
         }
     }
-    // Starting: a turning arrow at the start edge (it only redraws while it shows).
+    // Starting: a turning arrow before the label, the two centred together (it only redraws
+    // while it shows).
+    private property <length> spin-room: 18px + 10px;
     if root.spinner: Icon {
-        x: Locale.start-x(18px, self.width, parent.width);
+        x: Locale.start-x((root.width - root.spin-room - label.text-width) / 2, self.width, parent.width);
         y: (parent.height - self.height) / 2;
         name: "refresh";
         size: 18px;
