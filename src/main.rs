@@ -134,6 +134,8 @@ struct Shared {
     starting: Option<(SystemTime, Option<eaclog::Progress>)>,
     /// Stop was clicked once at this time: a second click within [`STOP_ASKS_FOR`] ends the game.
     stop_asked: Option<Instant>,
+    /// The player ended the game with Stop now at this time (cleared by the next launch).
+    stopped: Option<Instant>,
     /// The release of the legacy client the home last read on the Live channel.
     live_release: Option<String>,
     /// `None` while the service check runs.
@@ -551,6 +553,7 @@ fn home_view(shared: &Shared) -> text::HomeView {
             stop_armed: shared
                 .stop_asked
                 .is_some_and(|asked| asked.elapsed() < STOP_ASKS_FOR),
+            stopped: shared.stopped.map(|at| at.elapsed()),
             installation: shared.home.as_ref(),
             eac_service: shared.eac_status.as_ref(),
             eac_busy: shared.eac_busy,
@@ -3059,6 +3062,7 @@ fn run() -> Result<(), String> {
         open_watch: process::OpenStateWatch::default(),
         starting: None,
         stop_asked: None,
+        stopped: None,
         self_update,
         install_plan: None,
         install: None,
@@ -3924,6 +3928,7 @@ fn launch_game(ui: &App, shared: &State) {
             {
                 let mut s = shared.borrow_mut();
                 s.home_error = None;
+                s.stopped = None;
                 s.starting = Some((SystemTime::now(), None));
             }
             dispatch(ui, shared, Event::GameRunning(true));
@@ -3958,6 +3963,7 @@ fn home_action(ui: &App, shared: &State, action: text::HomeAction) {
             let (table, runtime) = {
                 let mut s = shared.borrow_mut();
                 s.stop_asked = None;
+                s.stopped = Some(Instant::now());
                 (s.table.clone(), s.runtime.clone())
             };
             apply_home_view(ui, &shared.borrow());

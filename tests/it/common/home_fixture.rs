@@ -407,6 +407,7 @@ impl HomeFixture {
                 test_channel: false,
                 starting: self.starting,
                 stop_armed: false,
+                stopped: None,
             },
             self.language,
         )

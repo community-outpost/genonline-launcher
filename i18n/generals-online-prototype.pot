@@ -1150,6 +1150,10 @@ msgid "{game} is running · Stop asks first"
 msgstr ""
 
 #: src/text.rs
+msgid "{game} stopped"
+msgstr ""
+
+#: src/text.rs
 msgid "{item} could not be installed: {message}"
 msgstr ""
 

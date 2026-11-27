@@ -1167,6 +1167,10 @@ msgid "{game} is running · Stop asks first"
 msgstr "{game} قيد التشغيل · الإيقاف يسأل أولًا"
 
 #: src/text.rs
+msgid "{game} stopped"
+msgstr "تم إيقاف {game}"
+
+#: src/text.rs
 msgid "{item} could not be installed: {message}"
 msgstr "تعذّر تثبيت {item}: {message}"
 

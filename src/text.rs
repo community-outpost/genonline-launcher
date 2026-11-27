@@ -554,7 +554,12 @@ pub struct HomeFacts<'a> {
     pub starting: Option<Starting>,
     /// Stop was clicked once: the next click ends the game.
     pub stop_armed: bool,
+    /// The player stopped the game this long ago (Stop now), since the last launch.
+    pub stopped: Option<std::time::Duration>,
 }
+
+/// How long the line keeps "{game} stopped" once the update check after the game is done.
+const STOPPED_FOR: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The state of the anti-cheat row of the status list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1135,10 +1140,24 @@ pub fn home_view(page: &MainPage, facts: &HomeFacts<'_>, language: Language) -> 
             LaunchFix::Restart => view.no_link(),
         }
     };
-    // The update checks after the game ends are no news: the failed start stays on the line.
+    // The update checks after the game ends are no news: the outcome of the game (a failed start,
+    // a stop) stays on the line, and the button says why Play waits.
     let checking = page.launcher == LauncherUpdate::Checking || page.update == Update::Checking;
+    let checking_button = |view: HomeView| {
+        let mut view = view.button(tr!(language, "Checking"), false, HomeAction::Primary);
+        view.spinner = true;
+        view
+    };
     if let Some(error) = facts.error.filter(|error| error.launch && checking) {
-        return launch_failed(view, error);
+        return checking_button(launch_failed(view, error));
+    }
+    let stopped = |view: HomeView| {
+        let game = game_name(facts);
+        view.line("muted", tr!(language, "{game} stopped", game))
+            .no_link()
+    };
+    if facts.stopped.is_some() && checking {
+        return checking_button(stopped(view));
     }
     let view = match launcher_view(page, view, language)
         .or_else(|view| update_view(page, view, language))
@@ -1172,6 +1191,9 @@ pub fn home_view(page: &MainPage, facts: &HomeFacts<'_>, language: Language) -> 
         } else {
             view.line("tan", format!("{}: {}", error.title, error.body))
         };
+    }
+    if facts.stopped.is_some_and(|ago| ago < STOPPED_FOR) {
+        return stopped(view);
     }
     match page.network {
         Network::Checking => return view.line("muted", tr!(language, "Checking network…")),
@@ -1803,6 +1825,7 @@ pub fn runtime_unavailable_text(language: Language) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn launcher_update_notice_in_both_languages() {
@@ -2450,6 +2473,7 @@ mod tests {
         error: Option<HomeError>,
         starting: Option<Starting>,
         stop_armed: bool,
+        stopped: Option<std::time::Duration>,
         release: Option<&'static str>,
         test_channel: bool,
     }
@@ -2465,6 +2489,7 @@ mod tests {
                 error: None,
                 starting: None,
                 stop_armed: false,
+                stopped: None,
                 release: Some("2026.11.0 rc.1"),
                 test_channel: true,
             }
@@ -2494,6 +2519,7 @@ mod tests {
                     test_channel: self.test_channel,
                     starting: self.starting,
                     stop_armed: self.stop_armed,
+                    stopped: self.stopped,
                 },
                 language,
             )
@@ -2766,12 +2792,50 @@ mod tests {
                     ..Case::new().page(|p| p.update = Update::Checking)
                 },
                 row(
-                    "Play",
+                    "Checking",
                     false,
                     Primary,
                     "Launch failed: The game closed before its window opened",
                     "danger",
                     Some(("Repair", Repair)),
+                ),
+            ),
+            (
+                "stopped, then the update check after the game",
+                Case {
+                    stopped: Some(Duration::from_secs(30)),
+                    ..Case::new().page(|p| p.update = Update::Checking)
+                },
+                row(
+                    "Checking",
+                    false,
+                    Primary,
+                    "Zero Hour stopped",
+                    "muted",
+                    None,
+                ),
+            ),
+            (
+                "stopped a moment ago",
+                Case {
+                    stopped: Some(Duration::from_secs(1)),
+                    ..Case::new()
+                },
+                row("Play", true, Primary, "Zero Hour stopped", "muted", None),
+            ),
+            (
+                "stopped a while ago",
+                Case {
+                    stopped: Some(Duration::from_secs(30)),
+                    ..Case::new()
+                },
+                row(
+                    "Play",
+                    true,
+                    Primary,
+                    "Test · 2026.11.0 rc.1",
+                    "muted",
+                    None,
                 ),
             ),
             (
