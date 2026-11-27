@@ -723,6 +723,10 @@ fn apply_tasks(ui: &App, shared: &Shared) {
             cancellable: false,
         });
     }
+    // Nothing in the background: the Tasks button hides, and its list closes with it.
+    if rows.is_empty() {
+        ui.set_tasks_open(false);
+    }
     ui.set_tasks_progress(if rows.is_empty() { -1.0 } else { 0.25 });
     ui.set_tasks(ModelRc::new(VecModel::from(rows)));
 }

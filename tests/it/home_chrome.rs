@@ -594,7 +594,10 @@ fn options_and_tasks_close_when_clicked_again() {
     press("Zero Hour");
     assert_eq!(app.get_launcher_view(), 0);
 
-    // Tasks opens the task list and closes it again.
+    // Tasks shows only while background work runs; it opens the task list and closes it again.
+    assert!(elements(&app, AccessibleRole::Button, "Tasks").is_empty());
+    app.set_tasks_progress(0.25);
+    slint::platform::update_timers_and_animations();
     press("Tasks");
     assert!(app.get_tasks_open());
     press("Tasks");

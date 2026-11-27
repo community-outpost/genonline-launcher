@@ -211,12 +211,12 @@ component GameRail inherits Rectangle {
     private property <bool> generals-hovered: root.generals-offered && generals.hovered;
     out property <string> tip: zero-hour.hovered ? zero-hour.name
         : root.generals-hovered ? generals.name
-        : tasks-tile.hovered ? tasks-tile.name
+        : tasks-tile.visible && tasks-tile.hovered ? tasks-tile.name
         : options.hovered ? options.name : "";
     out property <string> tip-detail: "";
     out property <length> tip-y: zero-hour.hovered ? games.y + zero-hour.y + zero-hour.height / 2
         : root.generals-hovered ? games.y + generals.y + generals.height / 2
-        : tasks-tile.hovered ? tasks-tile.y + tasks-tile.height / 2
+        : tasks-tile.visible && tasks-tile.hovered ? tasks-tile.y + tasks-tile.height / 2
         : options.y + options.height / 2;
     background: Theme.panel;
     DragArea { }
@@ -266,7 +266,9 @@ component GameRail inherits Rectangle {
             clicked => { root.game-selected(1); }
         }
     }
+    // Only while background work runs that Play did not start (Play's own work is on its button).
     tasks-tile := RailTile {
+        visible: root.tasks-progress >= 0;
         y: options.y - 8px - self.height;
         icon: "download";
         name: @tr("Tasks");
@@ -1562,7 +1564,7 @@ export component LauncherScreen inherits FocusScope {
     }
 
     // The task list, above the Tasks button.
-    if root.tasks-open: TasksDrawer {
+    if root.tasks-open && root.tasks-progress >= 0: TasksDrawer {
         x: Locale.start-x(root.rail-width + 8px, self.width, root.width);
         y: root.height - 12px - self.height;
         z: 15;
