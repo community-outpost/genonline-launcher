@@ -106,6 +106,23 @@ pub fn save_client_anticheat(path: &Path, provider: &str) -> io::Result<()> {
     save_eos_flag(path, ANTICHEAT, is_easy_anticheat_value(provider))
 }
 
+/// Brings `plugins` in line with the anti-cheat chosen in settings.json (`provider`) and EOS P2P
+/// (on with Easy Anti-Cheat, else as stored, on when unreadable): rewrites it in the list form
+/// when it is missing, the old object form, or its `genonline_eos` flags differ. Returns whether
+/// it wrote. Same rules as [`save_eos_flag`].
+pub fn sync_plugins(path: &Path, provider: &str) -> io::Result<bool> {
+    let anticheat = is_easy_anticheat_value(provider);
+    let transport = eos_p2p_effective(provider, read_eos_p2p(path));
+    let has = |list: &[Value], key| list.iter().any(|entry| is_eos(entry) && flag(entry, key));
+    let current = read_plugins(path).map(|list| (has(&list, ANTICHEAT), has(&list, TRANSPORT)));
+    if current == Some((anticheat, transport)) {
+        return Ok(false);
+    }
+    save_eos_flag(path, ANTICHEAT, anticheat)?;
+    save_eos_flag(path, TRANSPORT, transport)?;
+    Ok(true)
+}
+
 /// The services the game talks to (`network.environment`, S11). The same bytes can be promoted
 /// from test to live because the launcher writes this explicitly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -722,5 +739,57 @@ mod tests {
         assert_eq!(prepare_for_edit(&path).unwrap(), ClientJsonState::Ready);
         save_eos_p2p(&path, false).unwrap();
         assert_eq!(compact(&path), r#"{"schema_version":1,"plugins":[]}"#);
+    }
+
+    /// Launcher start: the old object form, a missing list or stale flags are rewritten from the
+    /// choices; a list that already matches is left byte for byte.
+    #[test]
+    fn sync_rewrites_only_a_stale_plugin_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let eac = r#"{"schema_version":1,"plugins":[{"name":"genonline_eos","anticheat":true,"transport":true}]}"#;
+        let eos = r#"{"schema_version":1,"plugins":[{"name":"genonline_eos","transport":true}]}"#;
+        for (before, provider, after) in [
+            // The old object form, whatever it says (EOS P2P counts as on there).
+            (
+                r#"{"schema_version":1,"plugins":{"anticheat":["genonline_eos"],"transport":["genonline_eos"]}}"#,
+                "easyanticheat",
+                eac,
+            ),
+            (
+                r#"{"schema_version":1,"plugins":{"anticheat":[],"transport":[]}}"#,
+                "goanticheat",
+                eos,
+            ),
+            // No plugins key.
+            (r#"{"schema_version":1}"#, "easyanticheat", eac),
+            // Stale flags: Easy Anti-Cheat chosen, the list has EOS P2P only.
+            (eos, "easyanticheat", eac),
+            // Easy Anti-Cheat dropped: its flag goes, the transport stays.
+            (eac, "goanticheat", eos),
+            // Easy Anti-Cheat forces the transport on.
+            (r#"{"schema_version":1,"plugins":[]}"#, "genonline_eos", eac),
+        ] {
+            let path = file(&dir, before);
+            assert!(sync_plugins(&path, provider).unwrap(), "{before}");
+            let parsed = |text: &str| serde_json::from_str::<Value>(text).unwrap();
+            assert_eq!(
+                parsed(&compact(&path)),
+                parsed(after),
+                "{before} {provider}"
+            );
+        }
+        for (text, provider) in [
+            (eac, "easyanticheat"),
+            (eos, "goanticheat"),
+            (r#"{"schema_version":1,"plugins":[]}"#, "goanticheat"),
+        ] {
+            let path = file(&dir, text);
+            assert!(!sync_plugins(&path, provider).unwrap(), "{text}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        }
+        // A missing file is created.
+        let path = dir.path().join("new").join("client.json");
+        assert!(sync_plugins(&path, "easyanticheat").unwrap());
+        assert_eq!(compact(&path), eac);
     }
 }

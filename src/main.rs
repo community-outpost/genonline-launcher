@@ -2085,6 +2085,61 @@ fn adopt_old_install(s: &Shared) {
     );
 }
 
+/// Launcher start, for the new client: brings client.json `plugins` in line with the anti-cheat
+/// chosen in settings.json and EOS P2P (`settings::client::sync_plugins`), unless the game runs.
+/// A launcher update runs no install, so this replaces the old object form. Returns whether the
+/// EOS plugin that Easy Anti-Cheat or EOS P2P needs is missing, so a Repair must bring it.
+fn reconcile_client_plugins(s: &Shared) -> bool {
+    let Some(launcher) = s
+        .launcher
+        .as_ref()
+        .filter(|launcher| launcher.runs_new_client(&s.paths))
+    else {
+        return false;
+    };
+    client_plugins_at_start(&s.paths, &launcher.anticheat_folder(&s.paths), || {
+        s.monitor.poll()
+    })
+}
+
+/// [`reconcile_client_plugins`] for the new client in `client`; `game_running` is asked only
+/// before a write.
+fn client_plugins_at_start(
+    paths: &AppPaths,
+    client: &std::path::Path,
+    game_running: impl FnOnce() -> bool,
+) -> bool {
+    // No recorded choice (no install wrote settings.json): nothing to bring in line.
+    let provider = GameSettingsFile::try_load(&paths.settings_json())
+        .ok()
+        .flatten()
+        .map(|settings| settings.plugins.anticheat)
+        .filter(|provider| !provider.trim().is_empty());
+    if let Some(provider) = provider
+        && !game_running()
+    {
+        let mut wrote = false;
+        let outcome = save_client_json(&paths.client_json(), |path| {
+            wrote = settings::client::sync_plugins(path, &provider)?;
+            Ok(())
+        });
+        if outcome == ClientSave::Saved && wrote {
+            log::info(
+                "Settings",
+                "Rewrote the client.json plugins from the chosen anti-cheat and EOS P2P",
+            );
+        }
+    }
+    let missing = eos_p2p_on(paths) && !anticheat::eos_plugin_installed(client);
+    if missing {
+        log::info(
+            "Settings",
+            "Easy Anti-Cheat or EOS P2P is on without the EOS plugin: repairing",
+        );
+    }
+    missing
+}
+
 fn enter_launcher(ui: &App, state: &State) {
     {
         let mut s = state.borrow_mut();
@@ -2131,6 +2186,9 @@ fn enter_launcher(ui: &App, state: &State) {
         {
             log::error("Startup", "Could not remember the game folder", &error);
         }
+    }
+    if reconcile_client_plugins(&state.borrow()) {
+        dispatch(ui, state, Event::PluginRepairNeeded);
     }
     spawn_home_refresh(ui, state);
     // The home's anti-cheat row needs the service state too (the same check Options runs).
@@ -3863,6 +3921,58 @@ mod tests {
         // An unreadable settings.json counts as no provider.
         write(paths.settings_json(), "{not json");
         assert!(!eos_p2p_on(&paths));
+    }
+
+    /// Launcher start: the old object form is rewritten from the recorded choice, a matching
+    /// list is left alone, nothing is written while the game runs, and a missing EOS plugin asks
+    /// for a Repair while Easy Anti-Cheat or EOS P2P is on.
+    #[test]
+    fn the_launcher_start_brings_the_client_plugins_in_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(dir.path());
+        let client = dir.path().join("client");
+        std::fs::create_dir_all(paths.client_json().parent().unwrap()).unwrap();
+        let old = r#"{"schema_version":1,"plugins":{"anticheat":["genonline_eos"],"transport":["genonline_eos"]}}"#;
+        let read = || std::fs::read_to_string(paths.client_json()).unwrap();
+        let plugins = || -> serde_json::Value {
+            serde_json::from_str::<serde_json::Value>(&read()).unwrap()["plugins"].clone()
+        };
+
+        // No recorded choice: left alone, and the old form still reads as EOS P2P on.
+        std::fs::write(paths.client_json(), old).unwrap();
+        assert!(client_plugins_at_start(&paths, &client, || false));
+        assert_eq!(read(), old);
+
+        GameSettingsFile::update(&paths.settings_json(), |settings| {
+            settings.plugins.anticheat = "easyanticheat".into();
+        })
+        .unwrap();
+        // The game runs: nothing is written.
+        assert!(client_plugins_at_start(&paths, &client, || true));
+        assert_eq!(read(), old);
+        // The old object form is rewritten; the plugin is missing, so a Repair is asked for.
+        assert!(client_plugins_at_start(&paths, &client, || false));
+        let eac =
+            serde_json::json!([{"name": "genonline_eos", "anticheat": true, "transport": true}]);
+        assert_eq!(plugins(), eac);
+        // With the plugin installed and the list right: nothing to do, the file is unchanged.
+        let plugin = client.join("plugins").join("genonline_eos");
+        std::fs::create_dir_all(&plugin).unwrap();
+        std::fs::write(plugin.join("plugin.dll"), "dll").unwrap();
+        std::fs::write(plugin.join("plugin.manifest"), "{}").unwrap();
+        let before = read();
+        assert!(!client_plugins_at_start(&paths, &client, || false));
+        assert_eq!(read(), before);
+
+        // GenOnline Anti-Cheat with EOS P2P off needs no plugin.
+        GameSettingsFile::update(&paths.settings_json(), |settings| {
+            settings.plugins.anticheat = "goanticheat".into();
+        })
+        .unwrap();
+        std::fs::write(paths.client_json(), r#"{"schema_version":1,"plugins":[]}"#).unwrap();
+        std::fs::remove_dir_all(&plugin).unwrap();
+        assert!(!client_plugins_at_start(&paths, &client, || false));
+        assert_eq!(plugins(), serde_json::json!([]));
     }
 
     /// Options' provider pick reaches both clients: settings.json `plugins.anticheat` (legacy) and

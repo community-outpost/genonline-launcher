@@ -319,6 +319,9 @@ pub struct MainPage {
     pub launcher_retry_requested: bool,
     /// The channel changed while a game check ran: another check follows when it ends.
     pub recheck_after_check: bool,
+    /// The launcher started with Easy Anti-Cheat or EOS P2P on and the EOS plugin missing: a
+    /// Repair starts as soon as one may (the launcher and game checks done, nothing running).
+    pub plugin_repair_wanted: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -351,6 +354,9 @@ pub enum Event {
     UpdateRequested,
     /// Options > Troubleshooting > Repair installation (spec 4.6).
     RepairRequested,
+    /// The launcher started with the EOS plugin missing while Easy Anti-Cheat or EOS P2P is on:
+    /// a Repair is queued until one may start.
+    PluginRepairNeeded,
     UpdateProgress(Progress),
     /// The helper was started; the launcher exits so it can apply.
     HelperStarted,
@@ -459,6 +465,7 @@ impl Default for MainPage {
             launcher_check_in_flight: false,
             launcher_retry_requested: false,
             recheck_after_check: false,
+            plugin_repair_wanted: false,
         }
     }
 }
@@ -731,8 +738,10 @@ impl MainPage {
         let mut effects = Vec::new();
         match event {
             Event::Entered { game_running } => {
+                let plugin_repair_wanted = self.plugin_repair_wanted;
                 *self = Self::default();
                 self.game_running = game_running;
+                self.plugin_repair_wanted = plugin_repair_wanted;
                 // Game running: neither the stats load nor the update checks start (spec 13.3).
                 // The game update check follows once the launcher is known to be current.
                 self.start_fetch(&mut effects);
@@ -827,6 +836,7 @@ impl MainPage {
                     self.start_update(Offer::repair(), &mut effects);
                 }
             }
+            Event::PluginRepairNeeded => self.plugin_repair_wanted = true,
             Event::UpdateProgress(progress) => {
                 // The launcher's own apply goes on to the prompt only when a file needed
                 // administrator rights after all; nothing else steps back from it.
@@ -1138,6 +1148,17 @@ impl MainPage {
         if self.recheck_after_check && !self.check_in_flight {
             self.recheck_after_check = false;
             effects.extend(self.reduce(Event::ChannelChanged));
+        }
+        // After the game check answered, so it never runs ahead of the launcher check.
+        if self.plugin_repair_wanted
+            && !matches!(self.update, Update::Idle | Update::Checking)
+            && !self.check_in_flight
+            && !self.game_running
+            && !self.busy()
+            && !self.launcher_blocks()
+        {
+            self.plugin_repair_wanted = false;
+            self.start_update(Offer::repair(), &mut effects);
         }
         effects
     }
@@ -1715,6 +1736,38 @@ mod tests {
         running.reduce(Event::UpdateChecked(None));
         running.reduce(Event::GameRunning(true));
         assert_eq!(running.auto_launch(), AutoLaunch::Cancel);
+    }
+
+    /// Launcher start with the EOS plugin missing: the Repair waits for the launcher and game
+    /// checks and a running game, then starts once by itself.
+    #[test]
+    fn a_missing_plugin_repairs_once_the_checks_are_done() {
+        let mut page = MainPage::default();
+        assert!(page.reduce(Event::PluginRepairNeeded).is_empty());
+        page.reduce(Event::Entered { game_running: true });
+        assert!(page.plugin_repair_wanted, "kept across Entered");
+        assert!(
+            page.reduce(Event::GameRunning(false))
+                .iter()
+                .all(|e| !matches!(e, Effect::StartUpdate { .. }))
+        );
+        page.reduce(Event::LauncherChecked(None));
+        assert_eq!(page.update, Update::Checking);
+        assert_eq!(
+            page.reduce(Event::UpdateChecked(None)),
+            [Effect::StartUpdate { repair: true }]
+        );
+        assert!(!page.plugin_repair_wanted);
+        // Only once.
+        page.reduce(Event::UpdateFailed {
+            message: String::new(),
+            cancelled: true,
+        });
+        assert!(
+            page.reduce(Event::RefreshTick)
+                .iter()
+                .all(|e| !matches!(e, Effect::StartUpdate { .. }))
+        );
     }
 
     #[test]
