@@ -72,15 +72,25 @@ fn files(shared: &Shared) -> Files {
             .launcher
             .as_ref()
             .is_some_and(|launcher| launcher.runs_new_client(&shared.paths)),
-        other_options_ini: shared
-            .paths
-            .generals_options_ini()
-            .filter(|path| path.parent().is_some_and(std::path::Path::is_dir))
-            .into_iter()
-            .collect(),
+        other_options_ini: other_options_inis(&shared.paths, shared.session.game),
         launcher_json: shared.paths.launcher_json(),
         options_ini: crate::game_paths(shared).options_ini(),
     }
+}
+
+/// The Options.ini of each game other than `selected` whose user data folder exists: Apply writes
+/// the same keys there, while the page reads the selected game's own file.
+fn other_options_inis(
+    paths: &generals_online_prototype::paths::AppPaths,
+    selected: generals_online_prototype::detect::Game,
+) -> Vec<std::path::PathBuf> {
+    use generals_online_prototype::detect::Game;
+    [Game::ZeroHour, Game::Generals]
+        .into_iter()
+        .filter(|game| *game != selected)
+        .map(|game| paths.for_game(game).options_ini())
+        .filter(|path| path.parent().is_some_and(std::path::Path::is_dir))
+        .collect()
 }
 
 /// The page opened: reads the three files into a fresh model.
@@ -348,4 +358,33 @@ pub fn wire(ui: &App, state: &State) {
     });
     let shared = state.clone();
     prefs.on_open_replays(move || open_replays(&shared));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use generals_online_prototype::{detect::Game, paths::AppPaths};
+
+    /// Apply reads and writes the selected game's Options.ini and also writes the other game's,
+    /// never the same file twice; a game without its Documents folder is left out.
+    #[test]
+    fn apply_writes_the_options_ini_of_the_other_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(dir.path());
+        let zero_hour = paths.for_game(Game::ZeroHour).options_ini();
+        let generals = paths.for_game(Game::Generals).options_ini();
+        assert_ne!(zero_hour, generals);
+        std::fs::create_dir_all(zero_hour.parent().unwrap()).unwrap();
+        assert_eq!(
+            other_options_inis(&paths, Game::ZeroHour),
+            Vec::<std::path::PathBuf>::new()
+        );
+        assert_eq!(
+            other_options_inis(&paths, Game::Generals),
+            std::slice::from_ref(&zero_hour)
+        );
+        std::fs::create_dir_all(generals.parent().unwrap()).unwrap();
+        assert_eq!(other_options_inis(&paths, Game::ZeroHour), [generals]);
+        assert_eq!(other_options_inis(&paths, Game::Generals), [zero_hour]);
+    }
 }
