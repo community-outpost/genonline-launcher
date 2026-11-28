@@ -807,9 +807,21 @@ component PlayButton inherits Rectangle {
     private property <bool> lit: touch.has-hover && root.enabled;
     private property <bool> filling: root.progress >= 0;
     private property <string> label: root.text.to-uppercase();
-    // Long German labels step down so they stay inside the button.
-    private property <length> label-size: root.text.character-count > 12 ? 15px : 18px;
-    private property <length> label-tracking: Theme.tracking(root.text.character-count > 12 ? 0.4px : 0.8px);
+    // The label shrinks from 18px until it fits beside the icon or the spinner, in every language.
+    private property <length> label-room: root.width - 32px
+        - (root.style == "play" && !root.filling && !root.spinner ? 30px : 0px)
+        - (root.spinner ? root.spin-room : 0px);
+    private property <float> label-scale: min(1, root.label-room / max(1px, full-label.preferred-width));
+    private property <length> label-size: 18px * root.label-scale;
+    private property <length> label-tracking: Theme.tracking(0.8px) * root.label-scale;
+    full-label := Text {
+        text: root.label;
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: Theme.tracking(0.8px);
+        visible: false;
+        accessible-role: none;
+    }
     private property <color> ink: root.filling ? Theme.sand
         : root.style == "stop" || root.style == "danger" ? Theme.text
         : root.enabled ? Theme.ink : Theme.empty;
