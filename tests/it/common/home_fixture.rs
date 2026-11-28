@@ -4,7 +4,7 @@
 
 #![allow(dead_code)]
 
-use super::App;
+use super::{App, UpdateBanner};
 use generals_online_prototype::{
     Language,
     api::BasicStats,
@@ -12,12 +12,13 @@ use generals_online_prototype::{
     eac::EacStatus,
     main_page::{Event, MainPage, Offer, PATCH_NOTES_ENABLED, PatchNotes, RecoveryCheck},
     process::{EAC_EXE, EacLauncherFile, LaunchError},
-    selfupdate::{Notice, Version},
+    selfupdate::{FailureKind, Notice, Version},
     text::{self, HomeFacts},
     updater::Progress,
     vcruntime::{RuntimeAction, RuntimeOutcome, RuntimeReport, RuntimeStatus, RuntimeVersion},
     version::PatchStatus,
 };
+use slint::ComponentHandle;
 
 /// The launcher home network state of a fixture.
 #[derive(Clone, Copy, PartialEq)]
@@ -437,15 +438,23 @@ fn drive_launcher_update(page: &mut MainPage, notice: Notice) {
         }
         Notice::Failed(_) => {
             page.reduce(Event::LauncherUpdateFailed {
-                message: LAUNCHER_FAILURE.into(),
+                reason: FailureKind::Signature,
             });
         }
         Notice::None | Notice::Available(_) => {}
     }
 }
 
-/// A long launcher update failure, as the self-update error reads with its cause.
-pub const LAUNCHER_FAILURE: &str = "The launcher update could not be verified: the signature of the downloaded file does not match the published release and was removed, the launcher keeps running the installed version until the next start";
+/// Sets the launcher update banner of `app` for `page`, as `main.rs` does.
+pub fn apply_banner(app: &App, page: &MainPage, language: Language) {
+    let banner = text::launcher_banner(page, language).unwrap_or_default();
+    let b = app.global::<UpdateBanner>();
+    b.set_text(banner.text.into());
+    b.set_tone(banner.tone.into());
+    b.set_progress(banner.progress.unwrap_or(-1.0));
+    b.set_action(banner.action.into());
+    b.set_action_enabled(banner.action_enabled);
+}
 
 /// Sets the launcher home of `app` (status list, notice, play bar, live pill) and
 /// returns the page state it was driven to. The Options pages are the caller's.
@@ -480,6 +489,7 @@ pub fn apply_home(app: &App, fixture: &HomeFixture) -> MainPage {
             .into(),
     );
     app.set_status_link_enabled(link.is_some_and(|link| link.enabled));
+    apply_banner(app, &page, language);
 
     app.set_game_running(page.game_running);
     app.set_options_enabled(page.options_enabled());

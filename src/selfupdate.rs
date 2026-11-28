@@ -157,6 +157,28 @@ impl fmt::Display for SelfUpdateError {
 
 impl std::error::Error for SelfUpdateError {}
 
+/// Why a launcher update failed, as the banner names it (the error text goes only to the log).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FailureKind {
+    Download,
+    Signature,
+    Disk,
+    GameRunning,
+    Other,
+}
+
+impl SelfUpdateError {
+    pub fn kind(&self) -> FailureKind {
+        match self {
+            Self::Download(_) => FailureKind::Download,
+            Self::Verification(_) => FailureKind::Signature,
+            Self::Io(_) => FailureKind::Disk,
+            Self::GameRunning => FailureKind::GameRunning,
+            Self::Check(_) | Self::Install(_) => FailureKind::Other,
+        }
+    }
+}
+
 impl From<io::Error> for SelfUpdateError {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
@@ -781,7 +803,7 @@ pub fn replace(
     i32::from(outcome.is_err())
 }
 
-/// What the home shows about a launcher update (rendered by `text::launcher_update_notice`).
+/// A launcher update step, as the home fixtures drive it through the reducer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Notice {
     None,
@@ -798,11 +820,6 @@ pub enum Notice {
 }
 
 impl Notice {
-    /// Only an offer or a failed attempt can be clicked (and never while the game runs).
-    pub fn clickable(&self) -> bool {
-        matches!(self, Self::Available(_) | Self::Failed(_))
-    }
-
     pub fn version(&self) -> Option<Version> {
         match self {
             Self::None => None,
@@ -932,23 +949,31 @@ mod tests {
         ));
     }
 
+    /// S25: every error falls into the failure kind the banner names.
     #[test]
-    fn notice_clickability() {
-        let v = Version([1, 0, 14, 0]);
-        assert!(Notice::Available(v).clickable());
-        assert!(Notice::Failed(v).clickable());
-        assert!(!Notice::Verifying(v).clickable());
-        assert!(!Notice::Starting(v).clickable());
-        assert!(
-            !Notice::Downloading {
-                version: v,
-                percent: 3
-            }
-            .clickable()
+    fn each_error_names_its_failure_kind() {
+        let io = || SelfUpdateError::Io(io::Error::other("disk full"));
+        assert_eq!(
+            SelfUpdateError::Download("x".into()).kind(),
+            FailureKind::Download
         );
-        assert!(!Notice::None.clickable());
-        assert_eq!(Notice::None.version(), None);
-        assert_eq!(Notice::Failed(v).version(), Some(v));
+        assert_eq!(
+            SelfUpdateError::Verification("x".into()).kind(),
+            FailureKind::Signature
+        );
+        assert_eq!(io().kind(), FailureKind::Disk);
+        assert_eq!(
+            SelfUpdateError::GameRunning.kind(),
+            FailureKind::GameRunning
+        );
+        assert_eq!(
+            SelfUpdateError::Install("x".into()).kind(),
+            FailureKind::Other
+        );
+        assert_eq!(
+            SelfUpdateError::Check("x".into()).kind(),
+            FailureKind::Other
+        );
     }
 
     // ---- The replacing copy ------------------------------------------------------------------

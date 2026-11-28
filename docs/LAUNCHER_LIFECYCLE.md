@@ -631,7 +631,7 @@ release before it does anything to the game: a newer release is installed before
 check, game update, Repair, Visual C++ runtime install or Play, so an online install is only
 ever updated and started by the newest launcher (`settings.client.json` `schema_version`, PATCH_FORMAT 8,
 is the other safeguard: a launcher never breaks on a damaged or newer client file). There is no
-click and no way to skip it while it can succeed; once it has failed, "Play anyway" starts the
+click and no way to skip it while it can succeed; once it has failed, Play starts the
 installed game (table below), unless the game check said this launcher is too old or found a
 game update pending (the game check still runs after a failed launcher update). Options stays open while the launcher is not current; its game
 actions (Repair, the runtime) are refused there too, the plain settings are not.
@@ -647,9 +647,12 @@ actions (Repair, the runtime) are refused there too, the plain settings are not.
 3. **Newer release → update at once.** The launcher downloads the exe into memory, verifies the
    signature and that the exe's PE version equals the offered version and is newer than the running
    one, then writes it to `Updates\launcher-<version>\GenOnlineLauncher.exe` and starts that copy
-   with `--replace-launcher --parent-pid <pid> [--data-dir <dir>]`. The busy primary button and the
-   line under it show the progress: "Downloading · 42%" over "4.2 of 10.0 MB", then "Restarting…"
-   over "Restarting to update the launcher…". Options is off. The launcher then exits.
+   with `--replace-launcher --parent-pid <pid> [--data-dir <dir>]`. The launcher update banner
+   across the top of the window shows it (S24): "Downloading launcher update 1.0.14 · 42%" with a
+   progress bar, then "The launcher restarts in 5 s to finish its update" with **Restart now**. Play
+   stays the game's button (disabled while the launcher is not current) and the line under it never
+   shows the launcher update. Options is off. The launcher exits when the countdown ends or on
+   **Restart now** (`main_page::RESTART_COUNTDOWN`).
 4. **The replacing copy** refuses to run from anywhere but `Updates\launcher-<its own version>\`
    below its data root, waits up to 60 s for the old process to exit, renames the installed exe to
    `GenOnlineLauncher.exe.old` (Windows allows renaming a file that is in use), copies itself into
@@ -669,11 +672,11 @@ actions (Repair, the runtime) are refused there too, the plain settings are not.
 | Situation | What the player sees | Play |
 |---|---|---|
 | Release service unreachable (DNS, TLS, timeout, HTTP error) or its answer invalid (wrong format, bad JSON, other origin) | Nothing about the launcher; the game update check runs | As today: Play, or Play offline when the server is unreachable (PATCH_FORMAT 6.6) |
-| Newer release | The download and "Restarting to update the launcher…", then the new launcher | Blocked until the new launcher runs |
-| Download, signature, version or staging failed, or the replacing copy failed | "Launcher update failed · Try again" with the reason, and **Retry launcher update** | Not blocked (no dead end) when the game check found no game update: **Play anyway** starts the installed game online, "Play offline" while the server is unreachable. A pending game update keeps online play blocked ("Play offline" only while the server is unreachable). Game updates and Repair still wait for a current launcher |
+| Newer release | The banner with the download and the restart countdown, then the new launcher | Blocked until the new launcher runs |
+| Download, signature, version or staging failed, or the replacing copy failed | The banner in red: "The launcher update failed." and a short reason for the kind (download, signature, disk, game running, other; the error text goes only to the log), with **Retry** (S25) | Not blocked (no dead end) when the game check found no game update: **Play** starts the installed game online, **Play offline** while the server is unreachable. A pending game update keeps online play blocked (**Play offline** only while the server is unreachable). Game updates and Repair still wait for a current launcher |
 | The previous run's replacement failed for version X | The same failure; X is **not** retried automatically (no restart loop), a newer release is | As above |
-| Launcher too old (PATCH_FORMAT 6.7; the v2 check reports it as `updater::v2::Outcome::LauncherTooOld`, not dispatched until v2 is wired in) | The update as above; when no newer release can be found, "Launcher update required" and **Retry launcher update**, which checks again | Blocked online; "Play offline" only while the server is unreachable |
-| Launcher too old and its update failed | "Launcher update required": "This game release needs a newer launcher. Download the latest launcher from the Generals Online website." | Blocked online (no "Play anyway"); "Play offline" only while the server is unreachable |
+| Launcher too old (PATCH_FORMAT 6.7; the v2 check reports it as `updater::v2::Outcome::LauncherTooOld`, not dispatched until v2 is wired in) | The update as above; when no newer release can be found, "Launcher update required" and **Retry** in the banner, which checks again | Blocked online; "Play offline" only while the server is unreachable |
+| Launcher too old and its update failed | "Launcher update required": "This game release needs a newer launcher. Download the latest launcher from the Generals Online website." | Blocked online; "Play offline" only while the server is unreachable |
 
 - **No UAC prompt, ever.** The launcher, its staging folder and the uninstall entry are per user
   (`%LOCALAPPDATA%`, HKCU), so the update runs unelevated and there is no prompt to decline. A

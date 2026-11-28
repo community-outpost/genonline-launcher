@@ -11,11 +11,11 @@ use crate::{
     i18n::Language,
     install::{Finished, LineState},
     main_page::{
-        FailureStage, LauncherStage, LauncherUpdate, MainPage, Network, Offer, Primary,
-        RuntimeStage, RuntimeState, Secondary, Update, View,
+        FailureStage, LauncherAction, LauncherStage, LauncherUpdate, MainPage, Network, Offer,
+        Primary, RuntimeStage, RuntimeState, Secondary, Update, View,
     },
     process::{LaunchError, RetailGame},
-    selfupdate::Notice,
+    selfupdate::FailureKind,
     tr,
     updater::UpdateError,
     vcruntime::{RuntimeOutcome, RuntimeReport, RuntimeStatus},
@@ -458,28 +458,111 @@ pub fn format_count(value: i32, language: Language) -> String {
 
 /// The launcher self-update notice in the hero (empty hides it). The version is shown short
 /// (`1.0.14` for `1.0.14.0`).
-pub fn launcher_update_notice(notice: &Notice, language: Language) -> String {
-    match notice {
-        Notice::None => String::new(),
-        Notice::Available(v) => tr!(
-            language,
-            "Launcher update {version} available · Restart to update",
-            version = v.short()
-        ),
-        Notice::Downloading { version, percent } => tr!(
-            language,
-            "Downloading launcher update {version} · {percent}%",
-            version = version.short(),
-            percent
-        ),
-        Notice::Verifying(v) => tr!(
-            language,
-            "Checking launcher update {version}…",
-            version = v.short()
-        ),
-        Notice::Starting(_) => tr!(language, "Restarting to update the launcher…").to_owned(),
-        Notice::Failed(_) => tr!(language, "Launcher update failed · Try again").to_owned(),
+/// The launcher update banner across the top of the window (S24, S25). It is the only place the
+/// launcher update shows, so Play and the line under it stay the game's.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LauncherBanner {
+    pub text: String,
+    /// `muted`, `tan` or `danger`.
+    pub tone: &'static str,
+    /// The download, 0..=1.
+    pub progress: Option<f32>,
+    /// The button label, empty for none.
+    pub action: String,
+    pub action_enabled: bool,
+}
+
+/// The short reason of a failed launcher update.
+fn launcher_failure_reason(reason: FailureKind, language: Language) -> &'static str {
+    match reason {
+        FailureKind::Download => tr!(language, "The download did not finish."),
+        FailureKind::Signature => {
+            tr!(language, "The downloaded file failed the signature check.")
+        }
+        FailureKind::Disk => tr!(language, "The new launcher could not be saved to the disk."),
+        FailureKind::GameRunning => tr!(language, "Close the game and try again."),
+        FailureKind::Other => tr!(language, "Something unexpected went wrong."),
     }
+}
+
+/// The banner for the launcher update state of the page. `None` hides it.
+pub fn launcher_banner(page: &MainPage, language: Language) -> Option<LauncherBanner> {
+    let mut banner = match &page.launcher {
+        LauncherUpdate::Required(version) => LauncherBanner {
+            text: tr!(
+                language,
+                "Launcher update {version} available",
+                version = version.short()
+            ),
+            tone: "tan",
+            ..LauncherBanner::default()
+        },
+        LauncherUpdate::Updating {
+            version,
+            stage: LauncherStage::Downloading { received, total },
+        } => {
+            let (_, percent) = download_fraction(*received, *total);
+            LauncherBanner {
+                text: tr!(
+                    language,
+                    "Downloading launcher update {version} · {percent}%",
+                    version = version.short(),
+                    percent
+                ),
+                tone: "muted",
+                progress: Some(fraction_f32(*received, *total)),
+                ..LauncherBanner::default()
+            }
+        }
+        LauncherUpdate::Updating {
+            version,
+            stage: LauncherStage::Verifying,
+        } => LauncherBanner {
+            text: tr!(
+                language,
+                "Checking launcher update {version}…",
+                version = version.short()
+            ),
+            tone: "muted",
+            progress: Some(1.0),
+            ..LauncherBanner::default()
+        },
+        LauncherUpdate::Updating {
+            stage: LauncherStage::Restarting { seconds },
+            ..
+        } => LauncherBanner {
+            text: tr!(
+                language,
+                "The launcher restarts in {seconds} s to finish its update",
+                seconds
+            ),
+            tone: "tan",
+            ..LauncherBanner::default()
+        },
+        LauncherUpdate::Failed { reason, .. } => LauncherBanner {
+            text: format!(
+                "{} {}",
+                tr!(language, "The launcher update failed."),
+                launcher_failure_reason(*reason, language)
+            ),
+            tone: "danger",
+            ..LauncherBanner::default()
+        },
+        LauncherUpdate::Idle
+        | LauncherUpdate::Checking
+        | LauncherUpdate::UpToDate
+        | LauncherUpdate::Unavailable => return None,
+    };
+    if let Some((action, enabled)) = page.launcher_action() {
+        banner.action = match action {
+            LauncherAction::Update => tr!(language, "Update"),
+            LauncherAction::Retry => tr!(language, "Retry"),
+            LauncherAction::RestartNow => tr!(language, "Restart now"),
+        }
+        .to_owned();
+        banner.action_enabled = enabled;
+    }
+    Some(banner)
 }
 
 /// The live pill of the hero when there are no counters to show (spec 13.4); empty hides it.
@@ -894,12 +977,7 @@ fn primary_label(page: &MainPage, primary: Primary, language: Language) -> Strin
         Primary::Restore => tr!(language, "Restore").to_owned(),
         Primary::RepairGame => tr!(language, "Repair the game").to_owned(),
         Primary::InstallRuntime => tr!(language, "Install game runtime").to_owned(),
-        Primary::UpdateLauncher => tr!(language, "Update launcher").to_owned(),
-        Primary::RetryLauncher => tr!(language, "Retry launcher update").to_owned(),
         Primary::Busy => match &page.update {
-            _ if matches!(page.launcher, LauncherUpdate::Updating { .. }) => {
-                launcher_busy_label(&page.launcher, language)
-            }
             _ if page.runtime.installing() => runtime_busy_label(&page.runtime, language),
             Update::Downloading {
                 received, total, ..
@@ -1007,7 +1085,8 @@ fn running_view(view: HomeView, facts: &HomeFacts<'_>, language: Language) -> Ho
     view
 }
 
-/// The launcher's own required update (LAUNCHER_LIFECYCLE §6); `None` while it is current.
+/// The launcher release check, which Play waits for. Everything after it shows in the launcher
+/// update banner (`launcher_banner`).
 fn launcher_view(
     page: &MainPage,
     view: HomeView,
@@ -1015,35 +1094,7 @@ fn launcher_view(
 ) -> Result<HomeView, HomeView> {
     Ok(match &page.launcher {
         LauncherUpdate::Checking => view.line("muted", tr!(language, "Checking for updates…")),
-        LauncherUpdate::Required(version) => view.line(
-            "tan",
-            launcher_update_notice(&Notice::Available(*version), language),
-        ),
-        LauncherUpdate::Updating {
-            stage: LauncherStage::Downloading { received, total },
-            ..
-        } => view
-            .line("muted", download_detail(*received, *total, language))
-            .progress(fraction_f32(*received, *total)),
-        LauncherUpdate::Updating {
-            version,
-            stage: LauncherStage::Verifying,
-        } => view
-            .line(
-                "muted",
-                launcher_update_notice(&Notice::Verifying(*version), language),
-            )
-            .progress(1.0),
-        LauncherUpdate::Updating {
-            stage: LauncherStage::Restarting,
-            ..
-        } => view
-            .line("muted", tr!(language, "Restarting to update the launcher…"))
-            .progress(1.0),
-        LauncherUpdate::Failed { message, .. } => view.line("danger", message),
-        LauncherUpdate::Idle | LauncherUpdate::UpToDate | LauncherUpdate::Unavailable => {
-            return Err(view);
-        }
+        _ => return Err(view),
     })
 }
 
@@ -1773,25 +1824,6 @@ pub fn eac_done_text(status: &EacStatus, language: Language) -> &'static str {
 
 // ---- Visual C++ runtime ----------------------------------------------------------------------
 
-/// The busy primary button while the launcher updates itself.
-fn launcher_busy_label(state: &LauncherUpdate, language: Language) -> String {
-    match state {
-        LauncherUpdate::Updating {
-            stage: LauncherStage::Downloading { received, total },
-            ..
-        } => {
-            let (_, percent) = download_fraction(*received, *total);
-            tr!(language, "Downloading · {percent}%", percent)
-        }
-        LauncherUpdate::Updating {
-            stage: LauncherStage::Verifying,
-            ..
-        } => tr!(language, "Verifying…").to_owned(),
-        // The full sentence is the line under the button, which is too narrow for it.
-        _ => tr!(language, "Restarting…").to_owned(),
-    }
-}
-
 /// The primary button label while the runtime installs.
 fn runtime_busy_label(state: &RuntimeState, language: Language) -> String {
     match state {
@@ -1963,37 +1995,79 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
+    /// S24 and S25: each launcher update state has its banner with its button, a failure names
+    /// its kind in a translated sentence, and nothing shows while the launcher is current.
     #[test]
-    fn launcher_update_notice_in_both_languages() {
-        use crate::selfupdate::Version;
+    fn the_launcher_banner_in_both_languages() {
+        use crate::{main_page::Event, selfupdate::Version, updater::Progress};
         let v = Version([1, 0, 14, 0]);
-        assert_eq!(launcher_update_notice(&Notice::None, Language::German), "");
+        let mut page = MainPage::default();
+        assert_eq!(launcher_banner(&page, Language::English), None);
+
+        page.launcher = LauncherUpdate::Required(v);
+        let banner = launcher_banner(&page, Language::English).unwrap();
+        assert_eq!(banner.text, "Launcher update 1.0.14 available");
         assert_eq!(
-            launcher_update_notice(&Notice::Available(v), Language::English),
-            "Launcher update 1.0.14 available · Restart to update"
+            (banner.action.as_str(), banner.action_enabled),
+            ("Update", true)
         );
-        assert_eq!(
-            launcher_update_notice(&Notice::Available(v), Language::German),
-            "Launcher-Update 1.0.14 verfügbar · Neu starten zum Aktualisieren"
-        );
-        let downloading = Notice::Downloading {
+
+        page.launcher = LauncherUpdate::Updating {
             version: v,
-            percent: 42,
+            stage: LauncherStage::Downloading {
+                received: 42,
+                total: 100,
+            },
         };
+        let banner = launcher_banner(&page, Language::English).unwrap();
+        assert_eq!(banner.text, "Downloading launcher update 1.0.14 · 42%");
+        assert_eq!(banner.progress, Some(0.42));
+        assert_eq!(banner.action, "");
         assert_eq!(
-            launcher_update_notice(&downloading, Language::English),
-            "Downloading launcher update 1.0.14 · 42%"
-        );
-        assert_eq!(
-            launcher_update_notice(&downloading, Language::German),
+            launcher_banner(&page, Language::German).unwrap().text,
             "Launcher-Update 1.0.14 wird geladen · 42 %"
         );
-        for notice in [Notice::Verifying(v), Notice::Starting(v), Notice::Failed(v)] {
-            let (en, de) = (
-                launcher_update_notice(&notice, Language::English),
-                launcher_update_notice(&notice, Language::German),
+        page.reduce(Event::LauncherProgress(Progress::Verifying));
+        page.reduce(Event::LauncherRestarting);
+        let banner = launcher_banner(&page, Language::English).unwrap();
+        assert_eq!(
+            banner.text,
+            "The launcher restarts in 5 s to finish its update"
+        );
+        assert_eq!(
+            (banner.action.as_str(), banner.action_enabled),
+            ("Restart now", true)
+        );
+
+        for (reason, sentence) in [
+            (FailureKind::Download, "The download did not finish."),
+            (
+                FailureKind::Signature,
+                "The downloaded file failed the signature check.",
+            ),
+            (
+                FailureKind::Disk,
+                "The new launcher could not be saved to the disk.",
+            ),
+            (FailureKind::GameRunning, "Close the game and try again."),
+            (FailureKind::Other, "Something unexpected went wrong."),
+        ] {
+            page.launcher = LauncherUpdate::Failed { version: v, reason };
+            let banner = launcher_banner(&page, Language::English).unwrap();
+            assert_eq!(
+                banner.text,
+                format!("The launcher update failed. {sentence}")
             );
-            assert!(!en.is_empty() && !de.is_empty() && en != de, "{notice:?}");
+            assert_eq!(banner.tone, "danger");
+            assert_eq!(
+                (banner.action.as_str(), banner.action_enabled),
+                ("Retry", true)
+            );
+            for language in [Language::German, Language::Russian, Language::Arabic] {
+                let translated = launcher_banner(&page, language).unwrap();
+                assert_ne!(translated.text, banner.text, "{reason:?} {language:?}");
+                assert_ne!(translated.action, banner.action, "{reason:?} {language:?}");
+            }
         }
     }
 
@@ -3232,7 +3306,7 @@ mod tests {
                     None,
                 ),
             ),
-            // The launcher's own update.
+            // The launcher's own update: past its check it shows only in its banner.
             (
                 "launcher check",
                 Case::new().page(|p| p.launcher = LauncherUpdate::Checking),
@@ -3249,11 +3323,11 @@ mod tests {
                 "launcher required",
                 Case::new().page(|p| p.launcher = LauncherUpdate::Required(version)),
                 row(
-                    "Update launcher",
-                    true,
+                    "Play",
+                    false,
                     Primary,
-                    "Launcher update 1.0.14 available · Restart to update",
-                    "tan",
+                    "Test · 2026.11.0 rc.1",
+                    "muted",
                     None,
                 ),
             ),
@@ -3269,10 +3343,10 @@ mod tests {
                     }
                 }),
                 row(
-                    "Downloading · 50%",
+                    "Play",
                     false,
                     Primary,
-                    "3.0 of 6.0 MB",
+                    "Test · 2026.11.0 rc.1",
                     "muted",
                     None,
                 ),
@@ -3282,14 +3356,14 @@ mod tests {
                 Case::new().page(|p| {
                     p.launcher = LauncherUpdate::Updating {
                         version,
-                        stage: LauncherStage::Restarting,
+                        stage: LauncherStage::Restarting { seconds: 5 },
                     }
                 }),
                 row(
-                    "Restarting…",
+                    "Play",
                     false,
                     Primary,
-                    "Restarting to update the launcher…",
+                    "Test · 2026.11.0 rc.1",
                     "muted",
                     None,
                 ),
@@ -3299,16 +3373,16 @@ mod tests {
                 Case::new().page(|p| {
                     p.launcher = LauncherUpdate::Failed {
                         version,
-                        message: "The downloaded launcher was rejected".into(),
+                        reason: FailureKind::Signature,
                     }
                 }),
                 row(
-                    "Retry launcher update",
+                    "Play",
                     true,
                     Primary,
-                    "The downloaded launcher was rejected",
-                    "danger",
-                    Some(("Play anyway", Secondary)),
+                    "Test · 2026.11.0 rc.1",
+                    "muted",
+                    None,
                 ),
             ),
             // The runtime.

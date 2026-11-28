@@ -594,6 +594,10 @@ msgid "Close Zero Hour before updating."
 msgstr ""
 
 #: src/text.rs
+msgid "Close the game and try again."
+msgstr ""
+
+#: src/text.rs
 msgid "Close the game before changing Easy Anti-Cheat."
 msgstr ""
 
@@ -774,11 +778,7 @@ msgid "Launch failed"
 msgstr ""
 
 #: src/text.rs
-msgid "Launcher update failed · Try again"
-msgstr ""
-
-#: src/text.rs
-msgid "Launcher update {version} available · Restart to update"
+msgid "Launcher update {version} available"
 msgstr ""
 
 #: src/text.rs ui/screens/launcher.slint
@@ -902,15 +902,11 @@ msgid "Restart Windows to finish {component} setup. EAC-protected play is unavai
 msgstr ""
 
 #: src/text.rs
+msgid "Restart now"
+msgstr ""
+
+#: src/text.rs
 msgid "Restart required"
-msgstr ""
-
-#: src/text.rs
-msgid "Restarting to update the launcher…"
-msgstr ""
-
-#: src/text.rs
-msgid "Restarting…"
 msgstr ""
 
 #: src/text.rs
@@ -939,10 +935,6 @@ msgstr ""
 
 #: src/text.rs
 msgid "Retry"
-msgstr ""
-
-#: src/text.rs
-msgid "Retry launcher update"
 msgstr ""
 
 #: src/text.rs
@@ -979,6 +971,10 @@ msgstr ""
 
 #: src/text.rs ui/screens/installer.slint
 msgid "Skipped"
+msgstr ""
+
+#: src/text.rs
+msgid "Something unexpected went wrong."
 msgstr ""
 
 #: src/text.rs
@@ -1050,7 +1046,15 @@ msgid "The disk is full. Free up some space and try again."
 msgstr ""
 
 #: src/text.rs
+msgid "The download did not finish."
+msgstr ""
+
+#: src/text.rs
 msgid "The download was damaged (size or checksum mismatch). Try again."
+msgstr ""
+
+#: src/text.rs
+msgid "The downloaded file failed the signature check."
 msgstr ""
 
 #: src/text.rs
@@ -1082,7 +1086,19 @@ msgid "The interrupted update cannot be undone"
 msgstr ""
 
 #: src/text.rs
+msgid "The launcher restarts in {seconds} s to finish its update"
+msgstr ""
+
+#: src/text.rs
 msgid "The launcher restarts when it is done"
+msgstr ""
+
+#: src/text.rs
+msgid "The launcher update failed."
+msgstr ""
+
+#: src/text.rs
+msgid "The new launcher could not be saved to the disk."
 msgstr ""
 
 #: src/text.rs
@@ -1151,10 +1167,6 @@ msgstr ""
 
 #: src/text.rs
 msgid "Update failed · nothing was changed"
-msgstr ""
-
-#: src/text.rs
-msgid "Update launcher"
 msgstr ""
 
 #: src/text.rs

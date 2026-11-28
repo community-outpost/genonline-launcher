@@ -13,7 +13,8 @@ use generals_online_prototype::{
     paths::AppPaths,
     process,
     selfupdate::{
-        self, AREA, Release, SelfUpdateClient, SelfUpdateConfig, SelfUpdateError, Version,
+        self, AREA, FailureKind, Release, SelfUpdateClient, SelfUpdateConfig, SelfUpdateError,
+        Version,
     },
     updater::Progress,
 };
@@ -100,11 +101,7 @@ pub fn report_last_result(ui: &App, state: &State) {
             version.short()
         ),
     );
-    dispatch(
-        ui,
-        state,
-        Event::LastLauncherUpdateFailed { version, message },
-    );
+    dispatch(ui, state, Event::LastLauncherUpdateFailed { version });
 }
 
 /// `Effect::CheckLauncher`: reads the release manifest off the UI thread. Without a client (the
@@ -173,11 +170,15 @@ pub fn start(ui: &App, state: &State, version: Version) {
             .map(|pair| (pair, s.paths.clone(), s.table.clone(), s.runtime.clone()))
     };
     let Some(((client, release), paths, table, runtime)) = prepared else {
+        log::warning(
+            AREA,
+            &format!("The launcher release {version} is no longer known"),
+        );
         dispatch(
             ui,
             state,
             Event::LauncherUpdateFailed {
-                message: "The launcher release is no longer known; check again.".into(),
+                reason: FailureKind::Other,
             },
         );
         return;
@@ -232,7 +233,7 @@ pub fn start(ui: &App, state: &State, version: Version) {
             Err(error) => {
                 log::warning(AREA, &format!("Launcher update failed: {error}"));
                 Event::LauncherUpdateFailed {
-                    message: error.to_string(),
+                    reason: error.kind(),
                 }
             }
         };

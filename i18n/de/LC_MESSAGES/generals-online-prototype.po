@@ -595,6 +595,10 @@ msgid "Close Zero Hour before updating."
 msgstr "Schließe Zero Hour vor dem Update."
 
 #: src/text.rs
+msgid "Close the game and try again."
+msgstr "Schließe das Spiel und versuche es erneut."
+
+#: src/text.rs
 msgid "Close the game before changing Easy Anti-Cheat."
 msgstr "Schließe das Spiel, bevor du Easy Anti-Cheat änderst."
 
@@ -775,12 +779,8 @@ msgid "Launch failed"
 msgstr "Start fehlgeschlagen"
 
 #: src/text.rs
-msgid "Launcher update failed · Try again"
-msgstr "Launcher-Update fehlgeschlagen · Erneut versuchen"
-
-#: src/text.rs
-msgid "Launcher update {version} available · Restart to update"
-msgstr "Launcher-Update {version} verfügbar · Neu starten zum Aktualisieren"
+msgid "Launcher update {version} available"
+msgstr "Launcher-Update {version} verfügbar"
 
 #: src/text.rs ui/screens/launcher.slint
 msgid "Live"
@@ -903,16 +903,12 @@ msgid "Restart Windows to finish {component} setup. EAC-protected play is unavai
 msgstr "Starte Windows neu, um die Einrichtung von {component} abzuschließen. Das Spielen mit EAC-Schutz ist bis dahin nicht möglich."
 
 #: src/text.rs
+msgid "Restart now"
+msgstr "Jetzt neu starten"
+
+#: src/text.rs
 msgid "Restart required"
 msgstr "Neustart nötig"
-
-#: src/text.rs
-msgid "Restarting to update the launcher…"
-msgstr "Launcher wird zum Aktualisieren neu gestartet…"
-
-#: src/text.rs
-msgid "Restarting…"
-msgstr "Neustart…"
 
 #: src/text.rs
 msgid "Restore"
@@ -941,10 +937,6 @@ msgstr "Original-Disc"
 #: src/text.rs
 msgid "Retry"
 msgstr "Wiederholen"
-
-#: src/text.rs
-msgid "Retry launcher update"
-msgstr "Launcher-Update wiederholen"
 
 #: src/text.rs
 msgid "Retry update"
@@ -981,6 +973,10 @@ msgstr "Die Einrichtung ist abgeschlossen. Der Launcher installiert die Spieldat
 #: src/text.rs ui/screens/installer.slint
 msgid "Skipped"
 msgstr "Übersprungen"
+
+#: src/text.rs
+msgid "Something unexpected went wrong."
+msgstr "Etwas Unerwartetes ist schiefgelaufen."
 
 #: src/text.rs
 msgid "Starting"
@@ -1051,8 +1047,16 @@ msgid "The disk is full. Free up some space and try again."
 msgstr "Der Datenträger ist voll. Gib etwas Speicherplatz frei und versuche es erneut."
 
 #: src/text.rs
+msgid "The download did not finish."
+msgstr "Der Download wurde nicht abgeschlossen."
+
+#: src/text.rs
 msgid "The download was damaged (size or checksum mismatch). Try again."
 msgstr "Der Download war beschädigt (Größe oder Prüfsumme falsch). Versuche es erneut."
+
+#: src/text.rs
+msgid "The downloaded file failed the signature check."
+msgstr "Die geladene Datei hat die Signaturprüfung nicht bestanden."
 
 #: src/text.rs
 msgid "The folder must contain Generals.exe and W3DZH.big."
@@ -1083,8 +1087,20 @@ msgid "The interrupted update cannot be undone"
 msgstr "Das unterbrochene Update kann nicht rückgängig gemacht werden"
 
 #: src/text.rs
+msgid "The launcher restarts in {seconds} s to finish its update"
+msgstr "Der Launcher startet in {seconds} s neu, um das Update abzuschließen"
+
+#: src/text.rs
 msgid "The launcher restarts when it is done"
 msgstr "Der Launcher startet danach neu"
+
+#: src/text.rs
+msgid "The launcher update failed."
+msgstr "Das Launcher-Update ist fehlgeschlagen."
+
+#: src/text.rs
+msgid "The new launcher could not be saved to the disk."
+msgstr "Der neue Launcher konnte nicht auf dem Datenträger gespeichert werden."
 
 #: src/text.rs
 msgid "The runtime cannot be changed while the game runs or an update is being installed."
@@ -1153,10 +1169,6 @@ msgstr "Update fehlgeschlagen · wiederhergestellt"
 #: src/text.rs
 msgid "Update failed · nothing was changed"
 msgstr "Update fehlgeschlagen · nichts geändert"
-
-#: src/text.rs
-msgid "Update launcher"
-msgstr "Launcher aktualisieren"
 
 #: src/text.rs
 msgid "Update service unavailable"

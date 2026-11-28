@@ -7,7 +7,7 @@ import { Radar } from "../components/radar.slint";
 import { ProgressRing } from "../components/ring.slint";
 import { TaskRow } from "../types.slint";
 import { Chrome, DragArea, TextFocus, TitleBar } from "../components/window.slint";
-import { Prefs } from "../state.slint";
+import { Prefs, UpdateBanner } from "../state.slint";
 import { OptionsView } from "options.slint";
 import { LibraryView } from "library.slint";
 import { ModsView } from "mods.slint";
@@ -1194,8 +1194,10 @@ export component LauncherScreen inherits FocusScope {
     private property <length> content-x: Locale.rtl ? 0px : root.rail-width;
     private property <length> content-width: root.width - root.rail-width;
     private property <bool> supported: root.game == 0 || root.generals-offered;
-    // The title bar is 44 px high; the hero and Options start under it.
-    private property <length> top-height: 44px;
+    // The title bar is 44 px high. The launcher update banner sits under it while it shows, and
+    // the hero and every other view start under both, so the banner never covers a control.
+    private property <length> bar-height: 44px;
+    private property <length> top-height: root.bar-height + banner.height;
     // The rail runs the full height and the title bar sits beside it. Right to left, the window
     // controls stay in the top-right corner, so there the rail starts under the title bar.
     private property <bool> side-bar: !Locale.rtl;
@@ -1236,7 +1238,7 @@ export component LauncherScreen inherits FocusScope {
         x: root.side-bar ? root.rail-width : 0px;
         y: 0px;
         width: root.width - (root.side-bar ? root.rail-width : 0px);
-        height: root.top-height;
+        height: root.bar-height;
         z: 5;
         if root.pages: Rectangle {
             x: Locale.rtl ? parent.width - 92px - 12px - self.width : 20px;
@@ -1297,10 +1299,66 @@ export component LauncherScreen inherits FocusScope {
         }
     }
 
+    // The launcher update banner: one row across the content column under the title bar, its
+    // message at the start edge (wrapping when long) and its button at the end edge.
+    banner := Rectangle {
+        x: root.content-x;
+        y: root.bar-height;
+        width: root.content-width;
+        height: UpdateBanner.text != "" ? banner-row.preferred-height : 0px;
+        clip: true;
+        background: UpdateBanner.tone == "danger" ? Theme.danger.with-alpha(0.22) : Theme.panel;
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: UpdateBanner.tone == "danger" ? Theme.danger : Theme.line;
+        }
+        banner-row := HorizontalLayout {
+            padding-left: 20px;
+            padding-right: 20px;
+            padding-top: 6px;
+            padding-bottom: 6px;
+            spacing: 16px;
+            if Locale.rtl && UpdateBanner.action != "": GoButton {
+                text: UpdateBanner.action;
+                kind: UpdateBanner.tone == "danger" ? "primary" : "outline";
+                compact: true;
+                enabled: UpdateBanner.action-enabled;
+                clicked => { UpdateBanner.action-clicked(); }
+            }
+            Text {
+                min-height: 32px;
+                horizontal-stretch: 1;
+                text: UpdateBanner.text;
+                wrap: word-wrap;
+                vertical-alignment: center;
+                horizontal-alignment: Locale.start;
+                font-size: 13px;
+                font-weight: 600;
+                color: UpdateBanner.tone == "danger" ? Theme.danger-text
+                    : UpdateBanner.tone == "tan" ? Theme.tan : Theme.text;
+            }
+            if !Locale.rtl && UpdateBanner.action != "": GoButton {
+                text: UpdateBanner.action;
+                kind: UpdateBanner.tone == "danger" ? "primary" : "outline";
+                compact: true;
+                enabled: UpdateBanner.action-enabled;
+                clicked => { UpdateBanner.action-clicked(); }
+            }
+        }
+        if UpdateBanner.text != "" && UpdateBanner.progress >= 0: Rectangle {
+            width: parent.width * clamp(UpdateBanner.progress, 0, 1);
+            x: Locale.start-x(0px, self.width, parent.width);
+            y: parent.height - 2px;
+            height: 2px;
+            background: Theme.tan;
+        }
+    }
+
     // The rail at the start edge: the full height of the window beside the title bar.
     rail := GameRail {
         x: Locale.start-x(0px, self.width, root.width);
-        y: root.side-bar ? 0px : root.top-height;
+        y: root.side-bar ? 0px : root.bar-height;
         width: root.rail-width;
         height: root.height - self.y;
         z: 6;
@@ -1504,7 +1562,7 @@ export component LauncherScreen inherits FocusScope {
                 }
             }
         }
-        // Discord in the radar side's top end corner (the launcher update is on the button).
+        // Discord in the radar side's top end corner (the launcher update has its banner).
         discord := DiscordPill {
             x: Locale.end-x(root.gutter, self.width, parent.width);
             y: 16px;

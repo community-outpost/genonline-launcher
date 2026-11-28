@@ -599,6 +599,10 @@ msgid "Close Zero Hour before updating."
 msgstr "Закройте Zero Hour перед обновлением."
 
 #: src/text.rs
+msgid "Close the game and try again."
+msgstr "Закройте игру и попробуйте снова."
+
+#: src/text.rs
 msgid "Close the game before changing Easy Anti-Cheat."
 msgstr "Закройте игру перед изменением Easy Anti-Cheat."
 
@@ -779,12 +783,8 @@ msgid "Launch failed"
 msgstr "Не удалось запустить"
 
 #: src/text.rs
-msgid "Launcher update failed · Try again"
-msgstr "Ошибка обновления лаунчера · Повторить"
-
-#: src/text.rs
-msgid "Launcher update {version} available · Restart to update"
-msgstr "Доступно обновление лаунчера {version} · Перезапустите"
+msgid "Launcher update {version} available"
+msgstr "Доступно обновление лаунчера {version}"
 
 #: src/text.rs ui/screens/launcher.slint
 msgid "Live"
@@ -907,16 +907,12 @@ msgid "Restart Windows to finish {component} setup. EAC-protected play is unavai
 msgstr "Перезагрузите Windows, чтобы завершить настройку {component}. До этого игра с защитой EAC недоступна."
 
 #: src/text.rs
+msgid "Restart now"
+msgstr "Перезапустить сейчас"
+
+#: src/text.rs
 msgid "Restart required"
 msgstr "Нужна перезагрузка"
-
-#: src/text.rs
-msgid "Restarting to update the launcher…"
-msgstr "Перезапуск для обновления лаунчера…"
-
-#: src/text.rs
-msgid "Restarting…"
-msgstr "Перезапуск…"
 
 #: src/text.rs
 msgid "Restore"
@@ -945,10 +941,6 @@ msgstr "Розничный диск"
 #: src/text.rs
 msgid "Retry"
 msgstr "Повторить"
-
-#: src/text.rs
-msgid "Retry launcher update"
-msgstr "Повторить обновление лаунчера"
 
 #: src/text.rs
 msgid "Retry update"
@@ -985,6 +977,10 @@ msgstr "Установка завершена. Лаунчер установит
 #: src/text.rs ui/screens/installer.slint
 msgid "Skipped"
 msgstr "Пропущено"
+
+#: src/text.rs
+msgid "Something unexpected went wrong."
+msgstr "Произошла непредвиденная ошибка."
 
 #: src/text.rs
 msgid "Starting"
@@ -1055,8 +1051,16 @@ msgid "The disk is full. Free up some space and try again."
 msgstr "Диск заполнен. Освободите место и повторите попытку."
 
 #: src/text.rs
+msgid "The download did not finish."
+msgstr "Загрузка не завершилась."
+
+#: src/text.rs
 msgid "The download was damaged (size or checksum mismatch). Try again."
 msgstr "Загрузка повреждена (не совпал размер или контрольная сумма). Повторите попытку."
+
+#: src/text.rs
+msgid "The downloaded file failed the signature check."
+msgstr "Загруженный файл не прошёл проверку подписи."
 
 #: src/text.rs
 msgid "The folder must contain Generals.exe and W3DZH.big."
@@ -1087,8 +1091,20 @@ msgid "The interrupted update cannot be undone"
 msgstr "Прерванное обновление нельзя отменить"
 
 #: src/text.rs
+msgid "The launcher restarts in {seconds} s to finish its update"
+msgstr "Лаунчер перезапустится через {seconds} с, чтобы завершить обновление"
+
+#: src/text.rs
 msgid "The launcher restarts when it is done"
 msgstr "Лаунчер перезапустится по завершении"
+
+#: src/text.rs
+msgid "The launcher update failed."
+msgstr "Не удалось обновить лаунчер."
+
+#: src/text.rs
+msgid "The new launcher could not be saved to the disk."
+msgstr "Не удалось сохранить новый лаунчер на диск."
 
 #: src/text.rs
 msgid "The runtime cannot be changed while the game runs or an update is being installed."
@@ -1157,10 +1173,6 @@ msgstr "Ошибка обновления · откат выполнен"
 #: src/text.rs
 msgid "Update failed · nothing was changed"
 msgstr "Ошибка обновления · без изменений"
-
-#: src/text.rs
-msgid "Update launcher"
-msgstr "Обновить лаунчер"
 
 #: src/text.rs
 msgid "Update service unavailable"

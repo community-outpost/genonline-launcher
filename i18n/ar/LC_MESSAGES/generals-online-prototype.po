@@ -611,6 +611,10 @@ msgid "Close Zero Hour before updating."
 msgstr "أغلق Zero Hour قبل التحديث."
 
 #: src/text.rs
+msgid "Close the game and try again."
+msgstr "أغلق اللعبة ثم حاول مرة أخرى."
+
+#: src/text.rs
 msgid "Close the game before changing Easy Anti-Cheat."
 msgstr "أغلق اللعبة قبل تغيير Easy Anti-Cheat."
 
@@ -791,12 +795,8 @@ msgid "Launch failed"
 msgstr "فشل التشغيل"
 
 #: src/text.rs
-msgid "Launcher update failed · Try again"
-msgstr "فشل تحديث المشغّل · أعد المحاولة"
-
-#: src/text.rs
-msgid "Launcher update {version} available · Restart to update"
-msgstr "تحديث المشغّل {version} متاح · أعد التشغيل للتحديث"
+msgid "Launcher update {version} available"
+msgstr "يتوفر تحديث المشغّل {version}"
 
 #: src/text.rs ui/screens/launcher.slint
 msgid "Live"
@@ -919,16 +919,12 @@ msgid "Restart Windows to finish {component} setup. EAC-protected play is unavai
 msgstr "أعد تشغيل Windows لإكمال إعداد {component}. اللعب بحماية EAC غير متاح حتى ذلك الحين."
 
 #: src/text.rs
+msgid "Restart now"
+msgstr "إعادة التشغيل الآن"
+
+#: src/text.rs
 msgid "Restart required"
 msgstr "إعادة التشغيل مطلوبة"
-
-#: src/text.rs
-msgid "Restarting to update the launcher…"
-msgstr "جارٍ إعادة التشغيل لتحديث المشغّل…"
-
-#: src/text.rs
-msgid "Restarting…"
-msgstr "جارٍ إعادة التشغيل…"
 
 #: src/text.rs
 msgid "Restore"
@@ -957,10 +953,6 @@ msgstr "قرص أصلي"
 #: src/text.rs
 msgid "Retry"
 msgstr "أعد المحاولة"
-
-#: src/text.rs
-msgid "Retry launcher update"
-msgstr "أعد محاولة تحديث المشغّل"
 
 #: src/text.rs
 msgid "Retry update"
@@ -997,6 +989,10 @@ msgstr "اكتمل الإعداد. يثبّت المشغّل ملفات اللع
 #: src/text.rs ui/screens/installer.slint
 msgid "Skipped"
 msgstr "تم التخطي"
+
+#: src/text.rs
+msgid "Something unexpected went wrong."
+msgstr "حدث خطأ غير متوقع."
 
 #: src/text.rs
 msgid "Starting"
@@ -1067,8 +1063,16 @@ msgid "The disk is full. Free up some space and try again."
 msgstr "القرص ممتلئ. حرّر بعض المساحة ثم حاول مرة أخرى."
 
 #: src/text.rs
+msgid "The download did not finish."
+msgstr "لم يكتمل التنزيل."
+
+#: src/text.rs
 msgid "The download was damaged (size or checksum mismatch). Try again."
 msgstr "التنزيل تالف (عدم تطابق الحجم أو المجموع الاختباري). حاول مجددًا."
+
+#: src/text.rs
+msgid "The downloaded file failed the signature check."
+msgstr "لم يجتز الملف الذي تم تنزيله فحص التوقيع."
 
 #: src/text.rs
 msgid "The folder must contain Generals.exe and W3DZH.big."
@@ -1099,8 +1103,20 @@ msgid "The interrupted update cannot be undone"
 msgstr "لا يمكن التراجع عن التحديث المتوقف"
 
 #: src/text.rs
+msgid "The launcher restarts in {seconds} s to finish its update"
+msgstr "يُعاد تشغيل المشغّل خلال {seconds} ث لإكمال تحديثه"
+
+#: src/text.rs
 msgid "The launcher restarts when it is done"
 msgstr "يعاد تشغيل المشغّل عند الانتهاء"
+
+#: src/text.rs
+msgid "The launcher update failed."
+msgstr "فشل تحديث المشغّل."
+
+#: src/text.rs
+msgid "The new launcher could not be saved to the disk."
+msgstr "تعذّر حفظ المشغّل الجديد على القرص."
 
 #: src/text.rs
 msgid "The runtime cannot be changed while the game runs or an update is being installed."
@@ -1169,10 +1185,6 @@ msgstr "فشل التحديث · تمت استعادة التثبيت"
 #: src/text.rs
 msgid "Update failed · nothing was changed"
 msgstr "فشل التحديث · لم يتغير شيء"
-
-#: src/text.rs
-msgid "Update launcher"
-msgstr "حدّث المشغّل"
 
 #: src/text.rs
 msgid "Update service unavailable"

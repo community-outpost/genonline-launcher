@@ -15,8 +15,9 @@ use generals_online_prototype::{
     install::{self, LineState},
     layout, legacy, log,
     main_page::{
-        AutoLaunch, ClientNext, ClientUpdateCheck, Effect, Event, MainPage, Network, Offer,
-        PATCH_NOTES_ENABLED, PatchNotes, Primary, RecoveryCheck, Secondary, Update, View,
+        AutoLaunch, ClientNext, ClientUpdateCheck, Effect, Event, LauncherAction, MainPage,
+        Network, Offer, PATCH_NOTES_ENABLED, PatchNotes, Primary, RecoveryCheck, Secondary, Update,
+        View,
     },
     mapcache,
     patch::{PatchDetector, ReleaseClient},
@@ -824,6 +825,13 @@ fn apply_home_view(ui: &App, shared: &Shared) {
     });
     ui.set_status_link_text(set_text(link.label));
     ui.set_status_link_enabled(link.enabled);
+    let banner = text::launcher_banner(&shared.page, shared.session.language).unwrap_or_default();
+    let b = ui.global::<UpdateBanner>();
+    b.set_text(set_text(banner.text));
+    b.set_tone(banner.tone.into());
+    b.set_progress(banner.progress.unwrap_or(-1.0));
+    b.set_action(set_text(banner.action));
+    b.set_action_enabled(banner.action_enabled);
 }
 
 /// Maps the Visual C++ runtime state onto the Troubleshooting row, its Install / Repair button
@@ -1408,6 +1416,14 @@ fn dispatch(ui: &App, state: &State, event: Event) {
             Effect::StartRuntimeInstall(action) => spawn_runtime_install(ui, state, action),
             Effect::CheckLauncher => selfupdate_ui::check(ui, state),
             Effect::StartLauncherUpdate(version) => selfupdate_ui::start(ui, state, version),
+            Effect::ScheduleRestartTick => {
+                let (weak, state) = (ui.as_weak(), state.clone());
+                Timer::single_shot(Duration::from_secs(1), move || {
+                    if let Some(ui) = weak.upgrade() {
+                        dispatch(&ui, &state, Event::LauncherRestartTick);
+                    }
+                });
+            }
         }
     }
 }
@@ -3834,6 +3850,21 @@ fn wire_launcher(ui: &App, state: &State) {
         }
     });
 
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    ui.global::<UpdateBanner>().on_action_clicked(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let action = shared.borrow().page.launcher_action();
+        match action {
+            Some((LauncherAction::Update | LauncherAction::Retry, true)) => {
+                dispatch(&ui, &shared, Event::LauncherUpdateRequested);
+            }
+            Some((LauncherAction::RestartNow, true)) => {
+                dispatch(&ui, &shared, Event::LauncherRestartNow);
+            }
+            _ => {}
+        }
+    });
+
     // The link at the end of the home's line.
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.on_status_link(move || {
@@ -4627,9 +4658,6 @@ fn press_primary(ui: &App, shared: &State) {
         Primary::Restore => dispatch(ui, shared, Event::RecoveryRequested),
         // The repair sets the unusable journal aside (`spawn_update`).
         Primary::RepairGame => dispatch(ui, shared, Event::RepairRequested),
-        Primary::UpdateLauncher | Primary::RetryLauncher => {
-            dispatch(ui, shared, Event::LauncherUpdateRequested)
-        }
         Primary::InstallRuntime => dispatch(
             ui,
             shared,

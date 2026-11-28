@@ -133,6 +133,20 @@ export global Prefs {
 }
 
 // Options › About: the launcher version and the license texts. Written by src/options_ui.rs.
+// The launcher update banner across the top of the launcher window (`text::launcher_banner`),
+// written by src/main.rs. An empty text hides it.
+export global UpdateBanner {
+    in property <string> text;
+    // muted | tan | danger
+    in property <string> tone: "muted";
+    // The download, 0..1. Below 0 hides the bar.
+    in property <float> progress: -1;
+    // The button label. Empty hides the button.
+    in property <string> action;
+    in property <bool> action-enabled;
+    callback action-clicked();
+}
+
 export global About {
     in property <string> version;
     // The number of Rust packages in the notices file.

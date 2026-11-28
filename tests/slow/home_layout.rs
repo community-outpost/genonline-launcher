@@ -18,7 +18,7 @@ use generals_online_prototype::ui::*;
 
 #[path = "../it/common/home_fixture.rs"]
 mod home_fixture;
-use home_fixture::{HomeFixture, apply_home, home_states};
+use home_fixture::{HomeFixture, NEXT_LAUNCHER, apply_banner, apply_home, home_states};
 
 const WIDTH: f32 = 1120.;
 const HEIGHT: f32 = 700.;
@@ -177,7 +177,13 @@ fn check(
     };
     // The patch notes card shares the start column with the notice.
     let notes_card = tab_bar;
-    let hero_y = BAR;
+    // The hero starts under the title bar and the launcher update banner, which has no height
+    // while it is hidden.
+    let banner = ElementHandle::find_by_element_id(app, "LauncherScreen::banner")
+        .map(|e| Rect::of(&e).h)
+        .next()
+        .unwrap_or(0.);
+    let hero_y = BAR + banner;
     // The hero reaches the bottom edge: there is no play bar.
     let hero_bottom = HEIGHT;
     // The content column beside the rail (the rail is at the start edge).
@@ -414,6 +420,144 @@ fn every_home_state_fits_in_every_language() {
     }
     Language::English.select_for_slint();
     assert!(renderings >= 30 * 4 * 2, "{renderings}");
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+/// The banner text and its button in `app`, with the problems of where they are: each inside
+/// the window, in the content column under the title bar, and over no other control or text.
+fn banner_problems(app: &App, rtl: bool) -> Vec<String> {
+    let banner = app.global::<UpdateBanner>();
+    let (label, action) = (
+        banner.get_text().to_string(),
+        banner.get_action().to_string(),
+    );
+    let mut problems = Vec::new();
+    let content = Rect {
+        x: if rtl { 0. } else { RAIL },
+        y: BAR,
+        w: WIDTH - RAIL,
+        h: HEIGHT - BAR,
+    };
+    let all = texts(app);
+    let mut parts = find(&all, &label);
+    if parts.len() != 1 {
+        problems.push(format!(
+            "expected the banner text once, found {}",
+            parts.len()
+        ));
+    }
+    let controls: Vec<(String, Rect)> = ElementQuery::from_root(app)
+        .match_predicate(|e| {
+            matches!(
+                e.accessible_role(),
+                Some(
+                    AccessibleRole::Button
+                        | AccessibleRole::Tab
+                        | AccessibleRole::Checkbox
+                        | AccessibleRole::Combobox
+                        | AccessibleRole::Slider
+                        | AccessibleRole::Switch
+                        | AccessibleRole::TextInput
+                )
+            ) && e.computed_opacity() > 0.01
+        })
+        .find_all()
+        .iter()
+        .map(|e| {
+            (
+                e.accessible_label().unwrap_or_default().to_string(),
+                Rect::of(e),
+            )
+        })
+        .filter(|(_, r)| r.w > 0. && r.h > 0.)
+        .collect();
+    let (buttons, others): (Vec<_>, Vec<_>) = controls
+        .into_iter()
+        .partition(|(l, r)| !action.is_empty() && *l == action && r.y < BAR + 60.);
+    match (action.is_empty(), buttons.as_slice()) {
+        (true, []) => {}
+        (false, [(_, rect)]) => parts.push(*rect),
+        (_, found) => problems.push(format!(
+            "expected {} banner button, found {}",
+            usize::from(!action.is_empty()),
+            found.len()
+        )),
+    }
+    for part in &parts {
+        if !part.within(content) {
+            problems.push(format!("a banner part leaves the content column: {part:?}"));
+        }
+        for (other, rect) in &others {
+            if part.overlaps(*rect) {
+                problems.push(format!(
+                    "the banner covers {other:?}: {part:?} over {rect:?}"
+                ));
+            }
+        }
+        for (other, rect) in all.iter().filter(|(l, _)| *l != label && *l != action) {
+            if part.overlaps(*rect) {
+                problems.push(format!(
+                    "the banner covers {other:?}: {part:?} over {rect:?}"
+                ));
+            }
+        }
+    }
+    problems
+}
+
+/// S24 and S25: the launcher update banner stays inside the window at its smallest size (the
+/// design size is the minimum) in every language, right to left included, and covers no
+/// control: the title bar, the rail and the home sit beside it or start under it. Every failure
+/// kind is checked, since its reason makes the longest banner.
+#[test]
+fn the_launcher_banner_stays_in_the_window_and_covers_no_control() {
+    use generals_online_prototype::{
+        main_page::{LauncherUpdate, MainPage},
+        selfupdate::FailureKind,
+    };
+    platform();
+    let app = App::new().unwrap();
+    app.show().unwrap();
+    let mut problems = Vec::new();
+    let mut renderings = 0;
+    let states: Vec<_> = home_states()
+        .into_iter()
+        .filter(|(name, _)| name.starts_with("launcher-update"))
+        .collect();
+    assert_eq!(states.len(), 4);
+    for language in Language::ALL {
+        let rtl = language.is_rtl();
+        for (name, state) in &states {
+            show(&app, state, language, false);
+            renderings += 1;
+            for problem in banner_problems(&app, rtl) {
+                problems.push(format!("{name} / {}: {problem}", language.code()));
+            }
+        }
+        for reason in [
+            FailureKind::Download,
+            FailureKind::Signature,
+            FailureKind::Disk,
+            FailureKind::GameRunning,
+            FailureKind::Other,
+        ] {
+            let page = MainPage {
+                launcher: LauncherUpdate::Failed {
+                    version: NEXT_LAUNCHER,
+                    reason,
+                },
+                ..MainPage::default()
+            };
+            apply_banner(&app, &page, language);
+            slint::platform::update_timers_and_animations();
+            renderings += 1;
+            for problem in banner_problems(&app, rtl) {
+                problems.push(format!("{reason:?} / {}: {problem}", language.code()));
+            }
+        }
+    }
+    Language::English.select_for_slint();
+    assert_eq!(renderings, 9 * Language::ALL.len());
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
 }
 

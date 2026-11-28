@@ -760,7 +760,7 @@ installed set, so offline and invalid both mean "cannot play yet".
 An unknown `format` or `min_launcher` above our version: the check reports `LauncherTooOld` to the
 home (`main_page::Event::LauncherTooOld`), which runs the launcher's required self-update (LAUNCHER_LIFECYCLE §6) before
 anything is applied. The game update, Repair and Play are blocked until the new launcher runs; when
-no newer launcher release can be found, the home offers **Retry launcher update** (it checks again)
+no newer launcher release can be found, the launcher update banner offers **Retry** (it checks again)
 and an explicit "Play offline" only while the server is unreachable, the rule of mandatory updates.
 A signature by an unknown key id is **invalid** too; the launcher also checks for a self-update
 then, since key rotation (11.1) ships through it.
