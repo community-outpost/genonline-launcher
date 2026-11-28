@@ -783,6 +783,61 @@ fn a_repair_of_the_installed_sequence_replaces_a_damaged_plugin_and_removes_unli
 }
 
 #[test]
+fn the_plugin_cleanup_refuses_a_linked_plugins_folder_or_plugin_folder() {
+    let junction = |link: &Path, target: &Path| {
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .output()
+            .unwrap()
+            .status;
+        assert!(status.success(), "mklink /J failed");
+    };
+    let repair = |bucket: &FakeBucket, key: &Key, folder: &Path| {
+        delivery::install(
+            bucket,
+            &ContentKeys::parse(&[key.public()]).unwrap(),
+            Game::ZeroHour,
+            Channel::Test,
+            &target(folder, 1),
+            &Cancel::new(),
+            &|_, _| {},
+        )
+    };
+    let (bucket, key, dir) = (
+        FakeBucket::default(),
+        Key::generate(),
+        tempfile::tempdir().unwrap(),
+    );
+    // No plugin file is listed, so only the cleanup walks the plugins folder.
+    let release: Vec<_> = files()
+        .into_iter()
+        .filter(|(path, _)| !path.starts_with("plugins/"))
+        .collect();
+    publish(&bucket, &key, &release);
+    let folder = dir.path().join("zerohour");
+    run(&bucket, &key, &folder).unwrap();
+    let version = version_dir(&folder, RELEASE);
+    let outside = dir.path().join("outside");
+    std::fs::create_dir_all(outside.join("genonline_eos")).unwrap();
+    std::fs::write(outside.join("genonline_eos/stray.dll"), b"keep").unwrap();
+
+    junction(&version.join("plugins"), &outside);
+    assert!(repair(&bucket, &key, &folder).is_err());
+    assert!(outside.join("genonline_eos/stray.dll").exists());
+
+    std::fs::remove_dir(version.join("plugins")).unwrap();
+    std::fs::create_dir_all(version.join("plugins")).unwrap();
+    junction(
+        &version.join("plugins").join("genonline_eos"),
+        &outside.join("genonline_eos"),
+    );
+    assert!(repair(&bucket, &key, &folder).is_err());
+    assert!(outside.join("genonline_eos/stray.dll").exists());
+}
+
+#[test]
 fn a_file_that_is_damaged_in_a_kept_version_is_downloaded_again() {
     let (bucket, key, dir) = (
         FakeBucket::default(),

@@ -1086,6 +1086,7 @@ fn spawn_game_install(ui: &App, state: &State) {
                 failure: Some(failure),
             });
         }
+        rerun_client_plugins(&ui, &state, false);
         spawn_home_refresh(&ui, &state);
         spawn_eac_inspect(&ui, &state);
         apply_home_view(&ui, &state.borrow());
@@ -1196,6 +1197,7 @@ fn spawn_feed_check(ui: &App, state: &State) {
             );
         }
         apply_home_view(&ui, &state.borrow());
+        rerun_client_plugins(&ui, &state, true);
         spawn_home_refresh(&ui, &state);
         spawn_eac_inspect(&ui, &state);
     });
@@ -2199,8 +2201,9 @@ fn adopt_old_install(s: &Shared) {
     );
 }
 
-/// Launcher start, for the new client: brings client.json `plugins` in line with the anti-cheat
-/// chosen in settings.json and EOS P2P (`settings::client::sync_plugins`), unless the game runs.
+/// Launcher start and after a channel change, a feed flip or an install, for the new client:
+/// brings client.json `plugins` in line with the anti-cheat chosen in settings.json and EOS P2P
+/// (`settings::client::sync_plugins`), unless the game runs.
 /// A launcher update runs no install, so this replaces the old object form. Returns whether the
 /// EOS plugin that Easy Anti-Cheat or EOS P2P needs is missing, so a Repair must bring it.
 fn reconcile_client_plugins(s: &Shared) -> bool {
@@ -2214,6 +2217,14 @@ fn reconcile_client_plugins(s: &Shared) -> bool {
     client_plugins_at_start(&s.paths, &launcher.anticheat_folder(&s.paths), || {
         s.monitor.poll().running()
     })
+}
+
+/// Reruns [`reconcile_client_plugins`] when the client that Play runs may have changed.
+/// `repair` is false after an install, so a release without the EOS plugin cannot loop repairs.
+fn rerun_client_plugins(ui: &App, state: &State, repair: bool) {
+    if reconcile_client_plugins(&state.borrow()) && repair {
+        dispatch(ui, state, Event::PluginRepairNeeded);
+    }
 }
 
 /// [`reconcile_client_plugins`] for the new client in `client`; `game_running` is asked only
@@ -3935,6 +3946,7 @@ fn wire_launcher(ui: &App, state: &State) {
             s.client_update.clear();
             apply_home_view(&ui, &s);
         }
+        rerun_client_plugins(&ui, &shared, true);
         // The other client may use another Easy Anti-Cheat launcher.
         spawn_home_refresh(&ui, &shared);
     });

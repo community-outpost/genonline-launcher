@@ -393,15 +393,27 @@ fn remove_unlisted_plugin_files(folder: &Path, files: &[FileEntry]) -> io::Resul
         .iter()
         .map(|file| file.path.replace('\\', "/").to_ascii_lowercase())
         .collect();
-    let mut stack: Vec<_> = match fs::read_dir(folder.join("plugins")) {
-        Ok(entries) => entries
-            .flatten()
-            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-            .map(|entry| entry.path())
-            .collect(),
+    let plugins = folder.join("plugins");
+    // A linked plugins folder or plugin folder would widen the removal to its target.
+    let linked = || io::Error::other(format!("{} holds a link", plugins.display()));
+    let entries = match fs::read_dir(&plugins) {
+        Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error),
     };
+    if fsutil::is_reparse_point(&plugins)? {
+        return Err(linked());
+    }
+    let mut stack = Vec::new();
+    for entry in entries {
+        let path = entry?.path();
+        if fsutil::is_reparse_point(&path)? {
+            return Err(linked());
+        }
+        if path.is_dir() {
+            stack.push(path);
+        }
+    }
     while let Some(dir) = stack.pop() {
         for entry in fs::read_dir(&dir)? {
             let entry = entry?;
