@@ -186,6 +186,16 @@ pub fn settings_save_failed(error: &ApplyError, language: Language) -> String {
     tr!(language, "The settings could not be saved. {error}", error)
 }
 
+/// Apply stopped because a game changed these Options.ini keys while the page was open.
+pub fn settings_changed_by_game(keys: &[&str], language: Language) -> String {
+    let keys = keys.join(", ");
+    tr!(
+        language,
+        "A game changed {keys} while this page was open. Apply again to overwrite them.",
+        keys
+    )
+}
+
 /// Why Apply is off: the game rewrites these files when it closes.
 pub fn settings_game_running(language: Language) -> &'static str {
     tr!(
@@ -429,6 +439,16 @@ mod tests {
         let error = ApplyError::Ini(std::io::Error::other("denied"));
         assert!(settings_save_failed(&error, EN).contains("Options.ini: denied"));
         assert!(settings_save_failed(&error, DE).starts_with("Die Einstellungen"));
+        let keys = ["ScrollFactor", "Gamma"];
+        assert_eq!(
+            settings_changed_by_game(&keys, EN),
+            "A game changed ScrollFactor, Gamma while this page was open. Apply again to overwrite them."
+        );
+        assert!(settings_changed_by_game(&keys, DE).contains("ScrollFactor, Gamma"));
+        assert_ne!(
+            settings_changed_by_game(&keys, DE),
+            settings_changed_by_game(&keys, EN)
+        );
     }
 
     #[test]

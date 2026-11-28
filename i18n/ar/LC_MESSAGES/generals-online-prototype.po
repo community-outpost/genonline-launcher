@@ -313,6 +313,10 @@ msgid "Unknown release"
 msgstr "إصدار غير معروف"
 
 #: src/options_text.rs
+msgid "A game changed {keys} while this page was open. Apply again to overwrite them."
+msgstr "غيّرت لعبة {keys} بينما كانت هذه الصفحة مفتوحة. اضغط تطبيق مرة أخرى للكتابة فوقها."
+
+#: src/options_text.rs
 msgid "All present"
 msgstr "كل الملفات موجودة"
 

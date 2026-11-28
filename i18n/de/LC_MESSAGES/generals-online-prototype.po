@@ -309,6 +309,10 @@ msgid "Unknown release"
 msgstr "Unbekannte Version"
 
 #: src/options_text.rs
+msgid "A game changed {keys} while this page was open. Apply again to overwrite them."
+msgstr "Ein Spiel hat {keys} geändert, während diese Seite offen war. Klicke erneut auf Übernehmen, um sie zu überschreiben."
+
+#: src/options_text.rs
 msgid "All present"
 msgstr "Vollständig"
 

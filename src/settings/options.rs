@@ -362,6 +362,9 @@ pub enum ApplyError {
     /// settings.client.json.
     Client(io::Error),
     Ini(io::Error),
+    /// A game changed these Options.ini keys since the page read the file, and the page would
+    /// overwrite them. The next Apply writes them.
+    ChangedByGame(Vec<&'static str>),
 }
 
 impl fmt::Display for ApplyError {
@@ -371,6 +374,7 @@ impl fmt::Display for ApplyError {
             Self::Settings(e) => write!(f, "settings.json: {e}"),
             Self::Client(e) => write!(f, "settings.client.json: {e}"),
             Self::Ini(e) => write!(f, "Options.ini: {e}"),
+            Self::ChangedByGame(keys) => write!(f, "Options.ini changed: {}", keys.join(", ")),
         }
     }
 }
@@ -390,6 +394,11 @@ pub struct OptionsModel {
     applying_defaults: bool,
     /// `_settingsFileNeedsReplacement`: settings.json was unreadable at load.
     needs_replacement: bool,
+    /// Options.ini as the page last read or wrote it: Apply writes only the keys whose value
+    /// differs from it.
+    ini_at_load: IniValues,
+    /// The keys a game changed that the last Apply named: the next Apply overwrites them.
+    overwrite: Vec<&'static str>,
 }
 
 /// The slot of a control: the enum is fieldless and declared in `Id::ALL` order.
@@ -439,6 +448,8 @@ impl OptionsModel {
             edited_after_defaults: HashSet::new(),
             applying_defaults: false,
             needs_replacement,
+            ini_at_load: ini.clone(),
+            overwrite: Vec::new(),
         };
         model.current = Id::ALL.iter().map(|&id| model.default_of(id)).collect();
         model.read_settings_json(settings, launch);
@@ -912,6 +923,7 @@ impl OptionsModel {
         self.before_defaults = None;
         self.edited_after_defaults.clear();
         self.needs_replacement = false;
+        self.overwrite.clear();
     }
 
     // ----------------------------------------------------------------------------------- save
@@ -1193,6 +1205,28 @@ impl OptionsModel {
         self.restore_required_defaults();
         let (width, height) = self.selected_resolution().unwrap_or(self.native);
         let windowed = self.check(Id::Windowed);
+        let ini_updates: Vec<_> = self
+            .ini_updates((width, height))
+            .into_iter()
+            .filter(|(key, value)| self.ini_at_load.get(key) != Some(value.as_str()))
+            .collect();
+        let mut options_ini = IniDocument::read(&files.options_ini).map_err(ApplyError::Ini)?;
+        let on_disk = options_ini.values();
+        let changed_by_game: Vec<&'static str> = ini_updates
+            .iter()
+            .filter(|(key, value)| {
+                on_disk.get(key) != self.ini_at_load.get(key)
+                    && on_disk.get(key) != Some(value.as_str())
+            })
+            .map(|(key, _)| *key)
+            .collect();
+        if !changed_by_game
+            .iter()
+            .all(|key| self.overwrite.contains(key))
+        {
+            self.overwrite = changed_by_game.clone();
+            return Err(ApplyError::ChangedByGame(changed_by_game));
+        }
 
         let mut launcher = LauncherSettingsFile::load_or_create(&files.launcher_json)
             .map_err(ApplyError::Launcher)?;
@@ -1225,10 +1259,14 @@ impl OptionsModel {
                     .map_err(ApplyError::Settings)?;
             }
         }
-        let ini_updates = self.ini_updates((width, height));
-        IniDocument::update_file(&files.options_ini, &ini_updates).map_err(ApplyError::Ini)?;
-        for other in &files.other_options_ini {
-            IniDocument::update_file(other, &ini_updates).map_err(ApplyError::Ini)?;
+        if !ini_updates.is_empty() {
+            options_ini.apply(&ini_updates);
+            options_ini
+                .write(&files.options_ini)
+                .map_err(ApplyError::Ini)?;
+            for other in &files.other_options_ini {
+                IniDocument::update_file(other, &ini_updates).map_err(ApplyError::Ini)?;
+            }
         }
         if let Some(client) = &files.client_json {
             // A damaged file is set aside and a newer one refuses the write, as for the other
@@ -1244,6 +1282,8 @@ impl OptionsModel {
         self.before_defaults = None;
         self.edited_after_defaults.clear();
         self.needs_replacement = false;
+        self.ini_at_load = options_ini.values();
+        self.overwrite.clear();
         Ok(Applied {
             windowed,
             width,

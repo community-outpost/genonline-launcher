@@ -86,6 +86,11 @@ impl IniValues {
         self.entries.is_empty()
     }
 
+    /// Every key with its value, in the order the keys first appear.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.entries.iter().map(|(k, v)| (k.as_str(), v.as_str()))
+    }
+
     /// `yes` or `true` (case-insensitive) is true, anything else false; missing gives the default.
     pub fn get_bool(&self, key: &str, default: bool) -> bool {
         self.get(key).map_or(default, |v| {

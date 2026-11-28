@@ -627,6 +627,57 @@ fn split(text: &str) -> Vec<String> {
     ini::split_lines(text)
 }
 
+/// A game rewrites its Options.ini while the page is open.
+fn game_writes(sandbox: &Sandbox, from: &str, to: &str) {
+    let text = fs::read_to_string(&sandbox.files.options_ini).unwrap();
+    assert!(text.contains(from));
+    fs::write(&sandbox.files.options_ini, text.replace(from, to)).unwrap();
+}
+
+#[test]
+fn apply_writes_only_the_options_ini_keys_the_page_changed() {
+    let sandbox = sandbox(Some(CRLF_INI));
+    let mut model = load_files(&sandbox);
+    game_writes(&sandbox, "MusicVolume=40", "MusicVolume=15");
+    model.set_text(Id::Gamma, "60");
+    model.apply(&sandbox.files, None).unwrap();
+    let ini = fs::read_to_string(&sandbox.files.options_ini).unwrap();
+    let lines = split(&ini);
+    assert_eq!(lines[2], "MusicVolume=15", "the game's value stays");
+    assert_eq!(
+        lines[4], "  scrollfactor = 70  ",
+        "an untouched line stays byte for byte"
+    );
+    assert!(lines.contains(&"Gamma = 60".to_owned()));
+}
+
+#[test]
+fn apply_asks_before_overwriting_a_key_a_game_changed_meanwhile() {
+    let sandbox = sandbox(Some(CRLF_INI));
+    let mut model = load_files(&sandbox);
+    game_writes(&sandbox, "scrollfactor = 70", "scrollfactor = 90");
+    model.set_text(Id::CameraMovement, "60");
+    let before = fs::read(&sandbox.files.options_ini).unwrap();
+    let result = model.apply(&sandbox.files, None);
+    match result {
+        Err(ApplyError::ChangedByGame(keys)) => assert_eq!(keys, ["ScrollFactor"]),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(fs::read(&sandbox.files.options_ini).unwrap(), before);
+    assert!(!sandbox.files.launcher_json.exists(), "nothing is written");
+    assert!(model.has_unsaved_changes());
+
+    model.apply(&sandbox.files, None).unwrap();
+    let values = IniDocument::read(&sandbox.files.options_ini)
+        .unwrap()
+        .values();
+    assert_eq!(
+        values.get("ScrollFactor"),
+        Some("60"),
+        "the second Apply overwrites"
+    );
+}
+
 #[test]
 fn apply_writes_every_key_of_the_table_into_a_new_file() {
     let sandbox = sandbox(None);

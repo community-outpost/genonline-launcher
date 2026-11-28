@@ -9,7 +9,8 @@ use generals_online_prototype::{
     settings::{
         json::LauncherSettingsFile,
         options::{
-            self, DisplayFacts, Files, Id, Launch, OptionsModel, Page, Scope, load_from_files,
+            self, ApplyError, DisplayFacts, Files, Id, Launch, OptionsModel, Page, Scope,
+            load_from_files,
         },
     },
     shell,
@@ -120,8 +121,32 @@ fn other_options_inis(
 /// The page opened: reads the three files into a fresh model.
 pub fn opened(ui: &App, state: &State) {
     let mut s = state.borrow_mut();
-    let Some(launcher) = s.launcher.as_ref() else {
+    if load(&mut s) {
+        s.prefs.message = None;
+        push(ui, &s);
+    }
+}
+
+/// The settings files may have changed: a page without unsaved edits shows them again, and a
+/// page with edits keeps them for Apply to check (D10).
+pub fn reload_if_clean(ui: &App, state: &State) {
+    let Ok(mut s) = state.try_borrow_mut() else {
         return;
+    };
+    let clean = s
+        .prefs
+        .model
+        .as_ref()
+        .is_some_and(|model| !model.has_unsaved_changes());
+    if clean && load(&mut s) {
+        push(ui, &s);
+    }
+}
+
+/// Reads the three files into a fresh model. False when the launcher settings are not loaded.
+fn load(s: &mut Shared) -> bool {
+    let Some(launcher) = s.launcher.as_ref() else {
+        return false;
     };
     let launch = Launch {
         windowed: launcher.options.windowed,
@@ -136,13 +161,12 @@ pub fn opened(ui: &App, state: &State) {
             supported: display::supported_resolutions(),
         })
         .clone();
-    let (model, problems) = load_from_files(&files(&s), launch, &facts);
+    let (model, problems) = load_from_files(&files(s), launch, &facts);
     for problem in problems {
         log::warning("Settings", &problem);
     }
     s.prefs.model = Some(model);
-    s.prefs.message = None;
-    push(ui, &s);
+    true
 }
 
 /// Called after every page event: the notice follows the game starting or stopping.
@@ -263,6 +287,12 @@ fn apply(ui: &App, state: &State) {
             }
             // Control Bar Pro follows the game resolution.
             options_ui::apply_content(ui, s);
+        }
+        Some(Err(ApplyError::ChangedByGame(keys))) => {
+            s.prefs.message = Some((
+                options_text::settings_changed_by_game(&keys, language),
+                Tone::Danger,
+            ));
         }
         Some(Err(error)) => {
             log::warning("Settings", &format!("Applying settings failed: {error}"));

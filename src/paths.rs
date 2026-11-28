@@ -356,6 +356,12 @@ impl AppPaths {
         self.local_root.join("settings.launcher.json")
     }
 
+    /// `%LOCALAPPDATA%\genonline\options.reconciled.json`: the Options.ini values both games held
+    /// after the last reconciliation.
+    pub fn options_snapshot(&self) -> PathBuf {
+        self.local_root.join("options.reconciled.json")
+    }
+
     /// `%LOCALAPPDATA%\genonline\settings.client.json`: the client's settings (PATCH_FORMAT
     /// 6.8); the launcher edits only its EOS P2P switch.
     pub fn client_json(&self) -> PathBuf {

@@ -2041,11 +2041,19 @@ const LAUNCHER_STAGE: i32 = 4;
 const SETTINGS_POLL: Duration = Duration::from_secs(2);
 
 /// Runs the settings reconciliation (`settings::reconcile`), unless the state is in use (a
-/// window event that arrives inside a borrow).
-fn reconcile_now(state: &State, trigger: reconcile::Trigger) {
-    if let Ok(s) = state.try_borrow() {
+/// window event that arrives inside a borrow) or a game runs, because a game rewrites its
+/// Options.ini when it exits. An open Options page without unsaved edits then shows the files.
+fn reconcile_now(ui: &App, state: &State, trigger: reconcile::Trigger) {
+    {
+        let Ok(s) = state.try_borrow() else {
+            return;
+        };
+        if s.page.game_running || process::is_game_running(s.table.as_ref()) {
+            return;
+        }
         reconcile::reconcile_now(&s.paths, trigger);
     }
+    prefs_ui::reload_if_clean(ui, state);
 }
 
 /// One process poll on a blocking worker; at most one at a time.
@@ -2082,7 +2090,7 @@ fn spawn_process_poll(ui: &App, state: &State) {
             note_start(&shared, game, log);
             dispatch(&ui, &shared, Event::GameRunning(running));
             if was_running && !running {
-                reconcile_now(&shared, reconcile::Trigger::GameEnded);
+                reconcile_now(&ui, &shared, reconcile::Trigger::GameEnded);
             }
             warn_if_open_state_persists(&shared, running);
         }
@@ -2445,13 +2453,16 @@ fn enter_launcher(ui: &App, state: &State) {
         }
     });
     // The settings files the game or the player may change while the launcher runs.
-    let (shared, files) = (state.clone(), reconcile::store_files(&state.borrow().paths));
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    let files = reconcile::store_files(&state.borrow().paths);
     let mut stamps = reconcile::Stamps::default();
     stamps.changed(&files);
     let settings_timer = Timer::default();
     settings_timer.start(TimerMode::Repeated, SETTINGS_POLL, move || {
-        if stamps.changed(&files) {
-            reconcile_now(&shared, reconcile::Trigger::StoreChanged);
+        if stamps.changed(&files)
+            && let Some(ui) = weak.upgrade()
+        {
+            reconcile_now(&ui, &shared, reconcile::Trigger::StoreChanged);
         }
     });
     let (weak, shared) = (ui.as_weak(), state.clone());
@@ -2462,7 +2473,7 @@ fn enter_launcher(ui: &App, state: &State) {
         }
     });
     state.borrow_mut().timers = vec![process_timer, refresh_timer, settings_timer, client_timer];
-    reconcile_now(state, reconcile::Trigger::LauncherStart);
+    reconcile_now(ui, state, reconcile::Trigger::LauncherStart);
     // First process check, then the page starts: it loads the stats unless the game runs.
     let (monitor, runtime, minimum) = {
         let s = state.borrow();
@@ -3265,7 +3276,7 @@ fn run() -> Result<(), String> {
         &ui,
         move || {
             if let Some(ui) = weak.upgrade().filter(|ui| ui.get_stage() == LAUNCHER_STAGE) {
-                reconcile_now(&shared, reconcile::Trigger::WindowFocused);
+                reconcile_now(&ui, &shared, reconcile::Trigger::WindowFocused);
                 recheck_client_update(&ui, &shared);
             }
         },
@@ -3908,7 +3919,7 @@ fn wire_launcher(ui: &App, state: &State) {
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.on_options_opened(move || {
         if let Some(ui) = weak.upgrade() {
-            reconcile_now(&shared, reconcile::Trigger::OptionsOpened);
+            reconcile_now(&ui, &shared, reconcile::Trigger::OptionsOpened);
             // The client.json message of an earlier visit (S7) does not carry over.
             ui.global::<ContentInfo>()
                 .set_anticheat_message(SharedString::default());
