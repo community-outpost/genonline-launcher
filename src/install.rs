@@ -3083,11 +3083,14 @@ mod tests {
             serde_json::json!([{"name": "genonline_eos", "transport": true}])
         );
 
-        // No recorded choice: client.json is not created.
+        // No recorded choice: client.json gets only the crash report choice.
         let fx = fixture();
         let (outcome, _) = install(&fx, &upgrade(&fx, false, None), &FakeSystem::accepting());
         assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
-        assert!(!fx.paths.client_json().exists());
+        let text = fs::read_to_string(fx.paths.client_json()).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert!(json.get("plugins").is_none(), "{text}");
+        assert_eq!(json["send_crash_reports"], true, "{text}");
     }
 
     /// S10 and the all-or-nothing launcher line: a later write that fails puts the old launcher's

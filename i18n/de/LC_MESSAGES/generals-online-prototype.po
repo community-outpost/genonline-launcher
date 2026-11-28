@@ -1316,8 +1316,8 @@ msgid "Get started"
 msgstr "Los geht’s"
 
 #: ui/screens/installer.slint
-msgid "Helps fix crashes in the launcher and the game. No account name is sent."
-msgstr "Hilft, Abstürze im Launcher und im Spiel zu beheben. Dein Kontoname wird nicht gesendet."
+msgid "Helps fix game crashes. No account name is sent."
+msgstr "Hilft, Abstürze im Spiel zu beheben. Dein Kontoname wird nicht gesendet."
 
 #: ui/screens/installer.slint
 msgid "I have read and accept the License Agreement"

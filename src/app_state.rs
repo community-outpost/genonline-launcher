@@ -1130,8 +1130,8 @@ pub fn initial_session_for(
 ///
 /// launcher.json comes first and is read again, so every other key survives; a malformed one is
 /// never overwritten and stops setup before anything else is saved (the player's crash report
-/// choice must not be lost). The game client's `client.json` gets the same key from the
-/// launcher's first-run import, which creates that file.
+/// choice must not be lost). settings.client.json gets the same key right after, because the
+/// game client reads only that file and sends reports when the key is missing.
 pub fn finish_setup(
     paths: &AppPaths,
     updater: &UpdaterSettings,
@@ -1170,12 +1170,30 @@ pub fn finish_setup(
 }
 
 /// Writes `send_crash_reports` at the top level of launcher.json (created with the defaults when
-/// missing), keeping every other key.
+/// missing), keeping every other key, then into settings.client.json.
 fn save_send_crash_reports(paths: &AppPaths, on: bool) -> io::Result<()> {
     let path = paths.launcher_json();
     let mut file = LauncherSettingsFile::load_or_create(&path).map_err(io::Error::other)?;
     file.set_send_crash_reports(on);
-    file.save(&path).map_err(io::Error::other)
+    file.save(&path).map_err(io::Error::other)?;
+    save_client_crash_reports(paths, on);
+    Ok(())
+}
+
+/// Writes `send_crash_reports` into settings.client.json. A failure is logged and never stops
+/// setup or Play, because Play writes it again and a newer client file is left as it is.
+fn save_client_crash_reports(paths: &AppPaths, on: bool) {
+    if let Err(error) = client::save_value(
+        &paths.client_json(),
+        &["send_crash_reports"],
+        on.into(),
+        false,
+    ) {
+        log::warning(
+            "Settings",
+            &format!("Could not write send_crash_reports: {error}"),
+        );
+    }
 }
 
 /// Moves the old C# launcher's `launcher.json` (Documents) to LocalAppData, byte for byte, and
@@ -1435,8 +1453,9 @@ impl LauncherState {
         Ok(())
     }
 
-    /// Before Play: writes `network.environment` and the ordered `data.include` and `data.exclude`
-    /// of the client in the game folder into settings.client.json. The game is not running here.
+    /// Before Play: writes `network.environment`, `send_crash_reports` and the ordered
+    /// `data.include` and `data.exclude` of the client in the game folder into
+    /// settings.client.json. The game is not running here.
     /// Problems are logged and the launch goes on with the file as it is. Returns what the active
     /// profile made of `custom\`, which the caller shows: a modded session is labelled so, and an
     /// entry that is gone is named.
@@ -1454,6 +1473,7 @@ impl LauncherState {
                 &format!("Could not write network.environment: {error}"),
             );
         }
+        save_client_crash_reports(paths, self.launcher.send_crash_reports());
         let info = exemeta::read(&folder.join(self.game.client_exe())).ok()?;
         let baseline = info.baseline_data_pack.as_deref().map(baseline_version)?;
         self.apply_profile(paths, &folder, baseline)
@@ -2903,6 +2923,14 @@ mod tests {
                 .unwrap()
                 .send_crash_reports()
         );
+        assert_eq!(client_json(&paths)["send_crash_reports"], false);
+        choice.send_crash_reports = true;
+        finish_setup(&paths, &updater(), &choice).unwrap();
+        assert_eq!(client_json(&paths)["send_crash_reports"], true);
+    }
+
+    fn client_json(paths: &AppPaths) -> serde_json::Value {
+        serde_json::from_str(&fs::read_to_string(paths.client_json()).unwrap()).unwrap()
     }
 
     #[test]
@@ -3275,6 +3303,11 @@ mod tests {
         state.write_client_settings(&paths);
         let text = fs::read_to_string(paths.client_json()).unwrap();
         assert!(text.contains("\"environment\": \"live\""), "{text}");
+        assert_eq!(client_json(&paths)["send_crash_reports"], true);
+        let mut state = state;
+        state.launcher.set_send_crash_reports(false);
+        state.write_client_settings(&paths);
+        assert_eq!(client_json(&paths)["send_crash_reports"], false);
 
         // Without an installed client nothing is written.
         let other = tempfile::tempdir().unwrap();
