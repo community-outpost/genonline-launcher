@@ -2048,7 +2048,7 @@ fn reconcile_now(ui: &App, state: &State, trigger: reconcile::Trigger) {
         let Ok(s) = state.try_borrow() else {
             return;
         };
-        if s.page.game_running || process::is_game_running(s.table.as_ref()) {
+        if s.page.game_running || process::any_game_running(s.table.as_ref()) {
             return;
         }
         reconcile::reconcile_now(&s.paths, trigger);
@@ -2058,10 +2058,11 @@ fn reconcile_now(ui: &App, state: &State, trigger: reconcile::Trigger) {
 
 /// One process poll on a blocking worker; at most one at a time.
 fn spawn_process_poll(ui: &App, state: &State) {
-    let (monitor, runtime, flag) = {
+    let (monitor, table, runtime, flag) = {
         let s = state.borrow();
         (
             s.monitor.clone(),
+            s.table.clone(),
             s.runtime.clone(),
             s.poll_in_flight.clone(),
         )
@@ -2078,18 +2079,22 @@ fn spawn_process_poll(ui: &App, state: &State) {
             }
             _ => None,
         };
-        (game, log)
+        let retail = process::running_retail(table.as_ref(), process::running_images);
+        (game, log, retail)
     });
     let (weak, shared, release) = (ui.as_weak(), state.clone(), flag.clone());
     let spawned = slint::spawn_local(async move {
         let result = handle.await;
         release.store(false, Ordering::SeqCst);
-        if let (Some(ui), Ok((game, log))) = (weak.upgrade(), result) {
+        if let (Some(ui), Ok((game, log, retail))) = (weak.upgrade(), result) {
             let was_running = ui.get_game_running();
             let running = game.running();
             note_start(&shared, game, log);
+            if shared.borrow().page.retail != retail {
+                dispatch(&ui, &shared, Event::RetailRunning(retail));
+            }
             dispatch(&ui, &shared, Event::GameRunning(running));
-            if was_running && !running {
+            if was_running && !ui.get_game_running() {
                 reconcile_now(&ui, &shared, reconcile::Trigger::GameEnded);
             }
             warn_if_open_state_persists(&shared, running);

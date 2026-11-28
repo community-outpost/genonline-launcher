@@ -927,6 +927,18 @@ msgid "Restore your installation before playing online"
 msgstr "Восстановите установку перед игрой онлайн"
 
 #: src/text.rs
+msgid "Retail Generals is running · Close it to play or change settings"
+msgstr "Работает оригинальная Generals · Закройте её, чтобы играть или менять настройки"
+
+#: src/text.rs
+msgid "Retail Generals or Zero Hour is running · Close it to play or change settings"
+msgstr "Работает оригинальная Generals или Zero Hour · Закройте её, чтобы играть или менять настройки"
+
+#: src/text.rs
+msgid "Retail Zero Hour is running · Close it to play or change settings"
+msgstr "Работает оригинальная Zero Hour · Закройте её, чтобы играть или менять настройки"
+
+#: src/text.rs
 msgid "Retail disc"
 msgstr "Розничный диск"
 

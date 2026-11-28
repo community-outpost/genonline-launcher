@@ -82,6 +82,15 @@ pub fn is_game_running(table: &dyn ProcessTable) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether a Generals Online client or retail Generals or Zero Hour runs. An enumeration failure
+/// counts as running, because a running game rewrites its Options.ini on exit.
+pub fn any_game_running(table: &dyn ProcessTable) -> bool {
+    table.processes().map_or(true, |all| {
+        all.iter()
+            .any(|p| is_game_process_name(&p.name) || is_retail_name(&p.name))
+    })
+}
+
 /// `"name (pid), ..."` or `"unavailable"`.
 pub fn describe_running_processes(table: &dyn ProcessTable) -> String {
     match table.processes() {
@@ -192,6 +201,52 @@ pub fn is_game_image(file_name: &str) -> bool {
     let lower = file_name.to_ascii_lowercase();
     let stem = lower.strip_suffix(".exe").unwrap_or(&lower);
     lower == "generals.exe" || lower == "game.dat" || is_game_process_name(stem)
+}
+
+/// A running retail game, named by the archives of its folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RetailGame {
+    ZeroHour,
+    Generals,
+    /// The image path cannot be read, for example of an elevated game.
+    Unknown,
+}
+
+/// A retail process name without `.exe`: `generals` or `game.dat` (case-insensitive). These are
+/// not [`is_game_process_name`], so Stop and the session tracker never touch retail.
+pub fn is_retail_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower == "generals" || lower == "game.dat"
+}
+
+/// The retail game that runs, if any. `images` is read only when the cheap name check finds
+/// retail, because it opens every process.
+pub fn running_retail(
+    table: &dyn ProcessTable,
+    images: impl FnOnce() -> io::Result<Vec<RunningImage>>,
+) -> Option<RetailGame> {
+    let found = table
+        .processes()
+        .ok()?
+        .iter()
+        .any(|p| is_retail_name(&p.name));
+    if !found {
+        return None;
+    }
+    let game = images().ok().and_then(|images| {
+        images
+            .iter()
+            .filter(|i| {
+                let lower = i.file_name.to_ascii_lowercase();
+                is_retail_name(lower.strip_suffix(".exe").unwrap_or(&lower))
+            })
+            .find_map(|i| crate::detect::game_of_folder(i.path.as_deref()?.parent()?))
+    });
+    Some(match game {
+        Some(Game::ZeroHour) => RetailGame::ZeroHour,
+        Some(Game::Generals) => RetailGame::Generals,
+        None => RetailGame::Unknown,
+    })
 }
 
 /// Whether a process runs from `folder` (PATCH_FORMAT 6.3 step 2): its image lies below it. A
@@ -1461,6 +1516,93 @@ mod tests {
         fn processes(&self) -> io::Result<Vec<GameProcess>> {
             Err(io::Error::other("denied"))
         }
+    }
+
+    fn image(file_name: &str, path: Option<PathBuf>) -> RunningImage {
+        RunningImage {
+            pid: 7,
+            file_name: file_name.into(),
+            path,
+        }
+    }
+
+    #[test]
+    fn running_retail_names_the_game_by_its_folder() {
+        let zero_hour = tempfile::tempdir().unwrap();
+        std::fs::write(
+            zero_hour
+                .path()
+                .join(crate::detect::ZERO_HOUR_VALIDATION_FILE),
+            b"x",
+        )
+        .unwrap();
+        let generals = tempfile::tempdir().unwrap();
+        std::fs::write(
+            generals
+                .path()
+                .join(crate::detect::GENERALS_VALIDATION_FILE),
+            b"x",
+        )
+        .unwrap();
+        let table = FakeTable(Arc::new(Mutex::new(vec!["explorer", "game.dat"])));
+        let found = |images: Vec<RunningImage>| running_retail(&table, || Ok(images));
+        assert_eq!(
+            found(vec![image(
+                "game.dat",
+                Some(zero_hour.path().join("game.dat"))
+            )]),
+            Some(RetailGame::ZeroHour)
+        );
+        assert_eq!(
+            found(vec![image(
+                "Generals.exe",
+                Some(generals.path().join("Generals.exe"))
+            )]),
+            Some(RetailGame::Generals)
+        );
+        assert_eq!(
+            found(vec![image("game.dat", None)]),
+            Some(RetailGame::Unknown)
+        );
+    }
+
+    #[test]
+    fn running_retail_is_none_without_a_retail_process_and_never_reads_the_images() {
+        let table = FakeTable(Arc::new(Mutex::new(vec![
+            "GeneralsOnlineZH_60",
+            "genonline_generals",
+            "explorer",
+        ])));
+        assert_eq!(
+            running_retail(&table, || panic!("the images are read only for retail")),
+            None
+        );
+        assert_eq!(running_retail(&FailingTable, || Ok(Vec::new())), None);
+    }
+
+    #[test]
+    fn stop_and_the_session_never_count_retail_as_the_game() {
+        for name in ["generals", "Generals", "game.dat"] {
+            assert!(!is_game_process_name(name));
+            assert!(is_retail_name(name));
+        }
+        let table = FakeTable(Arc::new(Mutex::new(vec!["generals", "game.dat"])));
+        assert!(!is_game_running(&table));
+    }
+
+    #[test]
+    fn any_game_that_writes_options_ini_counts_retail_and_a_failed_enumeration() {
+        for names in [
+            vec!["generals"],
+            vec!["game.dat"],
+            vec!["GeneralsOnlineZH_60"],
+        ] {
+            assert!(any_game_running(&FakeTable(Arc::new(Mutex::new(names)))));
+        }
+        assert!(any_game_running(&FailingTable));
+        assert!(!any_game_running(&FakeTable(Arc::new(Mutex::new(vec![
+            "explorer"
+        ])))));
     }
 
     struct FakeChild(Arc<AtomicBool>);

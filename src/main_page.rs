@@ -9,6 +9,7 @@
 
 use crate::{
     api::BasicStats,
+    process::RetailGame,
     selfupdate::Version,
     updater::Progress,
     vcruntime::{RuntimeAction, RuntimeStatus},
@@ -299,7 +300,12 @@ pub enum RecoveryCheck {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MainPage {
     pub network: Network,
+    /// A client or a retail game runs: every setting, install, update and Play waits.
     pub game_running: bool,
+    /// The last client poll found a Generals Online client (legacy or new).
+    pub client_running: bool,
+    /// The last poll found a retail game, which Stop never ends.
+    pub retail: Option<RetailGame>,
     pub stats_in_flight: bool,
     /// The last successful stats, cleared on failure so the counters are hidden.
     pub stats: Option<BasicStats>,
@@ -341,8 +347,10 @@ pub enum Event {
         latency_ms: u32,
     },
     StatsFailed,
-    /// A 1 s process poll result.
+    /// A 1 s process poll result for the Generals Online clients.
     GameRunning(bool),
+    /// A 1 s process poll result for retail Generals and Zero Hour.
+    RetailRunning(Option<RetailGame>),
     /// The update check finished: `Some` when an update is required.
     UpdateChecked(Option<Offer>),
     /// The manifest could not be loaded.
@@ -592,6 +600,8 @@ impl Default for MainPage {
         Self {
             network: Network::Checking,
             game_running: false,
+            client_running: false,
+            retail: None,
             stats_in_flight: false,
             stats: None,
             protocol_label: None,
@@ -892,6 +902,7 @@ impl MainPage {
                     (self.plugin_repair_wanted, self.new_client);
                 *self = Self::default();
                 self.game_running = game_running;
+                self.client_running = game_running;
                 self.plugin_repair_wanted = plugin_repair_wanted;
                 self.new_client = new_client;
                 // Game running: neither the stats load nor the update checks start (spec 13.3).
@@ -928,7 +939,13 @@ impl MainPage {
                 self.protocol_label = None;
                 self.latency_ms = None;
             }
-            Event::GameRunning(running) => {
+            Event::GameRunning(_) | Event::RetailRunning(_) => {
+                match event {
+                    Event::GameRunning(running) => self.client_running = running,
+                    Event::RetailRunning(retail) => self.retail = retail,
+                    _ => {}
+                }
+                let running = self.client_running || self.retail.is_some();
                 if running == self.game_running {
                     return effects;
                 }
@@ -1430,6 +1447,33 @@ mod tests {
         assert!(!page.can_play());
         // Repeating the same poll result does nothing.
         assert!(page.reduce(Event::GameRunning(false)).is_empty());
+    }
+
+    #[test]
+    fn a_running_retail_game_locks_the_page_until_it_exits() {
+        let mut page = entered();
+        page.reduce(stats());
+        assert!(
+            page.reduce(Event::RetailRunning(Some(RetailGame::ZeroHour)))
+                .is_empty()
+        );
+        assert!(page.game_running);
+        assert!(!page.client_running);
+        assert!(!page.can_play());
+        assert!(!page.options_enabled());
+        // The client poll finding none of the clients keeps the lock while retail runs.
+        assert!(page.reduce(Event::GameRunning(false)).is_empty());
+        assert!(page.game_running);
+        assert_eq!(
+            page.reduce(Event::RetailRunning(None)),
+            [
+                Effect::RefreshHome,
+                Effect::FetchStats,
+                Effect::CheckLauncher
+            ]
+        );
+        assert!(!page.game_running);
+        assert_eq!(page.retail, None);
     }
 
     #[test]

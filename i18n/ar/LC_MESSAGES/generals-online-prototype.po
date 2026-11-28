@@ -939,6 +939,18 @@ msgid "Restore your installation before playing online"
 msgstr "استعد التثبيت قبل اللعب عبر الإنترنت"
 
 #: src/text.rs
+msgid "Retail Generals is running · Close it to play or change settings"
+msgstr "Generals الأصلية قيد التشغيل · أغلقها لتلعب أو لتغيّر الإعدادات"
+
+#: src/text.rs
+msgid "Retail Generals or Zero Hour is running · Close it to play or change settings"
+msgstr "Generals أو Zero Hour الأصلية قيد التشغيل · أغلقها لتلعب أو لتغيّر الإعدادات"
+
+#: src/text.rs
+msgid "Retail Zero Hour is running · Close it to play or change settings"
+msgstr "Zero Hour الأصلية قيد التشغيل · أغلقها لتلعب أو لتغيّر الإعدادات"
+
+#: src/text.rs
 msgid "Retail disc"
 msgstr "قرص أصلي"
 

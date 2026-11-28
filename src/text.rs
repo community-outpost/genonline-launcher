@@ -14,7 +14,7 @@ use crate::{
         FailureStage, LauncherStage, LauncherUpdate, MainPage, Network, Offer, Primary,
         RuntimeStage, RuntimeState, Secondary, Update, View,
     },
-    process::LaunchError,
+    process::{LaunchError, RetailGame},
     selfupdate::Notice,
     tr,
     updater::UpdateError,
@@ -943,6 +943,27 @@ fn secondary_link(page: &MainPage, language: Language) -> Option<HomeLink> {
     })
 }
 
+/// Retail runs: Play waits without Stop, because the launcher never ends a game it did not start.
+fn retail_view(view: HomeView, retail: RetailGame, language: Language) -> HomeView {
+    let line = match retail {
+        RetailGame::ZeroHour => tr!(
+            language,
+            "Retail Zero Hour is running · Close it to play or change settings"
+        ),
+        RetailGame::Generals => tr!(
+            language,
+            "Retail Generals is running · Close it to play or change settings"
+        ),
+        RetailGame::Unknown => tr!(
+            language,
+            "Retail Generals or Zero Hour is running · Close it to play or change settings"
+        ),
+    };
+    view.button(play_label(language), false, HomeAction::Primary)
+        .line("muted", line)
+        .no_link()
+}
+
 /// The game was started (Starting until its window shows) or runs: STOP, which asks first.
 fn running_view(view: HomeView, facts: &HomeFacts<'_>, language: Language) -> HomeView {
     let game = game_name(facts);
@@ -1175,6 +1196,9 @@ pub fn home_view(page: &MainPage, facts: &HomeFacts<'_>, language: Language) -> 
         link: secondary_link(page, language),
         ready: false,
     };
+    if let Some(retail) = page.retail.filter(|_| !page.client_running) {
+        return retail_view(view, retail, language);
+    }
     if page.game_running {
         return running_view(view, facts, language);
     }
@@ -2804,6 +2828,36 @@ mod tests {
                     true,
                     Stop,
                     "Zero Hour is running · Stop asks first",
+                    "muted",
+                    None,
+                ),
+            ),
+            (
+                "retail zero hour running",
+                Case::new().page(|p| {
+                    p.game_running = true;
+                    p.retail = Some(RetailGame::ZeroHour);
+                }),
+                row(
+                    "Play",
+                    false,
+                    Primary,
+                    "Retail Zero Hour is running · Close it to play or change settings",
+                    "muted",
+                    None,
+                ),
+            ),
+            (
+                "retail game of an unknown folder running",
+                Case::new().page(|p| {
+                    p.game_running = true;
+                    p.retail = Some(RetailGame::Unknown);
+                }),
+                row(
+                    "Play",
+                    false,
+                    Primary,
+                    "Retail Generals or Zero Hour is running · Close it to play or change settings",
                     "muted",
                     None,
                 ),
