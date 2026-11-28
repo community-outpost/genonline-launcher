@@ -165,7 +165,11 @@ pub fn delete_tree(hive: Hive, view: View, key: &str) -> std::io::Result<()> {
                 format!("Refusing to delete the registry key {key:?}"),
             )
         })?;
-    let parent = root(hive).open_subkey_with_flags(parent, KEY_ALL_ACCESS | view_flag(view))?;
+    // A missing parent means the key is missing too, as with the Uninstall key in Wine prefixes.
+    let parent = match root(hive).open_subkey_with_flags(parent, KEY_ALL_ACCESS | view_flag(view)) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        other => other?,
+    };
     match parent.delete_subkey_all(name) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         other => other,
@@ -240,6 +244,26 @@ mod tests {
             // Already gone is not an error.
             delete_tree(Hive::CurrentUser, view, &unique).unwrap();
         }
+        remove_test_parent_if_empty();
+    }
+
+    #[test]
+    fn values_are_replaced_below_a_parent_key_that_does_not_exist() {
+        // Wine prefixes have no Software\Microsoft\Windows\CurrentVersion\Uninstall key.
+        let _keys = hold_test_keys();
+        let parent = unique_key("missing-parent");
+        let key = format!(r"{parent}\GeneralsOnline");
+        assert!(!key_exists(Hive::CurrentUser, View::Default, &parent));
+        let values = vec![(
+            "DisplayName".to_owned(),
+            Value::String("Generals Online".to_owned()),
+        )];
+
+        delete_tree(Hive::CurrentUser, View::Default, &key).unwrap();
+        replace_current_user_values(&key, &values).unwrap();
+
+        assert_eq!(read_current_user_values(&key).unwrap(), Some(values));
+        delete_tree(Hive::CurrentUser, View::Default, &parent).unwrap();
         remove_test_parent_if_empty();
     }
 
