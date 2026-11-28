@@ -19,9 +19,16 @@ fn launch() -> Launch {
     }
 }
 
+/// Legacy settings whose camera ratio is the one the launcher writes, so `ScrollFactor` reads as is.
+fn neutral_settings() -> GameSettingsFile {
+    let mut settings = GameSettingsFile::default();
+    settings.camera.move_speed_ratio = ini::LEGACY_MOVE_SPEED_RATIO;
+    settings
+}
+
 fn load_text(ini_text: &str) -> OptionsModel {
     OptionsModel::load(
-        Some(&GameSettingsFile::default()),
+        Some(&neutral_settings()),
         &IniDocument::parse(ini_text).values(),
         launch(),
         &facts(),
@@ -142,7 +149,7 @@ fn crlf_and_lf_files_load_identically_with_derived_values() {
     assert_eq!(
         crlf.text(Id::CameraMovement),
         "70",
-        "ratio 1 x ScrollFactor 70"
+        "ratio 1.6 x ScrollFactor 70 / 1.6"
     );
     assert_eq!(
         crlf.text(Id::SfxVolume),
@@ -162,13 +169,13 @@ fn camera_movement_uses_the_legacy_ratio_and_clamps() {
     settings.camera.move_speed_ratio = 2.0;
     let ini = IniDocument::parse("ScrollFactor = 70").values();
     let model = OptionsModel::load(Some(&settings), &ini, launch(), &facts());
-    assert_eq!(model.text(Id::CameraMovement), "140");
+    assert_eq!(model.text(Id::CameraMovement), "88", "2 x 70 / 1.6 is 87.5");
     settings.camera.move_speed_ratio = 100.0;
     let model = OptionsModel::load(Some(&settings), &ini, launch(), &facts());
-    assert_eq!(model.text(Id::CameraMovement), "1750", "ratio clamps to 25");
+    assert_eq!(model.text(Id::CameraMovement), "1000", "ratio clamps to 25");
     settings.camera.move_speed_ratio = 0.0;
     let model = OptionsModel::load(Some(&settings), &ini, launch(), &facts());
-    assert_eq!(model.text(Id::CameraMovement), "4", "ratio clamps to 0.05");
+    assert_eq!(model.text(Id::CameraMovement), "10", "ratio clamps to 0.05");
 }
 
 #[test]
@@ -527,7 +534,7 @@ fn apply_round_trips_through_crlf_and_lf_files() {
         .unwrap();
         let mut model = load_files(&sandbox);
         assert_eq!(model.text(Id::MinCameraHeight), "90");
-        assert_eq!(model.text(Id::CameraMovement), "140", "ratio 2 x 70");
+        assert_eq!(model.text(Id::CameraMovement), "88", "ratio 2 x 70 / 1.6");
 
         model.set_text(Id::MusicVolume, "10");
         model.set_text(Id::SfxVolume, "55");
@@ -557,7 +564,7 @@ fn apply_round_trips_through_crlf_and_lf_files() {
         assert_eq!(lines[1], "Resolution = 1280 720");
         assert_eq!(lines[2], "MusicVolume = 10");
         assert_eq!(lines[3], "");
-        assert_eq!(lines[4], "scrollfactor = 140");
+        assert_eq!(lines[4], "scrollfactor = 88");
         assert_eq!(lines[5], "unknown line without equals");
         assert_eq!(lines[6], "CustomKey = keep me");
         assert!(lines.contains(&"SFXVolume = 50".to_owned()), "{lines:?}");
@@ -587,7 +594,10 @@ fn apply_round_trips_through_crlf_and_lf_files() {
         let settings = GameSettingsFile::parse(&raw).unwrap();
         assert_eq!(settings.camera.max_height_only_when_lobby_host, 400.0);
         assert_eq!(settings.camera.min_height, 90.0);
-        assert_eq!(settings.camera.move_speed_ratio, 1.0, "forced to 1 on save");
+        assert_eq!(
+            settings.camera.move_speed_ratio, 1.6,
+            "forced to 1.6 on save"
+        );
         assert_eq!(settings.camera.extra["zoom_curve"], "ease");
         assert_eq!(settings.chat.duration_seconds_until_fade_out, 12);
         assert!(!settings.social.notification_friend_comes_online_menus);
@@ -613,7 +623,7 @@ fn apply_round_trips_through_crlf_and_lf_files() {
         for &id in Id::ALL {
             assert_eq!(reloaded.value(id), model.value(id), "{}", id.name());
         }
-        assert_eq!(reloaded.text(Id::CameraMovement), "140");
+        assert_eq!(reloaded.text(Id::CameraMovement), "88");
         assert_eq!(reloaded.text(Id::SfxVolume), "55");
 
         // Applying an unchanged page writes the same bytes again.
@@ -637,6 +647,12 @@ fn game_writes(sandbox: &Sandbox, from: &str, to: &str) {
 #[test]
 fn apply_writes_only_the_options_ini_keys_the_page_changed() {
     let sandbox = sandbox(Some(CRLF_INI));
+    fs::create_dir_all(sandbox.files.settings_json.parent().unwrap()).unwrap();
+    fs::write(
+        &sandbox.files.settings_json,
+        neutral_settings().to_pretty_json(),
+    )
+    .unwrap();
     let mut model = load_files(&sandbox);
     game_writes(&sandbox, "MusicVolume=40", "MusicVolume=15");
     model.set_text(Id::Gamma, "60");
@@ -737,7 +753,7 @@ fn apply_clamps_values_and_restores_blank_text() {
     assert_eq!(values.get("MaxParticleCount"), Some("100"));
     assert_eq!(values.get("ResolutionFontAdjustment"), Some("-100"));
     assert_eq!(values.get("GameWindowTransitionSpeedMultiplier"), Some("1"));
-    assert_eq!(values.get("ScrollFactor"), Some("1"));
+    assert_eq!(values.get("ScrollFactor"), Some("10"));
     assert_eq!(values.get("SFX3DVolume"), Some("100"));
     assert_eq!(values.get("SFXVolume"), Some("90"));
     assert_eq!(values.get("ObserverStatsFontSize"), Some("15"));
@@ -880,4 +896,66 @@ fn page_titles_and_indexes() {
     assert_eq!(Page::from_index(4), None);
     assert_eq!(Page::from_index(-1), None);
     assert_eq!(Page::Display.title(), "Display");
+}
+
+#[test]
+fn legacy_scroll_folds_into_scroll_factor_and_apply_writes_ratio_1_6() {
+    let sandbox = sandbox(Some("ScrollFactor = 50\r\n"));
+    fs::create_dir_all(sandbox.files.settings_json.parent().unwrap()).unwrap();
+    fs::write(&sandbox.files.settings_json, "{}").unwrap();
+    let mut model = load_files(&sandbox);
+    assert_eq!(
+        model.text(Id::CameraMovement),
+        "31",
+        "default ratio 1 x 50 / 1.6"
+    );
+    model.apply(&sandbox.files, None).unwrap();
+    let values = IniDocument::read(&sandbox.files.options_ini)
+        .unwrap()
+        .values();
+    assert_eq!(values.get("ScrollFactor"), Some("31"));
+    let raw = fs::read_to_string(&sandbox.files.settings_json).unwrap();
+    let settings = GameSettingsFile::parse(&raw).unwrap();
+    assert_eq!(settings.camera.move_speed_ratio, 1.6);
+    assert_eq!(load_files(&sandbox).text(Id::CameraMovement), "31");
+}
+
+#[test]
+fn scroll_factor_is_kept_without_a_saved_legacy_settings_json() {
+    let sandbox = sandbox(Some("ScrollFactor = 50\r\n"));
+    let mut model = load_files(&sandbox);
+    assert_eq!(model.text(Id::CameraMovement), "50");
+    model.set_check(Id::Retaliation, !model.check(Id::Retaliation));
+    model.apply(&sandbox.files, None).unwrap();
+    let values = IniDocument::read(&sandbox.files.options_ini)
+        .unwrap()
+        .values();
+    assert_eq!(values.get("ScrollFactor"), Some("50"));
+    assert_eq!(load_files(&sandbox).text(Id::CameraMovement), "50");
+}
+
+#[test]
+fn scroll_factor_is_kept_without_the_legacy_client() {
+    let mut sandbox = sandbox(Some("ScrollFactor = 50\r\n"));
+    sandbox.files.write_settings_json = false;
+    assert_eq!(load_files(&sandbox).text(Id::CameraMovement), "50");
+}
+
+#[test]
+fn typed_scroll_factor_accepts_up_to_1000() {
+    for (typed, saved) in [
+        ("1000", "1000"),
+        ("146", "146"),
+        ("5000", "1000"),
+        ("3", "10"),
+    ] {
+        let sandbox = sandbox(None);
+        let mut model = load_files(&sandbox);
+        model.set_text(Id::CameraMovement, typed);
+        model.apply(&sandbox.files, None).unwrap();
+        let values = IniDocument::read(&sandbox.files.options_ini)
+            .unwrap()
+            .values();
+        assert_eq!(values.get("ScrollFactor"), Some(saved), "{typed}");
+    }
 }

@@ -149,7 +149,7 @@ Everything is under `v1/` of the content hosts (`content_sources.base_urls`). Ev
 |---|---|---|---|
 | Max camera height (lobby host) | `camera.max_height_only_when_lobby_host` | `camera.max_height_only_when_lobby_host` | |
 | Min camera height | `camera.min_height` | `camera.min_height` | |
-| Camera movement | | `camera.move_speed_ratio` (fixed 1.0) | `ScrollFactor` |
+| Camera movement | | `camera.move_speed_ratio` (fixed 1.6) | `ScrollFactor` (10 to 1000, slider 10 to 145) |
 | Chat fade out seconds | `chat.duration_seconds_until_fade_out` | same | |
 | Limit framerate, FPS limit | `render.limit_framerate`, `render.fps_limit` | same | |
 | Eight friend and request notifications | `social.notification_*` | same | |

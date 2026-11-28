@@ -164,11 +164,12 @@ export component GameplayTab inherits Page {
             hint: @tr("How fast the camera scrolls");
             control-width: 260px;
             name: @tr("Scroll speed");
+            // The plain Options.ini number the client shows in game. Typed values above the
+            // retail slider range, up to 1000, leave the slider at its end.
             text: Prefs.v.camera-movement;
-            suffix: "%";
-            minimum: 25;
-            maximum: 1000;
-            step: 25;
+            minimum: 10;
+            maximum: 145;
+            step: 5;
             edited(t) => { Prefs.set-text("CameraMovement", t); }
             committed => { Prefs.commit-text("CameraMovement"); }
         }

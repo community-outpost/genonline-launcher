@@ -264,13 +264,21 @@ const fn i(key: &'static str, default: i64, min: i64, max: i64) -> Setting {
 
 const INT_MAX: i64 = i32::MAX as i64;
 
+/// The lowest `ScrollFactor` the launcher writes, the lower end of the retail slider.
+pub const SCROLL_FACTOR_MIN: i64 = 10;
+/// The highest typed `ScrollFactor`. The slider stops at 145 as in retail.
+pub const SCROLL_FACTOR_MAX: i64 = 1000;
+/// The `camera.move_speed_ratio` the launcher writes. The legacy client multiplies `ScrollFactor`
+/// by it, which matches its scroll speed to the new client at the same `ScrollFactor`.
+pub const LEGACY_MOVE_SPEED_RATIO: f32 = 1.6;
+
 /// The Options.ini settings table (porting spec section 10.2): read defaults and ranges.
 pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "Resolution",
         kind: Kind::Resolution,
     },
-    i("ScrollFactor", 50, 1, INT_MAX),
+    i("ScrollFactor", 50, SCROLL_FACTOR_MIN, SCROLL_FACTOR_MAX),
     Setting {
         key: "GameWindowTransitionSpeedMultiplier",
         kind: Kind::Double {
@@ -367,14 +375,16 @@ pub fn normalize_anti_aliasing(value: i64) -> i64 {
     }
 }
 
-/// The Options page's "camera movement" value:
-/// `clamp(round(clamp(move_speed_ratio, 0.05, 25) * ScrollFactor), 1, int.Max)`.
+/// The Options page's "camera movement" value, the `ScrollFactor` that keeps the legacy feel once
+/// the ratio is [`LEGACY_MOVE_SPEED_RATIO`]:
+/// `clamp(round(clamp(move_speed_ratio, 0.05, 25) * ScrollFactor / 1.6), 10, 1000)`.
 pub fn effective_camera_movement(move_speed_ratio: f32, scroll_factor: i64) -> i64 {
     // C# clamps the `float` (0.05f, 25f) and only then widens it to `double`.
     let ratio = f64::from(move_speed_ratio.clamp(0.05, 25.0));
-    // `Math.Round` defaults to banker's rounding.
-    let rounded = round_half_even(ratio * scroll_factor as f64);
-    (rounded as i64).clamp(1, INT_MAX)
+    // `Math.Round` defaults to banker's rounding. The divisor is the decimal 1.6 because the
+    // widened `f32` constant moves an exact half such as 87.5 below it.
+    let rounded = round_half_even(ratio * scroll_factor as f64 / 1.6);
+    (rounded as i64).clamp(SCROLL_FACTOR_MIN, SCROLL_FACTOR_MAX)
 }
 
 /// The Options page's single "sound effects" slider: `max(SFXVolume, SFX3DVolume)` using the
@@ -583,7 +593,7 @@ mod tests {
         assert_eq!(read("ResolutionFontAdjustment"), "-100");
         assert_eq!(read("ObserverStatsFontSize"), "15");
         assert_eq!(read("GameWindowTransitionSpeedMultiplier"), "1");
-        assert_eq!(read("ScrollFactor"), "1");
+        assert_eq!(read("ScrollFactor"), "10");
     }
 
     #[test]
@@ -604,26 +614,31 @@ mod tests {
 
     #[test]
     fn camera_movement_and_sfx_quirks() {
-        assert_eq!(effective_camera_movement(1.0, 50), 50);
+        assert_eq!(effective_camera_movement(1.0, 50), 31, "50 / 1.6 is 31.25");
+        assert_eq!(
+            effective_camera_movement(1.6, 50),
+            50,
+            "the written ratio keeps the value"
+        );
+        assert_eq!(
+            effective_camera_movement(2.0, 70),
+            88,
+            "87.5 rounds to the even 88"
+        );
+        assert_eq!(
+            effective_camera_movement(100.0, 70),
+            1000,
+            "ratio clamps to 25, the result to 1000"
+        );
         assert_eq!(
             effective_camera_movement(0.01, 50),
-            3,
-            "ratio clamps to 0.05 first"
+            10,
+            "ratio clamps to 0.05, the result to 10"
         );
         assert_eq!(
-            effective_camera_movement(100.0, 50),
-            1250,
-            "ratio clamps to 25"
-        );
-        assert_eq!(
-            effective_camera_movement(0.05, 10),
-            1,
-            "banker's rounding 0.5 -> 0, then min 1"
-        );
-        assert_eq!(
-            effective_camera_movement(0.15, 10),
-            2,
-            "1.5 rounds to the even 2"
+            effective_camera_movement(1.0, 52),
+            32,
+            "32.5 rounds to the even 32"
         );
         let v = IniDocument::parse("SFXVolume=90\nSFX3DVolume=60").values();
         assert_eq!(effective_sfx_volume(&v), 90);

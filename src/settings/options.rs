@@ -965,7 +965,15 @@ impl OptionsModel {
             .map_or(2.5, |v| v.clamp(1.0, 1000.0));
         vec![
             ("Resolution", resolution_tag(resolution.0, resolution.1)),
-            ("ScrollFactor", int(Id::CameraMovement, 50, 1, INT_MAX)),
+            (
+                "ScrollFactor",
+                int(
+                    Id::CameraMovement,
+                    50,
+                    ini::SCROLL_FACTOR_MIN,
+                    ini::SCROLL_FACTOR_MAX,
+                ),
+            ),
             (
                 "GameWindowTransitionSpeedMultiplier",
                 ini::format_double(transition),
@@ -1068,7 +1076,7 @@ impl OptionsModel {
             self.parse_int(Id::MaxCameraHeight, 310) as f32;
         settings.camera.min_height = self.parse_int(Id::MinCameraHeight, 100) as f32;
         // The legacy camera multiplier is folded into `ScrollFactor`.
-        settings.camera.move_speed_ratio = 1.0;
+        settings.camera.move_speed_ratio = ini::LEGACY_MOVE_SPEED_RATIO;
         settings.chat.duration_seconds_until_fade_out = self.parse_int(Id::ChatDuration, 30);
         settings.render.limit_framerate = self.check(Id::LimitFramerate);
         settings.render.fps_limit = self.parse_int(Id::FpsLimit, 60);
@@ -1331,7 +1339,22 @@ pub fn load_from_files(
         GameSettingsFile::load_or_default(path)
     };
     let settings = match loaded {
-        Ok(settings) => Some(settings),
+        Ok(mut settings) => {
+            // Only the legacy client multiplies `ScrollFactor`, so only its saved ratio is folded.
+            // A missing settings.json holds no saved legacy feel, so nothing is folded.
+            settings.camera.move_speed_ratio =
+                if !files.write_settings_json || !files.settings_json.exists() {
+                    ini::LEGACY_MOVE_SPEED_RATIO
+                } else if path == &files.settings_json {
+                    settings.camera.move_speed_ratio
+                } else {
+                    GameSettingsFile::load_or_default(&files.settings_json)
+                        .map_or(ini::LEGACY_MOVE_SPEED_RATIO, |legacy| {
+                            legacy.camera.move_speed_ratio
+                        })
+                };
+            Some(settings)
+        }
         Err(error) => {
             problems.push(format!("{name} could not be read: {error}"));
             None
