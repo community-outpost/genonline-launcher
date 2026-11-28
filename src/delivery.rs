@@ -136,8 +136,11 @@ impl HttpBucket {
 /// The validators and body of each channel document fetched, by URL. The bucket is built for each
 /// check, so they are kept for the process to make a recheck of an unchanged pointer a 304.
 static DOCUMENTS: std::sync::LazyLock<
-    std::sync::Mutex<std::collections::HashMap<String, (Option<String>, Option<String>, Vec<u8>)>>,
+    std::sync::Mutex<std::collections::HashMap<String, CachedDocument>>,
 > = std::sync::LazyLock::new(Default::default);
+
+/// The ETag, the Last-Modified value and the body of a fetched channel document.
+type CachedDocument = (Option<String>, Option<String>, Vec<u8>);
 
 /// A channel document, asked for with the validators of the last answer when there is one.
 /// `Ok(Err(status))` is an answer that is not the document.

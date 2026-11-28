@@ -985,8 +985,14 @@ mod tests {
             folder: r"D:\genonline".to_owned(),
         };
         assert_eq!(close_task(&[], false), 0);
-        assert_eq!(close_task(&[install.clone()], false), CLOSE_TASK_DOWNLOAD);
-        assert_eq!(close_task(&[folder_move.clone()], false), CLOSE_TASK_MOVE);
+        assert_eq!(
+            close_task(std::slice::from_ref(&install), false),
+            CLOSE_TASK_DOWNLOAD
+        );
+        assert_eq!(
+            close_task(std::slice::from_ref(&folder_move), false),
+            CLOSE_TASK_MOVE
+        );
         assert_eq!(
             close_task(&[folder_move.clone(), install.clone()], false),
             CLOSE_TASK_DOWNLOAD
