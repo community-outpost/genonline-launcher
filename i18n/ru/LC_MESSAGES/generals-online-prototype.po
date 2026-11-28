@@ -623,6 +623,10 @@ msgid "Continues in the launcher"
 msgstr "Продолжится в лаунчере"
 
 #: src/text.rs
+msgid "Could not check for updates"
+msgstr "Не удалось проверить обновления"
+
+#: src/text.rs
 msgid "Could not save the client channel"
 msgstr "Не удалось сохранить канал клиента"
 
@@ -1798,6 +1802,10 @@ msgid "Apply"
 msgstr "Применить"
 
 #: ui/screens/options.slint
+msgid "Automatically update the game"
+msgstr "Обновлять игру автоматически"
+
+#: ui/screens/options.slint
 msgid "Back to About"
 msgstr "Назад к разделу «О программе»"
 
@@ -1896,6 +1904,10 @@ msgstr "Целостность установки"
 #: ui/screens/options.slint
 msgid "Installed version"
 msgstr "Установленная версия"
+
+#: ui/screens/options.slint
+msgid "Installs a new Generals Online release as soon as it is found, never while you play"
+msgstr "Устанавливает новую версию Generals Online сразу после её обнаружения, но не во время игры"
 
 #: ui/screens/options.slint
 msgid "Interface language"
@@ -2036,6 +2048,10 @@ msgstr "Непримененные изменения: {}"
 #: ui/screens/options.slint
 msgid "Undo last reset"
 msgstr "Отменить последний сброс"
+
+#: ui/screens/options.slint
+msgid "Updates"
+msgstr "Обновления"
 
 #: ui/screens/options.slint
 msgid "Used when the game starts online; applies at the next launch"

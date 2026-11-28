@@ -98,10 +98,14 @@ impl Server {
                         parts.next().unwrap_or_default().to_owned(),
                         parts.next().unwrap_or_default().to_owned(),
                     );
-                    let ranged = head.to_ascii_lowercase().contains("\r\nrange:");
+                    let lower = head.to_ascii_lowercase();
+                    let ranged = lower.contains("\r\nrange:");
+                    let conditional = lower.contains("\r\nif-none-match:")
+                        || lower.contains("\r\nif-modified-since:");
                     requests.lock().unwrap().push(format!(
-                        "{method} {path}{}",
-                        if ranged { " [range]" } else { "" }
+                        "{method} {path}{}{}",
+                        if ranged { " [range]" } else { "" },
+                        if conditional { " [conditional]" } else { "" }
                     ));
                     let route = {
                         let routes = routes.lock().unwrap();

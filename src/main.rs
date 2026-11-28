@@ -15,7 +15,7 @@ use generals_online_prototype::{
     install::{self, LineState},
     layout, legacy, log,
     main_page::{
-        AutoLaunch, ClientUpdateCheck, Effect, Event, MainPage, Network, Offer,
+        AutoLaunch, ClientNext, ClientUpdateCheck, Effect, Event, MainPage, Network, Offer,
         PATCH_NOTES_ENABLED, PatchNotes, Primary, RecoveryCheck, Secondary, Update, View,
     },
     mapcache,
@@ -72,6 +72,11 @@ mod window_ui;
 
 /// While another process holds the update lock the check runs again after this (audit M7).
 const BUSY_RECHECK_DELAY: Duration = Duration::from_secs(5);
+/// The channel pointer of the new client is asked again this often while the launcher is open.
+/// The content host caches it for about 15 s, so a pushed release shows within about 45 s.
+const CLIENT_RECHECK: Duration = Duration::from_secs(20);
+/// How long a Play click waits for a running update check before the game starts without it.
+const PLAY_WAIT_BUDGET: Duration = Duration::from_secs(10);
 /// How long "Installing update" stays on screen before the launcher exits for the helper.
 const EXIT_FOR_HELPER_DELAY: Duration = Duration::from_millis(1200);
 /// Sandbox only: serve the manifest and package from this base URL (honoured only together
@@ -182,6 +187,10 @@ struct Shared {
     /// The release the test channel offers for the installed new client of a game, when it is
     /// newer than the installed one.
     client_update: ClientUpdateCheck<delivery::Latest>,
+    /// The running install was started for a Play click that waited: the game starts after it.
+    play_after_install: bool,
+    /// The release whose install was cancelled: it does not install by itself again.
+    auto_skip: Option<String>,
     /// The Generals Online client folder is being moved (S4): Play and folder changes wait.
     client_move: bool,
 }
@@ -430,6 +439,10 @@ fn apply_home(ui: &App, shared: &mut Shared, home: Home) {
         _ => {}
     }
     apply_anticheat_choice(ui, &home);
+    if let Some(launcher) = shared.launcher.as_ref() {
+        ui.global::<ContentInfo>()
+            .set_auto_update(launcher.launcher.auto_update());
+    }
     shared.home = Some(home);
     apply_page(ui, shared);
 }
@@ -632,6 +645,9 @@ fn home_view_of(shared: &Shared) -> text::HomeView {
             }
         }
         None => {
+            if shared.client_update.waiting() && !page.game_running {
+                return text::checking_before_play_view(view, language);
+            }
             let update = shared
                 .launcher
                 .as_ref()
@@ -646,7 +662,8 @@ fn home_view_of(shared: &Shared) -> text::HomeView {
             }
             let update = update.map(|latest| latest.release.as_str());
             let failure = install.and_then(|install| install.failure.as_deref());
-            text::installed_client_view(view, update, failure, language)
+            let check_failed = shared.client_update.failed();
+            text::installed_client_view(view, update, failure, check_failed, language)
         }
     }
 }
@@ -1077,6 +1094,8 @@ fn spawn_game_install(ui: &App, state: &State) {
     let _ = slint::spawn_local(async move {
         let outcome = task.await;
         let Some(ui) = weak.upgrade() else { return };
+        let installed_ok = matches!(outcome, Ok(Ok(_)));
+        let cancelled = matches!(outcome, Ok(Err(DeliveryError::Cancelled)));
         let failure = match outcome {
             Ok(Ok(installed)) => {
                 log::info(
@@ -1099,7 +1118,14 @@ fn spawn_game_install(ui: &App, state: &State) {
             }
         };
         {
-            let mut s = state.borrow_mut();
+            let mut guard = state.borrow_mut();
+            let s = &mut *guard;
+            if cancelled && let Some(launcher) = s.launcher.as_ref() {
+                s.auto_skip = s
+                    .client_update
+                    .get(launcher.game, launcher.delivery_channel())
+                    .map(|latest| latest.release.clone());
+            }
             s.client_update.clear();
             s.game_install = failure.map(|failure| GameInstall {
                 game,
@@ -1114,6 +1140,9 @@ fn spawn_game_install(ui: &App, state: &State) {
         spawn_home_refresh(&ui, &state);
         spawn_eac_inspect(&ui, &state);
         apply_home_view(&ui, &state.borrow());
+        if std::mem::take(&mut state.borrow_mut().play_after_install) && installed_ok {
+            start_game(&ui, &state);
+        }
     });
 }
 
@@ -1158,19 +1187,70 @@ fn spawn_client_update_check(ui: &App, state: &State) {
         let outcome = task.await;
         let Some(ui) = weak.upgrade() else { return };
         let update = match outcome {
-            Ok(Ok(latest)) => latest,
+            Ok(Ok(latest)) => Ok(latest),
             Ok(Err(error)) => {
                 log::warning("Delivery", &format!("The update check failed: {error}"));
-                None
+                Err(())
             }
-            Err(_) => None,
+            Err(_) => Err(()),
         };
         state
             .borrow_mut()
             .client_update
             .finish(generation, game, channel, update);
         apply_home_view(&ui, &state.borrow());
+        after_client_check(&ui, &state);
     });
+}
+
+/// Rechecks the channel of the new client unless a check already runs: the timer, the window
+/// focus and the network coming back call it.
+fn recheck_client_update(ui: &App, state: &State) {
+    let idle = {
+        let s = state.borrow();
+        s.launcher.is_some() && !s.client_update.checking()
+    };
+    if idle {
+        spawn_client_update_check(ui, state);
+    }
+}
+
+/// Acts on the last answer of the new-client check: installs a found update by itself when
+/// "Automatically update the game" is on and nothing holds an install, and starts the game for
+/// a Play click that waited, after that install.
+fn after_client_check(ui: &App, state: &State) {
+    let next = {
+        let mut guard = state.borrow_mut();
+        let s = &mut *guard;
+        let Some(launcher) = s.launcher.as_ref() else {
+            return;
+        };
+        let (game, channel, auto_update) = (
+            launcher.game,
+            launcher.delivery_channel(),
+            launcher.launcher.auto_update(),
+        );
+        // Nothing downloads while a game runs, the check after its exit installs. A release whose
+        // install was cancelled waits for a click.
+        let can_install = !s.page.game_running
+            && !s.client_move
+            && s.game_install.is_none()
+            && launcher.can_update_client(&s.paths)
+            && s.client_update
+                .get(game, channel)
+                .is_some_and(|latest| s.auto_skip.as_ref() != Some(&latest.release));
+        s.client_update
+            .next(game, channel, auto_update, can_install)
+    };
+    match next {
+        ClientNext::Nothing => {}
+        ClientNext::Launch => start_game(ui, state),
+        ClientNext::Install { then_play } => {
+            log::info("Delivery", "Installing the update by itself");
+            state.borrow_mut().play_after_install = then_play;
+            spawn_game_install(ui, state);
+        }
+    }
 }
 
 /// Asks the content hosts at start and after each game exit or install which games have a live
@@ -1247,9 +1327,10 @@ fn apply_eac(ui: &App, shared: &Shared) {
 
 /// Feeds one event to the page state machine, redraws and performs the requested effects.
 fn dispatch(ui: &App, state: &State, event: Event) {
-    let effects = {
+    let (effects, back_online) = {
         let mut s = state.borrow_mut();
         let was_running = s.page.game_running;
+        let was_online = s.page.network == Network::Online;
         s.page.new_client = s
             .launcher
             .as_ref()
@@ -1260,11 +1341,14 @@ fn dispatch(ui: &App, state: &State, event: Event) {
             // The game started (poll or launch) or ended: the 10 s warning clock restarts.
             s.open_watch.state_changed(running, Instant::now());
         }
-        effects
+        (effects, !was_online && s.page.network == Network::Online)
     };
     apply_page(ui, &state.borrow());
     options_ui::sync_game_state(ui, &mut state.borrow_mut());
     maybe_auto_launch(ui, state);
+    if back_online {
+        recheck_client_update(ui, state);
+    }
     for effect in effects {
         match effect {
             Effect::FetchStats => spawn_stats(ui, state),
@@ -1327,7 +1411,7 @@ fn maybe_auto_launch(ui: &App, state: &State) {
                 "Game",
                 "Starting the game after the update (Update and play)",
             );
-            launch_game(ui, state);
+            start_game(ui, state);
         }
     }
 }
@@ -2370,7 +2454,14 @@ fn enter_launcher(ui: &App, state: &State) {
             reconcile_now(&shared, reconcile::Trigger::StoreChanged);
         }
     });
-    state.borrow_mut().timers = vec![process_timer, refresh_timer, settings_timer];
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    let client_timer = Timer::default();
+    client_timer.start(TimerMode::Repeated, CLIENT_RECHECK, move || {
+        if let Some(ui) = weak.upgrade() {
+            recheck_client_update(&ui, &shared);
+        }
+    });
+    state.borrow_mut().timers = vec![process_timer, refresh_timer, settings_timer, client_timer];
     reconcile_now(state, reconcile::Trigger::LauncherStart);
     // First process check, then the page starts: it loads the stats unless the game runs.
     let (monitor, runtime, minimum) = {
@@ -3160,6 +3251,8 @@ fn run() -> Result<(), String> {
         install_error: String::new(),
         game_install: None,
         client_update: ClientUpdateCheck::default(),
+        play_after_install: false,
+        auto_skip: None,
         client_move: false,
     }));
     refresh(&ui, &state.borrow());
@@ -3171,11 +3264,9 @@ fn run() -> Result<(), String> {
     window_ui::wire(
         &ui,
         move || {
-            if weak
-                .upgrade()
-                .is_some_and(|ui| ui.get_stage() == LAUNCHER_STAGE)
-            {
+            if let Some(ui) = weak.upgrade().filter(|ui| ui.get_stage() == LAUNCHER_STAGE) {
                 reconcile_now(&shared, reconcile::Trigger::WindowFocused);
+                recheck_client_update(&ui, &shared);
             }
         },
         move |drop| {
@@ -3906,6 +3997,32 @@ fn wire_launcher(ui: &App, state: &State) {
             spawn_home_refresh(&ui, &shared);
         });
 
+    // Options > Content & plugins: "Automatically update the game", saved at once. Turned on, an
+    // update already found installs now.
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    ui.global::<ContentInfo>()
+        .on_auto_update_toggled(move |on| {
+            let Some(ui) = weak.upgrade() else { return };
+            let saved = {
+                let mut s = shared.borrow_mut();
+                let s = &mut *s;
+                let Some(launcher) = s.launcher.as_mut() else {
+                    return;
+                };
+                if let Err(error) = launcher.set_auto_update(&s.paths, on) {
+                    log::error(
+                        "Settings",
+                        "Could not save the automatic update choice",
+                        &error,
+                    );
+                }
+                launcher.launcher.auto_update()
+            };
+            log::info("Settings", &format!("Automatic game updates: {saved}"));
+            ui.global::<ContentInfo>().set_auto_update(saved);
+            after_client_check(&ui, &shared);
+        });
+
     // Options > Content & plugins: EOS P2P, written to client.json at once. Turning it on without
     // the EOS plugin installs it through Repair, like the Repair installation button (S5).
     let (weak, shared) = (ui.as_weak(), state.clone());
@@ -4243,7 +4360,28 @@ fn relink_game_folder(s: &mut Shared) -> Result<bool, ()> {
 }
 
 /// Starts the game (Play, Play offline, Play anyway).
+/// A Play click: it waits for a running update check of the new client, for a short time budget,
+/// then starts the game or the update found first (`after_client_check`).
 fn launch_game(ui: &App, shared: &State) {
+    if !shared.borrow_mut().client_update.press_play() {
+        start_game(ui, shared);
+        return;
+    }
+    apply_home_view(ui, &shared.borrow());
+    let (weak, state) = (ui.as_weak(), shared.clone());
+    Timer::single_shot(PLAY_WAIT_BUDGET, move || {
+        let Some(ui) = weak.upgrade() else { return };
+        if state.borrow_mut().client_update.give_up_waiting() {
+            log::info(
+                "Delivery",
+                "The update check did not answer in time, starting the game",
+            );
+            start_game(&ui, &state);
+        }
+    });
+}
+
+fn start_game(ui: &App, shared: &State) {
     {
         let mut s = shared.borrow_mut();
         let s = &mut *s;

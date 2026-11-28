@@ -463,6 +463,22 @@ pub enum Effect {
 pub struct ClientUpdateCheck<T> {
     generation: u64,
     answer: Option<(crate::detect::Game, crate::settings::json::Channel, T)>,
+    in_flight: bool,
+    failed: bool,
+    /// A Play click came while the check ran and waits for its answer.
+    play_waiting: bool,
+}
+
+/// What follows a new-client update check (see [`ClientUpdateCheck::next`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClientNext {
+    Nothing,
+    /// Start the game for the click that waited.
+    Launch,
+    /// Install the update found, and start the game after it for a click that waited.
+    Install {
+        then_play: bool,
+    },
 }
 
 impl<T> Default for ClientUpdateCheck<T> {
@@ -470,6 +486,9 @@ impl<T> Default for ClientUpdateCheck<T> {
         Self {
             generation: 0,
             answer: None,
+            in_flight: false,
+            failed: false,
+            play_waiting: false,
         }
     }
 }
@@ -478,24 +497,82 @@ impl<T> ClientUpdateCheck<T> {
     /// A check starts: returns the generation its answer must carry.
     pub fn start(&mut self) -> u64 {
         self.generation += 1;
+        self.in_flight = true;
         self.generation
     }
 
+    /// `Err` is a failed check: the update found before stays offered.
     pub fn finish(
         &mut self,
         generation: u64,
         game: crate::detect::Game,
         channel: crate::settings::json::Channel,
-        answer: Option<T>,
+        answer: Result<Option<T>, ()>,
     ) {
-        if generation == self.generation {
-            self.answer = answer.map(|answer| (game, channel, answer));
+        if generation != self.generation {
+            return;
+        }
+        self.in_flight = false;
+        match answer {
+            Ok(answer) => {
+                self.failed = false;
+                self.answer = answer.map(|answer| (game, channel, answer));
+            }
+            Err(()) => self.failed = true,
         }
     }
 
+    /// The click that waits keeps waiting, its time budget still runs.
     pub fn clear(&mut self) {
         self.generation += 1;
         self.answer = None;
+        self.in_flight = false;
+        self.failed = false;
+    }
+
+    pub fn checking(&self) -> bool {
+        self.in_flight
+    }
+
+    pub fn failed(&self) -> bool {
+        self.failed
+    }
+
+    pub fn waiting(&self) -> bool {
+        self.play_waiting
+    }
+
+    /// A Play click: `true` when it must wait for the running check.
+    pub fn press_play(&mut self) -> bool {
+        self.play_waiting |= self.in_flight;
+        self.play_waiting
+    }
+
+    /// The time budget of a waiting click ran out: `true` when one waited.
+    pub fn give_up_waiting(&mut self) -> bool {
+        std::mem::take(&mut self.play_waiting)
+    }
+
+    /// After a check answered: a found update installs by itself when `auto_update` is on and
+    /// `can_install` allows it, and a waiting click starts the game, after that install.
+    pub fn next(
+        &mut self,
+        game: crate::detect::Game,
+        channel: crate::settings::json::Channel,
+        auto_update: bool,
+        can_install: bool,
+    ) -> ClientNext {
+        if self.in_flight {
+            return ClientNext::Nothing;
+        }
+        let then_play = std::mem::take(&mut self.play_waiting);
+        if auto_update && can_install && self.get(game, channel).is_some() {
+            ClientNext::Install { then_play }
+        } else if then_play {
+            ClientNext::Launch
+        } else {
+            ClientNext::Nothing
+        }
     }
 
     pub fn get(
@@ -2641,9 +2718,9 @@ mod tests {
         let first = check.start();
         let second = check.start();
         // A late answer of an earlier check is dropped.
-        check.finish(first, Game::ZeroHour, Channel::Test, Some("old"));
+        check.finish(first, Game::ZeroHour, Channel::Test, Ok(Some("old")));
         assert_eq!(check.get(Game::ZeroHour, Channel::Test), None);
-        check.finish(second, Game::ZeroHour, Channel::Test, Some("new"));
+        check.finish(second, Game::ZeroHour, Channel::Test, Ok(Some("new")));
         assert_eq!(check.get(Game::ZeroHour, Channel::Test), Some(&"new"));
         assert_eq!(check.get(Game::ZeroHour, Channel::Live), None);
         assert_eq!(check.get(Game::Generals, Channel::Test), None);
@@ -2651,7 +2728,74 @@ mod tests {
         let pending = check.start();
         check.clear();
         assert_eq!(check.get(Game::ZeroHour, Channel::Test), None);
-        check.finish(pending, Game::ZeroHour, Channel::Test, Some("late"));
+        check.finish(pending, Game::ZeroHour, Channel::Test, Ok(Some("late")));
         assert_eq!(check.get(Game::ZeroHour, Channel::Test), None);
+    }
+
+    #[test]
+    fn a_play_click_during_a_client_check_waits_for_it() {
+        use crate::{detect::Game, settings::json::Channel};
+        let (game, channel) = (Game::ZeroHour, Channel::Live);
+        let mut check = ClientUpdateCheck::default();
+        // No check runs: the click starts the game at once.
+        assert!(!check.press_play());
+        let first = check.start();
+        assert!(check.checking());
+        assert!(check.press_play());
+        assert!(check.waiting());
+        // Nothing found: the waiting click starts the game.
+        check.finish(first, game, channel, Ok(None::<&str>));
+        assert_eq!(check.next(game, channel, true, true), ClientNext::Launch);
+        assert!(!check.waiting());
+        assert_eq!(check.next(game, channel, true, true), ClientNext::Nothing);
+        // An update found with auto-update on installs first, then the game starts.
+        let second = check.start();
+        assert!(check.press_play());
+        check.finish(second, game, channel, Ok(Some("new")));
+        assert_eq!(
+            check.next(game, channel, true, true),
+            ClientNext::Install { then_play: true }
+        );
+        // With auto-update off the waiting click starts the installed game.
+        let third = check.start();
+        assert!(check.press_play());
+        check.finish(third, game, channel, Ok(Some("new")));
+        assert_eq!(check.next(game, channel, false, true), ClientNext::Launch);
+        // No click: a found update installs by itself only when an install may start.
+        assert_eq!(
+            check.next(game, channel, true, true),
+            ClientNext::Install { then_play: false }
+        );
+        assert_eq!(check.next(game, channel, true, false), ClientNext::Nothing);
+        assert_eq!(check.next(game, channel, false, true), ClientNext::Nothing);
+        // The time budget runs out: the click starts the game without the answer.
+        check.start();
+        assert!(check.press_play());
+        assert_eq!(check.next(game, channel, true, true), ClientNext::Nothing);
+        assert!(check.give_up_waiting());
+        assert!(!check.give_up_waiting());
+    }
+
+    #[test]
+    fn a_failed_client_check_is_shown_until_the_next_one_answers() {
+        use crate::{detect::Game, settings::json::Channel};
+        let (game, channel) = (Game::ZeroHour, Channel::Test);
+        let mut check = ClientUpdateCheck::default();
+        let first = check.start();
+        check.finish(first, game, channel, Ok(Some("new")));
+        let second = check.start();
+        check.finish(second, game, channel, Err(()));
+        assert!(check.failed());
+        assert!(!check.checking());
+        // The update found before stays offered.
+        assert_eq!(check.get(game, channel), Some(&"new"));
+        let third = check.start();
+        check.finish(third, game, channel, Ok(None));
+        assert!(!check.failed());
+        assert_eq!(check.get(game, channel), None);
+        let fourth = check.start();
+        check.finish(fourth, game, channel, Err(()));
+        check.clear();
+        assert!(!check.failed());
     }
 }

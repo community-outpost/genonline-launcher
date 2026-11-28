@@ -121,21 +121,83 @@ impl HttpBucket {
     }
 }
 
+/// The validators and body of each channel document fetched, by URL. The bucket is built for each
+/// check, so they are kept for the process to make a recheck of an unchanged pointer a 304.
+static DOCUMENTS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<String, (Option<String>, Option<String>, Vec<u8>)>>,
+> = std::sync::LazyLock::new(Default::default);
+
+/// A channel document, asked for with the validators of the last answer when there is one.
+/// `Ok(Err(status))` is an answer that is not the document.
+fn fetch_document(
+    client: &reqwest::blocking::Client,
+    url: &Url,
+) -> Result<Result<Vec<u8>, reqwest::StatusCode>, String> {
+    use reqwest::header::{ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED};
+    let cached = DOCUMENTS
+        .lock()
+        .ok()
+        .and_then(|documents| documents.get(url.as_str()).cloned());
+    let mut request = client.get(url.clone());
+    if let Some((etag, modified, _)) = &cached {
+        if let Some(etag) = etag {
+            request = request.header(IF_NONE_MATCH, etag);
+        }
+        if let Some(modified) = modified {
+            request = request.header(IF_MODIFIED_SINCE, modified);
+        }
+    }
+    let response = request.send().map_err(|error| error.to_string())?;
+    let status = response.status();
+    if status == reqwest::StatusCode::NOT_MODIFIED
+        && let Some((_, _, body)) = cached
+    {
+        return Ok(Ok(body));
+    }
+    if !status.is_success() {
+        return Ok(Err(status));
+    }
+    let header = |name| {
+        response
+            .headers()
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned)
+    };
+    let (etag, modified) = (header(ETAG), header(LAST_MODIFIED));
+    let body = read_limited(response, DOCUMENT_LIMIT).map_err(|error| error.to_string())?;
+    if (etag.is_some() || modified.is_some())
+        && let Ok(mut documents) = DOCUMENTS.lock()
+    {
+        documents.insert(url.as_str().to_owned(), (etag, modified, body.clone()));
+    }
+    Ok(Ok(body))
+}
+
 impl Bucket for HttpBucket {
     fn open(&self, key: &str) -> Result<Box<dyn Read>, DeliveryError> {
         let mut last = String::new();
         let mut missing = true;
         for base in &self.bases {
             let Ok(url) = base.join(key) else { continue };
-            match self.client.get(url).send() {
-                Ok(response) if response.status().is_success() => return Ok(Box::new(response)),
-                Ok(response) => {
-                    missing &= response.status() == reqwest::StatusCode::NOT_FOUND;
-                    last = format!(
-                        "{}: HTTP {}",
-                        base.host_str().unwrap_or(""),
-                        response.status()
-                    );
+            let answer = if key.contains("/channels/") {
+                fetch_document(&self.client, &url).map(|answer| {
+                    answer.map(|body| Box::new(io::Cursor::new(body)) as Box<dyn Read>)
+                })
+            } else {
+                match self.client.get(url).send() {
+                    Ok(response) if response.status().is_success() => {
+                        Ok(Ok(Box::new(response) as Box<dyn Read>))
+                    }
+                    Ok(response) => Ok(Err(response.status())),
+                    Err(error) => Err(error.to_string()),
+                }
+            };
+            match answer {
+                Ok(Ok(reader)) => return Ok(reader),
+                Ok(Err(status)) => {
+                    missing &= status == reqwest::StatusCode::NOT_FOUND;
+                    last = format!("{}: HTTP {status}", base.host_str().unwrap_or(""));
                 }
                 Err(error) => {
                     missing = false;
@@ -677,4 +739,43 @@ pub fn install(
         written: pending.len(),
         linked,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::{Reply, Server};
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_unchanged_channel_document_is_asked_for_conditionally() {
+        let server = Server::start().await;
+        let path = "/v1/channels/test/zero_hour.json";
+        server.route(
+            &format!("GET {path}"),
+            Reply::ok("pointer").header("ETag", "\"one\""),
+        );
+        let url = Url::parse(&server.url(path)).unwrap();
+        let fetch = |url: Url| {
+            tokio::task::spawn_blocking(move || {
+                let client = reqwest::blocking::Client::builder()
+                    .no_proxy()
+                    .build()
+                    .unwrap();
+                fetch_document(&client, &url)
+            })
+        };
+        assert_eq!(
+            fetch(url.clone()).await.unwrap().unwrap(),
+            Ok(b"pointer".to_vec())
+        );
+        server.route(&format!("GET {path}"), Reply::status(304));
+        assert_eq!(
+            fetch(url.clone()).await.unwrap().unwrap(),
+            Ok(b"pointer".to_vec())
+        );
+        assert_eq!(
+            server.requests(),
+            [format!("GET {path}"), format!("GET {path} [conditional]")]
+        );
+    }
 }

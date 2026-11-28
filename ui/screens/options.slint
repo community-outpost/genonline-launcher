@@ -741,6 +741,20 @@ export component OptionsView inherits Rectangle {
                             }
                         }
                     }
+                    Section {
+                        title: @tr("Updates");
+                        SettingRow {
+                            label: @tr("Automatically update the game");
+                            hint: @tr("Installs a new Generals Online release as soon as it is found, never while you play");
+                            control-width: 36px;
+                            last: true;
+                            Switch {
+                                label: @tr("Automatically update the game");
+                                checked: ContentInfo.auto-update;
+                                toggled(on) => { ContentInfo.auto-update-toggled(on); }
+                            }
+                        }
+                    }
                     if ContentInfo.anticheat-options.length > 0: Section {
                         title: @tr("Anti-cheat");
                         SettingRow {

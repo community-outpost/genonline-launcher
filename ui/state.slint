@@ -84,6 +84,10 @@ export global ContentInfo {
     in property <bool> eos-p2p: true;
     in property <bool> eos-p2p-locked;
     callback eos-p2p-toggled(bool);
+    // "Automatically update the game" (`auto_update` of settings.launcher.json). A toggle is
+    // reported, Rust saves it and sets `auto-update` back.
+    in property <bool> auto-update: true;
+    callback auto-update-toggled(bool);
     // Why the last provider or EOS P2P change could not reach client.json (a newer game version
     // manages it, or the save failed); empty hides the line. Cleared when Options opens.
     in property <string> anticheat-message;

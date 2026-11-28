@@ -248,6 +248,9 @@ pub struct LauncherSettingsFile {
     /// [`Self::send_crash_reports`]: a file without the key means on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     send_crash_reports: Option<bool>,
+    /// "Automatically update the game". Use [`Self::auto_update`]: a file without the key means on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    auto_update: Option<bool>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -314,6 +317,7 @@ impl Default for LauncherSettingsFile {
             old_width: 0,
             old_height: 0,
             send_crash_reports: None,
+            auto_update: None,
             extra: Map::new(),
         }
     }
@@ -328,6 +332,15 @@ impl LauncherSettingsFile {
     /// Written as `true` or `false`, never left out once chosen.
     pub fn set_send_crash_reports(&mut self, on: bool) {
         self.send_crash_reports = Some(on);
+    }
+
+    /// A found update of the new client installs by itself unless switched off.
+    pub fn auto_update(&self) -> bool {
+        self.auto_update.unwrap_or(true)
+    }
+
+    pub fn set_auto_update(&mut self, on: bool) {
+        self.auto_update = Some(on);
     }
 
     /// The selected client; live when nothing was chosen.
@@ -617,6 +630,22 @@ mod tests {
         assert_eq!(loaded.plugins.anticheat, "goanticheat");
         assert_eq!(loaded.render.fps_limit, 30);
         assert_eq!(loaded.extra["keep"], 1);
+    }
+
+    #[test]
+    fn auto_update_is_on_when_missing_and_saved_at_the_top_level() {
+        assert!(LauncherSettingsFile::parse("{}").unwrap().auto_update());
+        assert!(LauncherSettingsFile::default().auto_update());
+        let mut file = LauncherSettingsFile::parse(r#"{"future_top":1}"#).unwrap();
+        file.set_auto_update(false);
+        let saved: Value = serde_json::from_str(&file.to_pretty_json()).unwrap();
+        assert_eq!(saved["auto_update"], false);
+        assert_eq!(saved["future_top"], 1);
+        assert!(
+            !LauncherSettingsFile::parse(&file.to_pretty_json())
+                .unwrap()
+                .auto_update()
+        );
     }
 
     #[test]

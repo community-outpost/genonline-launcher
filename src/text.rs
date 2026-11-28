@@ -1469,11 +1469,13 @@ pub fn client_update_view(
 }
 
 /// The home of an installed new client: the Update notice when a newer release waits
-/// (`update`), otherwise the last failed install or repair with a Repair link to try again.
+/// (`update`), otherwise the last failed install or repair with a Repair link to try again, or a
+/// quiet line when the last update check failed (`check_failed`), which never holds Play.
 pub fn installed_client_view(
     view: HomeView,
     update: Option<&str>,
     failure: Option<&str>,
+    check_failed: bool,
     language: Language,
 ) -> HomeView {
     match update {
@@ -1485,9 +1487,25 @@ pub fn installed_client_view(
                     format!("{}: {reason}", tr!(language, "Install failed")),
                 )
                 .link(HomeAction::Repair, tr!(language, "Repair"), true),
+            None if check_failed => {
+                view.line("muted", tr!(language, "Could not check for updates"))
+            }
             None => view,
         },
     }
+}
+
+/// The home after a Play click that waits for the running update check of the new client.
+pub fn checking_before_play_view(view: HomeView, language: Language) -> HomeView {
+    HomeView {
+        spinner: true,
+        progress: None,
+        ready: false,
+        ..view
+    }
+    .button(tr!(language, "Checking…"), false, HomeAction::Primary)
+    .line("muted", tr!(language, "Checking for updates…"))
+    .no_link()
 }
 
 /// The home while the new client of a game is installed: the progress and a Cancel.
@@ -3562,7 +3580,8 @@ mod tests {
             (update_failed.line.as_str(), update_failed.tone),
             ("Update failed: HTTP 404", "danger")
         );
-        let repair_failed = installed_client_view(base.clone(), None, Some("HTTP 404"), english);
+        let repair_failed =
+            installed_client_view(base.clone(), None, Some("HTTP 404"), false, english);
         assert_eq!(
             shown(&repair_failed),
             row(
@@ -3575,14 +3594,46 @@ mod tests {
             )
         );
         assert_eq!(
-            shown(&installed_client_view(base.clone(), None, None, english)),
+            shown(&installed_client_view(
+                base.clone(),
+                None,
+                None,
+                false,
+                english
+            )),
             shown(&base)
         );
+        let unchecked = installed_client_view(base.clone(), None, None, true, english);
+        assert_eq!(
+            shown(&unchecked),
+            row(
+                &base.primary,
+                base.primary_enabled,
+                base.action,
+                "Could not check for updates",
+                "muted",
+                None
+            )
+        );
+        let waiting = checking_before_play_view(base.clone(), english);
+        assert_eq!(
+            shown(&waiting),
+            row(
+                "Checking…",
+                false,
+                HomeAction::Primary,
+                "Checking for updates…",
+                "muted",
+                None
+            )
+        );
+        assert!(waiting.spinner);
         assert_eq!(
             shown(&installed_client_view(
                 base.clone(),
                 Some("2026.11.1"),
                 None,
+                false,
                 english
             )),
             shown(&update)

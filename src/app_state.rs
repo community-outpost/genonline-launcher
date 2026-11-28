@@ -1576,6 +1576,17 @@ impl LauncherState {
         Ok(())
     }
 
+    /// Persists "Automatically update the game". The file is read again first so edits made
+    /// elsewhere survive.
+    pub fn set_auto_update(&mut self, paths: &AppPaths, on: bool) -> Result<(), SettingsError> {
+        let path = paths.launcher_json();
+        let mut latest = LauncherSettingsFile::load_or_create(&path)?;
+        latest.set_auto_update(on);
+        latest.save(&path)?;
+        self.launcher = latest;
+        Ok(())
+    }
+
     /// Before Play: writes `network.environment`, `send_crash_reports` and the ordered
     /// `data.include` and `data.exclude` of the client in the game folder into
     /// settings.client.json. The game is not running here.

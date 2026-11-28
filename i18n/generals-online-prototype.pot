@@ -618,6 +618,10 @@ msgid "Continues in the launcher"
 msgstr ""
 
 #: src/text.rs
+msgid "Could not check for updates"
+msgstr ""
+
+#: src/text.rs
 msgid "Could not save the client channel"
 msgstr ""
 
@@ -1790,6 +1794,10 @@ msgid "Apply"
 msgstr ""
 
 #: ui/screens/options.slint
+msgid "Automatically update the game"
+msgstr ""
+
+#: ui/screens/options.slint
 msgid "Back to About"
 msgstr ""
 
@@ -1887,6 +1895,10 @@ msgstr ""
 
 #: ui/screens/options.slint
 msgid "Installed version"
+msgstr ""
+
+#: ui/screens/options.slint
+msgid "Installs a new Generals Online release as soon as it is found, never while you play"
 msgstr ""
 
 #: ui/screens/options.slint
@@ -2027,6 +2039,10 @@ msgstr ""
 
 #: ui/screens/options.slint
 msgid "Undo last reset"
+msgstr ""
+
+#: ui/screens/options.slint
+msgid "Updates"
 msgstr ""
 
 #: ui/screens/options.slint
