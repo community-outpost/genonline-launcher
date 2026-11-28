@@ -46,6 +46,7 @@ pub mod publish;
 pub mod registry;
 pub mod replays;
 pub mod restart;
+pub mod resume;
 pub mod retail_media;
 pub mod role;
 pub mod selfupdate;

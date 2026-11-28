@@ -618,6 +618,14 @@ shipped, so nothing is migrated from it.)
 
 ## 6. Self-update
 
+**Running tasks (S23).** A launcher self-update never waits for a new-client install, update or
+repair or a client folder move, and never loses one. Right before the launcher closes for the
+replacing copy it records the running ones in `<LocalAppData>\genonline\tasks.resume.json`
+(`resume`). The next launcher takes the record at start and runs them again: the install keeps
+its finished files and continues its partial download, the move starts over its partial copy.
+A new install may start while a launcher update is pending. A legacy game update and the Visual
+C++ runtime install still finish before the launcher updates.
+
 **Required (decided 2026-11-14; implemented).** The launcher always runs the latest launcher
 release before it does anything to the game: a newer release is installed before any game update
 check, game update, Repair, Visual C++ runtime install or Play, so an online install is only

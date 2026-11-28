@@ -225,6 +225,7 @@ pub fn start(ui: &App, state: &State, version: Version) {
         let Some(ui) = weak.upgrade() else { return };
         let event = match outcome {
             Ok(()) => {
+                crate::record_running_tasks(&state.borrow());
                 log::info(AREA, "Closing the launcher for its update");
                 Event::LauncherRestarting
             }

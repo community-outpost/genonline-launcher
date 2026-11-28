@@ -1146,3 +1146,175 @@ fn a_retail_folder_without_the_media_files_stops_before_any_download() {
     );
     assert!(versions::Index::read(&version_dir(&root, RELEASE)).is_none());
 }
+
+/// Bytes that zstd cannot shrink, so a cut in the object is a cut in the middle of the file.
+fn noise(len: usize) -> Vec<u8> {
+    let mut state = 0x2545_f491_u32;
+    (0..len)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as u8
+        })
+        .collect()
+}
+
+/// A reader that fails like a dropped connection after `left` bytes.
+struct Dropped {
+    inner: Cursor<Vec<u8>>,
+    left: usize,
+}
+
+impl Read for Dropped {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        if self.left == 0 {
+            return Err(std::io::Error::other("connection reset"));
+        }
+        let wanted = buffer.len().min(self.left);
+        let read = self.inner.read(&mut buffer[..wanted])?;
+        self.left -= read;
+        Ok(read)
+    }
+}
+
+/// A content host that answers Range requests. `cut` drops the connection of the next object
+/// download after that many bytes, `ignore_range` sends every object whole and `wrong_tail` sends
+/// the bytes of another object after the requested offset.
+#[derive(Default)]
+struct RangeBucket {
+    inner: FakeBucket,
+    cut: RefCell<Option<(String, usize)>>,
+    ignore_range: bool,
+    wrong_tail: Option<Vec<u8>>,
+    offsets: RefCell<Vec<(String, u64)>>,
+}
+
+impl Bucket for RangeBucket {
+    fn open(&self, key: &str) -> Result<Box<dyn Read>, DeliveryError> {
+        self.open_from(key, 0).map(|(reader, _)| reader)
+    }
+
+    fn open_from(&self, key: &str, offset: u64) -> Result<(Box<dyn Read>, u64), DeliveryError> {
+        if key.contains("/store/") {
+            self.offsets.borrow_mut().push((key.to_owned(), offset));
+        }
+        let mut bytes = self
+            .inner
+            .objects
+            .borrow()
+            .get(key)
+            .cloned()
+            .ok_or(DeliveryError::NotFound)?;
+        let start = if self.ignore_range { 0 } else { offset };
+        if start > 0
+            && let Some(tail) = &self.wrong_tail
+        {
+            bytes = tail.clone();
+        }
+        let bytes = bytes[start as usize..].to_vec();
+        let cut = self.cut.borrow_mut().take_if(|(cut_key, _)| cut_key == key);
+        let reader: Box<dyn Read> = match cut {
+            Some((_, left)) => Box::new(Dropped {
+                inner: Cursor::new(bytes),
+                left,
+            }),
+            None => Box::new(Cursor::new(bytes)),
+        };
+        Ok((reader, start))
+    }
+}
+
+fn run_ranged(bucket: &RangeBucket, key: &Key, folder: &Path) -> Result<(), DeliveryError> {
+    delivery::install(
+        bucket,
+        &ContentKeys::parse(&[key.public()]).unwrap(),
+        Game::ZeroHour,
+        Channel::Test,
+        &target(folder, 0),
+        &Cancel::new(),
+        &|_, _| {},
+    )
+    .map(|_| ())
+}
+
+/// A release whose client exe, the file downloaded last, is 200 kB of noise, published in a bucket that answers Range requests.
+fn ranged_release(bucket: &RangeBucket, key: &Key) -> (Vec<(&'static str, Vec<u8>)>, String) {
+    let mut release = files();
+    release[0].1 = noise(200_000);
+    publish(&bucket.inner, key, &release);
+    let object = format!("v1/store/{}", sha(&release[0].1));
+    (release, object)
+}
+
+#[test]
+fn an_interrupted_download_continues_with_a_range_request_and_keeps_the_finished_files() {
+    let (key, dir) = (Key::generate(), tempfile::tempdir().unwrap());
+    let bucket = RangeBucket::default();
+    let (release, object) = ranged_release(&bucket, &key);
+    let folder = dir.path().join("zerohour");
+    *bucket.cut.borrow_mut() = Some((object.clone(), 120_000));
+    let first = run_ranged(&bucket, &key, &folder);
+    assert!(matches!(first, Err(DeliveryError::Fetch(_))), "{first:?}");
+    let finished = bucket.offsets.borrow().len();
+    bucket.offsets.borrow_mut().clear();
+    run_ranged(&bucket, &key, &folder).unwrap();
+    // Only the cut file is asked for again, from the byte the first try stopped at.
+    let asked = bucket.offsets.borrow().clone();
+    assert_eq!(asked.iter().filter(|(k, _)| *k == object).count(), 1);
+    assert_eq!(asked.iter().find(|(k, _)| *k == object).unwrap().1, 120_000);
+    assert!(asked.len() < finished, "{asked:?}");
+    let version = version_dir(&folder, RELEASE);
+    for (path, content) in &release {
+        assert_eq!(
+            &std::fs::read(version.join(path)).unwrap(),
+            content,
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn a_host_that_ignores_the_range_sends_the_whole_object_again() {
+    let (key, dir) = (Key::generate(), tempfile::tempdir().unwrap());
+    let bucket = RangeBucket {
+        ignore_range: true,
+        ..RangeBucket::default()
+    };
+    let (release, object) = ranged_release(&bucket, &key);
+    let folder = dir.path().join("zerohour");
+    *bucket.cut.borrow_mut() = Some((object.clone(), 120_000));
+    assert!(run_ranged(&bucket, &key, &folder).is_err());
+    run_ranged(&bucket, &key, &folder).unwrap();
+    assert_eq!(
+        std::fs::read(version_dir(&folder, RELEASE).join(release[0].0)).unwrap(),
+        release[0].1
+    );
+}
+
+#[test]
+fn a_resumed_file_that_does_not_match_its_hash_downloads_again_from_zero() {
+    let (key, dir) = (Key::generate(), tempfile::tempdir().unwrap());
+    let bucket = RangeBucket {
+        wrong_tail: Some(noise(400_000)),
+        ..RangeBucket::default()
+    };
+    let (release, object) = ranged_release(&bucket, &key);
+    let folder = dir.path().join("zerohour");
+    *bucket.cut.borrow_mut() = Some((object.clone(), 120_000));
+    assert!(run_ranged(&bucket, &key, &folder).is_err());
+    bucket.offsets.borrow_mut().clear();
+    run_ranged(&bucket, &key, &folder).unwrap();
+    let asked: Vec<u64> = bucket
+        .offsets
+        .borrow()
+        .iter()
+        .filter(|(k, _)| *k == object)
+        .map(|(_, offset)| *offset)
+        .collect();
+    assert_eq!(asked, [120_000, 0]);
+    assert_eq!(
+        std::fs::read(version_dir(&folder, RELEASE).join(release[0].0)).unwrap(),
+        release[0].1
+    );
+}

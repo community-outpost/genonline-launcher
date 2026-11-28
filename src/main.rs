@@ -23,7 +23,9 @@ use generals_online_prototype::{
     patch_watch::PatchWatcher,
     paths::AppPaths,
     process::{self, ProcessTable, SystemProcessTable, SystemSpawner},
-    restart, role, selfupdate,
+    restart,
+    resume::{self, Task},
+    role, selfupdate,
     settings::{
         self,
         json::{Channel, GameSettingsFile, SettingsError},
@@ -191,8 +193,9 @@ struct Shared {
     play_after_install: bool,
     /// The release whose install was cancelled: it does not install by itself again.
     auto_skip: Option<String>,
-    /// The Generals Online client folder is being moved (S4): Play and folder changes wait.
-    client_move: bool,
+    /// The folder the Generals Online client folder is being moved to (S4): Play and folder
+    /// changes wait.
+    client_move: Option<String>,
 }
 
 /// The install of a new client that the home offers (`delivery`): the game, the bytes done and
@@ -544,7 +547,7 @@ fn live_release_label(shared: &Shared, release: Option<&str>) -> String {
 fn home_view(shared: &Shared) -> text::HomeView {
     let mut view = home_view_of(shared);
     // The move copies the client folder that an install, a repair or the game writes or reads.
-    if shared.client_move {
+    if shared.client_move.is_some() {
         view.primary_enabled = false;
         if let Some(link) = view.link.as_mut() {
             link.enabled = false;
@@ -704,7 +707,7 @@ fn apply_page(ui: &App, shared: &Shared) {
     d.set_install_repair_enabled(repair_installation_allowed(
         page,
         client.as_ref(),
-        shared.client_move,
+        shared.client_move.is_some(),
     ));
     d.set_client_missing(shared.launcher.is_some() && client.is_none());
     ui.set_home_state(match view {
@@ -1015,7 +1018,7 @@ fn spawn_game_install(ui: &App, state: &State) {
         let Some(launcher) = s.launcher.as_ref() else {
             return;
         };
-        if s.client_move
+        if s.client_move.is_some()
             || s.game_install
                 .as_ref()
                 .is_some_and(|install| install.running)
@@ -1255,7 +1258,7 @@ fn after_client_check(ui: &App, state: &State) {
         // Nothing downloads while a game runs, the check after its exit installs. A release whose
         // install was cancelled waits for a click.
         let can_install = !s.page.game_running
-            && !s.client_move
+            && s.client_move.is_none()
             && s.game_install.is_none()
             && launcher.can_update_client(&s.paths)
             && s.client_update
@@ -2527,6 +2530,7 @@ fn enter_launcher(ui: &App, state: &State) {
                     game_running: running,
                 },
             );
+            resume_tasks(&ui, &shared);
             // Before the launcher check answers: a version the previous replacement failed for is
             // not retried by itself.
             selfupdate_ui::report_last_result(&ui, &shared);
@@ -3293,7 +3297,7 @@ fn run() -> Result<(), String> {
         client_update: ClientUpdateCheck::default(),
         play_after_install: false,
         auto_skip: None,
-        client_move: false,
+        client_move: None,
     }));
     refresh(&ui, &state.borrow());
     if start_in_launcher {
@@ -3905,7 +3909,7 @@ fn wire_launcher(ui: &App, state: &State) {
         let Some(ui) = weak.upgrade() else { return };
         let allowed = {
             let s = shared.borrow();
-            repair_installation_allowed(&s.page, play_client(&s).as_ref(), s.client_move)
+            repair_installation_allowed(&s.page, play_client(&s).as_ref(), s.client_move.is_some())
         };
         if !allowed {
             let language = shared.borrow().session.language;
@@ -4153,7 +4157,7 @@ fn eac_ready(shared: &Shared) -> bool {
 fn launch_open(shared: &Shared) -> bool {
     page_for_game(shared).can_play()
         && !shared.eac_busy
-        && !shared.client_move
+        && shared.client_move.is_none()
         && !shared
             .game_install
             .as_ref()
@@ -4163,7 +4167,7 @@ fn launch_open(shared: &Shared) -> bool {
 /// Folder changes wait while a game runs, a client install runs or the client folder moves.
 fn folders_locked(s: &Shared) -> bool {
     s.page.game_running
-        || s.client_move
+        || s.client_move.is_some()
         || s.game_install
             .as_ref()
             .is_some_and(|install| install.running)
@@ -4175,7 +4179,7 @@ fn apply_folders(ui: &App, s: &Shared) {
         s.paths.client_root().to_string_lossy().into_owned(),
     ));
     folders.set_locked(folders_locked(s));
-    folders.set_moving(s.client_move);
+    folders.set_moving(s.client_move.is_some());
 }
 
 /// The retail folders the client folder must stay out of: the ones setup and the launcher know.
@@ -4311,7 +4315,7 @@ fn follow_folder_link(ui: &App, state: &State) -> bool {
 fn move_client_folder(ui: &App, state: &State, raw: String) {
     let (paths, retail, game_running, runtime) = {
         let mut s = state.borrow_mut();
-        s.client_move = true;
+        s.client_move = Some(raw.clone());
         apply_page(ui, &s);
         (
             s.paths.clone(),
@@ -4334,7 +4338,7 @@ fn move_client_folder(ui: &App, state: &State, raw: String) {
         let Some(ui) = weak.upgrade() else { return };
         {
             let mut s = shared.borrow_mut();
-            s.client_move = false;
+            s.client_move = None;
             match result {
                 Ok(paths) => {
                     log::info(
@@ -4359,6 +4363,60 @@ fn move_client_folder(ui: &App, state: &State, raw: String) {
         rerun_client_plugins(&ui, &shared, true);
         spawn_home_refresh(&ui, &shared);
     });
+}
+
+/// The client install and the client folder move that run now, as the next launcher resumes them.
+fn running_tasks(install: Option<&GameInstall>, client_move: Option<&str>) -> Vec<Task> {
+    let install = install
+        .filter(|install| install.running)
+        .map(|install| Task::ClientInstall { game: install.game });
+    let folder_move = client_move.map(|folder| Task::ClientFolderMove {
+        folder: folder.to_owned(),
+    });
+    install.into_iter().chain(folder_move).collect()
+}
+
+/// Records the running tasks right before the launcher closes for its self-update (S23), so the
+/// update never waits for them and the next launcher runs them again.
+fn record_running_tasks(s: &Shared) {
+    let tasks = running_tasks(s.game_install.as_ref(), s.client_move.as_deref());
+    match resume::record(&s.paths.resume_journal(), &tasks) {
+        Ok(()) if !tasks.is_empty() => {
+            log::info(
+                "Startup",
+                &format!("Recorded {tasks:?} for the next launcher"),
+            );
+        }
+        Ok(()) => {}
+        Err(error) => log::error("Startup", "Could not record the running tasks", &error),
+    }
+}
+
+/// Runs the tasks the previous launcher stopped for its self-update again. An install continues
+/// from the files and the partial download it left.
+fn resume_tasks(ui: &App, state: &State) {
+    let tasks = resume::take(&state.borrow().paths.resume_journal());
+    for task in tasks {
+        log::info(
+            "Startup",
+            &format!("Resuming {task:?} after the launcher update"),
+        );
+        match task {
+            Task::ClientFolderMove { folder } => move_client_folder(ui, state, folder),
+            Task::ClientInstall { game } => {
+                let rail = state
+                    .borrow()
+                    .launcher
+                    .as_ref()
+                    .map(|launcher| launcher.game);
+                // shortcut: only the game on the rail resumes, which is the one the install ran for
+                // unless the player switched games and updated the launcher in the same session.
+                if rail == Some(game) {
+                    spawn_game_install(ui, state);
+                }
+            }
+        }
+    }
 }
 
 /// Follows the link of the rail game's folder before a launch (S3). Returns whether the folder
@@ -4584,6 +4642,33 @@ fn press_primary(ui: &App, shared: &State) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// S23: a running client install and a client folder move are recorded for the launcher
+    /// that replaces this one, a failed install that no longer runs is not.
+    #[test]
+    fn the_running_install_and_folder_move_are_recorded_for_the_next_launcher() {
+        let install = |running| GameInstall {
+            game: app_state::Game::Generals,
+            running,
+            done: 0,
+            total: 0,
+            cancel: Cancel::new(),
+            failure: None,
+        };
+        assert_eq!(
+            running_tasks(Some(&install(true)), Some(r"D:\genonline")),
+            [
+                Task::ClientInstall {
+                    game: app_state::Game::Generals
+                },
+                Task::ClientFolderMove {
+                    folder: r"D:\genonline".to_owned()
+                },
+            ]
+        );
+        assert!(running_tasks(Some(&install(false)), None).is_empty());
+        assert!(running_tasks(None, None).is_empty());
+    }
 
     /// S22: Repair installation is greyed out whenever a click would do nothing: no client for
     /// the game and channel, a running game, a client folder move or a pending launcher update.

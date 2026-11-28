@@ -90,6 +90,13 @@ impl From<DeliveryError> for UpdateError {
 /// Where the objects come from. A key is a path such as `v1/store/<sha256>`.
 pub trait Bucket {
     fn open(&self, key: &str) -> Result<Box<dyn Read>, DeliveryError>;
+
+    /// The object from byte `offset` on, and the byte the reader starts at. A source that cannot
+    /// resume sends the whole object and returns 0.
+    fn open_from(&self, key: &str, offset: u64) -> Result<(Box<dyn Read>, u64), DeliveryError> {
+        let _ = offset;
+        self.open(key).map(|reader| (reader, 0))
+    }
 }
 
 /// The bucket behind the content hosts of the configuration, tried in order.
@@ -174,7 +181,44 @@ fn fetch_document(
     Ok(Ok(body))
 }
 
+/// The object at `url` from byte `offset` on. `None` unless the host answers 206 with a range that
+/// starts at `offset`, so the caller then downloads the whole object.
+fn ranged_get(
+    client: &reqwest::blocking::Client,
+    url: &Url,
+    offset: u64,
+) -> Option<reqwest::blocking::Response> {
+    use reqwest::header::{CONTENT_RANGE, RANGE};
+    let response = client
+        .get(url.clone())
+        .header(RANGE, format!("bytes={offset}-"))
+        .send()
+        .ok()?;
+    let start = response
+        .headers()
+        .get(CONTENT_RANGE)?
+        .to_str()
+        .ok()
+        .and_then(crate::updater::client::parse_content_range)?
+        .0;
+    (response.status() == reqwest::StatusCode::PARTIAL_CONTENT && start == offset)
+        .then_some(response)
+}
+
 impl Bucket for HttpBucket {
+    fn open_from(&self, key: &str, offset: u64) -> Result<(Box<dyn Read>, u64), DeliveryError> {
+        if offset > 0
+            && let Some(response) = self
+                .bases
+                .iter()
+                .filter_map(|base| base.join(key).ok())
+                .find_map(|url| ranged_get(&self.client, &url, offset))
+        {
+            return Ok((Box::new(response), offset));
+        }
+        self.open(key).map(|reader| (reader, 0))
+    }
+
     fn open(&self, key: &str) -> Result<Box<dyn Read>, DeliveryError> {
         let mut last = String::new();
         let mut missing = true;
@@ -504,8 +548,35 @@ fn remove_unlisted_plugin_files(folder: &Path, files: &[FileEntry]) -> io::Resul
     Ok(())
 }
 
+/// The compressed object of `target` as far as it arrived, `<target>.gdl.part`.
+fn object_path(target: &Path) -> std::path::PathBuf {
+    let mut name = layout::download_path(target).into_os_string();
+    name.push(".part");
+    name.into()
+}
+
+/// Copies what it reads into the object file, and notes when the source fails, which tells a
+/// dropped connection apart from an object that does not unpack.
+struct Tee<R> {
+    source: R,
+    out: fs::File,
+    failed: std::rc::Rc<std::cell::Cell<bool>>,
+}
+
+impl<R: Read> Read for Tee<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let read = self
+            .source
+            .read(buffer)
+            .inspect_err(|_| self.failed.set(true))?;
+        self.out.write_all(&buffer[..read])?;
+        Ok(read)
+    }
+}
+
 /// Writes one file as `<target>.gdl` from its object, checks size and hash, then renames it into
-/// place. A failed download leaves no `.gdl` behind.
+/// place. The object arrives in `<target>.gdl.part`, which a dropped connection or a cancel keeps,
+/// so the next install continues it with a Range request. A failed download leaves no `.gdl`.
 fn fetch_file(
     bucket: &dyn Bucket,
     entry: &FileEntry,
@@ -513,12 +584,26 @@ fn fetch_file(
     cancel: &Cancel,
     on_bytes: &mut dyn FnMut(u64),
 ) -> Result<(), DeliveryError> {
-    let partial = layout::download_path(target);
-    let result = write_partial(bucket, entry, &partial, cancel, on_bytes);
-    if result.is_err() {
-        let _ = fs::remove_file(&partial);
-        return result;
+    let (partial, object) = (layout::download_path(target), object_path(target));
+    let mut resumed = fs::metadata(&object).is_ok_and(|meta| meta.len() > 0);
+    loop {
+        let result = write_partial(bucket, entry, &partial, &object, cancel, on_bytes);
+        if result.is_err() {
+            let _ = fs::remove_file(&partial);
+        }
+        match result {
+            Ok(()) => break,
+            Err(error @ DeliveryError::Invalid(_)) => {
+                let _ = fs::remove_file(&object);
+                // A kept part of another object fails the hash, so it starts once more from zero.
+                if !std::mem::take(&mut resumed) {
+                    return Err(error);
+                }
+            }
+            Err(error) => return Err(error),
+        }
     }
+    let _ = fs::remove_file(&object);
     layout::commit_download(target)?;
     Ok(())
 }
@@ -527,17 +612,44 @@ fn write_partial(
     bucket: &dyn Bucket,
     entry: &FileEntry,
     partial: &Path,
+    object_file: &Path,
     cancel: &Cancel,
     on_bytes: &mut dyn FnMut(u64),
 ) -> Result<(), DeliveryError> {
-    let object = bucket.open(&format!(
-        "{PREFIX}/store/{}",
-        entry.sha256.to_ascii_lowercase()
-    ))?;
+    let have = fs::metadata(object_file).map_or(0, |meta| meta.len());
+    let (source, start) = bucket.open_from(
+        &format!("{PREFIX}/store/{}", entry.sha256.to_ascii_lowercase()),
+        have,
+    )?;
+    let kept: Box<dyn Read> = if start > 0 {
+        Box::new(fs::File::open(object_file)?.take(start))
+    } else {
+        Box::new(io::empty())
+    };
+    let mut out = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(object_file)?;
+    out.set_len(start)?;
+    io::Seek::seek(&mut out, io::SeekFrom::End(0))?;
+    let failed = std::rc::Rc::new(std::cell::Cell::new(false));
+    let object = kept.chain(Tee {
+        source,
+        out,
+        failed: failed.clone(),
+    });
     // A zstd frame of data that does not shrink is a little larger than the data.
     let compressed_limit = entry.size + entry.size / 64 + 65536;
+    let unpack_error = |error: &dyn fmt::Display| {
+        if failed.get() {
+            DeliveryError::Fetch(error.to_string())
+        } else {
+            DeliveryError::Invalid(format!("{} does not unpack: {error}", entry.path))
+        }
+    };
     let mut decoder = ruzstd::decoding::StreamingDecoder::new(object.take(compressed_limit))
-        .map_err(|error| DeliveryError::Invalid(format!("not a zstd object: {error}")))?;
+        .map_err(|error| unpack_error(&error))?;
     let mut out = fs::File::create(partial)?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; 256 * 1024];
@@ -546,7 +658,7 @@ fn write_partial(
         cancel.check().map_err(|_| DeliveryError::Cancelled)?;
         let read = decoder
             .read(&mut buffer)
-            .map_err(|error| DeliveryError::Fetch(error.to_string()))?;
+            .map_err(|error| unpack_error(&error))?;
         if read == 0 {
             break;
         }
@@ -776,6 +888,46 @@ mod tests {
         assert_eq!(
             server.requests(),
             [format!("GET {path}"), format!("GET {path} [conditional]")]
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_download_resumes_only_on_a_206_that_starts_at_the_offset() {
+        let server = Server::start().await;
+        let route = |path: &str, reply: Reply| {
+            server.route(&format!("GET {path}"), reply);
+            Url::parse(&server.url(path)).unwrap()
+        };
+        let resumed = route(
+            "/v1/store/a",
+            Reply {
+                body: b"3456789".to_vec(),
+                ..Reply::status(206).header("Content-Range", "bytes 3-9/10")
+            },
+        );
+        let other_range = route(
+            "/v1/store/b",
+            Reply::status(206).header("Content-Range", "bytes 0-9/10"),
+        );
+        let refused = route("/v1/store/c", Reply::status(416));
+        let answers = tokio::task::spawn_blocking(move || {
+            crate::tls::ensure_provider();
+            let client = reqwest::blocking::Client::builder()
+                .no_proxy()
+                .build()
+                .unwrap();
+            [resumed, other_range, refused].map(|url| {
+                ranged_get(&client, &url, 3).map(|response| response.bytes().unwrap().to_vec())
+            })
+        })
+        .await
+        .unwrap();
+        assert_eq!(answers, [Some(b"3456789".to_vec()), None, None]);
+        assert!(
+            server
+                .requests()
+                .iter()
+                .all(|request| request.ends_with("[range]"))
         );
     }
 }

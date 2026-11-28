@@ -584,7 +584,7 @@ async fn wait(delay: Duration, cancel: &Cancel) {
 }
 
 /// `bytes <first>-<last>/<total>`.
-fn parse_content_range(value: &str) -> Option<(u64, u64, u64)> {
+pub(crate) fn parse_content_range(value: &str) -> Option<(u64, u64, u64)> {
     let rest = value.trim().strip_prefix("bytes ")?;
     let (span, total) = rest.split_once('/')?;
     let (first, last) = span.split_once('-')?;

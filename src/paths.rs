@@ -356,6 +356,11 @@ impl AppPaths {
         self.local_root.join("settings.launcher.json")
     }
 
+    /// `%LOCALAPPDATA%\genonline\tasks.resume.json`: the tasks a launcher self-update stopped.
+    pub fn resume_journal(&self) -> PathBuf {
+        self.local_root.join("tasks.resume.json")
+    }
+
     /// `%LOCALAPPDATA%\genonline\options.reconciled.json`: the Options.ini values both games held
     /// after the last reconciliation.
     pub fn options_snapshot(&self) -> PathBuf {
