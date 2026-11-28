@@ -88,6 +88,7 @@ next to the helper copy, applied in order:
   runs a job whose launcher is gone. Cancel sends `done`; a helper that exits or a broken pipe
   fails the remaining administrator lines and setup writes nothing for the launcher. The staging
   folder is deleted when the session ends. `apply_update` as a job is not built yet.
+- **Compatibility settings:** each folder access job also removes `RUNASADMIN` and the compatibility modes from the `HKLM` `AppCompatFlags\Layers` entries of that game's exes in the folders it resolved itself; a failure logs a warning and never fails the job. The launcher does the same for `HKCU` before Play and during a repair.
 - **Folder access jobs (implemented, T7b):** `{"job":"grant_generals_folder_access"}` and
   `{"job":"grant_zero_hour_folder_access"}`, one per game, each at most once, in that order,
   with no other field: the game is a fixed selector in the job's name and no path ever comes from

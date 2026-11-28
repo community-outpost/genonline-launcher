@@ -28,6 +28,7 @@ Map cache path: C:\Users\Aiecl\Documents\Command and Conquer Generals Zero Hour 
 --- System ---
 Windows:      Passed: Microsoft Windows NT 10.0.26200.0
 Data path:    Passed: Compatible path
+Compatibility: Passed: No harmful settings
 Visual C++:   Failed: Visual C++ 2015–2022 x86 is missing
 Location:     Austin, United States of America - North America
 ISP:          Example ISP (Aiecl's home)

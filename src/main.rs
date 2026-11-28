@@ -5,7 +5,7 @@ use generals_online_prototype::{
     Language, Session, Stage, anticheat,
     api::{self, StatsClient},
     app_state::{self, GameMonitor, Home, LauncherState},
-    client_folder,
+    client_folder, compat_flags,
     config::UpdaterSettings,
     crash_report,
     delivery::{self, ContentKeys, DeliveryError, HttpBucket},
@@ -678,6 +678,13 @@ fn home_view_of(shared: &Shared) -> text::HomeView {
             let check_failed = shared.client_update.failed();
             text::installed_client_view(view, update, failure, check_failed, language)
         }
+    }
+}
+
+/// Removes the harmful compatibility settings of the rail game's exes (the repair step).
+fn clean_compat_flags(shared: &Shared) {
+    if let Some(launcher) = &shared.launcher {
+        compat_flags::clean_current_user(&shared.paths, launcher.game, launcher.retail_dir());
     }
 }
 
@@ -1408,9 +1415,15 @@ fn dispatch(ui: &App, state: &State, event: Event) {
             }
             Effect::CheckUpdates => spawn_update_check(ui, state),
             Effect::StartUpdate { repair } => {
+                if repair {
+                    clean_compat_flags(&state.borrow());
+                }
                 spawn_update(ui, state, repair);
             }
-            Effect::RepairClient => spawn_game_install(ui, state),
+            Effect::RepairClient => {
+                clean_compat_flags(&state.borrow());
+                spawn_game_install(ui, state);
+            }
             Effect::CancelUpdate => {
                 if let Some(cancel) = &state.borrow().update_cancel {
                     cancel.cancel();
@@ -4564,6 +4577,8 @@ fn start_game(ui: &App, shared: &State) {
         }
         // Spec 9.1: the map cache is checked before every launch (the game is not running here).
         mapcache::repair_automatically(s.paths.documents_data(), false);
+        // Compatibility settings of the game exes make Easy Anti-Cheat fail to start them.
+        compat_flags::clean_current_user(&s.paths, launcher.game, launcher.retail_dir());
         // Offline (server unavailable) launches without Easy Anti-Cheat (spec 13.5). The client
         // of the game folder starts when one is installed, else the legacy client.
         if let Some(resolved) = launcher.write_client_settings(&s.paths) {

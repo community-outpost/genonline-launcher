@@ -24,6 +24,7 @@ Map cache path:
 --- System ---
 Windows:      Failed: Not checked
 Data path:    Warning: Not checked
+Compatibility: Warning: Not checked
 Visual C++:   Failed: Not checked
 
 --- Internet ---

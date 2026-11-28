@@ -181,6 +181,78 @@ pub fn delete_tree(_hive: Hive, _view: View, _key: &str) -> std::io::Result<()> 
     Err(unsupported())
 }
 
+/// Every `REG_SZ` value of `key` as name and data (empty for a missing key). Other types are
+/// skipped.
+#[cfg(windows)]
+pub fn string_values(hive: Hive, view: View, key: &str) -> std::io::Result<Vec<(String, String)>> {
+    use winreg::enums::REG_SZ;
+    let subkey = match open_read(hive, view, key) {
+        Ok(subkey) => subkey,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let mut values = Vec::new();
+    for entry in subkey.enum_values() {
+        let (name, raw) = entry?;
+        if raw.vtype == REG_SZ {
+            values.push((name.clone(), subkey.get_value::<String, _>(&name)?));
+        }
+    }
+    Ok(values)
+}
+
+#[cfg(not(windows))]
+pub fn string_values(
+    _hive: Hive,
+    _view: View,
+    _key: &str,
+) -> std::io::Result<Vec<(String, String)>> {
+    Ok(Vec::new())
+}
+
+/// Opens an existing `key` for changing its values in `view`.
+#[cfg(windows)]
+fn open_write(hive: Hive, view: View, key: &str) -> std::io::Result<winreg::RegKey> {
+    root(hive).open_subkey_with_flags(key, winreg::enums::KEY_SET_VALUE | view_flag(view))
+}
+
+/// Writes a `REG_SZ` value of the existing `key`.
+#[cfg(windows)]
+pub fn write_string(
+    hive: Hive,
+    view: View,
+    key: &str,
+    value: &str,
+    data: &str,
+) -> std::io::Result<()> {
+    open_write(hive, view, key)?.set_value(value, &data)
+}
+
+#[cfg(not(windows))]
+pub fn write_string(
+    _hive: Hive,
+    _view: View,
+    _key: &str,
+    _value: &str,
+    _data: &str,
+) -> std::io::Result<()> {
+    Err(unsupported())
+}
+
+/// Deletes one value of `key`. A missing key or value is not an error.
+#[cfg(windows)]
+pub fn delete_value(hive: Hive, view: View, key: &str, value: &str) -> std::io::Result<()> {
+    match open_write(hive, view, key)?.delete_value(value) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
+}
+
+#[cfg(not(windows))]
+pub fn delete_value(_hive: Hive, _view: View, _key: &str, _value: &str) -> std::io::Result<()> {
+    Err(unsupported())
+}
+
 #[cfg(windows)]
 fn view_flag(view: View) -> u32 {
     use winreg::enums::{KEY_WOW64_32KEY, KEY_WOW64_64KEY};
@@ -304,5 +376,28 @@ mod tests {
             let error = delete_tree(Hive::CurrentUser, View::Default, key).unwrap_err();
             assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput, "{key:?}");
         }
+    }
+
+    #[test]
+    fn string_values_are_listed_written_and_deleted_in_one_key() {
+        let _keys = hold_test_keys();
+        let key = unique_key("string-values");
+        write_current_user_string(&key, "A", "one").unwrap();
+        write_current_user_string(&key, "B", "two").unwrap();
+        let view = View::Registry64;
+
+        write_string(Hive::CurrentUser, view, &key, "A", "changed").unwrap();
+        delete_value(Hive::CurrentUser, view, &key, "B").unwrap();
+        delete_value(Hive::CurrentUser, view, &key, "B").unwrap();
+
+        let values = string_values(Hive::CurrentUser, view, &key).unwrap();
+        assert_eq!(values, [("A".to_owned(), "changed".to_owned())]);
+        delete_tree(Hive::CurrentUser, View::Default, &key).unwrap();
+        assert!(
+            string_values(Hive::CurrentUser, view, &key)
+                .unwrap()
+                .is_empty()
+        );
+        remove_test_parent_if_empty();
     }
 }

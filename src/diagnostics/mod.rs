@@ -149,6 +149,7 @@ pub struct DiagnosticsResult {
     pub map_cache_path: String,
     pub operating_system: CheckResult,
     pub path_compatibility: CheckResult,
+    pub compatibility_settings: CheckResult,
     pub visual_cpp_runtime: CheckResult,
 
     pub dns_success: bool,
@@ -212,6 +213,7 @@ impl Default for DiagnosticsResult {
             map_cache_path: String::new(),
             operating_system: CheckResult::not_checked(CheckStatus::Failed),
             path_compatibility: CheckResult::not_checked(CheckStatus::Warning),
+            compatibility_settings: CheckResult::not_checked(CheckStatus::Warning),
             visual_cpp_runtime: CheckResult::not_checked(CheckStatus::Failed),
             dns_success: false,
             dns_addresses: String::new(),
@@ -266,6 +268,7 @@ impl DiagnosticsResult {
             &self.settings_files,
             &self.operating_system,
             &self.path_compatibility,
+            &self.compatibility_settings,
             &self.visual_cpp_runtime,
             &self.community_patch,
             &self.managed_maps,
@@ -299,6 +302,8 @@ pub struct Context {
     pub game_dir: PathBuf,
     /// The executable Play runs for the game of the rail.
     pub client_exe: PathBuf,
+    /// Every exe of ours in the game folders, whose compatibility settings are checked.
+    pub game_exes: Vec<PathBuf>,
     /// The release of a new client from its install record. `None` reads the legacy version
     /// marker of `game_dir`.
     pub client_release: Option<String>,
@@ -540,6 +545,7 @@ pub fn run_local_checks(context: &Context, result: &mut DiagnosticsResult) {
     } else {
         CheckResult::warning("Documents path contains non-ASCII characters")
     };
+    result.compatibility_settings = check_compatibility_settings(&context.game_exes);
     let os = context.system.os_version();
     result.operating_system = if os.at_least_windows_10() {
         CheckResult::passed(os.version_string())
@@ -558,6 +564,22 @@ pub fn run_local_checks(context: &Context, result: &mut DiagnosticsResult) {
         )),
         RuntimeStatus::Missing => CheckResult::failed("Visual C++ 2015\u{2013}2022 x86 is missing"),
     };
+}
+
+/// No harmful compatibility setting on our exes, in the current user's or the machine's settings.
+fn check_compatibility_settings(exes: &[PathBuf]) -> CheckResult {
+    use crate::compat_flags::{SystemStore, find};
+    let mut problems = Vec::new();
+    for store in [SystemStore::CURRENT_USER, SystemStore::LOCAL_MACHINE] {
+        for (exe, tokens) in find(&store, exes).unwrap_or_default() {
+            problems.push(format!("{exe}: {}", tokens.join(", ")));
+        }
+    }
+    if problems.is_empty() {
+        CheckResult::passed("No harmful settings")
+    } else {
+        CheckResult::warning(problems.join("; "))
+    }
 }
 
 /// Exists and a probe file can be written.
@@ -636,6 +658,7 @@ mod tests {
         Context {
             game_dir: game.to_path_buf(),
             client_exe: game.join(crate::settings::json::LEGACY_LIVE_EXE),
+            game_exes: Vec::new(),
             client_release: None,
             documents_data: paths.documents_data().to_path_buf(),
             launcher_dir: PathBuf::from(r"C:\Launcher"),
@@ -896,11 +919,20 @@ mod tests {
     #[test]
     fn issue_count_follows_the_csharp_summary() {
         let mut r = DiagnosticsResult::default();
-        // 8 failing or warning local defaults + 3 warning ones, all "not checked", and 9 network.
-        assert_eq!(r.issue_count(), 11 + 9);
+        // 8 failing or warning local defaults + 4 warning ones, all "not checked", and 9 network.
+        assert_eq!(r.issue_count(), 12 + 9);
         r.game_installation = CheckResult::passed("x");
         r.http_success = true;
-        assert_eq!(r.issue_count(), 10 + 8);
+        assert_eq!(r.issue_count(), 11 + 8);
+    }
+
+    #[test]
+    fn the_compatibility_check_passes_when_no_entry_names_our_exes() {
+        let exes = [PathBuf::from(r"C:\Nowhere\genonline_zerohour.exe")];
+        assert_eq!(
+            check_compatibility_settings(&exes),
+            CheckResult::passed("No harmful settings")
+        );
     }
 
     #[tokio::test]

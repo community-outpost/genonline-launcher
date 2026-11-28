@@ -43,6 +43,10 @@ msgid "Community Data Patch"
 msgstr ""
 
 #: src/diagnostics/view.rs
+msgid "Compatibility settings"
+msgstr ""
+
+#: src/diagnostics/view.rs
 msgid "Completed"
 msgstr ""
 

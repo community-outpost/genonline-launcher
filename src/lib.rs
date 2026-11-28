@@ -7,6 +7,7 @@ pub mod anticheat;
 pub mod api;
 pub mod app_state;
 pub mod client_folder;
+pub mod compat_flags;
 pub mod components;
 pub mod config;
 pub mod controlbar;

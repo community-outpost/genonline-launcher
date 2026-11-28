@@ -213,6 +213,10 @@ pub fn rows(result: Option<&DiagnosticsResult>, names: &[String], language: Lang
         tr!(language, "Data path compatibility"),
         &r.path_compatibility,
     );
+    b.check(
+        tr!(language, "Compatibility settings"),
+        &r.compatibility_settings,
+    );
     b.check(tr!(language, "Visual C++ runtime"), &r.visual_cpp_runtime);
 
     b.group(tr!(language, "INTERNET"));
@@ -407,6 +411,7 @@ mod tests {
             map_cache_path: r"C:\Users\Alice\Documents\Data\Maps\MapCache.ini".into(),
             operating_system: CheckResult::passed("Windows"),
             path_compatibility: CheckResult::passed("Compatible path"),
+            compatibility_settings: CheckResult::passed("No harmful settings"),
             visual_cpp_runtime: CheckResult::passed("Installed"),
             dns_success: true,
             dns_addresses: "1.2.3.4".into(),
@@ -498,7 +503,7 @@ mod tests {
                 "CONNECTIVITY"
             ]
         );
-        assert_eq!(rows.len(), 34);
+        assert_eq!(rows.len(), 35);
         assert_eq!(find(&rows, "Download speed").detail, "90.0 Mbps");
         assert_eq!(find(&rows, "Server ping").tone, "green");
         assert_eq!(
@@ -585,7 +590,7 @@ mod tests {
     #[test]
     fn pending_rows_while_running_and_german_text() {
         let pending = rows(None, &[], Language::German);
-        assert_eq!(pending.len(), 34);
+        assert_eq!(pending.len(), 35);
         assert!(
             pending
                 .iter()

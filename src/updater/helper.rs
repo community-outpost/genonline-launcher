@@ -884,6 +884,10 @@ pub trait HelperSystem {
     fn folder_access(&self) -> &dyn crate::acl::FolderAccess {
         &crate::acl::SystemFolderAccess
     }
+    /// The machine-wide compatibility settings the folder access jobs clean (`compat_flags`).
+    fn compat_store(&self) -> &dyn crate::compat_flags::Store {
+        &crate::compat_flags::SystemStore::LOCAL_MACHINE
+    }
     /// `--serve-jobs`: how long to wait for setup to connect, and for each message.
     fn serve_timeouts(&self) -> (std::time::Duration, std::time::Duration) {
         (
@@ -1341,6 +1345,14 @@ fn grant_folder_access_job(
         .map(|candidate| candidate.path)
         .collect();
     result.folders = crate::acl::grant_game_folders(&folders, system.folder_access());
+    if let Some(game) = game {
+        // A failure only logs a warning: the folder access never depends on it.
+        let exes: Vec<PathBuf> = folders
+            .iter()
+            .flat_map(|folder| crate::compat_flags::retail_exes(game, folder))
+            .collect();
+        crate::compat_flags::clean(system.compat_store(), "all users", &exes);
+    }
     for folder in &result.folders {
         log::info(
             AREA,
@@ -2226,6 +2238,39 @@ mod tests {
         records: JobRecords,
         /// Folder access: never the real ACLs; grants are recorded in `calls`.
         access: JobAccess,
+        /// The machine-wide compatibility settings: never the real registry.
+        compat: JobCompat,
+    }
+
+    #[derive(Default)]
+    struct JobCompat {
+        entries: Mutex<Vec<(String, String)>>,
+        fail: bool,
+    }
+
+    impl crate::compat_flags::Store for JobCompat {
+        fn values(&self) -> io::Result<Vec<(String, String)>> {
+            if self.fail {
+                return Err(io::Error::other("denied"));
+            }
+            Ok(self.entries.lock().unwrap().clone())
+        }
+        fn set(&self, name: &str, data: &str) -> io::Result<()> {
+            for entry in self
+                .entries
+                .lock()
+                .unwrap()
+                .iter_mut()
+                .filter(|e| e.0 == name)
+            {
+                entry.1 = data.into();
+            }
+            Ok(())
+        }
+        fn delete(&self, name: &str) -> io::Result<()> {
+            self.entries.lock().unwrap().retain(|e| e.0 != name);
+            Ok(())
+        }
     }
 
     #[derive(Default)]
@@ -2402,6 +2447,9 @@ mod tests {
         }
         fn folder_access(&self) -> &dyn crate::acl::FolderAccess {
             &self.access
+        }
+        fn compat_store(&self) -> &dyn crate::compat_flags::Store {
+            &self.compat
         }
         fn serve_timeouts(&self) -> (std::time::Duration, std::time::Duration) {
             self.timeouts.unwrap_or((
@@ -2652,6 +2700,56 @@ mod tests {
         assert_eq!(report.jobs[0].job, Job::GrantGeneralsFolderAccess);
         assert_eq!(folders(0), [generals]);
         assert_eq!(folders(1), [zero_hour]);
+    }
+
+    /// The folder access job removes the harmful compatibility settings from the exes of its own
+    /// game only, and a store that cannot be read never fails the job.
+    #[test]
+    fn the_folder_access_job_cleans_the_compatibility_settings_of_its_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let staging = job_staging(dir.path(), &[Job::GrantZeroHourFolderAccess]);
+        let zero_hour = game_folder(&dir.path().join("Zero Hour"), "W3DZH.big");
+        let legacy = zero_hour.join("GeneralsOnlineZH_60.exe");
+        let generals_exe = zero_hour
+            .join("genonline")
+            .join("live")
+            .join("genonline_generals.exe");
+        let mut system = JobSystem::new(&staging);
+        system.records.set(
+            Hive::LocalMachine,
+            View::Registry32,
+            ZH_RECORD,
+            "InstallPath",
+            &zero_hour,
+        );
+        system.access.windows = Some(dir.path().join("Windows"));
+        let entry = |path: &Path| {
+            (
+                path.to_string_lossy().into_owned(),
+                "~ RUNASADMIN".to_owned(),
+            )
+        };
+        *system.compat.entries.lock().unwrap() = vec![entry(&legacy), entry(&generals_exe)];
+        let system = system.wired();
+
+        assert_eq!(run_jobs(&staging, None, &system), EXIT_OK);
+        assert_eq!(
+            *system.compat.entries.lock().unwrap(),
+            [entry(&generals_exe)]
+        );
+
+        let mut failing = JobSystem::new(&staging);
+        failing.records.set(
+            Hive::LocalMachine,
+            View::Registry32,
+            ZH_RECORD,
+            "InstallPath",
+            &zero_hour,
+        );
+        failing.access.windows = Some(dir.path().join("Windows"));
+        failing.compat.fail = true;
+        let failing = failing.wired();
+        assert_eq!(run_jobs(&staging, None, &failing), EXIT_OK);
     }
 
     /// A junction named by an `HKLM` record is never granted.

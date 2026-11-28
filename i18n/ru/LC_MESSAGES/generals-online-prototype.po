@@ -45,6 +45,10 @@ msgid "Community Data Patch"
 msgstr "Community Data Patch"
 
 #: src/diagnostics/view.rs
+msgid "Compatibility settings"
+msgstr "Параметры совместимости"
+
+#: src/diagnostics/view.rs
 msgid "Completed"
 msgstr "Завершено"
 

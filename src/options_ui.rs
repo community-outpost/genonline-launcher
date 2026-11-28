@@ -5,7 +5,7 @@
 
 use crate::{About, App, ContentInfo, DiagItem, Diagnostics, Shared, State, set_text};
 use generals_online_prototype::{
-    app_state,
+    app_state, compat_flags,
     diagnostics::{
         self, Context, DiagnosticsResult, net::Endpoints, report, system::SystemMachine, view,
     },
@@ -359,7 +359,7 @@ pub fn opened(ui: &App, state: &State) {
 /// folder.
 fn diagnostics_context(shared: &Shared) -> Context {
     let paths = &shared.paths;
-    let (client_exe, client_release, settings_json) = match &shared.launcher {
+    let (client_exe, client_release, settings_json, game_exes) = match &shared.launcher {
         Some(launcher) => {
             let new = matches!(
                 launcher.play_client(paths),
@@ -373,12 +373,14 @@ fn diagnostics_context(shared: &Shared) -> Context {
                 } else {
                     paths.settings_json()
                 },
+                compat_flags::user_exes(paths, launcher.game, launcher.retail_dir()),
             )
         }
         None => (
             game_folder(shared).join(generals_online_prototype::settings::json::LEGACY_LIVE_EXE),
             None,
             paths.settings_json(),
+            Vec::new(),
         ),
     };
     Context {
@@ -386,6 +388,7 @@ fn diagnostics_context(shared: &Shared) -> Context {
             .parent()
             .map_or_else(|| game_folder(shared), Path::to_path_buf),
         client_exe,
+        game_exes,
         client_release,
         documents_data: crate::game_paths(shared).documents_data().to_path_buf(),
         launcher_dir: shared.options.launcher_dir.clone(),
