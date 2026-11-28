@@ -195,6 +195,13 @@ fn play(ui: &App, state: &State, index: i32) {
     let Some(target) = shown_replay(index) else {
         return;
     };
+    {
+        let mut s = state.borrow_mut();
+        let s = &mut *s;
+        if let Some(launcher) = s.launcher.as_mut() {
+            launcher.reread_options(&s.paths, &s.game_args);
+        }
+    }
     let result = {
         let s = state.borrow();
         let Some(launcher) = s.launcher.as_ref() else {

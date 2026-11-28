@@ -1244,6 +1244,21 @@ pub struct LauncherState {
     pub new_on_live: Vec<Game>,
 }
 
+fn resolve_options(
+    launcher: &LauncherSettingsFile,
+    paths: &AppPaths,
+    args: &[OsString],
+) -> LaunchOptions {
+    let ini = match IniDocument::read(&paths.options_ini()) {
+        Ok(document) => document.values(),
+        Err(error) => {
+            log::warning("Settings", &format!("Options.ini is unreadable: {error}"));
+            Default::default()
+        }
+    };
+    LaunchOptions::resolve(launcher, &ini, display::native_resolution, args)
+}
+
 impl LauncherState {
     /// The first load of the home (spec 13.3): create `GeneralsOnlineData`, load or create
     /// launcher.json, apply the Options.ini resolution and the command-line overrides. Problems
@@ -1267,14 +1282,7 @@ impl LauncherState {
                 LauncherSettingsFile::default()
             }
         };
-        let ini = match IniDocument::read(&paths.options_ini()) {
-            Ok(document) => document.values(),
-            Err(error) => {
-                log::warning("Settings", &format!("Options.ini is unreadable: {error}"));
-                Default::default()
-            }
-        };
-        let options = LaunchOptions::resolve(&launcher, &ini, display::native_resolution, args);
+        let options = resolve_options(&launcher, paths, args);
         Self {
             game: Game::ZeroHour,
             game_dir,
@@ -1284,6 +1292,12 @@ impl LauncherState {
             delivery: false,
             new_on_live: Vec::new(),
         }
+    }
+
+    /// Resolves the launch options again from the Options.ini of the game of the rail, because
+    /// the game reads the command line after Options.ini and a stale resolution overrides it.
+    pub fn reread_options(&mut self, paths: &AppPaths, args: &[OsString]) {
+        self.options = resolve_options(&self.launcher, &paths.for_game(self.game), args);
     }
 
     /// The game of the rail can be played. With delivery the live channel is the legacy Zero Hour
@@ -3090,6 +3104,48 @@ mod tests {
             !monitor.poll().running(),
             "three quiet polls end the session"
         );
+    }
+
+    fn resolution_args(plan: &LaunchPlan) -> (String, String) {
+        let value = |flag: &str| {
+            let index = plan.args.iter().position(|a| a == flag).unwrap();
+            plan.args[index + 1].to_string_lossy().into_owned()
+        };
+        (value("-xres"), value("-yres"))
+    }
+
+    #[test]
+    fn a_launch_after_options_ini_changed_passes_the_new_resolution() {
+        let game = game();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let client = paths.local_root().join("zerohour").join("live");
+        fs::create_dir_all(&client).unwrap();
+        fs::write(client.join("genonline_zerohour.exe"), "inert").unwrap();
+        fs::create_dir_all(paths.documents_data()).unwrap();
+        fs::write(paths.options_ini(), "Resolution = 1600 900\r\n").unwrap();
+        let mut state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
+        fs::write(paths.options_ini(), "Resolution = 1920 1080\r\n").unwrap();
+        state.reread_options(&paths, &[]);
+        let plan = state.plan_route(&paths, &[], false, true).unwrap();
+        assert_eq!(resolution_args(&plan), ("1920".into(), "1080".into()));
+        assert_eq!((state.options.width, state.options.height), (1920, 1080));
+    }
+
+    #[test]
+    fn the_generals_selection_launches_with_the_generals_options_ini() {
+        let game = game();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let generals = paths.for_game(Game::Generals);
+        fs::create_dir_all(paths.documents_data()).unwrap();
+        fs::create_dir_all(generals.documents_data()).unwrap();
+        fs::write(paths.options_ini(), "Resolution = 1600 900\r\n").unwrap();
+        fs::write(generals.options_ini(), "Resolution = 1280 720\r\n").unwrap();
+        let mut state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
+        state.game = Game::Generals;
+        state.reread_options(&paths, &[]);
+        assert_eq!((state.options.width, state.options.height), (1280, 720));
     }
 
     #[test]

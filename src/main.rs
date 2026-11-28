@@ -3904,6 +3904,13 @@ fn eac_ready(shared: &Shared) -> bool {
 
 /// Starts the game (Play, Play offline, Play anyway).
 fn launch_game(ui: &App, shared: &State) {
+    {
+        let mut s = shared.borrow_mut();
+        let s = &mut *s;
+        if let Some(launcher) = s.launcher.as_mut() {
+            launcher.reread_options(&s.paths, &s.game_args);
+        }
+    }
     let outcome = {
         let s = shared.borrow();
         let language = s.session.language;
