@@ -2230,6 +2230,10 @@ msgid "Chat"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
+msgid "Chat filter"
+msgstr ""
+
+#: ui/screens/settings-tabs.slint
 msgid "Chat message duration"
 msgstr ""
 
@@ -2286,6 +2290,10 @@ msgid "Extra ground lighting"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
+msgid "Extreme only"
+msgstr ""
+
+#: ui/screens/settings-tabs.slint
 msgid "Frame rate"
 msgstr ""
 
@@ -2323,6 +2331,10 @@ msgstr ""
 
 #: ui/screens/settings-tabs.slint
 msgid "Heat effects"
+msgstr ""
+
+#: ui/screens/settings-tabs.slint
+msgid "Hides offensive words in messages from other players"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
@@ -2586,7 +2598,15 @@ msgid "Soundtrack and menu music"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint
+msgid "Standard"
+msgstr ""
+
+#: ui/screens/settings-tabs.slint
 msgid "Statistics font size"
+msgstr ""
+
+#: ui/screens/settings-tabs.slint
+msgid "Strict"
 msgstr ""
 
 #: ui/screens/settings-tabs.slint

@@ -99,7 +99,7 @@ fn ids_are_unique_and_slots_follow_declaration_order() {
     names.sort_unstable();
     names.dedup();
     assert_eq!(names.len(), Id::ALL.len());
-    assert_eq!(Id::ALL.len(), 59);
+    assert_eq!(Id::ALL.len(), 60);
     assert_eq!(Id::from_name("Nope"), None);
 }
 

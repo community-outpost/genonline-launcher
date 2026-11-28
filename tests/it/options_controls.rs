@@ -182,14 +182,14 @@ fn options_controls_report_edits() {
     log.borrow_mut().clear();
     open(&app, 3, &model());
     // "In game" column of "Friend comes online" (checked by default).
-    click(&app, 1130., 249.);
+    click(&app, 1130., 309.);
     assert_eq!(
         *log.borrow(),
         ["check FriendOnlineInGame=false"],
         "{:?}",
         log.borrow()
     );
-    click(&app, 1130., 249.);
+    click(&app, 1130., 309.);
     assert_eq!(
         log.borrow().last().map(String::as_str),
         Some("check FriendOnlineInGame=false"),
@@ -336,8 +336,8 @@ fn options_controls_report_edits() {
     // Social: the "In game" column is the right one of the pair (x 158), "In menus" the left one.
     log.borrow_mut().clear();
     open(&app, 3, &model());
-    click(&app, 158., 249.);
-    click(&app, 74., 249.);
+    click(&app, 158., 309.);
+    click(&app, 74., 309.);
     assert_eq!(
         *log.borrow(),
         [

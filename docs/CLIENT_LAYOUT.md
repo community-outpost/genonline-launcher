@@ -151,6 +151,7 @@ Everything is under `v1/` of the content hosts (`content_sources.base_urls`). Ev
 | Min camera height | `camera.min_height` | `camera.min_height` | |
 | Camera movement | | `camera.move_speed_ratio` (fixed 1.6) | `ScrollFactor` (10 to 1000, slider 10 to 145) |
 | Chat fade out seconds | `chat.duration_seconds_until_fade_out` | same | |
+| Chat filter (Off, Extreme only, Standard, Strict) | `chat.filter_level` (`off`, `extreme`, `standard`, `strict`, Standard when missing or unknown), also read and written when the page shows the legacy client | | |
 | Limit framerate, FPS limit | `render.limit_framerate`, `render.fps_limit` | same | |
 | Eight friend and request notifications | `social.notification_*` | same | |
 | Observer stats and notification font size, three notification flags | `observer.stats_font_size`, `notification_font_size`, `notification_special_power_usage`, `notification_special_power_purchase`, `notification_milestone` | | `ObserverStatsFontSize`, `ObserverNotificationFontSize`, `ObserverNotificationSpecialPowerUsage`, `ObserverNotificationSpecialPowerPurchase`, `ObserverNotificationMilestone` |

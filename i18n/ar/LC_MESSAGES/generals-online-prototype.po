@@ -2259,6 +2259,10 @@ msgid "Chat"
 msgstr "الدردشة"
 
 #: ui/screens/settings-tabs.slint
+msgid "Chat filter"
+msgstr "مرشح الدردشة"
+
+#: ui/screens/settings-tabs.slint
 msgid "Chat message duration"
 msgstr "مدة رسائل الدردشة"
 
@@ -2315,6 +2319,10 @@ msgid "Extra ground lighting"
 msgstr "إضاءة إضافية للأرض"
 
 #: ui/screens/settings-tabs.slint
+msgid "Extreme only"
+msgstr "الشديدة فقط"
+
+#: ui/screens/settings-tabs.slint
 msgid "Frame rate"
 msgstr "معدل الإطارات"
 
@@ -2353,6 +2361,10 @@ msgstr "جودة الرسومات"
 #: ui/screens/settings-tabs.slint
 msgid "Heat effects"
 msgstr "تأثيرات الحرارة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Hides offensive words in messages from other players"
+msgstr "يخفي الكلمات المسيئة في رسائل اللاعبين الآخرين"
 
 #: ui/screens/settings-tabs.slint
 msgid "High"
@@ -2615,8 +2627,16 @@ msgid "Soundtrack and menu music"
 msgstr "الموسيقى التصويرية وموسيقى القوائم"
 
 #: ui/screens/settings-tabs.slint
+msgid "Standard"
+msgstr "عادي"
+
+#: ui/screens/settings-tabs.slint
 msgid "Statistics font size"
 msgstr "حجم خط الإحصاءات"
+
+#: ui/screens/settings-tabs.slint
+msgid "Strict"
+msgstr "صارم"
 
 #: ui/screens/settings-tabs.slint
 msgid "System-time font size"

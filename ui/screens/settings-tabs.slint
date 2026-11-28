@@ -522,7 +522,6 @@ export component SocialTab inherits Page {
     Section {
         title: @tr("Chat");
         NumberRow {
-            last: true;
             label: @tr("Chat message duration");
             hint: @tr("How long messages stay on screen");
             control-width: 100px;
@@ -530,6 +529,15 @@ export component SocialTab inherits Page {
             suffix: @tr("sec");
             edited(t) => { Prefs.set-text("ChatDuration", t); }
             committed => { Prefs.commit-text("ChatDuration"); }
+        }
+        SelectRow {
+            last: true;
+            label: @tr("Chat filter");
+            hint: @tr("Hides offensive words in messages from other players");
+            control-width: 190px;
+            options: [@tr("Off"), @tr("Extreme only"), @tr("Standard"), @tr("Strict")];
+            index: Prefs.v.chat-filter;
+            selected(i) => { Prefs.set-choice("ChatFilter", i); }
         }
     }
     Section {

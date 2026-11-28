@@ -149,6 +149,7 @@ controls! {
     TransactionVolume, Audio, digits("0");
 
     ChatDuration, Social, digits("30");
+    ChatFilter, Social, Kind::Choice("standard");
     FriendOnlineInGame, Social, Kind::Check(true);
     FriendOnlineInMenus, Social, Kind::Check(true);
     FriendOfflineInGame, Social, Kind::Check(true);
@@ -197,6 +198,9 @@ pub const PROFILES: [&str; 5] = ["Low", "Medium", "High", "VeryHigh", "Custom"];
 pub const ANTI_ALIASING: [&str; 4] = ["0", "2", "4", "8"];
 /// Texture resolution tags in combo order (High, Medium, Low).
 pub const TEXTURES: [&str; 3] = ["0", "1", "2"];
+/// The `chat.filter_level` values of settings.client.json in combo order (Off, Extreme only,
+/// Standard, Strict).
+pub const CHAT_FILTERS: [&str; 4] = ["off", "extreme", "standard", "strict"];
 
 /// `GraphicsPreset`: TextureReduction, particle count and the ten effect toggles in the order
 /// shadow volumes, shadow decals, cloud map, light map, soft water, building occlusion, trees,
@@ -727,6 +731,7 @@ impl OptionsModel {
             Id::DetailProfile => PROFILES.iter().position(|p| p.eq_ignore_ascii_case(tag)),
             Id::AntiAliasing => ANTI_ALIASING.iter().position(|p| *p == tag),
             Id::TextureResolution => TEXTURES.iter().position(|p| *p == tag),
+            Id::ChatFilter => CHAT_FILTERS.iter().position(|p| *p == tag),
             _ => None,
         }
         .unwrap_or(0)
@@ -792,6 +797,7 @@ impl OptionsModel {
             Id::DetailProfile => PROFILES.get(item).map(|t| (*t).to_owned()),
             Id::AntiAliasing => ANTI_ALIASING.get(item).map(|t| (*t).to_owned()),
             Id::TextureResolution => TEXTURES.get(item).map(|t| (*t).to_owned()),
+            Id::ChatFilter => CHAT_FILTERS.get(item).map(|t| (*t).to_owned()),
             _ => None,
         };
         let Some(tag) = tag else { return };
@@ -1115,6 +1121,10 @@ impl OptionsModel {
                 &["chat", "duration_seconds_until_fade_out"],
                 number(Id::ChatDuration, 30),
             ),
+            (
+                &["chat", "filter_level"],
+                Json::from(self.text(Id::ChatFilter)),
+            ),
             (&["render", "limit_framerate"], flag(Id::LimitFramerate)),
             (&["render", "fps_limit"], number(Id::FpsLimit, 60)),
             (
@@ -1202,7 +1212,20 @@ impl OptionsModel {
         self.loaded = self.current.clone();
     }
 
-    /// "Apply": `RestoreRequiredDefaults`, then launcher.json, settings.json and Options.ini, each
+    /// Takes `chat.filter_level` from settings.client.json. A missing or unknown level shows
+    /// Standard, the level the game uses then.
+    fn read_client_chat_filter(&mut self, root: &serde_json::Value) {
+        let level = root
+            .pointer("/chat/filter_level")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|level| CHAT_FILTERS.iter().find(|tag| **tag == level))
+            .copied()
+            .unwrap_or("standard");
+        self.put_text(Id::ChatFilter, level.to_owned());
+        self.loaded = self.current.clone();
+    }
+
+    /// "Apply":`RestoreRequiredDefaults`, then launcher.json, settings.json and Options.ini, each
     /// atomically. Both JSON files are read before anything is written, so an unreadable one
     /// stops the save with nothing changed. On success the page becomes the new baseline.
     pub fn apply(
@@ -1368,13 +1391,18 @@ pub fn load_from_files(
         }
     };
     let mut model = OptionsModel::load(settings.as_ref(), &ini, launch, display);
-    if files.read_client
-        && files.client_json.is_some()
-        && let Some(root) = std::fs::read(path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+    if let Some(root) = files
+        .client_json
+        .as_ref()
+        .and_then(|client| std::fs::read(client).ok())
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
     {
-        model.read_client_observer(&root);
+        if files.read_client {
+            model.read_client_observer(&root);
+        }
+        // Only the new client has a chat filter, so the legacy page shows its level too and an
+        // apply keeps it.
+        model.read_client_chat_filter(&root);
     }
     (model, problems)
 }
@@ -1446,6 +1474,7 @@ macro_rules! pref_values {
             voice: t(Id::VoiceVolume),
             transaction: t(Id::TransactionVolume),
             chat_duration: t(Id::ChatDuration),
+            chat_filter: i(Id::ChatFilter),
             friend_online_game: c(Id::FriendOnlineInGame),
             friend_online_menus: c(Id::FriendOnlineInMenus),
             friend_offline_game: c(Id::FriendOfflineInGame),

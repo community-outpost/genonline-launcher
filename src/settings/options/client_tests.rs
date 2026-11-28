@@ -360,3 +360,48 @@ fn an_apply_without_changes_rewrites_neither_client_file() {
         "{after}"
     );
 }
+
+#[test]
+fn the_chat_filter_level_is_read_from_and_saved_to_the_client_file() {
+    let sandbox = sandbox(true);
+    assert_eq!(load(&sandbox).text(Id::ChatFilter), "standard");
+    fs::write(
+        client_path(&sandbox),
+        r#"{"schema_version":1,"chat":{"filter_level":"strict"}}"#,
+    )
+    .unwrap();
+    let mut model = load(&sandbox);
+    assert_eq!(model.choice_index(Id::ChatFilter), 3);
+    model.set_choice(Id::ChatFilter, 1);
+    assert!(model.page_changed(Page::Social));
+    model.apply(&sandbox.files, None).unwrap();
+    let after: serde_json::Value =
+        serde_json::from_slice(&fs::read(client_path(&sandbox)).unwrap()).unwrap();
+    assert_eq!(after["chat"]["filter_level"], "extreme");
+
+    fs::write(
+        client_path(&sandbox),
+        r#"{"schema_version":1,"chat":{"filter_level":"loud"}}"#,
+    )
+    .unwrap();
+    assert_eq!(load(&sandbox).text(Id::ChatFilter), "standard");
+}
+
+/// The legacy client has no chat filter, so its page still shows the level of the new client
+/// and an apply does not reset it.
+#[test]
+fn the_legacy_page_keeps_the_chat_filter_level_of_the_client_file() {
+    let sandbox = sandbox(false);
+    fs::write(
+        client_path(&sandbox),
+        r#"{"schema_version":1,"chat":{"filter_level":"off"}}"#,
+    )
+    .unwrap();
+    let mut model = load(&sandbox);
+    assert_eq!(model.choice_index(Id::ChatFilter), 0);
+    model.set_text(Id::MinCameraHeight, "120");
+    model.apply(&sandbox.files, None).unwrap();
+    let after: serde_json::Value =
+        serde_json::from_slice(&fs::read(client_path(&sandbox)).unwrap()).unwrap();
+    assert_eq!(after["chat"]["filter_level"], "off");
+}

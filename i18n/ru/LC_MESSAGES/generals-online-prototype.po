@@ -2238,6 +2238,10 @@ msgid "Chat"
 msgstr "Чат"
 
 #: ui/screens/settings-tabs.slint
+msgid "Chat filter"
+msgstr "Фильтр чата"
+
+#: ui/screens/settings-tabs.slint
 msgid "Chat message duration"
 msgstr "Время показа сообщений чата"
 
@@ -2294,6 +2298,10 @@ msgid "Extra ground lighting"
 msgstr "Дополнительное освещение земли"
 
 #: ui/screens/settings-tabs.slint
+msgid "Extreme only"
+msgstr "Только крайние"
+
+#: ui/screens/settings-tabs.slint
 msgid "Frame rate"
 msgstr "Частота кадров"
 
@@ -2332,6 +2340,10 @@ msgstr "Качество графики"
 #: ui/screens/settings-tabs.slint
 msgid "Heat effects"
 msgstr "Эффекты жара"
+
+#: ui/screens/settings-tabs.slint
+msgid "Hides offensive words in messages from other players"
+msgstr "Скрывает оскорбительные слова в сообщениях других игроков"
 
 #: ui/screens/settings-tabs.slint
 msgid "High"
@@ -2594,8 +2606,16 @@ msgid "Soundtrack and menu music"
 msgstr "Саундтрек и музыка меню"
 
 #: ui/screens/settings-tabs.slint
+msgid "Standard"
+msgstr "Обычный"
+
+#: ui/screens/settings-tabs.slint
 msgid "Statistics font size"
 msgstr "Размер шрифта статистики"
+
+#: ui/screens/settings-tabs.slint
+msgid "Strict"
+msgstr "Строгий"
 
 #: ui/screens/settings-tabs.slint
 msgid "System-time font size"
