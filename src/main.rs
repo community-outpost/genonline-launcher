@@ -2533,6 +2533,38 @@ fn save_anticheat_provider(paths: &AppPaths, provider: &str) -> Result<ClientSav
     }))
 }
 
+/// Options' anti-cheat pick of `provider` while the home shows `shown`. `None` when there is
+/// nothing to save.
+fn pick_anticheat(
+    paths: &AppPaths,
+    provider: &str,
+    shown: &str,
+    new_client: bool,
+) -> Option<Result<ClientSave, SettingsError>> {
+    // Play reads client.json and the start-up sync copies settings.json into it, so the new client
+    // saves the shown provider again while either file disagrees.
+    if provider.eq_ignore_ascii_case(shown)
+        && (!new_client || anticheat_files_agree(paths, provider))
+    {
+        return None;
+    }
+    Some(save_anticheat_provider(paths, provider))
+}
+
+/// settings.json and client.json both record `provider` as the anti-cheat.
+fn anticheat_files_agree(paths: &AppPaths, provider: &str) -> bool {
+    let easy = settings::json::is_easy_anticheat_value(provider);
+    let legacy = GameSettingsFile::try_load(&paths.settings_json())
+        .ok()
+        .flatten()
+        .map(|settings| settings.plugins.anticheat)
+        .filter(|recorded| !recorded.trim().is_empty());
+    legacy.is_some_and(|recorded| settings::json::is_easy_anticheat_value(&recorded) == easy)
+        && settings::json::is_easy_anticheat_value(&settings::client::read_client_anticheat(
+            &paths.client_json(),
+        )) == easy
+}
+
 /// How an Options save to client.json ended (S7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ClientSave {
@@ -3795,7 +3827,7 @@ fn wire_launcher(ui: &App, state: &State) {
     ui.global::<ContentInfo>()
         .on_anticheat_selected(move |index| {
             let Some(ui) = weak.upgrade() else { return };
-            let (provider, paths, language) = {
+            let (provider, shown, new_client, paths, language) = {
                 let s = shared.borrow();
                 let Some(home) = &s.home else { return };
                 let Some(provider) = usize::try_from(index)
@@ -3804,12 +3836,22 @@ fn wire_launcher(ui: &App, state: &State) {
                 else {
                     return;
                 };
-                if provider.eq_ignore_ascii_case(&home.anticheat_provider) {
-                    return;
-                }
-                (provider, s.paths.clone(), s.session.language)
+                let new_client = s
+                    .launcher
+                    .as_ref()
+                    .is_some_and(|launcher| launcher.runs_new_client(&s.paths));
+                (
+                    provider,
+                    home.anticheat_provider.clone(),
+                    new_client,
+                    s.paths.clone(),
+                    s.session.language,
+                )
             };
-            match save_anticheat_provider(&paths, provider) {
+            let Some(saved) = pick_anticheat(&paths, provider, &shown, new_client) else {
+                return;
+            };
+            match saved {
                 Ok(outcome) => {
                     log::info("Settings", &format!("Anti-cheat provider: {provider}"));
                     ui.global::<ContentInfo>()
@@ -4140,6 +4182,50 @@ mod tests {
         std::fs::remove_dir_all(&plugin).unwrap();
         assert!(!client_plugins_at_start(&paths, &client, || false));
         assert_eq!(plugins(), serde_json::json!([]));
+    }
+
+    /// Report 2: picking the Easy Anti-Cheat the home shows still saves it when a file lacks it, so
+    /// Play starts the protected exe and the start-up sync keeps it.
+    #[test]
+    fn picking_the_shown_easy_anticheat_saves_it_where_a_file_lacks_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(dir.path());
+        std::fs::create_dir_all(paths.client_json().parent().unwrap()).unwrap();
+        let client_eos = |paths: &AppPaths| {
+            settings::client::read_client_anticheat(&paths.client_json())
+                .eq_ignore_ascii_case(settings::json::ANTICHEAT_EOS)
+        };
+        let legacy = |paths: &AppPaths| {
+            GameSettingsFile::try_load(&paths.settings_json())
+                .unwrap()
+                .unwrap()
+                .plugins
+                .anticheat
+        };
+
+        // client.json lacks it: Play would start the plain exe.
+        GameSettingsFile::update(&paths.settings_json(), |settings| {
+            settings.plugins.anticheat = "easyanticheat".into();
+        })
+        .unwrap();
+        assert!(!client_eos(&paths));
+        assert!(pick_anticheat(&paths, "easyanticheat", "easyanticheat", true).is_some());
+        assert!(client_eos(&paths));
+
+        // settings.json lacks it: the next start-up sync would clear it from client.json.
+        GameSettingsFile::update(&paths.settings_json(), |settings| {
+            settings.plugins.anticheat = "goanticheat".into();
+        })
+        .unwrap();
+        assert!(pick_anticheat(&paths, "easyanticheat", "easyanticheat", true).is_some());
+        assert_eq!(legacy(&paths), "easyanticheat");
+
+        // Both files agree: nothing to save.
+        assert!(pick_anticheat(&paths, "easyanticheat", "easyanticheat", true).is_none());
+        // The legacy client keeps returning early on the shown provider.
+        std::fs::write(paths.client_json(), r#"{"schema_version":1,"plugins":[]}"#).unwrap();
+        assert!(pick_anticheat(&paths, "easyanticheat", "easyanticheat", false).is_none());
+        assert!(!client_eos(&paths));
     }
 
     /// Options' provider pick reaches both clients: settings.json `plugins.anticheat` (legacy) and

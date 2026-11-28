@@ -1781,7 +1781,19 @@ pub fn gather_home(
         .then(|| installed_client(paths, game, game_dir, channel))
         .flatten();
     let anticheat_dir = client.clone().unwrap_or_else(|| game_dir.to_path_buf());
-    let provider = anticheat::resolve(&anticheat_dir, configured.as_deref());
+    // The new client shows the provider of client.json because Play picks its exe from it.
+    let provider = if client.is_some() {
+        if crate::settings::json::is_easy_anticheat_value(&read_client_anticheat(
+            &paths.client_json(),
+        )) {
+            crate::settings::json::ANTICHEAT_EASY
+        } else {
+            crate::settings::json::ANTICHEAT_GENERALS_ONLINE
+        }
+        .to_owned()
+    } else {
+        anticheat::resolve(&anticheat_dir, configured.as_deref())
+    };
     let available = anticheat::is_available(&anticheat_dir, &provider);
     let eos_p2p = crate::settings::client::eos_p2p_effective(
         &provider,
@@ -3498,6 +3510,49 @@ mod tests {
         );
         assert_eq!(home.anticheat_provider, "easyanticheat");
         assert!(home.eos_p2p);
+    }
+
+    /// Report 2: an upgrade with no recorded choice leaves client.json without a provider, so Play
+    /// starts the plain exe while the EOS plugin folder made the home show Easy Anti-Cheat.
+    #[test]
+    fn an_upgraded_install_with_no_recorded_choice_shows_what_play_starts() {
+        let game = game();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let client = paths.local_root().join("zerohour").join("live");
+        let plugin = client.join("plugins").join("genonline_eos");
+        fs::create_dir_all(&plugin).unwrap();
+        fs::write(client.join(Game::ZeroHour.client_exe()), "inert").unwrap();
+        fs::write(plugin.join("genonline_eos.dll"), "inert").unwrap();
+        fs::write(plugin.join("plugin.manifest"), "inert").unwrap();
+        let home = || {
+            gather_home(
+                &paths,
+                &updater(),
+                Game::ZeroHour,
+                game.path(),
+                &ClientsConfig::default(),
+                false,
+                true,
+            )
+        };
+
+        let shown = home();
+        assert_eq!(shown.anticheat_provider, "goanticheat");
+        assert_eq!(shown.eac_launcher, None);
+
+        // settings.json names Easy Anti-Cheat but client.json, which Play reads, does not.
+        let mut settings = GameSettingsFile::default();
+        settings.plugins.anticheat = "easyanticheat".into();
+        fs::create_dir_all(paths.settings_json().parent().unwrap()).unwrap();
+        fs::write(paths.settings_json(), settings.to_pretty_json()).unwrap();
+        assert_eq!(home().anticheat_provider, "goanticheat");
+
+        crate::settings::client::save_client_anticheat(&paths.client_json(), "easyanticheat")
+            .unwrap();
+        let shown = home();
+        assert_eq!(shown.anticheat_provider, "easyanticheat");
+        assert!(shown.eac_launcher.is_some());
     }
 
     /// A game folder with a client in `live` whose baseline pack is in place, and a custom folder
