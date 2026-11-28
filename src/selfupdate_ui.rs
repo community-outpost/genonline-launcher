@@ -5,17 +5,16 @@
 //! is blocked. All blocking work runs on the tokio blocking pool; results return through
 //! `slint::spawn_local`.
 
-use crate::{App, Shared, State, dispatch, set_text};
+use crate::{App, State, dispatch};
 use generals_online_prototype::{
     config::UpdaterSettings,
     log,
-    main_page::{Event, LauncherStage, LauncherUpdate},
+    main_page::Event,
     paths::AppPaths,
     process,
     selfupdate::{
-        self, AREA, Notice, Release, SelfUpdateClient, SelfUpdateConfig, SelfUpdateError, Version,
+        self, AREA, Release, SelfUpdateClient, SelfUpdateConfig, SelfUpdateError, Version,
     },
-    text,
     updater::Progress,
 };
 use slint::ComponentHandle;
@@ -64,45 +63,6 @@ impl SelfUpdateState {
             release: None,
         }
     }
-}
-
-/// The hero notice for the launcher update state of the page.
-fn notice(launcher: &LauncherUpdate) -> Notice {
-    match launcher {
-        LauncherUpdate::Required(version) => Notice::Available(*version),
-        LauncherUpdate::Updating {
-            version,
-            stage: LauncherStage::Downloading { received, total },
-        } => Notice::Downloading {
-            version: *version,
-            percent: u32::try_from((received.saturating_mul(100) / (*total).max(1)).min(100))
-                .unwrap_or(100),
-        },
-        LauncherUpdate::Updating {
-            version,
-            stage: LauncherStage::Verifying,
-        } => Notice::Verifying(*version),
-        LauncherUpdate::Updating {
-            version,
-            stage: LauncherStage::Restarting,
-        } => Notice::Starting(*version),
-        LauncherUpdate::Failed { version, .. } => Notice::Failed(*version),
-        LauncherUpdate::Idle
-        | LauncherUpdate::Checking
-        | LauncherUpdate::UpToDate
-        | LauncherUpdate::Unavailable => Notice::None,
-    }
-}
-
-/// Maps the launcher update state onto the hero notice. A click (an offer or a retry) is the
-/// same as the primary button's "Update launcher" / "Retry launcher update".
-pub fn apply(ui: &App, shared: &Shared) {
-    let notice = notice(&shared.page.launcher);
-    ui.set_launcher_update_text(set_text(text::launcher_update_notice(
-        &notice,
-        shared.session.language,
-    )));
-    ui.set_launcher_update_enabled(notice.clickable() && !shared.page.game_running);
 }
 
 /// The previous run's replacing copy left a result: a success is only logged, a failure is shown

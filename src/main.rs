@@ -662,7 +662,6 @@ fn apply_page(ui: &App, shared: &Shared) {
     ui.set_net_detail(set_text(detail));
     ui.set_net_status(set_text(status));
     ui.set_net_tone(tone.into());
-    selfupdate_ui::apply(ui, shared);
     apply_runtime(ui, shared);
 }
 
@@ -3801,13 +3800,6 @@ fn wire_launcher(ui: &App, state: &State) {
     ui.on_eac_action(move || {
         if let Some(ui) = weak.upgrade() {
             spawn_eac_install(&ui, &shared);
-        }
-    });
-
-    let (weak, shared) = (ui.as_weak(), state.clone());
-    ui.on_launcher_update(move || {
-        if let Some(ui) = weak.upgrade() {
-            dispatch(&ui, &shared, Event::LauncherUpdateRequested);
         }
     });
 

@@ -397,9 +397,7 @@ component LivePill inherits Rectangle {
     }
 }
 
-// Launcher self-update notice, top right of the hero: "Launcher update 1.0.14 available ·
-// Restart to update" (clickable), then the download progress. Never shown while the game runs.
-// "Join us on Discord" in the radar side's bottom end corner of the home.
+// "Join us on Discord" in the radar side's top end corner of the home.
 component DiscordPill inherits Rectangle {
     callback clicked();
     width: row.preferred-width + 28px;
@@ -1136,9 +1134,6 @@ export component LauncherScreen inherits FocusScope {
     in property <bool> patch-notes-available;
     // The release the patch notes describe ("What's new in <release>").
     in property <string> patch-notes-release;
-    // Launcher self-update notice (empty hides it) and whether a click starts the update.
-    in property <string> launcher-update-text;
-    in property <bool> launcher-update-enabled;
     // The task list: what installs and downloads now, the progress of the first task for the ring of
     // the Tasks button (below 0: nothing runs), and whether the list is open.
     in property <[TaskRow]> tasks;
@@ -1161,7 +1156,6 @@ export component LauncherScreen inherits FocusScope {
     callback options-opened();
     callback eac-action();
     callback status-link();
-    callback launcher-update();
 
     init => { root.focus(); }
     changed launcher-view => {
@@ -1334,8 +1328,8 @@ export component LauncherScreen inherits FocusScope {
     }
 
     // Hero: the Zero Hour key art faded under the radar, the column at the start edge (name, live
-    // pill, notice area, client selector and the primary button), the tabs on its top edge, Discord
-    // and the launcher update in the radar side's top corners.
+    // pill, notice area, client selector and the primary button), the tabs on its top edge and Discord
+    // in the radar side's top end corner.
     if root.home: hero := Rectangle {
         x: root.content-x;
         width: root.content-width;

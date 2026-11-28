@@ -883,6 +883,10 @@ msgid "Restarting to update the launcher…"
 msgstr "جارٍ إعادة التشغيل لتحديث المشغّل…"
 
 #: src/text.rs
+msgid "Restarting…"
+msgstr "جارٍ إعادة التشغيل…"
+
+#: src/text.rs
 msgid "Restore"
 msgstr "استعادة"
 

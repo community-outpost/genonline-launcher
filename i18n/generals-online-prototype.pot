@@ -866,6 +866,10 @@ msgid "Restarting to update the launcher…"
 msgstr ""
 
 #: src/text.rs
+msgid "Restarting…"
+msgstr ""
+
+#: src/text.rs
 msgid "Restore"
 msgstr ""
 

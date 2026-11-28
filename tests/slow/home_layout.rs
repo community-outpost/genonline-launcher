@@ -318,6 +318,20 @@ fn check(
             }
         }
     }
+    match ElementHandle::find_by_element_id(app, "LauncherScreen::discord")
+        .map(|e| Rect::of(&e))
+        .collect::<Vec<Rect>>()
+        .as_slice()
+    {
+        [discord] => {
+            for (label, rect) in &state_texts {
+                if rect.overlaps(*discord) {
+                    fail(format!("{label:?} overlaps the Discord link: {rect:?}"));
+                }
+            }
+        }
+        other => fail(format!("expected one Discord link, found {}", other.len())),
+    }
 
     // No install status lines (22 px buttons) anywhere on the hero: problems are the notice's job.
     let rows = ElementQuery::from_root(app)

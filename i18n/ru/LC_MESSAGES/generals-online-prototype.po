@@ -871,6 +871,10 @@ msgid "Restarting to update the launcher…"
 msgstr "Перезапуск для обновления лаунчера…"
 
 #: src/text.rs
+msgid "Restarting…"
+msgstr "Перезапуск…"
+
+#: src/text.rs
 msgid "Restore"
 msgstr "Восстановить"
 

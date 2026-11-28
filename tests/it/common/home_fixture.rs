@@ -324,6 +324,7 @@ pub struct HomeFixture {
     pub test_client: bool,
     /// The online client is installed (its release shows in the version picker).
     pub client_installed: bool,
+    /// The launcher update, driven through the real reducer (`Notice::None`: the launcher is current).
     pub launcher_update: Notice,
     /// The patch notes feature switch forced on.
     pub patch_notes: bool,
@@ -414,7 +415,39 @@ impl HomeFixture {
     }
 }
 
-/// Sets the launcher home of `app` (status list, notice, play bar, live pill, hero notices) and
+/// The launcher release check found `notice`'s version and the update went as far as `notice`.
+fn drive_launcher_update(page: &mut MainPage, notice: Notice) {
+    let Some(version) = notice.version() else {
+        return;
+    };
+    page.reduce(Event::LauncherChecked(Some(version)));
+    match notice {
+        Notice::Downloading { percent, .. } => {
+            page.reduce(Event::LauncherProgress(Progress::Downloading {
+                received: u64::from(percent) * 1024 * 1024,
+                total: 100 * 1024 * 1024,
+            }));
+        }
+        Notice::Verifying(_) => {
+            page.reduce(Event::LauncherProgress(Progress::Verifying));
+        }
+        Notice::Starting(_) => {
+            page.reduce(Event::LauncherProgress(Progress::Verifying));
+            page.reduce(Event::LauncherRestarting);
+        }
+        Notice::Failed(_) => {
+            page.reduce(Event::LauncherUpdateFailed {
+                message: LAUNCHER_FAILURE.into(),
+            });
+        }
+        Notice::None | Notice::Available(_) => {}
+    }
+}
+
+/// A long launcher update failure, as the self-update error reads with its cause.
+pub const LAUNCHER_FAILURE: &str = "The launcher update could not be verified: the signature of the downloaded file does not match the published release and was removed, the launcher keeps running the installed version until the next start";
+
+/// Sets the launcher home of `app` (status list, notice, play bar, live pill) and
 /// returns the page state it was driven to. The Options pages are the caller's.
 pub fn apply_home(app: &App, fixture: &HomeFixture) -> MainPage {
     let language = fixture.language;
@@ -422,6 +455,7 @@ pub fn apply_home(app: &App, fixture: &HomeFixture) -> MainPage {
     app.set_release_text(text::release_label(home.release.as_deref(), language).into());
     app.set_has_test_client(fixture.test_client);
     let mut page = fixture.net.page();
+    drive_launcher_update(&mut page, fixture.launcher_update);
     fixture.update.apply(&mut page);
     fixture.rt.apply(&mut page, language);
     let view = fixture.view(&page);
@@ -448,10 +482,6 @@ pub fn apply_home(app: &App, fixture: &HomeFixture) -> MainPage {
     app.set_status_link_enabled(link.is_some_and(|link| link.enabled));
 
     app.set_game_running(page.game_running);
-    app.set_launcher_update_text(
-        text::launcher_update_notice(&fixture.launcher_update, language).into(),
-    );
-    app.set_launcher_update_enabled(fixture.launcher_update.clickable());
     app.set_options_enabled(page.options_enabled());
     app.set_generals_offered(GENERALS_ENABLED);
     app.set_patch_notes_enabled(PATCH_NOTES_ENABLED || fixture.patch_notes);
@@ -718,6 +748,30 @@ pub fn home_states() -> Vec<(&'static str, HomeFixture)> {
             "launcher-update",
             HomeFixture {
                 launcher_update: Notice::Available(NEXT_LAUNCHER),
+                ..base()
+            },
+        ),
+        (
+            "launcher-update-downloading",
+            HomeFixture {
+                launcher_update: Notice::Downloading {
+                    version: NEXT_LAUNCHER,
+                    percent: 42,
+                },
+                ..base()
+            },
+        ),
+        (
+            "launcher-update-restarting",
+            HomeFixture {
+                launcher_update: Notice::Starting(NEXT_LAUNCHER),
+                ..base()
+            },
+        ),
+        (
+            "launcher-update-failed",
+            HomeFixture {
+                launcher_update: Notice::Failed(NEXT_LAUNCHER),
                 ..base()
             },
         ),

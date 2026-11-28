@@ -867,6 +867,10 @@ msgid "Restarting to update the launcher…"
 msgstr "Launcher wird zum Aktualisieren neu gestartet…"
 
 #: src/text.rs
+msgid "Restarting…"
+msgstr "Neustart…"
+
+#: src/text.rs
 msgid "Restore"
 msgstr "Wiederherstellen"
 

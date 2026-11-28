@@ -29,9 +29,9 @@ to both the legacy content format and [`PATCH_FORMAT.md`](PATCH_FORMAT.md) revis
 | Role | Started as | Runs from |
 |---|---|---|
 | Install and onboarding | the downloaded file, double-clicked | wherever it was saved |
-| Launcher | the installed exe (shortcut, Apps & features, Setup relaunch) | `%LOCALAPPDATA%\GeneralsOnline\` |
-| Elevated batch (1.1) | `--apply-jobs <jobs.json> …` through `runas` | `<LocalAppData>\GeneralsOnline\Updates\<id>\helper\` |
-| Self-update (6) | `--replace-launcher …` | `<LocalAppData>\GeneralsOnline\Updates\launcher-<version>\` |
+| Launcher | the installed exe (shortcut, Apps & features, Setup relaunch) | `%LOCALAPPDATA%\genonline\` |
+| Elevated batch (1.1) | `--apply-jobs <jobs.json> …` through `runas` | `<LocalAppData>\genonline\Updates\<id>\helper\` |
+| Self-update (6) | `--replace-launcher …` | `<LocalAppData>\genonline\Updates\launcher-<version>\` |
 | Uninstall (7) | `--uninstall` from Apps & features | a copy in `%TEMP%` |
 
 The role comes from the first argument; without one, from the location: an exe outside the install
@@ -144,7 +144,7 @@ next to the helper copy, applied in order:
    never turns the started one away.
 2. Otherwise show onboarding (2.2) from the downloaded copy. Nothing is written, moved, downloaded
    or removed until the player clicks **Install** and accepts the UAC prompt when one is needed.
-3. Install copies the exe to `%LOCALAPPDATA%\GeneralsOnline\GenOnlineLauncher.exe` (through a
+3. Install copies the exe to `%LOCALAPPDATA%\genonline\GenOnlineLauncher.exe` (through a
    temporary file and a rename; an older installed copy is replaced the way self-update does, 6;
    nothing is copied when the running exe already is the installed one), creates the Start menu
    shortcut "Generals Online" (desktop shortcut optional, on the Review page), both pointing at the
@@ -200,7 +200,7 @@ reads no registry. The titles are upper case like the other steps ("UPGRADE GENE
 "READY TO UPGRADE"); Welcome's button reads **Continue**. Ready lists "Remove the old launcher"
 (Admin) when the Inno install is found, then the launcher line; Windows asks only for that line.
 What carries over: the Zero Hour folder (saved again), the anti-cheat choice (settings.json is
-left as it is and the choice is also written to `client.json`; EOS P2P is left at its default;
+left as it is and the choice is also written to `settings.client.json`; EOS P2P is left at its default;
 Finished shows the recorded one, none when none was recorded) and the old
 `launcher.json` (moved at Install, 2.3). Finished opens the installed copy as a fresh install does
 (2.1 step 4).
@@ -236,7 +236,7 @@ Finished shows the recorded one, none when none was recorded) and the old
    an acceptance here (step 1). Changeable later in Options › Anti-cheat.
    Below the cards, an **EOS P2P** switch (on by default): with it on, a connection that cannot
    go direct goes through Epic's relay before Cloudflare TURN. It is on and locked with Easy
-   Anti-Cheat. Install writes the choice and the anti-cheat to `client.json` (the `transport` and
+   Anti-Cheat. Install writes the choice and the anti-cheat to `settings.client.json` (the `transport` and
    `anticheat` flags of the `genonline_eos` entry in the `plugins` list, PATCH_FORMAT 6.8) besides `settings.json`; Options › Content & plugins
    has the same switch (shown once the renamed client is installed), and turning it on there
    without the EOS plugin starts a Repair to download it.
@@ -260,12 +260,12 @@ Finished shows the recorded one, none when none was recorded) and the old
 
    **Crash report setting.** One switch covers both programs through one key in each program's
    settings file: `"send_crash_reports": true|false` at the top level of
-   `%LOCALAPPDATA%\GeneralsOnline\launcher.json` (the launcher) and of
-   `%LOCALAPPDATA%\GeneralsOnline\client.json` (the game client, see PATCH_FORMAT.md 6.8). A
+   `%LOCALAPPDATA%\genonline\settings.launcher.json` (the launcher) and of
+   `%LOCALAPPDATA%\genonline\settings.client.json` (the game client, see PATCH_FORMAT.md 6.8). A
    missing key means on. The installer switch and the launcher's Options write both files. The
-   client reads only `client.json`, before starting Sentry, and skips Sentry entirely on `false`;
-   while a player has no `client.json` yet (still on the legacy `settings.json`), the client treats
-   the switch as on. The client never creates `client.json` (the launcher's first-run import does),
+   client reads only `settings.client.json`, before starting Sentry, and skips Sentry entirely on `false`;
+   while a player has no `settings.client.json` yet (still on the legacy `settings.json`), the client treats
+   the switch as on. The client never creates `settings.client.json` (the launcher's first-run import does),
    and the legacy client stays as it is. The launcher's own crash reporting (not built yet) follows
    its key and the same rules. Opt-out rests on legitimate
    interest, not consent, so before it ships on by default the client must: honour the key; send no
@@ -300,7 +300,7 @@ half-finished EA app install; then the plain `InstallPath` values, labelled Repa
 or Retail disc (the disc installer's Start menu links). A folder picked by hand always wins. A folder
 counts as Zero Hour by its archives (`INIZH.big`). **The launcher no longer reads its own
 `HKCU\Software\GeneralsOnline\InstallPath`** for detection: the game's own records decide, and
-the folder the player confirmed is kept in the launcher's `launcher.json`. GenDozer also reports
+the folder the player confirmed is kept in the launcher's `settings.launcher.json`. GenDozer also reports
 whether the folder is backed by a record only administrators can write; the elevated helper should
 only write into a backed folder.
 
@@ -457,7 +457,7 @@ queues would mean two prompts for machine items.
 
 `queued` → `downloading` → `verifying` → `ready` → `applying` → `done`, plus `paused`,
 `waiting_for_game_exit`, `waiting_for_administrator` (declined or deferred), `failed` (with Retry)
-and `cancelled`. The queue is saved to `<LocalAppData>\GeneralsOnline\queue.json` after every state
+and `cancelled`. The queue is saved to `<LocalAppData>\genonline\queue.json` after every state
 change, so it survives a restart, and `ready` items are applied after one.
 
 ### 3.3 Rules
@@ -568,7 +568,7 @@ keep this safe:
 **Implemented (T7b):** the jobs `grant_generals_folder_access` and
 `grant_zero_hour_folder_access` (1.1, `src/acl.rs`). Each opens only its own game's folders, and
 only from administrator-only records: `HKLM` (the EA keys in both registry views, through
-`detect::machine_game_folders`), never `HKCU`, Steam's user-writable records, `launcher.json`, the
+`detect::machine_game_folders`), never `HKCU`, Steam's user-writable records, `settings.launcher.json`, the
 pipe or the command line. A folder is accepted only when it is a Generals or Zero Hour folder by
 its archives (`W3DZH.big`, `INI.big`), is a local absolute path, is not a drive root, is not under
 the Windows folder, has no junction or symbolic link on it or any ancestor, is **owned by
@@ -591,7 +591,7 @@ folder, naming every folder the job will open.
 **Naming rule** (decided 2026-11-13). "Generals Online", two words, wherever people read it: window
 titles, the launcher UI, shortcut names ("Generals Online.lnk"), the Apps & features `DisplayName`,
 the website, store pages and legal text. `GeneralsOnline`, one word, for identifiers: folders
-(`%LOCALAPPDATA%\GeneralsOnline\`, the Documents `GeneralsOnlineData\`), the registry key
+(the Documents `GeneralsOnlineData\`), the registry key
 `HKCU\Software\GeneralsOnline`, file, package and release ids, and config keys. No spaces in paths,
 so command lines, scripts and `-packs "<path>"` never need extra quoting. `GenOnline` stays an
 internal code name (sources, the exe file name) and is never shown to players. There is one
@@ -600,9 +600,9 @@ shipped, so nothing is migrated from it.)
 
 | Path | Owner |
 |---|---|
-| `%LOCALAPPDATA%\GeneralsOnline\` | one folder for the launcher exe (`GenOnlineLauncher.exe`) and its data: `launcher.json` (implemented), `launcher-ui.json`, `queue.json`, `Logs\`, `Updates\`, `content-channels.json` (the highest v2 channel pointer `sequence` accepted per channel, PATCH_FORMAT 5.4; implemented, written only by the v2 check, which the home runs when `content_format` is `v2`), and rev. 3 `client\`, `packs\`, `store\` |
+| `%LOCALAPPDATA%\genonline\` | one folder for the launcher exe (`GenOnlineLauncher.exe`) and its data: `settings.launcher.json` (implemented), `launcher-ui.json`, `queue.json`, `Logs\`, `Updates\`, `content-channels.json` (the highest v2 channel pointer `sequence` accepted per channel, PATCH_FORMAT 5.4; implemented, written only by the v2 check, which the home runs when `content_format` is `v2`), and rev. 3 `client\`, `packs\`, `store\` |
 | `HKCU\…\Uninstall\GeneralsOnline` | the uninstall entry |
-| `launcher.json` `game_folder` | the game folder the player confirmed (planned; `HKCU\Software\GeneralsOnline\InstallPath` is no longer read) |
+| `settings.launcher.json` `game_folder` | the game folder the player confirmed (planned; `HKCU\Software\GeneralsOnline\InstallPath` is no longer read) |
 | Retail game folder, Documents data folder | the game and the player; the launcher writes there only as today |
 
 ## 6. Self-update
@@ -610,7 +610,7 @@ shipped, so nothing is migrated from it.)
 **Required (decided 2026-11-14; implemented).** The launcher always runs the latest launcher
 release before it does anything to the game: a newer release is installed before any game update
 check, game update, Repair, Visual C++ runtime install or Play, so an online install is only
-ever updated and started by the newest launcher (`client.json` `schema_version`, PATCH_FORMAT 8,
+ever updated and started by the newest launcher (`settings.client.json` `schema_version`, PATCH_FORMAT 8,
 is the other safeguard: a launcher never breaks on a damaged or newer client file). There is no
 click and no way to skip it while it can succeed; once it has failed, "Play anyway" starts the
 installed game (table below), unless the game check said this launcher is too old or found a
@@ -628,9 +628,9 @@ actions (Repair, the runtime) are refused there too, the plain settings are not.
 3. **Newer release → update at once.** The launcher downloads the exe into memory, verifies the
    signature and that the exe's PE version equals the offered version and is newer than the running
    one, then writes it to `Updates\launcher-<version>\GenOnlineLauncher.exe` and starts that copy
-   with `--replace-launcher --parent-pid <pid> [--data-dir <dir>]`. The play bar and the hero
-   notice show the progress ("Downloading launcher update 1.0.14 · 42%", then "Restarting to update
-   the launcher…"); the primary button is busy and Options is off. The launcher then exits.
+   with `--replace-launcher --parent-pid <pid> [--data-dir <dir>]`. The busy primary button and the
+   line under it show the progress: "Downloading · 42%" over "4.2 of 10.0 MB", then "Restarting…"
+   over "Restarting to update the launcher…". Options is off. The launcher then exits.
 4. **The replacing copy** refuses to run from anywhere but `Updates\launcher-<its own version>\`
    below its data root, waits up to 60 s for the old process to exit, renames the installed exe to
    `GenOnlineLauncher.exe.old` (Windows allows renaming a file that is in use), copies itself into
@@ -684,14 +684,14 @@ LocalAppData.
    removed. A running launcher of this install is closed by its path, not its name.
 3. Remove the shortcuts (the places setup writes), the uninstall entry and the program files:
    `GenOnlineLauncher.exe`, `GenOnlineLauncher.exe.old` and `Updates\`. The data stays:
-   `launcher.json`, `launcher-ui.json`, `queue.json`, `Logs\` and rev. 3 content. With the option
-   ticked, the whole `%LOCALAPPDATA%\GeneralsOnline\` folder goes as well (the exe and its data
+   `settings.launcher.json`, `launcher-ui.json`, `queue.json`, `Logs\` and rev. 3 content. With the option
+   ticked, the whole `%LOCALAPPDATA%\genonline\` folder goes as well (the exe and its data
    share it, 5).
 4. Never touched: the retail game folder (including legacy Generals Online files there, and its
    write access from 4.1, which stays), the Documents data folder, `HKCU\Software\GeneralsOnline`.
    The legacy files go when the legacy client is retired (7.1), not at uninstall.
 5. The deletion guard: only paths below the data root that the launcher derives itself
-   (`%LOCALAPPDATA%\GeneralsOnline\`, or the sandbox's) are deleted, never a path read from the
+   (`%LOCALAPPDATA%\genonline\`, or the sandbox's) are deleted, never a path read from the
    registry. The uninstall refuses, and removes nothing, when that folder does not look like ours:
    not named `GeneralsOnline`, directly below a drive root, not a plain absolute path, or itself a
    junction or symbolic link. Junctions and symbolic links inside it are removed as links; what
@@ -785,7 +785,7 @@ Miles and Bink files into the version folder).
 - The same holds for the launcher's own Easy Anti-Cheat Install and Repair (Options; elevated
   through `runas`, `eac::EacService`): the installed service under Program Files runs where it
   is; any other setup (one in a game folder, the cached or a downloaded one) is first copied into
-  a fresh staging folder below `<LocalAppData>\GeneralsOnline\Updates\` and runs from there with
+  a fresh staging folder below `<LocalAppData>\genonline\Updates\` and runs from there with
   its working folder there, never from or in a game folder. Either way it is opened with read
   sharing only, refused when it or a folder on its path is a link, signature-checked through that handle, and the handle
   stays open until the setup exits; the staging folder is deleted afterwards.

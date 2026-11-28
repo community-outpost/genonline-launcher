@@ -1674,7 +1674,8 @@ fn launcher_busy_label(state: &LauncherUpdate, language: Language) -> String {
             stage: LauncherStage::Verifying,
             ..
         } => tr!(language, "Verifying…").to_owned(),
-        _ => tr!(language, "Restarting to update the launcher…").to_owned(),
+        // The full sentence is the line under the button, which is too narrow for it.
+        _ => tr!(language, "Restarting…").to_owned(),
     }
 }
 
@@ -3129,6 +3130,23 @@ mod tests {
                     false,
                     Primary,
                     "3.0 of 6.0 MB",
+                    "muted",
+                    None,
+                ),
+            ),
+            (
+                "launcher restarting",
+                Case::new().page(|p| {
+                    p.launcher = LauncherUpdate::Updating {
+                        version,
+                        stage: LauncherStage::Restarting,
+                    }
+                }),
+                row(
+                    "Restarting…",
+                    false,
+                    Primary,
+                    "Restarting to update the launcher…",
                     "muted",
                     None,
                 ),
