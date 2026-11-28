@@ -475,6 +475,10 @@ msgid "\"{name}\" in launcher.json is not a valid client executable. Use a plain
 msgstr "«{name}» в launcher.json не является допустимым файлом клиента. Укажите обычное имя файла с расширением .exe."
 
 #: src/text.rs
+msgid "A newer launcher is needed"
+msgstr "Нужна более новая версия лаунчера"
+
+#: src/text.rs
 msgid "Accept the License Agreement to continue."
 msgstr "Примите лицензионное соглашение, чтобы продолжить."
 

@@ -135,7 +135,7 @@ The replay header carries the version, the exe CRC and the INI CRC. The launcher
 
 Everything is under `v1/` of the content hosts (`content_sources.base_urls`). Every JSON document has a `<name>.minisig` beside it, signed by a content key (`delivery.content_keys`, the base64 of a minisign public key file, the current one and the pinned next one). With no key configured nothing installs.
 
-- `v1/channels/<live|test>/<game>.json`: `{ "format": 1, "release": "<id>", "manifest_sha256": "<hex>", "sequence": <n> }`.
+- `v1/channels/<live|test>/<game>.json`: `{ "format": 1, "release": "<id>", "manifest_sha256": "<hex>", "sequence": <n> }`. A signed pointer with a higher `format` is not an error of the check: the home shows "A newer launcher is needed" and offers only "Play offline" until the launcher updates (`DeliveryError::Unsupported`).
 - `v1/releases/<game>/<release>/manifest.json`: `{ "format": 1, "game": "zerohour", "release": "<id>", "files": [ { "path": "data/x.gpk", "sha256": "<hex of the file>", "size": <bytes of the file> } ] }`. Paths are relative, `/` separated and plain file names. The manifest lists the client exe and every other file of the game folder, the baseline pack included.
 - `v1/store/<sha256>`: the file as one zstd frame.
 

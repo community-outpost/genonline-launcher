@@ -487,8 +487,19 @@ pub struct ClientUpdateCheck<T> {
     answer: Option<(crate::detect::Game, crate::settings::json::Channel, T)>,
     in_flight: bool,
     failed: bool,
+    /// The game and channel whose pointer only a newer launcher reads: online Play is blocked.
+    newer_launcher: Option<(crate::detect::Game, crate::settings::json::Channel)>,
     /// A Play click came while the check ran and waits for its answer.
     play_waiting: bool,
+}
+
+/// Why a new-client update check gave no answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckFailure {
+    /// The channel could not be read. Play stays allowed.
+    Failed,
+    /// The channel pointer has a format only a newer launcher reads.
+    NewerLauncher,
 }
 
 /// What follows a new-client update check (see [`ClientUpdateCheck::next`]).
@@ -510,6 +521,7 @@ impl<T> Default for ClientUpdateCheck<T> {
             answer: None,
             in_flight: false,
             failed: false,
+            newer_launcher: None,
             play_waiting: false,
         }
     }
@@ -529,7 +541,7 @@ impl<T> ClientUpdateCheck<T> {
         generation: u64,
         game: crate::detect::Game,
         channel: crate::settings::json::Channel,
-        answer: Result<Option<T>, ()>,
+        answer: Result<Option<T>, CheckFailure>,
     ) {
         if generation != self.generation {
             return;
@@ -538,9 +550,15 @@ impl<T> ClientUpdateCheck<T> {
         match answer {
             Ok(answer) => {
                 self.failed = false;
+                self.newer_launcher = None;
                 self.answer = answer.map(|answer| (game, channel, answer));
             }
-            Err(()) => self.failed = true,
+            Err(CheckFailure::Failed) => self.failed = true,
+            Err(CheckFailure::NewerLauncher) => {
+                self.failed = false;
+                self.newer_launcher = Some((game, channel));
+                self.answer = None;
+            }
         }
     }
 
@@ -550,6 +568,7 @@ impl<T> ClientUpdateCheck<T> {
         self.answer = None;
         self.in_flight = false;
         self.failed = false;
+        self.newer_launcher = None;
     }
 
     pub fn checking(&self) -> bool {
@@ -558,6 +577,14 @@ impl<T> ClientUpdateCheck<T> {
 
     pub fn failed(&self) -> bool {
         self.failed
+    }
+
+    pub fn newer_launcher(
+        &self,
+        game: crate::detect::Game,
+        channel: crate::settings::json::Channel,
+    ) -> bool {
+        self.newer_launcher == Some((game, channel))
     }
 
     pub fn waiting(&self) -> bool {
@@ -576,7 +603,9 @@ impl<T> ClientUpdateCheck<T> {
     }
 
     /// After a check answered: a found update installs by itself when `auto_update` is on and
-    /// `can_install` allows it, and a waiting click starts the game, after that install.
+    /// `can_install` allows it, and a waiting click starts the game, after that install. A
+    /// channel that needs a newer launcher has no update to install, and the game it starts runs
+    /// offline (S29).
     pub fn next(
         &mut self,
         game: crate::detect::Game,
@@ -2937,6 +2966,34 @@ mod tests {
     }
 
     #[test]
+    fn a_channel_that_needs_a_newer_launcher_blocks_online_play_until_a_check_answers() {
+        use crate::{detect::Game, settings::json::Channel};
+        let (game, channel) = (Game::ZeroHour, Channel::Live);
+        let mut check = ClientUpdateCheck::default();
+        let first = check.start();
+        check.finish(first, game, channel, Ok(Some("new")));
+        let second = check.start();
+        assert!(check.press_play());
+        check.finish(second, game, channel, Err(CheckFailure::NewerLauncher));
+        assert!(check.newer_launcher(game, channel));
+        assert!(!check.newer_launcher(Game::Generals, channel));
+        assert!(!check.newer_launcher(game, Channel::Test));
+        // It is no failed check, and the release found before cannot be installed.
+        assert!(!check.failed());
+        assert_eq!(check.get(game, channel), None);
+        // The click that waited starts the game, which then starts offline (S29).
+        assert_eq!(check.next(game, channel, true, true), ClientNext::Launch);
+        assert!(!check.waiting());
+        let third = check.start();
+        check.finish(third, game, channel, Ok(None));
+        assert!(!check.newer_launcher(game, channel));
+        let fourth = check.start();
+        check.finish(fourth, game, channel, Err(CheckFailure::NewerLauncher));
+        check.clear();
+        assert!(!check.newer_launcher(game, channel));
+    }
+
+    #[test]
     fn a_failed_client_check_is_shown_until_the_next_one_answers() {
         use crate::{detect::Game, settings::json::Channel};
         let (game, channel) = (Game::ZeroHour, Channel::Test);
@@ -2944,7 +3001,7 @@ mod tests {
         let first = check.start();
         check.finish(first, game, channel, Ok(Some("new")));
         let second = check.start();
-        check.finish(second, game, channel, Err(()));
+        check.finish(second, game, channel, Err(CheckFailure::Failed));
         assert!(check.failed());
         assert!(!check.checking());
         // The update found before stays offered.
@@ -2954,7 +3011,7 @@ mod tests {
         assert!(!check.failed());
         assert_eq!(check.get(game, channel), None);
         let fourth = check.start();
-        check.finish(fourth, game, channel, Err(()));
+        check.finish(fourth, game, channel, Err(CheckFailure::Failed));
         check.clear();
         assert!(!check.failed());
     }

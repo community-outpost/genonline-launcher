@@ -514,6 +514,47 @@ fn the_latest_release_is_read_from_the_signed_pointer() {
 }
 
 #[test]
+fn a_pointer_of_a_newer_format_needs_a_newer_launcher() {
+    let (bucket, key, dir) = (
+        FakeBucket::default(),
+        Key::generate(),
+        tempfile::tempdir().unwrap(),
+    );
+    let keys = ContentKeys::parse(&[key.public()]).unwrap();
+    let pointer = "v1/channels/test/zerohour.json";
+    // A newer format may change every other field, so only its number is read.
+    bucket.put_signed(pointer, br#"{"format":2,"releases":[]}"#, &key);
+    assert!(matches!(
+        delivery::latest(&bucket, &keys, Game::ZeroHour, Channel::Test),
+        Err(DeliveryError::Unsupported(2))
+    ));
+    let folder = dir.path().join("zerohour");
+    assert!(matches!(
+        delivery::install(
+            &bucket,
+            &keys,
+            Game::ZeroHour,
+            Channel::Test,
+            &target(&folder, 0),
+            &Cancel::new(),
+            &|_, _| {},
+        ),
+        Err(DeliveryError::Unsupported(2))
+    ));
+    // An unsigned newer pointer is still refused for its signature.
+    let other = ContentKeys::parse(&[Key::generate().public()]).unwrap();
+    assert!(matches!(
+        delivery::latest(&bucket, &other, Game::ZeroHour, Channel::Test),
+        Err(DeliveryError::Signature(_))
+    ));
+    bucket.put_signed(pointer, br#"{"format":0}"#, &key);
+    assert!(matches!(
+        delivery::latest(&bucket, &keys, Game::ZeroHour, Channel::Test),
+        Err(DeliveryError::Invalid(_))
+    ));
+}
+
+#[test]
 fn a_pointer_older_than_the_installed_release_is_refused() {
     let (bucket, key, dir) = (
         FakeBucket::default(),

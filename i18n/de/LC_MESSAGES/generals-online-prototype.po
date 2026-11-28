@@ -471,6 +471,10 @@ msgid "\"{name}\" in launcher.json is not a valid client executable. Use a plain
 msgstr "\"{name}\" in launcher.json ist keine gültige Client-Programmdatei. Verwende einen einfachen Dateinamen mit der Endung .exe."
 
 #: src/text.rs
+msgid "A newer launcher is needed"
+msgstr "Ein neuerer Launcher wird benötigt"
+
+#: src/text.rs
 msgid "Accept the License Agreement to continue."
 msgstr "Akzeptiere die Lizenzvereinbarung, um fortzufahren."
 

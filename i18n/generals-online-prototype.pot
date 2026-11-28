@@ -470,6 +470,10 @@ msgid "\"{name}\" in launcher.json is not a valid client executable. Use a plain
 msgstr ""
 
 #: src/text.rs
+msgid "A newer launcher is needed"
+msgstr ""
+
+#: src/text.rs
 msgid "Accept the License Agreement to continue."
 msgstr ""
 

@@ -47,6 +47,8 @@ pub enum DeliveryError {
     Signature(String),
     /// A pointer, a manifest or an object is not what it claims to be.
     Invalid(String),
+    /// The signed pointer has a format above [`FORMAT`] that only a newer launcher reads.
+    Unsupported(u32),
     /// A retail Miles or Bink file is missing or is not a pinned version.
     RetailFiles(String),
     Cancelled,
@@ -61,6 +63,9 @@ impl fmt::Display for DeliveryError {
             Self::NotFound => write!(f, "The release is not published"),
             Self::Signature(detail) => write!(f, "The release is not signed correctly ({detail})"),
             Self::Invalid(detail) => write!(f, "The release is not valid ({detail})"),
+            Self::Unsupported(format) => {
+                write!(f, "A newer launcher is needed (pointer format {format})")
+            }
             Self::RetailFiles(detail) => write!(f, "{detail}"),
             Self::Cancelled => write!(f, "The install was cancelled"),
             Self::Io(error) => write!(f, "{error}"),
@@ -696,7 +701,18 @@ fn read_pointer(
         channel_name(channel),
         game.machine_name()
     );
-    let pointer: Pointer = serde_json::from_slice(&fetch_signed(bucket, keys, &pointer_key)?)
+    let bytes = fetch_signed(bucket, keys, &pointer_key)?;
+    #[derive(Deserialize)]
+    struct Format {
+        format: u32,
+    }
+    // A newer format may change every other field, so its number is read on its own first.
+    if let Ok(Format { format }) = serde_json::from_slice(&bytes)
+        && format > FORMAT
+    {
+        return Err(DeliveryError::Unsupported(format));
+    }
+    let pointer: Pointer = serde_json::from_slice(&bytes)
         .map_err(|error| DeliveryError::Invalid(format!("not a pointer: {error}")))?;
     if pointer.format != FORMAT
         || !is_release_id(&pointer.release)

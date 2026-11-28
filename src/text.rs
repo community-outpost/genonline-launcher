@@ -1570,6 +1570,21 @@ pub fn installed_client_view(
     }
 }
 
+/// The home of an installed new client whose channel only a newer launcher reads: the launcher
+/// update banner offers the update, and the game starts only offline until then.
+pub fn newer_launcher_view(view: HomeView, language: Language) -> HomeView {
+    let enabled = view.primary_enabled;
+    let view = view
+        .button(tr!(language, "Play offline"), enabled, HomeAction::Primary)
+        .line("danger", tr!(language, "A newer launcher is needed"))
+        .no_link();
+    HomeView {
+        ready: false,
+        style: "play",
+        ..view
+    }
+}
+
 /// The home after a Play click that waits for the running update check of the new client.
 pub fn checking_before_play_view(view: HomeView, language: Language) -> HomeView {
     HomeView {
@@ -3743,6 +3758,20 @@ mod tests {
                 None
             )
         );
+        let newer = newer_launcher_view(base.clone(), english);
+        assert_eq!(
+            shown(&newer),
+            row(
+                "Play offline",
+                base.primary_enabled,
+                HomeAction::Primary,
+                "A newer launcher is needed",
+                "danger",
+                None
+            )
+        );
+        assert!(!newer.ready);
+        assert_eq!(newer.style, "play");
         let waiting = checking_before_play_view(base.clone(), english);
         assert_eq!(
             shown(&waiting),

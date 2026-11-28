@@ -16,9 +16,9 @@ use generals_online_prototype::{
     install::{self, LineState},
     layout, legacy, log,
     main_page::{
-        AutoLaunch, ClientNext, ClientUpdateCheck, Effect, Event, LauncherAction, MainPage,
-        Network, Offer, PATCH_NOTES_ENABLED, PatchNotes, Primary, RecoveryCheck, Secondary, Update,
-        View,
+        AutoLaunch, CheckFailure, ClientNext, ClientUpdateCheck, Effect, Event, LauncherAction,
+        MainPage, Network, Offer, PATCH_NOTES_ENABLED, PatchNotes, Primary, RecoveryCheck,
+        Secondary, Update, View,
     },
     mapcache,
     patch::{PatchDetector, ReleaseClient},
@@ -665,6 +665,14 @@ fn home_view_of(shared: &Shared) -> text::HomeView {
             if !view.ready {
                 return view;
             }
+            let newer_launcher = shared.launcher.as_ref().is_some_and(|launcher| {
+                shared
+                    .client_update
+                    .newer_launcher(launcher.game, launcher.delivery_channel())
+            });
+            if newer_launcher {
+                return text::newer_launcher_view(view, language);
+            }
             let update = update.map(|latest| latest.release.as_str());
             let failure = install.and_then(|install| install.failure.as_deref());
             let check_failed = shared.client_update.failed();
@@ -1222,11 +1230,15 @@ fn spawn_client_update_check(ui: &App, state: &State) {
         let Some(ui) = weak.upgrade() else { return };
         let update = match outcome {
             Ok(Ok(latest)) => Ok(latest),
+            Ok(Err(error @ DeliveryError::Unsupported(_))) => {
+                log::warning("Delivery", &format!("Online play is blocked: {error}"));
+                Err(CheckFailure::NewerLauncher)
+            }
             Ok(Err(error)) => {
                 log::warning("Delivery", &format!("The update check failed: {error}"));
-                Err(())
+                Err(CheckFailure::Failed)
             }
-            Err(_) => Err(()),
+            Err(_) => Err(CheckFailure::Failed),
         };
         state
             .borrow_mut()
@@ -4565,8 +4577,12 @@ fn start_game(ui: &App, shared: &State) {
                 );
             }
         }
+        // A channel that needs a newer launcher allows only the offline start.
+        let offline = s.page.offline()
+            || s.client_update
+                .newer_launcher(launcher.game, launcher.delivery_channel());
         let launched = launcher
-            .plan_route(&s.paths, &s.game_args, s.page.offline(), eac_ready(&s))
+            .plan_route(&s.paths, &s.game_args, offline, eac_ready(&s))
             .and_then(|plan| s.monitor.launch(&plan, &SystemSpawner));
         launched.map_err(|error| {
             log::error("Game", "Game launch failed", &error);
