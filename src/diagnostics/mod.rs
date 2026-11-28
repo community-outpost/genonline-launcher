@@ -295,7 +295,13 @@ impl DiagnosticsResult {
 /// Everything a run needs from the application. Endpoints default to the real services; tests
 /// and the ignored live test override what they need.
 pub struct Context {
+    /// The folder of the client Play runs: the new client's game folder or the retail folder.
     pub game_dir: PathBuf,
+    /// The executable Play runs for the game of the rail.
+    pub client_exe: PathBuf,
+    /// The release of a new client from its install record. `None` reads the legacy version
+    /// marker of `game_dir`.
+    pub client_release: Option<String>,
     pub documents_data: PathBuf,
     pub launcher_dir: PathBuf,
     pub updater: UpdaterSettings,
@@ -488,10 +494,12 @@ pub fn run_local_checks(context: &Context, result: &mut DiagnosticsResult) {
     result.ram_amount = context.system.ram_amount();
     result.graphics_adapters = context.system.graphics_adapters();
 
-    let online_executable = game_dir.join(crate::settings::json::LEGACY_LIVE_EXE);
-    if online_executable.is_file() {
+    if context.client_exe.is_file() {
         result.game_installation = CheckResult::passed(result.game_install_directory.clone());
-        let identity = version::installed_release_identity(game_dir, &context.updater)
+        let identity = context
+            .client_release
+            .clone()
+            .or_else(|| version::installed_release_identity(game_dir, &context.updater))
             .unwrap_or_else(|| "Unknown version".to_owned());
         result.online_client = CheckResult::passed(identity);
     } else {
@@ -595,7 +603,9 @@ fn check_settings_files(context: &Context, result: &mut DiagnosticsResult) -> Ch
             Ok(_) => return CheckResult::failed(format!("{name} is invalid")),
             Err(error) => return CheckResult::failed(error.to_string()),
         }
-        if name.eq_ignore_ascii_case("settings.json")
+        if name.eq_ignore_ascii_case("settings.client.json") {
+            result.selected_anti_cheat = crate::settings::client::read_client_anticheat(path);
+        } else if name.eq_ignore_ascii_case("settings.json")
             && let Ok(settings) = GameSettingsFile::parse(&text)
             && !settings.plugins.anticheat.trim().is_empty()
         {
@@ -625,6 +635,8 @@ mod tests {
         let paths = AppPaths::with_data_dir(docs);
         Context {
             game_dir: game.to_path_buf(),
+            client_exe: game.join(crate::settings::json::LEGACY_LIVE_EXE),
+            client_release: None,
             documents_data: paths.documents_data().to_path_buf(),
             launcher_dir: PathBuf::from(r"C:\Launcher"),
             patch: Arc::new(PatchDetector::new(
@@ -750,6 +762,38 @@ mod tests {
             })
             .count();
         assert_eq!(leftovers, 0);
+    }
+
+    /// S22: a new client is checked in its own game folder, with its release from the install
+    /// record and its anti-cheat from settings.client.json.
+    #[test]
+    fn the_new_client_is_checked_in_its_game_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        let docs = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(docs.path());
+        let mut context = context(folder.path(), docs.path());
+        context.client_exe = folder.path().join("genonline_generals.exe");
+        context.client_release = Some("2026.11.3".into());
+        context.settings_json = paths.client_json();
+        let mut result = DiagnosticsResult::default();
+        run_local_checks(&context, &mut result);
+        assert_eq!(
+            result.online_client,
+            CheckResult::failed("Generals Online client is missing")
+        );
+        fs::write(&context.client_exe, "inert").unwrap();
+        fs::create_dir_all(paths.client_json().parent().unwrap()).unwrap();
+        fs::write(
+            paths.client_json(),
+            r#"{"plugins":[{"name":"genonline_eos","anticheat":true}]}"#,
+        )
+        .unwrap();
+        let mut result = DiagnosticsResult::default();
+        run_local_checks(&context, &mut result);
+        assert_eq!(result.game_installation.status, CheckStatus::Passed);
+        assert_eq!(result.online_client, CheckResult::passed("2026.11.3"));
+        assert_eq!(result.settings_files, CheckResult::passed("Valid JSON"));
+        assert_eq!(result.selected_anti_cheat, "genonline_eos");
     }
 
     #[test]

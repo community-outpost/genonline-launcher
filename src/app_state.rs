@@ -1366,6 +1366,15 @@ pub fn startup_retirement(paths: &AppPaths, retire: impl FnOnce()) -> bool {
     true
 }
 
+/// The client Play runs (`LauncherState::play_client`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PlayClient {
+    /// The new client in this game folder.
+    New(PathBuf),
+    /// The legacy Zero Hour client in the retail folder.
+    Legacy,
+}
+
 /// launcher.json plus the effective launch options for the launcher home.
 #[derive(Debug)]
 pub struct LauncherState {
@@ -1496,7 +1505,48 @@ impl LauncherState {
         installed_client(paths, self.game, self.retail_dir(), self.delivery_channel())
     }
 
+    /// The client Play runs for the game of the rail, the one the Troubleshooting repairs act
+    /// on. `None` when the game has no client on its channel yet, because only Zero Hour has a
+    /// legacy client and a channel on the new feed needs its client installed first.
+    pub fn play_client(&self, paths: &AppPaths) -> Option<PlayClient> {
+        if let Some(folder) = self.new_client_folder(paths) {
+            return Some(PlayClient::New(folder));
+        }
+        (self.game == Game::ZeroHour && !self.follows_new_client()).then_some(PlayClient::Legacy)
+    }
+
     /// The client that Play starts is the new one: it is installed and the channel allows it.
+    /// The executable [`Self::play_client`] starts. Without a client it is the new client's name
+    /// in the retail folder, so a check of it reports the client as missing.
+    pub fn play_client_exe(&self, paths: &AppPaths) -> PathBuf {
+        match self.play_client(paths) {
+            Some(PlayClient::New(folder)) => folder.join(self.game.client_exe()),
+            Some(PlayClient::Legacy) => {
+                let clients = ClientsConfig::legacy();
+                let test =
+                    process::runs_test_client(self.has_test_client(), self.use_test_client());
+                let exe = if test {
+                    &clients.test.exe
+                } else {
+                    &clients.live.exe
+                };
+                self.game_dir.join(exe)
+            }
+            None => self.retail_dir().join(self.game.client_exe()),
+        }
+    }
+
+    /// The release of the new client Play runs, from its install record. `None` for the legacy
+    /// client, whose release is read from its own version marker.
+    pub fn play_client_release(&self, paths: &AppPaths) -> Option<String> {
+        let Some(PlayClient::New(_)) = self.play_client(paths) else {
+            return None;
+        };
+        crate::versions::State::read(&crate::layout::install_state_file(paths, self.game))
+            .get(self.delivery_channel())
+            .map(|marker| marker.release.clone())
+    }
+
     pub fn runs_new_client(&self, paths: &AppPaths) -> bool {
         self.new_client_folder(paths).is_some()
     }
@@ -3343,6 +3393,118 @@ mod tests {
         assert_eq!(plan.working_dir, game.path());
         assert!(plan.args.iter().any(|a| a == game.path().as_os_str()));
         assert!(!plan.args.iter().any(|a| a == "-packs"));
+    }
+
+    /// S22: the Troubleshooting repairs act on the client Play runs, and a game with no client
+    /// for its channel has nothing to repair.
+    #[test]
+    fn the_troubleshooting_target_is_the_client_play_runs_for_each_game_and_channel() {
+        let zero_hour = game();
+        let generals = tempfile::tempdir().unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(scratch.path());
+        let mut state = LauncherState::load(&paths, zero_hour.path().to_path_buf(), &[]);
+        state.generals_dir = generals.path().to_path_buf();
+        state.delivery = true;
+        let install = |game: &str, channel: &str| {
+            let folder = paths.local_root().join(game).join(channel);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join(format!("genonline_{game}.exe")), "inert").unwrap();
+            folder
+        };
+
+        // Live legacy: Zero Hour plays the legacy client, Generals has none.
+        assert_eq!(state.play_client(&paths), Some(PlayClient::Legacy));
+        assert_eq!(
+            state.play_client_exe(&paths),
+            zero_hour.path().join("GeneralsOnlineZH_60.exe")
+        );
+        assert_eq!(state.play_client_release(&paths), None);
+        state.game = Game::Generals;
+        assert_eq!(state.play_client(&paths), None);
+        assert_eq!(
+            state.play_client_exe(&paths),
+            generals.path().join("genonline_generals.exe")
+        );
+
+        // Test without a new client: nothing to repair for either game.
+        state.set_use_test_client(&paths, true).unwrap();
+        assert_eq!(state.play_client(&paths), None);
+        state.game = Game::ZeroHour;
+        assert_eq!(state.play_client(&paths), None);
+
+        // Test with new clients: each game repairs its own client folder.
+        let zh_test = install("zerohour", "test");
+        let generals_test = install("generals", "test");
+        assert_eq!(
+            state.play_client(&paths),
+            Some(PlayClient::New(zh_test.clone()))
+        );
+        assert_eq!(
+            state.play_client_exe(&paths),
+            zh_test.join("genonline_zerohour.exe")
+        );
+        state.game = Game::Generals;
+        assert_eq!(
+            state.play_client(&paths),
+            Some(PlayClient::New(generals_test))
+        );
+        // The release comes from the install record of the channel.
+        let mut record = crate::versions::State::default();
+        record.set(
+            Channel::Test,
+            crate::delivery::Marker {
+                release: "2026.11.3".into(),
+                sequence: 4,
+            },
+        );
+        record
+            .write(&crate::layout::install_state_file(&paths, Game::Generals))
+            .unwrap();
+        assert_eq!(
+            state.play_client_release(&paths).as_deref(),
+            Some("2026.11.3")
+        );
+
+        // Live on the new feed: the live client folder, and none before it is installed.
+        state.set_use_test_client(&paths, false).unwrap();
+        state.new_on_live = vec![Game::ZeroHour, Game::Generals];
+        assert_eq!(state.play_client(&paths), None);
+        let generals_live = install("generals", "live");
+        assert_eq!(
+            state.play_client(&paths),
+            Some(PlayClient::New(generals_live))
+        );
+        state.game = Game::ZeroHour;
+        assert_eq!(state.play_client(&paths), None);
+
+        // Without delivery Zero Hour plays the legacy client until a new one is in its folder.
+        state.delivery = false;
+        state.new_on_live.clear();
+        let zh_live = install("zerohour", "live");
+        assert_eq!(
+            state.play_client(&paths),
+            Some(PlayClient::New(zh_live.clone()))
+        );
+        fs::remove_file(zh_live.join("genonline_zerohour.exe")).unwrap();
+        assert_eq!(state.play_client(&paths), Some(PlayClient::Legacy));
+        // The legacy test channel runs the legacy test client once it is in the retail folder.
+        state.set_use_test_client(&paths, true).unwrap();
+        fs::remove_file(zh_test.join("genonline_zerohour.exe")).unwrap();
+        fs::write(
+            zero_hour
+                .path()
+                .join("GeneralsOnlineZH_TestEnvironment.exe"),
+            "inert",
+        )
+        .unwrap();
+        assert_eq!(state.play_client(&paths), Some(PlayClient::Legacy));
+        assert_eq!(
+            state.play_client_exe(&paths),
+            zero_hour
+                .path()
+                .join("GeneralsOnlineZH_TestEnvironment.exe")
+        );
     }
 
     #[test]

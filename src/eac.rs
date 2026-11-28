@@ -348,7 +348,7 @@ impl EacStatus {
 #[derive(Debug)]
 pub enum EacError {
     InvalidProductId,
-    /// "Close Zero Hour before changing Easy Anti-Cheat."
+    /// "Close the game before changing Easy Anti-Cheat."
     GameRunning,
     /// An install was requested but no setup executable exists and none can be downloaded.
     SetupMissing,
@@ -373,7 +373,7 @@ impl std::fmt::Display for EacError {
                 f,
                 "The configured Easy Anti-Cheat product identifier is invalid."
             ),
-            Self::GameRunning => write!(f, "Close Zero Hour before changing Easy Anti-Cheat."),
+            Self::GameRunning => write!(f, "Close the game before changing Easy Anti-Cheat."),
             Self::SetupMissing => write!(f, "The Easy Anti-Cheat setup is not available."),
             Self::SetupDownload(detail) => {
                 write!(

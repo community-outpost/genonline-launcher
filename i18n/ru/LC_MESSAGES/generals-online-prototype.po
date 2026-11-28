@@ -421,8 +421,8 @@ msgid "Social"
 msgstr "Друзья"
 
 #: src/options_text.rs
-msgid "The Zero Hour Documents folder does not exist yet."
-msgstr "Папка Zero Hour в «Документах» ещё не создана."
+msgid "The Documents folder of this game does not exist yet."
+msgstr "Папка «Документы» этой игры ещё не создана."
 
 #: src/options_text.rs
 msgid "The game is running. Close it to apply changes: it rewrites these files when it exits."
@@ -595,16 +595,16 @@ msgid "Choose the Generals Online client folder"
 msgstr "Выберите папку клиента Generals Online"
 
 #: src/text.rs
-msgid "Close Zero Hour before changing Easy Anti-Cheat."
-msgstr "Закройте Zero Hour перед изменением Easy Anti-Cheat."
-
-#: src/text.rs
-msgid "Close Zero Hour before installing the game runtime."
-msgstr "Закройте Zero Hour перед установкой игровой среды."
-
-#: src/text.rs
 msgid "Close Zero Hour before updating."
 msgstr "Закройте Zero Hour перед обновлением."
+
+#: src/text.rs
+msgid "Close the game before changing Easy Anti-Cheat."
+msgstr "Закройте игру перед изменением Easy Anti-Cheat."
+
+#: src/text.rs
+msgid "Close the game before installing the game runtime."
+msgstr "Закройте игру перед установкой среды выполнения игры."
 
 #: src/text.rs
 msgid "Close the game before you change the client folder."
@@ -882,7 +882,7 @@ msgstr "Восстановить"
 msgid "Repair is not available while the game runs or an update is being installed."
 msgstr "Восстановление недоступно, пока игра запущена или устанавливается обновление."
 
-#: src/text.rs
+#: src/text.rs ui/screens/options.slint
 msgid "Repair the game"
 msgstr "Восстановить игру"
 
@@ -1878,12 +1878,12 @@ msgid "Epic Games, Inc. · for Easy Anti-Cheat and EOS P2P · third-party notice
 msgstr "Epic Games, Inc. · для Easy Anti-Cheat и EOS P2P · уведомления о стороннем ПО"
 
 #: ui/screens/options.slint
-msgid "Executable: {}"
-msgstr "Исполняемый файл: {}"
+msgid "Every game uses the same Visual C++ runtime. Installing it asks for administrator permission."
+msgstr "Все игры используют одну среду выполнения Visual C++. Для установки нужны права администратора."
 
 #: ui/screens/options.slint
-msgid "Fix a problem"
-msgstr "Устранение проблем"
+msgid "Executable: {}"
+msgstr "Исполняемый файл: {}"
 
 #: ui/screens/options.slint
 msgid "Folders"
@@ -1958,6 +1958,10 @@ msgid "Network connection"
 msgstr "Сетевое подключение"
 
 #: ui/screens/options.slint
+msgid "No Generals Online client is installed for this game and channel yet, so there is nothing to repair."
+msgstr "Для этой игры и канала ещё не установлен клиент Generals Online, поэтому восстанавливать нечего."
+
+#: ui/screens/options.slint
 msgid "Not set up"
 msgstr "Не настроено"
 
@@ -1988,6 +1992,10 @@ msgstr "Исправить кэш карт"
 #: ui/screens/options.slint
 msgid "Repairing…"
 msgstr "Восстановление…"
+
+#: ui/screens/options.slint
+msgid "Report a problem"
+msgstr "Сообщить о проблеме"
 
 #: ui/screens/options.slint
 msgid "Reset"
@@ -2050,6 +2058,10 @@ msgid "The Noto Project Authors · SIL Open Font License 1.1"
 msgstr "Авторы проекта Noto · SIL Open Font License 1.1"
 
 #: ui/screens/options.slint
+msgid "These act on the client Play starts for the selected game and channel, and on its map cache."
+msgstr "Эти действия относятся к клиенту, который запускает «Играть» для выбранной игры и канала, и к его кэшу карт."
+
+#: ui/screens/options.slint
 msgid "Third-party software"
 msgstr "Стороннее ПО"
 
@@ -2096,6 +2108,10 @@ msgstr "Среда Visual C++ (x86)"
 #: ui/screens/options.slint
 msgid "Visual C++: {}"
 msgstr "Visual C++: {}"
+
+#: ui/screens/options.slint
+msgid "Windows components"
+msgstr "Компоненты Windows"
 
 #: ui/screens/options.slint
 msgid "You have unapplied changes in: {}. Discard them and close the launcher?"

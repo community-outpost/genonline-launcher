@@ -8,6 +8,7 @@ use generals_online_prototype::ui::*;
 
 const FOLDERS_NOTE: &str = "Close the game to change the folders.";
 const REPAIRS_NOTE: &str = "Close the game to repair or install.";
+const MISSING_CLIENT_NOTE: &str = "No Generals Online client is installed for this game and channel yet, so there is nothing to repair.";
 
 fn platform() {
     slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
@@ -92,4 +93,36 @@ fn the_repairs_grey_out_with_a_reason_while_the_game_runs() {
         assert_eq!(buttons_enabled(&app, label), [Some(true)], "{label}");
     }
     assert!(!has_text(&app, REPAIRS_NOTE));
+}
+
+/// S22: the Troubleshooting actions sit under one heading per kind (shown in capitals), and a game without a client
+/// on its channel greys out the repairs that act on the client with a reason line.
+#[test]
+fn the_troubleshooting_tab_groups_its_actions_and_greys_out_repairs_without_a_client() {
+    let app = options(5);
+    for heading in [
+        "REPORT A PROBLEM",
+        "REPAIR THE GAME",
+        "WINDOWS COMPONENTS",
+        "LIVE STATUS",
+    ] {
+        assert!(has_text(&app, heading), "{heading}");
+    }
+    assert!(!has_text(&app, "FIX A PROBLEM"));
+    app.set_eac_action_text("Install".into());
+    app.set_eac_action_enabled(false);
+    let d = app.global::<Diagnostics>();
+    d.set_install_repair_enabled(false);
+    d.set_client_missing(true);
+    d.set_runtime_action_text("Install".into());
+    d.set_runtime_action_enabled(true);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(buttons_enabled(&app, "Repair installation"), [Some(false)]);
+    assert_eq!(buttons_enabled(&app, "Anti-cheat: Install"), [Some(false)]);
+    assert_eq!(buttons_enabled(&app, "Repair map cache"), [Some(true)]);
+    assert_eq!(buttons_enabled(&app, "Visual C++: Install"), [Some(true)]);
+    assert!(has_text(&app, MISSING_CLIENT_NOTE));
+    d.set_client_missing(false);
+    slint::platform::update_timers_and_animations();
+    assert!(!has_text(&app, MISSING_CLIENT_NOTE));
 }

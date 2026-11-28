@@ -1745,7 +1745,7 @@ pub fn eac_action(
 
 pub fn eac_error_text(error: &EacError, language: Language) -> String {
     match error {
-        EacError::GameRunning => tr!(language, "Close Zero Hour before changing Easy Anti-Cheat.")
+        EacError::GameRunning => tr!(language, "Close the game before changing Easy Anti-Cheat.")
         .to_owned(),
         EacError::UacCancelled => tr!(language, "Cancelled. Administrator permission is needed to change Easy Anti-Cheat.")
         .to_owned(),
@@ -1834,7 +1834,7 @@ pub fn runtime_error_text(error: &UpdateError, language: Language) -> String {
         .to_owned(),
         UpdateError::GameRunning => tr!(
             language,
-            "Close Zero Hour before installing the game runtime."
+            "Close the game before installing the game runtime."
         )
         .to_owned(),
         UpdateError::DiskFull(_) => disk_full_text(language).to_owned(),

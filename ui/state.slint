@@ -20,6 +20,9 @@ export global Diagnostics {
     in property <bool> install-repair-enabled: true;
     in property <string> install-repair-message;
     in property <bool> install-repair-message-error: false;
+    // The game of the rail has no client on its channel: Repair installation and the anti-cheat
+    // action have nothing to act on.
+    in property <bool> client-missing: false;
     // Visual C++ runtime (x86): the live-status row (tone green | tan), its Install / Repair
     // action and the result line. Written by src/main.rs.
     in property <string> runtime-detail;

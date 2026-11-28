@@ -355,13 +355,42 @@ pub fn opened(ui: &App, state: &State) {
 
 // ------------------------------------------------------------------------------ diagnostics
 
+/// The checks look at the client Play runs for the game of the rail and at that game's Documents
+/// folder.
 fn diagnostics_context(shared: &Shared) -> Context {
+    let paths = &shared.paths;
+    let (client_exe, client_release, settings_json) = match &shared.launcher {
+        Some(launcher) => {
+            let new = matches!(
+                launcher.play_client(paths),
+                Some(app_state::PlayClient::New(_))
+            );
+            (
+                launcher.play_client_exe(paths),
+                launcher.play_client_release(paths),
+                if new {
+                    paths.client_json()
+                } else {
+                    paths.settings_json()
+                },
+            )
+        }
+        None => (
+            game_folder(shared).join(generals_online_prototype::settings::json::LEGACY_LIVE_EXE),
+            None,
+            paths.settings_json(),
+        ),
+    };
     Context {
-        game_dir: game_folder(shared),
-        documents_data: shared.paths.documents_data().to_path_buf(),
+        game_dir: client_exe
+            .parent()
+            .map_or_else(|| game_folder(shared), Path::to_path_buf),
+        client_exe,
+        client_release,
+        documents_data: crate::game_paths(shared).documents_data().to_path_buf(),
         launcher_dir: shared.options.launcher_dir.clone(),
         updater: shared.updater.clone(),
-        settings_json: shared.paths.settings_json(),
+        settings_json,
         launcher_json: shared.paths.launcher_json(),
         patch: shared.options.patch.clone(),
         stats: shared.stats.clone(),
@@ -482,7 +511,7 @@ fn repair_map_cache(ui: &App, state: &State) {
         s.options.repair_message = None;
         apply_repair(ui, &s);
         (
-            s.paths.documents_data().to_path_buf(),
+            crate::game_paths(&s).documents_data().to_path_buf(),
             s.runtime.clone(),
             s.table.clone(),
             language,
@@ -540,9 +569,13 @@ fn repair_map_cache(ui: &App, state: &State) {
 fn refresh_integrity(ui: &App, state: &State) {
     let (game_dir, documents, runtime) = {
         let s = state.borrow();
+        // The retail folder and the Documents folder of one game, so the map rows match.
         (
-            game_folder(&s),
-            s.paths.documents_data().to_path_buf(),
+            s.launcher.as_ref().map_or_else(
+                || game_folder(&s),
+                |launcher| launcher.retail_dir().to_path_buf(),
+            ),
+            crate::game_paths(&s).documents_data().to_path_buf(),
             s.runtime.clone(),
         )
     };

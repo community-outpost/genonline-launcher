@@ -418,7 +418,7 @@ msgid "Social"
 msgstr ""
 
 #: src/options_text.rs
-msgid "The Zero Hour Documents folder does not exist yet."
+msgid "The Documents folder of this game does not exist yet."
 msgstr ""
 
 #: src/options_text.rs
@@ -590,15 +590,15 @@ msgid "Choose the Generals Online client folder"
 msgstr ""
 
 #: src/text.rs
-msgid "Close Zero Hour before changing Easy Anti-Cheat."
-msgstr ""
-
-#: src/text.rs
-msgid "Close Zero Hour before installing the game runtime."
-msgstr ""
-
-#: src/text.rs
 msgid "Close Zero Hour before updating."
+msgstr ""
+
+#: src/text.rs
+msgid "Close the game before changing Easy Anti-Cheat."
+msgstr ""
+
+#: src/text.rs
+msgid "Close the game before installing the game runtime."
 msgstr ""
 
 #: src/text.rs
@@ -877,7 +877,7 @@ msgstr ""
 msgid "Repair is not available while the game runs or an update is being installed."
 msgstr ""
 
-#: src/text.rs
+#: src/text.rs ui/screens/options.slint
 msgid "Repair the game"
 msgstr ""
 
@@ -1870,11 +1870,11 @@ msgid "Epic Games, Inc. · for Easy Anti-Cheat and EOS P2P · third-party notice
 msgstr ""
 
 #: ui/screens/options.slint
-msgid "Executable: {}"
+msgid "Every game uses the same Visual C++ runtime. Installing it asks for administrator permission."
 msgstr ""
 
 #: ui/screens/options.slint
-msgid "Fix a problem"
+msgid "Executable: {}"
 msgstr ""
 
 #: ui/screens/options.slint
@@ -1950,6 +1950,10 @@ msgid "Network connection"
 msgstr ""
 
 #: ui/screens/options.slint
+msgid "No Generals Online client is installed for this game and channel yet, so there is nothing to repair."
+msgstr ""
+
+#: ui/screens/options.slint
 msgid "Not set up"
 msgstr ""
 
@@ -1979,6 +1983,10 @@ msgstr ""
 
 #: ui/screens/options.slint
 msgid "Repairing…"
+msgstr ""
+
+#: ui/screens/options.slint
+msgid "Report a problem"
 msgstr ""
 
 #: ui/screens/options.slint
@@ -2042,6 +2050,10 @@ msgid "The Noto Project Authors · SIL Open Font License 1.1"
 msgstr ""
 
 #: ui/screens/options.slint
+msgid "These act on the client Play starts for the selected game and channel, and on its map cache."
+msgstr ""
+
+#: ui/screens/options.slint
 msgid "Third-party software"
 msgstr ""
 
@@ -2087,6 +2099,10 @@ msgstr ""
 
 #: ui/screens/options.slint
 msgid "Visual C++: {}"
+msgstr ""
+
+#: ui/screens/options.slint
+msgid "Windows components"
 msgstr ""
 
 #: ui/screens/options.slint

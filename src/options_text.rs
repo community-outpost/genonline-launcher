@@ -233,7 +233,7 @@ pub fn repair_result_text(result: &MapCacheRepairResult, language: Language) -> 
         return (
             tr!(
                 language,
-                "The Zero Hour Documents folder does not exist yet."
+                "The Documents folder of this game does not exist yet."
             )
             .to_owned(),
             false,

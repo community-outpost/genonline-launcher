@@ -668,6 +668,23 @@ fn home_view_of(shared: &Shared) -> text::HomeView {
     }
 }
 
+/// The client Play runs for the game of the rail, which the Troubleshooting repairs act on.
+fn play_client(shared: &Shared) -> Option<app_state::PlayClient> {
+    shared
+        .launcher
+        .as_ref()
+        .and_then(|launcher| launcher.play_client(&shared.paths))
+}
+
+/// The page ignores a repair while a launcher update is pending, so the button follows it too.
+fn repair_installation_allowed(
+    page: &MainPage,
+    client: Option<&app_state::PlayClient>,
+    client_move: bool,
+) -> bool {
+    client.is_some() && page.options_enabled() && !page.launcher_blocks() && !client_move
+}
+
 /// Maps the page state machine onto the home properties.
 fn apply_page(ui: &App, shared: &Shared) {
     let (page, language) = (&shared.page, shared.session.language);
@@ -682,9 +699,14 @@ fn apply_page(ui: &App, shared: &Shared) {
             .map(|notes| language.isolate(&notes.release).into_owned())
             .unwrap_or_default(),
     ));
-    ui.global::<Diagnostics>().set_install_repair_enabled(
-        page.options_enabled() && shared.launcher.is_some() && !shared.client_move,
-    );
+    let client = play_client(shared);
+    let d = ui.global::<Diagnostics>();
+    d.set_install_repair_enabled(repair_installation_allowed(
+        page,
+        client.as_ref(),
+        shared.client_move,
+    ));
+    d.set_client_missing(shared.launcher.is_some() && client.is_none());
     ui.set_home_state(match view {
         View::Online => 0,
         View::Checking => 1,
@@ -1317,7 +1339,9 @@ fn apply_eac(ui: &App, shared: &Shared) {
     ui.set_eac_tone(tone.into());
     let (action, enabled) = text::eac_action(status, shared.eac_busy, language);
     ui.set_eac_action_text(set_text(action));
-    ui.set_eac_action_enabled(enabled && !shared.page.game_running);
+    ui.set_eac_action_enabled(
+        enabled && !shared.page.game_running && play_client(shared).is_some(),
+    );
     let (message, is_error) = shared.eac_message.clone().unwrap_or_default();
     ui.set_eac_message(set_text(message));
     ui.set_eac_message_error(is_error);
@@ -2197,7 +2221,7 @@ fn spawn_eac_install(ui: &App, state: &State) {
         let mut s = state.borrow_mut();
         let clickable = text::eac_action(s.eac_status.as_ref(), s.eac_busy, s.session.language).1;
         let Some(launcher) = &s.launcher else { return };
-        if !clickable || s.page.game_running {
+        if !clickable || s.page.game_running || launcher.play_client(&s.paths).is_none() {
             return;
         }
         let folder = launcher.anticheat_folder(&s.paths);
@@ -3879,7 +3903,11 @@ fn wire_launcher(ui: &App, state: &State) {
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.global::<Diagnostics>().on_repair_installation(move || {
         let Some(ui) = weak.upgrade() else { return };
-        if !shared.borrow().page.options_enabled() {
+        let allowed = {
+            let s = shared.borrow();
+            repair_installation_allowed(&s.page, play_client(&s).as_ref(), s.client_move)
+        };
+        if !allowed {
             let language = shared.borrow().session.language;
             let d = ui.global::<Diagnostics>();
             d.set_install_repair_message(set_text(text::repair_unavailable_text(language)));
@@ -4556,6 +4584,32 @@ fn press_primary(ui: &App, shared: &State) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// S22: Repair installation is greyed out whenever a click would do nothing: no client for
+    /// the game and channel, a running game, a client folder move or a pending launcher update.
+    #[test]
+    fn repair_installation_is_offered_only_when_it_can_start() {
+        use app_state::PlayClient;
+        use generals_online_prototype::main_page::LauncherUpdate;
+        let new = PlayClient::New(PathBuf::from("client"));
+        let mut page = MainPage {
+            launcher: LauncherUpdate::UpToDate,
+            ..MainPage::default()
+        };
+        assert!(repair_installation_allowed(&page, Some(&new), false));
+        assert!(repair_installation_allowed(
+            &page,
+            Some(&PlayClient::Legacy),
+            false
+        ));
+        assert!(!repair_installation_allowed(&page, None, false));
+        assert!(!repair_installation_allowed(&page, Some(&new), true));
+        page.launcher = LauncherUpdate::Checking;
+        assert!(!repair_installation_allowed(&page, Some(&new), false));
+        page.launcher = LauncherUpdate::UpToDate;
+        page.game_running = true;
+        assert!(!repair_installation_allowed(&page, Some(&new), false));
+    }
 
     fn args(list: &[&str]) -> Vec<OsString> {
         list.iter().map(OsString::from).collect()

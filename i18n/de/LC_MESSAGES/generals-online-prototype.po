@@ -419,8 +419,8 @@ msgid "Social"
 msgstr "Social"
 
 #: src/options_text.rs
-msgid "The Zero Hour Documents folder does not exist yet."
-msgstr "Der Zero-Hour-Dokumentenordner existiert noch nicht."
+msgid "The Documents folder of this game does not exist yet."
+msgstr "Der Dokumente-Ordner dieses Spiels existiert noch nicht."
 
 #: src/options_text.rs
 msgid "The game is running. Close it to apply changes: it rewrites these files when it exits."
@@ -591,16 +591,16 @@ msgid "Choose the Generals Online client folder"
 msgstr "Generals Online-Client-Ordner wählen"
 
 #: src/text.rs
-msgid "Close Zero Hour before changing Easy Anti-Cheat."
-msgstr "Schließe Zero Hour, bevor du Easy Anti-Cheat änderst."
-
-#: src/text.rs
-msgid "Close Zero Hour before installing the game runtime."
-msgstr "Schließe Zero Hour, bevor du die Spiel-Laufzeit installierst."
-
-#: src/text.rs
 msgid "Close Zero Hour before updating."
 msgstr "Schließe Zero Hour vor dem Update."
+
+#: src/text.rs
+msgid "Close the game before changing Easy Anti-Cheat."
+msgstr "Schließe das Spiel, bevor du Easy Anti-Cheat änderst."
+
+#: src/text.rs
+msgid "Close the game before installing the game runtime."
+msgstr "Schließe das Spiel, bevor du die Spiel-Laufzeit installierst."
 
 #: src/text.rs
 msgid "Close the game before you change the client folder."
@@ -878,7 +878,7 @@ msgstr "Reparieren"
 msgid "Repair is not available while the game runs or an update is being installed."
 msgstr "Die Reparatur ist nicht möglich, solange das Spiel läuft oder ein Update installiert wird."
 
-#: src/text.rs
+#: src/text.rs ui/screens/options.slint
 msgid "Repair the game"
 msgstr "Spiel reparieren"
 
@@ -1871,12 +1871,12 @@ msgid "Epic Games, Inc. · for Easy Anti-Cheat and EOS P2P · third-party notice
 msgstr "Epic Games, Inc. · für Easy Anti-Cheat und EOS P2P · Hinweise zu Drittanbietersoftware"
 
 #: ui/screens/options.slint
-msgid "Executable: {}"
-msgstr "Programmversion: {}"
+msgid "Every game uses the same Visual C++ runtime. Installing it asks for administrator permission."
+msgstr "Alle Spiele nutzen dieselbe Visual C++-Laufzeit. Die Installation fragt nach Administratorrechten."
 
 #: ui/screens/options.slint
-msgid "Fix a problem"
-msgstr "Problem beheben"
+msgid "Executable: {}"
+msgstr "Programmversion: {}"
 
 #: ui/screens/options.slint
 msgid "Folders"
@@ -1951,6 +1951,10 @@ msgid "Network connection"
 msgstr "Netzwerkverbindung"
 
 #: ui/screens/options.slint
+msgid "No Generals Online client is installed for this game and channel yet, so there is nothing to repair."
+msgstr "Für dieses Spiel und diesen Kanal ist noch kein Generals Online-Client installiert, daher gibt es nichts zu reparieren."
+
+#: ui/screens/options.slint
 msgid "Not set up"
 msgstr "Nicht eingerichtet"
 
@@ -1981,6 +1985,10 @@ msgstr "Kartencache reparieren"
 #: ui/screens/options.slint
 msgid "Repairing…"
 msgstr "Repariere…"
+
+#: ui/screens/options.slint
+msgid "Report a problem"
+msgstr "Problem melden"
 
 #: ui/screens/options.slint
 msgid "Reset"
@@ -2043,6 +2051,10 @@ msgid "The Noto Project Authors · SIL Open Font License 1.1"
 msgstr "Die Autoren des Noto-Projekts · SIL Open Font License 1.1"
 
 #: ui/screens/options.slint
+msgid "These act on the client Play starts for the selected game and channel, and on its map cache."
+msgstr "Diese Aktionen betreffen den Client, den „Spielen“ für das gewählte Spiel und den Kanal startet, und dessen Karten-Cache."
+
+#: ui/screens/options.slint
 msgid "Third-party software"
 msgstr "Software von Drittanbietern"
 
@@ -2089,6 +2101,10 @@ msgstr "Visual-C++-Laufzeit (x86)"
 #: ui/screens/options.slint
 msgid "Visual C++: {}"
 msgstr "Visual C++: {}"
+
+#: ui/screens/options.slint
+msgid "Windows components"
+msgstr "Windows-Komponenten"
 
 #: ui/screens/options.slint
 msgid "You have unapplied changes in: {}. Discard them and close the launcher?"
