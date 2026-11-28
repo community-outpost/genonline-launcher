@@ -40,6 +40,7 @@ pub mod mapcache;
 pub mod maps;
 pub mod options_text;
 pub mod patch;
+pub mod patch_pack;
 pub mod patch_watch;
 pub mod paths;
 pub mod process;

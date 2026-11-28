@@ -166,7 +166,7 @@ pub fn user_entries(existing: &[String]) -> Vec<String> {
 }
 
 /// The numbers of a version in order, so `1.10` is above `1.9`.
-fn version_key(version: &str) -> Vec<u64> {
+pub(crate) fn version_key(version: &str) -> Vec<u64> {
     version
         .split(|c: char| !c.is_ascii_digit())
         .filter(|part| !part.is_empty())

@@ -11,7 +11,7 @@ use crate::{
     display, exemeta, fsutil,
     i18n::Language,
     inicheck::RetailHealth,
-    layout, legacy, log,
+    layout, legacy, log, patch_pack,
     paths::AppPaths,
     process::{
         self, LaunchError, LaunchInputs, LaunchOptions, LaunchPlan, ProcessTable, SessionTracker,
@@ -1636,6 +1636,25 @@ impl LauncherState {
         latest.save(&path)?;
         self.launcher = latest;
         Ok(())
+    }
+
+    /// What installing the community patch as a data pack of the new client needs, owned so it can
+    /// move to a background thread. `None` without a new client.
+    pub fn community_patch_request(
+        &self,
+        paths: &AppPaths,
+        updater: &UpdaterSettings,
+    ) -> Option<patch_pack::Request> {
+        let folder = self.new_client_folder(paths)?;
+        let documents_file =
+            fsutil::resolve_below(paths.documents_data(), &updater.community_patch.file).ok()?;
+        Some(patch_pack::Request {
+            game: self.game,
+            enabled: community_patch_enabled_in(&paths.settings_json()),
+            game_folder: folder.parent().unwrap_or(&folder).to_path_buf(),
+            documents_file,
+            known: version::known_patch_hashes(updater, &paths.community_patch_cache()),
+        })
     }
 
     /// Before Play: writes `network.environment`, `send_crash_reports` and the ordered

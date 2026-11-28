@@ -39,7 +39,7 @@ The v2 code for the store, profiles and channel folders (`updater::v2`, `profile
     test\                    the same for the test channel, made when it is first installed
     versions\                owned by the launcher
       genonline_zerohour@<release>\   a whole client version: the full tree of its manifest
-      community_patch@<version>\      a data pack: community_patch.gpk
+      community_patch@<version>\      a data pack: community_patch.gpk (installed by the launcher from the verified legacy file or the GitHub release until the feed carries packs)
     custom\                  owned by the player
   generals\                  the same for Generals
 ```

@@ -12,8 +12,8 @@ use generals_online_prototype::{
     integrity::{self, IntegrityResult},
     licenses, log, mapcache,
     options_text::{self, Latest},
-    patch::PatchDetector,
-    process, shell, text, tr,
+    patch::{PatchDetector, ReleaseClient},
+    patch_pack, process, shell, text, tr,
     version::{self, PatchStatus},
 };
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
@@ -280,6 +280,50 @@ pub fn home_loaded(ui: &App, state: &State, status: PatchStatus, enabled: bool) 
     }
 }
 
+/// Copies the verified Documents patch into the pack folder of the new client.
+fn install_patch_pack_local(state: &State) {
+    let s = state.borrow();
+    if let Some(request) = s
+        .launcher
+        .as_ref()
+        .and_then(|launcher| launcher.community_patch_request(&s.paths, &s.updater))
+    {
+        patch_pack::install_local(&request);
+    }
+}
+
+/// Installs the community patch pack off the UI thread, downloading the release when no verified
+/// Documents file exists. Runs at start and when the detection finds the patch enabled. A failure
+/// is a warning and the next start retries.
+pub fn spawn_patch_pack_install(state: &State) {
+    let (request, config, runtime) = {
+        let s = state.borrow();
+        let Some(request) = s
+            .launcher
+            .as_ref()
+            .and_then(|launcher| launcher.community_patch_request(&s.paths, &s.updater))
+        else {
+            return;
+        };
+        (
+            request,
+            s.updater.community_patch.clone(),
+            s.runtime.clone(),
+        )
+    };
+    let handle = runtime.clone();
+    runtime.spawn_blocking(move || {
+        patch_pack::install(&request, |version| {
+            let client = ReleaseClient::new(&config).ok()?;
+            let bytes = handle.block_on(client.download_patch(version));
+            if bytes.is_none() {
+                log::warning("Community patch", "Could not download the patch");
+            }
+            bytes
+        });
+    });
+}
+
 /// The patch file changed on disk (the watcher settled): runs the detection again off the UI
 /// thread and updates the home fact and the Content tab (spec 6.1).
 pub fn patch_file_changed(ui: &App, state: &State) {
@@ -287,6 +331,7 @@ pub fn patch_file_changed(ui: &App, state: &State) {
         "Community patch",
         "The patch file changed; checking it again",
     );
+    install_patch_pack_local(state);
     spawn_patch_detection(ui, state, false);
 }
 
@@ -329,6 +374,8 @@ fn spawn_patch_detection(ui: &App, state: &State, with_latest: bool) {
         s.options.patch_enabled = enabled;
         apply_patch(&ui, &mut s, &result.status, enabled);
         apply_content(&ui, &s);
+        drop(s);
+        spawn_patch_pack_install(&shared);
     });
     if with_latest {
         let latest = runtime.spawn(async move { detector.latest_available().await });

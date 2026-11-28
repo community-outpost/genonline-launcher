@@ -22,6 +22,7 @@ use generals_online_prototype::{
     },
     mapcache,
     patch::{PatchDetector, ReleaseClient},
+    patch_pack,
     patch_watch::PatchWatcher,
     paths::AppPaths,
     process::{self, ProcessTable, SystemProcessTable, SystemSpawner},
@@ -2510,6 +2511,7 @@ fn enter_launcher(ui: &App, state: &State) {
     // The home's anti-cheat row needs the service state too (the same check Options runs).
     spawn_eac_inspect(ui, state);
     restart_patch_watcher(ui, state);
+    options_ui::spawn_patch_pack_install(state);
     // 1 s process poll (spec 3) and the 10 s stats refresh (spec 13.5). Both only schedule
     // background work; the state machine decides what is actually needed.
     let (weak, shared) = (ui.as_weak(), state.clone());
@@ -4581,6 +4583,10 @@ fn start_game(ui: &App, shared: &State) {
         compat_flags::clean_current_user(&s.paths, launcher.game, launcher.retail_dir());
         // Offline (server unavailable) launches without Easy Anti-Cheat (spec 13.5). The client
         // of the game folder starts when one is installed, else the legacy client.
+        // The community patch pack comes first so the data.include below lists it.
+        if let Some(request) = launcher.community_patch_request(&s.paths, &s.updater) {
+            patch_pack::install_local(&request);
+        }
         if let Some(resolved) = launcher.write_client_settings(&s.paths) {
             if resolved.profile.is_modded() {
                 log::info(

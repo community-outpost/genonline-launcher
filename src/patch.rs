@@ -12,7 +12,6 @@ use crate::{
     version::{self, PatchStatus},
 };
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
     io::Cursor,
@@ -232,9 +231,9 @@ impl ReleaseClient {
     }
 
     /// Downloads the whole asset into memory (at most 128 MiB), finds the archive entry by file
-    /// name and returns its upper-case SHA-256. `Ok(None)` means "not inspectable" (https only,
-    /// too large, entry missing).
-    async fn archived_patch_hash(&self, download_url: &str) -> Result<Option<String>, String> {
+    /// name and returns its bytes. `Ok(None)` means "not inspectable" (https only, too large,
+    /// entry missing).
+    async fn archived_patch_bytes(&self, download_url: &str) -> Result<Option<Vec<u8>>, String> {
         let Some(url) = Url::parse(download_url)
             .ok()
             .filter(|u| self.scheme_allowed(u))
@@ -262,14 +261,43 @@ impl ReleaseClient {
             }
         }
         let entry = self.config.archive_entry.clone();
-        tokio::task::spawn_blocking(move || hash_archive_entry(buffer, &entry))
+        tokio::task::spawn_blocking(move || archive_entry_bytes(buffer, &entry))
             .await
             .map_err(|e| e.to_string())?
     }
+
+    async fn archived_patch_hash(&self, download_url: &str) -> Result<Option<String>, String> {
+        Ok(self
+            .archived_patch_bytes(download_url)
+            .await?
+            .map(|bytes| fsutil::sha256_hex_upper(&bytes)))
+    }
+
+    /// The patch file of the release tagged `version`, or `None` when the lookup or the download
+    /// fails. The caller verifies the hash.
+    pub async fn download_patch(&self, version: &str) -> Option<Vec<u8>> {
+        let mut page = self.api_url()?;
+        let mut visited = HashSet::new();
+        while visited.insert(page.as_str().to_ascii_lowercase()) {
+            let (releases, next) = self.page(&page).await.ok()?;
+            let asset = releases
+                .iter()
+                .filter(|r| !r.draft && r.tag_name.as_deref() == Some(version))
+                .find_map(|r| self.release_asset(r));
+            if let Some(asset) = asset {
+                return self
+                    .archived_patch_bytes(&asset.browser_download_url)
+                    .await
+                    .ok()?;
+            }
+            page = next?;
+        }
+        None
+    }
 }
 
-/// SHA-256 of the first archive entry whose file name is `entry_name` (case-insensitive).
-fn hash_archive_entry(archive: Vec<u8>, entry_name: &str) -> Result<Option<String>, String> {
+/// The bytes of the first archive entry whose file name is `entry_name` (case-insensitive).
+fn archive_entry_bytes(archive: Vec<u8>, entry_name: &str) -> Result<Option<Vec<u8>>, String> {
     let mut zip = zip::ZipArchive::new(Cursor::new(archive)).map_err(|e| e.to_string())?;
     for index in 0..zip.len() {
         let mut file = zip.by_index(index).map_err(|e| e.to_string())?;
@@ -280,9 +308,9 @@ fn hash_archive_entry(archive: Vec<u8>, entry_name: &str) -> Result<Option<Strin
         if !fsutil::file_name_of(&name).eq_ignore_ascii_case(entry_name) {
             continue;
         }
-        let mut hasher = Sha256::new();
-        std::io::copy(&mut file, &mut hasher).map_err(|e| e.to_string())?;
-        return Ok(Some(fsutil::hex_upper(&hasher.finalize())));
+        let mut bytes = Vec::new();
+        std::io::copy(&mut file, &mut bytes).map_err(|e| e.to_string())?;
+        return Ok(Some(bytes));
     }
     Ok(None)
 }
@@ -606,6 +634,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn download_patch_returns_the_entry_of_the_tagged_release() {
+        let server = Server::start().await;
+        server.route(
+            "GET /releases",
+            Reply::ok(release_json(&[
+                ("v2", false, Some(server.url("/a/v2.zip"))),
+                ("v1", false, Some(server.url("/a/v1.zip"))),
+            ])),
+        );
+        server.route(
+            "GET /a/v2.zip",
+            Reply::ok(zip_bytes(&[(ENTRY, b"build 2")])),
+        );
+        server.route(
+            "GET /a/v1.zip",
+            Reply::ok(zip_bytes(&[(ENTRY, b"build 1")])),
+        );
+        let client = client_for(&server, "/releases");
+        assert_eq!(client.download_patch("v1").await.unwrap(), b"build 1");
+        assert_eq!(client.download_patch("v9").await, None);
+    }
+
+    #[tokio::test]
     async fn complete_lookup_without_match_is_unrecognized_and_cached() {
         let server = Server::start().await;
         server.route(
@@ -794,8 +845,8 @@ mod tests {
     #[test]
     fn oversized_or_entryless_archives_are_not_inspectable() {
         let none = zip_bytes(&[("other.txt", b"x")]);
-        assert_eq!(hash_archive_entry(none, ENTRY).unwrap(), None);
-        assert!(hash_archive_entry(b"not a zip".to_vec(), ENTRY).is_err());
+        assert_eq!(archive_entry_bytes(none, ENTRY).unwrap(), None);
+        assert!(archive_entry_bytes(b"not a zip".to_vec(), ENTRY).is_err());
     }
 
     #[tokio::test]
