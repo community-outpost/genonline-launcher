@@ -453,6 +453,60 @@ pub enum Effect {
     StartLauncherUpdate(Version),
 }
 
+/// The answer of the new-client update check, kept for the game and channel it was asked for.
+/// Each check and each clear starts a new generation, so an answer that arrives after a newer
+/// check or a channel switch is dropped.
+#[derive(Clone, Debug)]
+pub struct ClientUpdateCheck<T> {
+    generation: u64,
+    answer: Option<(crate::detect::Game, crate::settings::json::Channel, T)>,
+}
+
+impl<T> Default for ClientUpdateCheck<T> {
+    fn default() -> Self {
+        Self {
+            generation: 0,
+            answer: None,
+        }
+    }
+}
+
+impl<T> ClientUpdateCheck<T> {
+    /// A check starts: returns the generation its answer must carry.
+    pub fn start(&mut self) -> u64 {
+        self.generation += 1;
+        self.generation
+    }
+
+    pub fn finish(
+        &mut self,
+        generation: u64,
+        game: crate::detect::Game,
+        channel: crate::settings::json::Channel,
+        answer: Option<T>,
+    ) {
+        if generation == self.generation {
+            self.answer = answer.map(|answer| (game, channel, answer));
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.generation += 1;
+        self.answer = None;
+    }
+
+    pub fn get(
+        &self,
+        game: crate::detect::Game,
+        channel: crate::settings::json::Channel,
+    ) -> Option<&T> {
+        self.answer
+            .as_ref()
+            .filter(|(g, c, _)| *g == game && *c == channel)
+            .map(|(_, _, answer)| answer)
+    }
+}
+
 impl Default for MainPage {
     fn default() -> Self {
         Self {
@@ -554,13 +608,15 @@ impl MainPage {
     }
 
     /// The page as a game other than Zero Hour shows it: the legacy game update, its failure and
-    /// its recovery belong to Zero Hour, so they neither show nor block there. A running update
-    /// still counts, it holds the whole launcher.
+    /// its recovery belong to Zero Hour, so they neither show nor block there, and Play does not
+    /// wait for its check. A running update still counts, it holds the whole launcher.
     pub fn for_other_game(&self) -> Self {
         let mut page = self.clone();
         if matches!(
             page.update,
-            Update::Available(_)
+            Update::Idle
+                | Update::Checking
+                | Update::Available(_)
                 | Update::Failed { .. }
                 | Update::RecoveryNeeded
                 | Update::JournalUnusable
@@ -773,7 +829,14 @@ impl MainPage {
                 latency_ms,
             } => {
                 self.stats_in_flight = false;
+                let back_online = self.network != Network::Online;
                 self.network = Network::Online;
+                // A failed check is not retried by itself, so the network coming back runs it again.
+                if back_online && self.launcher == LauncherUpdate::Unavailable {
+                    self.start_launcher_check(&mut effects);
+                } else if back_online && self.update == Update::ServiceUnavailable {
+                    self.start_check(&mut effects);
+                }
                 self.stats = Some(stats);
                 self.protocol_label = Some(protocol_label);
                 self.latency_ms = Some(latency_ms);
@@ -2507,5 +2570,70 @@ mod tests {
             game_running: false,
         });
         assert_eq!(page.runtime, RuntimeState::Unknown);
+    }
+
+    #[test]
+    fn failed_checks_run_again_when_the_network_returns() {
+        let mut page = MainPage::default();
+        page.reduce(Event::Entered {
+            game_running: false,
+        });
+        page.reduce(Event::StatsFailed);
+        assert_eq!(
+            page.reduce(Event::LauncherCheckFailed),
+            [Effect::CheckUpdates]
+        );
+        page.reduce(Event::UpdateCheckFailed);
+        assert_eq!(page.launcher, LauncherUpdate::Unavailable);
+        assert_eq!(page.update, Update::ServiceUnavailable);
+        // Online again: the launcher check runs first, the game check follows it.
+        assert_eq!(page.reduce(stats()), [Effect::CheckLauncher]);
+        assert_eq!(page.primary(), (Primary::Play, false));
+        assert_eq!(
+            page.reduce(Event::LauncherChecked(None)),
+            [Effect::CheckUpdates]
+        );
+        // Only the game check failed: it alone runs again.
+        page.reduce(Event::UpdateCheckFailed);
+        page.reduce(Event::StatsFailed);
+        assert_eq!(page.reduce(stats()), [Effect::CheckUpdates]);
+        assert_eq!(page.update, Update::Checking);
+        page.reduce(Event::UpdateChecked(None));
+        // Staying online starts nothing.
+        assert!(page.reduce(stats()).is_empty());
+    }
+
+    #[test]
+    fn another_game_does_not_wait_for_the_zero_hour_check() {
+        let mut page = MainPage::default();
+        page.reduce(Event::Entered {
+            game_running: false,
+        });
+        page.reduce(stats());
+        page.reduce(Event::LauncherChecked(None));
+        assert_eq!(page.update, Update::Checking);
+        assert_eq!(page.primary(), (Primary::Play, false));
+        assert_eq!(page.for_other_game().primary(), (Primary::Play, true));
+    }
+
+    #[test]
+    fn a_client_update_answer_is_kept_only_for_its_game_and_channel() {
+        use crate::{detect::Game, settings::json::Channel};
+        let mut check = ClientUpdateCheck::default();
+        let first = check.start();
+        let second = check.start();
+        // A late answer of an earlier check is dropped.
+        check.finish(first, Game::ZeroHour, Channel::Test, Some("old"));
+        assert_eq!(check.get(Game::ZeroHour, Channel::Test), None);
+        check.finish(second, Game::ZeroHour, Channel::Test, Some("new"));
+        assert_eq!(check.get(Game::ZeroHour, Channel::Test), Some(&"new"));
+        assert_eq!(check.get(Game::ZeroHour, Channel::Live), None);
+        assert_eq!(check.get(Game::Generals, Channel::Test), None);
+        // A channel switch clears it and drops the answer still on its way.
+        let pending = check.start();
+        check.clear();
+        assert_eq!(check.get(Game::ZeroHour, Channel::Test), None);
+        check.finish(pending, Game::ZeroHour, Channel::Test, Some("late"));
+        assert_eq!(check.get(Game::ZeroHour, Channel::Test), None);
     }
 }

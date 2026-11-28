@@ -14,8 +14,8 @@ use generals_online_prototype::{
     install::{self, LineState},
     layout, legacy, log,
     main_page::{
-        AutoLaunch, Effect, Event, MainPage, Network, Offer, PATCH_NOTES_ENABLED, PatchNotes,
-        Primary, RecoveryCheck, Secondary, View,
+        AutoLaunch, ClientUpdateCheck, Effect, Event, MainPage, Network, Offer,
+        PATCH_NOTES_ENABLED, PatchNotes, Primary, RecoveryCheck, Secondary, View,
     },
     mapcache,
     patch::{PatchDetector, ReleaseClient},
@@ -180,7 +180,7 @@ struct Shared {
     game_install: Option<GameInstall>,
     /// The release the test channel offers for the installed new client of a game, when it is
     /// newer than the installed one.
-    client_update: Option<(app_state::Game, delivery::Latest)>,
+    client_update: ClientUpdateCheck<delivery::Latest>,
 }
 
 /// The install of a new client that the home offers (`delivery`): the game, the bytes done and
@@ -611,19 +611,18 @@ fn home_view(shared: &Shared) -> text::HomeView {
         }
         None => {
             let update = shared
-                .client_update
-                .as_ref()
-                .filter(|(game, _)| Some(*game) == current);
-            let can_update = shared
                 .launcher
                 .as_ref()
-                .is_some_and(|launcher| launcher.can_update_client(&shared.paths));
+                .filter(|launcher| launcher.can_update_client(&shared.paths))
+                .and_then(|launcher| {
+                    shared
+                        .client_update
+                        .get(launcher.game, launcher.delivery_channel())
+                });
             if !view.ready {
                 return view;
             }
-            let update = update
-                .filter(|_| can_update)
-                .map(|(_, latest)| latest.release.as_str());
+            let update = update.map(|latest| latest.release.as_str());
             let failure = install.and_then(|install| install.failure.as_deref());
             text::installed_client_view(view, update, failure, language)
         }
@@ -1076,7 +1075,7 @@ fn spawn_game_install(ui: &App, state: &State) {
         };
         {
             let mut s = state.borrow_mut();
-            s.client_update = None;
+            s.client_update.clear();
             s.game_install = failure.map(|failure| GameInstall {
                 game,
                 running: false,
@@ -1096,8 +1095,9 @@ fn spawn_game_install(ui: &App, state: &State) {
 /// rail, off the UI thread, and shows an Update notice when it is newer than the installed one. A
 /// failed check shows nothing, the next home refresh asks again.
 fn spawn_client_update_check(ui: &App, state: &State) {
-    let (game, channel, keys, bases, state_path, runtime) = {
-        let s = state.borrow();
+    let (game, channel, keys, bases, state_path, runtime, generation) = {
+        let mut guard = state.borrow_mut();
+        let s = &mut *guard;
         let Some(launcher) = s.launcher.as_ref() else {
             return;
         };
@@ -1115,6 +1115,7 @@ fn spawn_client_update_check(ui: &App, state: &State) {
             s.updater.delivery.base_urls.clone(),
             layout::install_state_file(&s.paths, launcher.game),
             s.runtime.clone(),
+            s.client_update.start(),
         )
     };
     let task = runtime.spawn_blocking(move || {
@@ -1138,14 +1139,17 @@ fn spawn_client_update_check(ui: &App, state: &State) {
             }
             Err(_) => None,
         };
-        state.borrow_mut().client_update = update.map(|latest| (game, latest));
+        state
+            .borrow_mut()
+            .client_update
+            .finish(generation, game, channel, update);
         apply_home_view(&ui, &state.borrow());
     });
 }
 
-/// Asks the content hosts, once per start, which games have a live pointer. A game with one runs
-/// the new client on the live channel as it does on test, a game without one stays on the legacy
-/// client. The answer is kept in `live-feed.json`, so an offline start decides as the last one did.
+/// Asks the content hosts at start and after each game exit or install which games have a live
+/// pointer. A game with one runs the new client on the live channel as it does on test, a game
+/// without one stays on the legacy client. The answer is kept in `live-feed.json`, so an offline start decides as the last one did.
 fn spawn_feed_check(ui: &App, state: &State) {
     let (keys, bases, known, runtime) = {
         let s = state.borrow();
@@ -2300,6 +2304,7 @@ fn enter_launcher(ui: &App, state: &State) {
         dispatch(ui, state, Event::PluginRepairNeeded);
     }
     spawn_home_refresh(ui, state);
+    spawn_feed_check(ui, state);
     // The home's anti-cheat row needs the service state too (the same check Options runs).
     spawn_eac_inspect(ui, state);
     restart_patch_watcher(ui, state);
@@ -3118,7 +3123,7 @@ fn run() -> Result<(), String> {
         install_finished: None,
         install_error: String::new(),
         game_install: None,
-        client_update: None,
+        client_update: ClientUpdateCheck::default(),
     }));
     refresh(&ui, &state.borrow());
     if start_in_launcher {
@@ -3926,6 +3931,7 @@ fn wire_launcher(ui: &App, state: &State) {
             s.home_error = saved
                 .err()
                 .map(|error| text::HomeError::channel(&error, language));
+            s.client_update.clear();
             apply_home_view(&ui, &s);
         }
         // The other client may use another Easy Anti-Cheat launcher.
