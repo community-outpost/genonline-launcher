@@ -44,7 +44,9 @@ struct Fixture {
     dir: tempfile::TempDir,
     game: PathBuf,
     docs: PathBuf,
-    updates: PathBuf,
+    temp: PathBuf,
+    /// The sandbox local root, where the helper writes its result.
+    results: PathBuf,
 }
 
 fn write(path: &Path, bytes: &[u8]) {
@@ -61,7 +63,10 @@ fn fixture() -> Fixture {
         .path()
         .join("Documents")
         .join(apply::DOCUMENTS_DATA_NAME);
-    let updates = dir.path().join("LocalAppData").join("Updates");
+    let temp = dir.path().join("Temp");
+    let results = AppPaths::with_data_dir(&dir.path().join("data"))
+        .local_root()
+        .to_path_buf();
     write(&game.join("Generals.exe"), b"generals");
     write(&game.join("W3DZH.big"), b"big");
     write(&game.join("GeneralsOnlineZH_60.exe"), OLD_EXE);
@@ -105,7 +110,8 @@ fn fixture() -> Fixture {
         dir,
         game,
         docs,
-        updates,
+        temp,
+        results,
     }
 }
 
@@ -125,7 +131,7 @@ fn package() -> Vec<u8> {
 
 /// Extracts `zip` into a staging folder below `updates` with a helper copy.
 fn stage(fx: &Fixture, zip: &[u8]) -> PathBuf {
-    let staging = fx.updates.join("240117-test");
+    let staging = fx.temp.join("genonline-240117-test");
     fs::create_dir_all(staging.join("helper")).unwrap();
     fs::write(staging.join("helper").join(helper::HELPER_EXE), b"helper").unwrap();
     let archive = staging.join("package.zip");
@@ -807,7 +813,7 @@ async fn update_end_to_end_with_a_mock_cdn() {
         &client,
         &check,
         &s,
-        &fx.updates,
+        &fx.temp,
         &launcher_exe,
         &move |p| {
             let label = match p {
@@ -842,7 +848,7 @@ async fn update_end_to_end_with_a_mock_cdn() {
         4242,
         Some(&data_dir),
         &elevator,
-        &fx.updates,
+        &fx.temp,
     )
     .unwrap();
     assert_eq!(*elevator.exit_code.lock().unwrap(), Some(helper::EXIT_OK));
@@ -858,7 +864,7 @@ async fn update_end_to_end_with_a_mock_cdn() {
         NEW_EXE
     );
     assert!(!update_required(&fx.game, &s, &check.manifest, None));
-    let report = result::take(&fx.updates).unwrap();
+    let report = result::take(&fx.results).unwrap();
     assert!(report.ok && report.version == "240117", "{report:?}");
     // "Update and play" was requested: the relaunched launcher starts the game.
     assert!(
@@ -866,8 +872,8 @@ async fn update_end_to_end_with_a_mock_cdn() {
         "{report:?}"
     );
     // The next start removes the staging folder.
-    prepare::cleanup_stale(&fx.updates);
-    assert!(fs::read_dir(&fx.updates).unwrap().next().is_none());
+    prepare::cleanup_stale(&fx.temp);
+    assert!(fs::read_dir(&fx.temp).unwrap().next().is_none());
 }
 
 #[tokio::test]
@@ -884,7 +890,7 @@ async fn a_bad_hash_downloads_nothing_and_changes_nothing() {
         &client,
         &check,
         &s,
-        &fx.updates,
+        &fx.temp,
         &fx.game.join("Generals.exe"),
         &|_| {},
         &Cancel::new(),
@@ -892,7 +898,7 @@ async fn a_bad_hash_downloads_nothing_and_changes_nothing() {
     .await
     .unwrap_err();
     assert!(matches!(error, UpdateError::Download(_)), "{error}");
-    assert!(fs::read_dir(&fx.updates).unwrap().next().is_none());
+    assert!(fs::read_dir(&fx.temp).unwrap().next().is_none());
     assert_eq!(tree(&fx), before);
 }
 
@@ -910,7 +916,7 @@ async fn a_declined_uac_prompt_deletes_the_staging_folder() {
         &client,
         &check,
         &s,
-        &fx.updates,
+        &fx.temp,
         &launcher_exe,
         &|_| {},
         &Cancel::new(),
@@ -927,7 +933,7 @@ async fn a_declined_uac_prompt_deletes_the_staging_folder() {
         1,
         None,
         &CancelledUac,
-        &fx.updates,
+        &fx.temp,
     )
     .unwrap_err();
     assert!(matches!(error, UpdateError::UacCancelled));
@@ -954,7 +960,7 @@ async fn a_failed_apply_reports_the_rollback_to_the_relaunched_launcher() {
     let code = helper::execute(helper::parse(&args).unwrap(), &system);
     assert_eq!(code, helper::EXIT_FAILED);
     assert_eq!(tree(&fx), before);
-    let report = result::take(&fx.updates).unwrap();
+    let report = result::take(&fx.results).unwrap();
     assert!(!report.ok && report.restored, "{report:?}");
     // "Update and play" never launches after a failure.
     assert!(
@@ -1054,7 +1060,7 @@ fn the_runtime_runs_after_the_game_files_committed() {
         *system.runtime.seen_game_exe.lock().unwrap(),
         [Some(NEW_EXE.to_vec())]
     );
-    let report = result::take(&fx.updates).unwrap();
+    let report = result::take(&fx.results).unwrap();
     assert!(report.ok && !report.runtime_only, "{report:?}");
     assert_eq!(
         report.runtime.as_ref().map(|r| r.outcome),
@@ -1083,7 +1089,7 @@ fn a_failed_runtime_does_not_roll_back_the_game_files() {
     );
     assert!(!fx.game.join("dbghelp.dll").exists());
     assert_eq!(system.relaunched.lock().unwrap().len(), 1);
-    let report = result::take(&fx.updates).unwrap();
+    let report = result::take(&fx.results).unwrap();
     assert!(report.ok && report.restored, "{report:?}");
     assert_eq!(
         report.runtime.as_ref().map(|r| r.outcome),
@@ -1100,7 +1106,7 @@ fn a_cancelled_runtime_setup_is_reported_without_an_error() {
     stage_runtime(&staging, RUNTIME_BYTES);
     let (code, _, _) = update_with_runtime(&fx, &staging, 1602, true);
     assert_eq!(code, helper::EXIT_OK);
-    let report = result::take(&fx.updates).unwrap();
+    let report = result::take(&fx.results).unwrap();
     let runtime = report.runtime.unwrap();
     assert_eq!(runtime.outcome, RuntimeOutcome::Cancelled);
     assert!(runtime.failure_message().is_none());
@@ -1115,7 +1121,7 @@ fn a_runtime_restart_writes_the_marker_and_the_result() {
         stage_runtime(&staging, RUNTIME_BYTES);
         let (code, _, paths) = update_with_runtime(&fx, &staging, exit_code, true);
         assert_eq!(code, helper::EXIT_OK);
-        let report = result::take(&fx.updates).unwrap();
+        let report = result::take(&fx.results).unwrap();
         assert!(report.ok && report.restart_required, "{report:?}");
         assert_eq!(
             report.runtime.map(|r| r.outcome),
@@ -1141,7 +1147,7 @@ fn a_swapped_runtime_installer_is_not_executed_but_the_update_stands() {
         fs::read(fx.game.join("GeneralsOnlineZH_60.exe")).unwrap(),
         NEW_EXE
     );
-    let report = result::take(&fx.updates).unwrap();
+    let report = result::take(&fx.results).unwrap();
     let runtime = report.runtime.unwrap();
     assert!(runtime.did_not_run() && !runtime.outcome.succeeded());
     assert!(!report.play_after);
@@ -1159,7 +1165,7 @@ fn a_failed_apply_never_runs_the_runtime() {
     assert_eq!(code, helper::EXIT_FAILED);
     assert_eq!(tree(&fx), before);
     assert!(system.runtime.calls.lock().unwrap().is_empty());
-    let report = result::take(&fx.updates).unwrap();
+    let report = result::take(&fx.results).unwrap();
     assert!(!report.ok && report.runtime.is_none(), "{report:?}");
 }
 
@@ -1183,12 +1189,12 @@ fn an_update_without_a_runtime_action_never_runs_one() {
         helper::EXIT_OK
     );
     assert!(system.runtime.calls.lock().unwrap().is_empty());
-    assert!(result::take(&fx.updates).unwrap().runtime.is_none());
+    assert!(result::take(&fx.results).unwrap().runtime.is_none());
 }
 
 /// A runtime-only staging folder: the helper copy and the installer, no payload.
 fn runtime_staging(fx: &Fixture, bytes: &[u8]) -> PathBuf {
-    let staging = fx.updates.join("runtime-test");
+    let staging = fx.temp.join("genonline-runtime-test");
     fs::create_dir_all(staging.join("helper")).unwrap();
     fs::write(staging.join("helper").join(helper::HELPER_EXE), b"helper").unwrap();
     stage_runtime(&staging, bytes);
@@ -1245,7 +1251,7 @@ fn the_runtime_only_mode_installs_reports_and_relaunches() {
         [["/install", "/quiet", "/norestart"]]
     );
     assert_eq!(system.relaunched.lock().unwrap().len(), 1);
-    let report = result::take(&fx.updates).unwrap();
+    let report = result::take(&fx.results).unwrap();
     assert!(report.ok && report.runtime_only && report.version.is_empty());
     assert!(!report.should_auto_launch());
     assert_eq!(
@@ -1280,7 +1286,7 @@ fn the_runtime_only_exit_codes_and_the_restart_marker() {
             exit_code,
             RuntimeAction::Install,
         );
-        (code, result::take(&fx.updates).unwrap(), paths)
+        (code, result::take(&fx.results).unwrap(), paths)
     };
     let (code, report, _) = run(1638);
     assert!(code == helper::EXIT_OK && report.ok);
@@ -1318,7 +1324,7 @@ fn the_runtime_only_mode_refuses_a_foreign_helper_and_a_swapped_file() {
     );
     assert_eq!(code, helper::EXIT_FAILED);
     assert!(system.runtime.calls.lock().unwrap().is_empty());
-    assert!(!result::take(&fx.updates).unwrap().ok);
+    assert!(!result::take(&fx.results).unwrap().ok);
     // Swapped bytes.
     let swapped = runtime_staging(&fx, b"FAKE VC runtime INSTALLER");
     let (code, system, _) = run_runtime_only(
@@ -1330,7 +1336,7 @@ fn the_runtime_only_mode_refuses_a_foreign_helper_and_a_swapped_file() {
     );
     assert_eq!(code, helper::EXIT_FAILED);
     assert!(system.runtime.calls.lock().unwrap().is_empty());
-    let report = result::take(&fx.updates).unwrap();
+    let report = result::take(&fx.results).unwrap();
     assert!(!report.ok && report.runtime.unwrap().did_not_run());
 }
 
@@ -1353,19 +1359,14 @@ async fn the_runtime_only_flow_end_to_end_with_a_mock_download() {
     let prepared = prepare::prepare_runtime(
         &runtime::http_client().unwrap(),
         &package,
-        &fx.updates,
+        &fx.temp,
         &launcher_exe,
         &|_| {},
         &Cancel::new(),
     )
     .await
     .unwrap();
-    assert!(
-        prepared
-            .staging
-            .parent()
-            .is_some_and(|p| p.ends_with("Updates"))
-    );
+    assert_eq!(prepared.staging.parent(), Some(fx.temp.as_path()));
     assert_eq!(fs::read(&prepared.helper).unwrap(), b"launcher");
     assert_eq!(
         fs::read(runtime::staged_path(&prepared.staging, "VC_redist.x86.exe")).unwrap(),
@@ -1382,7 +1383,7 @@ async fn the_runtime_only_flow_end_to_end_with_a_mock_download() {
         4242,
         Some(&fx.dir.path().join("data")),
         &elevator,
-        &fx.updates,
+        &fx.temp,
     )
     .unwrap();
     assert_eq!(*elevator.exit_code.lock().unwrap(), Some(helper::EXIT_OK));
@@ -1391,11 +1392,11 @@ async fn the_runtime_only_flow_end_to_end_with_a_mock_download() {
         *elevator.system.runtime.calls.lock().unwrap(),
         [["/install", "/quiet", "/norestart"]]
     );
-    let report = result::take(&fx.updates).unwrap();
+    let report = result::take(&fx.results).unwrap();
     assert!(report.ok && report.runtime_only, "{report:?}");
     // The next start removes the staging folder.
-    prepare::cleanup_stale(&fx.updates);
-    assert!(fs::read_dir(&fx.updates).unwrap().next().is_none());
+    prepare::cleanup_stale(&fx.temp);
+    assert!(fs::read_dir(&fx.temp).unwrap().next().is_none());
 }
 
 #[tokio::test]
@@ -1405,7 +1406,7 @@ async fn a_bad_runtime_download_stages_nothing() {
     let error = prepare::prepare_runtime(
         &runtime::http_client().unwrap(),
         &package,
-        &fx.updates,
+        &fx.temp,
         &fx.game.join("Generals.exe"),
         &|_| {},
         &Cancel::new(),
@@ -1413,7 +1414,7 @@ async fn a_bad_runtime_download_stages_nothing() {
     .await
     .unwrap_err();
     assert!(matches!(error, UpdateError::Download(_)), "{error}");
-    assert!(fs::read_dir(&fx.updates).unwrap().next().is_none());
+    assert!(fs::read_dir(&fx.temp).unwrap().next().is_none());
 }
 
 #[tokio::test]
@@ -1424,7 +1425,7 @@ async fn a_declined_uac_prompt_for_the_runtime_deletes_the_staging_folder() {
     let prepared = prepare::prepare_runtime(
         &runtime::http_client().unwrap(),
         &package,
-        &fx.updates,
+        &fx.temp,
         &launcher_exe,
         &|_| {},
         &Cancel::new(),
@@ -1438,7 +1439,7 @@ async fn a_declined_uac_prompt_for_the_runtime_deletes_the_staging_folder() {
         1,
         None,
         &CancelledUac,
-        &fx.updates,
+        &fx.temp,
     )
     .unwrap_err();
     assert!(matches!(error, UpdateError::UacCancelled));

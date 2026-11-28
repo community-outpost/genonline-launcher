@@ -901,13 +901,13 @@ fn apply_runtime_status(ui: &App, state: &State, status: RuntimeStatus) {
 /// permission once for the helper that runs it. Only reachable from a user click.
 fn spawn_runtime_install(ui: &App, state: &State, action: RuntimeAction) {
     let cancel = Cancel::new();
-    let (settings, local_root, data_dir, table, runtime) = {
+    let (settings, temp_root, data_dir, table, runtime) = {
         let mut s = state.borrow_mut();
         s.update_cancel = Some(cancel.clone());
         s.runtime_message = None;
         (
             s.updater.clone(),
-            s.paths.local_root().to_path_buf(),
+            s.paths.temp_root(),
             s.paths.override_root().map(PathBuf::from),
             s.table.clone(),
             s.runtime.clone(),
@@ -921,7 +921,7 @@ fn spawn_runtime_install(ui: &App, state: &State, action: RuntimeAction) {
         let package = RuntimePackage::from_settings(&settings.game_runtime.for_this_system())?;
         let http = vcdownload::http_client().map_err(|e| UpdateError::Download(e.to_string()))?;
         let current_exe = std::env::current_exe()?;
-        let updates_root = prepare::updates_root(&local_root);
+        let updates_root = temp_root;
         let progress = {
             let sender = sender.clone();
             move |p: Progress| {
@@ -1738,7 +1738,7 @@ fn spawn_update(ui: &App, state: &State, repair: bool) {
         )
     };
     let documents = paths.documents_data().to_path_buf();
-    let local_root = paths.local_root().to_path_buf();
+    let temp_root = paths.temp_root();
     let data_dir = paths.override_root().map(PathBuf::from);
     let (sender, mut receiver) = tokio::sync::watch::channel(None::<UpdateStep>);
     // The staging folder the attempt leaves for a retry (set when it is not used up).
@@ -1765,7 +1765,7 @@ fn spawn_update(ui: &App, state: &State, repair: bool) {
             None => client.fetch_manifest().await?,
         };
         let current_exe = std::env::current_exe()?;
-        let updates_root = prepare::updates_root(&local_root);
+        let updates_root = temp_root.clone();
         let progress = {
             let sender = sender.clone();
             move |p: Progress| {
@@ -3221,7 +3221,7 @@ fn run() -> Result<(), String> {
     )
     // An elevated setup that is not the installed service runs from a staging folder here,
     // never from the game folder (LAUNCHER_LIFECYCLE §4.1 rule 2).
-    .with_staging_root(prepare::updates_root(paths.local_root()));
+    .with_staging_root(paths.temp_root());
     if let Some(client) = updates.clone() {
         // Spec 4.7: an install without a setup downloads it first (runs on a blocking worker).
         let (handle, settings, target) = (
@@ -3242,9 +3242,8 @@ fn run() -> Result<(), String> {
         }));
     }
     let eac = Arc::new(eac);
-    // The previous helper's report, and staging folders of earlier updates.
-    let updates_root = prepare::updates_root(paths.local_root());
-    let last_result = result::take(&updates_root);
+    // The previous helper's report, staging folders of earlier tasks and the old Updates folder.
+    let last_result = result::take_pending(paths.local_root());
     if let Some(report) = &last_result {
         let outcome = if report.ok { "installed" } else { "failed" };
         let line = if report.runtime_only || report.version.is_empty() {
@@ -3254,7 +3253,11 @@ fn run() -> Result<(), String> {
         };
         log::info(updater::AREA, &line);
     }
-    runtime.spawn_blocking(move || prepare::cleanup_stale(&updates_root));
+    let (temp_root, local_root) = (paths.temp_root(), paths.local_root().to_path_buf());
+    runtime.spawn_blocking(move || {
+        prepare::cleanup_stale(&temp_root);
+        prepare::remove_old_updates(&local_root);
+    });
     let self_update = selfupdate_ui::SelfUpdateState::new(&paths, &updater);
     let table: Arc<dyn ProcessTable> = Arc::new(SystemProcessTable);
     // Spec 9.1: the map cache is checked at startup, before the window is shown, once setup was

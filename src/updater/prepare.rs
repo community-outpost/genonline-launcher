@@ -9,7 +9,6 @@ use super::{
     extract,
     helper::{self, Elevator, HELPER_EXE},
     runtime::{self, RuntimePackage},
-    sanitize_path_segment,
 };
 use crate::{config::UpdaterSettings, fsutil, log, vcruntime::RuntimeAction};
 use serde::{Deserialize, Serialize};
@@ -93,18 +92,18 @@ fn staged_record(
     }
 }
 
-/// A kept staging folder for this release, verified again: strictly inside `updates_root` with
+/// A kept staging folder for this release, verified again: strictly inside `temp_root` with
 /// no link on it, its record names this release (identity, package SHA-256 and size) and the
 /// payload's digest matches the record. The helper copy is refreshed from `current_exe`.
-/// Anything else is deleted (when it is inside the updates folder) and `None` is returned.
+/// Anything else is deleted (when it is a staging folder of this launcher) and `None` is returned.
 pub fn reuse(
-    updates_root: &Path,
+    temp_root: &Path,
     staging: &Path,
     check: &ManifestCheck,
     settings: &UpdaterSettings,
     current_exe: &Path,
 ) -> Option<Prepared> {
-    if !fsutil::is_strictly_within(updates_root, staging) {
+    if !fsutil::is_strictly_within(temp_root, staging) {
         return None;
     }
     let verified = (|| {
@@ -121,7 +120,7 @@ pub fn reuse(
             AREA,
             "The kept update download cannot be reused; downloading again",
         );
-        delete_staging(updates_root, staging);
+        delete_staging(temp_root, staging);
         return None;
     };
     match copy_helper(staging, current_exe) {
@@ -135,7 +134,7 @@ pub fn reuse(
                 AREA,
                 &format!("The kept update download cannot be reused: {error}"),
             );
-            delete_staging(updates_root, staging);
+            delete_staging(temp_root, staging);
             None
         }
     }
@@ -154,14 +153,11 @@ impl SpaceCheck<'_> {
     fn ensure(
         &self,
         manifest: &UpdateManifest,
-        updates_root: &Path,
+        temp_root: &Path,
         download: bool,
     ) -> Result<(), UpdateError> {
-        let needs = diskspace::update_needs(
-            manifest.size,
-            download.then_some(updates_root),
-            self.game_dir,
-        );
+        let needs =
+            diskspace::update_needs(manifest.size, download.then_some(temp_root), self.game_dir);
         diskspace::ensure(self.probe, &needs)
     }
 }
@@ -175,7 +171,7 @@ pub async fn prepare_or_reuse(
     client: &UpdateClient,
     check: &ManifestCheck,
     settings: &UpdaterSettings,
-    updates_root: &Path,
+    temp_root: &Path,
     current_exe: &Path,
     kept: Option<&Path>,
     space: Option<&SpaceCheck<'_>>,
@@ -185,7 +181,7 @@ pub async fn prepare_or_reuse(
     if let Some(kept) = kept {
         progress(Progress::Verifying);
         let (root, staging, check_copy, settings_copy, exe) = (
-            updates_root.to_path_buf(),
+            temp_root.to_path_buf(),
             kept.to_path_buf(),
             check.clone(),
             settings.clone(),
@@ -199,20 +195,20 @@ pub async fn prepare_or_reuse(
         cancel.check()?;
         if let Some(prepared) = reused {
             if let Some(space) = space {
-                space.ensure(&check.manifest, updates_root, false)?;
+                space.ensure(&check.manifest, temp_root, false)?;
             }
             log::info(AREA, "Reusing the verified update download");
             return Ok(prepared);
         }
     }
     if let Some(space) = space {
-        space.ensure(&check.manifest, updates_root, true)?;
+        space.ensure(&check.manifest, temp_root, true)?;
     }
     prepare(
         client,
         check,
         settings,
-        updates_root,
+        temp_root,
         current_exe,
         progress,
         cancel,
@@ -228,22 +224,48 @@ pub struct Prepared {
     pub identity: String,
 }
 
-/// `%LOCALAPPDATA%\GeneralsOnline\Updates`.
-pub fn updates_root(local_root: &Path) -> PathBuf {
+/// The name start of every staging folder and partial download of this launcher in the temp root.
+pub const STAGING_PREFIX: &str = "genonline-";
+
+/// A fresh `<temp root>\genonline-<token>` staging folder path (`AppPaths::temp_root`).
+pub fn new_staging(temp_root: &Path) -> PathBuf {
+    temp_root.join(format!("{STAGING_PREFIX}{}", fsutil::unique_token()))
+}
+
+/// `%LOCALAPPDATA%\genonline\Updates`, where older launchers staged updates.
+pub fn old_updates_dir(local_root: &Path) -> PathBuf {
     local_root.join("Updates")
 }
 
-/// `TryDeleteStagingDirectory`: only a folder strictly inside the updates root is deleted.
-pub fn delete_staging(updates_root: &Path, staging: &Path) {
-    if fsutil::is_strictly_within(updates_root, staging) && staging.is_dir() {
+/// Removes the old `Updates` folder at start. A link there is never followed: an `Updates` link
+/// stays, and links inside it are removed as links.
+pub fn remove_old_updates(local_root: &Path) {
+    let updates = old_updates_dir(local_root);
+    let plain = fs::symlink_metadata(&updates).is_ok_and(|m| m.is_dir())
+        && !fsutil::is_reparse_point(&updates).unwrap_or(true);
+    if plain && let Err(error) = fs::remove_dir_all(&updates) {
+        log::info(
+            AREA,
+            &format!("{} stays until the next start: {error}", updates.display()),
+        );
+    }
+}
+
+/// `TryDeleteStagingDirectory`: only a `genonline-` folder directly in the temp root is deleted.
+pub fn delete_staging(temp_root: &Path, staging: &Path) {
+    let ours = staging.parent() == Some(temp_root)
+        && staging
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with(STAGING_PREFIX));
+    if ours && fsutil::is_strictly_within(temp_root, staging) && staging.is_dir() {
         let _ = fs::remove_dir_all(staging);
     }
 }
 
-/// Removes staging folders left by earlier updates. A folder whose helper is still running cannot
+/// Removes staging folders left by earlier tasks. A folder whose helper is still running cannot
 /// be deleted and is skipped.
-pub fn cleanup_stale(updates_root: &Path) {
-    let Ok(entries) = fs::read_dir(updates_root) else {
+pub fn cleanup_stale(temp_root: &Path) {
+    let Ok(entries) = fs::read_dir(temp_root) else {
         return;
     };
     for entry in entries.flatten() {
@@ -251,36 +273,32 @@ pub fn cleanup_stale(updates_root: &Path) {
         let is_plain_dir = fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir())
             && !fsutil::is_reparse_point(&path).unwrap_or(true);
         if is_plain_dir {
-            delete_staging(updates_root, &path);
+            delete_staging(temp_root, &path);
         }
     }
 }
 
-/// `PrepareGameUpdateAsync`: staging folder `<updates>\<identity>-<token>` with `package.zip`,
+/// `PrepareGameUpdateAsync`: staging folder `<temp>\genonline-<token>` with `package.zip`,
 /// `payload\` and `helper\genonline_launcher.exe` (a copy of `current_exe`). Everything is removed again
 /// on failure or cancellation.
 pub async fn prepare(
     client: &UpdateClient,
     check: &ManifestCheck,
     settings: &UpdaterSettings,
-    updates_root: &Path,
+    temp_root: &Path,
     current_exe: &Path,
     progress: &(dyn Fn(Progress) + Send + Sync),
     cancel: &Cancel,
 ) -> Result<Prepared, UpdateError> {
     let identity = check.manifest.release_identity(settings);
-    let staging = updates_root.join(format!(
-        "{}-{}",
-        sanitize_path_segment(&identity),
-        fsutil::unique_token()
-    ));
+    let staging = new_staging(temp_root);
     fs::create_dir_all(&staging)?;
     let result = async {
         let archive = staging.join("package.zip");
         // Outside the staging folder, so a failed attempt's partial download survives the
         // staging clean-up and the next attempt resumes it (audit M4).
-        let partial = partial_download(updates_root, &check.manifest);
-        discard_other_partials(updates_root, &partial);
+        let partial = partial_download(temp_root, &check.manifest);
+        discard_other_partials(temp_root, &partial);
         client
             .download_via(
                 &check.manifest,
@@ -315,29 +333,29 @@ pub async fn prepare(
     }
     .await;
     if result.is_err() {
-        delete_staging(updates_root, &staging);
+        delete_staging(temp_root, &staging);
     }
     result
 }
 
-const PARTIAL_PREFIX: &str = "package-";
+const PARTIAL_PREFIX: &str = "genonline-package-";
 const PARTIAL_SUFFIX: &str = ".zip.partial";
 
-/// `<updates>\package-<first 16 hex digits of the SHA-256>.zip.partial`: where a game package
+/// `<temp>\genonline-package-<first 16 hex digits of the SHA-256>.zip.partial`: where a game package
 /// download is streamed (its record says which release it belongs to, `client::download_via`).
-pub fn partial_download(updates_root: &Path, manifest: &UpdateManifest) -> PathBuf {
+pub fn partial_download(temp_root: &Path, manifest: &UpdateManifest) -> PathBuf {
     let sha = manifest.sha256.to_ascii_uppercase();
     let key: String = sha
         .chars()
         .filter(char::is_ascii_hexdigit)
         .take(16)
         .collect();
-    updates_root.join(format!("{PARTIAL_PREFIX}{key}{PARTIAL_SUFFIX}"))
+    temp_root.join(format!("{PARTIAL_PREFIX}{key}{PARTIAL_SUFFIX}"))
 }
 
-/// Removes partial downloads (and their records) of other releases from the updates folder.
-fn discard_other_partials(updates_root: &Path, keep: &Path) {
-    let Ok(entries) = fs::read_dir(updates_root) else {
+/// Removes partial downloads (and their records) of other releases from the temp root.
+fn discard_other_partials(temp_root: &Path, keep: &Path) {
+    let Ok(entries) = fs::read_dir(temp_root) else {
         return;
     };
     for entry in entries.flatten() {
@@ -368,18 +386,18 @@ fn copy_helper(staging: &Path, current_exe: &Path) -> Result<PathBuf, UpdateErro
     Ok(helper)
 }
 
-/// Stages a runtime-only run (no game update pending): `<updates>\runtime-<token>` with the
+/// Stages a runtime-only run (no game update pending): `<temp>\genonline-<token>` with the
 /// verified redistributable in `runtime\` and `helper\genonline_launcher.exe`, a copy of
 /// `current_exe`. Everything is removed again on failure or cancellation.
 pub async fn prepare_runtime(
     http: &reqwest::Client,
     package: &RuntimePackage,
-    updates_root: &Path,
+    temp_root: &Path,
     current_exe: &Path,
     progress: &(dyn Fn(Progress) + Send + Sync),
     cancel: &Cancel,
 ) -> Result<Prepared, UpdateError> {
-    let staging = updates_root.join(format!("runtime-{}", fsutil::unique_token()));
+    let staging = new_staging(temp_root);
     fs::create_dir_all(&staging)?;
     let result = async {
         runtime::stage(http, package, &staging, progress, cancel).await?;
@@ -393,7 +411,7 @@ pub async fn prepare_runtime(
     }
     .await;
     if result.is_err() {
-        delete_staging(updates_root, &staging);
+        delete_staging(temp_root, &staging);
     }
     result
 }
@@ -405,7 +423,7 @@ fn launch_helper(
     prepared: &Prepared,
     args: &[OsString],
     elevator: &dyn Elevator,
-    updates_root: &Path,
+    temp_root: &Path,
     keep_staging: bool,
 ) -> Result<(), UpdateError> {
     let working_dir = prepared
@@ -420,7 +438,7 @@ fn launch_helper(
         }
         Err(error) => {
             if !keep_staging {
-                delete_staging(updates_root, &prepared.staging);
+                delete_staging(temp_root, &prepared.staging);
             }
             if error.raw_os_error() == Some(crate::eac::ERROR_CANCELLED) {
                 Err(UpdateError::UacCancelled)
@@ -440,7 +458,7 @@ pub fn start_runtime_helper(
     parent_pid: u32,
     data_dir: Option<&Path>,
     elevator: &dyn Elevator,
-    updates_root: &Path,
+    temp_root: &Path,
 ) -> Result<(), UpdateError> {
     let args = helper::install_runtime_arguments(
         &prepared.staging,
@@ -449,7 +467,7 @@ pub fn start_runtime_helper(
         parent_pid,
         data_dir,
     );
-    launch_helper(prepared, &args, elevator, updates_root, false)
+    launch_helper(prepared, &args, elevator, temp_root, false)
 }
 
 /// `DownloadAndStartUpdateAsync` after the prepare step: starts the helper elevated. Blocks while
@@ -466,7 +484,7 @@ pub fn start_helper(
     parent_pid: u32,
     data_dir: Option<&Path>,
     elevator: &dyn Elevator,
-    updates_root: &Path,
+    temp_root: &Path,
 ) -> Result<(), UpdateError> {
     start_helper_with_runtime(
         prepared,
@@ -480,7 +498,7 @@ pub fn start_helper(
         parent_pid,
         data_dir,
         elevator,
-        updates_root,
+        temp_root,
     )
 }
 
@@ -500,7 +518,7 @@ pub fn start_helper_with_runtime(
     parent_pid: u32,
     data_dir: Option<&Path>,
     elevator: &dyn Elevator,
-    updates_root: &Path,
+    temp_root: &Path,
 ) -> Result<(), UpdateError> {
     require_target(target)?;
     let request = ApplyRequest {
@@ -520,7 +538,7 @@ pub fn start_helper_with_runtime(
         play_after,
         runtime,
     );
-    launch_helper(prepared, &args, elevator, updates_root, false)
+    launch_helper(prepared, &args, elevator, temp_root, false)
 }
 
 /// How the launcher starts the elevated helper for a game update or repair.
@@ -550,7 +568,7 @@ pub fn start_update_helper(
     prepared: &Prepared,
     launch: &UpdateHelper<'_>,
     elevator: &dyn Elevator,
-    updates_root: &Path,
+    temp_root: &Path,
 ) -> Result<(), UpdateError> {
     require_target(launch.target)?;
     let request = ApplyRequest {
@@ -573,7 +591,7 @@ pub fn start_update_helper(
     if launch.set_aside_journal {
         args.extend(helper::set_aside_journal_arguments());
     }
-    launch_helper(prepared, &args, elevator, updates_root, true)
+    launch_helper(prepared, &args, elevator, temp_root, true)
 }
 
 /// Refuses an update without a game folder before the helper starts: it would fail at its
@@ -660,15 +678,49 @@ mod tests {
     #[test]
     fn stale_staging_folders_are_removed_but_nothing_outside() {
         let dir = tempfile::tempdir().unwrap();
-        let updates = dir.path().join("Updates");
-        fs::create_dir_all(updates.join("240117-a/payload")).unwrap();
-        fs::write(updates.join("last-update-result.json"), "{}").unwrap();
+        let temp = dir.path().join("Temp");
+        let (a, b) = (new_staging(&temp), new_staging(&temp));
+        assert_ne!(a, b);
+        assert_eq!(a.parent(), Some(temp.as_path()));
+        assert!(
+            a.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("genonline-")
+        );
+        fs::create_dir_all(a.join("payload")).unwrap();
+        fs::create_dir_all(temp.join("other")).unwrap();
+        fs::write(temp.join("genonline-file"), "f").unwrap();
         fs::write(dir.path().join("keep.txt"), "k").unwrap();
-        cleanup_stale(&updates);
-        assert!(!updates.join("240117-a").exists());
-        assert!(updates.join("last-update-result.json").exists());
-        delete_staging(&updates, dir.path());
+        cleanup_stale(&temp);
+        assert!(!a.exists());
+        assert!(temp.join("other").exists() && temp.join("genonline-file").exists());
+        // Only a staging folder of this launcher is ever deleted.
+        delete_staging(&temp, &temp.join("other"));
+        assert!(temp.join("other").exists());
+        delete_staging(&temp, dir.path());
         assert!(dir.path().join("keep.txt").exists());
+    }
+
+    #[test]
+    fn the_old_updates_folder_goes_without_following_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let (local, outside) = (dir.path().join("local"), dir.path().join("outside"));
+        let updates = old_updates_dir(&local);
+        fs::create_dir_all(updates.join("240117-a").join("payload")).unwrap();
+        fs::write(updates.join("package-AB.zip.partial"), "p").unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("mine.txt"), "m").unwrap();
+        crate::junction::create(&updates.join("linked"), &outside).unwrap();
+        remove_old_updates(&local);
+        assert!(!updates.exists());
+        assert!(outside.join("mine.txt").exists());
+        // An Updates folder that is itself a link is left alone.
+        crate::junction::create(&updates, &outside).unwrap();
+        remove_old_updates(&local);
+        assert!(outside.join("mine.txt").exists());
+        // Nothing there is fine.
+        remove_old_updates(&dir.path().join("none"));
     }
 
     use crate::{
@@ -780,7 +832,7 @@ mod tests {
         let zip = package();
         serve(&server, &zip, "1.0.240117");
         let dir = tempfile::tempdir().unwrap();
-        let updates = dir.path().join("Updates");
+        let updates = dir.path().join("Temp");
         let exe = dir.path().join("genonline_launcher.exe");
         fs::write(&exe, b"launcher v1").unwrap();
         let (game, docs) = (dir.path().join("game"), dir.path().join("docs"));
@@ -862,7 +914,7 @@ mod tests {
         let zip = package();
         serve(&server, &zip, "1.0.240117");
         let dir = tempfile::tempdir().unwrap();
-        let updates = dir.path().join("Updates");
+        let updates = dir.path().join("Temp");
         let exe = dir.path().join("genonline_launcher.exe");
         fs::write(&exe, b"launcher").unwrap();
         let settings = UpdaterSettings::load_validated().unwrap();
@@ -928,7 +980,7 @@ mod tests {
         let zip = package();
         serve(&server, &zip, "1.0.240117");
         let dir = tempfile::tempdir().unwrap();
-        let updates = dir.path().join("Updates");
+        let updates = dir.path().join("Temp");
         let exe = dir.path().join("genonline_launcher.exe");
         fs::write(&exe, b"launcher").unwrap();
         let settings = UpdaterSettings::load_validated().unwrap();
@@ -1041,7 +1093,7 @@ mod tests {
         // The package is not there yet.
         server.route(ZIP_ROUTE, Reply::status(503));
         let dir = tempfile::tempdir().unwrap();
-        let updates = dir.path().join("Updates");
+        let updates = dir.path().join("Temp");
         let exe = dir.path().join("genonline_launcher.exe");
         fs::write(&exe, b"launcher").unwrap();
         let settings = UpdaterSettings::load_validated().unwrap();
@@ -1050,10 +1102,10 @@ mod tests {
         let partial = partial_download(&updates, &check.manifest);
         // Another release's leftovers are removed, ours is kept.
         fs::create_dir_all(&updates).unwrap();
-        let other = updates.join("package-0123456789ABCDEF.zip.partial");
+        let other = updates.join("genonline-package-0123456789ABCDEF.zip.partial");
         fs::write(&other, b"old").unwrap();
         fs::write(
-            updates.join("package-0123456789ABCDEF.zip.partial.json"),
+            updates.join("genonline-package-0123456789ABCDEF.zip.partial.json"),
             b"{}",
         )
         .unwrap();
@@ -1063,7 +1115,7 @@ mod tests {
         assert!(!other.exists());
         assert!(
             !updates
-                .join("package-0123456789ABCDEF.zip.partial.json")
+                .join("genonline-package-0123456789ABCDEF.zip.partial.json")
                 .exists()
         );
         // The failed attempt's staging folder is gone; only the record of our release is left.

@@ -1,5 +1,5 @@
-//! The helper's report to the relaunched launcher: `%LOCALAPPDATA%\GeneralsOnline\Updates\
-//! last-update-result.json`. The launcher home shows the outcome (for example "Update failed ·
+//! The helper's report to the relaunched launcher: `%LOCALAPPDATA%\genonline\
+//! last-update-result.json`, next to the launcher settings. The launcher home shows the outcome (for example "Update failed ·
 //! installation restored" with a retry button).
 
 use crate::{fsutil, vcruntime::RuntimeReport};
@@ -46,31 +46,28 @@ impl UpdateResult {
     }
 }
 
-pub fn result_path(updates_root: &Path) -> PathBuf {
-    updates_root.join(RESULT_FILE)
+pub fn result_path(folder: &Path) -> PathBuf {
+    folder.join(RESULT_FILE)
 }
 
-/// The `Updates` folder a staging directory lives in, if it is one (the helper only writes the
-/// result there).
-pub fn updates_root_of(staging: &Path) -> Option<PathBuf> {
-    let parent = staging.parent()?;
-    parent
-        .file_name()
-        .is_some_and(|name| name.eq_ignore_ascii_case("Updates"))
-        .then(|| parent.to_path_buf())
-}
-
-pub fn write(updates_root: &Path, result: &UpdateResult) -> std::io::Result<()> {
+/// Writes the result into `folder`, the local root that holds the launcher settings.
+pub fn write(folder: &Path, result: &UpdateResult) -> std::io::Result<()> {
     let json = serde_json::to_vec_pretty(result).map_err(std::io::Error::other)?;
-    fsutil::atomic_write(&result_path(updates_root), &json)
+    fsutil::atomic_write(&result_path(folder), &json)
 }
 
-/// Reads and deletes the last result.
-pub fn take(updates_root: &Path) -> Option<UpdateResult> {
-    let path = result_path(updates_root);
+/// Reads and deletes the last result in `folder`.
+pub fn take(folder: &Path) -> Option<UpdateResult> {
+    let path = result_path(folder);
     let bytes = fsutil::read_limited(&path, 64 * 1024).ok();
     let _ = fs::remove_file(&path);
     serde_json::from_slice(&bytes?).ok()
+}
+
+/// The last result next to the launcher settings in `local_root`, else one an older helper left
+/// in the old `Updates` folder.
+pub fn take_pending(local_root: &Path) -> Option<UpdateResult> {
+    take(local_root).or_else(|| take(&crate::updater::prepare::old_updates_dir(local_root)))
 }
 
 #[cfg(test)]
@@ -155,11 +152,15 @@ mod tests {
     }
 
     #[test]
-    fn only_staging_folders_below_updates_report() {
-        assert_eq!(
-            updates_root_of(Path::new(r"C:\L\GeneralsOnline\Updates\240117-abc")),
-            Some(PathBuf::from(r"C:\L\GeneralsOnline\Updates"))
-        );
-        assert_eq!(updates_root_of(Path::new(r"C:\Temp\x")), None);
+    fn a_pending_result_of_the_old_updates_folder_is_read_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = crate::updater::prepare::old_updates_dir(dir.path());
+        write(&old, &report(false, false)).unwrap();
+        assert_eq!(take_pending(dir.path()), Some(report(false, false)));
+        assert_eq!(take_pending(dir.path()), None);
+        // The file next to the launcher settings wins.
+        write(&old, &report(false, false)).unwrap();
+        write(dir.path(), &report(true, true)).unwrap();
+        assert_eq!(take_pending(dir.path()), Some(report(true, true)));
     }
 }

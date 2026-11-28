@@ -945,7 +945,7 @@ Describing a client (`-describe`):
   launcher.json                          launcher settings, active profile
   launcher-ui.json                       UI state (last-seen notes, last selected game)
   sessions.json                          game starts, for replay attribution (7.3)
-  Logs\, Updates\                        as today
+  Logs\                                  as today (updates stage in %TEMP%\genonline-<token>)
 <Documents data>\                        Options.ini, Maps\, Save\, Replays\, Screenshots\
 <retail game folder>                     read only
 ```

@@ -433,7 +433,7 @@ pub struct EacService {
     setup_download: Option<SetupDownload>,
     verifier: SetupVerifier,
     /// Where an elevated setup that is not the installed service is copied to and run from
-    /// (`<LocalAppData>\GeneralsOnline\Updates`); never a game folder.
+    /// in a fresh `genonline-<token>` folder (`AppPaths::temp_root`), never in a game folder.
     staging_root: PathBuf,
     locations: EacLocations,
     restart_marker: PathBuf,
@@ -449,15 +449,11 @@ impl EacService {
         restart_marker: PathBuf,
         product_id: String,
     ) -> Self {
-        let staging_root = restart_marker
-            .parent()
-            .map(|root| root.join("Updates"))
-            .unwrap_or_else(|| std::env::temp_dir().join("GeneralsOnline-Updates"));
         Self {
             runner,
             setup_download: None,
             verifier: Arc::new(verify_setup_signature),
-            staging_root,
+            staging_root: std::env::temp_dir(),
             locations,
             restart_marker,
             product_id,
@@ -465,7 +461,7 @@ impl EacService {
         }
     }
 
-    /// The folder elevated setups are staged in (`prepare::updates_root`).
+    /// The folder elevated setups are staged in (`AppPaths::temp_root`).
     pub fn with_staging_root(mut self, root: PathBuf) -> Self {
         self.staging_root = root;
         self
@@ -489,7 +485,7 @@ impl EacService {
 
     /// Makes `setup` safe to run elevated (S17, LAUNCHER_LIFECYCLE §4.1 rule 2 and §8): the
     /// installed service runs where it is; any other setup (a game folder's, the cached or
-    /// downloaded one) is copied into a fresh staging folder below the updates folder and runs
+    /// downloaded one) is copied into a fresh staging folder in the temp folder and runs
     /// from there, never from a game folder. Either way it is opened with read sharing only,
     /// refused when it is a link, and its signature is checked through that handle, which stays
     /// open until the setup exits.
@@ -501,9 +497,7 @@ impl EacService {
         let (path, staging) = if self.is_service_setup(setup) {
             (setup.to_path_buf(), None)
         } else {
-            let staging = self
-                .staging_root
-                .join(format!("eac-{}", crate::fsutil::unique_token()));
+            let staging = crate::updater::prepare::new_staging(&self.staging_root);
             std::fs::create_dir_all(&staging)
                 .map_err(|e| refused(format!("the staging folder: {e}")))?;
             if crate::fsutil::has_reparse_ancestor(&staging).unwrap_or(true) {

@@ -224,7 +224,7 @@ async fn run_update(
         &check.manifest.sha256[..8],
         check.approved_crc
     );
-    let updates = prepare::updates_root(paths.local_root());
+    let updates = paths.temp_root();
     let last = Arc::new(Mutex::new(String::new()));
     let seen = last.clone();
     let prepared = prepare::prepare(
@@ -336,7 +336,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("EasyAntiCheat_EOS_Setup.exe", b"ignored"),
     ]);
     publish(&routes, &good);
-    let updates = prepare::updates_root(paths.local_root());
+    let updates = paths.local_root().to_path_buf();
     let before_real = (tree(&game), tree(&docs));
     let code = run_update(&client, &settings, &paths, &game, &launcher, &sandbox, true).await?;
     println!("  helper exit code: {code:?}");

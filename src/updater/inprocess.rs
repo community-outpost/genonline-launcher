@@ -376,7 +376,7 @@ mod tests {
         write(&game.join(".generalsonline-version"), b"111111");
         write(&game.join("user.txt"), b"mine");
         fs::create_dir_all(paths.documents_data()).unwrap();
-        let staging = super::super::prepare::updates_root(paths.local_root()).join("240117-t");
+        let staging = super::super::prepare::new_staging(&paths.temp_root());
         fs::create_dir_all(staging.join("helper")).unwrap();
         fs::write(staging.join("helper").join(helper::HELPER_EXE), b"helper").unwrap();
         let archive = staging.join("package.zip");

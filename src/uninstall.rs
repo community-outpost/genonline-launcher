@@ -427,7 +427,7 @@ pub fn remove(removal: &Removal<'_>, delete_data: bool) -> Outcome {
             Err(error) => fail(format!("{}: {error}", exe.display())),
         }
     }
-    let updates = crate::updater::prepare::updates_root(root);
+    let updates = crate::updater::prepare::old_updates_dir(root);
     match fs::remove_dir_all(&updates) {
         Ok(()) => log::info(AREA, &format!("Removed {}", updates.display())),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}

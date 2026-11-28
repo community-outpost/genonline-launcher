@@ -16,13 +16,14 @@
 //!    `build.rs` from the Cargo version) must equal the offered version and be newer than the
 //!    running one, so an older but validly signed exe cannot be passed off as an update. There is
 //!    no unsigned path.
-//! 3. `stage` writes the verified bytes to `Updates\launcher-<version>\genonline_launcher.exe`
-//!    below the data root, and `start_replacing_copy` starts it with
+//! 3. `stage` writes the verified bytes to `genonline-launcher-<version>\genonline_launcher.exe`
+//!    in the system temp folder, and `start_replacing_copy` starts it with
 //!    `--replace-launcher --parent-pid <pid> [--data-dir <dir>]`; the launcher then exits.
 //! 4. `replace` is that copy: it waits for the old launcher to exit, checks that it runs from its
 //!    own staging folder and is newer than the installed exe, puts itself in place through
 //!    `install::install_exe` (the installed exe becomes `genonline_launcher.exe.old`), sets
-//!    `DisplayVersion` of the uninstall entry, writes `Updates\launcher-update-result.json` and
+//!    `DisplayVersion` of the uninstall entry, writes `launcher-update-result.json` next to the
+//!    launcher settings and
 //!    starts the installed launcher. A failure restores the old exe and reports it the same way.
 //! 5. The next start reads that result (`take_last_result`) and deletes the `.old` exe and the
 //!    staging folders (`clean_up`).
@@ -64,9 +65,9 @@ pub const FORMAT: &str = "exe";
 pub const ARG_REPLACE: &str = "--replace-launcher";
 const ARG_PARENT_PID: &str = "--parent-pid";
 const ARG_DATA_DIR: &str = "--data-dir";
-/// What the replacing copy reports to the next start, in `Updates\`.
+/// What the replacing copy reports to the next start, next to the launcher settings.
 const RESULT_FILE: &str = "launcher-update-result.json";
-const STAGING_PREFIX: &str = "launcher-";
+const STAGING_PREFIX: &str = "genonline-launcher-";
 /// How long the replacing copy waits for the old launcher to exit.
 const PARENT_TIMEOUT: Duration = Duration::from_secs(60);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
@@ -451,13 +452,11 @@ impl SelfUpdateClient {
 
 // ---- Staging and the replacing copy ------------------------------------------------------------
 
-fn updates_dir(paths: &AppPaths) -> PathBuf {
-    paths.local_root().join("Updates")
-}
-
-/// `<data root>\Updates\launcher-<version>\genonline_launcher.exe`.
+/// `<temp root>\genonline-launcher-<version>\genonline_launcher.exe`. The version is the token,
+/// so the replacing copy can check where it runs, and `stage` empties the folder first.
 pub fn staged_exe(paths: &AppPaths, version: Version) -> PathBuf {
-    updates_dir(paths)
+    paths
+        .temp_root()
         .join(format!("{STAGING_PREFIX}{}", version.short()))
         .join(INSTALLED_EXE)
 }
@@ -564,7 +563,7 @@ pub struct ReplaceResult {
 }
 
 fn result_path(paths: &AppPaths) -> PathBuf {
-    updates_dir(paths).join(RESULT_FILE)
+    paths.local_root().join(RESULT_FILE)
 }
 
 fn write_result(paths: &AppPaths, result: &ReplaceResult) {
@@ -618,6 +617,12 @@ pub fn take_last_result(paths: &AppPaths) -> Option<ReplaceResult> {
 /// A replaced exe without an installed exe is an interrupted replacement (renamed to `.old`, the
 /// new copy never put in place): it is put back instead of deleted (one-launcher S5).
 pub fn clean_up(paths: &AppPaths) {
+    // The start removes the old Updates folder, so a result an older copy left there moves next
+    // to the settings first and is still read once.
+    let old = crate::updater::prepare::old_updates_dir(paths.local_root()).join(RESULT_FILE);
+    if old.is_file() && !result_path(paths).exists() {
+        let _ = fs::rename(&old, result_path(paths));
+    }
     let (installed, replaced) = (paths.installed_exe(), paths.replaced_exe());
     if !installed.exists() && replaced.is_file() {
         match fs::rename(&replaced, &installed) {
@@ -641,7 +646,7 @@ pub fn clean_up(paths: &AppPaths) {
         ),
         _ => {}
     }
-    let Ok(entries) = fs::read_dir(updates_dir(paths)) else {
+    let Ok(entries) = fs::read_dir(paths.temp_root()) else {
         return;
     };
     for entry in entries.flatten() {
@@ -700,7 +705,7 @@ impl ReplaceSystem for SystemReplace {
     }
 }
 
-/// The copy runs from `Updates\launcher-<its own version>\` of its data root, and is newer than
+/// The copy runs from `genonline-launcher-<its own version>\` of the temp root, and is newer than
 /// the installed exe (an old staged copy started by hand must never downgrade the launcher).
 fn check_replacement(paths: &AppPaths, running: &Path, version: Version) -> Result<(), String> {
     let expected = staged_exe(paths, version);
@@ -1249,12 +1254,18 @@ mod tests {
         assert_eq!(again, sandbox.staged);
         assert!(!sandbox.staged.with_file_name("junk").exists());
         assert_eq!(fs::read(&again).unwrap(), b"newer bytes");
+        let folder = again.parent().unwrap();
+        assert_eq!(folder.parent(), Some(sandbox.paths.temp_root().as_path()));
         assert!(
-            again.starts_with(sandbox.paths.local_root().join("Updates")),
+            folder
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("genonline-launcher-"),
             "{again:?}"
         );
-        // Other Updates content (game update staging, the result file) is not ours to remove.
-        let other = sandbox.paths.local_root().join("Updates").join("240117");
+        // clean_up leaves other temp content, such as game update staging, in place.
+        let other = sandbox.paths.temp_root().join("genonline-240117");
         fs::create_dir_all(&other).unwrap();
         fs::write(sandbox.paths.replaced_exe(), b"replaced").unwrap();
         clean_up(&sandbox.paths);
@@ -1282,6 +1293,23 @@ mod tests {
             0
         );
         assert!(take_last_result(&sandbox.paths).unwrap().ok);
+    }
+
+    #[test]
+    fn the_result_sits_next_to_the_settings_and_an_old_one_is_read_once() {
+        let sandbox = staged_sandbox(running_version());
+        record_attempt(&sandbox.paths, running_version());
+        assert_eq!(
+            result_path(&sandbox.paths),
+            sandbox.paths.launcher_json().with_file_name(RESULT_FILE)
+        );
+        assert!(take_last_result(&sandbox.paths).is_some());
+        let old = crate::updater::prepare::old_updates_dir(sandbox.paths.local_root());
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join(RESULT_FILE), br#"{"version":"1.0.99","ok":true}"#).unwrap();
+        clean_up(&sandbox.paths);
+        assert_eq!(take_last_result(&sandbox.paths).unwrap().version, "1.0.99");
+        assert_eq!(take_last_result(&sandbox.paths), None);
     }
 
     #[test]

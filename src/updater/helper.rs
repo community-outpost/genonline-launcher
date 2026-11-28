@@ -1511,9 +1511,7 @@ fn execute_install_runtime(
         runtime: Some(report),
         runtime_only: true,
     };
-    if let Some(updates) = result::updates_root_of(staging)
-        && let Err(error) = result::write(&updates, &summary)
-    {
+    if let Err(error) = result::write(paths.local_root(), &summary) {
         log::warning(
             AREA,
             &format!("Could not record the runtime result: {error}"),
@@ -1659,8 +1657,7 @@ fn execute_apply(request: &ApplyRequest, run: ApplyRun<'_>, system: &dyn HelperS
     };
     let report = update_report(request, &outcome, play_after, runtime_report.clone());
     if request.mode == Mode::Interactive
-        && let Some(updates) = result::updates_root_of(&request.staging)
-        && let Err(error) = result::write(&updates, &report)
+        && let Err(error) = result::write(paths.local_root(), &report)
     {
         log::warning(
             AREA,

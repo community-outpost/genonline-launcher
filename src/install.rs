@@ -1111,8 +1111,8 @@ pub fn save_anticheat(paths: &AppPaths, anticheat: AntiCheat) -> io::Result<()> 
     .map_err(|error| io::Error::other(error.to_string()))
 }
 
-/// The real machine. `elevate` copies the launcher into a fresh staging folder below
-/// `<LocalAppData>\GeneralsOnline\Updates`, starts that copy elevated with `--serve-jobs` through
+/// The real machine. `elevate` copies the launcher into a fresh staging folder
+/// `<temp>\genonline-<token>`, starts that copy elevated with `--serve-jobs` through
 /// `elevator` (the one UAC prompt) and connects to its pipe; each job's files are then downloaded
 /// and verified into the staging folder before the job is sent. The staging folder is removed
 /// when the session ends.
@@ -1188,18 +1188,18 @@ impl SystemInstall {
 
 impl InstallSystem for SystemInstall {
     fn elevate(&self, jobs: &[Job]) -> Result<Box<dyn AdminSession + '_>, Elevation> {
-        let updates_root = prepare::updates_root(self.paths.local_root());
-        let staging = updates_root.join(format!("setup-{}", fsutil::unique_token()));
+        let temp_root = self.paths.temp_root();
+        let staging = prepare::new_staging(&temp_root);
         match self.start_helper(&staging, jobs) {
             Ok((process, client)) => Ok(Box::new(SystemSession {
                 system: self,
-                updates_root,
+                temp_root,
                 staging,
                 process,
                 client: Some(client),
             })),
             Err(error) => {
-                prepare::delete_staging(&updates_root, &staging);
+                prepare::delete_staging(&temp_root, &staging);
                 Err(error)
             }
         }
@@ -1251,7 +1251,7 @@ impl InstallSystem for SystemInstall {
 /// The running `--serve-jobs` helper of [`SystemInstall`].
 struct SystemSession<'a> {
     system: &'a SystemInstall,
-    updates_root: PathBuf,
+    temp_root: PathBuf,
     staging: PathBuf,
     process: Box<dyn ElevatedProcess>,
     /// `None` once the session ended (done sent, or the pipe broke).
@@ -1340,7 +1340,7 @@ impl Drop for SystemSession<'_> {
             Some(code) => log::info(AREA, &format!("The setup helper exited with code {code}")),
             None => log::warning(AREA, "The setup helper is still running"),
         }
-        prepare::delete_staging(&self.updates_root, &self.staging);
+        prepare::delete_staging(&self.temp_root, &self.staging);
     }
 }
 

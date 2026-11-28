@@ -351,6 +351,15 @@ impl AppPaths {
         self.game_data_dir().join("settings.json")
     }
 
+    /// The system temp folder, where every task stages its downloads and helper copies in a
+    /// fresh `genonline-<token>` folder. A `--data-dir` sandbox uses `<root>\Temp` so it never
+    /// touches the real temp folder.
+    pub fn temp_root(&self) -> PathBuf {
+        self.override_root
+            .as_ref()
+            .map_or_else(std::env::temp_dir, |root| root.join("Temp"))
+    }
+
     /// `%LOCALAPPDATA%\genonline\settings.launcher.json`.
     pub fn launcher_json(&self) -> PathBuf {
         self.local_root.join("settings.launcher.json")
@@ -583,6 +592,14 @@ mod tests {
         // nothing else moves
         assert_eq!(generals.launcher_json(), p.launcher_json());
         assert_eq!(generals.client_json(), p.client_json());
+    }
+
+    #[test]
+    fn staging_uses_the_system_temp_folder_or_the_sandbox_temp() {
+        assert_eq!(AppPaths::system().temp_root(), std::env::temp_dir());
+        let dir = tempfile::tempdir().unwrap();
+        let p = AppPaths::with_data_dir(dir.path());
+        assert_eq!(p.temp_root(), dir.path().join("Temp"));
     }
 
     #[test]

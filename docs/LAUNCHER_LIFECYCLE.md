@@ -30,8 +30,8 @@ to both the legacy content format and [`PATCH_FORMAT.md`](PATCH_FORMAT.md) revis
 |---|---|---|
 | Install and onboarding | the downloaded file, double-clicked | wherever it was saved |
 | Launcher | the installed exe (shortcut, Apps & features, Setup relaunch) | `%LOCALAPPDATA%\genonline\` |
-| Elevated batch (1.1) | `--apply-jobs <jobs.json> …` through `runas` | `<LocalAppData>\genonline\Updates\<id>\helper\` |
-| Self-update (6) | `--replace-launcher …` | `<LocalAppData>\genonline\Updates\launcher-<version>\` |
+| Elevated batch (1.1) | `--apply-jobs <jobs.json> …` through `runas` | `%TEMP%\genonline-<token>\helper\` |
+| Self-update (6) | `--replace-launcher …` | `%TEMP%\genonline-launcher-<version>\` |
 | Uninstall (7) | `--uninstall` from Apps & features | a copy in `%TEMP%` |
 
 The role comes from the first argument; without one, from the location: an exe outside the install
@@ -56,7 +56,7 @@ next to the helper copy, applied in order:
 - The helper keeps its existing checks: it must run as `<staging>\helper\GenOnlineLauncher.exe` with
   no links, takes paths and hashes from its embedded configuration, and re-verifies staged files.
 - One job failing never undoes another; each update stays journaled on its own. The result file
-  (`Updates\last-update-result.json`) gets a `jobs` array with one result per job; the old fields
+  (`last-update-result.json` next to `settings.launcher.json`) gets a `jobs` array with one result per job; the old fields
   stay for the existing single-job modes.
 - **Onboarding:** the prompt comes first, before anything is downloaded or changed (2.2). The
   installer starts the helper copy with `--serve-jobs` right after the Install click; once it runs
@@ -124,7 +124,7 @@ next to the helper copy, applied in order:
    itself runs as before; an installed copy of the same or a newer PE version is started
    unelevated with the same arguments (`--data-dir` included) and this copy exits; an older (or
    unreadable) one is replaced through the self-update path (6): this exe is staged into
-   `Updates\launcher-<version>\`, a failed attempt is recorded, and it is started as
+   `%TEMP%\genonline-launcher-<version>\`, a failed attempt is recorded, and it is started as
    `--replace-launcher --parent-pid <self>`, which puts it in place with `.old` rollback and starts
    it. A start that fails is logged and this copy runs the launcher itself. "Installed" means the
    uninstall entry and the installed exe both exist; a `--data-dir` sandbox, which has no entry
@@ -483,10 +483,10 @@ change, so it survives a restart, and `ready` items are applied after one.
   ready items wait (`waiting_for_game_exit`) and apply when it exits, unless an apply needs a prompt
   (then the next launch, 4).
 - **Resume.** A paused or interrupted download continues with HTTP `Range` requests into its partial
-  file (`Updates\…` for legacy packages, `store\tmp\` for rev. 3 objects). A server without range
+  file (`%TEMP%\genonline-…` for legacy packages, `store\tmp\` for rev. 3 objects). A server without range
   support restarts that file from zero. Every file is verified (size and SHA-256) before `ready`.
   *Implemented for the game package:* it is streamed into
-  `Updates\package-<first 16 hex digits of its SHA-256>.zip.partial`, next to a record
+  `%TEMP%\genonline-package-<first 16 hex digits of its SHA-256>.zip.partial`, next to a record
   (`….partial.json`) naming the release's SHA-256, size and asset hosts; only a partial file whose
   record matches is continued (`Range: bytes=<length>-`), anything else starts from zero. A `200`
   reply to a `Range` request, a `Content-Range` that does not start at the partial length or names
@@ -613,7 +613,7 @@ shipped, so nothing is migrated from it.)
 
 | Path | Owner |
 |---|---|
-| `%LOCALAPPDATA%\genonline\` | one folder for the launcher exe (`GenOnlineLauncher.exe`) and its data: `settings.launcher.json` (implemented), `launcher-ui.json`, `queue.json`, `Logs\`, `Updates\`, `content-channels.json` (the highest v2 channel pointer `sequence` accepted per channel, PATCH_FORMAT 5.4; implemented, written only by the v2 check, which the home runs when `content_format` is `v2`), and rev. 3 `client\`, `packs\`, `store\` |
+| `%LOCALAPPDATA%\genonline\` | one folder for the launcher exe (`GenOnlineLauncher.exe`) and its data: `settings.launcher.json` (implemented), `launcher-ui.json`, `queue.json`, `Logs\`, `last-update-result.json`, `content-channels.json` (the highest v2 channel pointer `sequence` accepted per channel, PATCH_FORMAT 5.4; implemented, written only by the v2 check, which the home runs when `content_format` is `v2`), and rev. 3 `client\`, `packs\`, `store\` |
 | `HKCU\…\Uninstall\GeneralsOnline` | the uninstall entry |
 | `settings.launcher.json` `game_folder` | the game folder the player confirmed (planned; `HKCU\Software\GeneralsOnline\InstallPath` is no longer read) |
 | Retail game folder, Documents data folder | the game and the player; the launcher writes there only as today |
@@ -656,26 +656,31 @@ actions (Repair, the runtime) are refused there too, the plain settings are not.
    `LauncherUpdate`). Not newer → the game update check runs as before.
 3. **Newer release → update at once.** The launcher downloads the exe into memory, verifies the
    signature and that the exe's PE version equals the offered version and is newer than the running
-   one, then writes it to `Updates\launcher-<version>\GenOnlineLauncher.exe` and starts that copy
+   one, then writes it to `%TEMP%\genonline-launcher-<version>\GenOnlineLauncher.exe` and starts that copy
    with `--replace-launcher --parent-pid <pid> [--data-dir <dir>]`. The launcher update banner
    across the top of the window shows it (S24): "Downloading launcher update 1.0.14 · 42%" with a
    progress bar, then "The launcher restarts in 5 s to finish its update" with **Restart now**. Play
    stays the game's button (disabled while the launcher is not current) and the line under it never
    shows the launcher update. Options is off. The launcher exits when the countdown ends or on
    **Restart now** (`main_page::RESTART_COUNTDOWN`).
-4. **The replacing copy** refuses to run from anywhere but `Updates\launcher-<its own version>\`
+4. **The replacing copy** refuses to run from anywhere but `%TEMP%\genonline-launcher-<its own version>\`
    below its data root, waits up to 60 s for the old process to exit, renames the installed exe to
    `GenOnlineLauncher.exe.old` (Windows allows renaming a file that is in use), copies itself into
    place through a temporary file and a rename, sets `DisplayVersion` of the uninstall entry, writes
-   `Updates\launcher-update-result.json` and starts the installed exe. A failure renames `.old`
+   `launcher-update-result.json` next to the launcher settings and starts the installed exe. A failure renames `.old`
    back, writes a failed result and starts the installed (old) launcher. When the old launcher
    does not close within 60 s nothing is replaced or started (it still runs). Right before it
    starts the copy, the old launcher writes a failed result for that version itself, which the
    copy overwrites: a copy that never runs or dies first (antivirus, bad arguments) still counts
    as a failure at the next start, so the launcher is not closed for the same release again. A
    failed result for a version this launcher already has is ignored. The next start deletes
-   `.old` and the staged `Updates\launcher-*` folders; a `.old` without an installed exe (a
+   `.old` and the staged `%TEMP%\genonline-*` folders; a `.old` without an installed exe (a
    replacement that was interrupted between the two renames) is put back instead (implemented).
+   Nothing is staged below `%LOCALAPPDATA%\genonline` any more: every task (self-update, EAC
+   setup copy, legacy updater, runtime install, setup helper) stages in a fresh
+   `%TEMP%\genonline-<token>` folder that is deleted when the task ends. The start reads a
+   pending result an older launcher left in `Updates\` once, then removes that old `Updates\`
+   folder without following links (S31, implemented).
 5. **While a game runs** nothing is downloaded or replaced: a newer release found then waits; the
    game exit checks again and the update starts.
 
@@ -817,7 +822,7 @@ Miles and Bink files into the version folder).
 - The same holds for the launcher's own Easy Anti-Cheat Install and Repair (Options; elevated
   through `runas`, `eac::EacService`): the installed service under Program Files runs where it
   is; any other setup (one in a game folder, the cached or a downloaded one) is first copied into
-  a fresh staging folder below `<LocalAppData>\genonline\Updates\` and runs from there with
+  a fresh staging folder `%TEMP%\genonline-<token>\` and runs from there with
   its working folder there, never from or in a game folder. Either way it is opened with read
   sharing only, refused when it or a folder on its path is a link, signature-checked through that handle, and the handle
   stays open until the setup exits; the staging folder is deleted afterwards.

@@ -336,7 +336,7 @@ fn a_same_or_newer_installed_copy_is_started_with_the_same_arguments() {
         selfupdate::exe_version(&fs::read(sb.paths.installed_exe()).unwrap()).unwrap(),
         newer()
     );
-    assert!(!sb.paths.local_root().join("Updates").exists());
+    assert!(!sb.paths.temp_root().exists());
 }
 
 #[test]
@@ -466,7 +466,8 @@ fn an_older_installed_copy_is_replaced_through_the_self_update_path() {
         &|| {},
     );
     assert_eq!(next, Next::Exit);
-    // Staged into Updates\launcher-<running version>\ and started as the replacing copy.
+    // Staged into genonline-launcher-<running version>\ in the temp root and started as the
+    // replacing copy.
     let staged = selfupdate::staged_exe(&sb.paths, running());
     assert_eq!(fs::read(&staged).unwrap(), built_exe());
     let started = platform.started.borrow();
