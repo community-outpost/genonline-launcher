@@ -747,6 +747,7 @@ fn apply_home_view(ui: &App, shared: &Shared) {
     ui.set_progress(view.progress.unwrap_or(-1.0));
     ui.set_play_text(set_text(view.primary));
     ui.set_can_play(view.primary_enabled);
+    ui.global::<Library>().set_play_enabled(launch_open(shared));
     ui.set_play_style(view.style.into());
     ui.set_play_spinner(view.spinner);
     ui.set_status_line(set_text(view.line));
@@ -3950,6 +3951,17 @@ fn eac_ready(shared: &Shared) -> bool {
     }
 }
 
+/// Every game start waits for the page, the anti-cheat setup and a client install or repair,
+/// which move files the game reads.
+fn launch_open(shared: &Shared) -> bool {
+    page_for_game(shared).can_play()
+        && !shared.eac_busy
+        && !shared
+            .game_install
+            .as_ref()
+            .is_some_and(|install| install.running)
+}
+
 /// Starts the game (Play, Play offline, Play anyway).
 fn launch_game(ui: &App, shared: &State) {
     {
@@ -3965,7 +3977,7 @@ fn launch_game(ui: &App, shared: &State) {
         let Some(launcher) = &s.launcher else { return };
         // The legacy cleanup moves files of the game folder: Play waits for it. So does the
         // anti-cheat setup, which must have exited before the game starts.
-        if !page_for_game(&s).can_play() || s.eac_busy {
+        if !launch_open(&s) {
             return;
         }
         // Spec 9.1: the map cache is checked before every launch (the game is not running here).

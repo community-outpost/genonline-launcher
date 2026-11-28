@@ -2,7 +2,7 @@
 //! plays or deletes a replay. The files are read and the previews decoded on a worker thread; the
 //! images are made on the UI thread, because a Slint image cannot cross threads.
 
-use crate::{App, Library, LibraryRow, State, set_text};
+use crate::{App, Library, LibraryRow, State, launch_open, set_text};
 use generals_online_prototype::{
     imports, layout,
     library::{self, Query, ReplayTarget, Row, Sort, Sources},
@@ -195,6 +195,9 @@ fn play(ui: &App, state: &State, index: i32) {
     let Some(target) = shown_replay(index) else {
         return;
     };
+    if !launch_open(&state.borrow()) {
+        return;
+    }
     {
         let mut s = state.borrow_mut();
         let s = &mut *s;

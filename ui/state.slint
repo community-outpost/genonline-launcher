@@ -175,6 +175,8 @@ export global Library {
     // asks first).
     callback play(int);
     callback delete(int);
+    // Replay Play follows the gate of the home Play button.
+    in property <bool> play-enabled: true;
     // A replay or a map being added is already there: the question (empty: none), how many
     // questions the batch still has (the "apply to all" box shows from 2), and the answer:
     // 0 replace, 1 keep both, 2 skip, for this one or, with `answer-all`, for all that are left.

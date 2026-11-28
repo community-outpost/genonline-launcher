@@ -816,6 +816,38 @@ fn the_replays_and_maps_lists_scroll_and_show_a_scroll_bar() {
 /// A duplicate being added: the question docks at the bottom of the page with Skip, Keep both and
 /// Replace; "apply to all" shows only while more than one question is left; a button answers.
 #[test]
+fn replay_play_is_disabled_while_the_launch_gate_is_closed() {
+    use slint::{ModelRc, VecModel};
+    let app = home();
+    let library = app.global::<Library>();
+    library.set_replays(ModelRc::new(VecModel::from(vec![LibraryRow {
+        title: "Last Replay".into(),
+        is_replay: true,
+        can_play: true,
+        ..Default::default()
+    }])));
+    library.set_replays_state(2);
+    let played = Rc::new(Cell::new(-1));
+    let seen = played.clone();
+    library.on_play(move |index| seen.set(index));
+    let (x, y) = centre(&element(&app, AccessibleRole::Tab, "Replays"));
+    click(&app, x, y);
+    slint::platform::update_timers_and_animations();
+    library.set_play_enabled(false);
+    slint::platform::update_timers_and_animations();
+    let play = element(&app, AccessibleRole::Button, "Play");
+    assert_eq!(play.accessible_enabled(), Some(false));
+    let (x, y) = centre(&play);
+    click(&app, x, y);
+    assert_eq!(played.get(), -1, "a closed gate ignores Play");
+    library.set_play_enabled(true);
+    slint::platform::update_timers_and_animations();
+    let (x, y) = centre(&element(&app, AccessibleRole::Button, "Play"));
+    click(&app, x, y);
+    assert_eq!(played.get(), 0);
+}
+
+#[test]
 fn the_duplicate_question_offers_replace_keep_both_and_skip() {
     let app = home();
     let library = app.global::<Library>();
