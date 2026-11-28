@@ -1218,6 +1218,7 @@ fn save_send_crash_reports(paths: &AppPaths, on: bool) -> io::Result<()> {
     let mut file = LauncherSettingsFile::load_or_create(&path).map_err(io::Error::other)?;
     file.set_send_crash_reports(on);
     file.save(&path).map_err(io::Error::other)?;
+    crate::crash_report::set_enabled(on);
     save_client_crash_reports(paths, on);
     Ok(())
 }

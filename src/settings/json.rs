@@ -329,6 +329,11 @@ impl LauncherSettingsFile {
         self.send_crash_reports.unwrap_or(true)
     }
 
+    /// Whether the player switched crash reports on, a missing key counts as not chosen.
+    pub fn crash_reports_chosen(&self) -> bool {
+        self.send_crash_reports == Some(true)
+    }
+
     /// Written as `true` or `false`, never left out once chosen.
     pub fn set_send_crash_reports(&mut self, on: bool) {
         self.send_crash_reports = Some(on);

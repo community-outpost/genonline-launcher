@@ -7,6 +7,7 @@ use generals_online_prototype::{
     app_state::{self, GameMonitor, Home, LauncherState},
     client_folder,
     config::UpdaterSettings,
+    crash_report,
     delivery::{self, ContentKeys, DeliveryError, HttpBucket},
     detect::{self, SystemSources},
     dll_search,
@@ -2943,9 +2944,11 @@ fn pick_backgrounds(seed: u64) -> (i32, i32) {
     (zero_hour as i32, generals as i32)
 }
 
-fn install_panic_hook() {
+fn install_panic_hook(paths: &AppPaths) {
+    crash_report::set_enabled(crash_report::enabled_in(&paths.launcher_json()));
     std::panic::set_hook(Box::new(|info| {
         log::global().write(log::Level::Error, "Panic", &info.to_string(), None);
+        crash_report::report_panic(info);
     }));
 }
 
@@ -3015,7 +3018,7 @@ fn run_replace_launcher(args: &[OsString]) -> i32 {
         _ => AppPaths::system(),
     };
     log::init(&paths.logs_dir());
-    install_panic_hook();
+    install_panic_hook(&paths);
     match parsed {
         Ok(args) => {
             let running = std::env::current_exe().unwrap_or_default();
@@ -3060,7 +3063,7 @@ fn run_helper(args: &[OsString], dll_search: std::io::Result<bool>) -> i32 {
         .as_deref()
         .map_or_else(AppPaths::system, AppPaths::with_data_dir);
     log::init(&paths.logs_dir());
-    install_panic_hook();
+    install_panic_hook(&paths);
     log::info(updater::AREA, "Starting the update helper");
     match dll_search {
         Ok(true) => {}
@@ -3099,7 +3102,7 @@ fn run() -> Result<(), String> {
     };
     // Nothing lands in LocalAppData before the player confirms Install: the log stays in memory
     // and the instance record waits until `confirm_local_data`.
-    install_panic_hook();
+    install_panic_hook(&paths);
     // One launcher at a time per data root: a second start brings the running launcher's window
     // to the front and exits (`single_instance`, which also explains the hand-offs).
     if single_instance::claim(&paths) == single_instance::Claim::Running {

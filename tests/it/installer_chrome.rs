@@ -582,7 +582,7 @@ fn generals_online_anticheat_lets_eos_p2p_be_turned_off() {
 
 // --- Ready step -------------------------------------------------------------------------------
 
-const CRASH_TEXT: &str = "Helps fix game crashes. No account name is sent.";
+const CRASH_TEXT: &str = "Helps fix crashes in the launcher and the game. No account name is sent.";
 
 fn line(name: &str, note: &str, admin: bool, status: &str, done: bool) -> ReadyRow {
     ReadyRow {

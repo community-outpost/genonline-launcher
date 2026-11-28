@@ -269,8 +269,10 @@ Finished shows the recorded one, none when none was recorded) and the old
    client reads only `settings.client.json`, before starting Sentry, and skips Sentry entirely on `false`;
    while a player has no `settings.client.json` yet (still on the legacy `settings.json`), the client treats
    the switch as on. The client never creates `settings.client.json` (the launcher's first-run import does),
-   and the legacy client stays as it is. The launcher's own crash reporting (not built yet) follows
-   its key and the same rules. Opt-out rests on legitimate
+   and the legacy client stays as it is. The launcher's own crash reporting (`src/crash_report.rs`)
+   follows its key in launcher.json, where no launcher.json yet means off. It sends panics to
+   GlitchTip project 2 with environment `live` and the user name and folder names removed, and
+   writes the event id to the launcher log. Opt-out rests on legitimate
    interest, not consent, so before it ships on by default the client must: honour the key; send no
    display name; use a pseudonymous ID or none; have IP storage turned off in its Sentry project;
    keep crashpad dumps as small as possible (no full-memory dumps); and keep the crash handler

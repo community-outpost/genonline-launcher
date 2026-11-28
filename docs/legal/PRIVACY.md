@@ -66,9 +66,16 @@ We use anti-cheat results only for fair play: detecting cheating and enforcing b
 
 ## 5. Crash reports
 
-When the launcher or the game crashes, it sends a crash report: where the crash happened, the
-program's state at that moment (a memory dump of the program), its version and your Windows version.
-Your account name is not attached. Crash reports go to our own error tracker (GlitchTip) on our servers.
+When the launcher or the game crashes, it sends a crash report to our own error tracker (GlitchTip)
+on our servers. Your account name is not attached. Only Generals Online staff can see crash reports.
+
+- A **launcher** report holds the error message, where in the launcher's code it happened (file,
+  line and the chain of calls), the launcher version and the environment ("live"). Your Windows
+  user name and folder names are removed from it. It holds no computer name, no memory dump and no
+  files. The launcher log notes the ID of each report it sends, so when you share your log with us
+  we can find the report.
+- A **game** report holds where the crash happened, the program's state at that moment (a memory
+  dump of the program), its version and your Windows version.
 
 The **Send crash reports** switch in Setup and in **Options** turns this off for both the launcher
 and the game.
@@ -160,9 +167,11 @@ We will show changes to this policy in the launcher or on our website before the
 4. **Easy Anti-Cheat roles.** Confirm with Epic's EOS/EAC terms whether Epic acts as our processor
    or as a separate controller for anti-cheat data, and link Epic's notice. The wording in section 4
    assumes Epic is at least partly its own controller.
-5. **Crash report contents (section 5)** describe the game client's Sentry dumps. The launcher has
-   no crash reporting yet; remove "the launcher or" until it ships. Sentry is not used: crash reports go to our own GlitchTip. Check its retention and
-   the dump settings match what is written (a full memory dump can contain more than "state").
+5. **Crash report contents (section 5)** describe the game client's Sentry dumps and the launcher's
+   reports (`src/crash_report.rs`, GlitchTip project 2, environment `live`). Sentry is not used:
+   crash reports go to our own GlitchTip. Check its retention, that IP storage is off in both
+   projects, and that the dump settings match what is written (a full memory dump can contain more
+   than "state").
 6. **Retention periods (section 9)** are blanks to fill with what the servers actually do.
 7. **Controller without an entity.** GDPR still applies to the volunteers who decide on the
    processing. Naming a person or foundation as controller, and a postal contact, makes the policy

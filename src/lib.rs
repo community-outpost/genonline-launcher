@@ -10,6 +10,7 @@ pub mod client_folder;
 pub mod components;
 pub mod config;
 pub mod controlbar;
+pub mod crash_report;
 pub mod datapacks;
 pub mod delivery;
 pub mod detect;

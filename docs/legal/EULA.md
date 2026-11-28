@@ -70,7 +70,8 @@ it may:
 version.
 
 3.3. Unless you turn it off in Setup or **Options**, the launcher and the game send a crash report
-when they crash. Your account name is not attached. See the Privacy Policy.
+when they crash. Your account name is not attached. Section 5 of the Privacy Policy lists what a
+report holds.
 
 3.4. You can remove Generals Online at any time in **Apps & features › Generals Online ›
 Uninstall**. Anti-cheat can be switched or removed in **Options**.
@@ -124,8 +125,8 @@ country where you live and may also go to its courts.
 5. **Source links (1.2).** Confirm the launcher repository is public, and add the client's.
 6. **GPL and Epic together.** Whether the proprietary EOS SDK and Easy Anti-Cheat may ship with the
    GPL client (system library exception, separate programs) is a question for the client project.
-7. **Section 3** matches Setup on `feat/installer-v2`; update it when Setup changes. The launcher has
-   no crash reporting yet: drop "the launcher and" in 3.3 if it ships without it.
+7. **Section 3** matches Setup on `feat/installer-v2`; update it when Setup changes. 3.3 covers the
+   launcher's own crash reports (`src/crash_report.rs`) and the game's.
 8. **No legal entity.** See Privacy note 7. A foundation (*stichting*) would limit the organisers'
    personal liability.
 9. **Dutch law.** This is *algemene voorwaarden* (BW 6:231 ff.): the link next to Install/Upgrade
