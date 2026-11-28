@@ -322,6 +322,9 @@ pub struct MainPage {
     /// The launcher started with Easy Anti-Cheat or EOS P2P on and the EOS plugin missing: a
     /// Repair starts as soon as one may (the launcher and game checks done, nothing running).
     pub plugin_repair_wanted: bool,
+    /// Play runs the new client, so a Repair installs its release again instead of the legacy
+    /// update. The caller sets it before each event.
+    pub new_client: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -433,6 +436,8 @@ pub enum Effect {
     StartUpdate {
         repair: bool,
     },
+    /// Install the release of the new client again: every file is hashed and a wrong one replaced.
+    RepairClient,
     CancelUpdate,
     /// The helper is running: close the launcher.
     ExitForHelper,
@@ -466,6 +471,7 @@ impl Default for MainPage {
             launcher_retry_requested: false,
             recheck_after_check: false,
             plugin_repair_wanted: false,
+            new_client: false,
         }
     }
 }
@@ -725,6 +731,14 @@ impl MainPage {
         effects.push(Effect::StartUpdate { repair });
     }
 
+    fn start_repair(&mut self, effects: &mut Vec<Effect>) {
+        if self.new_client {
+            effects.push(Effect::RepairClient);
+        } else {
+            self.start_update(Offer::repair(), effects);
+        }
+    }
+
     fn start_fetch(&mut self, effects: &mut Vec<Effect>) {
         if self.stats_in_flight || self.game_running {
             return;
@@ -738,10 +752,12 @@ impl MainPage {
         let mut effects = Vec::new();
         match event {
             Event::Entered { game_running } => {
-                let plugin_repair_wanted = self.plugin_repair_wanted;
+                let (plugin_repair_wanted, new_client) =
+                    (self.plugin_repair_wanted, self.new_client);
                 *self = Self::default();
                 self.game_running = game_running;
                 self.plugin_repair_wanted = plugin_repair_wanted;
+                self.new_client = new_client;
                 // Game running: neither the stats load nor the update checks start (spec 13.3).
                 // The game update check follows once the launcher is known to be current.
                 self.start_fetch(&mut effects);
@@ -833,7 +849,7 @@ impl MainPage {
             }
             Event::RepairRequested => {
                 if !self.game_running && !self.busy() && !self.launcher_blocks() {
-                    self.start_update(Offer::repair(), &mut effects);
+                    self.start_repair(&mut effects);
                 }
             }
             Event::PluginRepairNeeded => self.plugin_repair_wanted = true,
@@ -1158,7 +1174,7 @@ impl MainPage {
             && !self.launcher_blocks()
         {
             self.plugin_repair_wanted = false;
-            self.start_update(Offer::repair(), &mut effects);
+            self.start_repair(&mut effects);
         }
         effects
     }
@@ -1462,6 +1478,37 @@ mod tests {
             page.reduce(Event::UpdateRequested),
             [Effect::StartUpdate { repair: false }]
         );
+    }
+
+    #[test]
+    fn a_repair_of_the_new_client_installs_it_again_and_the_legacy_client_keeps_the_update_flow() {
+        let mut page = checking_updates();
+        page.reduce(Event::UpdateChecked(None));
+        page.new_client = true;
+        assert_eq!(page.reduce(Event::RepairRequested), [Effect::RepairClient]);
+        assert_eq!(page.update, Update::UpToDate);
+        page.new_client = false;
+        assert_eq!(
+            page.reduce(Event::RepairRequested),
+            [Effect::StartUpdate { repair: true }]
+        );
+    }
+
+    #[test]
+    fn a_missing_plugin_of_the_new_client_installs_it_again_once_the_checks_are_done() {
+        let mut page = MainPage::default();
+        page.reduce(Event::PluginRepairNeeded);
+        page.reduce(Event::Entered {
+            game_running: false,
+        });
+        page.new_client = true;
+        page.reduce(Event::LauncherChecked(None));
+        assert_eq!(
+            page.reduce(Event::UpdateChecked(None)),
+            [Effect::RepairClient]
+        );
+        assert!(!page.plugin_repair_wanted);
+        assert_eq!(page.update, Update::UpToDate);
     }
 
     #[test]

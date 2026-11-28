@@ -386,6 +386,50 @@ fn is_current(target: &Path, entry: &FileEntry) -> bool {
             .is_ok_and(|hash| hash.eq_ignore_ascii_case(&entry.sha256))
 }
 
+/// Removes every file below `plugins\<plugin>\` of the version folder that the release does not
+/// list, because the game refuses a plugin folder with a file its manifest does not name.
+fn remove_unlisted_plugin_files(folder: &Path, files: &[FileEntry]) -> io::Result<()> {
+    let listed: std::collections::HashSet<String> = files
+        .iter()
+        .map(|file| file.path.replace('\\', "/").to_ascii_lowercase())
+        .collect();
+    let mut stack: Vec<_> = match fs::read_dir(folder.join("plugins")) {
+        Ok(entries) => entries
+            .flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .map(|entry| entry.path())
+            .collect(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            let relative = path
+                .strip_prefix(folder)
+                .map_err(io::Error::other)?
+                .to_string_lossy()
+                .replace('\\', "/")
+                .to_ascii_lowercase();
+            if !listed.contains(&relative) {
+                // A link to a folder is removed as a folder, which leaves its target alone.
+                if kind.is_symlink() {
+                    fs::remove_file(&path).or_else(|_| fs::remove_dir(&path))?;
+                } else {
+                    fs::remove_file(&path)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Writes one file as `<target>.gdl` from its object, checks size and hash, then renames it into
 /// place. A failed download leaves no `.gdl` behind.
 fn fetch_file(
@@ -612,6 +656,7 @@ pub fn install(
             progress(done, total);
         })?;
     }
+    remove_unlisted_plugin_files(&folder, &index.files)?;
     index.write(&folder)?;
     Ok(Installed {
         release: pointer.release,

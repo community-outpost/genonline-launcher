@@ -618,13 +618,14 @@ fn home_view(shared: &Shared) -> text::HomeView {
                 .launcher
                 .as_ref()
                 .is_some_and(|launcher| launcher.can_update_client(&shared.paths));
-            match update {
-                Some((_, latest)) if can_update && view.ready => {
-                    let failure = install.and_then(|install| install.failure.as_deref());
-                    text::client_update_view(view, &latest.release, failure, language)
-                }
-                _ => view,
+            if !view.ready {
+                return view;
             }
+            let update = update
+                .filter(|_| can_update)
+                .map(|(_, latest)| latest.release.as_str());
+            let failure = install.and_then(|install| install.failure.as_deref());
+            text::installed_client_view(view, update, failure, language)
         }
     }
 }
@@ -943,7 +944,8 @@ fn spawn_runtime_install(ui: &App, state: &State, action: RuntimeAction) {
 
 /// Installs the new client of the game of the rail from the bucket into its game folder in the
 /// data folder, which needs no administrator rights. The legacy client keeps its own pipeline in
-/// the retail folder. Only reachable from the Install button of the home.
+/// the retail folder. The Install button of the home starts it, and so does a Repair of the new
+/// client, which installs the release of the channel again even when its sequence is installed.
 fn spawn_game_install(ui: &App, state: &State) {
     let cancel = Cancel::new();
     let (game, folder, retail, state_path, channel, keys, bases, runtime) = {
@@ -951,6 +953,12 @@ fn spawn_game_install(ui: &App, state: &State) {
         let Some(launcher) = s.launcher.as_ref() else {
             return;
         };
+        if s.game_install
+            .as_ref()
+            .is_some_and(|install| install.running)
+        {
+            return;
+        }
         let game = launcher.game;
         let retail = launcher.retail_dir().to_path_buf();
         let folder = layout::game_folder(
@@ -960,11 +968,7 @@ fn spawn_game_install(ui: &App, state: &State) {
             launcher.retail_dir(),
         );
         let state_path = layout::install_state_file(&s.paths, game);
-        let channel = if launcher.use_test_client() {
-            Channel::Test
-        } else {
-            Channel::Live
-        };
+        let channel = launcher.delivery_channel();
         let (keys, bases) = (
             s.updater.delivery.content_keys.clone(),
             s.updater.delivery.base_urls.clone(),
@@ -1215,6 +1219,10 @@ fn dispatch(ui: &App, state: &State, event: Event) {
     let effects = {
         let mut s = state.borrow_mut();
         let was_running = s.page.game_running;
+        s.page.new_client = s
+            .launcher
+            .as_ref()
+            .is_some_and(|launcher| launcher.runs_new_client(&s.paths));
         let effects = s.page.reduce(event);
         let running = s.page.game_running;
         if running != was_running {
@@ -1239,6 +1247,7 @@ fn dispatch(ui: &App, state: &State, event: Event) {
             Effect::StartUpdate { repair } => {
                 spawn_update(ui, state, repair);
             }
+            Effect::RepairClient => spawn_game_install(ui, state),
             Effect::CancelUpdate => {
                 if let Some(cancel) = &state.borrow().update_cancel {
                     cancel.cancel();

@@ -738,6 +738,51 @@ fn a_file_a_kept_version_has_is_linked_and_not_downloaded() {
 }
 
 #[test]
+fn a_repair_of_the_installed_sequence_replaces_a_damaged_plugin_and_removes_unlisted_plugin_files()
+{
+    let (bucket, key, dir) = (
+        FakeBucket::default(),
+        Key::generate(),
+        tempfile::tempdir().unwrap(),
+    );
+    let mut release = files();
+    release.push(("plugins/genonline_eos/genonline_eos.dll", vec![3u8; 4000]));
+    release.push(("plugins/readme.txt", b"kept".to_vec()));
+    publish(&bucket, &key, &release);
+    let folder = dir.path().join("zerohour");
+    run(&bucket, &key, &folder).unwrap();
+    let version = version_dir(&folder, RELEASE);
+    let plugin = version.join("plugins/genonline_eos");
+    std::fs::write(plugin.join("genonline_eos.dll"), vec![9u8; 4000]).unwrap();
+    std::fs::write(plugin.join("genonline_eos.dll.old"), b"old").unwrap();
+    std::fs::create_dir_all(plugin.join("extra")).unwrap();
+    std::fs::write(plugin.join("extra/stray.dll"), b"stray").unwrap();
+    std::fs::write(version.join("plugins/other.txt"), b"outside").unwrap();
+    // The floor is the installed sequence, as the install state records it after an install.
+    let repaired = delivery::install(
+        &bucket,
+        &ContentKeys::parse(&[key.public()]).unwrap(),
+        Game::ZeroHour,
+        Channel::Test,
+        &target(&folder, 1),
+        &Cancel::new(),
+        &|_, _| {},
+    )
+    .unwrap();
+    assert_eq!(repaired.written, 1);
+    assert_eq!(
+        std::fs::read(plugin.join("genonline_eos.dll")).unwrap(),
+        vec![3u8; 4000]
+    );
+    assert!(!plugin.join("genonline_eos.dll.old").exists());
+    assert!(!plugin.join("extra/stray.dll").exists());
+    assert!(plugin.join("plugin.json").exists());
+    // Only the folders of the plugins are checked by the game, so a file beside them stays.
+    assert!(version.join("plugins/other.txt").exists());
+    assert!(version.join("plugins/readme.txt").exists());
+}
+
+#[test]
 fn a_file_that_is_damaged_in_a_kept_version_is_downloaded_again() {
     let (bucket, key, dir) = (
         FakeBucket::default(),

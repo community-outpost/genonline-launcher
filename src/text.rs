@@ -1397,6 +1397,28 @@ pub fn client_update_view(
     }
 }
 
+/// The home of an installed new client: the Update notice when a newer release waits
+/// (`update`), otherwise the last failed install or repair with a Repair link to try again.
+pub fn installed_client_view(
+    view: HomeView,
+    update: Option<&str>,
+    failure: Option<&str>,
+    language: Language,
+) -> HomeView {
+    match update {
+        Some(release) => client_update_view(view, release, failure, language),
+        None => match failure {
+            Some(reason) => view
+                .line(
+                    "danger",
+                    format!("{}: {reason}", tr!(language, "Install failed")),
+                )
+                .link(HomeAction::Repair, tr!(language, "Repair"), true),
+            None => view,
+        },
+    }
+}
+
 /// The home while the new client of a game is installed: the progress and a Cancel.
 pub fn installing_view(view: HomeView, done: u64, total: u64, language: Language) -> HomeView {
     HomeView {
@@ -3444,6 +3466,31 @@ mod tests {
         assert_eq!(
             (update_failed.line.as_str(), update_failed.tone),
             ("Update failed: HTTP 404", "danger")
+        );
+        let repair_failed = installed_client_view(base.clone(), None, Some("HTTP 404"), english);
+        assert_eq!(
+            shown(&repair_failed),
+            row(
+                &base.primary,
+                base.primary_enabled,
+                base.action,
+                "Install failed: HTTP 404",
+                "danger",
+                Some(("Repair", HomeAction::Repair))
+            )
+        );
+        assert_eq!(
+            shown(&installed_client_view(base.clone(), None, None, english)),
+            shown(&base)
+        );
+        assert_eq!(
+            shown(&installed_client_view(
+                base.clone(),
+                Some("2026.11.1"),
+                None,
+                english
+            )),
+            shown(&update)
         );
         let missing = not_installed_view(base.clone(), "Generals", english);
         assert_eq!(
