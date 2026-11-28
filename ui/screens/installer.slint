@@ -9,6 +9,7 @@ import { IconLabel } from "../components/iconlabel.slint";
 import { ProgressBar } from "../components/surface.slint";
 import { Section, SettingRow } from "../components/settings.slint";
 import { GameRow, ReadyRow } from "../types.slint";
+import { Folders } from "../state.slint";
 import { TitleBar, Chrome } from "../components/window.slint";
 import { Dialog, DialogButton, DialogSwitch } from "../components/dialog.slint";
 
@@ -1325,7 +1326,27 @@ export component InstallerScreen inherits Rectangle {
                                         : @tr("Pick at least one game folder to continue.");
                                     text-color: Theme.nav;
                                 }
-                                ErrorPlate { message: root.error-message; }
+                                // The Generals Online client folder, where the client versions go (S4).
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    alignment: Locale.pack-start;
+                                    Text {
+                                        text: Folders.moving ? @tr("Moving the Generals Online client folder…")
+                                            : @tr("Generals Online client folder: {}", Folders.client-dir);
+                                        horizontal-alignment: Locale.start;
+                                        vertical-alignment: center;
+                                        color: Theme.muted;
+                                        font-size: 13px;
+                                        // value: a folder path, in full
+                                        wrap: word-wrap;
+                                    }
+                                    if !Folders.locked: LinkText {
+                                        y: (parent.height - self.height) / 2;
+                                        text: @tr("Change…");
+                                        clicked => { Folders.change("client"); }
+                                    }
+                                }
+                                ErrorPlate { message: root.error-message != "" ? root.error-message : Folders.error; }
                                 Rectangle { vertical-stretch: 1; }
                             }
                         }

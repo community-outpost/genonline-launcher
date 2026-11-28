@@ -1,7 +1,7 @@
 //! The game folders of the client layout (`docs/CLIENT_LAYOUT.md`, S6b to S6d and S15).
 //!
 //! Each game has one game folder with `live\`, `test\`, `versions\` and `custom\`. It is
-//! `%LOCALAPPDATA%\genonline\<game>\` by default, or `<picked retail folder>\genonline\` when the
+//! `<client root>\<game>\` (`%LOCALAPPDATA%\genonline` unless the player moved it) by default, or `<picked retail folder>\genonline\` when the
 //! player chose to install inside the game folder. Nothing is shared between the two games. `live\`
 //! and `test\` are the client folders and the Easy Anti-Cheat roots of their channels.
 
@@ -51,7 +51,7 @@ impl Game {
 /// Where the player chose to install one game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Location {
-    /// `%LOCALAPPDATA%\genonline\<game>\`, no administrator needed.
+    /// `<client root>\<game>\`, no administrator needed.
     AppData,
     /// `<retail folder>\genonline\`, needs the folder access job once.
     InsideRetail,
@@ -60,7 +60,7 @@ pub enum Location {
 /// The game folder for `game`. `retail` is only used for [`Location::InsideRetail`].
 pub fn game_folder(paths: &AppPaths, game: Game, location: Location, retail: &Path) -> PathBuf {
     match location {
-        Location::AppData => paths.local_root().join(game.machine_name()),
+        Location::AppData => paths.client_root().join(game.machine_name()),
         Location::InsideRetail => retail.join(INSIDE_RETAIL_NAME),
     }
 }
@@ -148,11 +148,11 @@ pub fn installed_client_folder(
         .find(|folder| folder.join(game.client_exe()).is_file())
 }
 
-/// `%LOCALAPPDATA%\genonline\<game>.install.json`: the release each channel of the game points at
-/// (`versions::State`). It is kept beside the launcher's state files, not in the game folder.
+/// `<client root>\<game>.install.json`: the release each channel of the game points at
+/// (`versions::State`). It is kept beside the game folders, not in them, and moves with them.
 pub fn install_state_file(paths: &AppPaths, game: Game) -> PathBuf {
     paths
-        .local_root()
+        .client_root()
         .join(format!("{}.install.json", game.machine_name()))
 }
 
@@ -344,7 +344,7 @@ pub fn move_game_folder(
     Ok(target)
 }
 
-fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)?.flatten() {
         let target = to.join(entry.file_name());

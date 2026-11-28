@@ -559,8 +559,36 @@ msgid "Checking the service…"
 msgstr "Проверка службы…"
 
 #: src/text.rs
+msgid "Choose a folder on the drive, not the drive itself."
+msgstr "Выберите папку на диске, а не сам диск."
+
+#: src/text.rs
+msgid "Choose a folder outside the Windows folder."
+msgstr "Выберите папку вне папки Windows."
+
+#: src/text.rs
+msgid "Choose a folder outside the game folders."
+msgstr "Выберите папку вне папок игр."
+
+#: src/text.rs
+msgid "Choose a folder that is not inside the current client folder and does not hold it."
+msgstr "Выберите папку, которая не находится внутри текущей папки клиента и не содержит её."
+
+#: src/text.rs
+msgid "Choose a full folder path on a local drive, for example D:\\Games\\Generals Online."
+msgstr "Выберите полный путь к папке на локальном диске, например D:\\Games\\Generals Online."
+
+#: src/text.rs
 msgid "Choose an anti-cheat to continue."
 msgstr "Выберите античит, чтобы продолжить."
+
+#: src/text.rs
+msgid "Choose an empty folder. This one holds other files."
+msgstr "Выберите пустую папку. В этой есть другие файлы."
+
+#: src/text.rs
+msgid "Choose the Generals Online client folder"
+msgstr "Выберите папку клиента Generals Online"
 
 #: src/text.rs
 msgid "Close Zero Hour before changing Easy Anti-Cheat."
@@ -573,6 +601,10 @@ msgstr "Закройте Zero Hour перед установкой игрово�
 #: src/text.rs
 msgid "Close Zero Hour before updating."
 msgstr "Закройте Zero Hour перед обновлением."
+
+#: src/text.rs
+msgid "Close the game before you change the client folder."
+msgstr "Закройте игру перед сменой папки клиента."
 
 #: src/text.rs
 msgid "Community Patch needs repair"
@@ -987,6 +1019,14 @@ msgid "The Zero Hour folder is not known. Choose it in Options and try again."
 msgstr "Папка Zero Hour неизвестна. Выберите её в настройках и повторите попытку."
 
 #: src/text.rs
+msgid "The client folder could not be moved. The current folder is still used"
+msgstr "Не удалось переместить папку клиента. Используется текущая папка"
+
+#: src/text.rs
+msgid "The client folder path must not pass through file-system links."
+msgstr "Путь к папке клиента не должен содержать ссылок файловой системы."
+
+#: src/text.rs
 msgid "The disk is full. Free up some space and try again."
 msgstr "Диск заполнен. Освободите место и повторите попытку."
 
@@ -1259,6 +1299,10 @@ msgstr "ВЫБЕРИТЕ АНТИЧИТ"
 msgid "Change folder…"
 msgstr "Сменить папку…"
 
+#: ui/screens/installer.slint ui/screens/options.slint
+msgid "Change…"
+msgstr "Изменить…"
+
 #: ui/screens/installer.slint
 msgid "Code of Conduct"
 msgstr "Кодекс поведения"
@@ -1304,6 +1348,10 @@ msgid "Generals Online Setup"
 msgstr "Установка Generals Online"
 
 #: ui/screens/installer.slint
+msgid "Generals Online client folder: {}"
+msgstr "Папка клиента Generals Online: {}"
+
+#: ui/screens/installer.slint
 msgid "Generals Online is a community project. It is not affiliated with or endorsed by Electronic Arts."
 msgstr "Generals Online — проект сообщества. Он не связан с Electronic Arts и не одобрен ею."
 
@@ -1346,6 +1394,10 @@ msgstr "Язык"
 #: ui/screens/installer.slint
 msgid "Launcher {}"
 msgstr "Лаунчер {}"
+
+#: ui/screens/installer.slint
+msgid "Moving the Generals Online client folder…"
+msgstr "Перемещение папки клиента Generals Online…"
 
 #: ui/screens/installer.slint
 msgid "Next"
@@ -1806,6 +1858,10 @@ msgid "GNU General Public License, version 3"
 msgstr "GNU General Public License, версия 3"
 
 #: ui/screens/options.slint
+msgid "Generals Online client folder"
+msgstr "Папка клиента Generals Online"
+
+#: ui/screens/options.slint
 msgid "Generals Online is free software: you may share and change it under the GPL. It comes without any warranty."
 msgstr "Generals Online — свободное программное обеспечение: вы можете распространять и изменять его на условиях GPL. Оно предоставляется без каких-либо гарантий."
 
@@ -1854,8 +1910,16 @@ msgid "Lucide Icons and Contributors · ISC License"
 msgstr "Lucide Icons и участники · лицензия ISC"
 
 #: ui/screens/options.slint
+msgid "Moving…"
+msgstr "Перемещение…"
+
+#: ui/screens/options.slint
 msgid "Network connection"
 msgstr "Сетевое подключение"
+
+#: ui/screens/options.slint
+msgid "Not set up"
+msgstr "Не настроено"
 
 #: ui/screens/options.slint
 msgid "Open"

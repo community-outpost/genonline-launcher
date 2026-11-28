@@ -420,6 +420,9 @@ pub enum Event {
     /// The Live/Test choice changed and one of the channels uses v2: the home's path may change,
     /// so the game check runs again.
     ChannelChanged,
+    /// The retail folder Play uses changed (Settings or a followed link): the legacy check and
+    /// its recovery run again for the new folder.
+    GameFolderChanged,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1206,7 +1209,7 @@ impl MainPage {
                     self.launcher = LauncherUpdate::Failed { version, message };
                 }
             }
-            Event::ChannelChanged => {
+            Event::ChannelChanged | Event::GameFolderChanged => {
                 if self.check_in_flight {
                     self.recheck_after_check = true;
                     return effects;
@@ -2251,6 +2254,21 @@ mod tests {
         page.reduce(Event::UpdateChecked(Some(offer())));
         assert_eq!(page.primary(), (Primary::Update, true));
         assert_eq!(page.for_other_game().primary(), (Primary::Play, true));
+    }
+
+    #[test]
+    fn a_new_game_folder_checks_again_and_holds_play() {
+        let mut page = entered();
+        page.reduce(stats());
+        page.reduce(Event::LauncherChecked(None));
+        page.reduce(Event::UpdateChecked(None));
+        assert_eq!(page.primary(), (Primary::Play, true));
+        assert_eq!(
+            page.reduce(Event::GameFolderChanged),
+            [Effect::CheckUpdates]
+        );
+        assert_eq!(page.update, Update::Checking);
+        assert_eq!(page.primary(), (Primary::Play, false));
     }
 
     #[test]

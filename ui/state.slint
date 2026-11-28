@@ -39,6 +39,17 @@ export global Diagnostics {
 }
 
 // Content & plugins: Community Patch, integrity and folders.
+// The folders Settings and the setup Games step can change (S4): the Generals Online client folder,
+// whether changes wait (a game runs, an install or a move is under way) and why the last one failed.
+export global Folders {
+    in property <string> client-dir;
+    in property <bool> locked;
+    in property <bool> moving;
+    in property <string> error;
+    // "game" | "generals" | "client": opens the folder dialog for that folder.
+    callback change(string);
+}
+
 export global ContentInfo {
     in property <string> patch-latest;
     // The release page of the installed version is known.

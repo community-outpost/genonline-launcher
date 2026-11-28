@@ -5,6 +5,7 @@ use crate::{
     app_state::{
         AntiCheat, CommonFixes, FolderSource, Game, Home, ReadyItem, ReadyStep, Validation,
     },
+    client_folder::MoveError,
     detect::Origin,
     eac::{EacError, EacStatus},
     i18n::Language,
@@ -46,6 +47,60 @@ pub fn validation_text(error: Validation, language: Language) -> &'static str {
         AntiCheatRequired => tr!(language, "Choose an anti-cheat to continue."),
         AgreementRequired => tr!(language, "Accept the License Agreement to continue."),
         InvalidStage => tr!(language, "This action is not available on this page."),
+    }
+}
+
+/// The title of the folder dialog that picks the Generals Online client folder.
+pub fn client_folder_title(language: Language) -> &'static str {
+    tr!(language, "Choose the Generals Online client folder")
+}
+
+/// Why the Generals Online client folder could not be changed (S4).
+pub fn client_folder_error_text(error: &MoveError, language: Language) -> String {
+    match error {
+        MoveError::GameRunning => tr!(
+            language,
+            "Close the game before you change the client folder."
+        )
+        .to_owned(),
+        MoveError::NotLocalAbsolute => tr!(
+            language,
+            "Choose a full folder path on a local drive, for example D:\\Games\\Generals Online."
+        )
+        .to_owned(),
+        MoveError::DriveRoot => tr!(
+            language,
+            "Choose a folder on the drive, not the drive itself."
+        )
+        .to_owned(),
+        MoveError::WindowsFolder => {
+            tr!(language, "Choose a folder outside the Windows folder.").to_owned()
+        }
+        MoveError::InsideRetail => {
+            tr!(language, "Choose a folder outside the game folders.").to_owned()
+        }
+        MoveError::Overlaps => tr!(
+            language,
+            "Choose a folder that is not inside the current client folder and does not hold it."
+        )
+        .to_owned(),
+        MoveError::NotEmpty => tr!(
+            language,
+            "Choose an empty folder. This one holds other files."
+        )
+        .to_owned(),
+        MoveError::LinkedPath => tr!(
+            language,
+            "The client folder path must not pass through file-system links."
+        )
+        .to_owned(),
+        MoveError::Failed(error) => {
+            let summary = tr!(
+                language,
+                "The client folder could not be moved. The current folder is still used"
+            );
+            format!("{summary}: {error}")
+        }
     }
 }
 

@@ -555,8 +555,36 @@ msgid "Checking the service…"
 msgstr "Dienst wird geprüft…"
 
 #: src/text.rs
+msgid "Choose a folder on the drive, not the drive itself."
+msgstr "Wähle einen Ordner auf dem Laufwerk, nicht das Laufwerk selbst."
+
+#: src/text.rs
+msgid "Choose a folder outside the Windows folder."
+msgstr "Wähle einen Ordner außerhalb des Windows-Ordners."
+
+#: src/text.rs
+msgid "Choose a folder outside the game folders."
+msgstr "Wähle einen Ordner außerhalb der Spielordner."
+
+#: src/text.rs
+msgid "Choose a folder that is not inside the current client folder and does not hold it."
+msgstr "Wähle einen Ordner, der weder im aktuellen Client-Ordner liegt noch ihn enthält."
+
+#: src/text.rs
+msgid "Choose a full folder path on a local drive, for example D:\\Games\\Generals Online."
+msgstr "Wähle einen vollständigen Ordnerpfad auf einem lokalen Laufwerk, zum Beispiel D:\\Games\\Generals Online."
+
+#: src/text.rs
 msgid "Choose an anti-cheat to continue."
 msgstr "Wähle einen Anti-Cheat, um fortzufahren."
+
+#: src/text.rs
+msgid "Choose an empty folder. This one holds other files."
+msgstr "Wähle einen leeren Ordner. Dieser enthält andere Dateien."
+
+#: src/text.rs
+msgid "Choose the Generals Online client folder"
+msgstr "Generals Online-Client-Ordner wählen"
 
 #: src/text.rs
 msgid "Close Zero Hour before changing Easy Anti-Cheat."
@@ -569,6 +597,10 @@ msgstr "Schließe Zero Hour, bevor du die Spiel-Laufzeit installierst."
 #: src/text.rs
 msgid "Close Zero Hour before updating."
 msgstr "Schließe Zero Hour vor dem Update."
+
+#: src/text.rs
+msgid "Close the game before you change the client folder."
+msgstr "Schließe das Spiel, bevor du den Client-Ordner änderst."
 
 #: src/text.rs
 msgid "Community Patch needs repair"
@@ -983,6 +1015,14 @@ msgid "The Zero Hour folder is not known. Choose it in Options and try again."
 msgstr "Der Zero-Hour-Ordner ist nicht bekannt. Wähle ihn in den Optionen aus und versuche es erneut."
 
 #: src/text.rs
+msgid "The client folder could not be moved. The current folder is still used"
+msgstr "Der Client-Ordner konnte nicht verschoben werden. Der aktuelle Ordner wird weiter verwendet"
+
+#: src/text.rs
+msgid "The client folder path must not pass through file-system links."
+msgstr "Der Pfad des Client-Ordners darf keine Dateisystem-Verknüpfungen enthalten."
+
+#: src/text.rs
 msgid "The disk is full. Free up some space and try again."
 msgstr "Der Datenträger ist voll. Gib etwas Speicherplatz frei und versuche es erneut."
 
@@ -1255,6 +1295,10 @@ msgstr "WÄHLE DEIN ANTI-CHEAT"
 msgid "Change folder…"
 msgstr "Ordner ändern…"
 
+#: ui/screens/installer.slint ui/screens/options.slint
+msgid "Change…"
+msgstr "Ändern…"
+
 #: ui/screens/installer.slint
 msgid "Code of Conduct"
 msgstr "Verhaltenskodex"
@@ -1300,6 +1344,10 @@ msgid "Generals Online Setup"
 msgstr "Generals Online Einrichtung"
 
 #: ui/screens/installer.slint
+msgid "Generals Online client folder: {}"
+msgstr "Generals Online-Client-Ordner: {}"
+
+#: ui/screens/installer.slint
 msgid "Generals Online is a community project. It is not affiliated with or endorsed by Electronic Arts."
 msgstr "Generals Online ist ein Community-Projekt. Es steht in keiner Verbindung zu Electronic Arts und wird nicht von Electronic Arts unterstützt."
 
@@ -1342,6 +1390,10 @@ msgstr "Sprache"
 #: ui/screens/installer.slint
 msgid "Launcher {}"
 msgstr "Launcher {}"
+
+#: ui/screens/installer.slint
+msgid "Moving the Generals Online client folder…"
+msgstr "Generals Online-Client-Ordner wird verschoben…"
 
 #: ui/screens/installer.slint
 msgid "Next"
@@ -1799,6 +1851,10 @@ msgid "GNU General Public License, version 3"
 msgstr "GNU General Public License, Version 3"
 
 #: ui/screens/options.slint
+msgid "Generals Online client folder"
+msgstr "Generals Online-Client-Ordner"
+
+#: ui/screens/options.slint
 msgid "Generals Online is free software: you may share and change it under the GPL. It comes without any warranty."
 msgstr "Generals Online ist freie Software: Du darfst sie unter der GPL weitergeben und verändern. Sie wird ohne jede Gewährleistung bereitgestellt."
 
@@ -1847,8 +1903,16 @@ msgid "Lucide Icons and Contributors · ISC License"
 msgstr "Lucide Icons und Mitwirkende · ISC-Lizenz"
 
 #: ui/screens/options.slint
+msgid "Moving…"
+msgstr "Wird verschoben…"
+
+#: ui/screens/options.slint
 msgid "Network connection"
 msgstr "Netzwerkverbindung"
+
+#: ui/screens/options.slint
+msgid "Not set up"
+msgstr "Nicht eingerichtet"
 
 #: ui/screens/options.slint
 msgid "Open"

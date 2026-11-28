@@ -5,7 +5,7 @@ import { Icon } from "../components/icon.slint";
 import { GoButton } from "../components/button.slint";
 import { StatusPill, KeyValue } from "../components/surface.slint";
 import { SideNavItem } from "../components/nav.slint";
-import { Diagnostics, ContentInfo, Prefs, About } from "../state.slint";
+import { Diagnostics, ContentInfo, Folders, Prefs, About } from "../state.slint";
 import { ListView } from "std-widgets.slint";
 import { Autoscroller } from "../components/autoscroll.slint";
 import { Chrome } from "../components/window.slint";
@@ -157,17 +157,21 @@ component ScrollColumn inherits Rectangle {
     }
 }
 
-// A folder with an "Open" button.
+// A folder with an "Open" button and, when it can change, a "Change…" button before it.
 component PathRow inherits Rectangle {
     in property <string> label;
     in property <string> path;
     in property <bool> last: false;
+    in property <bool> can-change: false;
+    in property <bool> change-enabled: true;
     callback open();
+    callback change();
+    private property <length> buttons: root.can-change ? 232px : 124px;
     height: 52px;
     Text {
         x: Locale.start-x(0px, self.width, parent.width);
         y: 5px;
-        width: parent.width - 124px;
+        width: parent.width - root.buttons;
         height: 18px;
         horizontal-alignment: Locale.start;
         text: root.label;
@@ -177,7 +181,7 @@ component PathRow inherits Rectangle {
     Text {
         x: Locale.start-x(0px, self.width, parent.width);
         y: 26px;
-        width: parent.width - 124px;
+        width: parent.width - root.buttons;
         height: 20px;
         horizontal-alignment: Locale.start;
         text: root.path;
@@ -203,6 +207,16 @@ component PathRow inherits Rectangle {
             font-weight: 700;
         }
         open-touch := TouchArea { clicked => { root.open(); } }
+    }
+    if root.can-change: GoButton {
+        x: Locale.end-x(116px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: 100px;
+        compact: true;
+        kind: "outline";
+        enabled: root.change-enabled;
+        text: @tr("Change…");
+        clicked => { root.change(); }
     }
     if !root.last: Rectangle {
         y: parent.height - 1px;
@@ -837,12 +851,30 @@ export component OptionsView inherits Rectangle {
                         PathRow {
                             label: @tr("Zero Hour folder");
                             path: root.game-path;
+                            can-change: true;
+                            change-enabled: !Folders.locked;
                             open => { ContentInfo.open-folder("game"); }
+                            change => { Folders.change("game"); }
                         }
-                        if ContentInfo.generals-dir != "": PathRow {
+                        PathRow {
                             label: @tr("Generals folder");
-                            path: ContentInfo.generals-dir;
+                            path: ContentInfo.generals-dir != "" ? ContentInfo.generals-dir : @tr("Not set up");
+                            can-change: true;
+                            change-enabled: !Folders.locked;
                             open => { ContentInfo.open-folder("generals"); }
+                            change => { Folders.change("generals"); }
+                        }
+                        PathRow {
+                            label: @tr("Generals Online client folder");
+                            path: Folders.moving ? @tr("Moving…") : Folders.client-dir;
+                            can-change: true;
+                            change-enabled: !Folders.locked;
+                            open => { ContentInfo.open-folder("client"); }
+                            change => { Folders.change("client"); }
+                        }
+                        if Folders.error != "": Note {
+                            text: Folders.error;
+                            color: Theme.danger-text;
                         }
                         Rectangle {
                             height: 40px;

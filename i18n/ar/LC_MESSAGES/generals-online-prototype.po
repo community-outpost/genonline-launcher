@@ -571,8 +571,36 @@ msgid "Checking the service…"
 msgstr "جارٍ فحص الخدمة…"
 
 #: src/text.rs
+msgid "Choose a folder on the drive, not the drive itself."
+msgstr "اختر مجلدًا على محرك الأقراص، وليس محرك الأقراص نفسه."
+
+#: src/text.rs
+msgid "Choose a folder outside the Windows folder."
+msgstr "اختر مجلدًا خارج مجلد Windows."
+
+#: src/text.rs
+msgid "Choose a folder outside the game folders."
+msgstr "اختر مجلدًا خارج مجلدات الألعاب."
+
+#: src/text.rs
+msgid "Choose a folder that is not inside the current client folder and does not hold it."
+msgstr "اختر مجلدًا لا يقع داخل مجلد العميل الحالي ولا يحتويه."
+
+#: src/text.rs
+msgid "Choose a full folder path on a local drive, for example D:\\Games\\Generals Online."
+msgstr "اختر مسار مجلد كاملًا على محرك أقراص محلي، مثل ⁦D:\\Games\\Generals Online⁩."
+
+#: src/text.rs
 msgid "Choose an anti-cheat to continue."
 msgstr "اختر نظام مكافحة غش للمتابعة."
+
+#: src/text.rs
+msgid "Choose an empty folder. This one holds other files."
+msgstr "اختر مجلدًا فارغًا. هذا المجلد يحتوي على ملفات أخرى."
+
+#: src/text.rs
+msgid "Choose the Generals Online client folder"
+msgstr "اختر مجلد عميل Generals Online"
 
 #: src/text.rs
 msgid "Close Zero Hour before changing Easy Anti-Cheat."
@@ -585,6 +613,10 @@ msgstr "أغلق Zero Hour قبل تثبيت بيئة تشغيل اللعبة."
 #: src/text.rs
 msgid "Close Zero Hour before updating."
 msgstr "أغلق Zero Hour قبل التحديث."
+
+#: src/text.rs
+msgid "Close the game before you change the client folder."
+msgstr "أغلق اللعبة قبل تغيير مجلد العميل."
 
 #: src/text.rs
 msgid "Community Patch needs repair"
@@ -999,6 +1031,14 @@ msgid "The Zero Hour folder is not known. Choose it in Options and try again."
 msgstr "مجلد Zero Hour غير معروف. اختره في الإعدادات ثم حاول مرة أخرى."
 
 #: src/text.rs
+msgid "The client folder could not be moved. The current folder is still used"
+msgstr "تعذّر نقل مجلد العميل. لا يزال المجلد الحالي قيد الاستخدام"
+
+#: src/text.rs
+msgid "The client folder path must not pass through file-system links."
+msgstr "يجب ألا يمر مسار مجلد العميل عبر روابط نظام الملفات."
+
+#: src/text.rs
 msgid "The disk is full. Free up some space and try again."
 msgstr "القرص ممتلئ. حرّر بعض المساحة ثم حاول مرة أخرى."
 
@@ -1271,6 +1311,10 @@ msgstr "اختر نظام مكافحة الغش"
 msgid "Change folder…"
 msgstr "تغيير المجلد…"
 
+#: ui/screens/installer.slint ui/screens/options.slint
+msgid "Change…"
+msgstr "تغيير…"
+
 #: ui/screens/installer.slint
 msgid "Code of Conduct"
 msgstr "مدونة قواعد السلوك"
@@ -1316,6 +1360,10 @@ msgid "Generals Online Setup"
 msgstr "إعداد Generals Online"
 
 #: ui/screens/installer.slint
+msgid "Generals Online client folder: {}"
+msgstr "مجلد عميل Generals Online: {}"
+
+#: ui/screens/installer.slint
 msgid "Generals Online is a community project. It is not affiliated with or endorsed by Electronic Arts."
 msgstr "Generals Online مشروع مجتمعي، وليس تابعًا لشركة Electronic Arts ولا معتمدًا منها."
 
@@ -1358,6 +1406,10 @@ msgstr "اللغة"
 #: ui/screens/installer.slint
 msgid "Launcher {}"
 msgstr "المشغّل {}"
+
+#: ui/screens/installer.slint
+msgid "Moving the Generals Online client folder…"
+msgstr "جارٍ نقل مجلد عميل Generals Online…"
 
 #: ui/screens/installer.slint
 msgid "Next"
@@ -1827,6 +1879,10 @@ msgid "GNU General Public License, version 3"
 msgstr "رخصة GNU العمومية، الإصدار 3"
 
 #: ui/screens/options.slint
+msgid "Generals Online client folder"
+msgstr "مجلد عميل Generals Online"
+
+#: ui/screens/options.slint
 msgid "Generals Online is free software: you may share and change it under the GPL. It comes without any warranty."
 msgstr "Generals Online برنامج حر: يمكنك مشاركته وتعديله وفق رخصة GPL. ويُقدَّم دون أي ضمان."
 
@@ -1875,8 +1931,16 @@ msgid "Lucide Icons and Contributors · ISC License"
 msgstr "Lucide Icons والمساهمون · رخصة ISC"
 
 #: ui/screens/options.slint
+msgid "Moving…"
+msgstr "جارٍ النقل…"
+
+#: ui/screens/options.slint
 msgid "Network connection"
 msgstr "اتصال الشبكة"
+
+#: ui/screens/options.slint
+msgid "Not set up"
+msgstr "غير مُعد"
 
 #: ui/screens/options.slint
 msgid "Open"

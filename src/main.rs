@@ -5,6 +5,7 @@ use generals_online_prototype::{
     Language, Session, Stage, anticheat,
     api::{self, StatsClient},
     app_state::{self, GameMonitor, Home, LauncherState},
+    client_folder,
     config::UpdaterSettings,
     delivery::{self, ContentKeys, DeliveryError, HttpBucket},
     detect::{self, SystemSources},
@@ -15,7 +16,7 @@ use generals_online_prototype::{
     layout, legacy, log,
     main_page::{
         AutoLaunch, ClientUpdateCheck, Effect, Event, MainPage, Network, Offer,
-        PATCH_NOTES_ENABLED, PatchNotes, Primary, RecoveryCheck, Secondary, View,
+        PATCH_NOTES_ENABLED, PatchNotes, Primary, RecoveryCheck, Secondary, Update, View,
     },
     mapcache,
     patch::{PatchDetector, ReleaseClient},
@@ -181,6 +182,8 @@ struct Shared {
     /// The release the test channel offers for the installed new client of a game, when it is
     /// newer than the installed one.
     client_update: ClientUpdateCheck<delivery::Latest>,
+    /// The Generals Online client folder is being moved (S4): Play and folder changes wait.
+    client_move: bool,
 }
 
 /// The install of a new client that the home offers (`delivery`): the game, the bytes done and
@@ -230,6 +233,7 @@ fn refresh(ui: &App, shared: &Shared) {
         shared.paths.override_root(),
         session.language,
     )));
+    apply_folders(ui, shared);
     let rows: Vec<GameRow> = app_state::SETUP_GAMES
         .iter()
         .map(|&game| game_row(session, game))
@@ -525,6 +529,18 @@ fn live_release_label(shared: &Shared, release: Option<&str>) -> String {
 /// The home view of the current state: the status list and the one status place (the button,
 /// its line and link).
 fn home_view(shared: &Shared) -> text::HomeView {
+    let mut view = home_view_of(shared);
+    // The move copies the client folder that an install, a repair or the game writes or reads.
+    if shared.client_move {
+        view.primary_enabled = false;
+        if let Some(link) = view.link.as_mut() {
+            link.enabled = false;
+        }
+    }
+    view
+}
+
+fn home_view_of(shared: &Shared) -> text::HomeView {
     let page = page_for_game(shared);
     let missing = shared
         .launcher
@@ -643,8 +659,9 @@ fn apply_page(ui: &App, shared: &Shared) {
             .map(|notes| language.isolate(&notes.release).into_owned())
             .unwrap_or_default(),
     ));
-    ui.global::<Diagnostics>()
-        .set_install_repair_enabled(page.options_enabled() && shared.launcher.is_some());
+    ui.global::<Diagnostics>().set_install_repair_enabled(
+        page.options_enabled() && shared.launcher.is_some() && !shared.client_move,
+    );
     ui.set_home_state(match view {
         View::Online => 0,
         View::Checking => 1,
@@ -735,6 +752,7 @@ fn apply_tasks(ui: &App, shared: &Shared) {
 
 fn apply_home_view(ui: &App, shared: &Shared) {
     apply_channel_labels(ui, shared);
+    apply_folders(ui, shared);
     let view = home_view(shared);
     apply_tasks(ui, shared);
     ui.set_anticheat_value(set_text(view.anticheat.value));
@@ -952,9 +970,10 @@ fn spawn_game_install(ui: &App, state: &State) {
         let Some(launcher) = s.launcher.as_ref() else {
             return;
         };
-        if s.game_install
-            .as_ref()
-            .is_some_and(|install| install.running)
+        if s.client_move
+            || s.game_install
+                .as_ref()
+                .is_some_and(|install| install.running)
         {
             return;
         }
@@ -3135,6 +3154,7 @@ fn run() -> Result<(), String> {
         install_error: String::new(),
         game_install: None,
         client_update: ClientUpdateCheck::default(),
+        client_move: false,
     }));
     refresh(&ui, &state.borrow());
     if start_in_launcher {
@@ -3410,6 +3430,12 @@ fn wire_setup(ui: &App, state: &State) {
     ui.on_language_changed(move |index| {
         let Some(ui) = weak.upgrade() else { return };
         change_language(&ui, &shared, Language::from_index(index));
+    });
+
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    ui.global::<Folders>().on_change(move |kind| {
+        let Some(ui) = weak.upgrade() else { return };
+        change_folder(&ui, &shared, kind.as_str());
     });
 
     // Games step: the missing game's box and "Change folder…" open the folder dialog.
@@ -3960,10 +3986,212 @@ fn eac_ready(shared: &Shared) -> bool {
 fn launch_open(shared: &Shared) -> bool {
     page_for_game(shared).can_play()
         && !shared.eac_busy
+        && !shared.client_move
         && !shared
             .game_install
             .as_ref()
             .is_some_and(|install| install.running)
+}
+
+/// Folder changes wait while a game runs, a client install runs or the client folder moves.
+fn folders_locked(s: &Shared) -> bool {
+    s.page.game_running
+        || s.client_move
+        || s.game_install
+            .as_ref()
+            .is_some_and(|install| install.running)
+}
+
+fn apply_folders(ui: &App, s: &Shared) {
+    let folders = ui.global::<Folders>();
+    folders.set_client_dir(set_text(
+        s.paths.client_root().to_string_lossy().into_owned(),
+    ));
+    folders.set_locked(folders_locked(s));
+    folders.set_moving(s.client_move);
+}
+
+/// The retail folders the client folder must stay out of: the ones setup and the launcher know.
+fn retail_folders(s: &Shared) -> Vec<PathBuf> {
+    let mut folders: Vec<PathBuf> = [app_state::Game::ZeroHour, app_state::Game::Generals]
+        .into_iter()
+        .filter_map(|game| s.session.folder(game))
+        .collect();
+    if let Some(launcher) = &s.launcher {
+        folders.push(launcher.game_dir.clone());
+        folders.push(launcher.generals_dir.clone());
+    }
+    folders.retain(|folder| !folder.as_os_str().is_empty());
+    folders
+}
+
+/// Settings and the setup Games step: "game" and "generals" change a retail folder with the
+/// validation of setup, "client" moves the Generals Online client folder (S4).
+fn change_folder(ui: &App, state: &State, kind: &str) {
+    let game = match kind {
+        "client" => None,
+        "game" => Some(app_state::Game::ZeroHour),
+        _ => Some(app_state::Game::Generals),
+    };
+    let (language, current) = {
+        let s = state.borrow();
+        if folders_locked(&s) {
+            return;
+        }
+        let current = match game {
+            None => Some(s.paths.client_root().to_path_buf()),
+            Some(game) => s.session.folder(game),
+        };
+        (s.session.language, current)
+    };
+    let title = game.map_or_else(
+        || text::client_folder_title(language),
+        |game| text::locate_title(game, language),
+    );
+    let mut dialog = rfd::FileDialog::new().set_title(title);
+    if let Some(current) = current.filter(|folder| folder.is_dir()) {
+        dialog = dialog.set_directory(current);
+    }
+    let Some(picked) = dialog.pick_folder() else {
+        return;
+    };
+    let raw = picked.to_string_lossy().into_owned();
+    ui.global::<Folders>().set_error(SharedString::default());
+    match game {
+        Some(game) => change_retail_folder(ui, state, game, &raw),
+        None => move_client_folder(ui, state, raw),
+    }
+}
+
+fn change_retail_folder(ui: &App, state: &State, game: app_state::Game, raw: &str) {
+    let changed = {
+        let mut s = state.borrow_mut();
+        let s = &mut *s;
+        let language = s.session.language;
+        let saved = app_state::validate_setup_game(game, raw)
+            .map_err(|error| text::validation_text(error, language).to_owned())
+            .and_then(|real| {
+                app_state::save_retail_folder(&s.paths, game, raw, &real)
+                    .map(|()| real)
+                    .map_err(|error| text::save_failed_text(&error, language))
+            });
+        let changed = saved.is_ok();
+        match saved {
+            Ok(real) => {
+                log::info(
+                    "Game",
+                    &format!("The {game:?} folder is now {}", real.display()),
+                );
+                match game {
+                    app_state::Game::ZeroHour => {
+                        s.session.game_directory = real.to_string_lossy().into_owned();
+                        if let Some(launcher) = s.launcher.as_mut() {
+                            launcher.game_dir = real;
+                        }
+                        ui.set_game_path(set_text(s.session.game_directory.clone()));
+                    }
+                    app_state::Game::Generals => {
+                        s.session.generals.picked = Some(real.clone());
+                        if let Some(launcher) = s.launcher.as_mut() {
+                            launcher.generals_dir = real;
+                        }
+                    }
+                }
+            }
+            Err(message) => ui.global::<Folders>().set_error(set_text(message)),
+        }
+        options_ui::apply_content(ui, s);
+        changed
+    };
+    if changed {
+        game_folder_changed(ui, state);
+    } else {
+        spawn_home_refresh(ui, state);
+    }
+}
+
+/// A retail folder changed: the legacy check and its recovery, the anti-cheat setup and the home
+/// facts are read again for it.
+fn game_folder_changed(ui: &App, state: &State) {
+    dispatch(ui, state, Event::GameFolderChanged);
+    spawn_eac_inspect(ui, state);
+    spawn_home_refresh(ui, state);
+}
+
+/// Follows the link of the rail game's folder before a start (S3) and returns whether the start
+/// may go on. A start into a new folder waits while its legacy check runs.
+fn follow_folder_link(ui: &App, state: &State) -> bool {
+    let relinked = relink_game_folder(&mut state.borrow_mut());
+    match relinked {
+        Ok(false) => true,
+        Ok(true) => {
+            game_folder_changed(ui, state);
+            let s = state.borrow();
+            let open = launch_open(&s) && page_for_game(&s).update != Update::Checking;
+            if !open {
+                apply_home_view(ui, &s);
+            }
+            open
+        }
+        Err(()) => {
+            apply_home_view(ui, &state.borrow());
+            false
+        }
+    }
+}
+
+/// Moves the client folder off the UI thread, because it copies every installed version.
+fn move_client_folder(ui: &App, state: &State, raw: String) {
+    let (paths, retail, game_running, runtime) = {
+        let mut s = state.borrow_mut();
+        s.client_move = true;
+        apply_page(ui, &s);
+        (
+            s.paths.clone(),
+            retail_folders(&s),
+            s.page.game_running,
+            s.runtime.clone(),
+        )
+    };
+    let handle = runtime.spawn_blocking(move || {
+        let retail: Vec<&std::path::Path> = retail.iter().map(PathBuf::as_path).collect();
+        client_folder::move_to(&paths, &raw, &retail, game_running)
+    });
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    let _ = slint::spawn_local(async move {
+        let result = handle.await.unwrap_or_else(|error| {
+            Err(client_folder::MoveError::Failed(std::io::Error::other(
+                error,
+            )))
+        });
+        let Some(ui) = weak.upgrade() else { return };
+        {
+            let mut s = shared.borrow_mut();
+            s.client_move = false;
+            match result {
+                Ok(paths) => {
+                    log::info(
+                        "Layout",
+                        &format!("The client folder is now {}", paths.client_root().display()),
+                    );
+                    s.paths = paths;
+                }
+                Err(error) => {
+                    log::warning(
+                        "Layout",
+                        &format!("The client folder did not move: {error:?}"),
+                    );
+                    let message = text::client_folder_error_text(&error, s.session.language);
+                    ui.global::<Folders>().set_error(set_text(message));
+                }
+            }
+            apply_page(&ui, &s);
+            options_ui::apply_content(&ui, &s);
+        }
+        // A plugin repair asked for during the move did not run.
+        rerun_client_plugins(&ui, &shared, true);
+        spawn_home_refresh(&ui, &shared);
+    });
 }
 
 /// Follows the link of the rail game's folder before a launch (S3). Returns whether the folder
@@ -4017,14 +4245,8 @@ fn launch_game(ui: &App, shared: &State) {
             launcher.reread_options(&s.paths, &s.game_args);
         }
     }
-    let relinked = relink_game_folder(&mut shared.borrow_mut());
-    match relinked {
-        Ok(false) => {}
-        Ok(true) => spawn_home_refresh(ui, shared),
-        Err(()) => {
-            apply_home_view(ui, &shared.borrow());
-            return;
-        }
+    if !follow_folder_link(ui, shared) {
+        return;
     }
     let outcome = {
         let s = shared.borrow();

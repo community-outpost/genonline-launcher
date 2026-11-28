@@ -152,6 +152,9 @@ enum Store {
 #[derive(Clone, Debug)]
 pub struct AppPaths {
     local_root: PathBuf,
+    /// The Generals Online client folder: the game folders and their install records. It is the
+    /// local root unless [`AppPaths::client_root_record`] names another folder.
+    client_root: PathBuf,
     /// The Documents folder of the game these paths are for, Zero Hour unless [`AppPaths::for_game`] says otherwise.
     documents_data: PathBuf,
     /// The Documents folder itself, which holds the data folder of each game.
@@ -173,6 +176,7 @@ impl AppPaths {
             .unwrap_or_else(|| PathBuf::from("Documents"));
         let documents = documents_root.join(user_data_folder_name(folders.user_data_leaf()));
         Self {
+            client_root: recorded_client_root(&local),
             local_root: local,
             documents_data: documents,
             documents_root,
@@ -188,8 +192,10 @@ impl AppPaths {
     /// Everything the launcher owns lives below `root`, mirroring the real layout, and the
     /// registry value becomes `<root>\install-path.txt`.
     pub fn with_data_dir(root: &Path) -> Self {
+        let local_root = root.join("LocalAppData").join("genonline");
         Self {
-            local_root: root.join("LocalAppData").join("genonline"),
+            client_root: recorded_client_root(&local_root),
+            local_root,
             documents_data: root.join("Documents").join(DOCUMENTS_DATA_NAME),
             documents_root: root.join("Documents"),
             store: Store::File(root.join("install-path.txt")),
@@ -222,6 +228,23 @@ impl AppPaths {
     /// `%LOCALAPPDATA%\genonline`.
     pub fn local_root(&self) -> &Path {
         &self.local_root
+    }
+
+    /// The Generals Online client folder, `%LOCALAPPDATA%\genonline` unless the player moved it.
+    pub fn client_root(&self) -> &Path {
+        &self.client_root
+    }
+
+    /// These paths with the client folder at `root`.
+    pub fn with_client_root(&self, root: &Path) -> Self {
+        let mut paths = self.clone();
+        paths.client_root = root.to_path_buf();
+        paths
+    }
+
+    /// `client-folder.txt` in the local root: the client folder the player moved to.
+    pub fn client_root_record(&self) -> PathBuf {
+        client_root_record(&self.local_root)
     }
 
     /// `%LOCALAPPDATA%\genonline\genonline_launcher.exe`: the installed launcher, in the same
@@ -359,6 +382,20 @@ impl AppPaths {
                 .join("Options.ini"),
         )
     }
+}
+
+fn client_root_record(local_root: &Path) -> PathBuf {
+    local_root.join("client-folder.txt")
+}
+
+/// The client folder [`client_root_record`] names, else the local root. A record that is not a
+/// full local folder path is ignored.
+fn recorded_client_root(local_root: &Path) -> PathBuf {
+    fs::read_to_string(client_root_record(local_root))
+        .ok()
+        .map(|text| text.trim().to_owned())
+        .filter(|text| crate::detect::is_local_absolute_directory(text))
+        .map_or_else(|| local_root.to_path_buf(), PathBuf::from)
 }
 
 /// The folder of 32-bit programs: `%ProgramFiles(x86)%` on 64-bit Windows; 32-bit Windows has no

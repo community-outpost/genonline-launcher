@@ -1261,6 +1261,48 @@ pub fn relink_folder(
     Ok(Some(real))
 }
 
+/// Saves `real`, the folder [`validate_setup_game`] made of `raw`, as `game`'s retail folder from
+/// Settings (S4), where setup saves it. The link of `raw` is kept to follow before each launch (S3).
+pub fn save_retail_folder(paths: &AppPaths, game: Game, raw: &str, real: &Path) -> io::Result<()> {
+    let state = load_ui_state(&paths.ui_state()).ok().flatten();
+    let (language, rail, mut generals, mut links) = state.map_or_else(
+        || {
+            (
+                Language::default(),
+                Game::default(),
+                None,
+                FolderLinks::default(),
+            )
+        },
+        |state| {
+            (
+                state.language,
+                state.game,
+                state.generals_folder,
+                state.links,
+            )
+        },
+    );
+    let link = detect::entered_link(raw);
+    match game {
+        Game::ZeroHour => {
+            paths.install_store().set(&real.to_string_lossy())?;
+            links.zero_hour = link;
+        }
+        Game::Generals => {
+            generals = Some(real.to_path_buf());
+            links.generals = link;
+        }
+    }
+    save_setup_ui_state(
+        &paths.ui_state(),
+        language,
+        rail,
+        generals.as_deref(),
+        &links,
+    )
+}
+
 /// Writes `send_crash_reports` into settings.client.json. A failure is logged and never stops
 /// setup or Play, because Play writes it again and a newer client file is left as it is.
 fn save_client_crash_reports(paths: &AppPaths, on: bool) {
@@ -4075,6 +4117,64 @@ mod tests {
             fs::remove_file(second.path().join("W3DZH.big")).unwrap();
             fs::remove_file(second.path().join(detect::GENERALS_VALIDATION_FILE)).unwrap();
             assert!(relink_folder(&paths, game_of_rail, &moved).is_err());
+        }
+    }
+
+    /// S4: Settings saves a retail folder where setup does, keeps the other game's folder and
+    /// follows a link it was entered through at the next launch.
+    #[cfg(windows)]
+    #[test]
+    fn a_retail_folder_changed_in_settings_is_saved_like_setup() {
+        for game_of_rail in [Game::ZeroHour, Game::Generals] {
+            let scratch = tempfile::tempdir().unwrap();
+            let paths = AppPaths::with_data_dir(&scratch.path().join("data"));
+            save_setup_ui_state(
+                &paths.ui_state(),
+                Language::German,
+                Game::Generals,
+                Some(Path::new(r"C:\Games\Generals")),
+                &FolderLinks::default(),
+            )
+            .unwrap();
+            let (first, second) = (game(), game());
+            for dir in [&first, &second] {
+                fs::write(dir.path().join("generals.exe"), "x").unwrap();
+                fs::write(dir.path().join(detect::GENERALS_VALIDATION_FILE), "x").unwrap();
+            }
+            let link = scratch.path().join("link");
+            if crate::junction::create(&link, first.path()).is_err() {
+                return;
+            }
+            let raw = link.to_string_lossy().into_owned();
+            let real = validate_setup_game(game_of_rail, &raw).unwrap();
+            save_retail_folder(&paths, game_of_rail, &raw, &real).unwrap();
+
+            let state = load_ui_state(&paths.ui_state()).unwrap().unwrap();
+            assert_eq!(
+                (state.language, state.game),
+                (Language::German, Game::Generals)
+            );
+            assert_eq!(state.links.get(game_of_rail), Some(link.as_path()));
+            match game_of_rail {
+                Game::ZeroHour => {
+                    assert_eq!(
+                        paths.install_store().get().map(PathBuf::from),
+                        Some(real.clone())
+                    );
+                    assert_eq!(
+                        state.generals_folder.as_deref(),
+                        Some(Path::new(r"C:\Games\Generals"))
+                    );
+                }
+                Game::Generals => assert_eq!(state.generals_folder, Some(real.clone())),
+            }
+            assert_eq!(relink_folder(&paths, game_of_rail, &real), Ok(None));
+            fs::remove_dir(&link).unwrap();
+            crate::junction::create(&link, second.path()).unwrap();
+            assert!(matches!(
+                relink_folder(&paths, game_of_rail, &real),
+                Ok(Some(_))
+            ));
         }
     }
 

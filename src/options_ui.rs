@@ -571,6 +571,7 @@ fn open_known_folder(state: &State, kind: &str) {
                 _ => return,
             },
             "launcher" => s.options.launcher_dir.clone(),
+            "client" => s.paths.client_root().to_path_buf(),
             "documents" => crate::game_paths(&s).documents_data().to_path_buf(),
             _ => return,
         }

@@ -554,7 +554,35 @@ msgid "Checking the service…"
 msgstr ""
 
 #: src/text.rs
+msgid "Choose a folder on the drive, not the drive itself."
+msgstr ""
+
+#: src/text.rs
+msgid "Choose a folder outside the Windows folder."
+msgstr ""
+
+#: src/text.rs
+msgid "Choose a folder outside the game folders."
+msgstr ""
+
+#: src/text.rs
+msgid "Choose a folder that is not inside the current client folder and does not hold it."
+msgstr ""
+
+#: src/text.rs
+msgid "Choose a full folder path on a local drive, for example D:\\Games\\Generals Online."
+msgstr ""
+
+#: src/text.rs
 msgid "Choose an anti-cheat to continue."
+msgstr ""
+
+#: src/text.rs
+msgid "Choose an empty folder. This one holds other files."
+msgstr ""
+
+#: src/text.rs
+msgid "Choose the Generals Online client folder"
 msgstr ""
 
 #: src/text.rs
@@ -567,6 +595,10 @@ msgstr ""
 
 #: src/text.rs
 msgid "Close Zero Hour before updating."
+msgstr ""
+
+#: src/text.rs
+msgid "Close the game before you change the client folder."
 msgstr ""
 
 #: src/text.rs
@@ -982,6 +1014,14 @@ msgid "The Zero Hour folder is not known. Choose it in Options and try again."
 msgstr ""
 
 #: src/text.rs
+msgid "The client folder could not be moved. The current folder is still used"
+msgstr ""
+
+#: src/text.rs
+msgid "The client folder path must not pass through file-system links."
+msgstr ""
+
+#: src/text.rs
 msgid "The disk is full. Free up some space and try again."
 msgstr ""
 
@@ -1254,6 +1294,10 @@ msgstr ""
 msgid "Change folder…"
 msgstr ""
 
+#: ui/screens/installer.slint ui/screens/options.slint
+msgid "Change…"
+msgstr ""
+
 #: ui/screens/installer.slint
 msgid "Code of Conduct"
 msgstr ""
@@ -1299,6 +1343,10 @@ msgid "Generals Online Setup"
 msgstr ""
 
 #: ui/screens/installer.slint
+msgid "Generals Online client folder: {}"
+msgstr ""
+
+#: ui/screens/installer.slint
 msgid "Generals Online is a community project. It is not affiliated with or endorsed by Electronic Arts."
 msgstr ""
 
@@ -1340,6 +1388,10 @@ msgstr ""
 
 #: ui/screens/installer.slint
 msgid "Launcher {}"
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Moving the Generals Online client folder…"
 msgstr ""
 
 #: ui/screens/installer.slint
@@ -1798,6 +1850,10 @@ msgid "GNU General Public License, version 3"
 msgstr ""
 
 #: ui/screens/options.slint
+msgid "Generals Online client folder"
+msgstr ""
+
+#: ui/screens/options.slint
 msgid "Generals Online is free software: you may share and change it under the GPL. It comes without any warranty."
 msgstr ""
 
@@ -1846,7 +1902,15 @@ msgid "Lucide Icons and Contributors · ISC License"
 msgstr ""
 
 #: ui/screens/options.slint
+msgid "Moving…"
+msgstr ""
+
+#: ui/screens/options.slint
 msgid "Network connection"
+msgstr ""
+
+#: ui/screens/options.slint
+msgid "Not set up"
 msgstr ""
 
 #: ui/screens/options.slint
