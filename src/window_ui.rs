@@ -426,20 +426,56 @@ const LAUNCHER_STAGE: i32 = 4;
 /// `launcher-view` of Options.
 const OPTIONS_VIEW: i32 = 1;
 
+/// `App.close-task` while a client download, install, update or repair runs.
+pub const CLOSE_TASK_DOWNLOAD: i32 = 1;
+/// `App.close-task` while a client folder move runs.
+pub const CLOSE_TASK_MOVE: i32 = 2;
+/// `App.close-task` while a download runs that the next launcher does not resume: a legacy
+/// update or repair, a runtime install or the setup install.
+pub const CLOSE_TASK_STOPS: i32 = 3;
+
 /// What a close request does (`MainWindow.OnClosing`: while the Options page has unapplied
-/// changes the window asks first; every other page closes at once).
+/// changes the window asks first, then while a task runs (S27), and otherwise it closes at once).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CloseAction {
     Close,
     /// Keep the window and show the Discard / Stay question in the Options action bar.
     AskFirst,
+    /// Keep the window and show the Close / Keep open question about the running task.
+    AskTask,
 }
 
-pub fn close_action(stage: i32, launcher_view: i32, unapplied_changes: bool) -> CloseAction {
+pub fn close_action(
+    stage: i32,
+    launcher_view: i32,
+    unapplied_changes: bool,
+    running_task: i32,
+) -> CloseAction {
     if stage == LAUNCHER_STAGE && launcher_view == OPTIONS_VIEW && unapplied_changes {
         CloseAction::AskFirst
+    } else if running_task != 0 {
+        CloseAction::AskTask
     } else {
         CloseAction::Close
+    }
+}
+
+/// The task the close question names (`App.close-task`, 0 none). `stops` is a running download
+/// the next launcher does not resume, named first because only its question says it stops. A
+/// download is named before a folder move because it is the one the player waits for.
+pub fn close_task(tasks: &[generals_online_prototype::resume::Task], stops: bool) -> i32 {
+    use generals_online_prototype::resume::Task;
+    if stops {
+        CLOSE_TASK_STOPS
+    } else if tasks
+        .iter()
+        .any(|task| matches!(task, Task::ClientInstall { .. }))
+    {
+        CLOSE_TASK_DOWNLOAD
+    } else if tasks.is_empty() {
+        0
+    } else {
+        CLOSE_TASK_MOVE
     }
 }
 
@@ -568,10 +604,16 @@ fn follow_animation_setting(ui: &App) {
 
 /// Wires the window chrome; `focused` runs whenever the window gets the focus, `files` for files
 /// dragged onto it.
+/// `tasks` reads the tasks that run now, `stop_tasks` records them for the next launcher (S23)
+/// right before a close the player confirmed while they run. `stopping_task` tells whether a
+/// download runs that no launcher resumes.
 pub fn wire(
     ui: &App,
     focused: impl Fn() + 'static,
     files: impl Fn(crate::drop_target::DropEvent) -> bool + 'static,
+    tasks: impl Fn() -> Vec<generals_online_prototype::resume::Task> + 'static,
+    stopping_task: impl Fn() -> bool + 'static,
+    stop_tasks: impl Fn() + 'static,
 ) {
     follow_screen_scale(ui, focused);
     accept_dropped_files(ui, files);
@@ -609,13 +651,30 @@ pub fn wire(
             return CloseRequestResponse::HideWindow;
         };
         let changes = ui.global::<Prefs>().get_has_changes();
-        match close_action(ui.get_stage(), ui.get_launcher_view(), changes) {
+        let task = close_task(&tasks(), stopping_task());
+        match close_action(ui.get_stage(), ui.get_launcher_view(), changes, task) {
             CloseAction::Close => CloseRequestResponse::HideWindow,
             CloseAction::AskFirst => {
                 ui.set_options_prompt(CLOSE_PROMPT);
                 CloseRequestResponse::KeepWindowShown
             }
+            CloseAction::AskTask => {
+                ui.set_close_task(task);
+                CloseRequestResponse::KeepWindowShown
+            }
         }
+    });
+
+    // Close in the running task question: the resumable tasks stop where the next launcher
+    // resumes them, without a second question.
+    let weak = ui.as_weak();
+    ui.on_close_anyway(move || {
+        stop_tasks();
+        log::info("Window", "Closing while a task runs");
+        if let Some(ui) = weak.upgrade() {
+            let _ = ui.hide();
+        }
+        let _ = slint::quit_event_loop();
     });
 
     // The same path as the system close: close-requested handling, then the window hides and
@@ -888,13 +947,57 @@ mod tests {
     #[test]
     fn only_options_with_unapplied_changes_asks_before_closing() {
         // Options with changes: ask.
-        assert_eq!(close_action(4, 1, true), CloseAction::AskFirst);
+        assert_eq!(close_action(4, 1, true, 0), CloseAction::AskFirst);
         // Options without changes, the home with a stale flag, and the setup stages close.
-        assert_eq!(close_action(4, 1, false), CloseAction::Close);
-        assert_eq!(close_action(4, 0, true), CloseAction::Close);
+        assert_eq!(close_action(4, 1, false, 0), CloseAction::Close);
+        assert_eq!(close_action(4, 0, true, 0), CloseAction::Close);
         // The Ready stage (3) has no Options view.
-        assert_eq!(close_action(3, 1, true), CloseAction::Close);
-        assert_eq!(close_action(0, 1, true), CloseAction::Close);
-        assert_eq!(close_action(2, 0, false), CloseAction::Close);
+        assert_eq!(close_action(3, 1, true, 0), CloseAction::Close);
+        assert_eq!(close_action(0, 1, true, 0), CloseAction::Close);
+        assert_eq!(close_action(2, 0, false, 0), CloseAction::Close);
+    }
+
+    /// S27: a running task asks first on every page, after the unapplied Options question.
+    #[test]
+    fn a_running_task_asks_before_closing() {
+        assert_eq!(
+            close_action(4, 0, false, CLOSE_TASK_DOWNLOAD),
+            CloseAction::AskTask
+        );
+        assert_eq!(
+            close_action(4, 1, false, CLOSE_TASK_MOVE),
+            CloseAction::AskTask
+        );
+        assert_eq!(
+            close_action(4, 1, true, CLOSE_TASK_DOWNLOAD),
+            CloseAction::AskFirst
+        );
+    }
+
+    /// S27: the question names the running task, a download before a folder move.
+    #[test]
+    fn the_close_question_names_the_running_task() {
+        use generals_online_prototype::{detect::Game, resume::Task};
+        let install = Task::ClientInstall {
+            game: Game::ZeroHour,
+        };
+        let folder_move = Task::ClientFolderMove {
+            folder: r"D:\genonline".to_owned(),
+        };
+        assert_eq!(close_task(&[], false), 0);
+        assert_eq!(close_task(&[install.clone()], false), CLOSE_TASK_DOWNLOAD);
+        assert_eq!(close_task(&[folder_move.clone()], false), CLOSE_TASK_MOVE);
+        assert_eq!(
+            close_task(&[folder_move.clone(), install.clone()], false),
+            CLOSE_TASK_DOWNLOAD
+        );
+        // A legacy update or repair, a runtime install or the setup install does not resume, so
+        // the question says it stops, also when a resumable task runs beside it.
+        assert_eq!(close_task(&[], true), CLOSE_TASK_STOPS);
+        assert_eq!(close_task(&[folder_move, install], true), CLOSE_TASK_STOPS);
+        assert_eq!(
+            close_action(4, 0, false, CLOSE_TASK_STOPS),
+            CloseAction::AskTask
+        );
     }
 }

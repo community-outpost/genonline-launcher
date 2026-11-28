@@ -626,6 +626,14 @@ its finished files and continues its partial download, the move starts over its 
 A new install may start while a launcher update is pending. A legacy game update and the Visual
 C++ runtime install still finish before the launcher updates.
 
+**Closing while a task runs (S27).** A close (the Close button, Alt+F4, the taskbar) while a
+new-client install, update or repair or a client folder move runs asks first: "A download is
+running." (or "A client folder move is running.") "Close anyway? It continues the next time you
+open the launcher.", with Close and Keep open. Close records the running tasks exactly as a
+self-update does and closes, the next launcher resumes them. Unapplied Options changes are asked
+about first. A legacy game update, the Visual C++ runtime install and a setup install also ask, with
+"Close anyway? The download stops and does not continue by itself.", because they do not resume.
+
 **Required (decided 2026-11-14; implemented).** The launcher always runs the latest launcher
 release before it does anything to the game: a newer release is installed before any game update
 check, game update, Repair, Visual C++ runtime install or Play, so an online install is only

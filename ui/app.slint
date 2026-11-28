@@ -7,6 +7,49 @@ import { Render } from "components/radar.slint";
 import { Diagnostics, ContentInfo, Folders, Prefs, About, Library, Reconcile, Components, UpdateBanner } from "state.slint";
 import { Chrome } from "components/window.slint";
 import { Autoscroll } from "components/autoscroll.slint";
+import { Dialog, DialogButton } from "components/dialog.slint";
+
+// The question a close asks while a task runs (S27). Keep open is the primary button because
+// closing stops the task.
+component CloseTaskDialog inherits Dialog {
+    // 1 a client download, install, update or repair, 2 a client folder move, 3 a download no
+    // launcher resumes.
+    in property <int> task;
+    callback close-anyway();
+
+    title: root.task == 2 ? @tr("A client folder move is running.") : @tr("A download is running.");
+    description: body.text;
+    stops: 2;
+    focused: close-button.has-focus ? 0 : keep.has-focus ? 1 : -1;
+    focus-stop(index) => {
+        if (index == 0) {
+            close-button.focus();
+        } else {
+            keep.focus();
+        }
+    }
+
+    body := Text {
+        text: root.task == 3 ? @tr("Close anyway? The download stops and does not continue by itself.") : @tr("Close anyway? It continues the next time you open the launcher.");
+        horizontal-alignment: Locale.start;
+        color: Theme.muted;
+        font-size: 15px;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: Locale.pack-end;
+        spacing: 10px;
+        close-button := DialogButton {
+            text: @tr("Close");
+            clicked => { root.close-anyway(); }
+        }
+        keep := DialogButton {
+            primary: true;
+            text: @tr("Keep open");
+            clicked => { root.close(); }
+        }
+    }
+}
 
 export { Theme, Locale, Render, Chrome, GameRow, ReadyRow, DiagItem, PrefValues, TaskRow, LibraryRow, Diagnostics, ContentInfo, Folders, Prefs, About, Library, Reconcile, Components, Autoscroll, UpdateBanner }
 
@@ -144,6 +187,9 @@ export component App inherits Window {
     in-out property <int> options-tab: 1;
     // Screenshot fixture only: the question open in the Options action bar.
     in-out property <int> options-prompt: 0;
+    // The running task a close asks about (`window_ui::close_task`), 0 none.
+    in-out property <int> close-task: 0;
+    callback close-anyway();
     in-out property <int> channel: 0;
     // The game of the launcher's rail: 0 Zero Hour, 1 Generals (coming soon).
     in-out property <int> game;
@@ -305,6 +351,14 @@ export component App inherits Window {
         options-opened => { root.options-opened(); }
         eac-action => { root.eac-action(); }
         status-link => { root.status-link(); }
+    }
+
+    if root.close-task != 0: CloseTaskDialog {
+        width: root.width;
+        height: root.height;
+        task: root.close-task;
+        close => { root.close-task = 0; }
+        close-anyway => { root.close-anyway(); }
     }
 
     // Middle button autoscroll: while the button is held, the whole window shows the scroll

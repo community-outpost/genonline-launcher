@@ -3321,6 +3321,7 @@ fn run() -> Result<(), String> {
     }
     let (weak, shared) = (ui.as_weak(), state.clone());
     let (drop_weak, drop_shared) = (ui.as_weak(), state.clone());
+    let (task_shared, stopping_shared, stop_shared) = (state.clone(), state.clone(), state.clone());
     window_ui::wire(
         &ui,
         move || {
@@ -3334,6 +3335,15 @@ fn run() -> Result<(), String> {
                 .upgrade()
                 .is_some_and(|ui| library_ui::file_drop(&ui, &drop_shared, drop))
         },
+        move || {
+            let s = task_shared.borrow();
+            running_tasks(s.game_install.as_ref(), s.client_move.as_deref())
+        },
+        move || {
+            let s = stopping_shared.borrow();
+            s.update_cancel.is_some() || s.install_cancel.is_some()
+        },
+        move || record_running_tasks(&stop_shared.borrow()),
     );
     wire_setup(&ui, &state);
     wire_launcher(&ui, &state);

@@ -1283,9 +1283,29 @@ msgstr "Generals Online deinstallieren?"
 msgid "{value} GB"
 msgstr "{value} GB"
 
-#: ui/components/window.slint ui/screens/launcher.slint
+#: ui/app.slint
+msgid "A client folder move is running."
+msgstr "Der Client-Ordner wird gerade verschoben."
+
+#: ui/app.slint
+msgid "A download is running."
+msgstr "Ein Download läuft."
+
+#: ui/app.slint ui/components/window.slint ui/screens/launcher.slint
 msgid "Close"
 msgstr "Schließen"
+
+#: ui/app.slint
+msgid "Close anyway? It continues the next time you open the launcher."
+msgstr "Trotzdem schließen? Es geht beim nächsten Öffnen des Launchers weiter."
+
+#: ui/app.slint
+msgid "Close anyway? The download stops and does not continue by itself."
+msgstr "Trotzdem schließen? Der Download bricht ab und geht nicht von selbst weiter."
+
+#: ui/app.slint
+msgid "Keep open"
+msgstr "Geöffnet lassen"
 
 #: ui/components/window.slint
 msgid "Minimise"

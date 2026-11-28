@@ -1282,8 +1282,28 @@ msgstr ""
 msgid "{value} GB"
 msgstr ""
 
-#: ui/components/window.slint ui/screens/launcher.slint
+#: ui/app.slint
+msgid "A client folder move is running."
+msgstr ""
+
+#: ui/app.slint
+msgid "A download is running."
+msgstr ""
+
+#: ui/app.slint ui/components/window.slint ui/screens/launcher.slint
 msgid "Close"
+msgstr ""
+
+#: ui/app.slint
+msgid "Close anyway? It continues the next time you open the launcher."
+msgstr ""
+
+#: ui/app.slint
+msgid "Close anyway? The download stops and does not continue by itself."
+msgstr ""
+
+#: ui/app.slint
+msgid "Keep open"
 msgstr ""
 
 #: ui/components/window.slint
