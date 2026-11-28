@@ -35,7 +35,7 @@ percent-encoding = "2"
 crc32fast = "1"
 sha2 = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
-rfd = "0.15"
+rfd = "0.18"
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "time", "sync", "net", "macros"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "blocking"] }
 # reqwest takes the process-wide crypto provider; ring, installed by src/tls.rs.
