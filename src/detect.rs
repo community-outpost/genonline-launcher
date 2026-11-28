@@ -739,23 +739,53 @@ pub fn validate_game_directory(game: Game, value: &str) -> Result<PathBuf, Direc
     }
 }
 
+/// `value` as an absolute folder without a trailing separator, its links left in place.
+fn entered_directory(value: &str) -> Option<PathBuf> {
+    if !is_local_absolute_directory(value) {
+        return None;
+    }
+    let full = std::path::absolute(value).ok()?;
+    Some(PathBuf::from(full.to_string_lossy().trim_end_matches('\\')))
+}
+
+/// The folder `value` names when a junction or symbolic link is on its path, else `None`. The
+/// launcher keeps it to resolve the link again before each launch.
+pub fn entered_link(value: &str) -> Option<PathBuf> {
+    entered_directory(value).filter(|full| fsutil::has_reparse_ancestor(full).unwrap_or(false))
+}
+
+/// The real folder behind `full`, as a plain drive path that passes through no link.
+fn real_directory(full: &Path) -> Result<PathBuf, DirectoryError> {
+    let real = fs::canonicalize(full).map_err(|_| DirectoryError::MissingGameFiles)?;
+    let real = real.to_string_lossy();
+    let real = real
+        .strip_prefix(r"\\?\")
+        .filter(|plain| is_local_absolute_directory(plain))
+        .ok_or(DirectoryError::ReparsePoint)?;
+    let real = PathBuf::from(real.trim_end_matches('\\'));
+    match fsutil::has_reparse_ancestor(&real) {
+        Ok(false) => Ok(real),
+        _ => Err(DirectoryError::ReparsePoint),
+    }
+}
+
 fn validate_directory(value: &str, files: &[&str]) -> Result<PathBuf, DirectoryError> {
     if value.trim().is_empty() {
         return Err(DirectoryError::Required);
     }
-    if !is_local_absolute_directory(value) {
-        return Err(DirectoryError::NotLocalAbsolute);
-    }
-    let full = std::path::absolute(value).map_err(|_| DirectoryError::NotLocalAbsolute)?;
-    let full = PathBuf::from(full.to_string_lossy().trim_end_matches('\\'));
     // A drive root trims down to `X:`.
-    if full.to_string_lossy().len() <= 2 {
+    let drive_root = |full: &Path| full.to_string_lossy().len() <= 2;
+    let full = entered_directory(value).ok_or(DirectoryError::NotLocalAbsolute)?;
+    if drive_root(&full) {
         return Err(DirectoryError::DriveRoot);
     }
-    match fsutil::has_reparse_ancestor(&full) {
-        Ok(false) => {}
-        Ok(true) => return Err(DirectoryError::ReparsePoint),
+    let full = match fsutil::has_reparse_ancestor(&full) {
+        Ok(false) => full,
+        Ok(true) => real_directory(&full)?,
         Err(_) => return Err(DirectoryError::MissingGameFiles),
+    };
+    if drive_root(&full) {
+        return Err(DirectoryError::DriveRoot);
     }
     for file in files {
         let path = full.join(file);
@@ -1586,23 +1616,58 @@ mod tests {
         );
     }
 
+    /// `path` as the file system names it, without the verbatim prefix.
+    #[cfg(windows)]
+    fn real(path: &Path) -> PathBuf {
+        let full = fs::canonicalize(path).unwrap();
+        PathBuf::from(
+            full.to_string_lossy()
+                .strip_prefix(r"\\?\")
+                .unwrap_or_default(),
+        )
+    }
+
     #[cfg(windows)]
     #[test]
-    fn setup_validation_rejects_junction_ancestors() {
+    fn setup_validation_resolves_a_junction_to_its_real_folder() {
         let tmp = tempfile::tempdir().unwrap();
-        let real = game_dir(tmp.path(), "real");
+        let target = game_dir(tmp.path(), "real");
         let link = tmp.path().join("link");
-        let made = std::process::Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .arg(&link)
-            .arg(&real)
-            .output();
-        if !made.is_ok_and(|o| o.status.success()) {
+        if crate::junction::create(&link, &target).is_err() {
             return;
         }
         assert_eq!(
             validate_setup_directory(&link.to_string_lossy()),
-            Err(DirectoryError::ReparsePoint)
+            Ok(real(&target))
+        );
+        assert_eq!(entered_link(&link.to_string_lossy()), Some(link.clone()));
+        assert_eq!(entered_link(&target.to_string_lossy()), None);
+        let nested = tmp.path().join("nested");
+        if crate::junction::create(&nested, tmp.path()).is_err() {
+            return;
+        }
+        assert_eq!(
+            validate_setup_directory(&nested.join("real").to_string_lossy()),
+            Ok(real(&target))
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn setup_validation_refuses_linked_game_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = game_dir(tmp.path(), "store");
+        let dir = tmp.path().join("ZH");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("Generals.exe"), "x").unwrap();
+        if std::os::windows::fs::symlink_file(store.join("W3DZH.big"), dir.join("W3DZH.big"))
+            .is_err()
+        {
+            return;
+        }
+        assert_eq!(
+            validate_setup_directory(&dir.to_string_lossy()),
+            Err(DirectoryError::MissingGameFiles)
         );
     }
 

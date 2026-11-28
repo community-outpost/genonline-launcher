@@ -314,9 +314,17 @@ exists ("Electronic Registration", "Technischer Kundendienst", "Inscription éle
 Steam library is also searched for the folder its `appmanifest_2732960.acf` (Zero Hour) or
 `appmanifest_2229870.acf` (Generals) names (`installdir`, a plain folder name only), and Zero Hour
 beside Generals also as "<Generals folder> Zero Hour". Not yet: Steam's `Installed` flags, telling
-Origin from the EA app (`EA Desktop\InstallSuccessful`), the half-finished EA app install, the
-Repack label, and resolving a GameRanger link in `InstallPath` (such a folder is still refused as a
-reparse point).
+Origin from the EA app (`EA Desktop\InstallSuccessful`), the half-finished EA app install and the
+Repack label.
+
+A game folder reached through a junction or symbolic link (a GameRanger link in `InstallPath`, a
+folder moved to another drive) is accepted: setup validates and saves its real folder
+(`detect::validate_setup_directory`) and keeps the folder as entered in `settings.launcher.json`
+(`ui.links`). Before each launch the launcher follows that link again
+(`app_state::relink_folder`): a new target that holds the game is used and saved, and a target
+that no longer holds it is shown on the home instead of starting the game. A linked `.big` or game
+exe is still refused, and the folder access grant (4.1) and the legacy update helper only ever
+take a folder with no link on its path.
 
 ### 2.3 Removing the old launchers
 

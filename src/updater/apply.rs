@@ -142,6 +142,10 @@ fn validate_tracked(
     target: &Path,
     documents: &Path,
 ) -> Result<(), UpdateError> {
+    // The launcher resolves a linked folder before it asks, so the update never follows a link.
+    if fsutil::has_reparse_ancestor(target).unwrap_or(true) {
+        return Err(invalid("Select a local Zero Hour installation directory."));
+    }
     detect::validate_setup_directory(&target.to_string_lossy())
         .map_err(|_| invalid("Select a local Zero Hour installation directory."))?;
     let staging = request.staging.to_string_lossy();

@@ -3966,6 +3966,48 @@ fn launch_open(shared: &Shared) -> bool {
             .is_some_and(|install| install.running)
 }
 
+/// Follows the link of the rail game's folder before a launch (S3). Returns whether the folder
+/// moved to a new target, or `Err` with the home error set when the link no longer leads to the
+/// game.
+fn relink_game_folder(s: &mut Shared) -> Result<bool, ()> {
+    if !launch_open(s) {
+        return Ok(false);
+    }
+    let language = s.session.language;
+    let Some(launcher) = s.launcher.as_mut() else {
+        return Ok(false);
+    };
+    let game = launcher.game;
+    match app_state::relink_folder(&s.paths, game, launcher.retail_dir()) {
+        Ok(None) => Ok(false),
+        Ok(Some(real)) => {
+            log::info(
+                "Game",
+                &format!("The game folder link now leads to {}", real.display()),
+            );
+            match game {
+                app_state::Game::ZeroHour => {
+                    s.session.game_directory = real.to_string_lossy().into_owned();
+                    launcher.game_dir = real;
+                }
+                app_state::Game::Generals => {
+                    s.session.generals.picked = Some(real.clone());
+                    launcher.generals_dir = real;
+                }
+            }
+            Ok(true)
+        }
+        Err(error) => {
+            log::warning(
+                "Game",
+                "The game folder link no longer leads to the game: not starting",
+            );
+            s.home_error = Some(text::HomeError::folder(error, language));
+            Err(())
+        }
+    }
+}
+
 /// Starts the game (Play, Play offline, Play anyway).
 fn launch_game(ui: &App, shared: &State) {
     {
@@ -3973,6 +4015,15 @@ fn launch_game(ui: &App, shared: &State) {
         let s = &mut *s;
         if let Some(launcher) = s.launcher.as_mut() {
             launcher.reread_options(&s.paths, &s.game_args);
+        }
+    }
+    let relinked = relink_game_folder(&mut shared.borrow_mut());
+    match relinked {
+        Ok(false) => {}
+        Ok(true) => spawn_home_refresh(ui, shared),
+        Err(()) => {
+            apply_home_view(ui, &shared.borrow());
+            return;
         }
     }
     let outcome = {

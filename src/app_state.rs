@@ -203,6 +203,32 @@ pub struct SetupChoice {
     pub generals_directory: Option<PathBuf>,
     /// "Send crash reports" (`send_crash_reports` of launcher.json).
     pub send_crash_reports: bool,
+    /// The folders as entered when a junction or link leads to them (S3).
+    pub links: FolderLinks,
+}
+
+/// The folder each game was entered as when a junction or symbolic link is on its path. The
+/// launcher saves the real folder and follows the link again before each launch (S3).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FolderLinks {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zero_hour: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generals: Option<PathBuf>,
+}
+
+impl FolderLinks {
+    pub fn get(&self, game: Game) -> Option<&Path> {
+        match game {
+            Game::ZeroHour => self.zero_hour.as_deref(),
+            Game::Generals => self.generals.as_deref(),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 impl SetupChoice {
@@ -723,9 +749,11 @@ impl Session {
 
     /// A folder picked by hand for `game`: validated for that game, then used (and the game is on).
     pub fn pick_folder(&mut self, game: Game, raw: &str) -> Result<(), Validation> {
-        let folder = validate_setup_game(game, raw.trim().trim_matches('"').trim())?;
+        let raw = raw.trim().trim_matches('"').trim();
+        let folder = validate_setup_game(game, raw)?;
         let setup = self.setup_mut(game);
-        setup.picked = Some(folder);
+        // A linked folder stays as entered, so the choice can remember its link.
+        setup.picked = Some(detect::entered_link(raw).unwrap_or(folder));
         setup.skipped = false;
         self.sync_zero_hour();
         Ok(())
@@ -779,7 +807,9 @@ impl Session {
                     validate_setup_game(Game::Generals, &folder.to_string_lossy())?;
                 }
                 if self.is_on(Game::ZeroHour) {
-                    self.game_directory = validate_game(&self.game_directory)?
+                    let folder = validate_game(&self.game_directory)?;
+                    self.game_directory = detect::entered_link(&self.game_directory)
+                        .unwrap_or(folder)
                         .to_string_lossy()
                         .into_owned();
                 }
@@ -813,11 +843,13 @@ impl Session {
         if self.stage != Stage::Ready {
             return Err(Validation::InvalidStage);
         }
+        let mut links = FolderLinks::default();
         let generals_directory = match self.generals.folder() {
-            Some(folder) if self.is_on(Game::Generals) => Some(validate_setup_game(
-                Game::Generals,
-                &folder.to_string_lossy(),
-            )?),
+            Some(folder) if self.is_on(Game::Generals) => {
+                let folder = folder.to_string_lossy();
+                links.generals = detect::entered_link(&folder);
+                Some(validate_setup_game(Game::Generals, &folder)?)
+            }
             _ => None,
         };
         // Zero Hour switched off, or Generals alone without any Zero Hour folder: none is saved.
@@ -826,6 +858,7 @@ impl Session {
         let game_directory = if zero_hour_off {
             None
         } else {
+            links.zero_hour = detect::entered_link(&self.game_directory);
             Some(validate_game(&self.game_directory)?)
         };
         if game_directory.is_none() && generals_directory.is_none() {
@@ -836,6 +869,7 @@ impl Session {
             game_directory,
             generals_directory,
             send_crash_reports: self.ready.send_crash_reports,
+            links,
         })
     }
 
@@ -898,6 +932,9 @@ pub struct UiState {
     /// store). Added with the installer, so optional.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub generals_folder: Option<PathBuf>,
+    /// The linked folders setup was given (S3). Added with link support, so optional.
+    #[serde(default, skip_serializing_if = "FolderLinks::is_empty")]
+    pub links: FolderLinks,
 }
 
 /// The key of `settings.launcher.json` that holds the [`UiState`].
@@ -923,13 +960,15 @@ pub fn load_ui_state(path: &Path) -> io::Result<Option<UiState>> {
     Ok(Some(state))
 }
 
-/// Saves the language and the rail's game, keeping the Generals folder of a readable file.
+/// Saves the language and the rail's game, keeping the Generals folder and the links of a
+/// readable file.
 pub fn save_ui_state(path: &Path, language: Language, game: Game) -> io::Result<()> {
-    let generals_folder = load_ui_state(path)
+    let (generals_folder, links) = load_ui_state(path)
         .ok()
         .flatten()
-        .and_then(|state| state.generals_folder);
-    save_setup_ui_state(path, language, game, generals_folder.as_deref())
+        .map(|state| (state.generals_folder, state.links))
+        .unwrap_or_default();
+    save_setup_ui_state(path, language, game, generals_folder.as_deref(), &links)
 }
 
 /// Writes the whole UI state (setup: the Generals folder is replaced, `None` removes it) into the
@@ -940,6 +979,7 @@ pub fn save_setup_ui_state(
     language: Language,
     game: Game,
     generals_folder: Option<&Path>,
+    links: &FolderLinks,
 ) -> io::Result<()> {
     let mut file = match fsutil::read_limited(path, UI_STATE_LIMIT) {
         Ok(bytes) => {
@@ -953,6 +993,7 @@ pub fn save_setup_ui_state(
         language,
         game,
         generals_folder: generals_folder.map(Path::to_path_buf),
+        links: links.clone(),
     };
     let object = file
         .as_object_mut()
@@ -1150,6 +1191,7 @@ pub fn finish_setup(
         choice.language,
         game,
         choice.generals_directory.as_deref(),
+        &choice.links,
     )?;
     let Some(game_directory) = &choice.game_directory else {
         return Ok(());
@@ -1178,6 +1220,45 @@ fn save_send_crash_reports(paths: &AppPaths, on: bool) -> io::Result<()> {
     file.save(&path).map_err(io::Error::other)?;
     save_client_crash_reports(paths, on);
     Ok(())
+}
+
+/// Follows the saved link of `game`'s folder again before a launch (S3). Returns the real folder,
+/// saved in place of `current`, when the link now leads to another game folder, and `None` when
+/// the folder has no link or still leads to `current`. A link that no longer leads to the game is
+/// refused with the reason setup would give.
+pub fn relink_folder(
+    paths: &AppPaths,
+    game: Game,
+    current: &Path,
+) -> Result<Option<PathBuf>, Validation> {
+    let Some(state) = load_ui_state(&paths.ui_state()).ok().flatten() else {
+        return Ok(None);
+    };
+    let Some(link) = state.links.get(game) else {
+        return Ok(None);
+    };
+    let real = validate_setup_game(game, &link.to_string_lossy())?;
+    if real == current {
+        return Ok(None);
+    }
+    let saved = match game {
+        Game::ZeroHour => paths.install_store().set(&real.to_string_lossy()),
+        Game::Generals => save_setup_ui_state(
+            &paths.ui_state(),
+            state.language,
+            state.game,
+            Some(&real),
+            &state.links,
+        ),
+    };
+    if let Err(error) = saved {
+        log::error(
+            "Game",
+            "Could not save the new target of the game folder link",
+            &error,
+        );
+    }
+    Ok(Some(real))
 }
 
 /// Writes `send_crash_reports` into settings.client.json. A failure is logged and never stops
@@ -2842,6 +2923,7 @@ mod tests {
             game_directory: Some(game.path().to_path_buf()),
             generals_directory: None,
             send_crash_reports: true,
+            links: FolderLinks::default(),
         };
         finish_setup(&paths, &updater, &choice).unwrap();
         let saved = initial_session_for(&paths, &updater, Language::English);
@@ -2889,6 +2971,7 @@ mod tests {
             game_directory: Some(game.path().to_path_buf()),
             generals_directory: None,
             send_crash_reports: true,
+            links: FolderLinks::default(),
         };
         finish_setup(&paths, &updater, &choice).unwrap();
         fs::remove_file(game.path().join("W3DZH.big")).unwrap();
@@ -2910,6 +2993,7 @@ mod tests {
             game_directory: Some(game.path().to_path_buf()),
             generals_directory: None,
             send_crash_reports: true,
+            links: FolderLinks::default(),
         };
         // No launcher.json yet: created with the key on.
         finish_setup(&paths, &updater(), &choice).unwrap();
@@ -2948,6 +3032,7 @@ mod tests {
             game_directory: Some(game.path().to_path_buf()),
             generals_directory: None,
             send_crash_reports: false,
+            links: FolderLinks::default(),
         };
         finish_setup(&paths, &updater(), &choice).unwrap();
         let saved = launcher_json(&paths);
@@ -2967,6 +3052,7 @@ mod tests {
             game_directory: Some(game.path().to_path_buf()),
             generals_directory: None,
             send_crash_reports: false,
+            links: FolderLinks::default(),
         };
         // The crash choice cannot be saved: setup does not finish, and nothing else is saved.
         assert!(finish_setup(&paths, &updater(), &choice).is_err());
@@ -2988,6 +3074,7 @@ mod tests {
             game_directory: Some(game.path().to_path_buf()),
             generals_directory: None,
             send_crash_reports: true,
+            links: FolderLinks::default(),
         };
         let error = finish_setup(&paths, &updater(), &choice).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
@@ -3918,6 +4005,7 @@ mod tests {
             game_directory: Some(game.path().to_path_buf()),
             generals_directory: None,
             send_crash_reports: true,
+            links: FolderLinks::default(),
         };
         finish_setup(&paths, &updater(), &choice).unwrap();
         let state = load_ui_state(&paths.ui_state()).unwrap().unwrap();
@@ -3925,6 +4013,69 @@ mod tests {
             (state.language, state.game),
             (Language::German, Game::Generals)
         );
+    }
+
+    /// S3: a game folder reached through a junction is saved as its real folder, and each launch
+    /// follows the junction again. A new target is used and saved, a target without the game is
+    /// refused.
+    #[cfg(windows)]
+    #[test]
+    fn a_linked_game_folder_follows_its_link_at_launch() {
+        let real = |path: &Path| {
+            let full = fs::canonicalize(path).unwrap();
+            PathBuf::from(full.to_string_lossy().strip_prefix(r"\\?\").unwrap())
+        };
+        for game_of_rail in [Game::ZeroHour, Game::Generals] {
+            let scratch = tempfile::tempdir().unwrap();
+            let paths = AppPaths::with_data_dir(&scratch.path().join("data"));
+            let (first, second) = (game(), game());
+            for dir in [&first, &second] {
+                fs::write(dir.path().join("generals.exe"), "x").unwrap();
+                fs::write(dir.path().join(detect::GENERALS_VALIDATION_FILE), "x").unwrap();
+            }
+            let link = scratch.path().join("link");
+            if crate::junction::create(&link, first.path()).is_err() {
+                return;
+            }
+            let mut s = at_games();
+            s.pick_folder(game_of_rail, &link.to_string_lossy())
+                .unwrap();
+            s.advance().unwrap();
+            past_anticheat(&mut s);
+            let choice = s.choice().unwrap();
+            let (folder, saved_link) = match game_of_rail {
+                Game::ZeroHour => (&choice.game_directory, &choice.links.zero_hour),
+                Game::Generals => (&choice.generals_directory, &choice.links.generals),
+            };
+            assert_eq!(folder.as_deref(), Some(real(first.path()).as_path()));
+            assert_eq!(saved_link.as_deref(), Some(link.as_path()));
+            finish_setup(&paths, &updater(), &choice).unwrap();
+            let current = real(first.path());
+            assert_eq!(relink_folder(&paths, game_of_rail, &current), Ok(None));
+
+            fs::remove_dir(&link).unwrap();
+            crate::junction::create(&link, second.path()).unwrap();
+            let moved = real(second.path());
+            assert_eq!(
+                relink_folder(&paths, game_of_rail, &current),
+                Ok(Some(moved.clone()))
+            );
+            let stored = match game_of_rail {
+                Game::ZeroHour => paths.install_store().get().map(PathBuf::from),
+                Game::Generals => {
+                    load_ui_state(&paths.ui_state())
+                        .unwrap()
+                        .unwrap()
+                        .generals_folder
+                }
+            };
+            assert_eq!(stored, Some(moved.clone()));
+            assert_eq!(relink_folder(&paths, game_of_rail, &moved), Ok(None));
+
+            fs::remove_file(second.path().join("W3DZH.big")).unwrap();
+            fs::remove_file(second.path().join(detect::GENERALS_VALIDATION_FILE)).unwrap();
+            assert!(relink_folder(&paths, game_of_rail, &moved).is_err());
+        }
     }
 
     #[test]
@@ -3986,6 +4137,7 @@ mod tests {
             Language::German,
             Game::Generals,
             Some(gn.path()),
+            &FolderLinks::default(),
         )
         .unwrap();
         fs::remove_file(gn.path().join("INI.big")).unwrap();
@@ -4041,7 +4193,14 @@ mod tests {
         assert!(!text.contains("generals_folder"), "{text}");
         // The new field round-trips.
         let folder = dir.path().join("Command and Conquer Generals");
-        save_setup_ui_state(&path, Language::Russian, Game::Generals, Some(&folder)).unwrap();
+        save_setup_ui_state(
+            &path,
+            Language::Russian,
+            Game::Generals,
+            Some(&folder),
+            &FolderLinks::default(),
+        )
+        .unwrap();
         let state = load_ui_state(&path).unwrap().unwrap();
         assert_eq!(
             (state.language, state.game, state.generals_folder.as_deref()),

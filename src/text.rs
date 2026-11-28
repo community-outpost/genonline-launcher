@@ -474,6 +474,8 @@ pub enum LaunchFix {
     Repair,
     /// Only a Windows restart helps, which the launcher cannot do: Play stays, no link.
     Restart,
+    /// The game folder link no longer leads to the game: Play stays, no link.
+    Folder,
 }
 
 /// A failure the home reports until the next successful launch (the line under the button).
@@ -520,6 +522,16 @@ impl HomeError {
             fix: LaunchFix::Unknown,
             title: String::new(),
             body: format!("Easy Anti-Cheat {code}: {text}"),
+        }
+    }
+
+    /// The game folder link leads to a folder setup would refuse (S3).
+    pub fn folder(error: Validation, language: Language) -> Self {
+        Self {
+            launch: true,
+            fix: LaunchFix::Folder,
+            title: tr!(language, "Could not start the game").to_owned(),
+            body: validation_text(error, language).to_owned(),
         }
     }
 
@@ -1137,7 +1149,7 @@ pub fn home_view(page: &MainPage, facts: &HomeFacts<'_>, language: Language) -> 
                     HomeAction::Repair,
                 )
                 .no_link(),
-            LaunchFix::Restart => view.no_link(),
+            LaunchFix::Restart | LaunchFix::Folder => view.no_link(),
         }
     };
     // The update checks after the game ends are no news: the outcome of the game (a failed start,
