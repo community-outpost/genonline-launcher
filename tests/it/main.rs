@@ -8,6 +8,7 @@ mod dll_search;
 mod eos_p2p_options;
 mod exemeta;
 mod focus_ring;
+mod game_running_options;
 mod home_chrome;
 mod i18n_catalog;
 mod inicheck_retail;

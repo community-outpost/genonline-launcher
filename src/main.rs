@@ -609,7 +609,13 @@ fn home_view_of(shared: &Shared) -> text::HomeView {
                 .is_some_and(|launcher| launcher.can_install_client(&shared.paths));
             if offered {
                 let failure = install.and_then(|i| i.failure.as_deref());
-                return text::installable_view(view, name, failure, language);
+                return text::installable_view(
+                    view,
+                    name,
+                    failure,
+                    shared.page.game_running,
+                    language,
+                );
             }
             let unavailable = shared
                 .launcher
@@ -4362,7 +4368,9 @@ fn press_primary(ui: &App, shared: &State) {
                 .is_some_and(|launcher| launcher.can_install_client(&s.paths))
     };
     if install_offered {
-        spawn_game_install(ui, shared);
+        if !shared.borrow().page.game_running {
+            spawn_game_install(ui, shared);
+        }
         return;
     }
     let (primary, enabled) = page_for_game(&shared.borrow()).primary();

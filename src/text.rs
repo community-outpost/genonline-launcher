@@ -1406,11 +1406,12 @@ pub fn not_available_view(
 }
 
 /// The home of a game whose new client is not installed but can be: INSTALL, or the reason the
-/// last install failed.
+/// last install failed. A running game holds Install off, since the install refuses then.
 pub fn installable_view(
     view: HomeView,
     game: &str,
     failure: Option<&str>,
+    game_running: bool,
     language: Language,
 ) -> HomeView {
     let view = HomeView {
@@ -1419,8 +1420,11 @@ pub fn installable_view(
         ready: false,
         ..view
     }
-    .button(tr!(language, "Install"), true, HomeAction::Primary)
+    .button(tr!(language, "Install"), !game_running, HomeAction::Primary)
     .no_link();
+    if game_running {
+        return view.line("tan", tr!(language, "Close the game to install."));
+    }
     match failure {
         Some(reason) => view.line(
             "danger",
@@ -3504,7 +3508,7 @@ mod tests {
     fn the_client_views_turn_the_button_into_install_or_update() {
         let base = view_of(&online_page());
         let english = Language::English;
-        let install = installable_view(base.clone(), "Generals", None, english);
+        let install = installable_view(base.clone(), "Generals", None, false, english);
         assert_eq!(
             shown(&install),
             row(
@@ -3516,10 +3520,16 @@ mod tests {
                 None
             )
         );
-        let failed = installable_view(base.clone(), "Generals", Some("HTTP 404"), english);
+        let failed = installable_view(base.clone(), "Generals", Some("HTTP 404"), false, english);
         assert_eq!(
             (failed.line.as_str(), failed.tone, failed.primary_enabled),
             ("Install failed: HTTP 404", "danger", true)
+        );
+        // S9: a running game holds Install off with the reason, and the last failure waits.
+        let held = installable_view(base.clone(), "Generals", Some("HTTP 404"), true, english);
+        assert_eq!(
+            (held.line.as_str(), held.tone, held.primary_enabled),
+            ("Close the game to install.", "tan", false)
         );
         let running = installing_view(base.clone(), 3 * 1024 * 1024, 6 * 1024 * 1024, english);
         assert_eq!(

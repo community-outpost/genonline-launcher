@@ -570,6 +570,8 @@ export component OptionsView inherits Rectangle {
     in property <string> eac-tone: "tan";
     in property <string> eac-action-text;
     in property <bool> eac-action-enabled;
+    // A running game holds off every action below that refuses while it runs (S9).
+    in property <bool> game-running;
     in property <string> eac-message;
     in property <bool> eac-message-error;
     callback back();
@@ -872,6 +874,11 @@ export component OptionsView inherits Rectangle {
                             open => { ContentInfo.open-folder("client"); }
                             change => { Folders.change("client"); }
                         }
+                        if root.game-running: Note {
+                            text: @tr("Close the game to change the folders.");
+                            color: Theme.tan;
+                            strong: true;
+                        }
                         if Folders.error != "": Note {
                             text: Folders.error;
                             color: Theme.danger-text;
@@ -1022,7 +1029,7 @@ export component OptionsView inherits Rectangle {
                                 kind: "outline";
                                 icon: "shield";
                                 text: @tr("Anti-cheat: {}", root.eac-action-text);
-                                enabled: root.eac-action-enabled;
+                                enabled: root.eac-action-enabled && !root.game-running;
                                 clicked => { root.eac-action(); }
                             }
                             GoButton {
@@ -1067,7 +1074,7 @@ export component OptionsView inherits Rectangle {
                                 kind: "outline";
                                 icon: "shield";
                                 text: @tr("Anti-cheat: {}", root.eac-action-text);
-                                enabled: root.eac-action-enabled;
+                                enabled: root.eac-action-enabled && !root.game-running;
                                 clicked => { root.eac-action(); }
                             }
                         }
@@ -1096,6 +1103,11 @@ export component OptionsView inherits Rectangle {
                                 enabled: Diagnostics.runtime-action-enabled;
                                 clicked => { Diagnostics.install-runtime(); }
                             }
+                        }
+                        if root.game-running: Note {
+                            text: @tr("Close the game to repair or install.");
+                            color: Theme.tan;
+                            strong: true;
                         }
                         if Diagnostics.runtime-message != "": Note {
                             text: Diagnostics.runtime-message;

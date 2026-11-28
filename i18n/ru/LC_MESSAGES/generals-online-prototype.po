@@ -607,6 +607,10 @@ msgid "Close the game before you change the client folder."
 msgstr "Закройте игру перед сменой папки клиента."
 
 #: src/text.rs
+msgid "Close the game to install."
+msgstr "Закройте игру, чтобы установить."
+
+#: src/text.rs
 msgid "Community Patch needs repair"
 msgstr "Community Patch нужно восстановить"
 
@@ -1796,6 +1800,14 @@ msgstr "Применить"
 #: ui/screens/options.slint
 msgid "Back to About"
 msgstr "Назад к разделу «О программе»"
+
+#: ui/screens/options.slint
+msgid "Close the game to change the folders."
+msgstr "Закройте игру, чтобы изменить папки."
+
+#: ui/screens/options.slint
+msgid "Close the game to repair or install."
+msgstr "Закройте игру, чтобы восстановить или установить."
 
 #: ui/screens/options.slint
 msgid "Community patch"

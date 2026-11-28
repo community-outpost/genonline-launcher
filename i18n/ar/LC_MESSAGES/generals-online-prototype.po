@@ -619,6 +619,10 @@ msgid "Close the game before you change the client folder."
 msgstr "أغلق اللعبة قبل تغيير مجلد العميل."
 
 #: src/text.rs
+msgid "Close the game to install."
+msgstr "أغلق اللعبة للتثبيت."
+
+#: src/text.rs
 msgid "Community Patch needs repair"
 msgstr "يحتاج Community Patch إلى إصلاح"
 
@@ -1817,6 +1821,14 @@ msgstr "تطبيق"
 #: ui/screens/options.slint
 msgid "Back to About"
 msgstr "العودة إلى «حول»"
+
+#: ui/screens/options.slint
+msgid "Close the game to change the folders."
+msgstr "أغلق اللعبة لتغيير المجلدات."
+
+#: ui/screens/options.slint
+msgid "Close the game to repair or install."
+msgstr "أغلق اللعبة للإصلاح أو التثبيت."
 
 #: ui/screens/options.slint
 msgid "Community patch"
