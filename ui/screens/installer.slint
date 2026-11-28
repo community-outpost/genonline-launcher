@@ -4,6 +4,7 @@ import { Icon } from "../components/icon.slint";
 import { GoButton } from "../components/button.slint";
 import { Checkbox } from "../components/field.slint";
 import { Autoscroller } from "../components/autoscroll.slint";
+import { ScrollBar, Scrolling } from "../components/scrollbar.slint";
 import { Switch } from "../components/switch.slint";
 import { IconLabel } from "../components/iconlabel.slint";
 import { ProgressBar } from "../components/surface.slint";
@@ -764,9 +765,9 @@ component TextBox inherits Rectangle {
         viewport-y <=> flick.content-y;
     }
     flick := Flickable {
-        x: 16px;
+        x: Locale.rtl ? Scrolling.strip : 16px;
         y: 12px;
-        width: parent.width - 32px;
+        width: parent.width - 16px - Scrolling.strip;
         height: parent.height - 24px;
         content-height: body.preferred-height;
         body := Text {
@@ -779,14 +780,12 @@ component TextBox inherits Rectangle {
             wrap: word-wrap;
         }
     }
-    // Where the box is scrolled to, when the text is longer than the box.
-    if body.preferred-height > flick.height: Rectangle {
-        x: Locale.end-x(4px, self.width, parent.width);
-        y: 12px + (parent.height - 24px - self.height) * (-flick.content-y / max(1px, flick.content-height - flick.height));
-        width: 4px;
-        height: max(24px, (parent.height - 24px) * flick.height / max(1px, flick.content-height));
-        border-radius: 2px;
-        background: Theme.line;
+    ScrollBar {
+        area-width: parent.width;
+        area-height: parent.height;
+        visible-height: flick.height;
+        content-height: flick.content-height;
+        content-y <=> flick.content-y;
     }
 }
 

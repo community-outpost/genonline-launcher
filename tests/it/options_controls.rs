@@ -714,12 +714,12 @@ fn setting_descriptions_fit_one_line_at_the_design_width() {
 /// The scroll bars of the open page (there is at most one).
 fn scroll_bars(app: &App) -> Vec<ElementHandle> {
     ElementQuery::from_root(app)
-        .match_id("ScrollColumn::bar")
+        .match_id("ScrollBar::track")
         .find_all()
 }
 
 #[test]
-fn the_scroll_bar_hugs_the_window_edge_and_only_shows_on_overflow() {
+fn the_scroll_bar_sits_inside_the_column_end_and_only_shows_on_overflow() {
     platform();
     let app = App::new().unwrap();
     app.show().unwrap();
@@ -734,22 +734,202 @@ fn the_scroll_bar_hugs_the_window_edge_and_only_shows_on_overflow() {
         "a short page has no scroll bar"
     );
 
-    // Gameplay overflows 1120 x 700: the bar is 4 px from the window edge, in the margin of the
-    // content pane, and spans the scrolling column only (below the title, above the window end).
+    // Gameplay overflows 1120 x 700: the 6 px bar is 4 px inside the end of the column, which ends
+    // 18 px from the window edge, and spans the scrolling column only.
     open(&app, 0, &model);
     app.window().set_size(slint::LogicalSize::new(1120., 700.));
     slint::platform::update_timers_and_animations();
     let bars = scroll_bars(&app);
     assert_eq!(bars.len(), 1);
     let (at, size) = (bars[0].absolute_position(), bars[0].size());
-    assert_eq!(at.x + size.width, 1120. - 4., "4 px from the right edge");
-    assert!(size.width <= 6. && at.y >= 76. && at.y + size.height <= 700.);
+    assert_eq!(at.x + size.width, 1120. - 22., "4 px inside the column end");
+    assert!(size.width == 6. && at.y >= 76. && at.y + size.height <= 700.);
 
     // Mirrored: the bar is at the left edge in Arabic.
     app.global::<Locale>().set_rtl(true);
     slint::platform::update_timers_and_animations();
     let bars = scroll_bars(&app);
     assert_eq!(bars.len(), 1);
-    assert_eq!(bars[0].absolute_position().x, 4., "4 px from the left edge");
+    assert_eq!(
+        bars[0].absolute_position().x,
+        22.,
+        "4 px inside the column start"
+    );
     app.global::<Locale>().set_rtl(false);
+}
+
+#[test]
+fn the_scroll_bar_drags_pages_on_its_track_and_takes_the_wheel() {
+    platform();
+    let app = App::new().unwrap();
+    app.show().unwrap();
+    open(&app, 0, &model());
+    app.window().set_size(slint::LogicalSize::new(1120., 700.));
+    slint::platform::update_timers_and_animations();
+    let bars = scroll_bars(&app);
+    assert_eq!(bars.len(), 1);
+    let (at, size) = (bars[0].absolute_position(), bars[0].size());
+    let x = at.x + size.width / 2.;
+    let first_row = || {
+        ElementQuery::from_root(&app)
+            .match_inherits("SettingRow")
+            .find_first()
+            .unwrap()
+            .absolute_position()
+            .y
+    };
+    let top = first_row();
+    let window = app.window();
+    let wheel = |delta_y: f32| {
+        let position = LogicalPosition::new(x, at.y + 10.);
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerScrolled {
+            position,
+            delta_x: 0.,
+            delta_y,
+        });
+        slint::platform::update_timers_and_animations();
+    };
+    let drag = |from: f32, to: f32| {
+        let position = LogicalPosition::new(x, from);
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position,
+            button: PointerEventButton::Left,
+        });
+        for step in 1..=4 {
+            let y = from + (to - from) * step as f32 / 4.;
+            window.dispatch_event(WindowEvent::PointerMoved {
+                position: LogicalPosition::new(x, y),
+            });
+        }
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position: LogicalPosition::new(x, to),
+            button: PointerEventButton::Left,
+        });
+        slint::platform::update_timers_and_animations();
+    };
+
+    // The wheel over the bar scrolls the column, between its top and its end.
+    wheel(-10000.);
+    let end = first_row();
+    assert!(end < top - 20., "the column scrolls ({top} to {end})");
+    wheel(10000.);
+    assert_eq!(first_row(), top, "the wheel stops at the top");
+    wheel(-20.);
+    assert_eq!(first_row(), top - 20., "the wheel over the bar scrolls");
+    wheel(20.);
+
+    // A press on the track below the thumb pages down, one above it pages back up.
+    click(&app, x, at.y + size.height - 4.);
+    slint::platform::update_timers_and_animations();
+    let paged = first_row();
+    assert!(
+        paged <= top - (top - end).min(200.) + 0.5,
+        "the track pages ({top} to {paged})"
+    );
+    while first_row() > end {
+        click(&app, x, at.y + size.height - 4.);
+        slint::platform::update_timers_and_animations();
+    }
+    click(&app, x, at.y + 4.);
+    slint::platform::update_timers_and_animations();
+    assert!(first_row() > end, "the track pages back up");
+    wheel(10000.);
+
+    // The thumb follows the pointer while it is held, and stops at the end of the column.
+    drag(at.y + 12., at.y + 22.);
+    let dragged = first_row();
+    assert!(
+        dragged < top - 5.,
+        "dragging the thumb scrolls ({top} to {dragged})"
+    );
+    drag(at.y + 22., 5000.);
+    assert_eq!(first_row(), end, "the drag stops at the end");
+}
+
+#[test]
+fn the_drop_down_scroll_bar_pages_and_drags_without_closing_the_list() {
+    platform();
+    let app = App::new().unwrap();
+    app.show().unwrap();
+    open(&app, 1, &model());
+    let resolutions: Vec<SharedString> = (0..20).map(|n| format!("Mode {n}").into()).collect();
+    app.global::<Prefs>()
+        .set_resolutions(ModelRc::new(VecModel::from(resolutions)));
+    slint::platform::update_timers_and_animations();
+    let select = ElementQuery::from_root(&app)
+        .match_inherits("Select")
+        .find_first()
+        .unwrap();
+    let (at, size) = (select.absolute_position(), select.size());
+    click(&app, at.x + size.width / 2., at.y + size.height / 2.);
+    slint::platform::update_timers_and_animations();
+    // The popup items report positions in the popup, which opens 4 px below the select.
+    let (left, top_edge) = (at.x, at.y + size.height + 4.);
+    let list_bar = || {
+        scroll_bars(&app)
+            .into_iter()
+            .find(|bar| bar.absolute_position().x + bar.size().width <= size.width)
+    };
+    let bar = list_bar().expect("the long list shows its scroll bar");
+    let (bar_at, bar_size) = (bar.absolute_position(), bar.size());
+    let x = left + bar_at.x + bar_size.width / 2.;
+    let (bar_top, bar_bottom) = (top_edge + bar_at.y, top_edge + bar_at.y + bar_size.height);
+    // The first row the list shows (the select itself shows the chosen mode 0).
+    let first_mode = || {
+        ElementQuery::from_root(&app)
+            .match_type_name("Text")
+            .find_all()
+            .iter()
+            .filter_map(|e| {
+                e.accessible_label()?
+                    .strip_prefix("Mode ")?
+                    .parse::<u32>()
+                    .ok()
+            })
+            .filter(|&n| n > 0)
+            .min()
+    };
+    let top = first_mode().unwrap();
+    assert_eq!(top, 1);
+
+    // A press on the track below the thumb pages and leaves the list open.
+    click(&app, x, bar_bottom - 4.);
+    slint::platform::update_timers_and_animations();
+    assert!(list_bar().is_some(), "paging keeps the list open");
+    let paged = first_mode().unwrap();
+    assert!(paged > top + 4, "the track pages ({top} to {paged})");
+
+    // Dragging the thumb back to the top leaves it open as well. After one page of 20 rows the
+    // thumb covers the middle of the track.
+    let window = app.window();
+    let from = LogicalPosition::new(x, (bar_top + bar_bottom) / 2.);
+    window.dispatch_event(WindowEvent::PointerMoved { position: from });
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position: from,
+        button: PointerEventButton::Left,
+    });
+    let to = LogicalPosition::new(x, bar_top + 20.);
+    window.dispatch_event(WindowEvent::PointerMoved { position: to });
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: to,
+        button: PointerEventButton::Left,
+    });
+    slint::platform::update_timers_and_animations();
+    assert!(list_bar().is_some(), "dragging keeps the list open");
+    assert!(first_mode().unwrap() < paged, "the drag scrolls back up");
+
+    // A pick still closes the list, and a press outside it closes it too.
+    let log = record(&app);
+    click(&app, left + 40., top_edge + 40.);
+    slint::platform::update_timers_and_animations();
+    assert!(list_bar().is_none(), "a pick closes the list");
+    assert_eq!(log.borrow().len(), 1, "{:?}", log.borrow());
+    click(&app, at.x + size.width / 2., at.y + size.height / 2.);
+    slint::platform::update_timers_and_animations();
+    assert!(list_bar().is_some());
+    click(&app, 400., 700.);
+    slint::platform::update_timers_and_animations();
+    assert!(list_bar().is_none(), "a press outside closes the list");
 }

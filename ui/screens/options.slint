@@ -8,6 +8,7 @@ import { SideNavItem } from "../components/nav.slint";
 import { Diagnostics, ContentInfo, Folders, Prefs, About } from "../state.slint";
 import { ListView } from "std-widgets.slint";
 import { Autoscroller } from "../components/autoscroll.slint";
+import { ScrollBar, Scrolling } from "../components/scrollbar.slint";
 import { Chrome } from "../components/window.slint";
 import { Section, SettingRow } from "../components/settings.slint";
 import { Select } from "../components/field.slint";
@@ -98,21 +99,14 @@ component GroupLabel inherits Rectangle {
     }
 }
 
-// A column that scrolls with the mouse wheel and shows a thin scroll bar while its content
-// overflows. The bar sits in the margin of the content pane (see `OptionsView`): 4 px from the
-// window edge, as tall as the column and never over a control, and it is mirrored with the layout.
+// A column that scrolls with the mouse wheel and shows a scroll bar in its end strip while its
+// content overflows.
 component ScrollColumn inherits Rectangle {
     in property <length> gap: 0px;
-    // The end padding of the content pane (`OptionsView`), where the bar goes.
-    private property <length> margin: 18px;
-    private property <length> bar-width: 6px;
-    private property <length> bar-inset: 4px;
-    private property <bool> overflows: flick.content-height > flick.height + 1px;
     // Each page is made when its tab is chosen and fades in; input is accepted at once.
     opacity: 0;
     init => { self.opacity = 1; }
     animate opacity { duration: Theme.duration-medium-min; easing: ease-out; }
-    // The Flickable clips its own content; the bar is drawn past the end of the column.
     Autoscroller {
         area-x: flick.absolute-position.x;
         area-y: flick.absolute-position.y;
@@ -129,10 +123,10 @@ component ScrollColumn inherits Rectangle {
         content-width: self.width;
         content-height: max(column.preferred-height, self.height);
         column := VerticalLayout {
-            // The 14 px strip of the column stays empty, so the content ends 32 px from the edge.
-            x: Locale.rtl ? 14px : 0px;
+            // The content ends 32 px from the window edge, past the bar strip.
+            x: Locale.rtl ? Scrolling.strip : 0px;
             y: 0px;
-            width: flick.content-width - 14px;
+            width: flick.content-width - Scrolling.strip;
             padding-bottom: 24px;
             height: self.preferred-height;
             spacing: root.gap;
@@ -140,20 +134,14 @@ component ScrollColumn inherits Rectangle {
             @children
         }
     }
-    if root.overflows: bar := Rectangle {
-        x: Locale.end-x(-(root.margin - root.bar-inset), root.bar-width, parent.width);
-        y: 0px;
-        width: root.bar-width;
-        height: parent.height;
-        border-radius: root.bar-width / 2;
-        background: Theme.line.with-alpha(0.3);
-        Rectangle {
-            width: parent.width;
-            border-radius: parent.border-radius;
-            background: Theme.empty.with-alpha(0.65);
-            height: max(32px, parent.height * flick.height / flick.content-height);
-            y: (parent.height - self.height) * (-flick.content-y) / max(1px, flick.content-height - flick.height);
-        }
+    ScrollBar {
+        area-x: flick.x;
+        area-y: flick.y;
+        area-width: flick.width;
+        area-height: flick.height;
+        visible-height: flick.height;
+        content-height: flick.content-height;
+        content-y <=> flick.content-y;
     }
 }
 
@@ -1291,7 +1279,7 @@ export component OptionsView inherits Rectangle {
                         clicked => { About.viewing = -1; }
                     }
                 }
-                Rectangle {
+                about-box := Rectangle {
                     vertical-stretch: 1;
                     border-radius: 4px;
                     border-width: 1px;
@@ -1305,10 +1293,11 @@ export component OptionsView inherits Rectangle {
                         viewport-y <=> about-list.content-y;
                     }
                     about-list := ListView {
-                        x: 12px;
+                        x: Locale.rtl ? Scrolling.strip : 12px;
                         y: 8px;
-                        width: parent.width - 16px;
+                        width: parent.width - 12px - Scrolling.strip;
                         height: parent.height - 16px;
+                        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
                         for line in About.lines: Text {
                             text: line;
                             color: Theme.text;
@@ -1316,6 +1305,13 @@ export component OptionsView inherits Rectangle {
                             wrap: word-wrap;
                             horizontal-alignment: left;
                         }
+                    }
+                    ScrollBar {
+                        area-width: parent.width;
+                        area-height: parent.height;
+                        visible-height: about-list.visible-height;
+                        content-height: about-list.content-height;
+                        content-y <=> about-list.content-y;
                     }
                 }
             }

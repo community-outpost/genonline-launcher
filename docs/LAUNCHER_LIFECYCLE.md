@@ -170,7 +170,10 @@ the saved game folder lost its files (implemented). The window is the launcher's
 and uses the launcher's chrome: the 32 px title bar with the mark and the title centred, the tan
 primary button with its bronze bevel, outline buttons and plates. A sidebar holds the logo, the
 step list and a game screenshot below the logo. Scroll areas reserve their scrollbar lane, so
-nothing shifts. The clickable prototype is the artifact "Generals Online installer"
+nothing shifts. Every scroll bar of the launcher is the shared `ScrollBar`
+(`ui/components/scrollbar.slint`): a 6 px bar 4 px inside the end edge of its area, in a 14 px
+lane the content leaves free. The thumb drags, a press on the track pages and the wheel over it
+scrolls. The clickable prototype is the artifact "Generals Online installer"
 (https://claude.ai/artifact/8CcqTnDfU5waihBJCw3ue3), with tweaks for install or update, an accepted
 or declined prompt, which games were found and whether common problems are found.
 

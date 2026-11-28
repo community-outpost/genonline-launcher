@@ -743,7 +743,7 @@ fn the_replays_and_maps_lists_scroll_and_show_a_scroll_bar() {
         slint::platform::update_timers_and_animations();
         assert_eq!(
             ElementQuery::from_root(&app)
-                .match_id("LibraryView::scroll-bar")
+                .match_id("ScrollBar::track")
                 .find_all()
                 .len(),
             1,

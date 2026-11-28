@@ -2,6 +2,7 @@ import { Theme } from "../theme.slint";
 import { Icon } from "icon.slint";
 import { Locale } from "../locale.slint";
 import { Autoscroller } from "autoscroll.slint";
+import { ScrollBar, Scrolling } from "scrollbar.slint";
 
 export component Field inherits Rectangle {
     in-out property <string> text;
@@ -57,6 +58,8 @@ export component Select inherits Rectangle {
 
     // Long lists (resolutions) scroll inside the popup instead of leaving the window.
     private property <length> popup-height: min(root.options.length * 38px + 10px, 296px);
+    // The rows have a fixed height, so only a list that scrolls gives up the bar strip.
+    private property <bool> scrolls: root.options.length * 38px + 10px > root.popup-height;
 
     height: root.compact ? 32px : 40px;
     background: Theme.ground;
@@ -102,6 +105,8 @@ export component Select inherits Rectangle {
         }
     }
     popup := PopupWindow {
+        // A click on an item closes the list itself, so a click or drag on the scroll bar keeps it open.
+        close-policy: PopupClosePolicy.close-on-click-outside;
         x: 0px;
         y: root.height + 4px;
         width: root.width;
@@ -132,6 +137,8 @@ export component Select inherits Rectangle {
                     self.content-y = -max(0px, min(root.index * 38px - 76px, root.options.length * 38px + 10px - root.popup-height));
                 }
                 VerticalLayout {
+                    x: Locale.rtl && root.scrolls ? Scrolling.strip : 0px;
+                    width: options-flick.width - (root.scrolls ? Scrolling.strip : 0px);
                     padding: 5px;
                     for option[i] in root.options: Rectangle {
                         height: 38px;
@@ -159,6 +166,13 @@ export component Select inherits Rectangle {
                         }
                     }
                 }
+            }
+            ScrollBar {
+                area-width: parent.width;
+                area-height: parent.height;
+                visible-height: options-flick.height;
+                content-height: options-flick.content-height;
+                content-y <=> options-flick.content-y;
             }
         }
     }

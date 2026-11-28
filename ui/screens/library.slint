@@ -5,6 +5,7 @@ import { Icon } from "../components/icon.slint";
 import { LibraryRow } from "../types.slint";
 import { Library } from "../state.slint";
 import { Autoscroller } from "../components/autoscroll.slint";
+import { ScrollBar, Scrolling } from "../components/scrollbar.slint";
 import { Field, Select, Checkbox } from "../components/field.slint";
 
 // A small button of a row: tan text in a tan ring (`strong`: filled tan).
@@ -311,16 +312,16 @@ export component LibraryView inherits Rectangle {
     }
 
     list := Flickable {
-        x: 32px;
+        // The bar strip reaches into the end margin, so the rows end 32 px from the window edge.
+        x: Locale.rtl ? 32px - Scrolling.strip : 32px;
         y: tools.y + tools.height + 12px;
-        // The 14 px strip at the end edge holds the scroll bar.
-        width: parent.width - 64px;
+        width: parent.width - 64px + Scrolling.strip;
         height: parent.height - self.y - 16px - (root.bar ? 56px : 0px);
         content-width: self.width;
         content-height: column.preferred-height;
         column := VerticalLayout {
-            width: list.width - 14px;
-            x: Locale.rtl ? 14px : 0px;
+            width: list.width - Scrolling.strip;
+            x: Locale.rtl ? Scrolling.strip : 0px;
             for row[index] in root.rows: LibraryItem {
                 item: row;
                 last: index == root.rows.length - 1;
@@ -342,21 +343,14 @@ export component LibraryView inherits Rectangle {
         viewport-y <=> list.content-y;
     }
 
-    // A thin scroll bar at the end edge of the list while it overflows, as in Options.
-    if list.content-height > list.height + 1px: scroll-bar := Rectangle {
-        x: Locale.rtl ? list.x : list.x + list.width - self.width;
-        y: list.y;
-        width: 6px;
-        height: list.height;
-        border-radius: 3px;
-        background: Theme.line.with-alpha(0.3);
-        Rectangle {
-            width: parent.width;
-            border-radius: parent.border-radius;
-            background: Theme.empty.with-alpha(0.65);
-            height: max(32px, parent.height * list.height / list.content-height);
-            y: (parent.height - self.height) * (-list.content-y) / max(1px, list.content-height - list.height);
-        }
+    ScrollBar {
+        area-x: list.x;
+        area-y: list.y;
+        area-width: list.width;
+        area-height: list.height;
+        visible-height: list.height;
+        content-height: list.content-height;
+        content-y <=> list.content-y;
     }
 
     // While files are dragged over the window: where they go.
