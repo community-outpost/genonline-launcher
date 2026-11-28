@@ -315,7 +315,7 @@ Apply (`ApplyStagedUpdateCoreAsync`, `:485-574`), run by the **elevated helper**
 Error path in `App.OnStartup` (`App.xaml.cs:40-60`): a failed apply logs it, shows a message box "The update could not be completed", tries to restart the launcher, and exits 1.
 
 ### 4.6 Repair
-The Repair button runs the same flow: fetch the manifest, `DownloadAndStartUpdateAsync(manifest)`. This is a full reinstall of the release, with `installEasyAntiCheat=false` (`OptionsPage.xaml.cs:2733-2790`). **It does not honor the EAC conditional group**: with `install_eac=false` the EAC files are only refreshed if `plugins/easyanticheat` already exists.
+The Repair button runs the same flow: fetch the manifest, `DownloadAndStartUpdateAsync(manifest)`. This is a full reinstall of the release, with `installEasyAntiCheat=false` (`OptionsPage.xaml.cs:2733-2790`). **It does not honor the EAC conditional group**: with `install_eac=false` the EAC files are only refreshed if `plugins/easyanticheat` already exists. The port also keeps them when `settings.json` chooses Easy Anti-Cheat, because Play then starts `EAC_LaunchGeneralsOnline.exe`.
 
 ### 4.7 EAC installer extraction (`:434-465`)
 `DownloadEasyAntiCheatSetupAsync`: fetch the manifest, download and verify the **full package** into `%TEMP%\GeneralsOnline-EAC-<guid>`. Then extract the single zip entry matching `EasyAntiCheat_EOS_Setup.exe` (size 0 < n <= 64 MiB) and move it to `%LOCALAPPDATA%\GeneralsOnline\EasyAntiCheat\EasyAntiCheat_EOS_Setup.exe`. Delete the temp dir.

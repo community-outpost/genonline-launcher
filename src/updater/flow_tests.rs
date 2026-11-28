@@ -86,7 +86,7 @@ fn fixture() -> Fixture {
     write(&docs.join("Maps/MyMap/my.map"), b"my map");
     write(
         &docs.join("GeneralsOnlineData/settings.json"),
-        b"{\n  \"plugins\": { \"anticheat\": \"easyanticheat\" },\n  \"custom\": 1\n}",
+        b"{\n  \"plugins\": { \"anticheat\": \"goanticheat\" },\n  \"custom\": 1\n}",
     );
     let previous = vec![
         inventory::ManagedGameFile {
@@ -385,6 +385,26 @@ fn eos_p2p_installs_only_the_eos_plugin() {
     );
     assert!(!fx.game.join("EasyAntiCheat").exists());
     assert!(!fx.game.join("eac_launch_genonline.exe").exists());
+    assert!(eac.calls.lock().unwrap().is_empty());
+    assert_eq!(fs::read(&settings_json).unwrap(), chosen);
+}
+
+#[test]
+fn a_chosen_easy_anticheat_keeps_its_files_without_the_plugin_folder() {
+    let fx = fixture();
+    let settings_json = fx.docs.join("GeneralsOnlineData/settings.json");
+    write(
+        &settings_json,
+        b"{\n  \"plugins\": { \"anticheat\": \"easyanticheat\" },\n  \"custom\": 1\n}",
+    );
+    let chosen = fs::read(&settings_json).unwrap();
+    let staging = stage(&fx, &package());
+    let s = settings();
+    let eac = FakeEac::default();
+    apply::apply_staged(&request(&fx, &staging, false), &env(&s, &eac, None)).unwrap();
+    assert!(fx.game.join("EAC_LaunchGeneralsOnline.exe").is_file());
+    assert!(fx.game.join("EasyAntiCheat/Settings.json").is_file());
+    // Keeping the files neither runs the setup nor rewrites the choice.
     assert!(eac.calls.lock().unwrap().is_empty());
     assert_eq!(fs::read(&settings_json).unwrap(), chosen);
 }

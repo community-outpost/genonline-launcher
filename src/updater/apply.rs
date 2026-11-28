@@ -192,6 +192,12 @@ pub fn anticheat_settings(documents: &Path, install_eac: bool) -> Option<(PathBu
     Some((path, settings.to_pretty_json().into_bytes()))
 }
 
+/// `settings.json` below `documents` chooses Easy Anti-Cheat. A missing or unreadable file does not.
+fn easy_anticheat_chosen(documents: &Path) -> bool {
+    let path = documents.join("GeneralsOnlineData").join("settings.json");
+    matches!(GameSettingsFile::try_load(&path), Ok(Some(settings)) if settings.is_easy_anticheat())
+}
+
 /// Applies the staged update below `request.staging\payload`.
 pub fn apply_staged(
     request: &ApplyRequest,
@@ -245,12 +251,15 @@ pub fn apply_staged_with(
         }
         other => other.map_err(|error| ApplyFailure::after_change(error, false))?,
     };
+    // Play starts the Easy Anti-Cheat launcher whenever settings.json chooses it, so an update or
+    // repair keeps those files even when the plugin folder is gone.
+    let keep_eac_files = request.install_eac || easy_anticheat_chosen(&documents);
     let planned = plan::plan_files_with_eos(
         &payload,
         &target,
         &documents,
         env.settings,
-        request.install_eac,
+        keep_eac_files,
         request.install_eos,
     )
     .map_err(ApplyFailure::untouched)?;
