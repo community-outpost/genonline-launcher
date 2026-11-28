@@ -3,7 +3,7 @@ name = "generals-online-prototype"
 # The single source of the launcher version: build.rs stamps it into the PE version resource,
 # the self-update compares it with the release manifest and cargo-packager uses it for Setup.
 # The Burn contract requires a launcher worker version of at least 1.0.13.
-version = "2026.11.7"
+version = "2026.11.8"
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false
