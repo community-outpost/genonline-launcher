@@ -709,11 +709,15 @@ impl ReplaceSystem for SystemReplace {
 /// the installed exe (an old staged copy started by hand must never downgrade the launcher).
 fn check_replacement(paths: &AppPaths, running: &Path, version: Version) -> Result<(), String> {
     let expected = staged_exe(paths, version);
-    let same = match (fs::canonicalize(running), fs::canonicalize(&expected)) {
+    // Launchers up to 2026.11.7 stage the copy in `Updates\launcher-<version>\` of the data root.
+    let older_staging = crate::updater::prepare::old_updates_dir(paths.local_root())
+        .join(format!("launcher-{}", version.short()))
+        .join(INSTALLED_EXE);
+    let same = |staged: &Path| match (fs::canonicalize(running), fs::canonicalize(staged)) {
         (Ok(a), Ok(b)) => a == b,
         _ => false,
     };
-    if !same {
+    if !same(&expected) && !same(&older_staging) {
         return Err(format!(
             "the new launcher must run from {}, not {}",
             expected.display(),
@@ -1195,6 +1199,29 @@ mod tests {
         assert!(!result.ok);
         assert_eq!(result.version, running_version().short());
         assert!(result.message.unwrap().contains("registry write refused"));
+    }
+
+    #[test]
+    fn a_copy_an_older_launcher_staged_in_the_updates_folder_replaces_the_launcher() {
+        let sandbox = staged_sandbox(running_version());
+        let legacy = sandbox
+            .paths
+            .local_root()
+            .join("Updates")
+            .join(format!("launcher-{}", running_version().short()))
+            .join(INSTALLED_EXE);
+        fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        fs::copy(&sandbox.staged, &legacy).unwrap();
+        let system = FakeSystem::default();
+        assert_eq!(
+            replace(&args(&sandbox), &sandbox.paths, &legacy, &system),
+            0
+        );
+        assert_eq!(
+            fs::read(sandbox.paths.installed_exe()).unwrap(),
+            b"new launcher"
+        );
+        assert!(take_last_result(&sandbox.paths).unwrap().ok);
     }
 
     #[test]
