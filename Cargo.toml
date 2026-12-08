@@ -52,7 +52,7 @@ ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 sentry = { version = "0.49.6", default-features = false, features = ["reqwest", "panic"] }
 
 [target.'cfg(windows)'.dependencies]
-winreg = "0.55"
+winreg = "0.56"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Globalization",
