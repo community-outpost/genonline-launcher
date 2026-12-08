@@ -1,0 +1,115 @@
+[package]
+name = "genonline-launcher"
+# This is the single source of the launcher version, which build.rs stamps into the PE version resource.
+# The Burn contract requires a launcher worker version of at least 1.0.13.
+version = "2026.12.5"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Windows launcher for the Generals Online community client of Command & Conquer Generals and Zero Hour"
+repository = "https://github.com/community-outpost/genonline-launcher"
+homepage = "https://www.generals.online"
+publish = false
+
+# The name must match `updater::helper::HELPER_EXE`, because the elevated update helper is a copy of the running exe and is validated by that name.
+# It is not `Launcher.exe`, so it does not collide with the previous launcher.
+[[bin]]
+name = "genonline_launcher"
+path = "src/main.rs"
+
+# The slow integration tests stay out of `cargo test`. Run them with `cargo test --test slow`.
+[[test]]
+name = "slow"
+path = "tests/slow/main.rs"
+test = false
+
+[dependencies]
+# Already in the tree through Slint, and it decodes the TGA map previews (src/content/maps.rs).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "tga"] }
+# The launcher always draws with Slint's software renderer.
+slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "accessibility", "compat-1-2", "unstable-winit-030"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+regex = "1"
+url = "2"
+percent-encoding = "2"
+crc32fast = "1"
+sha2 = "0.11"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+# Custom button texts need the task dialog of Common Controls 6 (resources/app.manifest).
+rfd = { version = "0.18", features = ["common-controls-v6"] }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "time", "sync", "net", "macros"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "blocking"] }
+# reqwest takes the process-wide crypto provider, and ring is installed by src/platform/tls.rs.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+arboard = { version = "3.7.0", default-features = false }
+unicode-segmentation = "1.13.3"
+# The Community Patch file watcher uses a closure handler, so it needs no extra channel crate.
+notify = { version = "9", default-features = false }
+minisign-verify = "0.3"
+base64 = "0.23"
+# Reads the version resource of a downloaded launcher exe (binds the offered version to the signed bytes).
+pelite = { version = "0.10", default-features = false, features = ["std"] }
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
+# Launcher panic reports (src/online/crash_report.rs), sent over the reqwest and rustls above.
+sentry = { version = "0.49.6", default-features = false, features = ["reqwest", "panic"] }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+windows-sys = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Gdi",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_Networking_WinSock",
+    "Wdk_Foundation",
+    "Wdk_Storage_FileSystem",
+    "Wdk_System_SystemServices",
+    "Win32_System_ApplicationInstallationAndServicing",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_Security",
+    "Win32_Security_Cryptography",
+    "Win32_Security_Cryptography_Catalog",
+    "Win32_Security_Authorization",
+    "Win32_Security_Cryptography_Sip",
+    "Win32_Security_WinTrust",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Environment",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Pipes",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_System_SystemInformation",
+    "Win32_UI_Controls",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+slint-build = "=1.19.1"
+# Reads the gettext catalogs in i18n/ (the same files Slint bundles) into the Rust-side table.
+rspolib = "0.1.2"
+# Compiles the version resource, icon and application manifest for Windows targets, and build.rs checks the target rather than the host, so the Linux cross-build of release.sh gets them too.
+embed-resource = "3"
+
+[dev-dependencies]
+tempfile = "3"
+i-slint-backend-testing = { version = "=1.19.1", features = ["renderer-software"] }
+tokio = { version = "1", features = ["net", "io-util", "macros", "rt-multi-thread", "time"] }
+# Reads and writes the gettext catalogs (examples/i18n_extract.rs, tests/i18n_catalog.rs).
+rspolib = "0.1.2"
+# Self-update tests sign a throwaway release with a generated key pair.
+minisign = "0.10"
+
+# Debug info makes every one of the ~20 test executables link slowly and the target folder huge.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

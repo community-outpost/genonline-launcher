@@ -1,0 +1,2997 @@
+# Arabic translation of the Generals Online launcher.
+# MACHINE-DRAFTED, NEEDS NATIVE REVIEW.
+#
+# Rust-side messages use named placeholders such as {name}; messages of the .slint files use
+# {} in order. Keep placeholders exactly as written. Refresh with
+# `cargo run --example i18n_extract` (see Translations in README.md).
+msgid ""
+msgstr ""
+"Project-Id-Version: genonline-launcher\n"
+"Language: ar\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=6; plural=(n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 ? 4 : 5);\n"
+
+#: src/content/library.rs
+msgid "No known client"
+msgstr "لا يوجد عميل معروف"
+
+#: src/content/library.rs ui/screens/library.slint
+msgid "Official"
+msgstr "رسمية"
+
+#: src/content/library.rs
+msgid "Plays with {release}"
+msgstr "تعمل مع {release}"
+
+#: src/content/library.rs
+msgid "Quick match map"
+msgstr "خريطة المباراة السريعة"
+
+#: src/content/library.rs
+msgid "Recorded with {release}"
+msgstr "سُجّلت باستخدام {release}"
+
+#: src/content/library.rs
+msgid "Your map"
+msgstr "خريطتك"
+
+#: src/diagnostics/view.rs
+msgid "Anti-cheat provider"
+msgstr "مزوّد مكافحة الغش"
+
+#: src/diagnostics/view.rs
+msgid "Approximate location"
+msgstr "الموقع التقريبي"
+
+#: src/diagnostics/view.rs
+msgid "Available"
+msgstr "متاح"
+
+#: src/diagnostics/view.rs
+msgid "CONNECTIVITY"
+msgstr "الاتصال"
+
+#: src/diagnostics/view.rs
+msgid "Checks complete. No issues detected."
+msgstr "اكتمل الفحص. لا توجد مشكلات."
+
+#: src/diagnostics/view.rs
+msgid "Checks complete. {n} check needs review below."
+msgid_plural "Checks complete. {n} checks need review below."
+msgstr[0] "اكتمل الفحص. ملاحظات: {n}"
+msgstr[1] "اكتمل الفحص. ملاحظات: {n}"
+msgstr[2] "اكتمل الفحص. ملاحظات: {n}"
+msgstr[3] "اكتمل الفحص. ملاحظات: {n}"
+msgstr[4] "اكتمل الفحص. ملاحظات: {n}"
+msgstr[5] "اكتمل الفحص. ملاحظات: {n}"
+
+#: src/diagnostics/view.rs src/gui/workbench_ui.rs
+msgid "Community Data Patch"
+msgstr "Community Data Patch"
+
+#: src/diagnostics/view.rs
+msgid "Compatibility settings"
+msgstr "إعدادات التوافق"
+
+#: src/diagnostics/view.rs
+msgid "Completed"
+msgstr "اكتمل"
+
+#: src/diagnostics/view.rs
+msgid "DNS resolution"
+msgstr "تحليل DNS"
+
+#: src/diagnostics/view.rs
+msgid "Data path compatibility"
+msgstr "توافق مسار البيانات"
+
+#: src/diagnostics/view.rs
+msgid "Degraded (HTTP error)"
+msgstr "أداء متراجع (خطأ HTTP)"
+
+#: src/diagnostics/view.rs
+msgid "Documents folder"
+msgstr "مجلد المستندات"
+
+#: src/diagnostics/view.rs
+msgid "Documents folder path"
+msgstr "مسار مجلد المستندات"
+
+#: src/diagnostics/view.rs
+msgid "Download speed"
+msgstr "سرعة التنزيل"
+
+#: src/diagnostics/view.rs
+msgid "Driver"
+msgstr "برنامج التشغيل"
+
+#: src/diagnostics/view.rs
+msgid "External IP"
+msgstr "عنوان IP الخارجي"
+
+#: src/diagnostics/view.rs src/text/install.rs
+msgid "Failed"
+msgstr "فشل"
+
+#: src/diagnostics/view.rs
+msgid "GAME SERVER"
+msgstr "خادم اللعبة"
+
+#: src/diagnostics/view.rs ui/screens/installer.slint
+msgid "Game folder"
+msgstr "مجلد اللعبة"
+
+#: src/diagnostics/view.rs
+msgid "Generals Online client"
+msgstr "عميل Generals Online"
+
+#: src/diagnostics/view.rs
+msgid "Generals Online installation"
+msgstr "تثبيت Generals Online"
+
+#: src/diagnostics/view.rs
+msgid "Graphics"
+msgstr "الرسومات"
+
+#: src/diagnostics/view.rs
+msgid "HTTP latency"
+msgstr "زمن استجابة HTTP"
+
+#: src/diagnostics/view.rs
+msgid "INSTALLATION"
+msgstr "التثبيت"
+
+#: src/diagnostics/view.rs
+msgid "INTERNET"
+msgstr "الإنترنت"
+
+#: src/diagnostics/view.rs
+msgid "Internet provider"
+msgstr "مزوّد الإنترنت"
+
+#: src/diagnostics/view.rs src/text/folder.rs ui/screens/options.slint
+msgid "Launcher folder"
+msgstr "مجلد المشغّل"
+
+#: src/diagnostics/view.rs
+msgid "Memory"
+msgstr "الذاكرة"
+
+#: src/diagnostics/view.rs
+msgid "NAT type"
+msgstr "نوع NAT"
+
+#: src/diagnostics/view.rs
+msgid "Offline / Unreachable"
+msgstr "غير متصل / لا يمكن الوصول إليه"
+
+#: src/diagnostics/view.rs
+msgid "Online - {players} players  •  {lobbies} lobbies"
+msgstr "متصل - اللاعبون: {players}  •  الردهات: {lobbies}"
+
+#: src/diagnostics/view.rs
+msgid "Processor"
+msgstr "المعالج"
+
+#: src/diagnostics/view.rs
+msgid "Protocol"
+msgstr "البروتوكول"
+
+#: src/diagnostics/view.rs
+msgid "RUN"
+msgstr "التشغيل"
+
+#: src/diagnostics/view.rs
+msgid "Request failed"
+msgstr "فشل الطلب"
+
+#: src/diagnostics/view.rs
+msgid "Resolution failed"
+msgstr "فشل التحليل"
+
+#: src/diagnostics/view.rs
+msgid "Review"
+msgstr "مراجعة"
+
+#: src/diagnostics/view.rs
+msgid "SYSTEM"
+msgstr "النظام"
+
+#: src/diagnostics/view.rs
+msgid "SYSTEM INFORMATION"
+msgstr "معلومات النظام"
+
+#: src/diagnostics/view.rs
+msgid "Server ping"
+msgstr "زمن وصول الخادم"
+
+#: src/diagnostics/view.rs
+msgid "Server status"
+msgstr "حالة الخادم"
+
+#: src/diagnostics/view.rs
+msgid "Settings files"
+msgstr "ملفات الإعدادات"
+
+#: src/diagnostics/view.rs src/text/options_text.rs
+msgid "Unavailable"
+msgstr "غير متاح"
+
+#: src/diagnostics/view.rs src/text/diagnostics.rs src/text/home_status.rs
+msgid "Unknown"
+msgstr "غير معروف"
+
+#: src/diagnostics/view.rs
+msgid "Unreachable"
+msgstr "لا يمكن الوصول إليه"
+
+#: src/diagnostics/view.rs
+msgid "Unreachable (ICMP may be blocked)"
+msgstr "لا يمكن الوصول إليه (قد يكون ICMP محظورًا)"
+
+#: src/diagnostics/view.rs
+msgid "Update source"
+msgstr "مصدر التحديث"
+
+#: src/diagnostics/view.rs
+msgid "Updater settings"
+msgstr "إعدادات التحديث"
+
+#: src/diagnostics/view.rs
+msgid "Upload speed"
+msgstr "سرعة الرفع"
+
+#: src/diagnostics/view.rs src/text/install.rs
+msgid "Visual C++ runtime"
+msgstr "بيئة تشغيل ⁦Visual C++⁩"
+
+#: src/diagnostics/view.rs
+msgid "checking…"
+msgstr "جارٍ الفحص…"
+
+#: src/diagnostics/view.rs
+msgctxt "diagnostics"
+msgid "Checking"
+msgstr "فحص"
+
+#: src/gui/anticheat.rs
+msgid "A newer game version manages these settings. Update the launcher to change them here."
+msgstr "يدير إصدار أحدث من اللعبة هذه الإعدادات. حدِّث المشغّل لتغييرها من هنا."
+
+#: src/gui/anticheat.rs
+msgid "Couldn't save this setting. Check the launcher log for details."
+msgstr "تعذّر حفظ هذا الإعداد. راجع سجل المشغّل لمعرفة التفاصيل."
+
+#: src/gui/folders.rs
+msgid "The saved Generals folder cannot be used: {why}"
+msgstr "لا يمكن استخدام مجلد Generals المحفوظ: {why}"
+
+#: src/gui/folders.rs
+msgid "The saved Generals folder was replaced: {why}"
+msgstr "تم استبدال مجلد Generals المحفوظ: {why}"
+
+#: src/gui/home.rs src/text/home_view/mod.rs
+msgid "Not available"
+msgstr "غير متاح"
+
+#: src/gui/library_ui.rs
+msgid "A map named “{name}” is already there, with other content."
+msgstr "توجد بالفعل خريطة باسم «{name}» بمحتوى مختلف."
+
+#: src/gui/library_ui.rs
+msgid "A replay named “{name}” is already there, with other content."
+msgstr "توجد بالفعل إعادة باسم «{name}» بمحتوى مختلف."
+
+#: src/gui/library_ui.rs
+msgid "Added {added}, replaced {replaced}, skipped {skipped}."
+msgstr "أُضيف: {added}، استُبدل: {replaced}، تم التخطي: {skipped}."
+
+#: src/gui/library_ui.rs
+msgid "Not a replay or a map the game can use: {names}"
+msgstr "ليست إعادة أو خريطة يمكن للعبة استخدامها: {names}"
+
+#: src/gui/library_ui.rs
+msgid "The map could not be moved to the Recycle Bin."
+msgstr "تعذّر نقل الخريطة إلى سلة المحذوفات."
+
+#: src/gui/library_ui.rs
+msgid "The replay could not be moved to the Recycle Bin."
+msgstr "تعذّر نقل الإعادة إلى سلة المحذوفات."
+
+#: src/gui/library_ui.rs
+msgid "“{name}” is the same map as “{other}”, which is already there."
+msgstr "«{name}» هي نفس الخريطة «{other}» الموجودة بالفعل."
+
+#: src/gui/library_ui.rs
+msgid "“{name}” is the same replay as “{other}”, which is already there."
+msgstr "«{name}» هي نفس الإعادة «{other}» الموجودة بالفعل."
+
+#: src/gui/options_ui.rs src/text/home_view/mod.rs ui/screens/launcher.slint
+msgid "Live"
+msgstr "الرسمي"
+
+#: src/gui/options_ui.rs
+msgid "Support bundle saved as {path}. Send this file to support."
+msgstr "حُفظت حزمة الدعم في {path}. أرسل هذا الملف إلى الدعم."
+
+#: src/gui/options_ui.rs src/text/home_view/mod.rs ui/screens/launcher.slint
+msgid "Test"
+msgstr "اختبار"
+
+#: src/gui/options_ui.rs src/launcher/game_files.rs
+msgid "The check could not finish: {reason}"
+msgstr "تعذّر إكمال الفحص: {reason}"
+
+#: src/gui/options_ui.rs
+msgid "The checks did not finish, so no support bundle was made."
+msgstr "لم تكتمل الفحوص، لذا لم تُنشأ حزمة الدعم."
+
+#: src/gui/options_ui.rs
+msgid "The install was cancelled."
+msgstr "أُلغي التثبيت."
+
+#: src/gui/options_ui.rs
+msgid "The support bundle could not be saved: {detail}"
+msgstr "تعذّر حفظ حزمة الدعم: {detail}"
+
+#: src/gui/tasks.rs
+msgid "Easy Anti-Cheat install"
+msgstr "تثبيت Easy Anti-Cheat"
+
+#: src/gui/tasks.rs
+msgid "Running"
+msgstr "قيد التنفيذ"
+
+#: src/gui/workbench_ui.rs
+msgid "Add-on"
+msgstr "إضافة"
+
+#: src/gui/workbench_ui.rs
+msgid "Community-maintained bug fixes and multiplayer balance updates."
+msgstr "إصلاحات أخطاء وتحديثات توازن اللعب الجماعي يصونها المجتمع."
+
+#: src/gui/workbench_ui.rs
+msgid "Data pack"
+msgstr "حزمة بيانات"
+
+#: src/gui/workbench_ui.rs
+msgid "Loads {place} of {count}"
+msgstr "يُحمَّل في الترتيب {place} من {count}"
+
+#: src/gui/workbench_ui.rs
+msgid "Map pack"
+msgstr "حزمة خرائط"
+
+#: src/gui/workbench_ui.rs
+msgid "Nothing is on offer yet."
+msgstr "لا يُعرض شيء بعد."
+
+#: src/gui/workbench_ui.rs
+msgid "Plugin"
+msgstr "مكوّن إضافي"
+
+#: src/gui/workbench_ui.rs
+msgid "Profile {number}"
+msgstr "الملف الشخصي {number}"
+
+#: src/gui/workbench_ui.rs ui/screens/settings-tabs.slint
+msgid "Standard"
+msgstr "عادي"
+
+#: src/gui/workbench_ui.rs
+msgid "The Workbench could not be reached ({why})."
+msgstr "تعذّر الوصول إلى ورشة العمل ({why})."
+
+#: src/launcher/game_files.rs
+msgid "Administrator permission was declined. Nothing was changed."
+msgstr "رُفض إذن المسؤول. لم يتغيّر شيء."
+
+#: src/launcher/game_files.rs
+msgid "Check the game files to see whether extra INI files change the game."
+msgstr "افحص ملفات اللعبة لمعرفة ما إذا كانت ملفات INI إضافية تغيّر اللعبة."
+
+#: src/launcher/game_files.rs src/text/home_status.rs src/text/home_view/mod.rs src/text/labels.rs src/text/options_text.rs
+msgid "Checking…"
+msgstr "جارٍ الفحص…"
+
+#: src/launcher/game_files.rs
+msgid "Could not check"
+msgstr "تعذّر الفحص"
+
+#: src/launcher/game_files.rs
+msgid "Fixing…"
+msgstr "جارٍ الإصلاح…"
+
+#: src/launcher/game_files.rs
+msgid "Healthy"
+msgstr "سليمة"
+
+#: src/launcher/game_files.rs
+msgid "Moving the extra files aside."
+msgstr "جارٍ نقل الملفات الإضافية جانبًا."
+
+#: src/launcher/game_files.rs
+msgid "Not checked"
+msgstr "لم تُفحص"
+
+#: src/launcher/game_files.rs
+msgid "Nothing needed to be moved."
+msgstr "لم يكن هناك ما يلزم نقله."
+
+#: src/launcher/game_files.rs
+msgid "Problems found"
+msgstr "تم العثور على مشكلات"
+
+#: src/launcher/game_files.rs
+msgid "Putting the moved files back."
+msgstr "جارٍ إرجاع الملفات المنقولة."
+
+#: src/launcher/game_files.rs
+msgid "Reading the INI files the game loads."
+msgstr "جارٍ قراءة ملفات INI التي تحمّلها اللعبة."
+
+#: src/launcher/game_files.rs
+msgid "The files could not be moved: {detail}"
+msgstr "تعذّر نقل الملفات: {detail}"
+
+#: src/launcher/game_files.rs
+msgid "The files could not be put back: {detail}"
+msgstr "تعذّر إرجاع الملفات: {detail}"
+
+#: src/launcher/game_files.rs
+msgid "The game file {archive} was changed. Verify the game files in Steam or the EA app."
+msgstr "تم تغيير ملف اللعبة {archive}. تحقق من ملفات اللعبة في Steam أو تطبيق EA."
+
+#: src/launcher/game_files.rs
+msgid "The game loads different INI files than it should, and there is nothing the launcher can move aside."
+msgstr "تحمّل اللعبة ملفات INI غير المطلوبة، ولا يوجد ما يمكن للمشغّل نقله جانبًا."
+
+#: src/launcher/game_files.rs
+msgid "The game loads the INI files it should."
+msgstr "تحمّل اللعبة ملفات INI المطلوبة."
+
+#: src/launcher/game_files.rs
+msgid "Undoing…"
+msgstr "جارٍ التراجع…"
+
+#: src/launcher/game_files.rs
+msgid "{count} extra INI file changes how the game loads. Fix moves it aside, and Undo puts it back."
+msgid_plural "{count} extra INI files change how the game loads. Fix moves them aside, and Undo puts them back."
+msgstr[0] "ملفات INI الإضافية التي تغيّر تحميل اللعبة: {count}. ينقلها الإصلاح جانبًا ويعيدها التراجع."
+msgstr[1] "ملفات INI الإضافية التي تغيّر تحميل اللعبة: {count}. ينقلها الإصلاح جانبًا ويعيدها التراجع."
+msgstr[2] "ملفات INI الإضافية التي تغيّر تحميل اللعبة: {count}. ينقلها الإصلاح جانبًا ويعيدها التراجع."
+msgstr[3] "ملفات INI الإضافية التي تغيّر تحميل اللعبة: {count}. ينقلها الإصلاح جانبًا ويعيدها التراجع."
+msgstr[4] "ملفات INI الإضافية التي تغيّر تحميل اللعبة: {count}. ينقلها الإصلاح جانبًا ويعيدها التراجع."
+msgstr[5] "ملفات INI الإضافية التي تغيّر تحميل اللعبة: {count}. ينقلها الإصلاح جانبًا ويعيدها التراجع."
+
+#: src/launcher/game_files.rs
+msgid "{count} file was moved aside."
+msgid_plural "{count} files were moved aside."
+msgstr[0] "الملفات المنقولة جانبًا: {count}"
+msgstr[1] "الملفات المنقولة جانبًا: {count}"
+msgstr[2] "الملفات المنقولة جانبًا: {count}"
+msgstr[3] "الملفات المنقولة جانبًا: {count}"
+msgstr[4] "الملفات المنقولة جانبًا: {count}"
+msgstr[5] "الملفات المنقولة جانبًا: {count}"
+
+#: src/launcher/game_files.rs
+msgid "{count} file was put back."
+msgid_plural "{count} files were put back."
+msgstr[0] "الملفات المُعادة: {count}"
+msgstr[1] "الملفات المُعادة: {count}"
+msgstr[2] "الملفات المُعادة: {count}"
+msgstr[3] "الملفات المُعادة: {count}"
+msgstr[4] "الملفات المُعادة: {count}"
+msgstr[5] "الملفات المُعادة: {count}"
+
+#: src/launcher/uninstall.rs
+msgid "Also delete downloaded game content, settings and logs ({size})"
+msgstr "احذف أيضًا محتوى اللعبة الذي تم تنزيله والإعدادات والسجلات ({size})"
+
+#: src/launcher/uninstall.rs
+msgid "Close the game before uninstalling Generals Online. Still running: {games}"
+msgstr "أغلق اللعبة قبل إلغاء تثبيت Generals Online. لا يزال قيد التشغيل: {games}"
+
+#: src/launcher/uninstall.rs
+msgid "Generals Online could not be uninstalled completely: {message}"
+msgstr "تعذر إلغاء تثبيت Generals Online بالكامل: {message}"
+
+#: src/launcher/uninstall.rs
+msgid "Generals Online was uninstalled."
+msgstr "تم إلغاء تثبيت Generals Online."
+
+#: src/launcher/uninstall.rs
+msgid "This removes the launcher, its shortcuts and its entry in Apps & features. Your games stay as they are."
+msgstr "سيؤدي هذا إلى إزالة المشغل واختصاراته وإدخاله في التطبيقات والميزات. تبقى ألعابك كما هي."
+
+#: src/launcher/uninstall.rs
+msgid "Uninstall"
+msgstr "إلغاء التثبيت"
+
+#: src/launcher/uninstall.rs
+msgid "Uninstall Generals Online?"
+msgstr "هل تريد إلغاء تثبيت Generals Online؟"
+
+#: src/launcher/uninstall.rs
+msgid "{value} GB"
+msgstr "{value} غيغابايت"
+
+#: src/text/compat.rs
+msgid "Administrator permission was declined. The settings were not changed."
+msgstr "رُفض إذن المسؤول. لم تتغيّر الإعدادات."
+
+#: src/text/compat.rs
+msgid "The repair failed: {why}"
+msgstr "فشل الإصلاح: {why}"
+
+#: src/text/compat.rs
+msgid "These settings are still there after the repair:"
+msgstr "لا تزال هذه الإعدادات موجودة بعد الإصلاح:"
+
+#: src/text/compat.rs
+msgid "Windows is set to run these programs with compatibility settings for all users, which stops Easy Anti-Cheat from starting the game:"
+msgstr "يشغّل Windows هذه البرامج بإعدادات توافق لجميع المستخدمين، مما يمنع Easy Anti-Cheat من تشغيل اللعبة:"
+
+#: src/text/diagnostics.rs
+msgid "Cancelled. Administrator permission is needed to change Easy Anti-Cheat."
+msgstr "أُلغي. تغيير Easy Anti-Cheat يتطلب إذن المسؤول."
+
+#: src/text/diagnostics.rs src/text/home_view/mod.rs src/text/options_text.rs src/text/runtime.rs
+msgid "Checking"
+msgstr "جارٍ الفحص"
+
+#: src/text/diagnostics.rs
+msgid "Checking the service…"
+msgstr "جارٍ فحص الخدمة…"
+
+#: src/text/diagnostics.rs
+msgid "Close the game before changing Easy Anti-Cheat."
+msgstr "أغلق اللعبة قبل تغيير Easy Anti-Cheat."
+
+#: src/text/diagnostics.rs
+msgid "Connected"
+msgstr "متصل"
+
+#: src/text/diagnostics.rs
+msgid "Easy Anti-Cheat change failed"
+msgstr "فشل تغيير Easy Anti-Cheat"
+
+#: src/text/diagnostics.rs
+msgid "Easy Anti-Cheat is up to date."
+msgstr "⁦Easy Anti-Cheat⁩ محدّث."
+
+#: src/text/diagnostics.rs src/text/home_view/mod.rs src/text/runtime.rs ui/screens/installer.slint ui/screens/workbench.slint
+msgid "Install"
+msgstr "تثبيت"
+
+#: src/text/diagnostics.rs
+msgid "Install the game first. Easy Anti-Cheat is set up for its client."
+msgstr "ثبّت اللعبة أولاً. يُعدّ Easy Anti-Cheat لعميلها."
+
+#: src/text/diagnostics.rs src/text/home_status.rs
+msgid "Installed"
+msgstr "مثبّت"
+
+#: src/text/diagnostics.rs
+msgid "Installed for Generals Online."
+msgstr "مثبّت لـ Generals Online."
+
+#: src/text/diagnostics.rs src/text/home_status.rs src/text/home_view/mod.rs src/text/labels.rs
+msgid "Not installed"
+msgstr "غير مثبّت"
+
+#: src/text/diagnostics.rs
+msgid "Not installed for Generals Online."
+msgstr "غير مثبّت لـ Generals Online."
+
+#: src/text/diagnostics.rs
+msgid "Not installed. Setup will be downloaded when needed."
+msgstr "غير مثبّت. سيُنزَّل برنامج الإعداد عند الحاجة."
+
+#: src/text/diagnostics.rs src/text/home_view/mod.rs src/text/runtime.rs ui/screens/options.slint
+msgid "Repair"
+msgstr "إصلاح"
+
+#: src/text/diagnostics.rs
+msgid "Restart Windows to finish Easy Anti-Cheat setup."
+msgstr "أعد تشغيل Windows لإكمال إعداد Easy Anti-Cheat."
+
+#: src/text/diagnostics.rs
+msgid "Restart Windows to finish {component} setup."
+msgstr "أعد تشغيل Windows لإكمال إعداد {component}."
+
+#: src/text/diagnostics.rs
+msgid "Restart required"
+msgstr "إعادة التشغيل مطلوبة"
+
+#: src/text/diagnostics.rs
+msgid "Setup finished, but the service state could not be verified. Reopen Options to check again."
+msgstr "انتهى الإعداد لكن تعذّر التحقق من حالة الخدمة. افتح الإعدادات مجددًا للفحص."
+
+#: src/text/diagnostics.rs
+msgid "The Easy Anti-Cheat setup could not be downloaded. Check your connection and try again."
+msgstr "تعذّر تنزيل برنامج إعداد Easy Anti-Cheat. تحقق من الاتصال وحاول مجددًا."
+
+#: src/text/diagnostics.rs
+msgid "The Easy Anti-Cheat setup is not available."
+msgstr "برنامج إعداد Easy Anti-Cheat غير متاح."
+
+#: src/text/diagnostics.rs
+msgid "The service check timed out. Reopen Options to retry."
+msgstr "انتهت مهلة فحص الخدمة. افتح الإعدادات مجددًا للمحاولة."
+
+#: src/text/diagnostics.rs
+msgid "The service did not answer; retrying automatically"
+msgstr "لم تستجب الخدمة؛ تتم إعادة المحاولة تلقائيًا"
+
+#: src/text/diagnostics.rs
+msgid "Unable to check the service. Reopen Options to retry."
+msgstr "تعذّر فحص الخدمة. افتح الإعدادات مجددًا للمحاولة."
+
+#: src/text/diagnostics.rs src/text/runtime.rs
+msgid "Working…"
+msgstr "جارٍ العمل…"
+
+#: src/text/diagnostics.rs
+msgctxt "service"
+msgid "Unavailable"
+msgstr "غير متاحة"
+
+#: src/text/errors.rs src/text/home_view/mod.rs
+msgid "A newer launcher is needed"
+msgstr "يلزم إصدار أحدث من المشغّل"
+
+#: src/text/errors.rs
+msgid "Administrator permission was declined. The update was not installed."
+msgstr "رُفض إذن المسؤول. لم يُثبَّت التحديث."
+
+#: src/text/errors.rs
+msgid "Another update is being installed."
+msgstr "يجري تثبيت تحديث آخر."
+
+#: src/text/errors.rs src/text/runtime.rs
+msgid "Cancelled."
+msgstr "أُلغي."
+
+#: src/text/errors.rs
+msgid "Close Zero Hour before updating."
+msgstr "أغلق Zero Hour قبل التحديث."
+
+#: src/text/errors.rs
+msgid "Failed to launch game"
+msgstr "فشل تشغيل اللعبة"
+
+#: src/text/errors.rs
+msgid "Not enough free space on {drive}: {needed} MB needed, {free} MB free."
+msgstr "لا توجد مساحة خالية كافية على {drive}: المطلوب {needed} ميغابايت، والمتاح {free} ميغابايت."
+
+#: src/text/errors.rs
+msgid "Repair is not available while the game runs or an update is being installed."
+msgstr "الإصلاح غير متاح أثناء تشغيل اللعبة أو تثبيت تحديث."
+
+#: src/text/errors.rs
+msgid "The Zero Hour folder is not known. Choose it in Options and try again."
+msgstr "مجلد Zero Hour غير معروف. اختره في الإعدادات ثم حاول مرة أخرى."
+
+#: src/text/errors.rs
+msgid "The disk is full. Free up some space and try again."
+msgstr "القرص ممتلئ. حرّر بعض المساحة ثم حاول مرة أخرى."
+
+#: src/text/errors.rs
+msgid "The download was damaged (size or checksum mismatch). Try again."
+msgstr "التنزيل تالف (عدم تطابق الحجم أو المجموع الاختباري). حاول مجددًا."
+
+#: src/text/errors.rs
+msgid "The game closed before its window opened"
+msgstr "أُغلقت اللعبة قبل أن تظهر نافذتها"
+
+#: src/text/errors.rs
+msgid "The game closed before its window opened (exit code {code})."
+msgstr "أُغلقت اللعبة قبل أن تظهر نافذتها (رمز الخروج {code})."
+
+#: src/text/errors.rs
+msgid "The game closed before its window opened: a file it needs is missing or damaged ({code}). Press Repair."
+msgstr "أُغلقت اللعبة قبل أن تظهر نافذتها: ملف تحتاجه مفقود أو تالف ({code}). اضغط «إصلاح»."
+
+#: src/text/errors.rs
+msgid "The game file is damaged. Press Repair to restore it."
+msgstr "ملف اللعبة تالف. اضغط «إصلاح» لاستعادته."
+
+#: src/text/errors.rs
+msgid "The game file is missing. Press Repair to restore it."
+msgstr "ملف اللعبة مفقود. اضغط «إصلاح» لاستعادته."
+
+#: src/text/errors.rs
+msgid "The update could not be downloaded. Check your connection and try again."
+msgstr "تعذّر تنزيل التحديث. تحقق من الاتصال وحاول مجددًا."
+
+#: src/text/errors.rs
+msgid "The update could not be installed"
+msgstr "تعذّر تثبيت التحديث"
+
+#: src/text/errors.rs
+msgid "The update could not be verified. Retry, or try again later."
+msgstr "تعذّر التحقق من التحديث. أعد المحاولة الآن أو لاحقًا."
+
+#: src/text/errors.rs
+msgid "The update information is out of date. Try again later."
+msgstr "معلومات التحديث قديمة. حاول مرة أخرى لاحقًا."
+
+#: src/text/errors.rs
+msgid "The update service is unavailable. Try again later."
+msgstr "خدمة التحديث غير متاحة. حاول لاحقًا."
+
+#: src/text/errors.rs
+msgid "The update was rejected because it would write outside the game folders."
+msgstr "رُفض التحديث لأنه سيكتب خارج مجلدات اللعبة."
+
+#: src/text/errors.rs
+msgid "Windows asks for administrator rights to start the game. Press Repair to remove \"Run as administrator\" from the game files."
+msgstr "يطلب Windows صلاحيات المسؤول لتشغيل اللعبة. اضغط «إصلاح» لإزالة «تشغيل كمسؤول» من ملفات اللعبة."
+
+#: src/text/errors.rs
+msgid "Windows denied access to the game file. Your antivirus may be blocking it: allow the game folder, then try again."
+msgstr "رفض Windows الوصول إلى ملف اللعبة. قد يكون برنامج مكافحة الفيروسات يحظره: اسمح بمجلد اللعبة، ثم حاول مرة أخرى."
+
+#: src/text/errors.rs
+msgid "Windows must restart before {component} protected play is available. Restart Windows, then reopen Generals Online."
+msgstr "يجب إعادة تشغيل Windows قبل توفر اللعب المحمي بـ {component}. أعد تشغيل Windows ثم افتح Generals Online مجددًا."
+
+#: src/text/errors.rs
+msgid "Your antivirus blocked the game. Allow the game folder in your antivirus, then press Repair."
+msgstr "حظر برنامج مكافحة الفيروسات اللعبة. اسمح بمجلد اللعبة في برنامج مكافحة الفيروسات، ثم اضغط «إصلاح»."
+
+#: src/text/errors.rs
+msgid "{name} was not found in the game folder."
+msgstr "لم يُعثر على {name} في مجلد اللعبة."
+
+#: src/text/folder.rs
+msgid "Accept the License Agreement to continue."
+msgstr "اقبل اتفاقية الترخيص للمتابعة."
+
+#: src/text/folder.rs
+msgid "Choose a folder on the drive, not the drive itself."
+msgstr "اختر مجلدًا على محرك الأقراص، وليس محرك الأقراص نفسه."
+
+#: src/text/folder.rs
+msgid "Choose a folder outside the Windows folder."
+msgstr "اختر مجلدًا خارج مجلد Windows."
+
+#: src/text/folder.rs
+msgid "Choose a folder outside the game folders."
+msgstr "اختر مجلدًا خارج مجلدات الألعاب."
+
+#: src/text/folder.rs
+msgid "Choose a folder that is not inside the current client folder and does not hold it."
+msgstr "اختر مجلدًا لا يقع داخل مجلد العميل الحالي ولا يحتويه."
+
+#: src/text/folder.rs
+msgid "Choose a full folder path on a local drive, for example D:\\Games\\Generals Online."
+msgstr "اختر مسار مجلد كاملًا على محرك أقراص محلي، مثل ⁦D:\\Games\\Generals Online⁩."
+
+#: src/text/folder.rs
+msgid "Choose an anti-cheat to continue."
+msgstr "اختر نظام مكافحة غش للمتابعة."
+
+#: src/text/folder.rs
+msgid "Choose an empty folder. This one holds other files."
+msgstr "اختر مجلدًا فارغًا. هذا المجلد يحتوي على ملفات أخرى."
+
+#: src/text/folder.rs
+msgid "Choose the Generals Online client folder"
+msgstr "اختر مجلد عميل Generals Online"
+
+#: src/text/folder.rs
+msgid "Close the game before you change the client folder."
+msgstr "أغلق اللعبة قبل تغيير مجلد العميل."
+
+#: src/text/folder.rs
+msgid "Could not save your setup"
+msgstr "تعذّر حفظ الإعداد"
+
+#: src/text/folder.rs
+msgid "Enter a full folder path on a local drive, for example C:\\Games\\Zero Hour."
+msgstr "أدخل مسار مجلد كاملًا على قرص محلي، مثل ⁦C:\\Games\\Zero Hour⁩."
+
+#: src/text/folder.rs
+msgid "Enter your game folder."
+msgstr "أدخل مجلد اللعبة."
+
+#: src/text/folder.rs
+msgid "Locate Command & Conquer: Generals"
+msgstr "حدّد موقع ⁦Command & Conquer: Generals⁩"
+
+#: src/text/folder.rs
+msgid "Locate Command & Conquer: Generals – Zero Hour"
+msgstr "حدّد موقع ⁦Command & Conquer: Generals – Zero Hour⁩"
+
+#: src/text/folder.rs
+msgid "No Generals installation was found."
+msgstr "لم يُعثر على تثبيت لـ Generals."
+
+#: src/text/folder.rs
+msgid "No Zero Hour installation was found."
+msgstr "لم يُعثر على تثبيت لـ Zero Hour."
+
+#: src/text/folder.rs
+msgid "Picked by hand"
+msgstr "اختيار يدوي"
+
+#: src/text/folder.rs
+msgid "Retail disc"
+msgstr "قرص أصلي"
+
+#: src/text/folder.rs
+msgid "Saved by the old launcher"
+msgstr "حفظه المشغّل القديم"
+
+#: src/text/folder.rs
+msgid "Select the Zero Hour folder, not a drive root."
+msgstr "اختر مجلد Zero Hour وليس جذر القرص."
+
+#: src/text/folder.rs ui/screens/installer.slint
+msgid "Switch on at least one game to continue."
+msgstr "فعّل لعبة واحدة على الأقل للمتابعة."
+
+#: src/text/folder.rs
+msgid "The Generals folder is missing INI.big."
+msgstr "الملف INI.big مفقود من مجلد Generals."
+
+#: src/text/folder.rs
+msgid "The Generals folder is missing Maps.big."
+msgstr "الملف Maps.big مفقود من مجلد Generals."
+
+#: src/text/folder.rs
+msgid "The Generals folder is missing Terrain.big."
+msgstr "الملف Terrain.big مفقود من مجلد Generals."
+
+#: src/text/folder.rs
+msgid "The Generals folder is missing Textures.big."
+msgstr "الملف Textures.big مفقود من مجلد Generals."
+
+#: src/text/folder.rs
+msgid "The Generals folder is missing W3D.big."
+msgstr "الملف W3D.big مفقود من مجلد Generals."
+
+#: src/text/folder.rs
+msgid "The Generals folder must contain INI.big, Textures.big, W3D.big, Terrain.big and Maps.big."
+msgstr "يجب أن يحتوي مجلد Generals على INI.big وTextures.big وW3D.big وTerrain.big وMaps.big."
+
+#: src/text/folder.rs
+msgid "The client folder could not be moved. The current folder is still used"
+msgstr "تعذّر نقل مجلد العميل. لا يزال المجلد الحالي قيد الاستخدام"
+
+#: src/text/folder.rs
+msgid "The client folder path must not pass through file-system links."
+msgstr "يجب ألا يمر مسار مجلد العميل عبر روابط نظام الملفات."
+
+#: src/text/folder.rs
+msgid "The folder contains Zero Hour files. Choose the Generals folder."
+msgstr "يحتوي المجلد على ملفات Zero Hour. اختر مجلد Generals."
+
+#: src/text/folder.rs
+msgid "The folder contains the Zero Hour folder. Choose the Generals folder."
+msgstr "يحتوي المجلد على مجلد Zero Hour. اختر مجلد Generals."
+
+#: src/text/folder.rs
+msgid "The folder must contain Generals.exe and W3DZH.big."
+msgstr "يجب أن يحتوي المجلد على ⁦Generals.exe⁩ و⁦W3DZH.big⁩."
+
+#: src/text/folder.rs
+msgid "The game folder path must not pass through file-system links."
+msgstr "يجب ألا يمر مسار مجلد اللعبة عبر روابط نظام الملفات."
+
+#: src/text/folder.rs
+msgid "This action is not available on this page."
+msgstr "هذا الإجراء غير متاح في هذه الصفحة."
+
+#: src/text/folder.rs
+msgid "Windows registry"
+msgstr "سجل Windows"
+
+#: src/text/home_status.rs
+msgid "Could not save the client channel"
+msgstr "تعذّر حفظ قناة العميل"
+
+#: src/text/home_status.rs
+msgid "Could not start the game"
+msgstr "تعذّر تشغيل اللعبة"
+
+#: src/text/home_status.rs
+msgid "Downloading the community patch"
+msgstr "جارٍ تنزيل تصحيح المجتمع"
+
+#: src/text/home_status.rs src/text/home_view/mod.rs src/text/install.rs src/text/runtime.rs
+msgid "Installing…"
+msgstr "جارٍ التثبيت…"
+
+#: src/text/home_status.rs src/text/labels.rs src/text/runtime.rs
+msgid "Missing"
+msgstr "مفقود"
+
+#: src/text/home_status.rs
+msgid "Missing · repair"
+msgstr "مفقود · إصلاح"
+
+#: src/text/home_status.rs
+msgid "Needs restart"
+msgstr "يتطلب إعادة التشغيل"
+
+#: src/text/home_status.rs src/text/runtime.rs
+msgid "Outdated"
+msgstr "قديم"
+
+#: src/text/home_status.rs
+msgid "Ready"
+msgstr "جاهز"
+
+#: src/text/home_status.rs
+msgid "The community patch could not be installed ({why}). Turn it off in Options or press Play to try again."
+msgstr "تعذّر تثبيت تصحيح المجتمع ({why}). أوقفه من الخيارات أو اضغط «العب» للمحاولة مجددًا."
+
+#: src/text/home_status.rs
+msgid "The game starts once it is in place."
+msgstr "ستبدأ اللعبة فور جاهزيته."
+
+#: src/text/home_status.rs
+msgid "Unrecognized · repair"
+msgstr "غير معروف · إصلاح"
+
+#: src/text/home_view/mod.rs
+msgid "Administrator permission installs the runtime"
+msgstr "تثبيت بيئة التشغيل يتطلب إذن المسؤول"
+
+#: src/text/home_view/mod.rs
+msgid "Anti-cheat files missing"
+msgstr "ملفات مكافحة الغش مفقودة"
+
+#: src/text/home_view/mod.rs
+msgid "Anti-cheat · needs administrator"
+msgstr "مكافحة الغش · تتطلب صلاحيات المسؤول"
+
+#: src/text/home_view/mod.rs ui/app.slint ui/screens/installer.slint ui/screens/launcher.slint ui/screens/library.slint ui/screens/options.slint ui/screens/workbench.slint
+msgid "Cancel"
+msgstr "إلغاء"
+
+#: src/text/home_view/mod.rs
+msgid "Checking anti-cheat"
+msgstr "جارٍ فحص مكافحة الغش"
+
+#: src/text/home_view/mod.rs
+msgid "Checking for updates…"
+msgstr "جارٍ البحث عن تحديثات…"
+
+#: src/text/home_view/mod.rs
+msgid "Checking network…"
+msgstr "جارٍ فحص الشبكة…"
+
+#: src/text/home_view/mod.rs
+msgid "Close the game to install."
+msgstr "أغلق اللعبة للتثبيت."
+
+#: src/text/home_view/mod.rs
+msgid "Community Patch needs repair"
+msgstr "يحتاج Community Patch إلى إصلاح"
+
+#: src/text/home_view/mod.rs
+msgid "Could not check for updates"
+msgstr "تعذّر التحقق من وجود تحديثات"
+
+#: src/text/home_view/mod.rs
+msgid "Easy Anti-Cheat could not be installed"
+msgstr "تعذّر تثبيت Easy Anti-Cheat"
+
+#: src/text/home_view/mod.rs
+msgid "Generals Online for Generals needs the Command & Conquer Generals base game, and its folder is not set."
+msgstr "يتطلب Generals Online للعبة Generals اللعبة الأساسية Command & Conquer Generals، ولم يتم تحديد مجلدها."
+
+#: src/text/home_view/mod.rs
+msgid "Generals Online for {game} has no release on this channel."
+msgstr "لا يوجد إصدار من Generals Online للعبة {game} على هذه القناة."
+
+#: src/text/home_view/mod.rs
+msgid "Generals Online for {game} has no release on this channel. It is available on the Test channel."
+msgstr "لا يوجد إصدار من Generals Online للعبة {game} على هذه القناة. وهو متاح على قناة الاختبار."
+
+#: src/text/home_view/mod.rs
+msgid "Generals Online for {game} is not installed yet."
+msgstr "لم يتم تثبيت Generals Online لـ {game} بعد."
+
+#: src/text/home_view/mod.rs
+msgid "Install failed"
+msgstr "فشل التثبيت"
+
+#: src/text/home_view/mod.rs
+msgid "Install game runtime"
+msgstr "تثبيت بيئة التشغيل"
+
+#: src/text/home_view/mod.rs
+msgid "Installing Easy Anti-Cheat…"
+msgstr "جارٍ تثبيت Easy Anti-Cheat…"
+
+#: src/text/home_view/mod.rs
+msgid "Keep playing"
+msgstr "مواصلة اللعب"
+
+#: src/text/home_view/mod.rs
+msgid "Launch failed"
+msgstr "فشل التشغيل"
+
+#: src/text/home_view/mod.rs
+msgid "Loading anti-cheat"
+msgstr "جارٍ تحميل مكافحة الغش"
+
+#: src/text/home_view/mod.rs
+msgid "Locate Generals"
+msgstr "تحديد مجلد Generals"
+
+#: src/text/home_view/mod.rs src/text/labels.rs ui/app.slint
+msgid "Online services unavailable"
+msgstr "الخدمات عبر الإنترنت غير متاحة"
+
+#: src/text/home_view/mod.rs
+msgid "Play anyway"
+msgstr "العب على أي حال"
+
+#: src/text/home_view/mod.rs src/text/labels.rs ui/app.slint
+msgid "Play offline"
+msgstr "العب دون اتصال"
+
+#: src/text/home_view/mod.rs
+msgid "Ready to play"
+msgstr "جاهز للعب"
+
+#: src/text/home_view/mod.rs
+msgid "Release {release} is ready to install."
+msgstr "الإصدار {release} جاهز للتثبيت."
+
+#: src/text/home_view/mod.rs
+msgid "Retail Generals is running · Close it to play or change settings"
+msgstr "Generals الأصلية قيد التشغيل · أغلقها لتلعب أو لتغيّر الإعدادات"
+
+#: src/text/home_view/mod.rs
+msgid "Retail Generals or Zero Hour is running · Close it to play or change settings"
+msgstr "Generals أو Zero Hour الأصلية قيد التشغيل · أغلقها لتلعب أو لتغيّر الإعدادات"
+
+#: src/text/home_view/mod.rs
+msgid "Retail Zero Hour is running · Close it to play or change settings"
+msgstr "Zero Hour الأصلية قيد التشغيل · أغلقها لتلعب أو لتغيّر الإعدادات"
+
+#: src/text/home_view/mod.rs src/text/launcher_banner.rs
+msgid "Retry"
+msgstr "أعد المحاولة"
+
+#: src/text/home_view/mod.rs
+msgid "Starting"
+msgstr "جارٍ التشغيل"
+
+#: src/text/home_view/mod.rs
+msgid "Starting the download…"
+msgstr "جارٍ بدء التنزيل…"
+
+#: src/text/home_view/mod.rs
+msgid "Still starting"
+msgstr "لا يزال قيد التشغيل"
+
+#: src/text/home_view/mod.rs
+msgid "Stop"
+msgstr "إيقاف"
+
+#: src/text/home_view/mod.rs
+msgid "Stop now"
+msgstr "إيقاف الآن"
+
+#: src/text/home_view/mod.rs
+msgid "The Community Patch file is not a published release"
+msgstr "ملف Community Patch ليس إصدارًا منشورًا"
+
+#: src/text/home_view/mod.rs src/text/runtime.rs
+msgid "The game runtime could not be installed"
+msgstr "تعذّر تثبيت بيئة تشغيل اللعبة"
+
+#: src/text/home_view/mod.rs
+msgid "The launcher restarts when it is done"
+msgstr "يعاد تشغيل المشغّل عند الانتهاء"
+
+#: src/text/home_view/mod.rs src/text/launcher_banner.rs
+msgid "Update"
+msgstr "تحديث"
+
+#: src/text/home_view/mod.rs
+msgid "Update & play"
+msgstr "تحديث وتشغيل"
+
+#: src/text/home_view/mod.rs
+msgid "Update failed"
+msgstr "فشل التحديث"
+
+#: src/text/home_view/mod.rs
+msgid "Verifying game runtime"
+msgstr "جارٍ التحقق من بيئة تشغيل اللعبة"
+
+#: src/text/home_view/mod.rs
+msgid "Waiting for the game window"
+msgstr "في انتظار نافذة اللعبة"
+
+#: src/text/home_view/mod.rs
+msgid "Zero Hour needs the Microsoft Visual C++ runtime"
+msgstr "تحتاج Zero Hour إلى بيئة تشغيل ⁦Microsoft Visual C++⁩"
+
+#: src/text/home_view/mod.rs
+msgid "{game} closes without saving, an online match is lost"
+msgstr "سيُغلق {game} دون حفظ، وستضيع أي مباراة عبر الإنترنت"
+
+#: src/text/home_view/mod.rs
+msgid "{game} is also running"
+msgstr "{game} قيد التشغيل أيضًا"
+
+#: src/text/home_view/mod.rs
+msgid "{game} is running · Stop asks first"
+msgstr "{game} قيد التشغيل · الإيقاف يسأل أولًا"
+
+#: src/text/home_view/mod.rs
+msgid "{game} stopped"
+msgstr "تم إيقاف {game}"
+
+#: src/text/home_view/mod.rs
+msgid "{received} of {total} MB"
+msgstr "{received} من {total} ميغابايت"
+
+#: src/text/install.rs
+msgid "Already installed"
+msgstr "مثبّت بالفعل"
+
+#: src/text/install.rs
+msgid "Changed game files: {files}"
+msgstr "ملفات لعبة معدّلة: {files}"
+
+#: src/text/install.rs
+msgid "Close programs that use the game folder, then select Try again."
+msgstr "أغلق البرامج التي تستخدم مجلد اللعبة، ثم اختر «إعادة المحاولة»."
+
+#: src/text/install.rs
+msgid "Close the old launcher, then select Try again."
+msgstr "أغلق المشغّل القديم، ثم اختر «إعادة المحاولة»."
+
+#: src/text/install.rs
+msgid "Continues in the launcher"
+msgstr "يكتمل في المشغّل"
+
+#: src/text/install.rs
+msgid "Copying the launcher to its folder…"
+msgstr "جارٍ نسخ المشغّل إلى مجلده…"
+
+#: src/text/install.rs
+msgid "Creating shortcuts…"
+msgstr "جارٍ إنشاء الاختصارات…"
+
+#: src/text/install.rs ui/screens/installer.slint
+msgid "Done"
+msgstr "تم"
+
+#: src/text/install.rs
+msgid "Downloading {done} of {size} MB at {speed} MB/s…"
+msgstr "تنزيل {done} من {size} ميغابايت بسرعة {speed} ميغابايت/ث…"
+
+#: src/text/install.rs
+msgid "Downloading {done} of {size} MB…"
+msgstr "تنزيل {done} من {size} ميغابايت…"
+
+#: src/text/install.rs
+msgid "Easy Anti-Cheat could not be installed. Install it from Options, under Anti-cheat service. Until then the game starts without it."
+msgstr "تعذّر تثبيت ⁦Easy Anti-Cheat⁩. ثبّته من الإعدادات ضمن «خدمة مكافحة الغش». حتى ذلك الحين تبدأ اللعبة بدونه."
+
+#: src/text/install.rs
+msgid "Fix common problems"
+msgstr "إصلاح المشكلات الشائعة"
+
+#: src/text/install.rs
+msgid "Game folder access"
+msgstr "الوصول إلى مجلد اللعبة"
+
+#: src/text/install.rs
+msgid "Game folder access: {folders}"
+msgstr "الوصول إلى مجلد اللعبة: {folders}"
+
+#: src/text/install.rs
+msgid "Generals Online for Generals"
+msgstr "نسخة Generals Online للعبة Generals"
+
+#: src/text/install.rs
+msgid "Generals Online for Zero Hour"
+msgstr "نسخة Generals Online للعبة Zero Hour"
+
+#: src/text/install.rs
+msgid "Generals Online is in your Start menu."
+msgstr "أصبح Generals Online في قائمة ابدأ."
+
+#: src/text/install.rs ui/screens/options.slint
+msgid "Generals Online launcher"
+msgstr "مشغّل Generals Online"
+
+#: src/text/install.rs
+msgid "Generals folder is protected: INI fix skipped"
+msgstr "مجلد Generals محمي: تم تخطي إصلاح INI"
+
+#: src/text/install.rs
+msgid "Installing the Easy Anti-Cheat service…"
+msgstr "جارٍ تثبيت خدمة ⁦Easy Anti-Cheat⁩…"
+
+#: src/text/install.rs
+msgid "Installs a small Windows service."
+msgstr "يثبّت خدمة Windows صغيرة."
+
+#: src/text/install.rs
+msgid "Moves aside: {files}"
+msgstr "ينقل جانبًا: {files}"
+
+#: src/text/install.rs
+msgid "Moving mismatched INI files aside in the {game} folder…"
+msgstr "جارٍ نقل ملفات INI غير المطابقة جانبًا في مجلد {game}…"
+
+#: src/text/install.rs
+msgid "Opening the {game} folder for your account…"
+msgstr "جارٍ فتح مجلد {game} لحسابك…"
+
+#: src/text/install.rs
+msgid "Registering the launcher in Apps & features…"
+msgstr "جارٍ تسجيل المشغّل في التطبيقات والميزات…"
+
+#: src/text/install.rs
+msgid "Remove the old launcher"
+msgstr "إزالة المشغّل القديم"
+
+#: src/text/install.rs
+msgid "Removing the old launcher's files for all users…"
+msgstr "جارٍ إزالة ملفات المشغّل القديم لجميع المستخدمين…"
+
+#: src/text/install.rs
+msgid "Running the Microsoft installer…"
+msgstr "جارٍ تشغيل مثبّت Microsoft…"
+
+#: src/text/install.rs
+msgid "Saving your settings…"
+msgstr "جارٍ حفظ إعداداتك…"
+
+#: src/text/install.rs
+msgid "Select Try again. If it keeps failing, restart Windows and run setup again."
+msgstr "اختر «إعادة المحاولة». إذا استمر الفشل، فأعد تشغيل Windows وشغّل الإعداد مرة أخرى."
+
+#: src/text/install.rs
+msgid "Setup can't fix these. Verify the game files in Steam or the EA app."
+msgstr "لا يمكن لبرنامج الإعداد إصلاحها. تحقّق من ملفات اللعبة في Steam أو تطبيق EA."
+
+#: src/text/install.rs
+msgid "Setup is complete. The launcher installs the game files when you open it."
+msgstr "اكتمل الإعداد. يثبّت المشغّل ملفات اللعبة عند فتحه."
+
+#: src/text/install.rs ui/screens/installer.slint
+msgid "Skipped"
+msgstr "تم التخطي"
+
+#: src/text/install.rs
+msgid "The Visual C++ runtime could not be installed. The launcher offers to install it before you play."
+msgstr "تعذّر تثبيت بيئة تشغيل ⁦Visual C++⁩. سيعرض المشغّل تثبيتها قبل اللعب."
+
+#: src/text/install.rs
+msgid "Verifying and unpacking the download…"
+msgstr "جارٍ التحقق من التنزيل وفك ضغطه…"
+
+#: src/text/install.rs
+msgid "Zero Hour folder is protected: INI fix skipped"
+msgstr "مجلد Zero Hour محمي: تم تخطي إصلاح INI"
+
+#: src/text/install.rs
+msgid "{item} could not be installed: {message}"
+msgstr "تعذّر تثبيت {item}: {message}"
+
+#: src/text/labels.rs
+msgid "Could not verify"
+msgstr "تعذّر التحقق"
+
+#: src/text/labels.rs
+msgid "Game running"
+msgstr "اللعبة قيد التشغيل"
+
+#: src/text/labels.rs ui/screens/launcher.slint ui/screens/library.slint
+msgid "Play"
+msgstr "العب"
+
+#: src/text/labels.rs
+msgid "Restart Windows to finish {component} setup. EAC-protected play is unavailable until then."
+msgstr "أعد تشغيل Windows لإكمال إعداد {component}. اللعب بحماية EAC غير متاح حتى ذلك الحين."
+
+#: src/text/labels.rs
+msgid "Test data folder"
+msgstr "مجلد بيانات الاختبار"
+
+#: src/text/labels.rs
+msgid "Unrecognized"
+msgstr "غير معروف"
+
+#: src/text/launcher_banner.rs
+msgid "Checking launcher update {version}…"
+msgstr "جارٍ فحص تحديث المشغّل {version}…"
+
+#: src/text/launcher_banner.rs
+msgid "Close the game and try again."
+msgstr "أغلق اللعبة ثم حاول مرة أخرى."
+
+#: src/text/launcher_banner.rs
+msgid "Downloading launcher update {version} · {percent}%"
+msgstr "تنزيل تحديث المشغّل {version} · ⁦{percent}%⁩"
+
+#: src/text/launcher_banner.rs
+msgid "Launcher update {version} available"
+msgstr "يتوفر تحديث المشغّل {version}"
+
+#: src/text/launcher_banner.rs
+msgid "Restart now"
+msgstr "إعادة التشغيل الآن"
+
+#: src/text/launcher_banner.rs
+msgid "Something unexpected went wrong."
+msgstr "حدث خطأ غير متوقع."
+
+#: src/text/launcher_banner.rs
+msgid "The download did not finish."
+msgstr "لم يكتمل التنزيل."
+
+#: src/text/launcher_banner.rs
+msgid "The downloaded file failed the signature check."
+msgstr "لم يجتز الملف الذي تم تنزيله فحص التوقيع."
+
+#: src/text/launcher_banner.rs
+msgid "The launcher restarts in {seconds} s to finish its update"
+msgstr "يُعاد تشغيل المشغّل خلال {seconds} ث لإكمال تحديثه"
+
+#: src/text/launcher_banner.rs
+msgid "The launcher update failed."
+msgstr "فشل تحديث المشغّل."
+
+#: src/text/launcher_banner.rs
+msgid "The new launcher could not be saved to the disk."
+msgstr "تعذّر حفظ المشغّل الجديد على القرص."
+
+#: src/text/options_text.rs
+msgid "A game changed {keys} while this page was open. Apply again to overwrite them."
+msgstr "غيّرت لعبة {keys} بينما كانت هذه الصفحة مفتوحة. اضغط تطبيق مرة أخرى للكتابة فوقها."
+
+#: src/text/options_text.rs ui/screens/options.slint
+msgid "Audio"
+msgstr "الصوت"
+
+#: src/text/options_text.rs
+msgid "Community Data Patch does not match any published release"
+msgstr "⁦Community Data Patch⁩ لا يطابق أي إصدار منشور"
+
+#: src/text/options_text.rs
+msgid "Community Data Patch is missing"
+msgstr "⁦Community Data Patch⁩ غير موجود"
+
+#: src/text/options_text.rs
+msgid "Diagnostics cancelled."
+msgstr "أُلغي التشخيص."
+
+#: src/text/options_text.rs
+msgid "Diagnostics could not finish. Try again or ask for support."
+msgstr "تعذّر إكمال التشخيص. حاول مجددًا أو اطلب الدعم."
+
+#: src/text/options_text.rs ui/screens/options.slint
+msgid "Display"
+msgstr "العرض"
+
+#: src/text/options_text.rs ui/screens/options.slint
+msgid "Gameplay"
+msgstr "اللعب"
+
+#: src/text/options_text.rs
+msgid "Installed {n} Generals Online client again."
+msgid_plural "Installed {n} Generals Online clients again."
+msgstr[0] "عدد عملاء Generals Online الذين أُعيد تثبيتهم: {n}."
+msgstr[1] "عدد عملاء Generals Online الذين أُعيد تثبيتهم: {n}."
+msgstr[2] "عدد عملاء Generals Online الذين أُعيد تثبيتهم: {n}."
+msgstr[3] "عدد عملاء Generals Online الذين أُعيد تثبيتهم: {n}."
+msgstr[4] "عدد عملاء Generals Online الذين أُعيد تثبيتهم: {n}."
+msgstr[5] "عدد عملاء Generals Online الذين أُعيد تثبيتهم: {n}."
+
+#: src/text/options_text.rs
+msgid "Missing - repair required"
+msgstr "مفقود - الإصلاح مطلوب"
+
+#: src/text/options_text.rs
+msgid "No Generals Online client is installed, so no client was installed again."
+msgstr "لا يوجد عميل Generals Online مثبّت، لذا لم يُعَد تثبيت أي عميل."
+
+#: src/text/options_text.rs
+msgid "Present - not verified"
+msgstr "موجود - لم يُتحقق منه"
+
+#: src/text/options_text.rs
+msgid "Ready to check"
+msgstr "جاهز للفحص"
+
+#: src/text/options_text.rs
+msgid "Repair recommended: {issue}."
+msgstr "يُنصح بالإصلاح: {issue}."
+
+#: src/text/options_text.rs
+msgid "Running checks…"
+msgstr "جارٍ تشغيل الفحوصات…"
+
+#: src/text/options_text.rs
+msgid "Settings saved"
+msgstr "تم حفظ الإعدادات"
+
+#: src/text/options_text.rs ui/screens/options.slint
+msgid "Social"
+msgstr "الأصدقاء"
+
+#: src/text/options_text.rs
+msgid "The game is running. Close it to apply changes: it rewrites these files when it exits."
+msgstr "اللعبة قيد التشغيل. أغلقها لتطبيق التغييرات: فهي تعيد كتابة هذه الملفات عند الخروج."
+
+#: src/text/options_text.rs
+msgid "The repair stopped at {client}: {detail}"
+msgstr "توقف الإصلاح عند {client}: {detail}"
+
+#: src/text/options_text.rs
+msgid "The settings could not be saved. {error}"
+msgstr "تعذّر حفظ الإعدادات. {error}"
+
+#: src/text/options_text.rs
+msgid "Unrecognized - repair required"
+msgstr "غير معروف - الإصلاح مطلوب"
+
+#: src/text/options_text.rs
+msgid "settings.json could not be read. Defaults are staged: Apply replaces the file, Discard leaves it as it is."
+msgstr "تعذّرت قراءة settings.json. جُهّزت القيم الافتراضية: «تطبيق» يستبدل الملف و«تجاهل» يتركه كما هو."
+
+#: src/text/runtime.rs
+msgid "Administrator permission was declined. The game runtime was not installed."
+msgstr "رُفض إذن المسؤول. لم تُثبَّت بيئة تشغيل اللعبة."
+
+#: src/text/runtime.rs
+msgid "Another installation is running. Wait for it to finish, then try again."
+msgstr "يجري تثبيت آخر. انتظر حتى ينتهي ثم حاول مجددًا."
+
+#: src/text/runtime.rs
+msgid "Cancelled. The Visual C++ runtime was not installed."
+msgstr "أُلغي. لم تُثبَّت بيئة تشغيل ⁦Visual C++⁩."
+
+#: src/text/runtime.rs
+msgid "Checking the registry…"
+msgstr "جارٍ فحص السجل…"
+
+#: src/text/runtime.rs
+msgid "Close the game before installing the game runtime."
+msgstr "أغلق اللعبة قبل تثبيت بيئة تشغيل اللعبة."
+
+#: src/text/runtime.rs
+msgid "Downloading · {percent}%"
+msgstr "تنزيل · ⁦{percent}%⁩"
+
+#: src/text/runtime.rs
+msgid "Installed {version}"
+msgstr "الإصدار المثبّت: {version}"
+
+#: src/text/runtime.rs
+msgid "Microsoft Visual C++ runtime for Zero Hour."
+msgstr "بيئة تشغيل ⁦Microsoft Visual C++⁩ للعبة Zero Hour."
+
+#: src/text/runtime.rs
+msgid "Restart Windows to finish the Visual C++ runtime setup."
+msgstr "أعد تشغيل Windows لإكمال تثبيت بيئة تشغيل ⁦Visual C++⁩."
+
+#: src/text/runtime.rs
+msgid "Runtime setup failed"
+msgstr "فشل إعداد بيئة التشغيل"
+
+#: src/text/runtime.rs
+msgid "Runtime setup failed (exit code {code})"
+msgstr "فشل إعداد بيئة التشغيل (الرمز {code})"
+
+#: src/text/runtime.rs
+msgid "The Visual C++ runtime is up to date."
+msgstr "بيئة تشغيل ⁦Visual C++⁩ محدّثة."
+
+#: src/text/runtime.rs
+msgid "The game runtime could not be downloaded. Check your connection and try again."
+msgstr "تعذّر تنزيل بيئة تشغيل اللعبة. تحقق من الاتصال وحاول مجددًا."
+
+#: src/text/runtime.rs
+msgid "The game runtime download was damaged (size or checksum mismatch). Try again."
+msgstr "تنزيل بيئة تشغيل اللعبة تالف (عدم تطابق الحجم أو المجموع الاختباري). حاول مجددًا."
+
+#: src/text/runtime.rs
+msgid "The launcher is still getting ready. Try again in a moment."
+msgstr "لا يزال المشغّل قيد التجهيز. حاول مجددًا بعد لحظة."
+
+#: src/text/runtime.rs
+msgid "The runtime cannot be changed while the game runs or an update is being installed."
+msgstr "لا يمكن تغيير بيئة التشغيل أثناء تشغيل اللعبة أو تثبيت تحديث."
+
+#: src/text/runtime.rs
+msgid "Verifying…"
+msgstr "جارٍ التحقق…"
+
+#: src/text/runtime.rs
+msgid "Version {version} is older than the required {minimum}."
+msgstr "الإصدار {version} أقدم من المطلوب {minimum}."
+
+#: src/text/runtime.rs
+msgid "Waiting for permission"
+msgstr "بانتظار الإذن"
+
+#: src/text/runtime.rs
+msgid "Zero Hour needs the Microsoft Visual C++ runtime (x86)."
+msgstr "تحتاج Zero Hour إلى بيئة تشغيل ⁦Microsoft Visual C++⁩ (x86)."
+
+#: ui/app.slint
+msgid "A client folder move is running."
+msgstr "يجري نقل مجلد العميل."
+
+#: ui/app.slint
+msgid "A download is running."
+msgstr "يجري تنزيل."
+
+#: ui/app.slint ui/components/window.slint ui/screens/launcher.slint
+msgid "Close"
+msgstr "إغلاق"
+
+#: ui/app.slint
+msgid "Close anyway? It continues the next time you open the launcher."
+msgstr "هل تريد الإغلاق على أي حال؟ سيستمر عند فتح المشغّل في المرة القادمة."
+
+#: ui/app.slint
+msgid "Close anyway? The download stops and does not continue by itself."
+msgstr "هل تريد الإغلاق على أي حال؟ سيتوقف التنزيل ولن يستمر من تلقاء نفسه."
+
+#: ui/app.slint
+msgid "Compatibility settings for all users"
+msgstr "إعدادات التوافق لجميع المستخدمين"
+
+#: ui/app.slint
+msgid "Keep open"
+msgstr "إبقاء مفتوحًا"
+
+#: ui/app.slint
+msgid "Repair (requires administrator)"
+msgstr "إصلاح (يتطلب صلاحيات المسؤول)"
+
+#: ui/app.slint ui/screens/options.slint
+msgid "Repairing…"
+msgstr "جارٍ الإصلاح…"
+
+#: ui/app.slint
+msgid "Start the game offline instead?"
+msgstr "هل تريد تشغيل اللعبة دون اتصال بدلًا من ذلك؟"
+
+#: ui/app.slint ui/screens/workbench.slint
+msgid "Workbench"
+msgstr "ورشة العمل"
+
+#: ui/components/window.slint
+msgid "Minimise"
+msgstr "تصغير"
+
+#: ui/screens/installer.slint
+msgid "Admin"
+msgstr "المسؤول"
+
+#: ui/screens/installer.slint
+msgid "Administrator permission was declined. Nothing was installed or changed."
+msgstr "رُفض إذن المسؤول. لم يُثبَّت أو يُغيَّر أي شيء."
+
+#: ui/screens/installer.slint
+msgid "Agreement"
+msgstr "الاتفاقية"
+
+#: ui/screens/installer.slint ui/screens/options.slint
+msgid "Anti-cheat"
+msgstr "مكافحة الغش"
+
+#: ui/screens/installer.slint
+msgid "Back"
+msgstr "رجوع"
+
+#: ui/screens/installer.slint
+msgid "Both games will be set up."
+msgstr "سيتم إعداد اللعبتين كلتيهما."
+
+#: ui/screens/installer.slint
+msgid "Browse…"
+msgstr "استعراض…"
+
+#: ui/screens/installer.slint
+msgid "Built into the game client. Nothing extra to install."
+msgstr "مدمج في عميل اللعبة. لا حاجة لتثبيت أي شيء إضافي."
+
+#: ui/screens/installer.slint
+msgid "CHOOSE YOUR ANTI-CHEAT"
+msgstr "اختر نظام مكافحة الغش"
+
+#: ui/screens/installer.slint
+msgid "Change folder…"
+msgstr "تغيير المجلد…"
+
+#: ui/screens/installer.slint ui/screens/options.slint
+msgid "Change…"
+msgstr "تغيير…"
+
+#: ui/screens/installer.slint ui/screens/options.slint
+msgid "Connects you through Epic's relay when a direct connection to another player fails."
+msgstr "يوصلك عبر خادم الترحيل من Epic عندما يتعذّر الاتصال المباشر بلاعب آخر."
+
+#: ui/screens/installer.slint
+msgid "Continue"
+msgstr "متابعة"
+
+#: ui/screens/installer.slint
+msgid "Desktop shortcut"
+msgstr "اختصار على سطح المكتب"
+
+#: ui/screens/installer.slint
+msgid "Detected"
+msgstr "مُكتشفة"
+
+#: ui/screens/installer.slint
+msgid "Epic's anti-cheat service. Installs a small Windows service."
+msgstr "خدمة مكافحة الغش من Epic. تثبّت خدمة Windows صغيرة."
+
+#: ui/screens/installer.slint
+msgid "Exit"
+msgstr "خروج"
+
+#: ui/screens/installer.slint
+msgid "FIND YOUR GAMES"
+msgstr "اعثر على ألعابك"
+
+#: ui/screens/installer.slint
+msgid "Game settings"
+msgstr "إعدادات اللعبة"
+
+#: ui/screens/installer.slint ui/screens/launcher.slint
+msgid "Games"
+msgstr "الألعاب"
+
+#: ui/screens/installer.slint
+msgid "Generals Online Setup"
+msgstr "إعداد Generals Online"
+
+#: ui/screens/installer.slint
+msgid "Generals Online client folder: {}"
+msgstr "مجلد عميل Generals Online: {}"
+
+#: ui/screens/installer.slint
+msgid "Generals Online is a community project. It is not affiliated with or endorsed by Electronic Arts."
+msgstr "Generals Online مشروع مجتمعي، وليس تابعًا لشركة Electronic Arts ولا معتمدًا منها."
+
+#: ui/screens/installer.slint
+msgid "Generals Online runs on your own copies of the games."
+msgstr "يعمل Generals Online على نسخك الخاصة من الألعاب."
+
+#: ui/screens/installer.slint
+msgid "Generals Online runs on your own copies of the games. Pick the folder of each game you have."
+msgstr "يعمل Generals Online على نسخك الخاصة من الألعاب. اختر مجلد كل لعبة لديك."
+
+#: ui/screens/installer.slint
+msgid "Generals will be set up."
+msgstr "سيتم إعداد Generals."
+
+#: ui/screens/installer.slint
+msgid "Get started"
+msgstr "ابدأ"
+
+#: ui/screens/installer.slint
+msgid "Helps fix crashes in the launcher and the game. No account name is sent."
+msgstr "يساعد على إصلاح أعطال المشغّل واللعبة. لا يُرسَل اسم حسابك."
+
+#: ui/screens/installer.slint
+msgid "I have read and accept the License Agreement"
+msgstr "لقد قرأت اتفاقية الترخيص وأوافق عليها"
+
+#: ui/screens/installer.slint
+msgid "INSTALLING…"
+msgstr "جارٍ التثبيت…"
+
+#: ui/screens/installer.slint
+msgid "LICENSE AGREEMENT"
+msgstr "اتفاقية الترخيص"
+
+#: ui/screens/installer.slint ui/screens/options.slint
+msgid "Language"
+msgstr "اللغة"
+
+#: ui/screens/installer.slint
+msgid "Launcher {}"
+msgstr "المشغّل {}"
+
+#: ui/screens/installer.slint
+msgid "Moving the Generals Online client folder…"
+msgstr "جارٍ نقل مجلد عميل Generals Online…"
+
+#: ui/screens/installer.slint
+msgid "Next"
+msgstr "التالي"
+
+#: ui/screens/installer.slint
+msgid "No folder yet"
+msgstr "لا يوجد مجلد بعد"
+
+#: ui/screens/installer.slint
+msgid "Not found"
+msgstr "لم يُعثر عليها"
+
+#: ui/screens/installer.slint
+msgid "Nothing on your PC has changed yet."
+msgstr "لم يتغيّر شيء على جهازك بعد."
+
+#: ui/screens/installer.slint
+msgid "Online games need one. You can change it later in Options."
+msgstr "الألعاب عبر الإنترنت تحتاج إلى واحد. يمكنك تغييره لاحقًا من الإعدادات."
+
+#: ui/screens/installer.slint
+msgid "Open Generals Online"
+msgstr "فتح Generals Online"
+
+#: ui/screens/installer.slint
+msgid "Open source · GPL v3"
+msgstr "مفتوح المصدر · GPL v3"
+
+#: ui/screens/installer.slint ui/screens/launcher.slint
+msgid "Options"
+msgstr "الإعدادات"
+
+#: ui/screens/installer.slint
+msgid "Pick at least one game folder to continue."
+msgstr "اختر مجلد لعبة واحدًا على الأقل للمتابعة."
+
+#: ui/screens/installer.slint
+msgid "Pick the folder that contains generals.exe."
+msgstr "اختر المجلد الذي يحتوي على ⁦generals.exe⁩."
+
+#: ui/screens/installer.slint
+msgid "Please read it. You need to accept it to install."
+msgstr "يرجى قراءتها. يجب قبولها للتثبيت."
+
+#: ui/screens/installer.slint
+msgid "Privacy Policy"
+msgstr "سياسة الخصوصية"
+
+#: ui/screens/installer.slint
+msgid "Proprietary license · needs administrator"
+msgstr "ترخيص احتكاري · يتطلب صلاحيات المسؤول"
+
+#: ui/screens/installer.slint
+msgid "READY TO INSTALL"
+msgstr "جاهز للتثبيت"
+
+#: ui/screens/installer.slint
+msgid "READY TO UPGRADE"
+msgstr "جاهز للترقية"
+
+#: ui/screens/installer.slint
+msgid "Ranked matchmaking, lobbies and a maintained game client for Generals and Zero Hour. Setup takes about a minute."
+msgstr "مباريات مصنّفة وردهات وعميل لعبة محدَّث لـ Generals وZero Hour. يستغرق الإعداد نحو دقيقة."
+
+#: ui/screens/installer.slint
+msgid "Recommended"
+msgstr "موصى به"
+
+#: ui/screens/installer.slint
+msgid "Restart Windows before you play online: an installer asked for it."
+msgstr "أعد تشغيل Windows قبل اللعب عبر الإنترنت: طلب ذلك أحد برامج التثبيت."
+
+#: ui/screens/installer.slint
+msgid "Rules"
+msgstr "القواعد"
+
+#: ui/screens/installer.slint
+msgid "SETUP COULDN'T INSTALL"
+msgstr "تعذّر التثبيت"
+
+#: ui/screens/installer.slint
+msgid "Send crash reports"
+msgstr "إرسال تقارير الأعطال"
+
+#: ui/screens/installer.slint
+msgid "Set up"
+msgstr "تم الإعداد"
+
+#: ui/screens/installer.slint
+msgid "Set up this game"
+msgstr "إعداد هذه اللعبة"
+
+#: ui/screens/installer.slint
+msgid "Setup progress"
+msgstr "تقدّم الإعداد"
+
+#: ui/screens/installer.slint
+msgid "Setup stops after the current item."
+msgstr "سيتوقف الإعداد بعد العنصر الحالي."
+
+#: ui/screens/installer.slint
+msgid "Setup will replace the old launcher with the new one."
+msgstr "سيستبدل برنامج الإعداد المشغّل القديم بالمشغّل الجديد."
+
+#: ui/screens/installer.slint
+msgid "Some INI files could not be moved aside, so the game may still report an INI mismatch."
+msgstr "تعذر نقل بعض ملفات INI جانبًا، لذا قد تستمر اللعبة في الإبلاغ عن عدم تطابق INI."
+
+#: ui/screens/installer.slint
+msgid "Start menu shortcut"
+msgstr "اختصار في قائمة ابدأ"
+
+#: ui/screens/installer.slint
+msgid "The new launcher replaces the old one. Your games, settings and anti-cheat choice stay as they are."
+msgstr "يحلّ المشغّل الجديد محل القديم. تبقى ألعابك وإعداداتك واختيارك لمكافحة الغش كما هي."
+
+#: ui/screens/installer.slint
+msgid "Try again"
+msgstr "إعادة المحاولة"
+
+#: ui/screens/installer.slint
+msgid "UPGRADE GENERALS ONLINE"
+msgstr "ترقية GENERALS ONLINE"
+
+#: ui/screens/installer.slint
+msgid "Upgrade"
+msgstr "ترقية"
+
+#: ui/screens/installer.slint
+msgid "Use the folder we found"
+msgstr "استخدام المجلد الذي وجدناه"
+
+#: ui/screens/installer.slint
+msgid "WE FOUND YOUR GAMES"
+msgstr "وجدنا ألعابك"
+
+#: ui/screens/installer.slint
+msgid "WELCOME TO GENERALS ONLINE"
+msgstr "مرحبًا بك في GENERALS ONLINE"
+
+#: ui/screens/installer.slint
+msgid "Welcome"
+msgstr "مرحبًا"
+
+#: ui/screens/installer.slint
+msgid "What setup will do"
+msgstr "ما سيفعله برنامج الإعداد"
+
+#: ui/screens/installer.slint
+msgid "Windows asks for administrator permission once"
+msgstr "سيطلب Windows صلاحيات المسؤول مرة واحدة"
+
+#: ui/screens/installer.slint
+msgid "YOU'RE READY TO PLAY"
+msgstr "أنت جاهز للعب"
+
+#: ui/screens/installer.slint
+msgid "Zero Hour will be set up."
+msgstr "سيتم إعداد Zero Hour."
+
+#: ui/screens/installer.slint
+msgctxt "setup step"
+msgid "Upgrade"
+msgstr "الترقية"
+
+#: ui/screens/launcher.slint
+msgid "All patch notes"
+msgstr "كل ملاحظات التحديثات"
+
+#: ui/screens/launcher.slint
+msgid "Changed"
+msgstr "تغيير"
+
+#: ui/screens/launcher.slint
+msgid "Coming soon"
+msgstr "قريبًا"
+
+#: ui/screens/launcher.slint
+msgid "Discord"
+msgstr "Discord"
+
+#: ui/screens/launcher.slint
+msgid "Downloads and installs in progress"
+msgstr "التنزيلات والتثبيتات الجارية"
+
+#: ui/screens/launcher.slint
+msgid "Fixed"
+msgstr "إصلاح"
+
+#: ui/screens/launcher.slint
+msgid "Game client"
+msgstr "عميل اللعبة"
+
+#: ui/screens/launcher.slint
+msgid "Generals Online is coming to Command & Conquer Generals. Zero Hour is ready to play now."
+msgstr "⁦Generals Online⁩ قادم إلى ⁦Command & Conquer Generals⁩. يمكنك لعب Zero Hour الآن."
+
+#: ui/screens/launcher.slint
+msgid "Go to Zero Hour"
+msgstr "الانتقال إلى Zero Hour"
+
+#: ui/screens/launcher.slint
+msgid "Improved"
+msgstr "تحسين"
+
+#: ui/screens/launcher.slint
+msgid "Join us on Discord"
+msgstr "انضم إلينا على Discord"
+
+#: ui/screens/launcher.slint ui/screens/library.slint
+msgid "Maps"
+msgstr "الخرائط"
+
+#: ui/screens/launcher.slint
+msgid "New"
+msgstr "جديد"
+
+#: ui/screens/launcher.slint
+msgid "Nothing is running."
+msgstr "لا شيء قيد التنفيذ."
+
+#: ui/screens/launcher.slint
+msgid "Pages"
+msgstr "الصفحات"
+
+#: ui/screens/launcher.slint
+msgid "Patch notes"
+msgstr "ملاحظات التحديث"
+
+#: ui/screens/launcher.slint ui/screens/library.slint ui/screens/settings-tabs.slint
+msgid "Replays"
+msgstr "الإعادات"
+
+#: ui/screens/launcher.slint
+msgid "Settings for Generals and Zero Hour"
+msgstr "إعدادات Generals و Zero Hour"
+
+#: ui/screens/launcher.slint
+msgid "Tasks"
+msgstr "المهام"
+
+#: ui/screens/launcher.slint
+msgid "What's new in {}"
+msgstr "الجديد في {}"
+
+#: ui/screens/launcher.slint
+msgid "online"
+msgstr "متصل"
+
+#: ui/screens/launcher.slint
+msgid "open lobby"
+msgid_plural "open lobbies"
+msgstr[0] "ردهات مفتوحة"
+msgstr[1] "ردهة مفتوحة"
+msgstr[2] "ردهتان مفتوحتان"
+msgstr[3] "ردهات مفتوحة"
+msgstr[4] "ردهة مفتوحة"
+msgstr[5] "ردهة مفتوحة"
+
+#: ui/screens/library.slint
+msgid "Add"
+msgstr "إضافة"
+
+#: ui/screens/library.slint
+msgid "Add maps"
+msgstr "إضافة خرائط"
+
+#: ui/screens/library.slint
+msgid "Add replays"
+msgstr "إضافة إعادات"
+
+#: ui/screens/library.slint
+msgid "All maps"
+msgstr "كل الخرائط"
+
+#: ui/screens/library.slint
+msgid "Any client"
+msgstr "أي عميل"
+
+#: ui/screens/library.slint
+msgid "Any players"
+msgstr "أي عدد من اللاعبين"
+
+#: ui/screens/library.slint
+msgid "Any time"
+msgstr "أي وقت"
+
+#: ui/screens/library.slint
+msgid "Apply to all {}"
+msgstr "تطبيق على الكل {}"
+
+#: ui/screens/library.slint
+msgid "By name"
+msgstr "حسب الاسم"
+
+#: ui/screens/library.slint ui/screens/settings-tabs.slint
+msgid "Custom"
+msgstr "مخصص"
+
+#: ui/screens/library.slint ui/screens/workbench.slint
+msgid "Delete"
+msgstr "حذف"
+
+#: ui/screens/library.slint
+msgid "Delete “{}”? It goes to the Recycle Bin."
+msgstr "حذف «{}»؟ سيُنقل إلى سلة المحذوفات."
+
+#: ui/screens/library.slint
+msgid "Drop replays or maps to add them"
+msgstr "أفلت الإعادات أو الخرائط هنا لإضافتها"
+
+#: ui/screens/library.slint
+msgid "Keep both"
+msgstr "الاحتفاظ بالاثنين"
+
+#: ui/screens/library.slint
+msgid "Last 30 days"
+msgstr "آخر 30 يومًا"
+
+#: ui/screens/library.slint
+msgid "Last 7 days"
+msgstr "آخر 7 أيام"
+
+#: ui/screens/library.slint
+msgid "Loading…"
+msgstr "جارٍ التحميل…"
+
+#: ui/screens/library.slint
+msgid "Most players"
+msgstr "الأكثر لاعبين"
+
+#: ui/screens/library.slint
+msgid "Newest first"
+msgstr "الأحدث أولًا"
+
+#: ui/screens/library.slint
+msgid "No maps found."
+msgstr "لم يتم العثور على خرائط."
+
+#: ui/screens/library.slint
+msgid "No replays yet. The game saves one after every match."
+msgstr "لا توجد إعادات بعد. تحفظ اللعبة إعادة بعد كل مباراة."
+
+#: ui/screens/library.slint
+msgid "Nothing matches the search and the filters."
+msgstr "لا شيء يطابق البحث والمرشحات."
+
+#: ui/screens/library.slint
+msgid "Oldest first"
+msgstr "الأقدم أولًا"
+
+#: ui/screens/library.slint
+msgid "Open folder"
+msgstr "فتح المجلد"
+
+#: ui/screens/library.slint
+msgid "Plays here"
+msgstr "تُشغَّل هنا"
+
+#: ui/screens/library.slint
+msgid "Replace"
+msgstr "استبدال"
+
+#: ui/screens/library.slint
+msgid "Search maps"
+msgstr "البحث في الخرائط"
+
+#: ui/screens/library.slint
+msgid "Search name, player or map"
+msgstr "ابحث عن اسم أو لاعب أو خريطة"
+
+#: ui/screens/library.slint
+msgid "Skip"
+msgstr "تخطي"
+
+#: ui/screens/library.slint
+msgid "{n} map"
+msgid_plural "{n} maps"
+msgstr[0] "لا خرائط"
+msgstr[1] "خريطة واحدة"
+msgstr[2] "خريطتان"
+msgstr[3] "{n} خرائط"
+msgstr[4] "{n} خريطة"
+msgstr[5] "{n} خريطة"
+
+#: ui/screens/library.slint
+msgid "{n} replay"
+msgid_plural "{n} replays"
+msgstr[0] "لا إعادات"
+msgstr[1] "إعادة واحدة"
+msgstr[2] "إعادتان"
+msgstr[3] "{n} إعادات"
+msgstr[4] "{n} إعادة"
+msgstr[5] "{n} إعادة"
+
+#: ui/screens/library.slint
+msgid "{} of {}"
+msgstr "{} من {}"
+
+#: ui/screens/options.slint
+msgid "About"
+msgstr "حول"
+
+#: ui/screens/options.slint
+msgid "All games and channels"
+msgstr "كل الألعاب والقنوات"
+
+#: ui/screens/options.slint
+msgid "Always on with Easy Anti-Cheat."
+msgstr "مُفعّل دائمًا مع Easy Anti-Cheat."
+
+#: ui/screens/options.slint
+msgid "Anti-cheat service"
+msgstr "خدمة مكافحة الغش"
+
+#: ui/screens/options.slint
+msgid "Applies immediately and is saved for this launcher"
+msgstr "يُطبَّق فورًا ويُحفظ لهذا المشغّل"
+
+#: ui/screens/options.slint
+msgid "Apply"
+msgstr "تطبيق"
+
+#: ui/screens/options.slint
+msgid "Automatically update the game"
+msgstr "تحديث اللعبة تلقائيًا"
+
+#: ui/screens/options.slint
+msgid "Back to About"
+msgstr "العودة إلى «حول»"
+
+#: ui/screens/options.slint
+msgid "Check files"
+msgstr "فحص الملفات"
+
+#: ui/screens/options.slint
+msgid "Close the game to change the folders."
+msgstr "أغلق اللعبة لتغيير المجلدات."
+
+#: ui/screens/options.slint
+msgid "Close the game to check or fix its files."
+msgstr "أغلق اللعبة لفحص ملفاتها أو إصلاحها."
+
+#: ui/screens/options.slint
+msgid "Close the game to repair or install."
+msgstr "أغلق اللعبة للإصلاح أو التثبيت."
+
+#: ui/screens/options.slint
+msgid "Community patch"
+msgstr "Community patch"
+
+#: ui/screens/options.slint
+msgid "Community-maintained bug fixes and multiplayer balance updates. Every profile loads it unless the profile turns it off in the Workbench."
+msgstr "إصلاحات للأخطاء وتحديثات لتوازن اللعب الجماعي يصونها المجتمع. يحمّله كل ملف تعريف ما لم يوقفه الملف في ورشة العمل."
+
+#: ui/screens/options.slint
+msgid "Discard"
+msgstr "تجاهل"
+
+#: ui/screens/options.slint
+msgid "Discard and close"
+msgstr "تجاهل وإغلاق"
+
+#: ui/screens/options.slint
+msgid "Discard and leave"
+msgstr "تجاهل ومغادرة"
+
+#: ui/screens/options.slint
+msgid "Discard unapplied changes on all pages ({})? Saved settings stay as they are."
+msgstr "تجاهل التغييرات غير المطبّقة في كل الصفحات ({})؟ تبقى الإعدادات المحفوظة كما هي."
+
+#: ui/screens/options.slint
+msgid "Epic Games, Inc. · for Easy Anti-Cheat and EOS P2P · third-party notices"
+msgstr "Epic Games, Inc. · لـ Easy Anti-Cheat وEOS P2P · إشعارات البرامج الخارجية"
+
+#: ui/screens/options.slint
+msgid "Fix files"
+msgstr "إصلاح الملفات"
+
+#: ui/screens/options.slint
+msgid "GNU General Public License, version 3"
+msgstr "رخصة GNU العمومية، الإصدار 3"
+
+#: ui/screens/options.slint
+msgid "Game files"
+msgstr "ملفات اللعبة"
+
+#: ui/screens/options.slint
+msgid "Generals Online client folder"
+msgstr "مجلد عميل Generals Online"
+
+#: ui/screens/options.slint
+msgid "Generals Online is free software: you may share and change it under the GPL. It comes without any warranty."
+msgstr "Generals Online برنامج حر: يمكنك مشاركته وتعديله وفق رخصة GPL. ويُقدَّم دون أي ضمان."
+
+#: ui/screens/options.slint
+msgid "Generals Online is not made or endorsed by Electronic Arts. Command & Conquer, Generals and Zero Hour are trademarks of Electronic Arts Inc."
+msgstr "لا تُطوِّر Electronic Arts لعبة Generals Online ولا تؤيدها. Command & Conquer وGenerals وZero Hour علامات تجارية لشركة Electronic Arts Inc."
+
+#: ui/screens/options.slint
+msgid "Generate support bundle"
+msgstr "إنشاء حزمة الدعم"
+
+#: ui/screens/options.slint
+msgid "IBM Corp. · the interface typeface, with IBM Plex Sans Arabic · SIL Open Font License 1.1"
+msgstr "IBM Corp. · خط الواجهة، مع IBM Plex Sans Arabic · SIL Open Font License 1.1"
+
+#: ui/screens/options.slint
+msgid "Installed version"
+msgstr "الإصدار المثبّت"
+
+#: ui/screens/options.slint
+msgid "Installs a new Generals Online release as soon as it is found, never while you play"
+msgstr "يثبّت إصدارًا جديدًا من Generals Online فور العثور عليه، ولا يفعل ذلك أثناء اللعب أبدًا"
+
+#: ui/screens/options.slint
+msgid "Installs the Generals Online clients again and adds the anti-cheat and Visual C++ when they are missing."
+msgstr "يعيد تثبيت عملاء Generals Online ويضيف مكافحة الغش وVisual C++ عند غيابهما."
+
+#: ui/screens/options.slint
+msgid "Interface language"
+msgstr "لغة الواجهة"
+
+#: ui/screens/options.slint
+msgid "Keep editing"
+msgstr "متابعة التعديل"
+
+#: ui/screens/options.slint
+msgid "Latest release"
+msgstr "آخر إصدار"
+
+#: ui/screens/options.slint
+msgid "Launcher"
+msgstr "المشغّل"
+
+#: ui/screens/options.slint
+msgid "License"
+msgstr "الترخيص"
+
+#: ui/screens/options.slint
+msgid "Live status"
+msgstr "الحالة المباشرة"
+
+#: ui/screens/options.slint
+msgid "Lucide Icons and Contributors · ISC License"
+msgstr "Lucide Icons والمساهمون · رخصة ISC"
+
+#: ui/screens/options.slint
+msgid "Moving…"
+msgstr "جارٍ النقل…"
+
+#: ui/screens/options.slint
+msgid "Network connection"
+msgstr "اتصال الشبكة"
+
+#: ui/screens/options.slint
+msgid "Not set up"
+msgstr "غير مُعد"
+
+#: ui/screens/options.slint
+msgid "Online"
+msgstr "عبر الإنترنت"
+
+#: ui/screens/options.slint
+msgid "Open"
+msgstr "فتح"
+
+#: ui/screens/options.slint
+msgid "Open install folder"
+msgstr "فتح مجلد التثبيت"
+
+#: ui/screens/options.slint
+msgid "Original game folder"
+msgstr "مجلد اللعبة الأصلية"
+
+#: ui/screens/options.slint
+msgid "Provider"
+msgstr "المزوّد"
+
+#: ui/screens/options.slint
+msgid "Release notes"
+msgstr "ملاحظات الإصدار"
+
+#: ui/screens/options.slint
+msgid "Report a problem"
+msgstr "الإبلاغ عن مشكلة"
+
+#: ui/screens/options.slint
+msgid "Reset"
+msgstr "إعادة ضبط"
+
+#: ui/screens/options.slint
+msgid "Reset all pages"
+msgstr "إعادة ضبط كل الصفحات"
+
+#: ui/screens/options.slint
+msgid "Reset all pages to defaults? Nothing is saved until you apply. You can undo the latest reset."
+msgstr "إعادة ضبط كل الصفحات إلى الافتراضي؟ لا يُحفظ شيء حتى تضغط «تطبيق». يمكنك التراجع عن آخر إعادة ضبط."
+
+#: ui/screens/options.slint
+msgid "Reset to defaults"
+msgstr "إعادة الضبط الافتراضي"
+
+#: ui/screens/options.slint
+msgid "Reset {} to defaults"
+msgstr "إعادة ضبط «{}» إلى الافتراضي"
+
+#: ui/screens/options.slint
+msgid "Reset {} to defaults? Nothing is saved until you apply. You can undo the latest reset."
+msgstr "إعادة ضبط «{}» إلى الافتراضي؟ لا يُحفظ شيء حتى تضغط «تطبيق». يمكنك التراجع عن آخر إعادة ضبط."
+
+#: ui/screens/options.slint
+msgid "Run again"
+msgstr "تشغيل مجددًا"
+
+#: ui/screens/options.slint
+msgid "Run diagnostics"
+msgstr "تشغيل التشخيص"
+
+#: ui/screens/options.slint
+msgid "Rust packages"
+msgstr "حزم Rust"
+
+#: ui/screens/options.slint
+msgid "Saving…"
+msgstr "جارٍ الحفظ…"
+
+#: ui/screens/options.slint
+msgid "Send the support bundle when you ask for help. It holds the check results, the launcher and game logs with user names hidden, and the newest crash dumps."
+msgstr "أرسل حزمة الدعم عند طلب المساعدة. تحتوي على نتائج الفحص وسجلات المشغّل واللعبة مع إخفاء أسماء المستخدمين وأحدث ملفات تفريغ الأعطال."
+
+#: ui/screens/options.slint
+msgid "Source code"
+msgstr "الشيفرة المصدرية"
+
+#: ui/screens/options.slint
+msgid "Stay"
+msgstr "البقاء"
+
+#: ui/screens/options.slint
+msgid "Storage"
+msgstr "التخزين"
+
+#: ui/screens/options.slint
+msgid "Third-party software"
+msgstr "برامج من جهات خارجية"
+
+#: ui/screens/options.slint
+msgid "Troubleshooting"
+msgstr "استكشاف الأخطاء"
+
+#: ui/screens/options.slint
+msgid "Unapplied changes: {}"
+msgstr "تغييرات غير مطبّقة: {}"
+
+#: ui/screens/options.slint
+msgid "Undo fix"
+msgstr "التراجع عن الإصلاح"
+
+#: ui/screens/options.slint
+msgid "Undo last reset"
+msgstr "التراجع عن آخر إعادة ضبط"
+
+#: ui/screens/options.slint
+msgid "Updates"
+msgstr "التحديثات"
+
+#: ui/screens/options.slint
+msgid "Use detected"
+msgstr "استخدام المُكتشف"
+
+#: ui/screens/options.slint
+msgid "Used when the game starts online; applies at the next launch"
+msgstr "يُستخدم عند تشغيل اللعبة عبر الإنترنت؛ يُطبَّق في التشغيل التالي"
+
+#: ui/screens/options.slint
+msgid "User data folder"
+msgstr "مجلد بيانات المستخدم"
+
+#: ui/screens/options.slint
+msgid "Valve Corporation · in the game client · BSD 3-Clause License"
+msgstr "Valve Corporation · في عميل اللعبة · رخصة BSD 3-Clause"
+
+#: ui/screens/options.slint
+msgid "Version"
+msgstr "الإصدار"
+
+#: ui/screens/options.slint
+msgid "View"
+msgstr "عرض"
+
+#: ui/screens/options.slint
+msgid "View the license of {}"
+msgstr "عرض ترخيص {}"
+
+#: ui/screens/options.slint
+msgid "Visual C++ runtime (x86)"
+msgstr "بيئة تشغيل ⁦Visual C++⁩ (x86)"
+
+#: ui/screens/options.slint
+msgid "You have unapplied changes in: {}. Discard them and close the launcher?"
+msgstr "لديك تغييرات غير مطبّقة في: {}. تجاهلها وإغلاق المشغّل؟"
+
+#: ui/screens/options.slint
+msgid "You have unapplied changes in: {}. Discard them and return to the launcher?"
+msgstr "لديك تغييرات غير مطبّقة في: {}. تجاهلها والعودة إلى المشغّل؟"
+
+#: ui/screens/options.slint
+msgid "Zero Hour and Generals, both channels"
+msgstr "Zero Hour و Generals، القناتان"
+
+#: ui/screens/options.slint
+msgid "{} open-source packages built into the launcher"
+msgstr "حزم مفتوحة المصدر مضمّنة في المشغّل: {}"
+
+#: ui/screens/settings-tabs.slint
+msgid "-100 keeps automatic resolution scaling"
+msgstr "القيمة -100 تُبقي تحجيم الدقة تلقائيًا"
+
+#: ui/screens/settings-tabs.slint
+msgid "2D shadows"
+msgstr "ظلال ثنائية الأبعاد"
+
+#: ui/screens/settings-tabs.slint
+msgid "2x MSAA"
+msgstr "MSAA 2x"
+
+#: ui/screens/settings-tabs.slint
+msgid "3D shadows"
+msgstr "ظلال ثلاثية الأبعاد"
+
+#: ui/screens/settings-tabs.slint
+msgid "4x MSAA"
+msgstr "MSAA 4x"
+
+#: ui/screens/settings-tabs.slint
+msgid "8x MSAA"
+msgstr "MSAA 8x"
+
+#: ui/screens/settings-tabs.slint
+msgid "Adds +income/min beside cash while observing"
+msgstr "يعرض الدخل في الدقيقة بجانب المال أثناء المشاهدة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Alternate mouse setup"
+msgstr "إعداد الفأرة البديل"
+
+#: ui/screens/settings-tabs.slint
+msgid "Anti-aliasing"
+msgstr "تنعيم الحواف"
+
+#: ui/screens/settings-tabs.slint
+msgid "Applies on the next launch"
+msgstr "يُطبَّق عند التشغيل التالي"
+
+#: ui/screens/settings-tabs.slint
+msgid "Applies only while you are the lobby host"
+msgstr "يعمل فقط عندما تكون مضيف الردهة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Archive replays"
+msgstr "أرشفة الإعادات"
+
+#: ui/screens/settings-tabs.slint
+msgid "Blends water into shorelines"
+msgstr "يمزج الماء مع الشواطئ"
+
+#: ui/screens/settings-tabs.slint
+msgid "Brightness"
+msgstr "السطوع"
+
+#: ui/screens/settings-tabs.slint
+msgid "Camera height"
+msgstr "ارتفاع الكاميرا"
+
+#: ui/screens/settings-tabs.slint
+msgid "Camera movement"
+msgstr "حركة الكاميرا"
+
+#: ui/screens/settings-tabs.slint
+msgid "Caps the frame rate at the value below"
+msgstr "يحدّ معدل الإطارات بالقيمة أدناه"
+
+#: ui/screens/settings-tabs.slint
+msgid "Chat"
+msgstr "الدردشة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Chat filter"
+msgstr "مرشح الدردشة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Chat message duration"
+msgstr "مدة رسائل الدردشة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Choose a preset, or Custom to edit options below"
+msgstr "اختر إعدادًا جاهزًا أو «مخصص» لتعديل الخيارات أدناه"
+
+#: ui/screens/settings-tabs.slint
+msgid "Cloud shadows"
+msgstr "ظلال السحب"
+
+#: ui/screens/settings-tabs.slint
+msgid "Cloud shadows moving across the terrain"
+msgstr "ظلال السحب تتحرك فوق التضاريس"
+
+#: ui/screens/settings-tabs.slint
+msgid "Combat, unit, interface and environment sounds"
+msgstr "أصوات القتال والوحدات والواجهة والبيئة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Controls"
+msgstr "التحكم"
+
+#: ui/screens/settings-tabs.slint
+msgid "Detail profile"
+msgstr "مستوى التفاصيل"
+
+#: ui/screens/settings-tabs.slint
+msgid "Double click guard"
+msgstr "الحراسة بنقرة مزدوجة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Draws trees, shrubs and map props"
+msgstr "يعرض الأشجار والشجيرات وعناصر الخريطة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Dynamic level of detail"
+msgstr "مستوى التفاصيل الديناميكي"
+
+#: ui/screens/settings-tabs.slint
+msgid "Effects"
+msgstr "التأثيرات"
+
+#: ui/screens/settings-tabs.slint
+msgid "Enable player observer overlay"
+msgstr "تفعيل واجهة المراقب"
+
+#: ui/screens/settings-tabs.slint
+msgid "Extra animations"
+msgstr "رسوم متحركة إضافية"
+
+#: ui/screens/settings-tabs.slint
+msgid "Extra ground lighting"
+msgstr "إضاءة إضافية للأرض"
+
+#: ui/screens/settings-tabs.slint
+msgid "Extreme only"
+msgstr "الشديدة فقط"
+
+#: ui/screens/settings-tabs.slint
+msgid "Frame rate"
+msgstr "معدل الإطارات"
+
+#: ui/screens/settings-tabs.slint
+msgid "Frame-rate font size"
+msgstr "حجم خط معدل الإطارات"
+
+#: ui/screens/settings-tabs.slint
+msgid "Friend comes online"
+msgstr "صديق يتصل"
+
+#: ui/screens/settings-tabs.slint
+msgid "Friend goes offline"
+msgstr "صديق يقطع الاتصال"
+
+#: ui/screens/settings-tabs.slint
+msgid "Friend notifications"
+msgstr "إشعارات الأصدقاء"
+
+#: ui/screens/settings-tabs.slint
+msgid "Friend request accepted"
+msgstr "قبول طلب الصداقة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Fullscreen"
+msgstr "ملء الشاشة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Game-time font size"
+msgstr "حجم خط وقت اللعبة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Graphics quality"
+msgstr "جودة الرسومات"
+
+#: ui/screens/settings-tabs.slint
+msgid "Heat effects"
+msgstr "تأثيرات الحرارة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Hides offensive words in messages from other players"
+msgstr "يخفي الكلمات المسيئة في رسائل اللاعبين الآخرين"
+
+#: ui/screens/settings-tabs.slint
+msgid "High"
+msgstr "عالٍ"
+
+#: ui/screens/settings-tabs.slint
+msgid "Higher quality means clearer, larger files"
+msgstr "جودة أعلى تعني ملفات أوضح وأكبر"
+
+#: ui/screens/settings-tabs.slint
+msgid "How fast the camera scrolls"
+msgstr "سرعة تحريك الكاميرا"
+
+#: ui/screens/settings-tabs.slint
+msgid "How long messages stay on screen"
+msgstr "المدة التي تبقى فيها الرسائل ظاهرة"
+
+#: ui/screens/settings-tabs.slint
+msgid "In game"
+msgstr "داخل اللعبة"
+
+#: ui/screens/settings-tabs.slint
+msgid "In menus"
+msgstr "في القوائم"
+
+#: ui/screens/settings-tabs.slint
+msgid "In-game gamma, without changing the desktop"
+msgstr "جاما داخل اللعبة دون تغيير سطح المكتب"
+
+#: ui/screens/settings-tabs.slint
+msgid "Incoming friend request"
+msgstr "طلب صداقة وارد"
+
+#: ui/screens/settings-tabs.slint
+msgid "Information overlay while watching a match"
+msgstr "واجهة المعلومات أثناء مشاهدة المباراة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Interface font adjustment"
+msgstr "ضبط خط الواجهة"
+
+#: ui/screens/settings-tabs.slint
+msgid "JPEG screenshot quality"
+msgstr "جودة لقطات JPEG"
+
+#: ui/screens/settings-tabs.slint
+msgid "Keep cursor inside the game"
+msgstr "إبقاء المؤشر داخل اللعبة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Keeps the pointer inside the game window"
+msgstr "يبقي المؤشر داخل نافذة اللعبة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Limit frame rate"
+msgstr "تحديد معدل الإطارات"
+
+#: ui/screens/settings-tabs.slint
+msgid "Limits smoke, fire, dust and explosion particles"
+msgstr "يحد من جسيمات الدخان والنار والغبار والانفجارات"
+
+#: ui/screens/settings-tabs.slint
+msgid "Low"
+msgstr "منخفض"
+
+#: ui/screens/settings-tabs.slint
+msgid "Lowers detail to keep performance steady"
+msgstr "يخفض التفاصيل لثبات الأداء"
+
+#: ui/screens/settings-tabs.slint
+msgid "Markers for units hidden behind buildings"
+msgstr "علامات للوحدات المخفية خلف المباني"
+
+#: ui/screens/settings-tabs.slint
+msgid "Maximum camera height"
+msgstr "أقصى ارتفاع للكاميرا"
+
+#: ui/screens/settings-tabs.slint
+msgid "Maximum frame rate"
+msgstr "أقصى معدل للإطارات"
+
+#: ui/screens/settings-tabs.slint
+msgid "Medium"
+msgstr "متوسط"
+
+#: ui/screens/settings-tabs.slint
+msgid "Menu transition speed"
+msgstr "سرعة انتقال القوائم"
+
+#: ui/screens/settings-tabs.slint
+msgid "Minimum camera height"
+msgstr "أدنى ارتفاع للكاميرا"
+
+#: ui/screens/settings-tabs.slint
+msgid "More terrain light maps"
+msgstr "خرائط إضاءة أكثر للتضاريس"
+
+#: ui/screens/settings-tabs.slint
+msgid "Moves the camera at screen edges; needs cursor lock"
+msgstr "يحرك الكاميرا عند حافة الشاشة؛ يتطلب قفل المؤشر"
+
+#: ui/screens/settings-tabs.slint
+msgid "Multiplier for in-game window animations"
+msgstr "مضاعف سرعة حركة النوافذ داخل اللعبة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Music"
+msgstr "الموسيقى"
+
+#: ui/screens/settings-tabs.slint
+msgid "Network latency font size"
+msgstr "حجم خط زمن استجابة الشبكة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Notification font size"
+msgstr "حجم خط الإشعارات"
+
+#: ui/screens/settings-tabs.slint
+msgid "Notify about player milestones"
+msgstr "الإشعار بإنجازات اللاعبين"
+
+#: ui/screens/settings-tabs.slint
+msgid "Notify when special powers are purchased"
+msgstr "الإشعار عند شراء القدرات الخاصة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Notify when special powers are used"
+msgstr "الإشعار عند استخدام القدرات الخاصة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Observer"
+msgstr "المراقب"
+
+#: ui/screens/settings-tabs.slint
+msgid "Off"
+msgstr "إيقاف"
+
+#: ui/screens/settings-tabs.slint
+msgid "Optional animations such as tree movement"
+msgstr "رسوم متحركة اختيارية مثل حركة الأشجار"
+
+#: ui/screens/settings-tabs.slint
+msgid "Particle cap"
+msgstr "حد الجسيمات"
+
+#: ui/screens/settings-tabs.slint
+msgid "Player-list font size"
+msgstr "حجم خط قائمة اللاعبين"
+
+#: ui/screens/settings-tabs.slint
+msgid "Plays in a window instead of fullscreen"
+msgstr "اللعب في نافذة بدل ملء الشاشة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Pointer"
+msgstr "المؤشر"
+
+#: ui/screens/settings-tabs.slint
+msgid "Props and trees"
+msgstr "العناصر والأشجار"
+
+#: ui/screens/settings-tabs.slint
+msgid "Rendering and interface"
+msgstr "العرض والواجهة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Resolution"
+msgstr "الدقة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Retaliation"
+msgstr "الردّ"
+
+#: ui/screens/settings-tabs.slint
+msgid "Right-button scrolling with alternate mouse"
+msgstr "التحريك بالزر الأيمن مع الفأرة البديلة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Scroll at screen edges"
+msgstr "التحريك عند حواف الشاشة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Scroll speed"
+msgstr "سرعة التحريك"
+
+#: ui/screens/settings-tabs.slint
+msgid "Scrolls the camera while the right button is held"
+msgstr "يحرك الكاميرا أثناء الضغط على الزر الأيمن"
+
+#: ui/screens/settings-tabs.slint
+msgid "Sharper surfaces use more graphics memory"
+msgstr "الأسطح الأوضح تستهلك ذاكرة رسومات أكبر"
+
+#: ui/screens/settings-tabs.slint
+msgid "Shimmering heat distortion around hot objects"
+msgstr "تشوه حراري متموج حول الأجسام الساخنة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Show observer income rate"
+msgstr "عرض معدل الدخل للمراقب"
+
+#: ui/screens/settings-tabs.slint
+msgid "Shows a notice when a player activates a power"
+msgstr "يعرض إشعارًا عندما يفعّل لاعب قدرة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Shows a notice when a player unlocks a power"
+msgstr "يعرض إشعارًا عندما يفتح لاعب قدرة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Shows notices for important player progress"
+msgstr "يعرض إشعارات عن تقدم اللاعبين المهم"
+
+#: ui/screens/settings-tabs.slint
+msgid "Simpler ground shadows beneath units"
+msgstr "ظلال أرضية أبسط تحت الوحدات"
+
+#: ui/screens/settings-tabs.slint
+msgid "Size of observer event notifications"
+msgstr "حجم إشعارات أحداث المراقب"
+
+#: ui/screens/settings-tabs.slint
+msgid "Size of player information in the in-game list"
+msgstr "حجم معلومات اللاعبين في القائمة داخل اللعبة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Size of the elapsed match-time readout"
+msgstr "حجم عرض الوقت المنقضي من المباراة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Size of the in-game frame-rate readout"
+msgstr "حجم عرض معدل الإطارات داخل اللعبة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Size of the in-game latency readout"
+msgstr "حجم عرض زمن الاستجابة داخل اللعبة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Size of the local clock shown in game"
+msgstr "حجم الساعة المحلية داخل اللعبة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Smooth water borders"
+msgstr "حدود ماء ناعمة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Smooths edges; higher levels cost performance"
+msgstr "ينعّم الحواف؛ المستويات الأعلى تكلف أداءً"
+
+#: ui/screens/settings-tabs.slint
+msgid "Sound effects"
+msgstr "المؤثرات الصوتية"
+
+#: ui/screens/settings-tabs.slint
+msgid "Sounds for money income and purchases"
+msgstr "أصوات دخول الأموال وعمليات الشراء"
+
+#: ui/screens/settings-tabs.slint
+msgid "Soundtrack and menu music"
+msgstr "الموسيقى التصويرية وموسيقى القوائم"
+
+#: ui/screens/settings-tabs.slint
+msgid "Statistics font size"
+msgstr "حجم خط الإحصاءات"
+
+#: ui/screens/settings-tabs.slint
+msgid "Strict"
+msgstr "صارم"
+
+#: ui/screens/settings-tabs.slint
+msgid "System-time font size"
+msgstr "حجم خط وقت النظام"
+
+#: ui/screens/settings-tabs.slint
+msgid "Text size of player statistics"
+msgstr "حجم نص إحصاءات اللاعبين"
+
+#: ui/screens/settings-tabs.slint
+msgid "Texture resolution"
+msgstr "دقة الخامات"
+
+#: ui/screens/settings-tabs.slint
+msgid "The closest zoom toward the battlefield"
+msgstr "أقرب تكبير نحو ساحة المعركة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Transaction feedback"
+msgstr "أصوات المعاملات"
+
+#: ui/screens/settings-tabs.slint
+msgid "Unit acknowledgements, speech and announcer"
+msgstr "ردود الوحدات والكلام والمعلّق"
+
+#: ui/screens/settings-tabs.slint
+msgid "Units behind buildings"
+msgstr "الوحدات خلف المباني"
+
+#: ui/screens/settings-tabs.slint
+msgid "Units guard the spot you double-click"
+msgstr "تحرس الوحدات المكان الذي تنقر عليه مرتين"
+
+#: ui/screens/settings-tabs.slint
+msgid "Units respond automatically when attacked"
+msgstr "ترد الوحدات تلقائيًا عند التعرض للهجوم"
+
+#: ui/screens/settings-tabs.slint
+msgid "Uses the right mouse button for movement and commands"
+msgstr "يستخدم زر الفأرة الأيمن للحركة والأوامر"
+
+#: ui/screens/settings-tabs.slint
+msgid "Very high"
+msgstr "عالٍ جدًا"
+
+#: ui/screens/settings-tabs.slint
+msgid "Voices"
+msgstr "الأصوات البشرية"
+
+#: ui/screens/settings-tabs.slint
+msgid "Volume"
+msgstr "مستوى الصوت"
+
+#: ui/screens/settings-tabs.slint
+msgid "Volumetric shadows; the largest shadow cost"
+msgstr "ظلال حجمية؛ الأكثر كلفة بين الظلال"
+
+#: ui/screens/settings-tabs.slint
+msgid "Window"
+msgstr "نافذة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Windowed"
+msgstr "في نافذة"
+
+#: ui/screens/settings-tabs.slint
+msgid "Windowed mode"
+msgstr "وضع النافذة"
+
+#: ui/screens/settings-tabs.slint
+msgid "sec"
+msgstr "ث"
+
+#: ui/screens/workbench.slint
+msgid "Always on"
+msgstr "مفعّل دائمًا"
+
+#: ui/screens/workbench.slint
+msgid "Delete the profile {}? The game plays the standard profile until you choose another."
+msgstr "حذف ملف التعريف {}؟ تعمل اللعبة بالملف العادي حتى تختار ملفًا آخر."
+
+#: ui/screens/workbench.slint
+msgid "Load earlier"
+msgstr "تحميل أبكر"
+
+#: ui/screens/workbench.slint
+msgid "Load later"
+msgstr "تحميل لاحقًا"
+
+#: ui/screens/workbench.slint
+msgid "New profile"
+msgstr "ملف شخصي جديد"
+
+#: ui/screens/workbench.slint
+msgid "Official add-ons, plugins and map packs for this game. Everything here is published and signed by Generals Online."
+msgstr "إضافات ومكوّنات إضافية وحزم خرائط رسمية لهذه اللعبة. كل ما هنا تنشره Generals Online وتوقّعه."
+
+#: ui/screens/workbench.slint
+msgid "Profile"
+msgstr "الملف الشخصي"
+
+#: ui/screens/workbench.slint
+msgid "Remove"
+msgstr "إزالة"
+
+#: ui/screens/workbench.slint
+msgid "Rename"
+msgstr "إعادة التسمية"
+
+#: ui/screens/workbench.slint
+msgid "Save"
+msgstr "حفظ"
+
+#: ui/screens/workbench.slint
+msgid "The standard profile is the game with the community patch. Make a new profile to choose add-ons, map packs and the patch."
+msgstr "الملف العادي هو اللعبة مع رقعة المجتمع. أنشئ ملف تعريف جديدًا لاختيار الإضافات وحزم الخرائط والرقعة."
+
+#: ui/screens/workbench.slint
+msgid "The standard profile plays the game with the community patch and never changes. Make a new profile with this change?"
+msgstr "يشغّل الملف العادي اللعبة مع رقعة المجتمع ولا يتغير أبدًا. هل تريد إنشاء ملف تعريف جديد بهذا التغيير؟"

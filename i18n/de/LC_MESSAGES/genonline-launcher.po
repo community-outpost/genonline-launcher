@@ -1,0 +1,2965 @@
+# German translation of the Generals Online launcher.
+# Carried over from the reviewed German UI texts.
+#
+# Rust-side messages use named placeholders such as {name}; messages of the .slint files use
+# {} in order. Keep placeholders exactly as written. Refresh with
+# `cargo run --example i18n_extract` (see Translations in README.md).
+msgid ""
+msgstr ""
+"Project-Id-Version: genonline-launcher\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: src/content/library.rs
+msgid "No known client"
+msgstr "Kein bekannter Client"
+
+#: src/content/library.rs ui/screens/library.slint
+msgid "Official"
+msgstr "Offiziell"
+
+#: src/content/library.rs
+msgid "Plays with {release}"
+msgstr "Läuft mit {release}"
+
+#: src/content/library.rs
+msgid "Quick match map"
+msgstr "Quickmatch-Karte"
+
+#: src/content/library.rs
+msgid "Recorded with {release}"
+msgstr "Aufgenommen mit {release}"
+
+#: src/content/library.rs
+msgid "Your map"
+msgstr "Eigene Karte"
+
+#: src/diagnostics/view.rs
+msgid "Anti-cheat provider"
+msgstr "Anti-Cheat-Anbieter"
+
+#: src/diagnostics/view.rs
+msgid "Approximate location"
+msgstr "Ungefährer Standort"
+
+#: src/diagnostics/view.rs
+msgid "Available"
+msgstr "Verfügbar"
+
+#: src/diagnostics/view.rs
+msgid "CONNECTIVITY"
+msgstr "VERBINDUNG"
+
+#: src/diagnostics/view.rs
+msgid "Checks complete. No issues detected."
+msgstr "Prüfung abgeschlossen. Keine Probleme gefunden."
+
+#: src/diagnostics/view.rs
+msgid "Checks complete. {n} check needs review below."
+msgid_plural "Checks complete. {n} checks need review below."
+msgstr[0] "Prüfung abgeschlossen. {n} Prüfung braucht Aufmerksamkeit."
+msgstr[1] "Prüfung abgeschlossen. {n} Prüfungen brauchen Aufmerksamkeit."
+
+#: src/diagnostics/view.rs src/gui/workbench_ui.rs
+msgid "Community Data Patch"
+msgstr "Community-Daten-Patch"
+
+#: src/diagnostics/view.rs
+msgid "Compatibility settings"
+msgstr "Kompatibilitätseinstellungen"
+
+#: src/diagnostics/view.rs
+msgid "Completed"
+msgstr "Abgeschlossen"
+
+#: src/diagnostics/view.rs
+msgid "DNS resolution"
+msgstr "DNS-Auflösung"
+
+#: src/diagnostics/view.rs
+msgid "Data path compatibility"
+msgstr "Pfadkompatibilität"
+
+#: src/diagnostics/view.rs
+msgid "Degraded (HTTP error)"
+msgstr "Eingeschränkt (HTTP-Fehler)"
+
+#: src/diagnostics/view.rs
+msgid "Documents folder"
+msgstr "Dokumentenordner"
+
+#: src/diagnostics/view.rs
+msgid "Documents folder path"
+msgstr "Dokumentenordner-Pfad"
+
+#: src/diagnostics/view.rs
+msgid "Download speed"
+msgstr "Download-Geschwindigkeit"
+
+#: src/diagnostics/view.rs
+msgid "Driver"
+msgstr "Treiber"
+
+#: src/diagnostics/view.rs
+msgid "External IP"
+msgstr "Externe IP"
+
+#: src/diagnostics/view.rs src/text/install.rs
+msgid "Failed"
+msgstr "Fehlgeschlagen"
+
+#: src/diagnostics/view.rs
+msgid "GAME SERVER"
+msgstr "SPIELSERVER"
+
+#: src/diagnostics/view.rs ui/screens/installer.slint
+msgid "Game folder"
+msgstr "Spielordner"
+
+#: src/diagnostics/view.rs
+msgid "Generals Online client"
+msgstr "Generals-Online-Client"
+
+#: src/diagnostics/view.rs
+msgid "Generals Online installation"
+msgstr "Generals-Online-Installation"
+
+#: src/diagnostics/view.rs
+msgid "Graphics"
+msgstr "Grafik"
+
+#: src/diagnostics/view.rs
+msgid "HTTP latency"
+msgstr "HTTP-Latenz"
+
+#: src/diagnostics/view.rs
+msgid "INSTALLATION"
+msgstr "INSTALLATION"
+
+#: src/diagnostics/view.rs
+msgid "INTERNET"
+msgstr "INTERNET"
+
+#: src/diagnostics/view.rs
+msgid "Internet provider"
+msgstr "Internetanbieter"
+
+#: src/diagnostics/view.rs src/text/folder.rs ui/screens/options.slint
+msgid "Launcher folder"
+msgstr "Launcher-Ordner"
+
+#: src/diagnostics/view.rs
+msgid "Memory"
+msgstr "Arbeitsspeicher"
+
+#: src/diagnostics/view.rs
+msgid "NAT type"
+msgstr "NAT-Typ"
+
+#: src/diagnostics/view.rs
+msgid "Offline / Unreachable"
+msgstr "Offline / nicht erreichbar"
+
+#: src/diagnostics/view.rs
+msgid "Online - {players} players  •  {lobbies} lobbies"
+msgstr "Online - {players} Spieler  •  {lobbies} Lobbys"
+
+#: src/diagnostics/view.rs
+msgid "Processor"
+msgstr "Prozessor"
+
+#: src/diagnostics/view.rs
+msgid "Protocol"
+msgstr "Protokoll"
+
+#: src/diagnostics/view.rs
+msgid "RUN"
+msgstr "LAUF"
+
+#: src/diagnostics/view.rs
+msgid "Request failed"
+msgstr "Anfrage fehlgeschlagen"
+
+#: src/diagnostics/view.rs
+msgid "Resolution failed"
+msgstr "Auflösung fehlgeschlagen"
+
+#: src/diagnostics/view.rs
+msgid "Review"
+msgstr "Prüfen"
+
+#: src/diagnostics/view.rs
+msgid "SYSTEM"
+msgstr "SYSTEM"
+
+#: src/diagnostics/view.rs
+msgid "SYSTEM INFORMATION"
+msgstr "SYSTEMINFORMATIONEN"
+
+#: src/diagnostics/view.rs
+msgid "Server ping"
+msgstr "Server-Ping"
+
+#: src/diagnostics/view.rs
+msgid "Server status"
+msgstr "Serverstatus"
+
+#: src/diagnostics/view.rs
+msgid "Settings files"
+msgstr "Einstellungsdateien"
+
+#: src/diagnostics/view.rs src/text/options_text.rs
+msgid "Unavailable"
+msgstr "Nicht verfügbar"
+
+#: src/diagnostics/view.rs src/text/diagnostics.rs src/text/home_status.rs
+msgid "Unknown"
+msgstr "Unbekannt"
+
+#: src/diagnostics/view.rs
+msgid "Unreachable"
+msgstr "Nicht erreichbar"
+
+#: src/diagnostics/view.rs
+msgid "Unreachable (ICMP may be blocked)"
+msgstr "Nicht erreichbar (ICMP evtl. blockiert)"
+
+#: src/diagnostics/view.rs
+msgid "Update source"
+msgstr "Update-Quelle"
+
+#: src/diagnostics/view.rs
+msgid "Updater settings"
+msgstr "Updater-Einstellungen"
+
+#: src/diagnostics/view.rs
+msgid "Upload speed"
+msgstr "Upload-Geschwindigkeit"
+
+#: src/diagnostics/view.rs src/text/install.rs
+msgid "Visual C++ runtime"
+msgstr "Visual-C++-Laufzeit"
+
+#: src/diagnostics/view.rs
+msgid "checking…"
+msgstr "wird geprüft…"
+
+#: src/diagnostics/view.rs
+msgctxt "diagnostics"
+msgid "Checking"
+msgstr "Prüfung"
+
+#: src/gui/anticheat.rs
+msgid "A newer game version manages these settings. Update the launcher to change them here."
+msgstr "Eine neuere Spielversion verwaltet diese Einstellungen. Aktualisiere den Launcher, um sie hier zu ändern."
+
+#: src/gui/anticheat.rs
+msgid "Couldn't save this setting. Check the launcher log for details."
+msgstr "Diese Einstellung konnte nicht gespeichert werden. Details findest du im Launcher-Protokoll."
+
+#: src/gui/folders.rs
+msgid "The saved Generals folder cannot be used: {why}"
+msgstr "Der gespeicherte Generals-Ordner kann nicht verwendet werden: {why}"
+
+#: src/gui/folders.rs
+msgid "The saved Generals folder was replaced: {why}"
+msgstr "Der gespeicherte Generals-Ordner wurde ersetzt: {why}"
+
+#: src/gui/home.rs src/text/home_view/mod.rs
+msgid "Not available"
+msgstr "Nicht verfügbar"
+
+#: src/gui/library_ui.rs
+msgid "A map named “{name}” is already there, with other content."
+msgstr "Eine Karte namens „{name}“ ist schon da, mit anderem Inhalt."
+
+#: src/gui/library_ui.rs
+msgid "A replay named “{name}” is already there, with other content."
+msgstr "Ein Replay namens „{name}“ ist schon da, mit anderem Inhalt."
+
+#: src/gui/library_ui.rs
+msgid "Added {added}, replaced {replaced}, skipped {skipped}."
+msgstr "Hinzugefügt: {added}, ersetzt: {replaced}, übersprungen: {skipped}."
+
+#: src/gui/library_ui.rs
+msgid "Not a replay or a map the game can use: {names}"
+msgstr "Kein Replay und keine Karte, die das Spiel verwenden kann: {names}"
+
+#: src/gui/library_ui.rs
+msgid "The map could not be moved to the Recycle Bin."
+msgstr "Die Karte konnte nicht in den Papierkorb verschoben werden."
+
+#: src/gui/library_ui.rs
+msgid "The replay could not be moved to the Recycle Bin."
+msgstr "Das Replay konnte nicht in den Papierkorb verschoben werden."
+
+#: src/gui/library_ui.rs
+msgid "“{name}” is the same map as “{other}”, which is already there."
+msgstr "„{name}“ ist dieselbe Karte wie „{other}“, die schon da ist."
+
+#: src/gui/library_ui.rs
+msgid "“{name}” is the same replay as “{other}”, which is already there."
+msgstr "„{name}“ ist dasselbe Replay wie „{other}“, das schon da ist."
+
+#: src/gui/options_ui.rs src/text/home_view/mod.rs ui/screens/launcher.slint
+msgid "Live"
+msgstr "Live"
+
+#: src/gui/options_ui.rs
+msgid "Support bundle saved as {path}. Send this file to support."
+msgstr "Supportpaket gespeichert unter {path}. Sende diese Datei an den Support."
+
+#: src/gui/options_ui.rs src/text/home_view/mod.rs ui/screens/launcher.slint
+msgid "Test"
+msgstr "Test"
+
+#: src/gui/options_ui.rs src/launcher/game_files.rs
+msgid "The check could not finish: {reason}"
+msgstr "Die Prüfung konnte nicht abgeschlossen werden: {reason}"
+
+#: src/gui/options_ui.rs
+msgid "The checks did not finish, so no support bundle was made."
+msgstr "Die Prüfungen wurden nicht abgeschlossen, daher wurde kein Supportpaket erstellt."
+
+#: src/gui/options_ui.rs
+msgid "The install was cancelled."
+msgstr "Die Installation wurde abgebrochen."
+
+#: src/gui/options_ui.rs
+msgid "The support bundle could not be saved: {detail}"
+msgstr "Das Supportpaket konnte nicht gespeichert werden: {detail}"
+
+#: src/gui/tasks.rs
+msgid "Easy Anti-Cheat install"
+msgstr "Easy-Anti-Cheat-Installation"
+
+#: src/gui/tasks.rs
+msgid "Running"
+msgstr "Läuft"
+
+#: src/gui/workbench_ui.rs
+msgid "Add-on"
+msgstr "Erweiterung"
+
+#: src/gui/workbench_ui.rs
+msgid "Community-maintained bug fixes and multiplayer balance updates."
+msgstr "Von der Community gepflegte Fehlerbehebungen und Balance-Anpassungen für den Mehrspielermodus."
+
+#: src/gui/workbench_ui.rs
+msgid "Data pack"
+msgstr "Datenpaket"
+
+#: src/gui/workbench_ui.rs
+msgid "Loads {place} of {count}"
+msgstr "Lädt als {place}. von {count}"
+
+#: src/gui/workbench_ui.rs
+msgid "Map pack"
+msgstr "Kartenpaket"
+
+#: src/gui/workbench_ui.rs
+msgid "Nothing is on offer yet."
+msgstr "Noch wird nichts angeboten."
+
+#: src/gui/workbench_ui.rs
+msgid "Plugin"
+msgstr "Plug-in"
+
+#: src/gui/workbench_ui.rs
+msgid "Profile {number}"
+msgstr "Profil {number}"
+
+#: src/gui/workbench_ui.rs ui/screens/settings-tabs.slint
+msgid "Standard"
+msgstr "Normal"
+
+#: src/gui/workbench_ui.rs
+msgid "The Workbench could not be reached ({why})."
+msgstr "Die Werkbank ist nicht erreichbar ({why})."
+
+#: src/launcher/game_files.rs
+msgid "Administrator permission was declined. Nothing was changed."
+msgstr "Die Administratorberechtigung wurde abgelehnt. Es wurde nichts geändert."
+
+#: src/launcher/game_files.rs
+msgid "Check the game files to see whether extra INI files change the game."
+msgstr "Prüfe die Spieldateien, um zu sehen, ob zusätzliche INI-Dateien das Spiel verändern."
+
+#: src/launcher/game_files.rs src/text/home_status.rs src/text/home_view/mod.rs src/text/labels.rs src/text/options_text.rs
+msgid "Checking…"
+msgstr "Wird geprüft…"
+
+#: src/launcher/game_files.rs
+msgid "Could not check"
+msgstr "Prüfung nicht möglich"
+
+#: src/launcher/game_files.rs
+msgid "Fixing…"
+msgstr "Wird behoben…"
+
+#: src/launcher/game_files.rs
+msgid "Healthy"
+msgstr "In Ordnung"
+
+#: src/launcher/game_files.rs
+msgid "Moving the extra files aside."
+msgstr "Die zusätzlichen Dateien werden beiseitegelegt."
+
+#: src/launcher/game_files.rs
+msgid "Not checked"
+msgstr "Nicht geprüft"
+
+#: src/launcher/game_files.rs
+msgid "Nothing needed to be moved."
+msgstr "Es musste nichts verschoben werden."
+
+#: src/launcher/game_files.rs
+msgid "Problems found"
+msgstr "Probleme gefunden"
+
+#: src/launcher/game_files.rs
+msgid "Putting the moved files back."
+msgstr "Die verschobenen Dateien werden zurückgelegt."
+
+#: src/launcher/game_files.rs
+msgid "Reading the INI files the game loads."
+msgstr "Die INI-Dateien, die das Spiel lädt, werden gelesen."
+
+#: src/launcher/game_files.rs
+msgid "The files could not be moved: {detail}"
+msgstr "Die Dateien konnten nicht verschoben werden: {detail}"
+
+#: src/launcher/game_files.rs
+msgid "The files could not be put back: {detail}"
+msgstr "Die Dateien konnten nicht zurückgelegt werden: {detail}"
+
+#: src/launcher/game_files.rs
+msgid "The game file {archive} was changed. Verify the game files in Steam or the EA app."
+msgstr "Die Spieldatei {archive} wurde verändert. Überprüfe die Spieldateien in Steam oder in der EA-App."
+
+#: src/launcher/game_files.rs
+msgid "The game loads different INI files than it should, and there is nothing the launcher can move aside."
+msgstr "Das Spiel lädt andere INI-Dateien als vorgesehen, und der Launcher kann nichts beiseitelegen."
+
+#: src/launcher/game_files.rs
+msgid "The game loads the INI files it should."
+msgstr "Das Spiel lädt die vorgesehenen INI-Dateien."
+
+#: src/launcher/game_files.rs
+msgid "Undoing…"
+msgstr "Wird rückgängig gemacht…"
+
+#: src/launcher/game_files.rs
+msgid "{count} extra INI file changes how the game loads. Fix moves it aside, and Undo puts it back."
+msgid_plural "{count} extra INI files change how the game loads. Fix moves them aside, and Undo puts them back."
+msgstr[0] "{count} zusätzliche INI-Datei verändert, wie das Spiel lädt. Beheben legt sie beiseite, Rückgängig legt sie zurück."
+msgstr[1] "{count} zusätzliche INI-Dateien verändern, wie das Spiel lädt. Beheben legt sie beiseite, Rückgängig legt sie zurück."
+
+#: src/launcher/game_files.rs
+msgid "{count} file was moved aside."
+msgid_plural "{count} files were moved aside."
+msgstr[0] "{count} Datei wurde beiseitegelegt."
+msgstr[1] "{count} Dateien wurden beiseitegelegt."
+
+#: src/launcher/game_files.rs
+msgid "{count} file was put back."
+msgid_plural "{count} files were put back."
+msgstr[0] "{count} Datei wurde zurückgelegt."
+msgstr[1] "{count} Dateien wurden zurückgelegt."
+
+#: src/launcher/uninstall.rs
+msgid "Also delete downloaded game content, settings and logs ({size})"
+msgstr "Auch heruntergeladene Spielinhalte, Einstellungen und Protokolle löschen ({size})"
+
+#: src/launcher/uninstall.rs
+msgid "Close the game before uninstalling Generals Online. Still running: {games}"
+msgstr "Schließe das Spiel, bevor du Generals Online deinstallierst. Läuft noch: {games}"
+
+#: src/launcher/uninstall.rs
+msgid "Generals Online could not be uninstalled completely: {message}"
+msgstr "Generals Online konnte nicht vollständig deinstalliert werden: {message}"
+
+#: src/launcher/uninstall.rs
+msgid "Generals Online was uninstalled."
+msgstr "Generals Online wurde deinstalliert."
+
+#: src/launcher/uninstall.rs
+msgid "This removes the launcher, its shortcuts and its entry in Apps & features. Your games stay as they are."
+msgstr "Dies entfernt den Launcher, seine Verknüpfungen und seinen Eintrag unter „Apps & Features“. Deine Spiele bleiben unverändert."
+
+#: src/launcher/uninstall.rs
+msgid "Uninstall"
+msgstr "Deinstallieren"
+
+#: src/launcher/uninstall.rs
+msgid "Uninstall Generals Online?"
+msgstr "Generals Online deinstallieren?"
+
+#: src/launcher/uninstall.rs
+msgid "{value} GB"
+msgstr "{value} GB"
+
+#: src/text/compat.rs
+msgid "Administrator permission was declined. The settings were not changed."
+msgstr "Die Administratorberechtigung wurde abgelehnt. Die Einstellungen wurden nicht geändert."
+
+#: src/text/compat.rs
+msgid "The repair failed: {why}"
+msgstr "Die Reparatur ist fehlgeschlagen: {why}"
+
+#: src/text/compat.rs
+msgid "These settings are still there after the repair:"
+msgstr "Diese Einstellungen sind nach der Reparatur noch vorhanden:"
+
+#: src/text/compat.rs
+msgid "Windows is set to run these programs with compatibility settings for all users, which stops Easy Anti-Cheat from starting the game:"
+msgstr "Windows führt diese Programme für alle Benutzer mit Kompatibilitätseinstellungen aus, wodurch Easy Anti-Cheat das Spiel nicht starten kann:"
+
+#: src/text/diagnostics.rs
+msgid "Cancelled. Administrator permission is needed to change Easy Anti-Cheat."
+msgstr "Abgebrochen. Zum Ändern von Easy Anti-Cheat sind Administratorrechte nötig."
+
+#: src/text/diagnostics.rs src/text/home_view/mod.rs src/text/options_text.rs src/text/runtime.rs
+msgid "Checking"
+msgstr "Wird geprüft"
+
+#: src/text/diagnostics.rs
+msgid "Checking the service…"
+msgstr "Dienst wird geprüft…"
+
+#: src/text/diagnostics.rs
+msgid "Close the game before changing Easy Anti-Cheat."
+msgstr "Schließe das Spiel, bevor du Easy Anti-Cheat änderst."
+
+#: src/text/diagnostics.rs
+msgid "Connected"
+msgstr "Verbunden"
+
+#: src/text/diagnostics.rs
+msgid "Easy Anti-Cheat change failed"
+msgstr "Easy-Anti-Cheat-Änderung fehlgeschlagen"
+
+#: src/text/diagnostics.rs
+msgid "Easy Anti-Cheat is up to date."
+msgstr "Easy Anti-Cheat ist auf dem neuesten Stand."
+
+#: src/text/diagnostics.rs src/text/home_view/mod.rs src/text/runtime.rs ui/screens/installer.slint ui/screens/workbench.slint
+msgid "Install"
+msgstr "Installieren"
+
+#: src/text/diagnostics.rs
+msgid "Install the game first. Easy Anti-Cheat is set up for its client."
+msgstr "Installiere zuerst das Spiel. Easy Anti-Cheat wird für seinen Client eingerichtet."
+
+#: src/text/diagnostics.rs src/text/home_status.rs
+msgid "Installed"
+msgstr "Installiert"
+
+#: src/text/diagnostics.rs
+msgid "Installed for Generals Online."
+msgstr "Für Generals Online installiert."
+
+#: src/text/diagnostics.rs src/text/home_status.rs src/text/home_view/mod.rs src/text/labels.rs
+msgid "Not installed"
+msgstr "Nicht installiert"
+
+#: src/text/diagnostics.rs
+msgid "Not installed for Generals Online."
+msgstr "Für Generals Online nicht installiert."
+
+#: src/text/diagnostics.rs
+msgid "Not installed. Setup will be downloaded when needed."
+msgstr "Nicht installiert. Das Setup wird bei Bedarf geladen."
+
+#: src/text/diagnostics.rs src/text/home_view/mod.rs src/text/runtime.rs ui/screens/options.slint
+msgid "Repair"
+msgstr "Reparieren"
+
+#: src/text/diagnostics.rs
+msgid "Restart Windows to finish Easy Anti-Cheat setup."
+msgstr "Starte Windows neu, um die Einrichtung von Easy Anti-Cheat abzuschließen."
+
+#: src/text/diagnostics.rs
+msgid "Restart Windows to finish {component} setup."
+msgstr "Starte Windows neu, um die Einrichtung von {component} abzuschließen."
+
+#: src/text/diagnostics.rs
+msgid "Restart required"
+msgstr "Neustart nötig"
+
+#: src/text/diagnostics.rs
+msgid "Setup finished, but the service state could not be verified. Reopen Options to check again."
+msgstr "Das Setup ist beendet, der Dienstzustand konnte aber nicht bestätigt werden. Öffne die Optionen erneut."
+
+#: src/text/diagnostics.rs
+msgid "The Easy Anti-Cheat setup could not be downloaded. Check your connection and try again."
+msgstr "Das Easy-Anti-Cheat-Setup konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut."
+
+#: src/text/diagnostics.rs
+msgid "The Easy Anti-Cheat setup is not available."
+msgstr "Das Easy-Anti-Cheat-Setup ist nicht verfügbar."
+
+#: src/text/diagnostics.rs
+msgid "The service check timed out. Reopen Options to retry."
+msgstr "Die Prüfung des Dienstes hat zu lange gedauert. Öffne die Optionen erneut."
+
+#: src/text/diagnostics.rs
+msgid "The service did not answer; retrying automatically"
+msgstr "Der Dienst antwortet nicht; neuer Versuch automatisch"
+
+#: src/text/diagnostics.rs
+msgid "Unable to check the service. Reopen Options to retry."
+msgstr "Der Dienst konnte nicht geprüft werden. Öffne die Optionen erneut."
+
+#: src/text/diagnostics.rs src/text/runtime.rs
+msgid "Working…"
+msgstr "Wird ausgeführt…"
+
+#: src/text/diagnostics.rs
+msgctxt "service"
+msgid "Unavailable"
+msgstr "Nicht erreichbar"
+
+#: src/text/errors.rs src/text/home_view/mod.rs
+msgid "A newer launcher is needed"
+msgstr "Ein neuerer Launcher wird benötigt"
+
+#: src/text/errors.rs
+msgid "Administrator permission was declined. The update was not installed."
+msgstr "Die Administratorfreigabe wurde abgelehnt. Das Update wurde nicht installiert."
+
+#: src/text/errors.rs
+msgid "Another update is being installed."
+msgstr "Ein anderes Update wird gerade installiert."
+
+#: src/text/errors.rs src/text/runtime.rs
+msgid "Cancelled."
+msgstr "Abgebrochen."
+
+#: src/text/errors.rs
+msgid "Close Zero Hour before updating."
+msgstr "Schließe Zero Hour vor dem Update."
+
+#: src/text/errors.rs
+msgid "Failed to launch game"
+msgstr "Spiel konnte nicht gestartet werden"
+
+#: src/text/errors.rs
+msgid "Not enough free space on {drive}: {needed} MB needed, {free} MB free."
+msgstr "Nicht genug freier Speicherplatz auf {drive}: {needed} MB benötigt, {free} MB frei."
+
+#: src/text/errors.rs
+msgid "Repair is not available while the game runs or an update is being installed."
+msgstr "Die Reparatur ist nicht möglich, solange das Spiel läuft oder ein Update installiert wird."
+
+#: src/text/errors.rs
+msgid "The Zero Hour folder is not known. Choose it in Options and try again."
+msgstr "Der Zero-Hour-Ordner ist nicht bekannt. Wähle ihn in den Optionen aus und versuche es erneut."
+
+#: src/text/errors.rs
+msgid "The disk is full. Free up some space and try again."
+msgstr "Der Datenträger ist voll. Gib etwas Speicherplatz frei und versuche es erneut."
+
+#: src/text/errors.rs
+msgid "The download was damaged (size or checksum mismatch). Try again."
+msgstr "Der Download war beschädigt (Größe oder Prüfsumme falsch). Versuche es erneut."
+
+#: src/text/errors.rs
+msgid "The game closed before its window opened"
+msgstr "Das Spiel wurde geschlossen, bevor sein Fenster erschien"
+
+#: src/text/errors.rs
+msgid "The game closed before its window opened (exit code {code})."
+msgstr "Das Spiel wurde geschlossen, bevor sein Fenster erschien (Exitcode {code})."
+
+#: src/text/errors.rs
+msgid "The game closed before its window opened: a file it needs is missing or damaged ({code}). Press Repair."
+msgstr "Das Spiel wurde geschlossen, bevor sein Fenster erschien: Eine benötigte Datei fehlt oder ist beschädigt ({code}). Klicke auf Reparieren."
+
+#: src/text/errors.rs
+msgid "The game file is damaged. Press Repair to restore it."
+msgstr "Die Spieldatei ist beschädigt. Klicke auf Reparieren, um sie wiederherzustellen."
+
+#: src/text/errors.rs
+msgid "The game file is missing. Press Repair to restore it."
+msgstr "Die Spieldatei fehlt. Klicke auf Reparieren, um sie wiederherzustellen."
+
+#: src/text/errors.rs
+msgid "The update could not be downloaded. Check your connection and try again."
+msgstr "Das Update konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut."
+
+#: src/text/errors.rs
+msgid "The update could not be installed"
+msgstr "Das Update konnte nicht installiert werden"
+
+#: src/text/errors.rs
+msgid "The update could not be verified. Retry, or try again later."
+msgstr "Das Update konnte nicht überprüft werden. Versuche es erneut oder später noch einmal."
+
+#: src/text/errors.rs
+msgid "The update information is out of date. Try again later."
+msgstr "Die Update-Informationen sind veraltet. Versuche es später erneut."
+
+#: src/text/errors.rs
+msgid "The update service is unavailable. Try again later."
+msgstr "Der Update-Dienst ist nicht erreichbar. Versuche es später erneut."
+
+#: src/text/errors.rs
+msgid "The update was rejected because it would write outside the game folders."
+msgstr "Das Update wurde abgelehnt, weil es außerhalb der Spielordner schreiben würde."
+
+#: src/text/errors.rs
+msgid "Windows asks for administrator rights to start the game. Press Repair to remove \"Run as administrator\" from the game files."
+msgstr "Windows verlangt Administratorrechte, um das Spiel zu starten. Klicke auf Reparieren, um „Als Administrator ausführen“ von den Spieldateien zu entfernen."
+
+#: src/text/errors.rs
+msgid "Windows denied access to the game file. Your antivirus may be blocking it: allow the game folder, then try again."
+msgstr "Windows hat den Zugriff auf die Spieldatei verweigert. Möglicherweise blockiert dein Virenschutz sie: Erlaube den Spielordner und versuche es erneut."
+
+#: src/text/errors.rs
+msgid "Windows must restart before {component} protected play is available. Restart Windows, then reopen Generals Online."
+msgstr "Windows muss neu gestartet werden, bevor das Spielen mit {component} möglich ist. Starte Windows neu und öffne Generals Online erneut."
+
+#: src/text/errors.rs
+msgid "Your antivirus blocked the game. Allow the game folder in your antivirus, then press Repair."
+msgstr "Dein Virenschutz hat das Spiel blockiert. Erlaube den Spielordner in deinem Virenschutz und klicke dann auf Reparieren."
+
+#: src/text/errors.rs
+msgid "{name} was not found in the game folder."
+msgstr "{name} wurde im Spielordner nicht gefunden."
+
+#: src/text/folder.rs
+msgid "Accept the License Agreement to continue."
+msgstr "Akzeptiere die Lizenzvereinbarung, um fortzufahren."
+
+#: src/text/folder.rs
+msgid "Choose a folder on the drive, not the drive itself."
+msgstr "Wähle einen Ordner auf dem Laufwerk, nicht das Laufwerk selbst."
+
+#: src/text/folder.rs
+msgid "Choose a folder outside the Windows folder."
+msgstr "Wähle einen Ordner außerhalb des Windows-Ordners."
+
+#: src/text/folder.rs
+msgid "Choose a folder outside the game folders."
+msgstr "Wähle einen Ordner außerhalb der Spielordner."
+
+#: src/text/folder.rs
+msgid "Choose a folder that is not inside the current client folder and does not hold it."
+msgstr "Wähle einen Ordner, der weder im aktuellen Client-Ordner liegt noch ihn enthält."
+
+#: src/text/folder.rs
+msgid "Choose a full folder path on a local drive, for example D:\\Games\\Generals Online."
+msgstr "Wähle einen vollständigen Ordnerpfad auf einem lokalen Laufwerk, zum Beispiel D:\\Games\\Generals Online."
+
+#: src/text/folder.rs
+msgid "Choose an anti-cheat to continue."
+msgstr "Wähle einen Anti-Cheat, um fortzufahren."
+
+#: src/text/folder.rs
+msgid "Choose an empty folder. This one holds other files."
+msgstr "Wähle einen leeren Ordner. Dieser enthält andere Dateien."
+
+#: src/text/folder.rs
+msgid "Choose the Generals Online client folder"
+msgstr "Generals Online-Client-Ordner wählen"
+
+#: src/text/folder.rs
+msgid "Close the game before you change the client folder."
+msgstr "Schließe das Spiel, bevor du den Client-Ordner änderst."
+
+#: src/text/folder.rs
+msgid "Could not save your setup"
+msgstr "Einrichtung konnte nicht gespeichert werden"
+
+#: src/text/folder.rs
+msgid "Enter a full folder path on a local drive, for example C:\\Games\\Zero Hour."
+msgstr "Gib einen vollständigen Ordnerpfad auf einem lokalen Laufwerk ein, z. B. C:\\Games\\Zero Hour."
+
+#: src/text/folder.rs
+msgid "Enter your game folder."
+msgstr "Gib deinen Spielordner ein."
+
+#: src/text/folder.rs
+msgid "Locate Command & Conquer: Generals"
+msgstr "Command & Conquer: Generals suchen"
+
+#: src/text/folder.rs
+msgid "Locate Command & Conquer: Generals – Zero Hour"
+msgstr "Command & Conquer: Generals – Zero Hour suchen"
+
+#: src/text/folder.rs
+msgid "No Generals installation was found."
+msgstr "Keine Generals-Installation gefunden."
+
+#: src/text/folder.rs
+msgid "No Zero Hour installation was found."
+msgstr "Keine Zero-Hour-Installation gefunden."
+
+#: src/text/folder.rs
+msgid "Picked by hand"
+msgstr "Von Hand gewählt"
+
+#: src/text/folder.rs
+msgid "Retail disc"
+msgstr "Original-Disc"
+
+#: src/text/folder.rs
+msgid "Saved by the old launcher"
+msgstr "Vom alten Launcher gespeichert"
+
+#: src/text/folder.rs
+msgid "Select the Zero Hour folder, not a drive root."
+msgstr "Wähle den Zero-Hour-Ordner, nicht das Laufwerk selbst."
+
+#: src/text/folder.rs ui/screens/installer.slint
+msgid "Switch on at least one game to continue."
+msgstr "Schalte mindestens ein Spiel ein, um fortzufahren."
+
+#: src/text/folder.rs
+msgid "The Generals folder is missing INI.big."
+msgstr "Im Generals-Ordner fehlt INI.big."
+
+#: src/text/folder.rs
+msgid "The Generals folder is missing Maps.big."
+msgstr "Im Generals-Ordner fehlt Maps.big."
+
+#: src/text/folder.rs
+msgid "The Generals folder is missing Terrain.big."
+msgstr "Im Generals-Ordner fehlt Terrain.big."
+
+#: src/text/folder.rs
+msgid "The Generals folder is missing Textures.big."
+msgstr "Im Generals-Ordner fehlt Textures.big."
+
+#: src/text/folder.rs
+msgid "The Generals folder is missing W3D.big."
+msgstr "Im Generals-Ordner fehlt W3D.big."
+
+#: src/text/folder.rs
+msgid "The Generals folder must contain INI.big, Textures.big, W3D.big, Terrain.big and Maps.big."
+msgstr "Der Generals-Ordner muss INI.big, Textures.big, W3D.big, Terrain.big und Maps.big enthalten."
+
+#: src/text/folder.rs
+msgid "The client folder could not be moved. The current folder is still used"
+msgstr "Der Client-Ordner konnte nicht verschoben werden. Der aktuelle Ordner wird weiter verwendet"
+
+#: src/text/folder.rs
+msgid "The client folder path must not pass through file-system links."
+msgstr "Der Pfad des Client-Ordners darf keine Dateisystem-Verknüpfungen enthalten."
+
+#: src/text/folder.rs
+msgid "The folder contains Zero Hour files. Choose the Generals folder."
+msgstr "Der Ordner enthält Zero-Hour-Dateien. Wähle den Generals-Ordner."
+
+#: src/text/folder.rs
+msgid "The folder contains the Zero Hour folder. Choose the Generals folder."
+msgstr "Der Ordner enthält den Zero-Hour-Ordner. Wähle den Generals-Ordner."
+
+#: src/text/folder.rs
+msgid "The folder must contain Generals.exe and W3DZH.big."
+msgstr "Der Ordner muss Generals.exe und W3DZH.big enthalten."
+
+#: src/text/folder.rs
+msgid "The game folder path must not pass through file-system links."
+msgstr "Der Spielordnerpfad darf keine Dateisystem-Verknüpfungen enthalten."
+
+#: src/text/folder.rs
+msgid "This action is not available on this page."
+msgstr "Diese Aktion ist auf dieser Seite nicht verfügbar."
+
+#: src/text/folder.rs
+msgid "Windows registry"
+msgstr "Windows-Registrierung"
+
+#: src/text/home_status.rs
+msgid "Could not save the client channel"
+msgstr "Der Client-Kanal konnte nicht gespeichert werden"
+
+#: src/text/home_status.rs
+msgid "Could not start the game"
+msgstr "Das Spiel konnte nicht gestartet werden"
+
+#: src/text/home_status.rs
+msgid "Downloading the community patch"
+msgstr "Community-Patch wird heruntergeladen"
+
+#: src/text/home_status.rs src/text/home_view/mod.rs src/text/install.rs src/text/runtime.rs
+msgid "Installing…"
+msgstr "Wird installiert…"
+
+#: src/text/home_status.rs src/text/labels.rs src/text/runtime.rs
+msgid "Missing"
+msgstr "Fehlt"
+
+#: src/text/home_status.rs
+msgid "Missing · repair"
+msgstr "Fehlt · Reparatur"
+
+#: src/text/home_status.rs
+msgid "Needs restart"
+msgstr "Neustart nötig"
+
+#: src/text/home_status.rs src/text/runtime.rs
+msgid "Outdated"
+msgstr "Veraltet"
+
+#: src/text/home_status.rs
+msgid "Ready"
+msgstr "Bereit"
+
+#: src/text/home_status.rs
+msgid "The community patch could not be installed ({why}). Turn it off in Options or press Play to try again."
+msgstr "Der Community-Patch konnte nicht installiert werden ({why}). Schalte ihn in den Optionen aus oder drücke „Spielen“, um es erneut zu versuchen."
+
+#: src/text/home_status.rs
+msgid "The game starts once it is in place."
+msgstr "Das Spiel startet, sobald er bereit ist."
+
+#: src/text/home_status.rs
+msgid "Unrecognized · repair"
+msgstr "Unbekannt · Reparatur"
+
+#: src/text/home_view/mod.rs
+msgid "Administrator permission installs the runtime"
+msgstr "Die Administratorfreigabe installiert die Laufzeit"
+
+#: src/text/home_view/mod.rs
+msgid "Anti-cheat files missing"
+msgstr "Anti-Cheat-Dateien fehlen"
+
+#: src/text/home_view/mod.rs
+msgid "Anti-cheat · needs administrator"
+msgstr "Anti-Cheat · braucht Administratorrechte"
+
+#: src/text/home_view/mod.rs ui/app.slint ui/screens/installer.slint ui/screens/launcher.slint ui/screens/library.slint ui/screens/options.slint ui/screens/workbench.slint
+msgid "Cancel"
+msgstr "Abbrechen"
+
+#: src/text/home_view/mod.rs
+msgid "Checking anti-cheat"
+msgstr "Anti-Cheat wird geprüft"
+
+#: src/text/home_view/mod.rs
+msgid "Checking for updates…"
+msgstr "Suche nach Updates…"
+
+#: src/text/home_view/mod.rs
+msgid "Checking network…"
+msgstr "Netzwerk wird geprüft…"
+
+#: src/text/home_view/mod.rs
+msgid "Close the game to install."
+msgstr "Schließe das Spiel, um zu installieren."
+
+#: src/text/home_view/mod.rs
+msgid "Community Patch needs repair"
+msgstr "Community Patch muss repariert werden"
+
+#: src/text/home_view/mod.rs
+msgid "Could not check for updates"
+msgstr "Updates konnten nicht geprüft werden"
+
+#: src/text/home_view/mod.rs
+msgid "Easy Anti-Cheat could not be installed"
+msgstr "Easy Anti-Cheat konnte nicht installiert werden"
+
+#: src/text/home_view/mod.rs
+msgid "Generals Online for Generals needs the Command & Conquer Generals base game, and its folder is not set."
+msgstr "Generals Online für Generals benötigt das Basisspiel Command & Conquer Generals, und dessen Ordner ist nicht festgelegt."
+
+#: src/text/home_view/mod.rs
+msgid "Generals Online for {game} has no release on this channel."
+msgstr "Für {game} gibt es auf diesem Kanal kein Generals-Online-Release."
+
+#: src/text/home_view/mod.rs
+msgid "Generals Online for {game} has no release on this channel. It is available on the Test channel."
+msgstr "Für {game} gibt es auf diesem Kanal kein Generals-Online-Release. Es ist im Testkanal verfügbar."
+
+#: src/text/home_view/mod.rs
+msgid "Generals Online for {game} is not installed yet."
+msgstr "Generals Online für {game} ist noch nicht installiert."
+
+#: src/text/home_view/mod.rs
+msgid "Install failed"
+msgstr "Installation fehlgeschlagen"
+
+#: src/text/home_view/mod.rs
+msgid "Install game runtime"
+msgstr "Laufzeit installieren"
+
+#: src/text/home_view/mod.rs
+msgid "Installing Easy Anti-Cheat…"
+msgstr "Easy Anti-Cheat wird installiert…"
+
+#: src/text/home_view/mod.rs
+msgid "Keep playing"
+msgstr "Weiterspielen"
+
+#: src/text/home_view/mod.rs
+msgid "Launch failed"
+msgstr "Start fehlgeschlagen"
+
+#: src/text/home_view/mod.rs
+msgid "Loading anti-cheat"
+msgstr "Anti-Cheat wird geladen"
+
+#: src/text/home_view/mod.rs
+msgid "Locate Generals"
+msgstr "Generals suchen"
+
+#: src/text/home_view/mod.rs src/text/labels.rs ui/app.slint
+msgid "Online services unavailable"
+msgstr "Online-Dienste nicht verfügbar"
+
+#: src/text/home_view/mod.rs
+msgid "Play anyway"
+msgstr "Trotzdem spielen"
+
+#: src/text/home_view/mod.rs src/text/labels.rs ui/app.slint
+msgid "Play offline"
+msgstr "Offline spielen"
+
+#: src/text/home_view/mod.rs
+msgid "Ready to play"
+msgstr "Bereit zum Spielen"
+
+#: src/text/home_view/mod.rs
+msgid "Release {release} is ready to install."
+msgstr "Release {release} kann installiert werden."
+
+#: src/text/home_view/mod.rs
+msgid "Retail Generals is running · Close it to play or change settings"
+msgstr "Das originale Generals läuft · Schließe es, um zu spielen oder Einstellungen zu ändern"
+
+#: src/text/home_view/mod.rs
+msgid "Retail Generals or Zero Hour is running · Close it to play or change settings"
+msgstr "Das originale Generals oder Zero Hour läuft · Schließe es, um zu spielen oder Einstellungen zu ändern"
+
+#: src/text/home_view/mod.rs
+msgid "Retail Zero Hour is running · Close it to play or change settings"
+msgstr "Das originale Zero Hour läuft · Schließe es, um zu spielen oder Einstellungen zu ändern"
+
+#: src/text/home_view/mod.rs src/text/launcher_banner.rs
+msgid "Retry"
+msgstr "Wiederholen"
+
+#: src/text/home_view/mod.rs
+msgid "Starting"
+msgstr "Startet"
+
+#: src/text/home_view/mod.rs
+msgid "Starting the download…"
+msgstr "Download wird gestartet…"
+
+#: src/text/home_view/mod.rs
+msgid "Still starting"
+msgstr "Startet noch"
+
+#: src/text/home_view/mod.rs
+msgid "Stop"
+msgstr "Beenden"
+
+#: src/text/home_view/mod.rs
+msgid "Stop now"
+msgstr "Jetzt beenden"
+
+#: src/text/home_view/mod.rs
+msgid "The Community Patch file is not a published release"
+msgstr "Die Community-Patch-Datei ist kein veröffentlichter Stand"
+
+#: src/text/home_view/mod.rs src/text/runtime.rs
+msgid "The game runtime could not be installed"
+msgstr "Die Spiel-Laufzeit konnte nicht installiert werden"
+
+#: src/text/home_view/mod.rs
+msgid "The launcher restarts when it is done"
+msgstr "Der Launcher startet danach neu"
+
+#: src/text/home_view/mod.rs src/text/launcher_banner.rs
+msgid "Update"
+msgstr "Aktualisieren"
+
+#: src/text/home_view/mod.rs
+msgid "Update & play"
+msgstr "Aktualisieren & spielen"
+
+#: src/text/home_view/mod.rs
+msgid "Update failed"
+msgstr "Update fehlgeschlagen"
+
+#: src/text/home_view/mod.rs
+msgid "Verifying game runtime"
+msgstr "Spiel-Laufzeit wird geprüft"
+
+#: src/text/home_view/mod.rs
+msgid "Waiting for the game window"
+msgstr "Warte auf das Spielfenster"
+
+#: src/text/home_view/mod.rs
+msgid "Zero Hour needs the Microsoft Visual C++ runtime"
+msgstr "Zero Hour benötigt die Microsoft-Visual-C++-Laufzeit"
+
+#: src/text/home_view/mod.rs
+msgid "{game} closes without saving, an online match is lost"
+msgstr "{game} wird ohne Speichern geschlossen, ein Online-Match geht verloren"
+
+#: src/text/home_view/mod.rs
+msgid "{game} is also running"
+msgstr "{game} läuft ebenfalls"
+
+#: src/text/home_view/mod.rs
+msgid "{game} is running · Stop asks first"
+msgstr "{game} läuft · Beenden fragt vorher nach"
+
+#: src/text/home_view/mod.rs
+msgid "{game} stopped"
+msgstr "{game} wurde beendet"
+
+#: src/text/home_view/mod.rs
+msgid "{received} of {total} MB"
+msgstr "{received} von {total} MB"
+
+#: src/text/install.rs
+msgid "Already installed"
+msgstr "Bereits installiert"
+
+#: src/text/install.rs
+msgid "Changed game files: {files}"
+msgstr "Geänderte Spieldateien: {files}"
+
+#: src/text/install.rs
+msgid "Close programs that use the game folder, then select Try again."
+msgstr "Schließe Programme, die den Spielordner verwenden, und wähle dann „Erneut versuchen“."
+
+#: src/text/install.rs
+msgid "Close the old launcher, then select Try again."
+msgstr "Schließe den alten Launcher und wähle dann „Erneut versuchen“."
+
+#: src/text/install.rs
+msgid "Continues in the launcher"
+msgstr "Geht im Launcher weiter"
+
+#: src/text/install.rs
+msgid "Copying the launcher to its folder…"
+msgstr "Der Launcher wird in seinen Ordner kopiert…"
+
+#: src/text/install.rs
+msgid "Creating shortcuts…"
+msgstr "Verknüpfungen werden erstellt…"
+
+#: src/text/install.rs ui/screens/installer.slint
+msgid "Done"
+msgstr "Fertig"
+
+#: src/text/install.rs
+msgid "Downloading {done} of {size} MB at {speed} MB/s…"
+msgstr "{done} von {size} MB werden geladen, {speed} MB/s…"
+
+#: src/text/install.rs
+msgid "Downloading {done} of {size} MB…"
+msgstr "{done} von {size} MB werden geladen…"
+
+#: src/text/install.rs
+msgid "Easy Anti-Cheat could not be installed. Install it from Options, under Anti-cheat service. Until then the game starts without it."
+msgstr "Easy Anti-Cheat konnte nicht installiert werden. Installiere es in den Optionen unter Anti-Cheat-Dienst. Bis dahin startet das Spiel ohne es."
+
+#: src/text/install.rs
+msgid "Fix common problems"
+msgstr "Häufige Probleme beheben"
+
+#: src/text/install.rs
+msgid "Game folder access"
+msgstr "Zugriff auf den Spielordner"
+
+#: src/text/install.rs
+msgid "Game folder access: {folders}"
+msgstr "Zugriff auf den Spielordner: {folders}"
+
+#: src/text/install.rs
+msgid "Generals Online for Generals"
+msgstr "Generals Online für Generals"
+
+#: src/text/install.rs
+msgid "Generals Online for Zero Hour"
+msgstr "Generals Online für Zero Hour"
+
+#: src/text/install.rs
+msgid "Generals Online is in your Start menu."
+msgstr "Generals Online ist in deinem Startmenü."
+
+#: src/text/install.rs ui/screens/options.slint
+msgid "Generals Online launcher"
+msgstr "Generals Online Launcher"
+
+#: src/text/install.rs
+msgid "Generals folder is protected: INI fix skipped"
+msgstr "Generals-Ordner ist geschützt: INI-Korrektur übersprungen"
+
+#: src/text/install.rs
+msgid "Installing the Easy Anti-Cheat service…"
+msgstr "Der Easy-Anti-Cheat-Dienst wird installiert…"
+
+#: src/text/install.rs
+msgid "Installs a small Windows service."
+msgstr "Installiert einen kleinen Windows-Dienst."
+
+#: src/text/install.rs
+msgid "Moves aside: {files}"
+msgstr "Verschiebt: {files}"
+
+#: src/text/install.rs
+msgid "Moving mismatched INI files aside in the {game} folder…"
+msgstr "Abweichende INI-Dateien im {game}-Ordner werden beiseitegelegt…"
+
+#: src/text/install.rs
+msgid "Opening the {game} folder for your account…"
+msgstr "Der {game}-Ordner wird für dein Konto freigegeben…"
+
+#: src/text/install.rs
+msgid "Registering the launcher in Apps & features…"
+msgstr "Der Launcher wird unter „Apps & Features“ eingetragen…"
+
+#: src/text/install.rs
+msgid "Remove the old launcher"
+msgstr "Alten Launcher entfernen"
+
+#: src/text/install.rs
+msgid "Removing the old launcher's files for all users…"
+msgstr "Die Dateien des alten Launchers für alle Benutzer werden entfernt…"
+
+#: src/text/install.rs
+msgid "Running the Microsoft installer…"
+msgstr "Das Microsoft-Installationsprogramm läuft…"
+
+#: src/text/install.rs
+msgid "Saving your settings…"
+msgstr "Deine Einstellungen werden gespeichert…"
+
+#: src/text/install.rs
+msgid "Select Try again. If it keeps failing, restart Windows and run setup again."
+msgstr "Wähle „Erneut versuchen“. Schlägt es weiter fehl, starte Windows neu und führe die Einrichtung erneut aus."
+
+#: src/text/install.rs
+msgid "Setup can't fix these. Verify the game files in Steam or the EA app."
+msgstr "Die Einrichtung kann sie nicht reparieren. Überprüfe die Spieldateien in Steam oder der EA App."
+
+#: src/text/install.rs
+msgid "Setup is complete. The launcher installs the game files when you open it."
+msgstr "Die Einrichtung ist abgeschlossen. Der Launcher installiert die Spieldateien, wenn du ihn öffnest."
+
+#: src/text/install.rs ui/screens/installer.slint
+msgid "Skipped"
+msgstr "Übersprungen"
+
+#: src/text/install.rs
+msgid "The Visual C++ runtime could not be installed. The launcher offers to install it before you play."
+msgstr "Die Visual-C++-Laufzeit konnte nicht installiert werden. Der Launcher bietet an, sie vor dem Spielen zu installieren."
+
+#: src/text/install.rs
+msgid "Verifying and unpacking the download…"
+msgstr "Der Download wird geprüft und entpackt…"
+
+#: src/text/install.rs
+msgid "Zero Hour folder is protected: INI fix skipped"
+msgstr "Zero-Hour-Ordner ist geschützt: INI-Korrektur übersprungen"
+
+#: src/text/install.rs
+msgid "{item} could not be installed: {message}"
+msgstr "{item} konnte nicht installiert werden: {message}"
+
+#: src/text/labels.rs
+msgid "Could not verify"
+msgstr "Nicht prüfbar"
+
+#: src/text/labels.rs
+msgid "Game running"
+msgstr "Spiel läuft"
+
+#: src/text/labels.rs ui/screens/launcher.slint ui/screens/library.slint
+msgid "Play"
+msgstr "Spielen"
+
+#: src/text/labels.rs
+msgid "Restart Windows to finish {component} setup. EAC-protected play is unavailable until then."
+msgstr "Starte Windows neu, um die Einrichtung von {component} abzuschließen. Das Spielen mit EAC-Schutz ist bis dahin nicht möglich."
+
+#: src/text/labels.rs
+msgid "Test data folder"
+msgstr "Testdatenordner"
+
+#: src/text/labels.rs
+msgid "Unrecognized"
+msgstr "Nicht erkannt"
+
+#: src/text/launcher_banner.rs
+msgid "Checking launcher update {version}…"
+msgstr "Launcher-Update {version} wird geprüft…"
+
+#: src/text/launcher_banner.rs
+msgid "Close the game and try again."
+msgstr "Schließe das Spiel und versuche es erneut."
+
+#: src/text/launcher_banner.rs
+msgid "Downloading launcher update {version} · {percent}%"
+msgstr "Launcher-Update {version} wird geladen · {percent} %"
+
+#: src/text/launcher_banner.rs
+msgid "Launcher update {version} available"
+msgstr "Launcher-Update {version} verfügbar"
+
+#: src/text/launcher_banner.rs
+msgid "Restart now"
+msgstr "Jetzt neu starten"
+
+#: src/text/launcher_banner.rs
+msgid "Something unexpected went wrong."
+msgstr "Etwas Unerwartetes ist schiefgelaufen."
+
+#: src/text/launcher_banner.rs
+msgid "The download did not finish."
+msgstr "Der Download wurde nicht abgeschlossen."
+
+#: src/text/launcher_banner.rs
+msgid "The downloaded file failed the signature check."
+msgstr "Die geladene Datei hat die Signaturprüfung nicht bestanden."
+
+#: src/text/launcher_banner.rs
+msgid "The launcher restarts in {seconds} s to finish its update"
+msgstr "Der Launcher startet in {seconds} s neu, um das Update abzuschließen"
+
+#: src/text/launcher_banner.rs
+msgid "The launcher update failed."
+msgstr "Das Launcher-Update ist fehlgeschlagen."
+
+#: src/text/launcher_banner.rs
+msgid "The new launcher could not be saved to the disk."
+msgstr "Der neue Launcher konnte nicht auf dem Datenträger gespeichert werden."
+
+#: src/text/options_text.rs
+msgid "A game changed {keys} while this page was open. Apply again to overwrite them."
+msgstr "Ein Spiel hat {keys} geändert, während diese Seite offen war. Klicke erneut auf Übernehmen, um sie zu überschreiben."
+
+#: src/text/options_text.rs ui/screens/options.slint
+msgid "Audio"
+msgstr "Audio"
+
+#: src/text/options_text.rs
+msgid "Community Data Patch does not match any published release"
+msgstr "Community-Daten-Patch entspricht keiner veröffentlichten Version"
+
+#: src/text/options_text.rs
+msgid "Community Data Patch is missing"
+msgstr "Community-Daten-Patch fehlt"
+
+#: src/text/options_text.rs
+msgid "Diagnostics cancelled."
+msgstr "Diagnose abgebrochen."
+
+#: src/text/options_text.rs
+msgid "Diagnostics could not finish. Try again or ask for support."
+msgstr "Die Diagnose konnte nicht abgeschlossen werden. Versuche es erneut oder frage den Support."
+
+#: src/text/options_text.rs ui/screens/options.slint
+msgid "Display"
+msgstr "Anzeige"
+
+#: src/text/options_text.rs ui/screens/options.slint
+msgid "Gameplay"
+msgstr "Gameplay"
+
+#: src/text/options_text.rs
+msgid "Installed {n} Generals Online client again."
+msgid_plural "Installed {n} Generals Online clients again."
+msgstr[0] "{n} Generals Online-Client wurde neu installiert."
+msgstr[1] "{n} Generals Online-Clients wurden neu installiert."
+
+#: src/text/options_text.rs
+msgid "Missing - repair required"
+msgstr "Fehlt - reparieren"
+
+#: src/text/options_text.rs
+msgid "No Generals Online client is installed, so no client was installed again."
+msgstr "Es ist kein Generals Online-Client installiert, daher wurde kein Client neu installiert."
+
+#: src/text/options_text.rs
+msgid "Present - not verified"
+msgstr "Vorhanden - nicht geprüft"
+
+#: src/text/options_text.rs
+msgid "Ready to check"
+msgstr "Bereit zur Prüfung"
+
+#: src/text/options_text.rs
+msgid "Repair recommended: {issue}."
+msgstr "Reparatur empfohlen: {issue}."
+
+#: src/text/options_text.rs
+msgid "Running checks…"
+msgstr "Prüfung läuft…"
+
+#: src/text/options_text.rs
+msgid "Settings saved"
+msgstr "Einstellungen gespeichert"
+
+#: src/text/options_text.rs ui/screens/options.slint
+msgid "Social"
+msgstr "Social"
+
+#: src/text/options_text.rs
+msgid "The game is running. Close it to apply changes: it rewrites these files when it exits."
+msgstr "Das Spiel läuft. Schließe es, um Änderungen zu übernehmen: Es schreibt diese Dateien beim Beenden neu."
+
+#: src/text/options_text.rs
+msgid "The repair stopped at {client}: {detail}"
+msgstr "Die Reparatur wurde bei {client} abgebrochen: {detail}"
+
+#: src/text/options_text.rs
+msgid "The settings could not be saved. {error}"
+msgstr "Die Einstellungen konnten nicht gespeichert werden. {error}"
+
+#: src/text/options_text.rs
+msgid "Unrecognized - repair required"
+msgstr "Unbekannt - reparieren"
+
+#: src/text/options_text.rs
+msgid "settings.json could not be read. Defaults are staged: Apply replaces the file, Discard leaves it as it is."
+msgstr "settings.json konnte nicht gelesen werden. Standardwerte sind vorgemerkt: Übernehmen ersetzt die Datei, Verwerfen lässt sie unverändert."
+
+#: src/text/runtime.rs
+msgid "Administrator permission was declined. The game runtime was not installed."
+msgstr "Die Administratorfreigabe wurde abgelehnt. Die Spiel-Laufzeit wurde nicht installiert."
+
+#: src/text/runtime.rs
+msgid "Another installation is running. Wait for it to finish, then try again."
+msgstr "Eine andere Installation läuft. Warte, bis sie fertig ist, und versuche es dann erneut."
+
+#: src/text/runtime.rs
+msgid "Cancelled. The Visual C++ runtime was not installed."
+msgstr "Abgebrochen. Die Visual-C++-Laufzeit wurde nicht installiert."
+
+#: src/text/runtime.rs
+msgid "Checking the registry…"
+msgstr "Registrierung wird geprüft…"
+
+#: src/text/runtime.rs
+msgid "Close the game before installing the game runtime."
+msgstr "Schließe das Spiel, bevor du die Spiel-Laufzeit installierst."
+
+#: src/text/runtime.rs
+msgid "Downloading · {percent}%"
+msgstr "Wird geladen · {percent}%"
+
+#: src/text/runtime.rs
+msgid "Installed {version}"
+msgstr "Installiert {version}"
+
+#: src/text/runtime.rs
+msgid "Microsoft Visual C++ runtime for Zero Hour."
+msgstr "Microsoft-Visual-C++-Laufzeit für Zero Hour."
+
+#: src/text/runtime.rs
+msgid "Restart Windows to finish the Visual C++ runtime setup."
+msgstr "Starte Windows neu, um die Einrichtung der Visual-C++-Laufzeit abzuschließen."
+
+#: src/text/runtime.rs
+msgid "Runtime setup failed"
+msgstr "Laufzeit-Setup fehlgeschlagen"
+
+#: src/text/runtime.rs
+msgid "Runtime setup failed (exit code {code})"
+msgstr "Laufzeit-Setup fehlgeschlagen (Code {code})"
+
+#: src/text/runtime.rs
+msgid "The Visual C++ runtime is up to date."
+msgstr "Die Visual-C++-Laufzeit ist auf dem neuesten Stand."
+
+#: src/text/runtime.rs
+msgid "The game runtime could not be downloaded. Check your connection and try again."
+msgstr "Die Spiel-Laufzeit konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut."
+
+#: src/text/runtime.rs
+msgid "The game runtime download was damaged (size or checksum mismatch). Try again."
+msgstr "Der Download der Spiel-Laufzeit war beschädigt (Größe oder Prüfsumme falsch). Versuche es erneut."
+
+#: src/text/runtime.rs
+msgid "The launcher is still getting ready. Try again in a moment."
+msgstr "Der Launcher ist noch nicht bereit. Versuche es gleich erneut."
+
+#: src/text/runtime.rs
+msgid "The runtime cannot be changed while the game runs or an update is being installed."
+msgstr "Die Laufzeit kann nicht geändert werden, solange das Spiel läuft oder ein Update installiert wird."
+
+#: src/text/runtime.rs
+msgid "Verifying…"
+msgstr "Wird geprüft…"
+
+#: src/text/runtime.rs
+msgid "Version {version} is older than the required {minimum}."
+msgstr "Version {version} ist älter als die benötigte {minimum}."
+
+#: src/text/runtime.rs
+msgid "Waiting for permission"
+msgstr "Warte auf Freigabe"
+
+#: src/text/runtime.rs
+msgid "Zero Hour needs the Microsoft Visual C++ runtime (x86)."
+msgstr "Zero Hour benötigt die Microsoft-Visual-C++-Laufzeit (x86)."
+
+#: ui/app.slint
+msgid "A client folder move is running."
+msgstr "Der Client-Ordner wird gerade verschoben."
+
+#: ui/app.slint
+msgid "A download is running."
+msgstr "Ein Download läuft."
+
+#: ui/app.slint ui/components/window.slint ui/screens/launcher.slint
+msgid "Close"
+msgstr "Schließen"
+
+#: ui/app.slint
+msgid "Close anyway? It continues the next time you open the launcher."
+msgstr "Trotzdem schließen? Es geht beim nächsten Öffnen des Launchers weiter."
+
+#: ui/app.slint
+msgid "Close anyway? The download stops and does not continue by itself."
+msgstr "Trotzdem schließen? Der Download bricht ab und geht nicht von selbst weiter."
+
+#: ui/app.slint
+msgid "Compatibility settings for all users"
+msgstr "Kompatibilitätseinstellungen für alle Benutzer"
+
+#: ui/app.slint
+msgid "Keep open"
+msgstr "Geöffnet lassen"
+
+#: ui/app.slint
+msgid "Repair (requires administrator)"
+msgstr "Reparieren (Administrator nötig)"
+
+#: ui/app.slint ui/screens/options.slint
+msgid "Repairing…"
+msgstr "Repariere…"
+
+#: ui/app.slint
+msgid "Start the game offline instead?"
+msgstr "Das Spiel stattdessen offline starten?"
+
+#: ui/app.slint ui/screens/workbench.slint
+msgid "Workbench"
+msgstr "Werkbank"
+
+#: ui/components/window.slint
+msgid "Minimise"
+msgstr "Minimieren"
+
+#: ui/screens/installer.slint
+msgid "Admin"
+msgstr "Administrator"
+
+#: ui/screens/installer.slint
+msgid "Administrator permission was declined. Nothing was installed or changed."
+msgstr "Die Administratorberechtigung wurde abgelehnt. Es wurde nichts installiert oder geändert."
+
+#: ui/screens/installer.slint
+msgid "Agreement"
+msgstr "Vereinbarung"
+
+#: ui/screens/installer.slint ui/screens/options.slint
+msgid "Anti-cheat"
+msgstr "Anti-Cheat"
+
+#: ui/screens/installer.slint
+msgid "Back"
+msgstr "Zurück"
+
+#: ui/screens/installer.slint
+msgid "Both games will be set up."
+msgstr "Beide Spiele werden eingerichtet."
+
+#: ui/screens/installer.slint
+msgid "Browse…"
+msgstr "Durchsuchen…"
+
+#: ui/screens/installer.slint
+msgid "Built into the game client. Nothing extra to install."
+msgstr "In den Spiel-Client eingebaut. Es wird nichts zusätzlich installiert."
+
+#: ui/screens/installer.slint
+msgid "CHOOSE YOUR ANTI-CHEAT"
+msgstr "WÄHLE DEIN ANTI-CHEAT"
+
+#: ui/screens/installer.slint
+msgid "Change folder…"
+msgstr "Ordner ändern…"
+
+#: ui/screens/installer.slint ui/screens/options.slint
+msgid "Change…"
+msgstr "Ändern…"
+
+#: ui/screens/installer.slint ui/screens/options.slint
+msgid "Connects you through Epic's relay when a direct connection to another player fails."
+msgstr "Verbindet dich über das Relay von Epic, wenn eine direkte Verbindung zu einem anderen Spieler fehlschlägt."
+
+#: ui/screens/installer.slint
+msgid "Continue"
+msgstr "Weiter"
+
+#: ui/screens/installer.slint
+msgid "Desktop shortcut"
+msgstr "Desktop-Verknüpfung"
+
+#: ui/screens/installer.slint
+msgid "Detected"
+msgstr "Erkannt"
+
+#: ui/screens/installer.slint
+msgid "Epic's anti-cheat service. Installs a small Windows service."
+msgstr "Der Anti-Cheat-Dienst von Epic. Installiert einen kleinen Windows-Dienst."
+
+#: ui/screens/installer.slint
+msgid "Exit"
+msgstr "Beenden"
+
+#: ui/screens/installer.slint
+msgid "FIND YOUR GAMES"
+msgstr "FINDE DEINE SPIELE"
+
+#: ui/screens/installer.slint
+msgid "Game settings"
+msgstr "Spieleinstellungen"
+
+#: ui/screens/installer.slint ui/screens/launcher.slint
+msgid "Games"
+msgstr "Spiele"
+
+#: ui/screens/installer.slint
+msgid "Generals Online Setup"
+msgstr "Generals Online Einrichtung"
+
+#: ui/screens/installer.slint
+msgid "Generals Online client folder: {}"
+msgstr "Generals Online-Client-Ordner: {}"
+
+#: ui/screens/installer.slint
+msgid "Generals Online is a community project. It is not affiliated with or endorsed by Electronic Arts."
+msgstr "Generals Online ist ein Community-Projekt. Es steht in keiner Verbindung zu Electronic Arts und wird nicht von Electronic Arts unterstützt."
+
+#: ui/screens/installer.slint
+msgid "Generals Online runs on your own copies of the games."
+msgstr "Generals Online läuft mit deinen eigenen Spielkopien."
+
+#: ui/screens/installer.slint
+msgid "Generals Online runs on your own copies of the games. Pick the folder of each game you have."
+msgstr "Generals Online läuft mit deinen eigenen Spielkopien. Wähle den Ordner jedes Spiels, das du hast."
+
+#: ui/screens/installer.slint
+msgid "Generals will be set up."
+msgstr "Generals wird eingerichtet."
+
+#: ui/screens/installer.slint
+msgid "Get started"
+msgstr "Los geht’s"
+
+#: ui/screens/installer.slint
+msgid "Helps fix crashes in the launcher and the game. No account name is sent."
+msgstr "Hilft, Abstürze im Launcher und im Spiel zu beheben. Dein Kontoname wird nicht gesendet."
+
+#: ui/screens/installer.slint
+msgid "I have read and accept the License Agreement"
+msgstr "Ich habe die Lizenzvereinbarung gelesen und akzeptiere sie"
+
+#: ui/screens/installer.slint
+msgid "INSTALLING…"
+msgstr "INSTALLATION LÄUFT…"
+
+#: ui/screens/installer.slint
+msgid "LICENSE AGREEMENT"
+msgstr "LIZENZVEREINBARUNG"
+
+#: ui/screens/installer.slint ui/screens/options.slint
+msgid "Language"
+msgstr "Sprache"
+
+#: ui/screens/installer.slint
+msgid "Launcher {}"
+msgstr "Launcher {}"
+
+#: ui/screens/installer.slint
+msgid "Moving the Generals Online client folder…"
+msgstr "Generals Online-Client-Ordner wird verschoben…"
+
+#: ui/screens/installer.slint
+msgid "Next"
+msgstr "Weiter"
+
+#: ui/screens/installer.slint
+msgid "No folder yet"
+msgstr "Noch kein Ordner"
+
+#: ui/screens/installer.slint
+msgid "Not found"
+msgstr "Nicht gefunden"
+
+#: ui/screens/installer.slint
+msgid "Nothing on your PC has changed yet."
+msgstr "An deinem PC wurde noch nichts verändert."
+
+#: ui/screens/installer.slint
+msgid "Online games need one. You can change it later in Options."
+msgstr "Online-Spiele brauchen eines. Du kannst es später in den Optionen ändern."
+
+#: ui/screens/installer.slint
+msgid "Open Generals Online"
+msgstr "Generals Online öffnen"
+
+#: ui/screens/installer.slint
+msgid "Open source · GPL v3"
+msgstr "Open Source · GPL v3"
+
+#: ui/screens/installer.slint ui/screens/launcher.slint
+msgid "Options"
+msgstr "Optionen"
+
+#: ui/screens/installer.slint
+msgid "Pick at least one game folder to continue."
+msgstr "Wähle mindestens einen Spielordner, um fortzufahren."
+
+#: ui/screens/installer.slint
+msgid "Pick the folder that contains generals.exe."
+msgstr "Wähle den Ordner mit generals.exe."
+
+#: ui/screens/installer.slint
+msgid "Please read it. You need to accept it to install."
+msgstr "Bitte lies sie. Du musst sie akzeptieren, um zu installieren."
+
+#: ui/screens/installer.slint
+msgid "Privacy Policy"
+msgstr "Datenschutzerklärung"
+
+#: ui/screens/installer.slint
+msgid "Proprietary license · needs administrator"
+msgstr "Proprietäre Lizenz · braucht Administratorrechte"
+
+#: ui/screens/installer.slint
+msgid "READY TO INSTALL"
+msgstr "BEREIT ZUR INSTALLATION"
+
+#: ui/screens/installer.slint
+msgid "READY TO UPGRADE"
+msgstr "BEREIT ZUR AKTUALISIERUNG"
+
+#: ui/screens/installer.slint
+msgid "Ranked matchmaking, lobbies and a maintained game client for Generals and Zero Hour. Setup takes about a minute."
+msgstr "Ranglistenspiele, Lobbys und ein gepflegter Spielclient für Generals und Zero Hour. Die Einrichtung dauert etwa eine Minute."
+
+#: ui/screens/installer.slint
+msgid "Recommended"
+msgstr "Empfohlen"
+
+#: ui/screens/installer.slint
+msgid "Restart Windows before you play online: an installer asked for it."
+msgstr "Starte Windows neu, bevor du online spielst: Ein Installationsprogramm hat darum gebeten."
+
+#: ui/screens/installer.slint
+msgid "Rules"
+msgstr "Regeln"
+
+#: ui/screens/installer.slint
+msgid "SETUP COULDN'T INSTALL"
+msgstr "EINRICHTUNG NICHT MÖGLICH"
+
+#: ui/screens/installer.slint
+msgid "Send crash reports"
+msgstr "Absturzberichte senden"
+
+#: ui/screens/installer.slint
+msgid "Set up"
+msgstr "Eingerichtet"
+
+#: ui/screens/installer.slint
+msgid "Set up this game"
+msgstr "Dieses Spiel einrichten"
+
+#: ui/screens/installer.slint
+msgid "Setup progress"
+msgstr "Fortschritt der Einrichtung"
+
+#: ui/screens/installer.slint
+msgid "Setup stops after the current item."
+msgstr "Die Einrichtung stoppt nach dem aktuellen Schritt."
+
+#: ui/screens/installer.slint
+msgid "Setup will replace the old launcher with the new one."
+msgstr "Die Einrichtung ersetzt den alten Launcher durch den neuen."
+
+#: ui/screens/installer.slint
+msgid "Some INI files could not be moved aside, so the game may still report an INI mismatch."
+msgstr "Einige INI-Dateien konnten nicht verschoben werden, daher meldet das Spiel eventuell weiter eine INI-Abweichung."
+
+#: ui/screens/installer.slint
+msgid "Start menu shortcut"
+msgstr "Startmenü-Verknüpfung"
+
+#: ui/screens/installer.slint
+msgid "The new launcher replaces the old one. Your games, settings and anti-cheat choice stay as they are."
+msgstr "Der neue Launcher ersetzt den alten. Deine Spiele, Einstellungen und deine Anti-Cheat-Wahl bleiben, wie sie sind."
+
+#: ui/screens/installer.slint
+msgid "Try again"
+msgstr "Erneut versuchen"
+
+#: ui/screens/installer.slint
+msgid "UPGRADE GENERALS ONLINE"
+msgstr "GENERALS ONLINE AKTUALISIEREN"
+
+#: ui/screens/installer.slint
+msgid "Upgrade"
+msgstr "Aktualisieren"
+
+#: ui/screens/installer.slint
+msgid "Use the folder we found"
+msgstr "Gefundenen Ordner verwenden"
+
+#: ui/screens/installer.slint
+msgid "WE FOUND YOUR GAMES"
+msgstr "WIR HABEN DEINE SPIELE GEFUNDEN"
+
+#: ui/screens/installer.slint
+msgid "WELCOME TO GENERALS ONLINE"
+msgstr "WILLKOMMEN BEI GENERALS ONLINE"
+
+#: ui/screens/installer.slint
+msgid "Welcome"
+msgstr "Willkommen"
+
+#: ui/screens/installer.slint
+msgid "What setup will do"
+msgstr "Was die Einrichtung macht"
+
+#: ui/screens/installer.slint
+msgid "Windows asks for administrator permission once"
+msgstr "Windows fragt einmal nach Administratorrechten"
+
+#: ui/screens/installer.slint
+msgid "YOU'RE READY TO PLAY"
+msgstr "DU KANNST LOSSPIELEN"
+
+#: ui/screens/installer.slint
+msgid "Zero Hour will be set up."
+msgstr "Zero Hour wird eingerichtet."
+
+#: ui/screens/installer.slint
+msgctxt "setup step"
+msgid "Upgrade"
+msgstr "Aktualisierung"
+
+#: ui/screens/launcher.slint
+msgid "All patch notes"
+msgstr "Alle Patchnotizen"
+
+#: ui/screens/launcher.slint
+msgid "Changed"
+msgstr "Geändert"
+
+#: ui/screens/launcher.slint
+msgid "Coming soon"
+msgstr "Demnächst"
+
+#: ui/screens/launcher.slint
+msgid "Discord"
+msgstr "Discord"
+
+#: ui/screens/launcher.slint
+msgid "Downloads and installs in progress"
+msgstr "Laufende Downloads und Installationen"
+
+#: ui/screens/launcher.slint
+msgid "Fixed"
+msgstr "Behoben"
+
+#: ui/screens/launcher.slint
+msgid "Game client"
+msgstr "Spielclient"
+
+#: ui/screens/launcher.slint
+msgid "Generals Online is coming to Command & Conquer Generals. Zero Hour is ready to play now."
+msgstr "Generals Online kommt zu Command & Conquer Generals. Zero Hour kannst du schon jetzt spielen."
+
+#: ui/screens/launcher.slint
+msgid "Go to Zero Hour"
+msgstr "Zu Zero Hour"
+
+#: ui/screens/launcher.slint
+msgid "Improved"
+msgstr "Verbessert"
+
+#: ui/screens/launcher.slint
+msgid "Join us on Discord"
+msgstr "Tritt uns auf Discord bei"
+
+#: ui/screens/launcher.slint ui/screens/library.slint
+msgid "Maps"
+msgstr "Karten"
+
+#: ui/screens/launcher.slint
+msgid "New"
+msgstr "Neu"
+
+#: ui/screens/launcher.slint
+msgid "Nothing is running."
+msgstr "Es läuft nichts."
+
+#: ui/screens/launcher.slint
+msgid "Pages"
+msgstr "Seiten"
+
+#: ui/screens/launcher.slint
+msgid "Patch notes"
+msgstr "Patchnotes"
+
+#: ui/screens/launcher.slint ui/screens/library.slint ui/screens/settings-tabs.slint
+msgid "Replays"
+msgstr "Replays"
+
+#: ui/screens/launcher.slint
+msgid "Settings for Generals and Zero Hour"
+msgstr "Einstellungen für Generals und Zero Hour"
+
+#: ui/screens/launcher.slint
+msgid "Tasks"
+msgstr "Aufgaben"
+
+#: ui/screens/launcher.slint
+msgid "What's new in {}"
+msgstr "Neu in {}"
+
+#: ui/screens/launcher.slint
+msgid "online"
+msgstr "online"
+
+#: ui/screens/launcher.slint
+msgid "open lobby"
+msgid_plural "open lobbies"
+msgstr[0] "offene Lobby"
+msgstr[1] "offene Lobbys"
+
+#: ui/screens/library.slint
+msgid "Add"
+msgstr "Hinzufügen"
+
+#: ui/screens/library.slint
+msgid "Add maps"
+msgstr "Karten hinzufügen"
+
+#: ui/screens/library.slint
+msgid "Add replays"
+msgstr "Replays hinzufügen"
+
+#: ui/screens/library.slint
+msgid "All maps"
+msgstr "Alle Karten"
+
+#: ui/screens/library.slint
+msgid "Any client"
+msgstr "Jeder Client"
+
+#: ui/screens/library.slint
+msgid "Any players"
+msgstr "Beliebig viele Spieler"
+
+#: ui/screens/library.slint
+msgid "Any time"
+msgstr "Beliebiger Zeitraum"
+
+#: ui/screens/library.slint
+msgid "Apply to all {}"
+msgstr "Für alle {} übernehmen"
+
+#: ui/screens/library.slint
+msgid "By name"
+msgstr "Nach Name"
+
+#: ui/screens/library.slint ui/screens/settings-tabs.slint
+msgid "Custom"
+msgstr "Benutzerdefiniert"
+
+#: ui/screens/library.slint ui/screens/workbench.slint
+msgid "Delete"
+msgstr "Löschen"
+
+#: ui/screens/library.slint
+msgid "Delete “{}”? It goes to the Recycle Bin."
+msgstr "„{}“ löschen? Es wird in den Papierkorb verschoben."
+
+#: ui/screens/library.slint
+msgid "Drop replays or maps to add them"
+msgstr "Replays oder Karten hier ablegen, um sie hinzuzufügen"
+
+#: ui/screens/library.slint
+msgid "Keep both"
+msgstr "Beide behalten"
+
+#: ui/screens/library.slint
+msgid "Last 30 days"
+msgstr "Letzte 30 Tage"
+
+#: ui/screens/library.slint
+msgid "Last 7 days"
+msgstr "Letzte 7 Tage"
+
+#: ui/screens/library.slint
+msgid "Loading…"
+msgstr "Wird geladen…"
+
+#: ui/screens/library.slint
+msgid "Most players"
+msgstr "Meiste Spieler"
+
+#: ui/screens/library.slint
+msgid "Newest first"
+msgstr "Neueste zuerst"
+
+#: ui/screens/library.slint
+msgid "No maps found."
+msgstr "Keine Karten gefunden."
+
+#: ui/screens/library.slint
+msgid "No replays yet. The game saves one after every match."
+msgstr "Noch keine Replays. Das Spiel speichert nach jedem Match eines."
+
+#: ui/screens/library.slint
+msgid "Nothing matches the search and the filters."
+msgstr "Nichts passt zur Suche und zu den Filtern."
+
+#: ui/screens/library.slint
+msgid "Oldest first"
+msgstr "Älteste zuerst"
+
+#: ui/screens/library.slint
+msgid "Open folder"
+msgstr "Ordner öffnen"
+
+#: ui/screens/library.slint
+msgid "Plays here"
+msgstr "Hier abspielbar"
+
+#: ui/screens/library.slint
+msgid "Replace"
+msgstr "Ersetzen"
+
+#: ui/screens/library.slint
+msgid "Search maps"
+msgstr "Karten suchen"
+
+#: ui/screens/library.slint
+msgid "Search name, player or map"
+msgstr "Name, Spieler oder Karte suchen"
+
+#: ui/screens/library.slint
+msgid "Skip"
+msgstr "Überspringen"
+
+#: ui/screens/library.slint
+msgid "{n} map"
+msgid_plural "{n} maps"
+msgstr[0] "{n} Karte"
+msgstr[1] "{n} Karten"
+
+#: ui/screens/library.slint
+msgid "{n} replay"
+msgid_plural "{n} replays"
+msgstr[0] "{n} Replay"
+msgstr[1] "{n} Replays"
+
+#: ui/screens/library.slint
+msgid "{} of {}"
+msgstr "{} von {}"
+
+#: ui/screens/options.slint
+msgid "About"
+msgstr "Info"
+
+#: ui/screens/options.slint
+msgid "All games and channels"
+msgstr "Alle Spiele und Kanäle"
+
+#: ui/screens/options.slint
+msgid "Always on with Easy Anti-Cheat."
+msgstr "Mit Easy Anti-Cheat immer an."
+
+#: ui/screens/options.slint
+msgid "Anti-cheat service"
+msgstr "Anti-Cheat-Dienst"
+
+#: ui/screens/options.slint
+msgid "Applies immediately and is saved for this launcher"
+msgstr "Wird sofort übernommen und für diesen Launcher gespeichert"
+
+#: ui/screens/options.slint
+msgid "Apply"
+msgstr "Übernehmen"
+
+#: ui/screens/options.slint
+msgid "Automatically update the game"
+msgstr "Spiel automatisch aktualisieren"
+
+#: ui/screens/options.slint
+msgid "Back to About"
+msgstr "Zurück zu Info"
+
+#: ui/screens/options.slint
+msgid "Check files"
+msgstr "Dateien prüfen"
+
+#: ui/screens/options.slint
+msgid "Close the game to change the folders."
+msgstr "Schließe das Spiel, um die Ordner zu ändern."
+
+#: ui/screens/options.slint
+msgid "Close the game to check or fix its files."
+msgstr "Schließe das Spiel, um seine Dateien zu prüfen oder zu beheben."
+
+#: ui/screens/options.slint
+msgid "Close the game to repair or install."
+msgstr "Schließe das Spiel, um zu reparieren oder zu installieren."
+
+#: ui/screens/options.slint
+msgid "Community patch"
+msgstr "Community-Patch"
+
+#: ui/screens/options.slint
+msgid "Community-maintained bug fixes and multiplayer balance updates. Every profile loads it unless the profile turns it off in the Workbench."
+msgstr "Von der Community gepflegte Fehlerbehebungen und Balance-Updates für den Mehrspielermodus. Jedes Profil lädt ihn, sofern das Profil ihn nicht in der Werkbank ausschaltet."
+
+#: ui/screens/options.slint
+msgid "Discard"
+msgstr "Verwerfen"
+
+#: ui/screens/options.slint
+msgid "Discard and close"
+msgstr "Verwerfen und schließen"
+
+#: ui/screens/options.slint
+msgid "Discard and leave"
+msgstr "Verwerfen und zurück"
+
+#: ui/screens/options.slint
+msgid "Discard unapplied changes on all pages ({})? Saved settings stay as they are."
+msgstr "Nicht übernommene Änderungen auf allen Seiten verwerfen ({})? Gespeicherte Einstellungen bleiben unverändert."
+
+#: ui/screens/options.slint
+msgid "Epic Games, Inc. · for Easy Anti-Cheat and EOS P2P · third-party notices"
+msgstr "Epic Games, Inc. · für Easy Anti-Cheat und EOS P2P · Hinweise zu Drittanbietersoftware"
+
+#: ui/screens/options.slint
+msgid "Fix files"
+msgstr "Dateien beheben"
+
+#: ui/screens/options.slint
+msgid "GNU General Public License, version 3"
+msgstr "GNU General Public License, Version 3"
+
+#: ui/screens/options.slint
+msgid "Game files"
+msgstr "Spieldateien"
+
+#: ui/screens/options.slint
+msgid "Generals Online client folder"
+msgstr "Generals Online-Client-Ordner"
+
+#: ui/screens/options.slint
+msgid "Generals Online is free software: you may share and change it under the GPL. It comes without any warranty."
+msgstr "Generals Online ist freie Software: Du darfst sie unter der GPL weitergeben und verändern. Sie wird ohne jede Gewährleistung bereitgestellt."
+
+#: ui/screens/options.slint
+msgid "Generals Online is not made or endorsed by Electronic Arts. Command & Conquer, Generals and Zero Hour are trademarks of Electronic Arts Inc."
+msgstr "Generals Online wird nicht von Electronic Arts entwickelt oder unterstützt. Command & Conquer, Generals und Zero Hour sind Marken von Electronic Arts Inc."
+
+#: ui/screens/options.slint
+msgid "Generate support bundle"
+msgstr "Supportpaket erstellen"
+
+#: ui/screens/options.slint
+msgid "IBM Corp. · the interface typeface, with IBM Plex Sans Arabic · SIL Open Font License 1.1"
+msgstr "IBM Corp. · Schrift der Oberfläche, mit IBM Plex Sans Arabic · SIL Open Font License 1.1"
+
+#: ui/screens/options.slint
+msgid "Installed version"
+msgstr "Installierte Version"
+
+#: ui/screens/options.slint
+msgid "Installs a new Generals Online release as soon as it is found, never while you play"
+msgstr "Installiert eine neue Generals Online-Version, sobald sie gefunden wird, nie während du spielst"
+
+#: ui/screens/options.slint
+msgid "Installs the Generals Online clients again and adds the anti-cheat and Visual C++ when they are missing."
+msgstr "Installiert die Generals Online Clients neu und ergänzt den Anti-Cheat und Visual C++, wenn sie fehlen."
+
+#: ui/screens/options.slint
+msgid "Interface language"
+msgstr "Sprache der Oberfläche"
+
+#: ui/screens/options.slint
+msgid "Keep editing"
+msgstr "Weiter bearbeiten"
+
+#: ui/screens/options.slint
+msgid "Latest release"
+msgstr "Neueste Veröffentlichung"
+
+#: ui/screens/options.slint
+msgid "Launcher"
+msgstr "Launcher"
+
+#: ui/screens/options.slint
+msgid "License"
+msgstr "Lizenz"
+
+#: ui/screens/options.slint
+msgid "Live status"
+msgstr "Aktuell"
+
+#: ui/screens/options.slint
+msgid "Lucide Icons and Contributors · ISC License"
+msgstr "Lucide Icons und Mitwirkende · ISC-Lizenz"
+
+#: ui/screens/options.slint
+msgid "Moving…"
+msgstr "Wird verschoben…"
+
+#: ui/screens/options.slint
+msgid "Network connection"
+msgstr "Netzwerkverbindung"
+
+#: ui/screens/options.slint
+msgid "Not set up"
+msgstr "Nicht eingerichtet"
+
+#: ui/screens/options.slint
+msgid "Online"
+msgstr "Online"
+
+#: ui/screens/options.slint
+msgid "Open"
+msgstr "Öffnen"
+
+#: ui/screens/options.slint
+msgid "Open install folder"
+msgstr "Installationsordner öffnen"
+
+#: ui/screens/options.slint
+msgid "Original game folder"
+msgstr "Ordner des Originalspiels"
+
+#: ui/screens/options.slint
+msgid "Provider"
+msgstr "Anbieter"
+
+#: ui/screens/options.slint
+msgid "Release notes"
+msgstr "Versionshinweise"
+
+#: ui/screens/options.slint
+msgid "Report a problem"
+msgstr "Problem melden"
+
+#: ui/screens/options.slint
+msgid "Reset"
+msgstr "Zurücksetzen"
+
+#: ui/screens/options.slint
+msgid "Reset all pages"
+msgstr "Alle Seiten auf Standard"
+
+#: ui/screens/options.slint
+msgid "Reset all pages to defaults? Nothing is saved until you apply. You can undo the latest reset."
+msgstr "Alle Seiten auf Standardwerte zurücksetzen? Gespeichert wird erst mit „Übernehmen“. Der letzte Reset lässt sich rückgängig machen."
+
+#: ui/screens/options.slint
+msgid "Reset to defaults"
+msgstr "Auf Standard zurücksetzen"
+
+#: ui/screens/options.slint
+msgid "Reset {} to defaults"
+msgstr "{} auf Standard"
+
+#: ui/screens/options.slint
+msgid "Reset {} to defaults? Nothing is saved until you apply. You can undo the latest reset."
+msgstr "{} auf Standardwerte zurücksetzen? Gespeichert wird erst mit „Übernehmen“. Der letzte Reset lässt sich rückgängig machen."
+
+#: ui/screens/options.slint
+msgid "Run again"
+msgstr "Erneut ausführen"
+
+#: ui/screens/options.slint
+msgid "Run diagnostics"
+msgstr "Diagnose starten"
+
+#: ui/screens/options.slint
+msgid "Rust packages"
+msgstr "Rust-Pakete"
+
+#: ui/screens/options.slint
+msgid "Saving…"
+msgstr "Wird gespeichert…"
+
+#: ui/screens/options.slint
+msgid "Send the support bundle when you ask for help. It holds the check results, the launcher and game logs with user names hidden, and the newest crash dumps."
+msgstr "Sende das Support-Paket mit, wenn du um Hilfe bittest. Es enthält die Prüfergebnisse, die Launcher- und Spiel-Logs mit verborgenen Benutzernamen und die neuesten Absturzabbilder."
+
+#: ui/screens/options.slint
+msgid "Source code"
+msgstr "Quellcode"
+
+#: ui/screens/options.slint
+msgid "Stay"
+msgstr "Hier bleiben"
+
+#: ui/screens/options.slint
+msgid "Storage"
+msgstr "Speicherorte"
+
+#: ui/screens/options.slint
+msgid "Third-party software"
+msgstr "Software von Drittanbietern"
+
+#: ui/screens/options.slint
+msgid "Troubleshooting"
+msgstr "Fehlerbehebung"
+
+#: ui/screens/options.slint
+msgid "Unapplied changes: {}"
+msgstr "Nicht übernommene Änderungen: {}"
+
+#: ui/screens/options.slint
+msgid "Undo fix"
+msgstr "Behebung rückgängig"
+
+#: ui/screens/options.slint
+msgid "Undo last reset"
+msgstr "Letzten Reset rückgängig"
+
+#: ui/screens/options.slint
+msgid "Updates"
+msgstr "Aktualisierungen"
+
+#: ui/screens/options.slint
+msgid "Use detected"
+msgstr "Erkannten verwenden"
+
+#: ui/screens/options.slint
+msgid "Used when the game starts online; applies at the next launch"
+msgstr "Wird beim Online-Start des Spiels verwendet; gilt ab dem nächsten Start"
+
+#: ui/screens/options.slint
+msgid "User data folder"
+msgstr "Benutzerdaten-Ordner"
+
+#: ui/screens/options.slint
+msgid "Valve Corporation · in the game client · BSD 3-Clause License"
+msgstr "Valve Corporation · im Spielclient · BSD-3-Clause-Lizenz"
+
+#: ui/screens/options.slint
+msgid "Version"
+msgstr "Version"
+
+#: ui/screens/options.slint
+msgid "View"
+msgstr "Anzeigen"
+
+#: ui/screens/options.slint
+msgid "View the license of {}"
+msgstr "Lizenz von {} anzeigen"
+
+#: ui/screens/options.slint
+msgid "Visual C++ runtime (x86)"
+msgstr "Visual-C++-Laufzeit (x86)"
+
+#: ui/screens/options.slint
+msgid "You have unapplied changes in: {}. Discard them and close the launcher?"
+msgstr "Nicht übernommene Änderungen in: {}. Verwerfen und den Launcher schließen?"
+
+#: ui/screens/options.slint
+msgid "You have unapplied changes in: {}. Discard them and return to the launcher?"
+msgstr "Nicht übernommene Änderungen in: {}. Verwerfen und zum Launcher zurückkehren?"
+
+#: ui/screens/options.slint
+msgid "Zero Hour and Generals, both channels"
+msgstr "Zero Hour und Generals, beide Kanäle"
+
+#: ui/screens/options.slint
+msgid "{} open-source packages built into the launcher"
+msgstr "Open-Source-Pakete im Launcher: {}"
+
+#: ui/screens/settings-tabs.slint
+msgid "-100 keeps automatic resolution scaling"
+msgstr "-100 behält die automatische Skalierung"
+
+#: ui/screens/settings-tabs.slint
+msgid "2D shadows"
+msgstr "2D-Schatten"
+
+#: ui/screens/settings-tabs.slint
+msgid "2x MSAA"
+msgstr "2x MSAA"
+
+#: ui/screens/settings-tabs.slint
+msgid "3D shadows"
+msgstr "3D-Schatten"
+
+#: ui/screens/settings-tabs.slint
+msgid "4x MSAA"
+msgstr "4x MSAA"
+
+#: ui/screens/settings-tabs.slint
+msgid "8x MSAA"
+msgstr "8x MSAA"
+
+#: ui/screens/settings-tabs.slint
+msgid "Adds +income/min beside cash while observing"
+msgstr "Zeigt +Einkommen/Min. neben dem Guthaben"
+
+#: ui/screens/settings-tabs.slint
+msgid "Alternate mouse setup"
+msgstr "Alternative Maussteuerung"
+
+#: ui/screens/settings-tabs.slint
+msgid "Anti-aliasing"
+msgstr "Kantenglättung"
+
+#: ui/screens/settings-tabs.slint
+msgid "Applies on the next launch"
+msgstr "Gilt beim nächsten Start"
+
+#: ui/screens/settings-tabs.slint
+msgid "Applies only while you are the lobby host"
+msgstr "Gilt nur, solange du die Lobby leitest"
+
+#: ui/screens/settings-tabs.slint
+msgid "Archive replays"
+msgstr "Replays archivieren"
+
+#: ui/screens/settings-tabs.slint
+msgid "Blends water into shorelines"
+msgstr "Wasser läuft sanft ins Ufer aus"
+
+#: ui/screens/settings-tabs.slint
+msgid "Brightness"
+msgstr "Helligkeit"
+
+#: ui/screens/settings-tabs.slint
+msgid "Camera height"
+msgstr "Kamerahöhe"
+
+#: ui/screens/settings-tabs.slint
+msgid "Camera movement"
+msgstr "Kamerabewegung"
+
+#: ui/screens/settings-tabs.slint
+msgid "Caps the frame rate at the value below"
+msgstr "Begrenzt die Bildrate auf den Wert unten"
+
+#: ui/screens/settings-tabs.slint
+msgid "Chat"
+msgstr "Chat"
+
+#: ui/screens/settings-tabs.slint
+msgid "Chat filter"
+msgstr "Chatfilter"
+
+#: ui/screens/settings-tabs.slint
+msgid "Chat message duration"
+msgstr "Dauer der Chatnachrichten"
+
+#: ui/screens/settings-tabs.slint
+msgid "Choose a preset, or Custom to edit options below"
+msgstr "Voreinstellung oder Benutzerdefiniert für die Optionen unten"
+
+#: ui/screens/settings-tabs.slint
+msgid "Cloud shadows"
+msgstr "Wolkenschatten"
+
+#: ui/screens/settings-tabs.slint
+msgid "Cloud shadows moving across the terrain"
+msgstr "Wolkenschatten ziehen über das Gelände"
+
+#: ui/screens/settings-tabs.slint
+msgid "Combat, unit, interface and environment sounds"
+msgstr "Kampf-, Einheiten-, Menü- und Umgebungsgeräusche"
+
+#: ui/screens/settings-tabs.slint
+msgid "Controls"
+msgstr "Steuerung"
+
+#: ui/screens/settings-tabs.slint
+msgid "Detail profile"
+msgstr "Detailprofil"
+
+#: ui/screens/settings-tabs.slint
+msgid "Double click guard"
+msgstr "Doppelklick-Wache"
+
+#: ui/screens/settings-tabs.slint
+msgid "Draws trees, shrubs and map props"
+msgstr "Zeichnet Bäume, Sträucher und Kartenobjekte"
+
+#: ui/screens/settings-tabs.slint
+msgid "Dynamic level of detail"
+msgstr "Dynamische Detailstufe"
+
+#: ui/screens/settings-tabs.slint
+msgid "Effects"
+msgstr "Effekte"
+
+#: ui/screens/settings-tabs.slint
+msgid "Enable player observer overlay"
+msgstr "Beobachter-Overlay aktivieren"
+
+#: ui/screens/settings-tabs.slint
+msgid "Extra animations"
+msgstr "Zusätzliche Animationen"
+
+#: ui/screens/settings-tabs.slint
+msgid "Extra ground lighting"
+msgstr "Zusätzliche Bodenbeleuchtung"
+
+#: ui/screens/settings-tabs.slint
+msgid "Extreme only"
+msgstr "Nur extreme"
+
+#: ui/screens/settings-tabs.slint
+msgid "Frame rate"
+msgstr "Bildrate"
+
+#: ui/screens/settings-tabs.slint
+msgid "Frame-rate font size"
+msgstr "Schriftgröße Bildrate"
+
+#: ui/screens/settings-tabs.slint
+msgid "Friend comes online"
+msgstr "Freund kommt online"
+
+#: ui/screens/settings-tabs.slint
+msgid "Friend goes offline"
+msgstr "Freund geht offline"
+
+#: ui/screens/settings-tabs.slint
+msgid "Friend notifications"
+msgstr "Freundesbenachrichtigungen"
+
+#: ui/screens/settings-tabs.slint
+msgid "Friend request accepted"
+msgstr "Freundschaftsanfrage akzeptiert"
+
+#: ui/screens/settings-tabs.slint
+msgid "Fullscreen"
+msgstr "Vollbild"
+
+#: ui/screens/settings-tabs.slint
+msgid "Game-time font size"
+msgstr "Schriftgröße Spielzeit"
+
+#: ui/screens/settings-tabs.slint
+msgid "Graphics quality"
+msgstr "Grafikqualität"
+
+#: ui/screens/settings-tabs.slint
+msgid "Heat effects"
+msgstr "Hitzeeffekte"
+
+#: ui/screens/settings-tabs.slint
+msgid "Hides offensive words in messages from other players"
+msgstr "Blendet anstößige Wörter in Nachrichten anderer Spieler aus"
+
+#: ui/screens/settings-tabs.slint
+msgid "High"
+msgstr "Hoch"
+
+#: ui/screens/settings-tabs.slint
+msgid "Higher quality means clearer, larger files"
+msgstr "Höhere Qualität: klarere, größere Dateien"
+
+#: ui/screens/settings-tabs.slint
+msgid "How fast the camera scrolls"
+msgstr "Wie schnell die Kamera scrollt"
+
+#: ui/screens/settings-tabs.slint
+msgid "How long messages stay on screen"
+msgstr "Wie lange Nachrichten sichtbar bleiben"
+
+#: ui/screens/settings-tabs.slint
+msgid "In game"
+msgstr "Im Spiel"
+
+#: ui/screens/settings-tabs.slint
+msgid "In menus"
+msgstr "In Menüs"
+
+#: ui/screens/settings-tabs.slint
+msgid "In-game gamma, without changing the desktop"
+msgstr "Gamma im Spiel, ohne den Desktop zu ändern"
+
+#: ui/screens/settings-tabs.slint
+msgid "Incoming friend request"
+msgstr "Eingehende Freundschaftsanfrage"
+
+#: ui/screens/settings-tabs.slint
+msgid "Information overlay while watching a match"
+msgstr "Info-Overlay beim Zuschauen"
+
+#: ui/screens/settings-tabs.slint
+msgid "Interface font adjustment"
+msgstr "Schriftanpassung der Oberfläche"
+
+#: ui/screens/settings-tabs.slint
+msgid "JPEG screenshot quality"
+msgstr "JPEG-Qualität für Screenshots"
+
+#: ui/screens/settings-tabs.slint
+msgid "Keep cursor inside the game"
+msgstr "Mauszeiger im Spiel halten"
+
+#: ui/screens/settings-tabs.slint
+msgid "Keeps the pointer inside the game window"
+msgstr "Der Zeiger bleibt im Spielfenster"
+
+#: ui/screens/settings-tabs.slint
+msgid "Limit frame rate"
+msgstr "Bildrate begrenzen"
+
+#: ui/screens/settings-tabs.slint
+msgid "Limits smoke, fire, dust and explosion particles"
+msgstr "Begrenzt Rauch-, Feuer-, Staub- und Explosionspartikel"
+
+#: ui/screens/settings-tabs.slint
+msgid "Low"
+msgstr "Niedrig"
+
+#: ui/screens/settings-tabs.slint
+msgid "Lowers detail to keep performance steady"
+msgstr "Senkt Details, um die Leistung stabil zu halten"
+
+#: ui/screens/settings-tabs.slint
+msgid "Markers for units hidden behind buildings"
+msgstr "Markiert verdeckte Einheiten"
+
+#: ui/screens/settings-tabs.slint
+msgid "Maximum camera height"
+msgstr "Maximale Kamerahöhe"
+
+#: ui/screens/settings-tabs.slint
+msgid "Maximum frame rate"
+msgstr "Maximale Bildrate"
+
+#: ui/screens/settings-tabs.slint
+msgid "Medium"
+msgstr "Mittel"
+
+#: ui/screens/settings-tabs.slint
+msgid "Menu transition speed"
+msgstr "Geschwindigkeit der Menüübergänge"
+
+#: ui/screens/settings-tabs.slint
+msgid "Minimum camera height"
+msgstr "Minimale Kamerahöhe"
+
+#: ui/screens/settings-tabs.slint
+msgid "More terrain light maps"
+msgstr "Mehr Lichtkarten für das Gelände"
+
+#: ui/screens/settings-tabs.slint
+msgid "Moves the camera at screen edges; needs cursor lock"
+msgstr "Bewegt die Kamera am Rand; braucht Mauszeiger-Einschluss"
+
+#: ui/screens/settings-tabs.slint
+msgid "Multiplier for in-game window animations"
+msgstr "Faktor für Fensteranimationen im Spiel"
+
+#: ui/screens/settings-tabs.slint
+msgid "Music"
+msgstr "Musik"
+
+#: ui/screens/settings-tabs.slint
+msgid "Network latency font size"
+msgstr "Schriftgröße Netzwerklatenz"
+
+#: ui/screens/settings-tabs.slint
+msgid "Notification font size"
+msgstr "Schriftgröße der Benachrichtigungen"
+
+#: ui/screens/settings-tabs.slint
+msgid "Notify about player milestones"
+msgstr "Meilensteine melden"
+
+#: ui/screens/settings-tabs.slint
+msgid "Notify when special powers are purchased"
+msgstr "Kauf von Spezialfähigkeiten melden"
+
+#: ui/screens/settings-tabs.slint
+msgid "Notify when special powers are used"
+msgstr "Einsatz von Spezialfähigkeiten melden"
+
+#: ui/screens/settings-tabs.slint
+msgid "Observer"
+msgstr "Beobachter"
+
+#: ui/screens/settings-tabs.slint
+msgid "Off"
+msgstr "Aus"
+
+#: ui/screens/settings-tabs.slint
+msgid "Optional animations such as tree movement"
+msgstr "Optionale Animationen wie Baumbewegung"
+
+#: ui/screens/settings-tabs.slint
+msgid "Particle cap"
+msgstr "Partikellimit"
+
+#: ui/screens/settings-tabs.slint
+msgid "Player-list font size"
+msgstr "Schriftgröße Spielerliste"
+
+#: ui/screens/settings-tabs.slint
+msgid "Plays in a window instead of fullscreen"
+msgstr "Spielt im Fenster statt im Vollbild"
+
+#: ui/screens/settings-tabs.slint
+msgid "Pointer"
+msgstr "Mauszeiger"
+
+#: ui/screens/settings-tabs.slint
+msgid "Props and trees"
+msgstr "Bäume und Objekte"
+
+#: ui/screens/settings-tabs.slint
+msgid "Rendering and interface"
+msgstr "Darstellung und Oberfläche"
+
+#: ui/screens/settings-tabs.slint
+msgid "Resolution"
+msgstr "Auflösung"
+
+#: ui/screens/settings-tabs.slint
+msgid "Retaliation"
+msgstr "Vergeltung"
+
+#: ui/screens/settings-tabs.slint
+msgid "Right-button scrolling with alternate mouse"
+msgstr "Scrollen mit rechter Taste (alternative Maus)"
+
+#: ui/screens/settings-tabs.slint
+msgid "Scroll at screen edges"
+msgstr "Am Bildschirmrand scrollen"
+
+#: ui/screens/settings-tabs.slint
+msgid "Scroll speed"
+msgstr "Scrollgeschwindigkeit"
+
+#: ui/screens/settings-tabs.slint
+msgid "Scrolls the camera while the right button is held"
+msgstr "Scrollt die Kamera bei gedrückter rechter Taste"
+
+#: ui/screens/settings-tabs.slint
+msgid "Sharper surfaces use more graphics memory"
+msgstr "Schärfere Oberflächen brauchen mehr Grafikspeicher"
+
+#: ui/screens/settings-tabs.slint
+msgid "Shimmering heat distortion around hot objects"
+msgstr "Flimmern über heißen Objekten"
+
+#: ui/screens/settings-tabs.slint
+msgid "Show observer income rate"
+msgstr "Einkommensrate anzeigen"
+
+#: ui/screens/settings-tabs.slint
+msgid "Shows a notice when a player activates a power"
+msgstr "Meldung, wenn ein Spieler eine Fähigkeit aktiviert"
+
+#: ui/screens/settings-tabs.slint
+msgid "Shows a notice when a player unlocks a power"
+msgstr "Meldung, wenn ein Spieler eine Fähigkeit freischaltet"
+
+#: ui/screens/settings-tabs.slint
+msgid "Shows notices for important player progress"
+msgstr "Meldungen zu wichtigem Spielerfortschritt"
+
+#: ui/screens/settings-tabs.slint
+msgid "Simpler ground shadows beneath units"
+msgstr "Einfachere Bodenschatten unter Einheiten"
+
+#: ui/screens/settings-tabs.slint
+msgid "Size of observer event notifications"
+msgstr "Größe der Ereignismeldungen"
+
+#: ui/screens/settings-tabs.slint
+msgid "Size of player information in the in-game list"
+msgstr "Größe der Spielerinformationen in der Liste"
+
+#: ui/screens/settings-tabs.slint
+msgid "Size of the elapsed match-time readout"
+msgstr "Größe der verstrichenen Spielzeit"
+
+#: ui/screens/settings-tabs.slint
+msgid "Size of the in-game frame-rate readout"
+msgstr "Größe der Bildratenanzeige im Spiel"
+
+#: ui/screens/settings-tabs.slint
+msgid "Size of the in-game latency readout"
+msgstr "Größe der Latenzanzeige im Spiel"
+
+#: ui/screens/settings-tabs.slint
+msgid "Size of the local clock shown in game"
+msgstr "Größe der lokalen Uhr im Spiel"
+
+#: ui/screens/settings-tabs.slint
+msgid "Smooth water borders"
+msgstr "Weiche Wasserränder"
+
+#: ui/screens/settings-tabs.slint
+msgid "Smooths edges; higher levels cost performance"
+msgstr "Glättet Kanten; höhere Stufen kosten Leistung"
+
+#: ui/screens/settings-tabs.slint
+msgid "Sound effects"
+msgstr "Soundeffekte"
+
+#: ui/screens/settings-tabs.slint
+msgid "Sounds for money income and purchases"
+msgstr "Geräusche für Einnahmen und Käufe"
+
+#: ui/screens/settings-tabs.slint
+msgid "Soundtrack and menu music"
+msgstr "Soundtrack und Menümusik"
+
+#: ui/screens/settings-tabs.slint
+msgid "Statistics font size"
+msgstr "Schriftgröße der Statistik"
+
+#: ui/screens/settings-tabs.slint
+msgid "Strict"
+msgstr "Streng"
+
+#: ui/screens/settings-tabs.slint
+msgid "System-time font size"
+msgstr "Schriftgröße Systemzeit"
+
+#: ui/screens/settings-tabs.slint
+msgid "Text size of player statistics"
+msgstr "Schriftgröße der Spielerstatistik"
+
+#: ui/screens/settings-tabs.slint
+msgid "Texture resolution"
+msgstr "Texturauflösung"
+
+#: ui/screens/settings-tabs.slint
+msgid "The closest zoom toward the battlefield"
+msgstr "Die geringste Zoomhöhe über dem Schlachtfeld"
+
+#: ui/screens/settings-tabs.slint
+msgid "Transaction feedback"
+msgstr "Transaktionsgeräusche"
+
+#: ui/screens/settings-tabs.slint
+msgid "Unit acknowledgements, speech and announcer"
+msgstr "Einheitenbestätigungen, Sprache und Ansager"
+
+#: ui/screens/settings-tabs.slint
+msgid "Units behind buildings"
+msgstr "Einheiten hinter Gebäuden"
+
+#: ui/screens/settings-tabs.slint
+msgid "Units guard the spot you double-click"
+msgstr "Einheiten bewachen die doppelt angeklickte Stelle"
+
+#: ui/screens/settings-tabs.slint
+msgid "Units respond automatically when attacked"
+msgstr "Einheiten wehren sich automatisch bei Angriffen"
+
+#: ui/screens/settings-tabs.slint
+msgid "Uses the right mouse button for movement and commands"
+msgstr "Rechte Maustaste für Bewegung und Befehle"
+
+#: ui/screens/settings-tabs.slint
+msgid "Very high"
+msgstr "Sehr hoch"
+
+#: ui/screens/settings-tabs.slint
+msgid "Voices"
+msgstr "Stimmen"
+
+#: ui/screens/settings-tabs.slint
+msgid "Volume"
+msgstr "Lautstärke"
+
+#: ui/screens/settings-tabs.slint
+msgid "Volumetric shadows; the largest shadow cost"
+msgstr "Volumetrische Schatten, die teuerste Schattenoption"
+
+#: ui/screens/settings-tabs.slint
+msgid "Window"
+msgstr "Fenster"
+
+#: ui/screens/settings-tabs.slint
+msgid "Windowed"
+msgstr "Fenster"
+
+#: ui/screens/settings-tabs.slint
+msgid "Windowed mode"
+msgstr "Fenstermodus"
+
+#: ui/screens/settings-tabs.slint
+msgid "sec"
+msgstr "Sek."
+
+#: ui/screens/workbench.slint
+msgid "Always on"
+msgstr "Immer an"
+
+#: ui/screens/workbench.slint
+msgid "Delete the profile {}? The game plays the standard profile until you choose another."
+msgstr "Profil {} löschen? Das Spiel nutzt das normale Profil, bis du ein anderes wählst."
+
+#: ui/screens/workbench.slint
+msgid "Load earlier"
+msgstr "Früher laden"
+
+#: ui/screens/workbench.slint
+msgid "Load later"
+msgstr "Später laden"
+
+#: ui/screens/workbench.slint
+msgid "New profile"
+msgstr "Neues Profil"
+
+#: ui/screens/workbench.slint
+msgid "Official add-ons, plugins and map packs for this game. Everything here is published and signed by Generals Online."
+msgstr "Offizielle Add-ons, Plugins und Kartenpakete für dieses Spiel. Alles hier wird von Generals Online veröffentlicht und signiert."
+
+#: ui/screens/workbench.slint
+msgid "Profile"
+msgstr "Profil"
+
+#: ui/screens/workbench.slint
+msgid "Remove"
+msgstr "Entfernen"
+
+#: ui/screens/workbench.slint
+msgid "Rename"
+msgstr "Umbenennen"
+
+#: ui/screens/workbench.slint
+msgid "Save"
+msgstr "Speichern"
+
+#: ui/screens/workbench.slint
+msgid "The standard profile is the game with the community patch. Make a new profile to choose add-ons, map packs and the patch."
+msgstr "Das normale Profil ist das Spiel mit dem Community-Patch. Erstelle ein neues Profil, um Add-ons, Kartenpakete und den Patch auszuwählen."
+
+#: ui/screens/workbench.slint
+msgid "The standard profile plays the game with the community patch and never changes. Make a new profile with this change?"
+msgstr "Das normale Profil spielt das Spiel mit dem Community-Patch und ändert sich nie. Ein neues Profil mit dieser Änderung erstellen?"

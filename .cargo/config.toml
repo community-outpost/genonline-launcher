@@ -1,0 +1,11 @@
+# The launcher targets 32-bit Windows only.
+[build]
+target = "i686-pc-windows-msvc"
+
+# Link the C runtime statically so Launcher.exe imports no MSVCP140/VCRUNTIME140 DLLs.
+[target.i686-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+# The release build (i686-win7-windows-msvc, installer/README.md "Windows 7") links the CRT statically too.
+[target.i686-win7-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
