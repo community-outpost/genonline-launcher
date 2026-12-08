@@ -1,0 +1,185 @@
+{
+  "content_sources": {
+    "base_urls": [
+      "https://cdn.playgenerals.online/",
+      "https://cdn.go.community-outpost.com/"
+    ],
+    "patch_notes_url_templates": [
+      "https://www.generals.online/updates/{version}",
+      "https://go.oldanal.com/updates/{version}",
+      "https://go.killtoll.dad/updates/{version}",
+      "https://go.youbantoo.club/updates/{version}",
+      "https://generals.online/updates/{version}"
+    ],
+    "patch_notes_feed_url": "https://www.generals.online/updates.json",
+    "patch_notes_feed_mirrors": [
+      "https://go.oldanal.com/updates.json",
+      "https://go.killtoll.dad/updates.json",
+      "https://go.youbantoo.club/updates.json"
+    ]
+  },
+  "service_endpoints": {
+    "stats_urls": [
+      "https://api.generals.online/api/v1/stats/global",
+      "https://api.go.oldanal.com/api/v1/stats/global",
+      "https://api.go.killtoll.dad/api/v1/stats/global",
+      "https://api.go.youbantoo.club/api/v1/stats/global"
+    ],
+    "test_stats_urls": [
+      "https://api-test.generals.online/api/v1/stats/global",
+      "https://api-test.go.oldanal.com/api/v1/stats/global",
+      "https://api-test.go.killtoll.dad/api/v1/stats/global",
+      "https://api-test.go.youbantoo.club/api/v1/stats/global"
+    ]
+  },
+  "installed_version_file": ".generalsonline-version",
+  "path_overrides": [
+    {
+      "source": "GeneralsOnlineGameData",
+      "destination_root": "documents",
+      "destination": "GeneralsOnlineGameData"
+    },
+    {
+      "source": "Maps",
+      "destination_root": "documents",
+      "destination": "Maps"
+    }
+  ],
+  "delete_before_update": [
+    { "root": "install", "path": "dbghelp.dll", "recursive": false },
+    { "root": "install", "path": "GeneralsOnlineZH_30.exe", "recursive": false },
+    { "root": "install", "path": "GeneralsOnlineZH_60.exe", "recursive": false },
+    { "root": "install", "path": "GeneralsOnlineZH_TestEnvironment.exe", "recursive": false },
+    { "root": "install", "path": "EAC_LaunchGeneralsOnline.exe", "recursive": false },
+    { "root": "install", "path": "genonline_zerohour.exe", "recursive": false },
+    { "root": "install", "path": "genonline_zerohour_test.exe", "recursive": false },
+    { "root": "install", "path": "eac_launch_genonline.exe", "recursive": false },
+    { "root": "install", "path": "GeneralsOnlineGameData", "recursive": true },
+    { "root": "install", "path": "MapCacheGO.ini", "recursive": false },
+    { "root": "documents", "path": "GeneralsOnlineGameData/MapCacheGO.ini", "recursive": false },
+    { "root": "documents", "path": "Maps/MapCacheGO.ini", "recursive": false },
+    { "root": "documents", "path": "MapCacheGO.ini", "recursive": false },
+    { "root": "install", "path": "GeneralsOnlineZH.exe", "recursive": false }
+  ],
+  "ignore_archive_paths": [
+    "EasyAntiCheat_EOS_Setup.exe",
+    "GeneralsOnlineZH.exe"
+  ],
+  "conditional_groups": [
+    {
+      "name": "eos",
+      "enabled_if_present": [
+        { "root": "install", "path": "plugins/genonline_eos" },
+        { "root": "install", "path": "plugins/easyanticheat" }
+      ],
+      "archive_paths": [
+        "plugins/genonline_eos"
+      ]
+    },
+    {
+      "name": "easyanticheat",
+      "enabled_if_present": [
+        { "root": "install", "path": "plugins/easyanticheat" },
+        { "root": "install", "path": "EasyAntiCheat" }
+      ],
+      "archive_paths": [
+        "EAC_LaunchGeneralsOnline.exe",
+        "eac_launch_genonline.exe",
+        "EOSSDK-Win32-Shipping.dll",
+        "xaudio2_9redist.dll",
+        "EasyAntiCheat",
+        "plugins/easyanticheat"
+      ]
+    }
+  ],
+  "release_identity": {
+    "installed_file": "GeneralsOnlineZH_60.exe",
+    "installed_pattern": "(?<version>[0-9]{6}(?:_QFE[0-9]+)?)[\\x00-\\x7F]{1,32}Version:ProductTitle",
+    "download_url_pattern": "GeneralsOnline_portable_(?<version>[0-9]{6}(?:_QFE[0-9]+)?)\\.zip$"
+  },
+  "server_version_gate": {
+    "manifest_urls": [
+      "https://api.playgenerals.online/env/prod/contract/1/VersionManifest",
+      "https://api-ru.playgenerals.online/env/prod/contract/1/VersionManifest"
+    ],
+    "installed_file": "GeneralsOnlineZH_60.exe",
+    "crc_property": "execrc_60"
+  },
+  "installation_discovery": {
+    "steam_game_directory": "Command & Conquer Generals - Zero Hour",
+    "validation_file": "W3DZH.big"
+  },
+  "easy_anticheat": {
+    "installer_archive_path": "EasyAntiCheat_EOS_Setup.exe",
+    "product_id": "6a6ba716bf3844a5a45346bf68acaf0c"
+  },
+  "launcher_updates": {
+    "enabled": true,
+    "source_url": "https://cdn.generals.online/launcher/installer-release.json"
+  },
+  "game_runtime": {
+    "display_name": "Microsoft Visual C++ v14 Redistributable (x86)",
+    "file_name": "VC_redist.x86.exe",
+    "url": "https://download.visualstudio.microsoft.com/download/pr/6ad63323-a427-4c58-8464-9f1f19f62359/F0BAB33A302B3CDB2E11113760D016F54FD3D2632C65BA7834FAC4F0ABD7F1A3/VC_redist.x86.exe",
+    "size": 6941536,
+    "sha256": "F0BAB33A302B3CDB2E11113760D016F54FD3D2632C65BA7834FAC4F0ABD7F1A3",
+    "sha512": "DF8E1806E5FB27522E9F985A21EE79C1853BBDAF8A9F3F586E6033EF67F864C578C0673B6EEFB86E915E16004A42D262D504D000910D9CFC403F5A7F78FCB575",
+    "version": "14.51.36247",
+    "minimum_version": "14.44.35211",
+    "before_windows_10": {
+      "display_name": "Microsoft Visual C++ 2015-2022 Redistributable (x86)",
+      "file_name": "VC_redist.x86.exe",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/990c720a-46ce-4dc7-87b9-c2eb615d34b9/0C09F2611660441084CE0DF425C51C11E147E6447963C3690F97E0B25C55ED64/VC_redist.x86.exe",
+      "size": 13953392,
+      "sha256": "0C09F2611660441084CE0DF425C51C11E147E6447963C3690F97E0B25C55ED64",
+      "sha512": "D0A609F6B2F05939AB82AA5FDE1BB0595206653A2AB2CE859A750F71596C4491A8074BB825484E365A4FBCDB820D5DE0346E7209EA22214B090B4FE853098DCE",
+      "version": "14.44.35211"
+    }
+  },
+  "uninstall_cleanup": {
+    "install_files": [
+      "GeneralsOnline.exe",
+      "GeneralsOnlineZH_30.exe",
+      "GeneralsOnlineZH_60.exe",
+      "GeneralsOnlineZH_TestEnvironment.exe",
+      "EAC_LaunchGeneralsOnline.exe",
+      "genonline_zerohour.exe",
+      "genonline_zerohour_test.exe",
+      "eac_launch_genonline.exe",
+      ".generalsonline-version",
+      ".generalsonline-files.json"
+    ],
+    "documents_directories": [
+      "GeneralsOnline",
+      "GeneralsOnlineCrashData",
+      "GeneralsOnlineData",
+      "GeneralsOnlineGameData",
+      "GeneralsOnlineScreenshots"
+    ]
+  },
+  "delivery": {
+    "base_urls": [
+      "https://cdn.generals.online/",
+      "https://cdn.go.oldanal.com/",
+      "https://cdn.go.killtoll.dad/",
+      "https://cdn.go.youbantoo.club/"
+    ],
+    "content_keys": [
+      "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE3NkZCQjdENTcwOEU5MzYKUldRMjZRaFhmYnR2RjlCQ3ZES2c4NWZFR3RtZTQvUU9aUFNWQ0ZadytQZVFsa0VRdlNJcFUrQjMK",
+      "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDNDQjIxOTgzNUNDRDE2NjUKUldSbEZzMWNneG15UE5zVkhvVnJDMU1sODd4cklRdkpTWkdyQkhsNVJNay9ZWFM0MlRPTnVseUsK"
+    ]
+  },
+  "legal_pages": {
+    "rules_url": "https://www.generals.online/rules",
+    "privacy_url": "https://www.generals.online/privacy"
+  },
+  "community_patch": {
+    "display_name": "Community Patch",
+    "file": "GeneralsOnlineGameData/500_900_CommunityPatch_CoreINI.big",
+    "release_page_url_template": "https://github.com/TheSuperHackers/GeneralsGamePatch2/releases/tag/{version}",
+    "hash_versions": {
+      "2BCE102F8C903A75EEDA936AEF248A5A2CDEBF47A300EB90FE8BD8DD824B02FC": "1.0.0",
+      "6A02ACA9AEBE6602B3E4BB76BF6E2CF35086A33FEC7C6F000D8E7A4048629775": "1.0.1"
+    }
+  }
+}
