@@ -1,0 +1,207 @@
+import { Theme } from "../theme.slint";
+import { ProgressRing } from "ring.slint";
+
+// Rust sets this when a GPU renderer is active.
+// The software renderer cannot rotate paths, so it recomputes the sweep, while GPU renderers rotate one cached layer.
+export global Render {
+    in property <bool> gpu: false;
+}
+
+component Wedge inherits Path {
+    in property <angle> head;
+    in property <angle> span;
+    in property <float> alpha;
+    viewbox-width: 720;
+    viewbox-height: 720;
+    // Path elements are used instead of a `commands` string, because the decimal separator of the selected translation would break its numbers.
+    MoveTo { x: 360; y: 360; }
+    LineTo {
+        x: 360 + 360 * Math.cos(root.head - root.span);
+        y: 360 + 360 * Math.sin(root.head - root.span);
+    }
+    ArcTo {
+        x: 360 + 360 * Math.cos(root.head);
+        y: 360 + 360 * Math.sin(root.head);
+        radius-x: 360;
+        radius-y: 360;
+        sweep: true;
+    }
+    Close { }
+    // The fill is solid, because the software renderer cannot fill paths with gradients.
+    fill: #A0E68C.with-alpha(root.alpha);
+}
+
+component Blip inherits Rectangle {
+    in property <length> cx;
+    in property <length> cy;
+    in property <length> radius;
+    in property <float> offset: 0;
+    in property <color> tint: #B9F2AA;
+    // The ring grows to this many dot diameters over one pulse.
+    in property <float> ring-scale: 2.2;
+    private property <float> phase: Math.mod(Theme.clock() / 2.4s + root.offset, 1.0);
+
+    x: root.cx - root.radius;
+    y: root.cy - root.radius;
+    width: root.radius * 2;
+    height: root.radius * 2;
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.radius * 2 * (1 + root.ring-scale * root.phase);
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: 1px;
+        border-color: root.tint.with-alpha(0.5 * (1 - root.phase));
+    }
+    Rectangle {
+        border-radius: root.radius;
+        background: root.tint;
+    }
+}
+
+// The hero radar follows design A10 on a 560-unit grid, and it is transparent around the disc so the key art behind it shows.
+export component Radar inherits Rectangle {
+    // Blip positions are decorative, because the API has no location data.
+    in property <int> lobbies;
+    // A negative progress means the radar is at rest, and any other value shows the update on the outer ring.
+    in property <float> progress: -1;
+    private property <length> u: root.width / 560;
+    private property <angle> angle: Math.mod(Theme.clock() / 5s, 1.0) * 360deg;
+    // The sweep reaches the outer ring at r = 256.
+    private property <length> sweep: 256 * root.u;
+
+    height: self.width;
+
+    // Nothing here depends on the animation clock, so GPU renderers cache it as one layer.
+    Rectangle {
+        cache-rendering-hint: Render.gpu;
+        // Slint's radial radius is half the diagonal, so the CSS closest-side stops are scaled by 1/sqrt(2).
+        Rectangle {
+            // Fades to transparent, so the key art behind the radar shows around it.
+            background: @radial-gradient(circle, #1F4430 0%, #1F443000 50.9%);
+        }
+        Image {
+            x: 0px;
+            y: (root.height - self.height) / 2;
+            width: root.width;
+            height: self.width * 134 / 360;
+            // The map fades out inside the SVG with a radial mask, so no opaque layer covers the key art.
+            source: @image-url("../assets/world-dots.svg");
+            image-fit: fill;
+            opacity: 0.4;
+        }
+        for i in 4: Rectangle {
+            x: root.width / 2 - (i + 1) * 64 * root.u;
+            y: root.height / 2 - (i + 1) * 64 * root.u;
+            width: (i + 1) * 128 * root.u;
+            height: self.width;
+            border-radius: self.width / 2;
+            border-width: 1px;
+            border-color: Theme.green.with-alpha(0.22 * (1 - i * 0.18));
+        }
+    }
+    // One turn of the sweep takes 5 seconds.
+    if !Render.gpu && root.progress < 0: Rectangle {
+        for k in 14: Wedge {
+            x: root.width / 2 - root.sweep;
+            y: root.height / 2 - root.sweep;
+            width: root.sweep * 2;
+            height: root.sweep * 2;
+            head: root.angle - (13 - k) * 2.1deg;
+            span: 2.2deg;
+            alpha: 0.34 * (0.35 + 0.65 * (k + 1) / 14);
+        }
+        Path {
+            x: root.width / 2 - root.sweep;
+            y: root.height / 2 - root.sweep;
+            width: root.sweep * 2;
+            height: root.sweep * 2;
+            viewbox-width: 720;
+            viewbox-height: 720;
+            stroke: #A0E68C.with-alpha(0.75);
+            stroke-width: 1.5px;
+            MoveTo { x: 360; y: 360; }
+            LineTo {
+                x: 360 + 360 * Math.cos(root.angle);
+                y: 360 + 360 * Math.sin(root.angle);
+            }
+        }
+    }
+    if Render.gpu && root.progress < 0: Rectangle {
+        x: root.width / 2 - root.sweep;
+        y: root.height / 2 - root.sweep;
+        width: root.sweep * 2;
+        height: root.sweep * 2;
+        transform-rotation: root.angle;
+        // The cached layer sits inside the rotating element, because on the same element every rotation would invalidate the cache.
+        Rectangle {
+            cache-rendering-hint: true;
+            // One conic fill replaces the overlapping wedges, whose anti-aliased edges left seams.
+            // FemtoVG starts conic angles at 3 o'clock, a quarter turn from CSS and Skia, so the trail fades in over the 30 degrees before 360.
+            Rectangle {
+                border-radius: self.width / 2;
+                background: @conic-gradient(#A0E68C00 0deg, #A0E68C00 330deg, #A0E68C57 360deg);
+            }
+            Path {
+                width: parent.width;
+                height: parent.height;
+                viewbox-width: 720;
+                viewbox-height: 720;
+                commands: "M 360 360 L 720 360";
+                stroke: #A0E68C.with-alpha(0.75);
+                stroke-width: 1.5px;
+            }
+        }
+    }
+    // The stroke's middle lies on the outer ring, which keeps it centred like the other rings.
+    if root.progress >= 0: ProgressRing {
+        x: root.width / 2 - 256 * root.u - self.thickness / 2;
+        y: root.height / 2 - 256 * root.u - self.thickness / 2;
+        width: 512 * root.u + self.thickness;
+        height: self.width;
+        thickness: 4px;
+        progress: root.progress;
+    }
+    // Each blip position is a dot of `world-dots.svg` at 560/360 scale, vertically centred, and picked near its hub, so a dot (x, y) sits at (1.5556 x, 175.8 + 1.5556 y).
+    // The blips stay within 170 units of the centre, inside the fade that starts at 174.
+    // The radar is not mirrored in right-to-left languages, so neither are the blips.
+    // The North America hub is at (91.25, 26.25).
+    if root.lobbies > 0: Blip { cx: 141.9 * root.u; cy: 216.6 * root.u; radius: 4.5 * root.u; offset: 0.1; }
+    // The Eastern Europe hub is at (231.25, 16.25).
+    if root.lobbies > 1: Blip { cx: 359.7 * root.u; cy: 201.1 * root.u; radius: 3.5 * root.u; offset: 0.35; }
+    // The Brazil hub is at (121.25, 76.25).
+    if root.lobbies > 2: Blip { cx: 188.6 * root.u; cy: 294.4 * root.u; radius: 3.5 * root.u; offset: 0.6; }
+    // The East Asia hub is at (281.25, 31.25).
+    if root.lobbies > 3: Blip { cx: 437.5 * root.u; cy: 224.4 * root.u; radius: 3 * root.u; offset: 0.85; }
+    // The India hub is at (248.75, 46.25).
+    if root.lobbies > 4: Blip { cx: 386.9 * root.u; cy: 247.7 * root.u; radius: 3 * root.u; offset: 0.5; }
+    // The van is lifted so its wheels sit on the centre.
+    Blip {
+        cx: root.width / 2;
+        cy: root.height / 2;
+        radius: 6 * root.u;
+        tint: #A0E68C;
+        ring-scale: 14;
+    }
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: root.height / 2 + 50 * root.u;
+        width: 122 * root.u;
+        height: 14 * root.u;
+        border-radius: self.height / 2;
+        background: #00000066;
+        drop-shadow-blur: 14px;
+        drop-shadow-color: #00000099;
+    }
+    Image {
+        width: 140 * root.u;
+        height: self.width * 824 / 760.5;
+        x: (root.width - self.width) / 2;
+        y: root.height / 2 - self.height * 0.56;
+        source: @image-url("../assets/generals-online-mark.svg");
+        image-fit: contain;
+        accessible-role: none;
+    }
+}

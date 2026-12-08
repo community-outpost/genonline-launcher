@@ -1,0 +1,280 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "icon.slint";
+import { Locale } from "../locale.slint";
+import { Autoscroller } from "autoscroll.slint";
+import { ScrollBar, Scrolling } from "scrollbar.slint";
+
+export component Field inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> invalid: false;
+    callback accepted();
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    height: 40px;
+    background: Theme.ground;
+    border-radius: 4px;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: root.invalid ? Theme.danger : (input.has-focus ? Theme.tan : Theme.line);
+    animate border-color { duration: Theme.duration-fast; }
+
+    input := TextInput {
+        x: 14px;
+        width: parent.width - 28px;
+        height: parent.height;
+        vertical-alignment: center;
+        horizontal-alignment: Locale.start;
+        text <=> root.text;
+        color: Theme.text;
+        font-size: 15px;
+        single-line: true;
+        selection-background-color: Theme.tan.with-alpha(0.45);
+        selection-foreground-color: Theme.text;
+        accepted => { root.accepted(); }
+    }
+    if root.text == "": Text {
+        x: 14px;
+        width: parent.width - 28px;
+        height: parent.height;
+        text: root.placeholder;
+        color: Theme.muted.with-alpha(0.7);
+        font-size: 15px;
+        vertical-alignment: center;
+        horizontal-alignment: Locale.start;
+        // value: an example path
+        overflow: elide;
+    }
+}
+
+export component Select inherits Rectangle {
+    in property <[string]> options;
+    in-out property <int> index;
+    // The owner keeps `index` bound to its state, and the select only reports the pick.
+    in property <bool> controlled: false;
+    // The compact box is 32 px, which matches the settings pages.
+    in property <bool> compact: false;
+    in property <bool> enabled: true;
+    callback selected(int);
+
+    // Long lists scroll inside the popup instead of making it taller than 296 px.
+    private property <length> popup-height: min(root.options.length * 38px + 10px, 296px);
+    // Only a scrolling list gives up the strip for the scroll bar, since its rows have a fixed height.
+    private property <bool> scrolls: root.options.length * 38px + 10px > root.popup-height;
+
+    height: root.compact ? 32px : 40px;
+    background: Theme.ground;
+    border-radius: 4px;
+    border-width: focus.has-focus || touch.has-hover ? 1.5px : 1px;
+    border-color: focus.has-focus ? Theme.tan : (touch.has-hover ? Theme.tan-ring : Theme.line);
+    animate border-color { duration: Theme.duration-fast; }
+
+    Text {
+        x: Locale.start-x(14px, self.width, parent.width);
+        width: parent.width - 52px;
+        height: parent.height;
+        horizontal-alignment: Locale.start;
+        text: root.index >= 0 && root.index < root.options.length ? root.options[root.index] : "";
+        color: Theme.text;
+        font-size: 15px;
+        vertical-alignment: center;
+        // value: the chosen option in a fixed-width box
+        overflow: elide;
+    }
+    Icon {
+        x: Locale.end-x(14px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        name: "chevron";
+        size: 16px;
+        tint: Theme.tan;
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                popup.show();
+                return accept;
+            }
+            return reject;
+        }
+        touch := TouchArea {
+            enabled: root.enabled;
+            clicked => {
+                focus.focus();
+                popup.show();
+            }
+        }
+    }
+    popup := PopupWindow {
+        // The popup closes on an outside click only, so a click or drag on the scroll bar keeps it open.
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        x: 0px;
+        y: root.height + 4px;
+        width: root.width;
+        height: root.popup-height;
+        Rectangle {
+            background: Theme.surface;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.line;
+            clip: true;
+            Autoscroller {
+                area-x: options-flick.absolute-position.x;
+                area-y: options-flick.absolute-position.y;
+                area-width: options-flick.width;
+                area-height: options-flick.height;
+                viewport-height: options-flick.content-height;
+                viewport-y <=> options-flick.content-y;
+            }
+            options-flick := Flickable {
+                mouse-drag-pan-enabled: false;
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                content-width: self.width;
+                content-height: root.options.length * 38px + 10px;
+                init => {
+                    self.content-y = -max(0px, min(root.index * 38px - 76px, root.options.length * 38px + 10px - root.popup-height));
+                }
+                VerticalLayout {
+                    x: Locale.rtl && root.scrolls ? Scrolling.strip : 0px;
+                    width: options-flick.width - (root.scrolls ? Scrolling.strip : 0px);
+                    padding: 5px;
+                    for option[i] in root.options: Rectangle {
+                        height: 38px;
+                        border-radius: 4px;
+                        background: item-touch.has-hover ? Theme.tan-08 : transparent;
+                        Text {
+                            x: 12px;
+                            width: parent.width - 24px;
+                            height: parent.height;
+                            horizontal-alignment: Locale.start;
+                            text: option;
+                            color: i == root.index ? Theme.tan : Theme.text;
+                            font-size: 15px;
+                            font-weight: i == root.index ? 700 : 400;
+                            vertical-alignment: center;
+                        }
+                        item-touch := TouchArea {
+                            clicked => {
+                                if (!root.controlled) {
+                                    root.index = i;
+                                }
+                                root.selected(i);
+                                popup.close();
+                            }
+                        }
+                    }
+                }
+            }
+            ScrollBar {
+                area-width: parent.width;
+                area-height: parent.height;
+                visible-height: options-flick.height;
+                content-height: options-flick.content-height;
+                content-y <=> options-flick.content-y;
+            }
+        }
+    }
+}
+
+export component Checkbox inherits Rectangle {
+    in-out property <bool> checked;
+    in property <string> text;
+    // The owner keeps `checked` bound to its state, and the box only reports the toggle.
+    in property <bool> controlled: false;
+    in property <bool> enabled: true;
+    // The screen reader name falls back to the text when it is empty.
+    in property <string> accessible-name;
+    callback toggled(bool);
+
+    accessible-role: checkbox;
+    accessible-label: root.accessible-name != "" ? root.accessible-name : root.text;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => {
+        if (!root.enabled) {
+            return;
+        }
+        if (root.controlled) {
+            root.toggled(!root.checked);
+        } else {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+    min-height: 24px;
+    preferred-height: label-row.preferred-height + 2px;
+
+    Rectangle {
+        x: Locale.start-x(0px, self.width, parent.width);
+        y: 1px;
+        width: 20px;
+        height: 20px;
+        border-radius: 4px;
+        border-width: 1.5px;
+        border-color: root.checked ? Theme.tan : (touch.has-hover ? Theme.tan-ring : Theme.line);
+        background: root.checked ? Theme.tan : Theme.ground;
+        animate background { duration: Theme.duration-fast; }
+        animate border-color { duration: Theme.duration-fast; }
+        if root.checked: Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            name: "check";
+            size: 14px;
+            tint: Theme.ink;
+        }
+        if focus.has-focus: Rectangle {
+            x: -3px;
+            y: -3px;
+            width: parent.width + 6px;
+            height: parent.height + 6px;
+            border-radius: 6px;
+            border-width: 2px;
+            border-color: Theme.sand;
+        }
+    }
+    // The label sits in a real layout, because its height depends on its width.
+    label-row := HorizontalLayout {
+        padding-left: Locale.left(32px, 0px);
+        padding-right: Locale.right(32px, 0px);
+        Text {
+            horizontal-alignment: Locale.start;
+            text: root.text;
+            color: Theme.text;
+            font-size: 15px;
+            wrap: word-wrap;
+            vertical-alignment: top;
+        }
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == " ") {
+                if (root.controlled) {
+                    root.toggled(!root.checked);
+                } else {
+                    root.checked = !root.checked;
+                    root.toggled(root.checked);
+                }
+                return accept;
+            }
+            return reject;
+        }
+        touch := TouchArea {
+            enabled: root.enabled;
+            clicked => {
+                focus.focus();
+                if (root.controlled) {
+                    root.toggled(!root.checked);
+                } else {
+                    root.checked = !root.checked;
+                    root.toggled(root.checked);
+                }
+            }
+        }
+    }
+}

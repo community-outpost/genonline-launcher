@@ -1,0 +1,214 @@
+import { Theme } from "../theme.slint";
+import { Locale } from "../locale.slint";
+import { Switch } from "switch.slint";
+
+// The focus stops keep the page behind the backdrop out of keyboard reach while the dialog is open.
+export component Dialog inherits FocusScope {
+    in property <string> title;
+    // Assistive technology reads this after the title.
+    in property <string> description;
+    in property <length> panel-width: 460px;
+    in property <int> stops;
+    in property <int> focused: -1;
+    callback close();
+    callback focus-stop(int);
+
+    init => {
+        root.focus();
+    }
+    capture-key-pressed(event) => {
+        if (event.text == Key.Escape) {
+            root.close();
+            return accept;
+        }
+        if (root.stops > 0 && event.text == Key.Tab) {
+            root.focus-stop(root.focused < 0 ? 0 : Math.mod(root.focused + 1, root.stops));
+            return accept;
+        }
+        if (root.stops > 0 && event.text == Key.Backtab) {
+            root.focus-stop(root.focused <= 0 ? root.stops - 1 : root.focused - 1);
+            return accept;
+        }
+        return reject;
+    }
+
+    Rectangle {
+        background: #000000A6;
+        TouchArea {
+            clicked => { root.close(); }
+        }
+    }
+    panel := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: min(root.panel-width, parent.width - 32px);
+        height: content.preferred-height;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: Theme.plate-ring;
+        background: @linear-gradient(180deg, Theme.surface 0%, Theme.panel 100%);
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000099;
+        accessible-role: groupbox;
+        accessible-label: root.title;
+        accessible-description: root.description;
+        // The empty touch area stops clicks on the panel from reaching the backdrop.
+        TouchArea { }
+        content := VerticalLayout {
+            padding: 22px;
+            spacing: 16px;
+            Text {
+                text: root.title;
+                horizontal-alignment: Locale.start;
+                color: Theme.text;
+                font-size: 20px;
+                font-weight: 700;
+                wrap: word-wrap;
+            }
+            @children
+        }
+    }
+}
+
+// The ring is for keyboard focus, not for focus left by a click.
+component FocusRing inherits Rectangle {
+    in property <length> radius: 6px;
+    border-radius: root.radius;
+    border-width: 2px;
+    border-color: Theme.sand;
+}
+
+// The look matches the compact `GoButton` in `button.slint`.
+export component DialogButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    out property <bool> has-focus: focus.has-focus;
+    callback clicked();
+
+    private property <bool> lit: touch.has-hover;
+    private property <bool> keyboard-focus;
+
+    height: 32px;
+    preferred-width: label.preferred-width + 40px;
+    forward-focus: focus;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+
+    if root.primary: Rectangle {
+        border-radius: 4px;
+        background: Theme.bronze;
+    }
+    Rectangle {
+        y: root.primary && touch.pressed ? 1px : 0px;
+        height: root.primary ? parent.height - (touch.pressed ? 2px : 3px) : parent.height;
+        border-radius: 4px;
+        background: root.primary ? (root.lit ? Theme.sand : Theme.tan) : (root.lit ? Theme.tan-10 : transparent);
+        border-width: root.primary ? 0px : 1.5px;
+        border-color: root.lit ? Theme.tan : Theme.tan-ring;
+        animate background { duration: Theme.duration-fast; }
+        label := Text {
+            text: root.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: root.primary ? Theme.ink : Theme.text;
+            font-size: 15px;
+            font-weight: 700;
+        }
+    }
+    if focus.has-focus && root.keyboard-focus: FocusRing {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+    }
+    focus := FocusScope {
+        focus-gained(reason) => {
+            root.keyboard-focus = reason == FocusReason.tab-navigation || reason == FocusReason.programmatic;
+        }
+        focus-lost => {
+            root.keyboard-focus = false;
+        }
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.keyboard-focus = false;
+                focus.focus();
+                root.keyboard-focus = false;
+                root.clicked();
+            }
+        }
+    }
+}
+
+export component DialogSwitch inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked;
+    out property <bool> has-focus: focus.has-focus;
+    callback toggled(bool);
+
+    private property <bool> keyboard-focus;
+
+    height: max(40px, label.preferred-height + 16px);
+    border-radius: 6px;
+    background: touch.has-hover ? Theme.tan-10 : Theme.tan-04;
+    forward-focus: focus;
+
+    label := Text {
+        accessible-role: none;
+        x: Locale.start-x(12px, self.width, parent.width);
+        width: parent.width - 24px - 36px - 12px;
+        height: parent.height;
+        text: root.text;
+        horizontal-alignment: Locale.start;
+        vertical-alignment: center;
+        color: Theme.text;
+        font-size: 14px;
+        font-weight: 600;
+        wrap: word-wrap;
+    }
+    if focus.has-focus && root.keyboard-focus: FocusRing {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        radius: 8px;
+    }
+    focus := FocusScope {
+        focus-gained(reason) => {
+            root.keyboard-focus = reason == FocusReason.tab-navigation || reason == FocusReason.programmatic;
+        }
+        focus-lost => {
+            root.keyboard-focus = false;
+        }
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.toggled(!root.checked);
+                return accept;
+            }
+            return reject;
+        }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                focus.focus();
+                root.keyboard-focus = false;
+                root.toggled(!root.checked);
+            }
+        }
+    }
+    Switch {
+        x: Locale.end-x(12px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        checked: root.checked;
+        label: root.text;
+        toggled(on) => { root.toggled(on); }
+    }
+}

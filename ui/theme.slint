@@ -1,0 +1,89 @@
+// This file is generated from `tokens/tokens.json` by `npm run build`.
+// IBM Plex Sans Arabic is merged into the IBM Plex Sans family, because Slint falls back to a system font for a glyph the family lacks.
+// A weight of 600 draws the Bold file.
+// The fonts are SIL OFL 1.1 licensed, see `fonts/IBMPlex-LICENSE.txt`.
+// `fonts/build_fonts.py` builds the font files.
+import "./fonts/IBMPlexSansLauncher-Regular.ttf";
+import "./fonts/IBMPlexSansLauncher-Bold.ttf";
+
+export global Theme {
+    out property <string> font: "IBM Plex Sans Launcher";
+    // Letter spacing breaks the joins of a joined script such as Arabic, so `tracking()` returns zero for it.
+    in-out property <bool> joined-script: false;
+    public pure function tracking(spacing: length) -> length {
+        return root.joined-script ? 0px : spacing;
+    }
+
+    // Windows asks for no animations through its Animation effects setting, so every duration here is zero.
+    in-out property <bool> reduce-motion: false;
+    // The motion durations follow DESIGN_SYSTEM 2.6.
+    out property <duration> duration-fast-min: root.reduce-motion ? 0ms : 110ms;
+    out property <duration> duration-fast: root.reduce-motion ? 0ms : 150ms;
+    out property <duration> duration-medium-min: root.reduce-motion ? 0ms : 265ms;
+    // The launcher advances this clock 30 times a second in `window_ui` only while the window is in front and no game runs.
+    in-out property <duration> tick: 0ms;
+    public pure function clock() -> duration {
+        return root.reduce-motion ? 0ms : root.tick;
+    }
+
+    out property <length> pill-height: 32px;
+    out property <length> radius-sm: 2px;
+    out property <length> radius-md: 4px;
+    out property <length> space-1: 4px;
+    out property <length> space-2: 8px;
+    out property <length> space-3: 12px;
+    out property <length> space-4: 16px;
+    out property <length> space-6: 24px;
+    out property <length> space-8: 32px;
+    out property <length> font-size-xs: 12px;
+    out property <length> font-size-sm: 14px;
+    out property <length> font-size-md: 16px;
+    out property <length> font-size-lg: 20px;
+    out property <length> font-size-xl: 26px;
+    out property <length> font-size-2xl: 38px;
+
+    out property <color> ground: #0B1114;
+    out property <color> panel: #141C1F;
+    out property <color> surface: #1A2427;
+    out property <color> panel-3: #223034;
+    out property <color> line: #2C3B3F;
+    out property <color> topbar: #080D0F;
+    out property <color> topbar-line: #1A2326;
+    out property <color> header: #0B1114.with-alpha(0.92);
+    out property <color> hero: #0A1210;
+    out property <color> pill-text: #B8CDB2;
+    out property <color> pill-value: #E6F5DF;
+    out property <color> text: #F2EDE0;
+    out property <color> muted: #A9A396;
+    out property <color> nav: #D9D3C5;
+    out property <color> legal: #A9A396;
+    out property <color> empty: #6F7A7C;
+    out property <color> tan: #E3BA6C;
+    out property <color> sand: #F7DB9C;
+    out property <color> bronze: #BF9048;
+    out property <color> ink: #0D151B;
+    out property <color> green: #7CC46D;
+    out property <color> green-dark: #3F8A37;
+    out property <color> red: #C9302C;
+    out property <color> danger: #C9584A;
+    out property <color> danger-text: #F1B2A6;
+    out property <color> tan-04: #E3BA6C.with-alpha(0.04);
+    out property <color> tan-08: #E3BA6C.with-alpha(0.08);
+    out property <color> tan-10: #E3BA6C.with-alpha(0.1);
+    out property <color> tan-14: #E3BA6C.with-alpha(0.14);
+    out property <color> tan-ring: #E3BA6C.with-alpha(0.55);
+    out property <color> green-14: #7CC46D.with-alpha(0.14);
+    out property <color> control-line: #6E7C86;
+    out property <color> plate-ring: #2C3B3F.with-alpha(0.7);
+    out property <color> plate-top: #F7DB9C.with-alpha(0.1);
+    out property <color> radar-core: #183424;
+    out property <color> radar-edge: #0A170F;
+    out property <color> radar-grid: #7CC46D.with-alpha(0.07);
+    out property <color> radar-ring: #7CC46D.with-alpha(0.16);
+    out property <color> radar-pill: #0A170F.with-alpha(0.75);
+    out property <color> radar-pill-text: #D6F6CD;
+    // The Discord colour is the brand colour from discord.com/branding.
+    out property <color> discord: #5865F2;
+    // The brand page names no hover shade, so the pill darkens Blurple by 20 percent.
+    out property <color> discord-hover: #5865F2.darker(0.2);
+}
