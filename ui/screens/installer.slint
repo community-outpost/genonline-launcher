@@ -1,0 +1,1739 @@
+import { Theme } from "../theme.slint";
+import { Locale, StartBox } from "../locale.slint";
+import { Icon } from "../components/icon.slint";
+import { GoButton } from "../components/button.slint";
+import { Checkbox } from "../components/field.slint";
+import { Autoscroller } from "../components/autoscroll.slint";
+import { ScrollBar, Scrolling } from "../components/scrollbar.slint";
+import { Switch } from "../components/switch.slint";
+import { IconLabel } from "../components/iconlabel.slint";
+import { ProgressBar } from "../components/surface.slint";
+import { Section, SettingRow } from "../components/settings.slint";
+import { GameRow, ReadyRow } from "../types.slint";
+import { Folders } from "../state.slint";
+import { TitleBar, Chrome } from "../components/window.slint";
+import { Dialog, DialogButton, DialogSwitch } from "../components/dialog.slint";
+
+// The icon is a conditional child on either side of the text, because a `HorizontalLayout` cannot reverse its children.
+// `dy` nudges the icon to the first line.
+component IconLine inherits HorizontalLayout {
+    in property <string> icon;
+    in property <color> tint: Theme.tan;
+    in property <length> dy: 2px;
+    in property <length> gap: 10px;
+    in property <string> text;
+    in property <color> text-color: Theme.muted;
+    in property <length> font-size: 14px;
+    in property <int> font-weight: 400;
+    spacing: root.gap;
+    if !Locale.rtl: Icon { name: root.icon; size: 16px; tint: root.tint; y: root.dy; }
+    Text {
+        text: root.text;
+        horizontal-alignment: Locale.start;
+        color: root.text-color;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        wrap: word-wrap;
+    }
+    if Locale.rtl: Icon { name: root.icon; size: 16px; tint: root.tint; y: root.dy; }
+}
+
+component ErrorPlate inherits Rectangle {
+    in property <string> message;
+    height: self.visible ? 56px : 0px;
+    visible: root.message != "";
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.danger.with-alpha(0.5);
+    background: Theme.danger.with-alpha(0.10);
+    clip: true;
+    Rectangle {
+        x: Locale.start-x(0px, self.width, parent.width);
+        width: 3px;
+        height: parent.height;
+        background: Theme.danger;
+    }
+    Text {
+        x: Locale.start-x(22px, self.width, parent.width);
+        width: parent.width - 40px;
+        height: parent.height;
+        horizontal-alignment: Locale.start;
+        text: root.message;
+        color: Theme.danger-text;
+        font-size: 15px;
+        font-weight: 600;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+// The source name comes from `text::folder_source`, and `steam` and `ea` are store logos in `ui/assets/sources/`.
+component SourceIcon inherits Rectangle {
+    in property <string> name;
+    in property <bool> dimmed;
+    private property <bool> logo: root.name == "steam" || root.name == "ea";
+    width: 24px;
+    height: 24px;
+    if root.logo: Rectangle {
+        x: 2px;
+        y: 2px;
+        width: 20px;
+        height: 20px;
+        border-radius: 4px;
+        clip: true;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.name == "steam" ? @image-url("../assets/sources/steam.png") : @image-url("../assets/sources/ea.png");
+            image-fit: contain;
+        }
+    }
+    if !root.logo: Rectangle {
+        border-radius: 4px;
+        background: Theme.line;
+        if root.name == "disc": Image {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            source: @image-url("../assets/icons/disc.svg");
+            image-fit: contain;
+            colorize: root.dimmed ? Theme.muted : Theme.tan;
+        }
+        if root.name != "disc": Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            name: root.name;
+            size: 16px;
+            tint: root.dimmed ? Theme.muted : Theme.tan;
+        }
+    }
+}
+
+// Slint draws no dashed borders, so the outline is built from 5 px dashes.
+component DashedBox inherits Rectangle {
+    in property <color> dash: Theme.line;
+    private property <length> step: 9px;
+    for i in floor((root.width - 8px) / root.step): Rectangle {
+        x: 4px + i * root.step;
+        y: 0px;
+        width: 5px;
+        height: 1px;
+        background: root.dash;
+    }
+    for i in floor((root.width - 8px) / root.step): Rectangle {
+        x: 4px + i * root.step;
+        y: root.height - 1px;
+        width: 5px;
+        height: 1px;
+        background: root.dash;
+    }
+    for i in floor((root.height - 8px) / root.step): Rectangle {
+        x: 0px;
+        y: 4px + i * root.step;
+        width: 1px;
+        height: 5px;
+        background: root.dash;
+    }
+    for i in floor((root.height - 8px) / root.step): Rectangle {
+        x: root.width - 1px;
+        y: 4px + i * root.step;
+        width: 1px;
+        height: 5px;
+        background: root.dash;
+    }
+    @children
+}
+
+component GameCard inherits Rectangle {
+    in property <GameRow> data;
+    in property <string> title;
+    in property <string> name;
+    in property <image> emblem;
+    // The key art is in colour while the game is set up and grey otherwise, see `ui/assets/games/README.md`.
+    in property <image> banner;
+    in property <image> banner-grey;
+    in property <bool> menu-open;
+    callback browse();
+    callback menu();
+
+    private property <bool> skipped: root.data.found && !root.data.enabled;
+    private property <length> art: 200px;
+    private property <length> side: root.art + 20px;
+
+    height: 112px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.plate-ring;
+    background: @linear-gradient(180deg, Theme.surface 0%, Theme.panel 100%);
+    clip: true;
+    accessible-role: groupbox;
+    accessible-label: root.name;
+
+    Rectangle {
+        x: Locale.start-x(0px, self.width, parent.width);
+        width: root.art;
+        height: parent.height;
+        background: @linear-gradient(180deg, #142024 0%, #0A1114 100%);
+        clip: true;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.data.found && root.data.enabled ? root.banner : root.banner-grey;
+            image-fit: cover;
+        }
+        Rectangle {
+            background: Locale.rtl
+                ? @linear-gradient(270deg, #121A1D1A 0%, #121A1D59 55%, #121A1D 100%)
+                : @linear-gradient(90deg, #121A1D1A 0%, #121A1D59 55%, #121A1D 100%);
+        }
+        Image {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 64px;
+            height: 64px;
+            source: root.emblem;
+            image-fit: contain;
+            opacity: root.skipped ? 0.35 : 1;
+        }
+        Rectangle {
+            x: Locale.end-x(0px, self.width, parent.width);
+            width: 1px;
+            background: Theme.topbar-line;
+        }
+    }
+    Text {
+        x: Locale.start-x(root.side, self.width, parent.width);
+        y: 12px;
+        width: parent.width - root.side - 60px;
+        text: "COMMAND & CONQUER";
+        horizontal-alignment: Locale.start;
+        color: Theme.muted;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: Theme.tracking(1.6px);
+        opacity: root.skipped ? 0.5 : 1;
+    }
+    Text {
+        x: Locale.start-x(root.side, self.width, parent.width);
+        y: 24px;
+        width: parent.width - root.side - 60px - (root.skipped ? chip.width + 8px : 0px);
+        text: root.title;
+        horizontal-alignment: Locale.start;
+        color: root.skipped ? Theme.muted : Theme.text;
+        font-size: 20px;
+        font-weight: 700;
+    }
+    if root.data.found: Rectangle {
+        x: Locale.start-x(root.side, self.width, parent.width);
+        y: 52px;
+        width: parent.width - root.side - 14px;
+        height: 52px;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Theme.line.with-alpha(0.7);
+        background: #0C1417;
+        opacity: root.skipped ? 0.5 : 1;
+        SourceIcon {
+            x: Locale.start-x(12px, self.width, parent.width);
+            y: (parent.height - self.height) / 2;
+            name: root.data.source-icon;
+            dimmed: root.skipped;
+        }
+        Text {
+            x: Locale.start-x(46px, self.width, parent.width);
+            y: 7px;
+            width: parent.width - 58px;
+            text: root.data.source;
+            horizontal-alignment: Locale.start;
+            color: Theme.text;
+            font-size: 13px;
+            font-weight: 700;
+            // value: the store or collection the folder came from
+            overflow: elide;
+        }
+        Text {
+            x: Locale.start-x(46px, self.width, parent.width);
+            y: 28px;
+            width: parent.width - 58px;
+            text: root.data.path;
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 12px;
+            // value: a folder path
+            overflow: elide;
+        }
+    }
+    // Missing: the dashed box is the Browse button.
+    if !root.data.found: DashedBox {
+        x: Locale.start-x(root.side, self.width, parent.width);
+        y: 52px;
+        width: parent.width - root.side - 14px;
+        height: 52px;
+        dash: browse-touch.has-hover ? Theme.tan : Theme.tan-ring;
+        background: browse-touch.has-hover ? Theme.tan-08 : Theme.tan-04;
+        accessible-role: button;
+        accessible-label: @tr("Browse…");
+        accessible-description: root.name;
+        accessible-action-default => { root.browse(); }
+        Image {
+            x: Locale.start-x(14px, self.width, parent.width);
+            y: (parent.height - self.height) / 2;
+            width: 20px;
+            height: 20px;
+            source: @image-url("../assets/icons/folder-plus.svg");
+            image-fit: contain;
+            colorize: Theme.tan;
+        }
+        HorizontalLayout {
+            x: Locale.start-x(46px, self.width, parent.width);
+            width: parent.width - 46px - 14px - browse-text.preferred-width - 12px;
+            height: parent.height;
+            VerticalLayout {
+                alignment: center;
+                spacing: 1px;
+                Text {
+                    text: @tr("Not found");
+                    horizontal-alignment: Locale.start;
+                    color: Theme.text;
+                    font-size: 13px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: @tr("Pick the folder that contains generals.exe.");
+                    horizontal-alignment: Locale.start;
+                    color: Theme.muted;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        browse-text := Text {
+            x: Locale.end-x(14px, self.width, parent.width);
+            width: self.preferred-width;
+            height: parent.height;
+            vertical-alignment: center;
+            text: @tr("Browse…");
+            color: browse-touch.has-hover ? Theme.sand : Theme.tan;
+            font-size: 13px;
+            font-weight: 700;
+        }
+        browse-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.browse(); }
+        }
+    }
+    chip := Rectangle {
+        visible: root.skipped;
+        x: Locale.end-x(48px, self.width, parent.width);
+        y: 14px;
+        width: chip-text.preferred-width + 16px;
+        height: 20px;
+        border-radius: 10px;
+        background: Theme.line;
+        chip-text := Text {
+            width: parent.width;
+            height: parent.height;
+            text: @tr("Skipped");
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: Theme.text;
+            font-size: 11px;
+            font-weight: 700;
+        }
+    }
+    if root.data.found: Rectangle {
+        x: Locale.end-x(10px, self.width, parent.width);
+        y: 10px;
+        width: 28px;
+        height: 28px;
+        border-radius: 4px;
+        background: root.menu-open || cog-touch.has-hover ? Theme.tan-10 : transparent;
+        accessible-role: button;
+        accessible-label: @tr("Game settings");
+        accessible-description: root.name;
+        accessible-action-default => { root.menu(); }
+        Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            name: "settings";
+            size: 16px;
+            tint: root.menu-open || cog-touch.has-hover ? Theme.tan : Theme.muted;
+        }
+        cog-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.menu(); }
+        }
+    }
+}
+
+// Tab cycles through these controls only.
+component GameDialog inherits Dialog {
+    in property <GameRow> data;
+    in property <string> name;
+    callback toggled(bool);
+    callback change-folder();
+    callback use-found();
+
+    title: root.name;
+    description: @tr("Game settings");
+    stops: root.data.can-use-found ? 4 : 3;
+    focused: switch-row.has-focus ? 0
+        : change.has-focus ? 1
+        : root.data.can-use-found && use-found-button.has-focus ? 2
+        : done.has-focus ? root.stops - 1 : -1;
+    focus-stop(index) => {
+        if (index == 0) {
+            switch-row.focus();
+        } else if (index == 1) {
+            change.focus();
+        } else if (index == root.stops - 1) {
+            done.focus();
+        } else {
+            use-found-button.focus();
+        }
+    }
+
+    switch-row := DialogSwitch {
+        text: @tr("Set up this game");
+        checked: root.data.enabled;
+        toggled(on) => { root.toggled(on); }
+    }
+    VerticalLayout {
+        spacing: 8px;
+        Text {
+            text: @tr("Game folder");
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 12px;
+            font-weight: 700;
+        }
+        Rectangle {
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: Theme.line.with-alpha(0.7);
+            background: #0C1417;
+            height: max(48px, folder.preferred-height + 20px);
+            if root.data.found: SourceIcon {
+                x: Locale.start-x(12px, self.width, parent.width);
+                y: (parent.height - self.height) / 2;
+                name: root.data.source-icon;
+            }
+            folder := VerticalLayout {
+                x: Locale.start-x(root.data.found ? 46px : 12px, self.width, parent.width);
+                width: parent.width - (root.data.found ? 58px : 24px);
+                alignment: center;
+                spacing: 2px;
+                if root.data.found: Text {
+                    text: root.data.source;
+                    horizontal-alignment: Locale.start;
+                    color: Theme.text;
+                    font-size: 13px;
+                    font-weight: 700;
+                    // value: the store or collection the folder came from
+                    overflow: elide;
+                }
+                Text {
+                    text: root.data.found ? root.data.path : @tr("No folder yet");
+                    horizontal-alignment: Locale.start;
+                    color: Theme.muted;
+                    font-size: 12px;
+                    // value: a folder path, in full
+                    wrap: word-wrap;
+                }
+            }
+        }
+        // The buttons run in reading order from the start edge.
+        Rectangle {
+            height: 32px;
+            change := DialogButton {
+                x: Locale.start-x(0px, self.width, parent.width);
+                width: self.preferred-width;
+                text: @tr("Change folder…");
+                clicked => { root.change-folder(); }
+            }
+            use-found-button := DialogButton {
+                visible: root.data.can-use-found;
+                x: Locale.start-x(change.width + 10px, self.width, parent.width);
+                width: self.preferred-width;
+                text: @tr("Use the folder we found");
+                clicked => { root.use-found(); }
+            }
+        }
+    }
+    Rectangle {
+        height: 1px;
+        background: Theme.topbar-line;
+    }
+    HorizontalLayout {
+        alignment: Locale.pack-end;
+        done := DialogButton {
+            primary: true;
+            text: @tr("Done");
+            clicked => { root.close(); }
+        }
+    }
+}
+
+component StepRow inherits Rectangle {
+    in property <string> text;
+    in property <int> number;
+    // The state is 0 for upcoming, 1 for current and 2 for done.
+    in property <int> state;
+    height: 34px;
+    border-radius: 6px;
+    background: root.state == 1 ? Theme.tan-10 : transparent;
+    Rectangle {
+        x: Locale.start-x(10px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
+        background: root.state == 2 ? Theme.green : (root.state == 1 ? Theme.tan : Theme.topbar.with-alpha(0.6));
+        border-width: root.state == 0 ? 1px : 0px;
+        border-color: Theme.line;
+        if root.state == 2: Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            name: "check";
+            size: 12px;
+            tint: Theme.ink;
+        }
+        if root.state != 2: Text {
+            accessible-role: none;
+            width: parent.width;
+            height: parent.height;
+            text: root.number;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-size: 11px;
+            font-weight: 700;
+            color: root.state == 1 ? Theme.ink : Theme.muted;
+        }
+    }
+    Text {
+        x: Locale.start-x(44px, self.width, parent.width);
+        width: parent.width - 52px;
+        height: parent.height;
+        text: root.text;
+        horizontal-alignment: Locale.start;
+        vertical-alignment: center;
+        font-size: 13px;
+        font-weight: root.state == 1 ? 700 : 600;
+        color: root.state == 1 ? Theme.sand : (root.state == 2 ? Theme.text : Theme.muted);
+    }
+}
+
+// The card is a radio button for assistive technology, and the Detected chip is its description.
+component LanguageCard inherits Rectangle {
+    in property <string> native;
+    in property <string> english;
+    in property <string> font-family;
+    in property <bool> checked;
+    in property <bool> detected;
+    callback picked();
+    height: 48px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: root.checked ? Theme.tan : (touch.has-hover ? #3A4C51 : #233033);
+    background: root.checked ? #19201C : #121A1D;
+    accessible-role: radio-button;
+    accessible-checked: root.checked;
+    accessible-label: root.native;
+    accessible-description: root.detected ? @tr("Detected") : "";
+    accessible-action-default => { root.picked(); }
+    Rectangle {
+        x: Locale.start-x(14px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        border-width: root.checked ? 5px : 1.5px;
+        border-color: root.checked ? Theme.tan : Theme.muted;
+    }
+    Text {
+        accessible-role: none;
+        x: Locale.start-x(40px, self.width, parent.width);
+        y: 7px;
+        width: parent.width - 40px - 92px;
+        text: root.native;
+        horizontal-alignment: Locale.start;
+        font-family: root.font-family;
+        color: Theme.text;
+        font-size: 14px;
+        font-weight: 700;
+        // value: a language name
+        overflow: elide;
+    }
+    Text {
+        accessible-role: none;
+        x: Locale.start-x(40px, self.width, parent.width);
+        y: 27px;
+        width: parent.width - 40px - 92px;
+        text: root.english;
+        horizontal-alignment: Locale.start;
+        color: Theme.muted;
+        font-size: 11px;
+        // value: a language name
+        overflow: elide;
+    }
+    if root.detected: Rectangle {
+        x: Locale.end-x(14px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: chip.preferred-width + 16px;
+        height: 20px;
+        border-radius: 10px;
+        background: Theme.green-14;
+        chip := Text {
+            accessible-role: none;
+            width: parent.width;
+            height: parent.height;
+            text: @tr("Detected");
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: Theme.green;
+            font-size: 11px;
+            font-weight: 700;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    width: chip-text.preferred-width + 16px;
+    height: 20px;
+    border-radius: 10px;
+    background: Theme.green-14;
+    chip-text := Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: Theme.green;
+        font-size: 11px;
+        font-weight: 700;
+    }
+}
+
+// The card is a radio button for assistive technology, and the description says what the provider is.
+component AntiCheatCard inherits Rectangle {
+    in property <string> name;
+    in property <string> chip;
+    in property <string> description;
+    in property <string> meta;
+    in property <bool> checked;
+    // The recommended card has a tan edge and tint before it is picked.
+    in property <bool> prominent;
+    callback picked();
+    border-radius: 8px;
+    border-width: root.prominent ? 2px : 1px;
+    border-color: root.checked ? Theme.tan : root.prominent ? Theme.tan-ring : (touch.has-hover ? #3A4C51 : #233033);
+    background: root.checked ? Theme.tan-14 : root.prominent ? Theme.tan-08 : #121A1D;
+    preferred-height: body.preferred-height;
+    // The card is as tall as its text, and it is not stretched into the free space of the page.
+    vertical-stretch: 0;
+    accessible-role: radio-button;
+    accessible-checked: root.checked;
+    accessible-label: root.name;
+    accessible-description: root.description;
+    accessible-action-default => { root.picked(); }
+    Rectangle {
+        x: Locale.start-x(16px, self.width, parent.width);
+        y: 18px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        border-width: root.checked ? 5px : 1.5px;
+        border-color: root.checked ? Theme.tan : Theme.muted;
+    }
+    body := VerticalLayout {
+        padding-top: 15px;
+        padding-bottom: 16px;
+        padding-left: Locale.left(44px, 16px);
+        padding-right: Locale.right(44px, 16px);
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: Locale.pack-start;
+            if Locale.rtl && root.chip != "": Chip { text: root.chip; y: 1px; }
+            Text {
+                accessible-role: none;
+                text: root.name;
+                horizontal-alignment: Locale.start;
+                color: Theme.text;
+                font-size: root.prominent ? 18px : 15px;
+                font-weight: 700;
+            }
+            if !Locale.rtl && root.chip != "": Chip { text: root.chip; y: 1px; }
+        }
+        Text {
+            text: root.description;
+            horizontal-alignment: Locale.start;
+            color: Theme.nav;
+            font-size: 13px;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.meta;
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
+// The link is a button for assistive technology.
+component LinkText inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    width: label.preferred-width;
+    height: label.preferred-height;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    label := Text {
+        accessible-role: none;
+        text: root.text;
+        color: touch.has-hover ? Theme.sand : Theme.tan;
+        font-size: 12px;
+        font-weight: 700;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The `label` names the box for assistive technology.
+component TextBox inherits Rectangle {
+    in property <string> text;
+    in property <string> label;
+    min-height: 120px;
+    vertical-stretch: 1;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.line.with-alpha(0.7);
+    background: Theme.ground;
+    clip: true;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.label;
+    Autoscroller {
+        area-x: flick.absolute-position.x;
+        area-y: flick.absolute-position.y;
+        area-width: flick.width;
+        area-height: flick.height;
+        viewport-height: flick.content-height;
+        viewport-y <=> flick.content-y;
+    }
+    flick := Flickable {
+        mouse-drag-pan-enabled: false;
+        x: Locale.rtl ? Scrolling.strip : 16px;
+        y: 12px;
+        width: parent.width - 16px - Scrolling.strip;
+        height: parent.height - 24px;
+        content-height: body.preferred-height;
+        body := Text {
+            accessible-role: none;
+            width: parent.width;
+            text: root.text;
+            horizontal-alignment: Locale.start;
+            color: Theme.nav;
+            font-size: 13px;
+            wrap: word-wrap;
+        }
+    }
+    ScrollBar {
+        area-width: parent.width;
+        area-height: parent.height;
+        visible-height: flick.height;
+        content-height: flick.content-height;
+        content-y <=> flick.content-y;
+    }
+}
+
+component ReadyLine inherits Rectangle {
+    in property <ReadyRow> data;
+    in property <int> number;
+    in property <bool> last;
+    // A skipped line shows the alert mark like the notice line.
+    private property <bool> marked: root.data.state == 6 || root.data.state == 7;
+    private property <length> status-w: root.data.status != "" ? status.preferred-width + 12px : 0px;
+    private property <length> badge-w: root.data.admin ? badge.width + 10px : 0px;
+    private property <length> text-w: root.width - 48px - 14px - root.status-w - root.badge-w;
+    height: 36px;
+    Rectangle {
+        x: Locale.start-x(14px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
+        background: root.data.state == 4 ? Theme.danger : root.marked ? Theme.tan-10 : root.data.done ? Theme.green : root.data.state == 2 ? Theme.tan : Theme.topbar.with-alpha(0.6);
+        border-width: root.data.done || root.data.state == 2 || root.data.state == 4 || root.marked ? 0px : 1px;
+        border-color: Theme.line;
+        if root.data.done || root.data.state == 4 || root.marked: Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            name: root.data.state == 4 ? "x" : root.marked ? "alert" : "check";
+            size: 12px;
+            tint: root.marked ? Theme.tan : Theme.ink;
+        }
+        if !root.data.done && root.data.state != 4 && !root.marked: Text {
+            accessible-role: none;
+            width: parent.width;
+            height: parent.height;
+            text: root.number;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-size: 11px;
+            font-weight: 700;
+            color: root.data.state == 2 ? Theme.ink : Theme.nav;
+        }
+    }
+    Text {
+        x: Locale.start-x(48px, self.width, parent.width);
+        y: root.data.note != "" ? 1px : 0px;
+        width: root.text-w;
+        height: root.data.note != "" ? 18px : parent.height;
+        text: root.data.name;
+        horizontal-alignment: Locale.start;
+        vertical-alignment: center;
+        color: root.data.done ? Theme.muted : Theme.text;
+        font-size: 13px;
+        font-weight: 700;
+    }
+    if root.data.note != "": Text {
+        x: Locale.start-x(48px, self.width, parent.width);
+        y: 19px;
+        width: root.text-w;
+        text: root.data.note;
+        horizontal-alignment: Locale.start;
+        color: Theme.muted;
+        font-size: 11px;
+        // value: a folder path
+        overflow: elide;
+    }
+    badge := Rectangle {
+        visible: root.data.admin;
+        x: Locale.end-x(14px + root.status-w, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: badge-row.preferred-width + 14px;
+        height: 20px;
+        border-radius: 10px;
+        background: Theme.tan-10;
+        badge-row := IconLabel {
+            width: parent.width;
+            height: parent.height;
+            spacing: 4px;
+            icon: "shield";
+            icon-size: 12px;
+            tint: Theme.tan;
+            text: @tr("Admin");
+            text-color: Theme.tan;
+            font-size: 11px;
+            font-weight: 700;
+        }
+    }
+    status := Text {
+        visible: root.data.status != "";
+        x: Locale.end-x(14px, self.width, parent.width);
+        width: self.preferred-width;
+        height: parent.height;
+        text: root.data.status;
+        vertical-alignment: center;
+        color: root.data.state == 4 ? Theme.danger-text : root.data.state == 5 || root.data.state == 6 ? Theme.muted : root.data.state == 2 ? Theme.tan : Theme.green;
+        font-size: 12px;
+        font-weight: 700;
+    }
+    if !root.last: Rectangle {
+        x: 14px;
+        y: parent.height - 1px;
+        width: parent.width - 28px;
+        height: 1px;
+        background: Theme.topbar-line;
+    }
+}
+
+// A click on the label flips the switch too.
+component SwitchRow inherits HorizontalLayout {
+    in property <bool> checked;
+    in property <string> text;
+    in property <string> description;
+    in property <bool> enabled: true;
+    // The room at the end of the label line is kept free for a link.
+    in property <length> end-room;
+    callback toggled(bool);
+    spacing: 12px;
+    if !Locale.rtl: Switch {
+        y: 1px;
+        checked: root.checked;
+        enabled: root.enabled;
+        label: root.text;
+        toggled(on) => { root.toggled(on); }
+    }
+    VerticalLayout {
+        spacing: 3px;
+        Rectangle {
+            height: label.preferred-height;
+            label := Text {
+                accessible-role: none;
+                x: Locale.start-x(0px, self.width, parent.width);
+                width: parent.width - root.end-room;
+                text: root.text;
+                horizontal-alignment: Locale.start;
+                color: Theme.text;
+                font-size: 13px;
+                font-weight: 700;
+                wrap: word-wrap;
+            }
+            TouchArea {
+                x: label.x;
+                width: label.width;
+                enabled: root.enabled;
+                mouse-cursor: pointer;
+                clicked => { root.toggled(!root.checked); }
+            }
+        }
+        if root.description != "": Text {
+            text: root.description;
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+    if Locale.rtl: Switch {
+        y: 1px;
+        checked: root.checked;
+        enabled: root.enabled;
+        label: root.text;
+        toggled(on) => { root.toggled(on); }
+    }
+}
+
+component Footer inherits Rectangle {
+    in property <string> note;
+    in property <length> buttons;
+    height: 56px;
+    background: #0E1619;
+    Rectangle {
+        height: 1px;
+        y: 0px;
+        background: Theme.topbar-line;
+    }
+    Text {
+        x: Locale.start-x(36px, self.width, parent.width);
+        width: parent.width - 72px - 16px - root.buttons;
+        height: parent.height;
+        horizontal-alignment: Locale.start;
+        vertical-alignment: center;
+        text: root.note;
+        color: Theme.muted;
+        font-size: 12px;
+        wrap: word-wrap;
+    }
+    @children
+}
+
+export component InstallerScreen inherits Rectangle {
+    in-out property <int> stage;
+    in-out property <int> language;
+    in property <string> error-message;
+    in property <string> storage-note;
+    // The Windows display language is a `Language` index, and its card carries the Detected chip.
+    in property <int> detected-language: -1;
+    in property <string> launcher-version;
+    callback advance();
+    callback go-back();
+    callback create-profile();
+    callback language-changed(int);
+    // The row whose cog menu is open is `game-menu`, and -1 means none.
+    in property <[GameRow]> games;
+    // The Generals offer comes from `app_state::GENERALS_ENABLED`.
+    in property <bool> generals-offered: true;
+    in-out property <int> game-menu: -1;
+    callback browse-game(int);
+    callback game-toggled(int, bool);
+    callback use-found-game(int);
+    // The card picked is 0 for Easy Anti-Cheat and 1 for Generals Online Anti-Cheat, and -1 means nothing is preselected.
+    in-out property <int> setup-anticheat: -1;
+    // The EOS P2P switch is only for Generals Online Anti-Cheat.
+    in-out property <bool> setup-eos-p2p: true;
+    // The shortcut switches are offered only on a fresh install, since an upgrade keeps the old launcher's shortcuts.
+    // The `offer-shortcuts` property set to false marks an upgrade.
+    in property <[ReadyRow]> ready-steps;
+    in property <bool> needs-admin;
+    in property <bool> offer-shortcuts: true;
+    in-out property <bool> desktop-shortcut: true;
+    in-out property <bool> start-menu-shortcut: true;
+    in-out property <bool> send-crash-reports: true;
+    in property <string> agreement-text;
+    in-out property <bool> agreement-accepted;
+    callback open-agreement(int);
+    // Setup stops after the current item when Cancel is clicked.
+    in property <float> install-fraction;
+    in property <string> install-item;
+    // One calm line about what the current item is doing now.
+    in property <string> install-detail;
+    in property <bool> install-cancelling;
+    in property <string> finished-lead;
+    in property <[string]> finished-chips;
+    // The `finished-restart` property means an installer asked for a Windows restart.
+    in property <bool> finished-restart;
+    // The install still finishes when the INI fix fails.
+    in property <bool> finished-ini-failed;
+    in property <[string]> finished-notes;
+    // An empty install error means the administrator prompt was declined.
+    in property <string> install-error;
+    callback cancel-install();
+    callback retry-install();
+    callback open-launcher();
+
+    private property <bool> on-ready: root.stage == 3;
+    // Stage 8 (Agreement) comes right after Welcome in the step order.
+    private property <int> step: root.stage == 8 ? 1 : root.stage == 1 ? 2 : root.stage == 2 ? 3 : root.stage >= 3 ? 4 : 0;
+    // An upgrade from an old launcher replaces only the launcher.
+    private property <bool> upgrade: !root.offer-shortcuts;
+    private property <bool> installing: root.stage == 5;
+    private property <bool> finished: root.stage == 6;
+    private property <bool> failed: root.stage == 7;
+    private property <bool> generals-on: root.generals-offered && root.games.length > 0 && root.games[0].found && root.games[0].enabled;
+    private property <bool> zero-hour-on: root.games.length > 1 && root.games[1].found && root.games[1].enabled;
+    private property <bool> any-found: (root.generals-offered && root.games.length > 0 && root.games[0].found) || (root.games.length > 1 && root.games[1].found);
+    private property <length> sidebar: 260px;
+
+    background: Theme.ground;
+
+    VerticalLayout {
+        TitleBar {
+            HorizontalLayout {
+                width: parent.width;
+                height: parent.height;
+                alignment: center;
+                spacing: 8px;
+                Image {
+                    y: (parent.height - self.height) / 2;
+                    width: 16px;
+                    height: 17px;
+                    source: @image-url("../assets/generals-online-mark.svg");
+                    image-fit: contain;
+                }
+                Text {
+                    text: @tr("Generals Online Setup");
+                    color: Theme.nav;
+                    font-size: 12px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        Rectangle {
+            Rectangle {
+                x: Locale.start-x(0px, self.width, parent.width);
+                width: root.sidebar;
+                background: Theme.hero;
+                clip: true;
+                Image {
+                    y: 96px;
+                    width: parent.width;
+                    height: parent.height - 96px;
+                    source: @image-url("../assets/hero-poster.jpg");
+                    image-fit: cover;
+                    opacity: 0.7;
+                }
+                Rectangle {
+                    background: @linear-gradient(180deg, Theme.hero 0%, Theme.hero 18%, Theme.hero.with-alpha(0.72) 30%, Theme.hero.with-alpha(0.72) 55%, Theme.hero.with-alpha(0.2) 75%, Theme.topbar.with-alpha(0.95) 100%);
+                }
+                VerticalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-top: 20px;
+                    padding-bottom: 14px;
+                    spacing: 4px;
+                    HorizontalLayout {
+                        alignment: Locale.pack-start;
+                        Image {
+                            width: 200px;
+                            height: 76px;
+                            source: @image-url("../assets/generals-online-horizontal.svg");
+                            image-fit: contain;
+                            image-rendering: smooth;
+                        }
+                    }
+                    Rectangle { height: 20px; }
+                    StepRow { number: 1; text: @tr("Welcome"); state: root.step == 0 ? 1 : 2; }
+                    StepRow { number: 2; text: @tr("Agreement"); state: root.step == 1 ? 1 : (root.step > 1 ? 2 : 0); }
+                    if !root.upgrade: StepRow { number: 3; text: @tr("Games"); state: root.step == 2 ? 1 : (root.step > 2 ? 2 : 0); }
+                    if !root.upgrade: StepRow { number: 4; text: @tr("Anti-cheat"); state: root.step == 3 ? 1 : (root.step > 3 ? 2 : 0); }
+                    if !root.upgrade: StepRow { number: 5; text: @tr("Install"); state: root.finished ? 2 : (root.step >= 4 ? 1 : 0); }
+                    if root.upgrade: StepRow { number: 3; text: @tr("setup step" => "Upgrade"); state: root.finished ? 2 : (root.step >= 4 ? 1 : 0); }
+                    Rectangle { vertical-stretch: 1; }
+                    Text {
+                        text: @tr("Launcher {}", root.launcher-version);
+                        horizontal-alignment: Locale.start;
+                        color: Theme.legal;
+                        font-size: 11px;
+                    }
+                }
+                Rectangle {
+                    x: Locale.end-x(0px, self.width, parent.width);
+                    width: 1px;
+                    background: Theme.topbar-line;
+                }
+            }
+            Rectangle {
+                x: Locale.rtl ? 0px : root.sidebar;
+                width: parent.width - root.sidebar;
+                VerticalLayout {
+                    Rectangle {
+                        vertical-stretch: 1;
+                        if root.stage == 0: VerticalLayout {
+                            padding-left: 36px;
+                            padding-right: 36px;
+                            padding-top: 20px;
+                            padding-bottom: 24px;
+                            alignment: center;
+                            spacing: 20px;
+                            VerticalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: root.upgrade ? @tr("UPGRADE GENERALS ONLINE") : @tr("WELCOME TO GENERALS ONLINE");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.text;
+                                    font-size: 32px;
+                                    font-weight: 700;
+                                    letter-spacing: Theme.tracking(0.3px);
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: root.upgrade ? @tr("The new launcher replaces the old one. Your games, settings and anti-cheat choice stay as they are.")
+                                        : @tr("Ranked matchmaking, lobbies and a maintained game client for Generals and Zero Hour. Setup takes about a minute.");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.muted;
+                                    font-size: 14px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            VerticalLayout {
+                                spacing: 8px;
+                                accessible-role: radio-group;
+                                accessible-label: @tr("Language");
+                                Text {
+                                    text: @tr("Language");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.muted;
+                                    font-size: 12px;
+                                    font-weight: 700;
+                                }
+                                for row in 2: HorizontalLayout {
+                                    spacing: 10px;
+                                    // The index mirrors in right-to-left languages, so the first card stays at the start edge.
+                                    for pos in 2: LanguageCard {
+                                        property <int> i: row * 2 + (Locale.rtl ? 1 - pos : pos);
+                                        horizontal-stretch: 1;
+                                        native: ["English", "Deutsch", "Русский", "العربية"][self.i];
+                                        english: ["English", "German", "Russian", "Arabic"][self.i];
+                                        font-family: Theme.font;
+                                        checked: root.language == self.i;
+                                        detected: root.detected-language == self.i;
+                                        picked => {
+                                            root.language = self.i;
+                                            root.language-changed(self.i);
+                                        }
+                                    }
+                                }
+                            }
+                            Text {
+                                text: @tr("Generals Online is a community project. It is not affiliated with or endorsed by Electronic Arts.");
+                                horizontal-alignment: Locale.start;
+                                color: Theme.legal;
+                                font-size: 11px;
+                                wrap: word-wrap;
+                            }
+                        }
+                        if root.stage == 8: VerticalLayout {
+                            padding-left: 36px;
+                            padding-right: 36px;
+                            padding-top: 20px;
+                            padding-bottom: 14px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                vertical-stretch: 0;
+                                spacing: 4px;
+                                Text {
+                                    text: @tr("LICENSE AGREEMENT");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.text;
+                                    font-size: 24px;
+                                    font-weight: 700;
+                                    letter-spacing: Theme.tracking(0.3px);
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: @tr("Please read it. You need to accept it to install.");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.muted;
+                                    font-size: 14px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            TextBox {
+                                label: "License Agreement text";
+                                text: root.agreement-text;
+                            }
+                            HorizontalLayout {
+                                vertical-stretch: 0;
+                                spacing: 20px;
+                                alignment: Locale.pack-start;
+                                Checkbox {
+                                    checked <=> root.agreement-accepted;
+                                    text: @tr("I have read and accept the License Agreement");
+                                }
+                                // The links run in reading order, so the rules are at the start edge.
+                                for pos in 2: LinkText {
+                                    property <int> i: Locale.rtl ? 1 - pos : pos;
+                                    text: self.i == 0 ? @tr("Rules") : @tr("Privacy Policy");
+                                    clicked => { root.open-agreement(self.i); }
+                                }
+                            }
+                            if root.error-message != "": ErrorPlate {
+                                vertical-stretch: 0;
+                                message: root.error-message;
+                            }
+                        }
+                        if root.stage == 1: Rectangle {
+                            VerticalLayout {
+                                padding-left: 36px;
+                                padding-right: 36px;
+                                padding-top: 22px;
+                                padding-bottom: 16px;
+                                spacing: 16px;
+                                VerticalLayout {
+                                    spacing: 6px;
+                                    Text {
+                                        text: root.any-found ? @tr("WE FOUND YOUR GAMES") : @tr("FIND YOUR GAMES");
+                                        horizontal-alignment: Locale.start;
+                                        color: Theme.text;
+                                        font-size: 24px;
+                                        font-weight: 700;
+                                        letter-spacing: Theme.tracking(0.3px);
+                                        wrap: word-wrap;
+                                    }
+                                    Text {
+                                        text: root.any-found ? @tr("Generals Online runs on your own copies of the games.") : @tr("Generals Online runs on your own copies of the games. Pick the folder of each game you have.");
+                                        horizontal-alignment: Locale.start;
+                                        color: Theme.muted;
+                                        font-size: 14px;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                                rows := VerticalLayout {
+                                    spacing: 12px;
+                                    // Generals is row 0 and only shows while it is offered.
+                                    if root.generals-offered && root.games.length > 0: GameCard {
+                                        data: root.games[0];
+                                        title: "GENERALS";
+                                        name: "Generals";
+                                        emblem: @image-url("../assets/games/generals.png");
+                                        banner: @image-url("../assets/games/generals-banner-colour.jpg");
+                                        banner-grey: @image-url("../assets/games/generals-banner-grey.jpg");
+                                        menu-open: root.game-menu == 0;
+                                        browse => {
+                                            root.game-menu = -1;
+                                            root.browse-game(0);
+                                        }
+                                        menu => { root.game-menu = root.game-menu == 0 ? -1 : 0; }
+                                    }
+                                    if root.games.length > 1: GameCard {
+                                        data: root.games[1];
+                                        title: "GENERALS – ZERO HOUR";
+                                        name: "Zero Hour";
+                                        emblem: @image-url("../assets/games/zero-hour.png");
+                                        banner: @image-url("../assets/games/zero-hour-banner-colour.jpg");
+                                        banner-grey: @image-url("../assets/games/zero-hour-banner-grey.jpg");
+                                        menu-open: root.game-menu == 1;
+                                        browse => {
+                                            root.game-menu = -1;
+                                            root.browse-game(1);
+                                        }
+                                        menu => { root.game-menu = root.game-menu == 1 ? -1 : 1; }
+                                    }
+                                }
+                                IconLine {
+                                    icon: root.generals-on || root.zero-hour-on ? "check" : "info";
+                                    tint: root.generals-on || root.zero-hour-on ? Theme.green : Theme.tan;
+                                    text: root.generals-on && root.zero-hour-on ? @tr("Both games will be set up.")
+                                        : root.generals-on ? @tr("Generals will be set up.")
+                                        : root.zero-hour-on ? @tr("Zero Hour will be set up.")
+                                        : root.any-found ? @tr("Switch on at least one game to continue.")
+                                        : @tr("Pick at least one game folder to continue.");
+                                    text-color: Theme.nav;
+                                }
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    alignment: Locale.pack-start;
+                                    Text {
+                                        text: Folders.moving ? @tr("Moving the Generals Online client folder…")
+                                            : @tr("Generals Online client folder: {}", Folders.client-dir);
+                                        horizontal-alignment: Locale.start;
+                                        vertical-alignment: center;
+                                        color: Theme.muted;
+                                        font-size: 13px;
+                                        // value: a folder path, in full
+                                        wrap: word-wrap;
+                                    }
+                                    if !Folders.locked: LinkText {
+                                        y: (parent.height - self.height) / 2;
+                                        text: @tr("Change…");
+                                        clicked => { Folders.change("client"); }
+                                    }
+                                }
+                                ErrorPlate { message: root.error-message != "" ? root.error-message : Folders.error; }
+                                Rectangle { vertical-stretch: 1; }
+                            }
+                        }
+                        if root.stage == 2: VerticalLayout {
+                            padding-left: 36px;
+                            padding-right: 36px;
+                            padding-top: 22px;
+                            padding-bottom: 16px;
+                            spacing: 16px;
+                            alignment: start;
+                            VerticalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: @tr("CHOOSE YOUR ANTI-CHEAT");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.text;
+                                    font-size: 24px;
+                                    font-weight: 700;
+                                    letter-spacing: Theme.tracking(0.3px);
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: @tr("Online games need one. You can change it later in Options.");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.muted;
+                                    font-size: 14px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                accessible-role: radio-group;
+                                accessible-label: @tr("Anti-cheat");
+                                // The index mirrors in right-to-left languages, so Easy Anti-Cheat stays at the start edge.
+                                for pos in 2: AntiCheatCard {
+                                    property <int> i: Locale.rtl ? 1 - pos : pos;
+                                    horizontal-stretch: self.i == 0 ? 3 : 2;
+                                    preferred-width: 100px;
+                                    prominent: self.i == 0;
+                                    name: self.i == 0 ? "Easy Anti-Cheat" : "Generals Online Anti-Cheat";
+                                    chip: self.i == 0 ? @tr("Recommended") : "";
+                                    description: self.i == 0 ? @tr("Epic's anti-cheat service. Installs a small Windows service.") : @tr("Built into the game client. Nothing extra to install.");
+                                    meta: self.i == 0 ? @tr("Proprietary license · needs administrator") : @tr("Open source · GPL v3");
+                                    checked: root.setup-anticheat == self.i;
+                                    picked => { root.setup-anticheat = self.i; }
+                                }
+                            }
+                            // EOS P2P is always on with Easy Anti-Cheat, so the switch only shows where it is a choice.
+                            if root.setup-anticheat == 1: SwitchRow {
+                                text: "EOS P2P";
+                                description: @tr("Connects you through Epic's relay when a direct connection to another player fails.");
+                                checked: root.setup-eos-p2p;
+                                toggled(on) => { root.setup-eos-p2p = on; }
+                            }
+                            // The error plate is included only when shown, since its spacing would add an empty gap.
+                            if root.error-message != "": ErrorPlate { message: root.error-message; }
+                        }
+                        // The Ready column scrolls when a long list and an error plate need more than the window height.
+                        if root.stage == 3: Rectangle {
+                            Autoscroller {
+                                area-x: ready-flick.absolute-position.x;
+                                area-y: ready-flick.absolute-position.y;
+                                area-width: ready-flick.width;
+                                area-height: ready-flick.height;
+                                viewport-height: ready-flick.content-height;
+                                viewport-y <=> ready-flick.content-y;
+                            }
+                            ready-flick := Flickable {
+                                mouse-drag-pan-enabled: false;
+                                content-height: max(ready-column.preferred-height, self.height);
+                                ready-column := VerticalLayout {
+                                    width: parent.width;
+                                    height: max(self.preferred-height, ready-flick.height);
+                                padding-left: 36px;
+                                padding-right: 36px;
+                                padding-top: 20px;
+                                padding-bottom: 12px;
+                                spacing: 10px;
+                                VerticalLayout {
+                                    vertical-stretch: 0;
+                                    spacing: 4px;
+                                    Text {
+                                        text: root.upgrade ? @tr("READY TO UPGRADE") : @tr("READY TO INSTALL");
+                                        horizontal-alignment: Locale.start;
+                                        color: Theme.text;
+                                        font-size: 24px;
+                                        font-weight: 700;
+                                        letter-spacing: Theme.tracking(0.3px);
+                                        wrap: word-wrap;
+                                    }
+                                    Text {
+                                        text: @tr("Nothing on your PC has changed yet.");
+                                        horizontal-alignment: Locale.start;
+                                        color: Theme.muted;
+                                        font-size: 14px;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                                // An upgrade lists no games, so this line says what changes.
+                                if root.upgrade: IconLine {
+                                    vertical-stretch: 0;
+                                    icon: "check";
+                                    tint: Theme.green;
+                                    text: @tr("Setup will replace the old launcher with the new one.");
+                                    text-color: Theme.nav;
+                                }
+                                Section {
+                                    vertical-stretch: 0;
+                                    title: @tr("What setup will do");
+                                    Rectangle {
+                                        height: 8px;
+                                    }
+                                    Rectangle {
+                                        border-radius: 8px;
+                                        border-width: 1px;
+                                        border-color: Theme.plate-ring;
+                                        background: @linear-gradient(180deg, Theme.surface 0%, Theme.panel 100%);
+                                        accessible-role: list;
+                                        VerticalLayout {
+                                            for step[i] in root.ready-steps: ReadyLine {
+                                                data: step;
+                                                number: i + 1;
+                                                last: i == root.ready-steps.length - 1;
+                                            }
+                                        }
+                                    }
+                                }
+                                Section {
+                                    vertical-stretch: 0;
+                                    title: @tr("Options");
+                                    if root.offer-shortcuts: SettingRow {
+                                        label: @tr("Desktop shortcut");
+                                        control-width: 36px;
+                                        Switch {
+                                            label: @tr("Desktop shortcut");
+                                            checked: root.desktop-shortcut;
+                                            toggled(on) => { root.desktop-shortcut = on; }
+                                        }
+                                    }
+                                    if root.offer-shortcuts: SettingRow {
+                                        label: @tr("Start menu shortcut");
+                                        control-width: 36px;
+                                        Switch {
+                                            label: @tr("Start menu shortcut");
+                                            checked: root.start-menu-shortcut;
+                                            toggled(on) => { root.start-menu-shortcut = on; }
+                                        }
+                                    }
+                                    SettingRow {
+                                        label: @tr("Send crash reports");
+                                        hint: @tr("Helps fix crashes in the launcher and the game. No account name is sent.");
+                                        control-width: 36px;
+                                        last: true;
+                                        Switch {
+                                            label: @tr("Send crash reports");
+                                            checked: root.send-crash-reports;
+                                            toggled(on) => { root.send-crash-reports = on; }
+                                        }
+                                    }
+                                }
+                                // The error plate is included only when shown, since its spacing would add an empty gap.
+                                if root.error-message != "": ErrorPlate {
+                                    vertical-stretch: 0;
+                                    message: root.error-message;
+                                }
+                                Rectangle {
+                                    vertical-stretch: 1;
+                                }
+                                }
+                            }
+                            ScrollBar {
+                                area-width: parent.width;
+                                area-height: parent.height;
+                                visible-height: ready-flick.height;
+                                content-height: ready-flick.content-height;
+                                content-y <=> ready-flick.content-y;
+                            }
+                        }
+                        if root.installing: VerticalLayout {
+                            padding-left: 36px;
+                            padding-right: 36px;
+                            padding-top: 20px;
+                            padding-bottom: 10px;
+                            spacing: 12px;
+                            alignment: start;
+                            VerticalLayout {
+                                spacing: 4px;
+                                Text {
+                                    text: @tr("INSTALLING…");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.text;
+                                    font-size: 24px;
+                                    font-weight: 700;
+                                    letter-spacing: Theme.tracking(0.3px);
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: root.install-item;
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.muted;
+                                    font-size: 14px;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    accessible-role: none;
+                                    text: root.install-detail;
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.nav;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            ProgressBar {
+                                accessible-role: progress-indicator;
+                                accessible-label: @tr("Setup progress");
+                                accessible-value: Math.round(root.install-fraction * 100) + "%";
+                                value: root.install-fraction;
+                                fill: Theme.tan;
+                            }
+                            Rectangle {
+                                vertical-stretch: 0;
+                                border-radius: 8px;
+                                border-width: 1px;
+                                border-color: Theme.plate-ring;
+                                background: @linear-gradient(180deg, Theme.surface 0%, Theme.panel 100%);
+                                accessible-role: list;
+                                VerticalLayout {
+                                    for step[i] in root.ready-steps: ReadyLine {
+                                        data: step;
+                                        number: i + 1;
+                                        last: i == root.ready-steps.length - 1;
+                                    }
+                                }
+                            }
+                        }
+                        if root.finished: VerticalLayout {
+                            padding-left: 36px;
+                            padding-right: 36px;
+                            padding-top: 20px;
+                            padding-bottom: 24px;
+                            spacing: 16px;
+                            alignment: center;
+                            HorizontalLayout {
+                                alignment: Locale.pack-start;
+                                Rectangle {
+                                    width: 56px;
+                                    height: 56px;
+                                    border-radius: 28px;
+                                    background: Theme.green-14;
+                                    Icon {
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        name: "check";
+                                        size: 28px;
+                                        tint: Theme.green;
+                                    }
+                                }
+                            }
+                            VerticalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: @tr("YOU'RE READY TO PLAY");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.text;
+                                    font-size: 32px;
+                                    font-weight: 700;
+                                    letter-spacing: Theme.tracking(0.3px);
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: root.finished-lead;
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.muted;
+                                    font-size: 14px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: Locale.pack-start;
+                                accessible-role: list;
+                                accessible-label: @tr("Set up");
+                                for chip in root.finished-chips: Chip {
+                                    text: chip;
+                                }
+                            }
+                            if root.finished-restart: IconLine {
+                                icon: "alert";
+                                tint: Theme.tan;
+                                text: @tr("Restart Windows before you play online: an installer asked for it.");
+                                text-color: Theme.nav;
+                            }
+                            if root.finished-ini-failed: IconLine {
+                                icon: "alert";
+                                tint: Theme.tan;
+                                text: @tr("Some INI files could not be moved aside, so the game may still report an INI mismatch.");
+                                text-color: Theme.nav;
+                            }
+                            for note in root.finished-notes: IconLine {
+                                icon: "alert";
+                                tint: Theme.tan;
+                                text: note;
+                                text-color: Theme.nav;
+                            }
+                        }
+                        if root.failed: VerticalLayout {
+                            padding-left: 36px;
+                            padding-right: 36px;
+                            padding-top: 20px;
+                            padding-bottom: 24px;
+                            spacing: 16px;
+                            alignment: center;
+                            HorizontalLayout {
+                                alignment: Locale.pack-start;
+                                Rectangle {
+                                    width: 56px;
+                                    height: 56px;
+                                    border-radius: 28px;
+                                    background: Theme.danger.with-alpha(0.16);
+                                    Icon {
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        name: "alert";
+                                        size: 26px;
+                                        tint: Theme.danger-text;
+                                    }
+                                }
+                            }
+                            VerticalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: @tr("SETUP COULDN'T INSTALL");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.text;
+                                    font-size: 32px;
+                                    font-weight: 700;
+                                    letter-spacing: Theme.tracking(0.3px);
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: root.install-error == "" ? @tr("Administrator permission was declined. Nothing was installed or changed.") : root.install-error;
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.muted;
+                                    font-size: 14px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+                    footer := Footer {
+                        note: root.stage == 0 || root.finished ? ""
+                            : root.installing ? (root.install-cancelling ? @tr("Setup stops after the current item.") : "")
+                            : (root.on-ready || root.failed) && root.needs-admin ? @tr("Windows asks for administrator permission once")
+                            : root.failed ? ""
+                            : root.storage-note;
+                        buttons: (next.visible ? next.width : 0px)
+                            + (back.visible ? back.width + 10px : 0px)
+                            + (cancel.visible ? cancel.width + 10px : 0px);
+                        cancel := GoButton {
+                            visible: root.stage == 0 || root.installing || root.failed;
+                            enabled: !(root.installing && root.install-cancelling);
+                            x: Locale.end-x(36px + (next.visible ? next.width + 10px : 0px), self.width, parent.width);
+                            y: (parent.height - self.height) / 2;
+                            width: self.preferred-width;
+                            compact: true;
+                            kind: "outline";
+                            text: root.failed ? @tr("Exit") : @tr("Cancel");
+                            clicked => {
+                                if (root.installing) {
+                                    root.cancel-install();
+                                } else {
+                                    Chrome.close();
+                                }
+                            }
+                        }
+                        back := GoButton {
+                            visible: (root.stage > 0 && root.stage <= 3) || root.stage == 8;
+                            x: Locale.end-x(36px + next.width + 10px, self.width, parent.width);
+                            y: (parent.height - self.height) / 2;
+                            width: self.preferred-width;
+                            compact: true;
+                            kind: "outline";
+                            text: @tr("Back");
+                            clicked => { root.go-back(); }
+                        }
+                        next := GoButton {
+                            visible: !root.installing;
+                            x: Locale.end-x(36px, self.width, parent.width);
+                            y: (parent.height - self.height) / 2;
+                            width: self.preferred-width;
+                            compact: true;
+                            text: root.stage == 0 ? (root.upgrade ? @tr("Continue") : @tr("Get started"))
+                                : root.on-ready ? (root.upgrade ? @tr("Upgrade") : @tr("Install"))
+                                : root.finished ? @tr("Open Generals Online")
+                                : root.failed ? @tr("Try again")
+                                : @tr("Next");
+                            // The Windows shield: an administrator prompt follows.
+                            icon: (root.on-ready || root.failed) && root.needs-admin ? "shield" : "";
+                            enabled: root.stage == 1 ? root.generals-on || root.zero-hour-on
+                                : root.stage == 2 ? root.setup-anticheat >= 0
+                                : root.stage == 8 ? root.agreement-accepted
+                                : true;
+                            clicked => {
+                                if (root.on-ready) {
+                                    root.create-profile();
+                                } else if (root.finished) {
+                                    root.open-launcher();
+                                } else if (root.failed) {
+                                    root.retry-install();
+                                } else {
+                                    root.advance();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if root.stage == 1 && root.game-menu >= 0 && root.game-menu < root.games.length: GameDialog {
+        width: root.width;
+        height: root.height;
+        data: root.games[root.game-menu];
+        name: root.game-menu == 0 ? "Generals" : "Zero Hour";
+        close => { root.game-menu = -1; }
+        toggled(on) => { root.game-toggled(root.game-menu, on); }
+        change-folder => {
+            let index = root.game-menu;
+            root.game-menu = -1;
+            root.browse-game(index);
+        }
+        use-found => {
+            let index = root.game-menu;
+            root.game-menu = -1;
+            root.use-found-game(index);
+        }
+    }
+}

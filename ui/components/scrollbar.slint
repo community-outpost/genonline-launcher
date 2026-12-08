@@ -1,0 +1,75 @@
+import { Theme } from "../theme.slint";
+import { Locale } from "../locale.slint";
+
+// Scroll areas reserve this strip at their end edge. The 6 px bar sits at its outer side, 12 px clear of the content.
+export global Scrolling {
+    out property <length> strip: 20px;
+}
+
+// The area is in the coordinates of the common parent, because the bar is a sibling of the list.
+export component ScrollBar inherits Rectangle {
+    in property <length> area-x;
+    in property <length> area-y;
+    in property <length> area-width;
+    in property <length> area-height;
+    // The visible height is less than the area height when the area has padding.
+    in property <length> visible-height;
+    in property <length> content-height;
+    in-out property <length> content-y;
+    private property <length> range: max(0px, root.content-height - root.visible-height);
+    private property <length> track-height: max(0px, root.height - 8px);
+    private property <length> thumb-height: min(root.track-height,
+        max(32px, root.track-height * root.visible-height / max(1px, root.content-height)));
+    private property <length> thumb-y: (root.track-height - root.thumb-height) * (-root.content-y) / max(1px, root.range);
+    private property <bool> dragging;
+    private property <length> drag-from;
+    x: Locale.rtl ? root.area-x : root.area-x + root.area-width - Scrolling.strip;
+    y: root.area-y;
+    width: Scrolling.strip;
+    height: root.area-height;
+
+    function scroll-to(y: length) {
+        root.content-y = max(-root.range, min(0px, y));
+    }
+
+    if root.range > 1px: touch := TouchArea {
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                if (self.mouse-y < 4px + root.thumb-y) {
+                    root.scroll-to(root.content-y + root.visible-height);
+                } else if (self.mouse-y > 4px + root.thumb-y + root.thumb-height) {
+                    root.scroll-to(root.content-y - root.visible-height);
+                } else {
+                    root.dragging = true;
+                    root.drag-from = root.content-y;
+                }
+            } else if (event.kind == PointerEventKind.up) {
+                root.dragging = false;
+            }
+        }
+        moved => {
+            if (root.dragging) {
+                root.scroll-to(root.drag-from - (self.mouse-y - self.pressed-y) * root.range / max(1px, root.track-height - root.thumb-height));
+            }
+        }
+        scroll-event(event) => {
+            root.scroll-to(root.content-y + event.delta-y);
+            accept
+        }
+        track := Rectangle {
+            x: Locale.rtl ? 2px : root.width - 8px;
+            y: 4px;
+            width: 6px;
+            height: root.track-height;
+            border-radius: 3px;
+            background: Theme.line.with-alpha(0.3);
+            Rectangle {
+                y: root.thumb-y;
+                width: parent.width;
+                height: root.thumb-height;
+                border-radius: parent.border-radius;
+                background: Theme.empty.with-alpha(touch.has-hover || root.dragging ? 0.9 : 0.65);
+            }
+        }
+    }
+}

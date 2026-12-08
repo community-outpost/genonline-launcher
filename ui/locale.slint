@@ -1,0 +1,44 @@
+// The value is set from Rust through `Language::is_rtl`.
+// Slint has no automatic mirroring, so the screens use logical terms.
+export global Locale {
+    in-out property <bool> rtl: false;
+
+    // Use these instead of `left` or `right`, because `TextHorizontalAlignment.start` follows the text direction and would flip an English path in an Arabic row.
+    out property <TextHorizontalAlignment> start: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+    out property <TextHorizontalAlignment> end: root.rtl ? TextHorizontalAlignment.left : TextHorizontalAlignment.right;
+
+    // The layout cannot reverse its children, so a row whose order matters is written twice, as in `IconLabel`.
+    out property <LayoutAlignment> pack-start: root.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+    out property <LayoutAlignment> pack-end: root.rtl ? LayoutAlignment.start : LayoutAlignment.end;
+
+    public pure function start-x(offset: length, width: length, parent-width: length) -> length {
+        return root.rtl ? parent-width - offset - width : offset;
+    }
+    public pure function end-x(offset: length, width: length, parent-width: length) -> length {
+        return root.rtl ? offset : parent-width - offset - width;
+    }
+    public pure function left(start: length, end: length) -> length {
+        return root.rtl ? end : start;
+    }
+    public pure function right(start: length, end: length) -> length {
+        return root.rtl ? start : end;
+    }
+    // The fraction is measured from the start edge, and the result is measured from the left.
+    public pure function from-left(fraction: float) -> float {
+        return root.rtl ? 1 - fraction : fraction;
+    }
+}
+
+// A paragraph or a control uses this so it does not stretch over the whole line.
+export component StartBox inherits Rectangle {
+    in property <length> max: 520px;
+    preferred-height: kids.preferred-height;
+    min-height: kids.min-height;
+    vertical-stretch: 0;
+    // The horizontal layout measures wrapping text correctly, and a vertical one does not.
+    kids := HorizontalLayout {
+        x: Locale.start-x(0px, self.width, parent.width);
+        width: min(root.max, parent.width);
+        @children
+    }
+}

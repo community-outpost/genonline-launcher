@@ -1,0 +1,519 @@
+import { Theme } from "../theme.slint";
+import { Checkbox, Select } from "field.slint";
+import { TextFocus } from "window.slint";
+import { Locale } from "../locale.slint";
+import { Prefs } from "../state.slint";
+import { Segmented } from "nav.slint";
+
+// A description that does not fit on one line wraps and the row grows, so nothing is cut off.
+export component SettingRow inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    // The hint is a value such as a path, so it is one line that never wraps.
+    in property <bool> hint-is-value: false;
+    in property <length> control-width: 210px;
+    in property <bool> last: false;
+    // The value is kept while the row is off, and the owner binds it to the live, unsaved value of the parent setting.
+    in property <bool> enabled: true;
+    // The control is live when the dependency is met and the page is writable.
+    out property <bool> live: root.enabled && !Prefs.read-only;
+
+    private property <length> column: root.width - root.control-width - 20px;
+    private property <length> text-height: label-box.preferred-height
+        + (root.hint == "" ? 0px : 2px + hint-box.preferred-height);
+    // The 3 px padding keeps the height with the 1.54 em line metrics of the font.
+    height: Math.max(40px, Math.ceil((root.text-height + 3px) / 1px) * 1px);
+    clip: true;
+    // A one-child layout measures wrapping text correctly.
+    label-box := HorizontalLayout {
+        x: Locale.start-x(0px, self.width, parent.width);
+        y: (root.height - root.text-height) / 2;
+        width: root.column;
+        height: self.preferred-height;
+        opacity: root.enabled ? 1 : 0.4;
+        Text {
+            text: root.label;
+            wrap: word-wrap;
+            horizontal-alignment: Locale.start;
+            color: Theme.text;
+            font-size: 15px;
+            font-weight: 700;
+        }
+    }
+    // The hint uses the same one-child layout as the label, so the row can read its height.
+    hint-box := HorizontalLayout {
+        x: Locale.start-x(0px, self.width, parent.width);
+        y: (root.height - root.text-height) / 2 + label-box.preferred-height + 2px;
+        width: root.column;
+        height: root.hint == "" ? 0px : self.preferred-height;
+        opacity: root.enabled ? 1 : 0.4;
+        Text {
+            text: root.hint;
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 12.5px;
+            wrap: root.hint-is-value ? TextWrap.no-wrap : TextWrap.word-wrap;
+            // value: a path, when `hint-is-value` (a hint is wrapped and the row grows)
+            overflow: root.hint-is-value ? TextOverflow.elide : TextOverflow.clip;
+        }
+    }
+    VerticalLayout {
+        x: Locale.end-x(0px, self.width, parent.width);
+        width: root.control-width;
+        height: parent.height;
+        alignment: center;
+        // A locked page, such as while the game runs, is dimmed less than a disabled dependency.
+        opacity: !root.enabled ? 0.4 : Prefs.read-only ? 0.6 : 1;
+        @children
+    }
+    if !root.last: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line.with-alpha(0.6);
+    }
+}
+
+export component Section inherits VerticalLayout {
+    in property <string> title;
+    in property <string> note;
+    in property <color> note-color: Theme.muted;
+    spacing: 0px;
+    Rectangle {
+        // A note that wraps, such as a message, makes the header taller than 26 px.
+        height: root.note == "" ? 26px : Math.max(26px, note-box.preferred-height + 5px);
+        Text {
+            x: Locale.start-x(0px, self.width, parent.width);
+            y: 5px;
+            horizontal-alignment: Locale.start;
+            width: parent.width - (root.note == "" ? 0px : parent.width * 0.5);
+            height: 16px;
+            text: root.title.to-uppercase();
+            color: Theme.tan;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: Theme.tracking(1.4px);
+            // value: a short heading
+            overflow: elide;
+        }
+        note-box := HorizontalLayout {
+            x: Locale.end-x(0px, self.width, parent.width);
+            y: 5px;
+            width: parent.width * 0.5;
+            height: root.note == "" ? 0px : self.preferred-height;
+            Text {
+                text: root.note;
+                wrap: word-wrap;
+                color: root.note-color;
+                font-size: 13px;
+                font-weight: 600;
+                horizontal-alignment: Locale.end;
+            }
+        }
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: Theme.line.with-alpha(0.6);
+        }
+    }
+    @children
+}
+
+// The owner decides what typed text becomes, and the box shows `text` again.
+export component NumberBox inherits Rectangle {
+    in property <string> text;
+    in property <string> suffix;
+    in property <length> box-width: 84px;
+    in property <bool> enabled: true;
+    in property <string> accessible-name;
+    callback edited(string);
+    callback committed();
+
+    width: root.box-width;
+    height: 32px;
+    background: Theme.ground;
+    border-radius: 4px;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.tan : (touch.has-hover ? Theme.tan-ring : Theme.line);
+    animate border-color { duration: Theme.duration-fast; }
+
+    init => { input.text = root.text; }
+    changed text => {
+        if (input.text != root.text) {
+            input.text = root.text;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+    input := TextInput {
+        enabled: root.enabled;
+        accessible-label: root.accessible-name;
+        x: Locale.start-x(10px, self.width, parent.width);
+        width: parent.width - 20px - suffix-text.preferred-width - (root.suffix != "" ? 6px : 0px);
+        height: parent.height;
+        vertical-alignment: center;
+        horizontal-alignment: Locale.start;
+        color: Theme.text;
+        font-size: 15px;
+        single-line: true;
+        selection-background-color: Theme.tan.with-alpha(0.45);
+        selection-foreground-color: Theme.text;
+        edited => {
+            root.edited(self.text);
+            self.text = root.text;
+        }
+        accepted => { root.committed(); }
+        changed has-focus => {
+            if (self.has-focus) {
+                TextFocus.editing += 1;
+            } else {
+                TextFocus.editing = max(0, TextFocus.editing - 1);
+                root.committed();
+            }
+        }
+    }
+    suffix-text := Text {
+        x: Locale.end-x(10px, self.width, parent.width);
+        height: parent.height;
+        text: root.suffix;
+        color: Theme.muted;
+        font-size: 13px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+}
+
+// The owner keeps `value` and answers `moved`.
+export component Slider inherits Rectangle {
+    in property <float> value;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 1;
+    in property <bool> enabled: true;
+    in property <string> accessible-name;
+    callback moved(float);
+
+    private property <length> thumb: 18px;
+    private property <float> fraction: root.maximum > root.minimum
+        ? Math.clamp((root.value - root.minimum) / (root.maximum - root.minimum), 0, 1) : 0;
+
+    height: 28px;
+    min-width: 60px;
+    accessible-role: slider;
+    accessible-label: root.accessible-name;
+    accessible-value: "\{root.value}";
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
+    accessible-value-step: root.step;
+
+    function snap(raw: float) -> float {
+        return Math.clamp(
+            root.minimum + Math.round((raw - root.minimum) / root.step) * root.step,
+            root.minimum, root.maximum);
+    }
+    function report(next: float) {
+        if (root.enabled && next != root.value) {
+            root.moved(next);
+        }
+    }
+    // The minimum is at the start edge: on the right in right-to-left languages.
+    function at(x: length) -> float {
+        return root.snap(root.minimum + (root.maximum - root.minimum)
+            * Locale.from-left(Math.clamp((x - root.thumb / 2) / max(1px, root.width - root.thumb), 0, 1)));
+    }
+
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.panel-3;
+        Rectangle {
+            x: Locale.start-x(0px, self.width, parent.width);
+            y: 0px;
+            width: root.thumb / 2 + (root.width - root.thumb) * root.fraction;
+            height: parent.height;
+            border-radius: 3px;
+            background: Theme.tan;
+        }
+    }
+    Rectangle {
+        x: (root.width - root.thumb) * Locale.from-left(root.fraction);
+        y: (parent.height - self.height) / 2;
+        width: root.thumb;
+        height: root.thumb;
+        border-radius: root.thumb / 2;
+        background: Theme.sand;
+        border-width: touch.pressed || focus.has-focus ? 3px : 2.5px;
+        border-color: touch.has-hover || touch.pressed ? Theme.tan : Theme.ground;
+        animate border-color { duration: Theme.duration-fast-min; }
+    }
+    // The focus ring is for Tab navigation only, not for focus left by a click or drag.
+    private property <bool> keyboard-focus;
+    if focus.has-focus && root.keyboard-focus: Rectangle {
+        x: (root.width - root.thumb) * Locale.from-left(root.fraction) - 4px;
+        y: (parent.height - root.thumb) / 2 - 4px;
+        width: root.thumb + 8px;
+        height: root.thumb + 8px;
+        border-radius: (root.thumb + 8px) / 2;
+        border-width: 2px;
+        border-color: Theme.sand;
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        focus-gained(reason) => {
+            root.keyboard-focus = reason == FocusReason.tab-navigation;
+        }
+        focus-lost => {
+            root.keyboard-focus = false;
+        }
+        key-pressed(event) => {
+            // Left and Right follow the screen, so the left arrow means less only in left-to-right languages.
+            if ((event.text == Key.LeftArrow && !Locale.rtl) || (event.text == Key.RightArrow && Locale.rtl) || event.text == Key.DownArrow) {
+                root.report(root.snap(root.value - root.step));
+                return accept;
+            }
+            if ((event.text == Key.RightArrow && !Locale.rtl) || (event.text == Key.LeftArrow && Locale.rtl) || event.text == Key.UpArrow) {
+                root.report(root.snap(root.value + root.step));
+                return accept;
+            }
+            if (event.text == Key.PageDown) {
+                root.report(root.snap(root.value - root.step * 10));
+                return accept;
+            }
+            if (event.text == Key.PageUp) {
+                root.report(root.snap(root.value + root.step * 10));
+                return accept;
+            }
+            if (event.text == Key.Home) {
+                root.report(root.minimum);
+                return accept;
+            }
+            if (event.text == Key.End) {
+                root.report(root.maximum);
+                return accept;
+            }
+            return reject;
+        }
+        touch := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: MouseCursor.pointer;
+            pointer-event(event) => {
+                if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                    focus.focus();
+                    root.report(root.at(self.mouse-x));
+                }
+            }
+            moved => {
+                if (self.pressed) {
+                    root.report(root.at(self.mouse-x));
+                }
+            }
+        }
+    }
+}
+
+export component SliderBox inherits Rectangle {
+    in property <string> text;
+    in property <string> suffix;
+    in property <string> name;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 5;
+    in property <bool> enabled: true;
+    callback edited(string);
+    callback committed();
+    min-width: 60px + 12px + 84px;
+    preferred-height: 32px;
+    // The row is written twice, because a `HorizontalLayout` cannot reverse its children.
+    if !Locale.rtl: HorizontalLayout {
+        spacing: 12px;
+        Slider {
+            horizontal-stretch: 1;
+            enabled: root.enabled;
+            value: root.text.to-float();
+            minimum: root.minimum;
+            maximum: root.maximum;
+            step: root.step;
+            accessible-name: root.name;
+            moved(next) => { root.edited("\{Math.round(next)}"); }
+        }
+        NumberBox {
+            enabled: root.enabled;
+            text: root.text;
+            suffix: root.suffix;
+            box-width: 84px;
+            edited(next) => { root.edited(next); }
+            committed => { root.committed(); }
+        }
+    }
+    if Locale.rtl: HorizontalLayout {
+        spacing: 12px;
+        NumberBox {
+            enabled: root.enabled;
+            text: root.text;
+            suffix: root.suffix;
+            box-width: 84px;
+            edited(next) => { root.edited(next); }
+            committed => { root.committed(); }
+        }
+        Slider {
+            horizontal-stretch: 1;
+            enabled: root.enabled;
+            value: root.text.to-float();
+            minimum: root.minimum;
+            maximum: root.maximum;
+            step: root.step;
+            accessible-name: root.name;
+            moved(next) => { root.edited("\{Math.round(next)}"); }
+        }
+    }
+}
+
+export component DualHeader inherits Rectangle {
+    in property <string> first;
+    in property <string> second;
+    // `marked` mutes the column that is not in use, and `first-active` picks the one in use.
+    in property <bool> marked: false;
+    in property <bool> first-active: true;
+    height: 24px;
+    // The first column sits farther from the end edge than the second, in reading order.
+    Text { x: Locale.end-x(84px, self.width, parent.width); y: 0px; width: 84px; height: parent.height; text: root.first; color: !root.marked || root.first-active ? Theme.tan : Theme.muted; font-size: 13px; font-weight: 700; letter-spacing: Theme.tracking(0.6px); horizontal-alignment: center; vertical-alignment: bottom; }
+    Text { x: Locale.end-x(0px, self.width, parent.width); y: 0px; width: 84px; height: parent.height; text: root.second; color: !root.marked || !root.first-active ? Theme.tan : Theme.muted; font-size: 13px; font-weight: 700; letter-spacing: Theme.tracking(0.6px); horizontal-alignment: center; vertical-alignment: bottom; }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line.with-alpha(0.6);
+    }
+}
+
+export component DualRow inherits SettingRow {
+    in property <bool> first;
+    in property <bool> second;
+    // A column is off while its window mode is not in use, and the row itself stays lit.
+    in property <bool> first-enabled: true;
+    in property <bool> second-enabled: true;
+    in property <string> first-name;
+    in property <string> second-name;
+    callback first-toggled(bool);
+    callback second-toggled(bool);
+    control-width: 168px;
+    // The two 84 px columns match `DualHeader`.
+    Rectangle {
+        Rectangle {
+            x: Locale.rtl ? 84px : 0px;
+            width: 84px;
+            opacity: root.first-enabled ? 1 : 0.4;
+            Checkbox {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 20px;
+                height: 24px;
+                enabled: root.first-enabled && root.live;
+                accessible-name: root.label + ": " + root.first-name;
+                checked: root.first;
+                controlled: true;
+                toggled(v) => { root.first-toggled(v); }
+            }
+        }
+        Rectangle {
+            x: Locale.rtl ? 0px : 84px;
+            width: 84px;
+            opacity: root.second-enabled ? 1 : 0.4;
+            Checkbox {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 20px;
+                height: 24px;
+                enabled: root.second-enabled && root.live;
+                accessible-name: root.label + ": " + root.second-name;
+                checked: root.second;
+                controlled: true;
+                toggled(v) => { root.second-toggled(v); }
+            }
+        }
+    }
+}
+
+export component ToggleRow inherits SettingRow {
+    in property <bool> checked;
+    callback toggled(bool);
+    // The box sits flush with the end edge, like the other controls.
+    control-width: 20px;
+    Checkbox {
+        enabled: root.live;
+        accessible-name: root.label;
+        checked: root.checked;
+        controlled: true;
+        toggled(v) => { root.toggled(v); }
+    }
+}
+
+export component NumberRow inherits SettingRow {
+    in property <string> text;
+    in property <string> suffix;
+    callback edited(string);
+    callback committed();
+    NumberBox {
+        enabled: root.live;
+        accessible-name: root.label;
+        text: root.text;
+        suffix: root.suffix;
+        box-width: root.control-width;
+        edited(t) => { root.edited(t); }
+        committed => { root.committed(); }
+    }
+}
+
+export component SliderRow inherits SettingRow {
+    in property <string> text;
+    in property <string> suffix;
+    in property <string> name;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 5;
+    callback edited(string);
+    callback committed();
+    SliderBox {
+        enabled: root.live;
+        text: root.text;
+        suffix: root.suffix;
+        name: root.name;
+        minimum: root.minimum;
+        maximum: root.maximum;
+        step: root.step;
+        edited(t) => { root.edited(t); }
+        committed => { root.committed(); }
+    }
+}
+
+// The owner keeps `index` and answers `selected`.
+export component SelectRow inherits SettingRow {
+    in property <[string]> options;
+    in property <int> index;
+    callback selected(int);
+    Select {
+        compact: true;
+        enabled: root.live;
+        options: root.options;
+        index: root.index;
+        controlled: true;
+        selected(i) => { root.selected(i); }
+    }
+}
+
+// The owner keeps `index` and answers `selected`.
+export component SegmentedRow inherits SettingRow {
+    in property <[string]> options;
+    in property <int> index;
+    callback selected(int);
+    Segmented {
+        enabled: root.live;
+        options: root.options;
+        index: root.index;
+        controlled: true;
+        selected(i) => { root.selected(i); }
+    }
+}

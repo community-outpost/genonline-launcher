@@ -1,0 +1,248 @@
+import { DiagItem, LibraryRow, PrefValues, WorkbenchRow } from "types.slint";
+
+// The Workbench page. `opened` lists the items again, `toggle` installs or removes one by name in
+// the active profile.
+export global Workbench {
+    in property <[WorkbenchRow]> rows;
+    // Why the list is empty or could not be read. Empty hides it.
+    in property <string> message;
+    // A sync runs, so the buttons wait.
+    in property <bool> busy;
+    // The profiles of the game, the built-in one first, and the active one.
+    in property <[string]> profiles;
+    in property <int> profile-index;
+    // The built-in profile is active, which plays the game as released and never changes.
+    in property <bool> unmodded;
+    // The item whose change the unmodded profile refused, offered as a new profile. Empty hides it.
+    in-out property <string> offer;
+    // The name of the active profile, which Rename starts from and Delete names.
+    in property <string> profile-name;
+    // "rename" or "delete" while the row asks about the active profile, else empty.
+    in-out property <string> editing;
+    in-out property <string> draft;
+    callback opened();
+    callback toggle(string);
+    callback profile-selected(int);
+    callback new-profile();
+    callback accept-offer();
+    callback rename-profile(string);
+    callback delete-profile();
+    // Moves an add-on one place earlier (true) or later in the profile's load order.
+    callback move(string, bool);
+}
+
+// Troubleshooting: the diagnostics run, its rows and the repair actions. Written by src/gui/options_ui.rs.
+// The Options view only reads it.
+export global Diagnostics {
+    // 0 idle, 1 running, 2 finished.
+    in property <int> state: 0;
+    in property <[DiagItem]> items;
+    in property <string> summary;
+    // The summary needs attention (some check is not OK).
+    in property <bool> summary-warn: false;
+    in property <bool> repair-busy: false;
+    in property <bool> repair-enabled: true;
+    in property <string> repair-message;
+    in property <bool> repair-message-error: false;
+    // Generate support bundle: the checks run, then the zip is saved and its folder opens.
+    in property <bool> bundle-busy: false;
+    in property <string> bundle-message;
+    in property <bool> bundle-message-error: false;
+    // Visual C++ runtime (x86): the live-status row (tone green | tan) and the result line of an
+    // install that Repair started.
+    in property <string> runtime-detail;
+    in property <string> runtime-status;
+    in property <string> runtime-tone: "tan";
+    in property <string> runtime-message;
+    in property <bool> runtime-message-error: false;
+    callback run();
+    callback cancel();
+    callback open-install-folder();
+    callback support-bundle();
+    // Installs every new client again and installs what is missing.
+    callback repair();
+}
+
+// Content & plugins: Community Patch, integrity and folders.
+// The folders Settings and the setup Games step can change: the Generals Online client folder,
+// whether changes wait (a game runs, an install or a move is under way) and why the last one failed.
+export global Folders {
+    // The client folder of Zero Hour, which setup shows for both games.
+    in property <string> client-dir;
+    in property <string> client-dir-generals;
+    in property <bool> locked;
+    in property <bool> moving;
+    in property <string> error;
+    // "game" | "generals" | "client" (both games) | "client-zerohour" | "client-generals": opens the folder dialog for that folder.
+    callback change(string);
+    // "game" | "generals": replaces the stored folder with the one detection finds.
+    callback use-detected(string);
+}
+
+export global ContentInfo {
+    in property <string> patch-latest;
+    // The release page of the installed version is known.
+    in property <bool> patch-link: false;
+    // The "Installed version" pill text ("Missing - repair required", ...).
+    in property <string> patch-installed;
+    in property <string> patch-installed-tone: "muted";
+    // Repair recommended (the patch is turned on and missing or unrecognised): the sentence above
+    // the Repair installation button. Empty hides both.
+    in property <string> patch-repair-notice;
+    in property <string> launcher-dir;
+    // The Documents data folder of each game.
+    in property <string> zerohour-documents-dir;
+    in property <string> generals-documents-dir;
+    // The Generals retail folder. Empty hides its row.
+    in property <string> generals-dir;
+    // The Generals data Zero Hour loads: its own ZH_Generals first, else the Generals folder.
+    in property <string> zero-hour-generals-dir;
+    // Why the saved Generals folder was not used. Empty hides it.
+    in property <string> generals-note;
+    callback open-patch-page();
+    // "game" | "generals" | "zero-hour-generals" | "launcher" | "client-<game>" | "documents-<game>", the game "zerohour" or "generals"
+    callback open-folder(string);
+    // The anti-cheat providers installed in the game folder (their names) and the one in use.
+    // Picking one writes `plugins.anticheat` in settings.json at once.
+    in property <[string]> anticheat-options;
+    in property <int> anticheat-index;
+    callback anticheat-selected(int);
+    // The "EOS P2P" switch under the provider: shown for the renamed client only (the legacy
+    // client has no EOS P2P), its value (client.json `plugins.transport`) and locked on while Easy
+    // Anti-Cheat is the provider. A toggle is reported. Rust saves it and sets `eos-p2p` back.
+    // `data_packs.use_community_data_patch`, on when the key is missing. A toggle is reported.
+    in property <bool> eos-p2p: true;
+    in property <bool> eos-p2p-locked;
+    callback eos-p2p-toggled(bool);
+    // "Automatically update the game" (`auto_update` of settings.launcher.json). A toggle is
+    // reported, Rust saves it and sets `auto-update` back.
+    in property <bool> auto-update: true;
+    callback auto-update-toggled(bool);
+    // "Use software rendering" (`software_rendering` of settings.launcher.json). A toggle is
+    // reported, Rust saves it and sets `software-rendering` back. It applies at the next start.
+    in property <bool> software-rendering;
+    callback software-rendering-toggled(bool);
+    // Why the last provider or EOS P2P change could not reach client.json (a newer game version
+    // manages it, or the save failed. Empty hides the line. Cleared when Options opens.
+    in property <string> anticheat-message;
+}
+
+// The Gameplay, Display, Audio and Social pages: values, resolution list, dirty state and the
+// edit callbacks. Written by src/gui/prefs_ui.rs. The Options view only reads it. Control ids are
+// the `Id` names of src/settings/options.rs.
+export global Prefs {
+    in property <PrefValues> v;
+    in property <[string]> resolutions;
+    // Any page differs from what is saved (or settings.json needs replacing).
+    in property <bool> has-changes: false;
+    // Titles of the changed pages, comma separated and localised.
+    in property <string> changed-pages;
+    // Per page (0 Gameplay, 1 Display, 2 Audio, 3 Social): the page differs from what is saved.
+    in property <[bool]> page-dirty;
+    // "Undo last reset" has something to restore.
+    in property <bool> can-undo: false;
+    // Writes are off while the game runs.
+    in property <bool> read-only: false;
+    // Line shown in the action bar: a save result, a load problem or why writes are off.
+    in property <string> notice;
+    // muted | tan | green | danger
+    in property <string> notice-tone: "muted";
+    callback set-text(string, string);
+    // A text box lost focus: an empty one takes its default back.
+    callback commit-text(string);
+    // Every empty text box takes its default back (the page was left).
+    callback commit-all();
+    callback set-check(string, bool);
+    callback set-choice(string, int);
+    callback apply();
+    callback discard();
+    callback reset-page(int);
+    callback reset-all();
+    callback undo-reset();
+}
+
+// The launcher update banner across the top of the launcher window (`text::launcher_banner`),
+// written by src/gui/home.rs. An empty text hides it.
+export global UpdateBanner {
+    in property <string> text;
+    // muted | tan | danger
+    in property <string> tone: "muted";
+    // The download, 0..1. Below 0 hides the bar.
+    in property <float> progress: -1;
+    // The button label. Empty hides the button.
+    in property <string> action;
+    in property <bool> action-enabled;
+    callback action-clicked();
+}
+
+// Options › About: the launcher version and the license texts. Written by src/gui/options_ui.rs.
+export global About {
+    in property <string> version;
+    // The number of Rust packages in the notices file.
+    in property <int> packages;
+    // -1 shows the list. Otherwise the entry whose text is open (`licenses::Notice::ALL` order).
+    in-out property <int> viewing: -1;
+    // The lines of the open text.
+    in property <[string]> lines;
+    // Opens entry `index`: the owner fills `lines`, then sets `viewing`.
+    callback view(int);
+    callback open-source();
+}
+
+// The settings reconciliation between the game and launcher stores. Written by src/gui/prefs_ui.rs.
+export global Reconcile { }
+
+// The optional components of a release and their install state. Written by src/gui/options_ui.rs.
+export global Components { }
+
+// The Replays and Maps pages: their rows and the folder they list. Written by src/gui/library_ui.rs.
+export global Library {
+    in property <[LibraryRow]> replays;
+    in property <[LibraryRow]> maps;
+    // 0 not loaded, 1 loading, 2 loaded.
+    in property <int> replays-state: 0;
+    in property <int> maps-state: 0;
+    in property <string> replays-folder;
+    in property <string> maps-folder;
+    // The result of the last Add (what it added, replaced and skipped), or of a Play or Delete
+    // that failed. Empty hides it.
+    in property <string> message;
+    // The search and the filters of each page, kept while the launcher runs. Replays: the period
+    // (0 any time, 1 the last 7 days, 2 the last 30 days), the order (0 newest, 1 oldest first) and
+    // only the replays a client here plays. Maps: the kind (0 all, 1 official, 2 custom), the start
+    // positions (0 any, else that many plus one) and the order (0 name, 1 most players first).
+    in-out property <string> replays-search;
+    in-out property <int> replays-period;
+    in-out property <int> replays-sort;
+    in-out property <bool> replays-playable;
+    in-out property <string> maps-search;
+    in-out property <int> maps-kind;
+    in-out property <int> maps-players;
+    in-out property <int> maps-sort;
+    // The rows of a page before the search and the filters (the count in the header).
+    in property <int> replays-total;
+    in property <int> maps-total;
+    // A search or a filter of page 0 or 1 changed: Rust shows the rows that pass.
+    callback filter(int);
+    // Add on page 0 or 1 (a file picker), Delete of the map of this row of the Maps list, and
+    // files dragged over the window (the page shows where they go).
+    callback add(int);
+    callback delete-map(int);
+    in property <bool> dropping;
+    // A page was opened: 0 Replays, 1 Maps. Rust loads its rows.
+    callback opened(int);
+    callback open-folder(int);
+    // The replay of this row of the Replays list: play it, or move it to the Recycle Bin (the page
+    // asks first).
+    callback play(int);
+    callback delete(int);
+    // Replay Play follows the gate of the home Play button.
+    in property <bool> play-enabled: true;
+    // A replay or a map being added is already there: the question (empty: none), how many
+    // questions the batch still has (the "apply to all" box shows from 2), and the answer:
+    // 0 replace, 1 keep both, 2 skip, for this one or, with `answer-all`, for all that are left.
+    in property <string> question;
+    in property <int> questions-left;
+    in-out property <bool> answer-all;
+    callback answer(int);
+}

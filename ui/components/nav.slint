@@ -1,0 +1,97 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "icon.slint";
+import { Locale } from "../locale.slint";
+
+export component SideNavItem inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> current: false;
+    in property <bool> dirty: false;
+    callback clicked();
+
+    height: 34px;
+    private property <color> tone: root.current ? Theme.tan : (touch.has-hover ? Theme.text : Theme.muted);
+    background: root.current ? Theme.tan-10 : (touch.has-hover ? Theme.tan-04 : transparent);
+    animate background { duration: Theme.duration-fast-min; }
+
+    if root.current: Rectangle {
+        x: Locale.start-x(0px, self.width, parent.width);
+        width: 3px;
+        background: Theme.tan;
+    }
+    if root.icon != "": Icon {
+        x: Locale.start-x(18px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        name: root.icon;
+        size: 16px;
+        tint: root.tone;
+    }
+    Text {
+        x: Locale.start-x(root.icon == "" ? 20px : 44px, self.width, parent.width);
+        width: parent.width - (root.icon == "" ? 20px : 44px) - (root.dirty ? 34px : 20px);
+        height: parent.height;
+        text: root.text;
+        horizontal-alignment: Locale.start;
+        font-size: 14px;
+        font-weight: 600;
+        color: root.tone;
+        vertical-alignment: center;
+        // value: a page name in the fixed-width sidebar
+        overflow: elide;
+    }
+    if root.dirty: Rectangle {
+        x: Locale.end-x(18px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: 7px;
+        height: 7px;
+        border-radius: 4px;
+        background: Theme.tan;
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component Segmented inherits Rectangle {
+    in property <[string]> options;
+    in-out property <int> index;
+    // The owner keeps `index` bound to its state, and the control only reports the pick.
+    in property <bool> controlled: false;
+    in property <bool> enabled: true;
+    callback selected(int);
+
+    height: 32px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.ground;
+
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 3px;
+        // The first option sits at the start edge, so the index is mirrored in right-to-left languages.
+        for option[pos] in root.options: Rectangle {
+            property <int> i: Locale.rtl ? root.options.length - 1 - pos : pos;
+            border-radius: 4px;
+            background: i == root.index ? Theme.tan-14 : (seg-touch.has-hover ? Theme.tan-08 : transparent);
+            animate background { duration: Theme.duration-fast; }
+            Text {
+                text: root.options[i];
+                width: parent.width;
+                height: parent.height;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                font-size: 14px;
+                font-weight: 700;
+                color: i == root.index ? Theme.tan : Theme.muted;
+            }
+            seg-touch := TouchArea {
+                enabled: root.enabled;
+                clicked => {
+                    if (!root.controlled) {
+                        root.index = i;
+                    }
+                    root.selected(i);
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,519 @@
+import { Theme } from "../theme.slint";
+import { GoButton } from "../components/button.slint";
+import { Checkbox } from "../components/field.slint";
+import { SettingRow, Section, NumberRow, SliderRow, SelectRow, SegmentedRow, DualHeader, DualRow, ToggleRow } from "../components/settings.slint";
+import { Prefs } from "../state.slint";
+import { Locale } from "../locale.slint";
+
+component Page inherits VerticalLayout {
+    spacing: 18px;
+    alignment: start;
+}
+
+export component GameplayTab inherits Page {
+    Section {
+        title: @tr("Replays");
+        ToggleRow {
+            last: true;
+            label: @tr("Archive replays");
+            checked: Prefs.v.archive-replays;
+            toggled(v) => { Prefs.set-check("ArchiveReplays", v); }
+        }
+    }
+    Section {
+        title: @tr("Controls");
+        NumberRow {
+            label: @tr("Menu transition speed");
+            hint: @tr("Multiplier for in-game window animations");
+            control-width: 100px;
+            text: Prefs.v.transition-speed;
+            suffix: "x";
+            edited(t) => { Prefs.set-text("TransitionSpeed", t); }
+            committed => { Prefs.commit-text("TransitionSpeed"); }
+        }
+        ToggleRow {
+            label: @tr("Retaliation");
+            hint: @tr("Units respond automatically when attacked");
+            checked: Prefs.v.retaliation;
+            toggled(v) => { Prefs.set-check("Retaliation", v); }
+        }
+        ToggleRow {
+            label: @tr("Double click guard");
+            hint: @tr("Units guard the spot you double-click");
+            checked: Prefs.v.double-click-guard;
+            toggled(v) => { Prefs.set-check("DoubleClickAttackMove", v); }
+        }
+        ToggleRow {
+            label: @tr("Alternate mouse setup");
+            hint: @tr("Uses the right mouse button for movement and commands");
+            checked: Prefs.v.alternate-mouse;
+            toggled(v) => { Prefs.set-check("AlternateMouse", v); }
+        }
+        ToggleRow {
+            last: true;
+            enabled: Prefs.v.alternate-mouse;
+            label: @tr("Right-button scrolling with alternate mouse");
+            hint: @tr("Scrolls the camera while the right button is held");
+            checked: Prefs.v.right-mouse-scroll;
+            toggled(v) => { Prefs.set-check("RightMouseScroll", v); }
+        }
+    }
+    Section {
+        title: @tr("Pointer");
+        DualHeader { first: @tr("Windowed"); second: @tr("Fullscreen"); marked: true; first-active: Prefs.v.windowed; }
+        DualRow {
+            label: @tr("Keep cursor inside the game");
+            hint: @tr("Keeps the pointer inside the game window");
+            first: Prefs.v.cursor-lock-windowed;
+            second: Prefs.v.cursor-lock-fullscreen;
+            first-name: @tr("Windowed");
+            second-name: @tr("Fullscreen");
+            first-enabled: Prefs.v.windowed;
+            second-enabled: !Prefs.v.windowed;
+            first-toggled(v) => { Prefs.set-check("CursorLockWindowed", v); }
+            second-toggled(v) => { Prefs.set-check("CursorLockFullscreen", v); }
+        }
+        DualRow {
+            last: true;
+            label: @tr("Scroll at screen edges");
+            hint: @tr("Moves the camera at screen edges; needs cursor lock");
+            first: Prefs.v.edge-scroll-windowed;
+            second: Prefs.v.edge-scroll-fullscreen;
+            first-name: @tr("Windowed");
+            second-name: @tr("Fullscreen");
+            first-enabled: Prefs.v.windowed && Prefs.v.cursor-lock-windowed;
+            second-enabled: !Prefs.v.windowed && Prefs.v.cursor-lock-fullscreen;
+            first-toggled(v) => { Prefs.set-check("EdgeScrollWindowed", v); }
+            second-toggled(v) => { Prefs.set-check("EdgeScrollFullscreen", v); }
+        }
+    }
+    Section {
+        title: @tr("Camera height");
+        NumberRow {
+            label: @tr("Maximum camera height");
+            hint: @tr("Applies only while you are the lobby host");
+            control-width: 100px;
+            text: Prefs.v.max-camera-height;
+            edited(t) => { Prefs.set-text("MaxCameraHeight", t); }
+            committed => { Prefs.commit-text("MaxCameraHeight"); }
+        }
+        NumberRow {
+            last: true;
+            label: @tr("Minimum camera height");
+            hint: @tr("The closest zoom toward the battlefield");
+            control-width: 100px;
+            text: Prefs.v.min-camera-height;
+            edited(t) => { Prefs.set-text("MinCameraHeight", t); }
+            committed => { Prefs.commit-text("MinCameraHeight"); }
+        }
+    }
+    Section {
+        title: @tr("Camera movement");
+        SliderRow {
+            last: true;
+            label: @tr("Scroll speed");
+            hint: @tr("How fast the camera scrolls");
+            control-width: 260px;
+            name: @tr("Scroll speed");
+            // Typed values above the slider range, up to 1000, leave the slider at its end.
+            text: Prefs.v.camera-movement;
+            minimum: 10;
+            maximum: 500;
+            step: 5;
+            edited(t) => { Prefs.set-text("CameraMovement", t); }
+            committed => { Prefs.commit-text("CameraMovement"); }
+        }
+    }
+    Section {
+        title: @tr("Observer");
+        ToggleRow {
+            label: @tr("Enable player observer overlay");
+            hint: @tr("Information overlay while watching a match");
+            checked: Prefs.v.observer-overlay;
+            toggled(v) => { Prefs.set-check("PlayerObserver", v); }
+        }
+        ToggleRow {
+            enabled: Prefs.v.observer-overlay;
+            label: @tr("Show observer income rate");
+            hint: @tr("Adds +income/min beside cash while observing");
+            checked: Prefs.v.observer-income;
+            toggled(v) => { Prefs.set-check("ShowMoneyPerMinute", v); }
+        }
+        NumberRow {
+            enabled: Prefs.v.observer-overlay;
+            label: @tr("Statistics font size");
+            hint: @tr("Text size of player statistics");
+            control-width: 84px;
+            text: Prefs.v.observer-stats-font;
+            edited(t) => { Prefs.set-text("ObserverStatsFontSize", t); }
+            committed => { Prefs.commit-text("ObserverStatsFontSize"); }
+        }
+        NumberRow {
+            enabled: Prefs.v.observer-overlay;
+            label: @tr("Notification font size");
+            hint: @tr("Size of observer event notifications");
+            control-width: 84px;
+            text: Prefs.v.observer-notification-font;
+            edited(t) => { Prefs.set-text("ObserverNotificationFontSize", t); }
+            committed => { Prefs.commit-text("ObserverNotificationFontSize"); }
+        }
+        ToggleRow {
+            enabled: Prefs.v.observer-overlay;
+            label: @tr("Notify when special powers are used");
+            hint: @tr("Shows a notice when a player activates a power");
+            checked: Prefs.v.observer-power-usage;
+            toggled(v) => { Prefs.set-check("ObserverPowerUsage", v); }
+        }
+        ToggleRow {
+            enabled: Prefs.v.observer-overlay;
+            label: @tr("Notify when special powers are purchased");
+            hint: @tr("Shows a notice when a player unlocks a power");
+            checked: Prefs.v.observer-power-purchase;
+            toggled(v) => { Prefs.set-check("ObserverPowerPurchase", v); }
+        }
+        ToggleRow {
+            last: true;
+            enabled: Prefs.v.observer-overlay;
+            label: @tr("Notify about player milestones");
+            hint: @tr("Shows notices for important player progress");
+            checked: Prefs.v.observer-milestones;
+            toggled(v) => { Prefs.set-check("ObserverMilestones", v); }
+        }
+    }
+}
+
+export component DisplayTab inherits Page {
+    Section {
+        title: @tr("Window");
+        SelectRow {
+            label: @tr("Resolution");
+            hint: @tr("Applies on the next launch");
+            control-width: 190px;
+            options: Prefs.resolutions;
+            index: Prefs.v.resolution;
+            selected(i) => { Prefs.set-choice("Resolution", i); }
+        }
+        ToggleRow {
+            last: true;
+            label: @tr("Windowed mode");
+            hint: @tr("Plays in a window instead of fullscreen");
+            checked: Prefs.v.windowed;
+            toggled(v) => { Prefs.set-check("Windowed", v); }
+        }
+    }
+    // The options below are editable only with the Custom detail profile, which is index 4.
+    Section {
+        title: @tr("Graphics quality");
+        SelectRow {
+            label: @tr("Detail profile");
+            hint: @tr("Choose a preset, or Custom to edit options below");
+            control-width: 190px;
+            options: [@tr("Low"), @tr("Medium"), @tr("High"), @tr("Very high"), @tr("Custom")];
+            index: Prefs.v.detail-profile;
+            selected(i) => { Prefs.set-choice("DetailProfile", i); }
+        }
+        SelectRow {
+            label: @tr("Anti-aliasing");
+            hint: @tr("Smooths edges; higher levels cost performance");
+            control-width: 190px;
+            options: [@tr("Off"), @tr("2x MSAA"), @tr("4x MSAA"), @tr("8x MSAA")];
+            index: Prefs.v.anti-aliasing;
+            selected(i) => { Prefs.set-choice("AntiAliasing", i); }
+        }
+        SegmentedRow {
+            enabled: Prefs.v.detail-profile == 4;
+            label: @tr("Texture resolution");
+            hint: @tr("Sharper surfaces use more graphics memory");
+            control-width: 230px;
+            options: [@tr("High"), @tr("Medium"), @tr("Low")];
+            index: Prefs.v.texture-resolution;
+            selected(i) => { Prefs.set-choice("TextureResolution", i); }
+        }
+        SliderRow {
+            last: true;
+            enabled: Prefs.v.detail-profile == 4;
+            label: @tr("Particle cap");
+            hint: @tr("Limits smoke, fire, dust and explosion particles");
+            control-width: 260px;
+            name: @tr("Particle cap");
+            text: Prefs.v.particle-cap;
+            minimum: 100;
+            maximum: 5000;
+            step: 100;
+            edited(t) => { Prefs.set-text("MaxParticleCount", t); }
+            committed => { Prefs.commit-text("MaxParticleCount"); }
+        }
+    }
+    Section {
+        title: @tr("Effects");
+        ToggleRow {
+            enabled: Prefs.v.detail-profile == 4;
+            label: @tr("3D shadows");
+            hint: @tr("Volumetric shadows; the largest shadow cost");
+            checked: Prefs.v.shadows-3d;
+            toggled(v) => { Prefs.set-check("ShadowVolumes", v); }
+        }
+        ToggleRow {
+            enabled: Prefs.v.detail-profile == 4;
+            label: @tr("2D shadows");
+            hint: @tr("Simpler ground shadows beneath units");
+            checked: Prefs.v.shadows-2d;
+            toggled(v) => { Prefs.set-check("ShadowDecals", v); }
+        }
+        ToggleRow {
+            enabled: Prefs.v.detail-profile == 4;
+            label: @tr("Cloud shadows");
+            hint: @tr("Cloud shadows moving across the terrain");
+            checked: Prefs.v.cloud-shadows;
+            toggled(v) => { Prefs.set-check("CloudShadows", v); }
+        }
+        ToggleRow {
+            enabled: Prefs.v.detail-profile == 4;
+            label: @tr("Extra ground lighting");
+            hint: @tr("More terrain light maps");
+            checked: Prefs.v.ground-lighting;
+            toggled(v) => { Prefs.set-check("GroundLighting", v); }
+        }
+        ToggleRow {
+            enabled: Prefs.v.detail-profile == 4;
+            label: @tr("Smooth water borders");
+            hint: @tr("Blends water into shorelines");
+            checked: Prefs.v.soft-water;
+            toggled(v) => { Prefs.set-check("SoftWaterEdges", v); }
+        }
+        ToggleRow {
+            enabled: Prefs.v.detail-profile == 4;
+            label: @tr("Units behind buildings");
+            hint: @tr("Markers for units hidden behind buildings");
+            checked: Prefs.v.building-occlusion;
+            toggled(v) => { Prefs.set-check("BuildingOcclusion", v); }
+        }
+        ToggleRow {
+            enabled: Prefs.v.detail-profile == 4;
+            label: @tr("Props and trees");
+            hint: @tr("Draws trees, shrubs and map props");
+            checked: Prefs.v.trees;
+            toggled(v) => { Prefs.set-check("ShowTrees", v); }
+        }
+        ToggleRow {
+            enabled: Prefs.v.detail-profile == 4;
+            label: @tr("Extra animations");
+            hint: @tr("Optional animations such as tree movement");
+            checked: Prefs.v.extra-animations;
+            toggled(v) => { Prefs.set-check("ExtraAnimations", v); }
+        }
+        ToggleRow {
+            enabled: Prefs.v.detail-profile == 4;
+            label: @tr("Dynamic level of detail");
+            hint: @tr("Lowers detail to keep performance steady");
+            checked: Prefs.v.dynamic-lod;
+            toggled(v) => { Prefs.set-check("DynamicLod", v); }
+        }
+        ToggleRow {
+            last: true;
+            enabled: Prefs.v.detail-profile == 4;
+            label: @tr("Heat effects");
+            hint: @tr("Shimmering heat distortion around hot objects");
+            checked: Prefs.v.heat-effects;
+            toggled(v) => { Prefs.set-check("HeatEffects", v); }
+        }
+    }
+    Section {
+        title: @tr("Frame rate");
+        ToggleRow {
+            label: @tr("Limit frame rate");
+            hint: @tr("Caps the frame rate at the value below");
+            checked: Prefs.v.limit-framerate;
+            toggled(v) => { Prefs.set-check("LimitFramerate", v); }
+        }
+        NumberRow {
+            last: true;
+            enabled: Prefs.v.limit-framerate;
+            label: @tr("Maximum frame rate");
+            control-width: 110px;
+            text: Prefs.v.fps-limit;
+            suffix: "FPS";
+            edited(t) => { Prefs.set-text("FpsLimit", t); }
+            committed => { Prefs.commit-text("FpsLimit"); }
+        }
+    }
+    Section {
+        title: @tr("Rendering and interface");
+        SliderRow {
+            label: @tr("Brightness");
+            hint: @tr("In-game gamma, without changing the desktop");
+            control-width: 260px;
+            name: @tr("Brightness");
+            text: Prefs.v.gamma;
+            suffix: "%";
+            edited(t) => { Prefs.set-text("Gamma", t); }
+            committed => { Prefs.commit-text("Gamma"); }
+        }
+        NumberRow {
+            label: @tr("Interface font adjustment");
+            hint: @tr("-100 keeps automatic resolution scaling");
+            control-width: 100px;
+            text: Prefs.v.font-adjustment;
+            suffix: "%";
+            edited(t) => { Prefs.set-text("ResolutionFontAdjustment", t); }
+            committed => { Prefs.commit-text("ResolutionFontAdjustment"); }
+        }
+        SliderRow {
+            label: @tr("JPEG screenshot quality");
+            hint: @tr("Higher quality means clearer, larger files");
+            control-width: 260px;
+            name: @tr("JPEG screenshot quality");
+            text: Prefs.v.jpeg-quality;
+            suffix: "%";
+            minimum: 50;
+            maximum: 95;
+            edited(t) => { Prefs.set-text("JpegQuality", t); }
+            committed => { Prefs.commit-text("JpegQuality"); }
+        }
+        NumberRow {
+            label: @tr("Network latency font size");
+            hint: @tr("Size of the in-game latency readout");
+            control-width: 84px;
+            text: Prefs.v.latency-font;
+            edited(t) => { Prefs.set-text("NetworkLatencyFontSize", t); }
+            committed => { Prefs.commit-text("NetworkLatencyFontSize"); }
+        }
+        NumberRow {
+            label: @tr("Frame-rate font size");
+            hint: @tr("Size of the in-game frame-rate readout");
+            control-width: 84px;
+            text: Prefs.v.fps-font;
+            edited(t) => { Prefs.set-text("RenderFpsFontSize", t); }
+            committed => { Prefs.commit-text("RenderFpsFontSize"); }
+        }
+        NumberRow {
+            label: @tr("System-time font size");
+            hint: @tr("Size of the local clock shown in game");
+            control-width: 84px;
+            text: Prefs.v.system-time-font;
+            edited(t) => { Prefs.set-text("SystemTimeFontSize", t); }
+            committed => { Prefs.commit-text("SystemTimeFontSize"); }
+        }
+        NumberRow {
+            label: @tr("Game-time font size");
+            hint: @tr("Size of the elapsed match-time readout");
+            control-width: 84px;
+            text: Prefs.v.game-time-font;
+            edited(t) => { Prefs.set-text("GameTimeFontSize", t); }
+            committed => { Prefs.commit-text("GameTimeFontSize"); }
+        }
+        NumberRow {
+            last: true;
+            label: @tr("Player-list font size");
+            hint: @tr("Size of player information in the in-game list");
+            control-width: 84px;
+            text: Prefs.v.player-list-font;
+            edited(t) => { Prefs.set-text("PlayerInfoListFontSize", t); }
+            committed => { Prefs.commit-text("PlayerInfoListFontSize"); }
+        }
+    }
+}
+
+export component AudioTab inherits Page {
+    Section {
+        title: @tr("Volume");
+        SliderRow {
+            label: @tr("Music");
+            hint: @tr("Soundtrack and menu music");
+            control-width: 260px;
+            name: @tr("Music");
+            text: Prefs.v.music;
+            suffix: "%";
+            edited(t) => { Prefs.set-text("MusicVolume", t); }
+            committed => { Prefs.commit-text("MusicVolume"); }
+        }
+        SliderRow {
+            label: @tr("Sound effects");
+            hint: @tr("Combat, unit, interface and environment sounds");
+            control-width: 260px;
+            name: @tr("Sound effects");
+            text: Prefs.v.sfx;
+            suffix: "%";
+            edited(t) => { Prefs.set-text("SfxVolume", t); }
+            committed => { Prefs.commit-text("SfxVolume"); }
+        }
+        SliderRow {
+            label: @tr("Voices");
+            hint: @tr("Unit acknowledgements, speech and announcer");
+            control-width: 260px;
+            name: @tr("Voices");
+            text: Prefs.v.voice;
+            suffix: "%";
+            edited(t) => { Prefs.set-text("VoiceVolume", t); }
+            committed => { Prefs.commit-text("VoiceVolume"); }
+        }
+        SliderRow {
+            last: true;
+            label: @tr("Transaction feedback");
+            hint: @tr("Sounds for money income and purchases");
+            control-width: 260px;
+            name: @tr("Transaction feedback");
+            text: Prefs.v.transaction;
+            suffix: "%";
+            edited(t) => { Prefs.set-text("TransactionVolume", t); }
+            committed => { Prefs.commit-text("TransactionVolume"); }
+        }
+    }
+}
+
+export component SocialTab inherits Page {
+    Section {
+        title: @tr("Chat");
+        NumberRow {
+            label: @tr("Chat message duration");
+            hint: @tr("How long messages stay on screen");
+            control-width: 100px;
+            text: Prefs.v.chat-duration;
+            suffix: @tr("sec");
+            edited(t) => { Prefs.set-text("ChatDuration", t); }
+            committed => { Prefs.commit-text("ChatDuration"); }
+        }
+        SelectRow {
+            last: true;
+            label: @tr("Chat filter");
+            hint: @tr("Hides offensive words in messages from other players");
+            control-width: 190px;
+            options: [@tr("Off"), @tr("Extreme only"), @tr("Standard"), @tr("Strict")];
+            index: Prefs.v.chat-filter;
+            selected(i) => { Prefs.set-choice("ChatFilter", i); }
+        }
+    }
+    Section {
+        title: @tr("Friend notifications");
+        DualHeader { first: @tr("In game"); second: @tr("In menus"); }
+        DualRow {
+            label: @tr("Friend comes online");
+            first: Prefs.v.friend-online-game;
+            second: Prefs.v.friend-online-menus;
+            first-toggled(v) => { Prefs.set-check("FriendOnlineInGame", v); }
+            second-toggled(v) => { Prefs.set-check("FriendOnlineInMenus", v); }
+        }
+        DualRow {
+            label: @tr("Friend goes offline");
+            first: Prefs.v.friend-offline-game;
+            second: Prefs.v.friend-offline-menus;
+            first-toggled(v) => { Prefs.set-check("FriendOfflineInGame", v); }
+            second-toggled(v) => { Prefs.set-check("FriendOfflineInMenus", v); }
+        }
+        DualRow {
+            label: @tr("Incoming friend request");
+            first: Prefs.v.friend-request-game;
+            second: Prefs.v.friend-request-menus;
+            first-toggled(v) => { Prefs.set-check("FriendRequestInGame", v); }
+            second-toggled(v) => { Prefs.set-check("FriendRequestInMenus", v); }
+        }
+        DualRow {
+            last: true;
+            label: @tr("Friend request accepted");
+            first: Prefs.v.friend-accepted-game;
+            second: Prefs.v.friend-accepted-menus;
+            first-toggled(v) => { Prefs.set-check("FriendAcceptedInGame", v); }
+            second-toggled(v) => { Prefs.set-check("FriendAcceptedInMenus", v); }
+        }
+    }
+}

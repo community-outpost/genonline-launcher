@@ -1,0 +1,40 @@
+import { Theme } from "../theme.slint";
+
+export component ProgressRing inherits Rectangle {
+    // The progress is a fraction from 0 to 1, and values of 1 or more draw the full ring.
+    in property <float> progress;
+    in property <length> thickness: 2px;
+    in property <color> track: Theme.line;
+    in property <color> fill: Theme.tan;
+    // The arc radius is on the 100 unit path grid, which keeps the stroke inside the ring.
+    private property <float> r: 50 - root.thickness / root.width * 50;
+    Rectangle {
+        border-radius: self.width / 2;
+        border-width: root.thickness;
+        border-color: root.track;
+    }
+    if root.progress >= 0.999: Rectangle {
+        border-radius: self.width / 2;
+        border-width: root.thickness;
+        border-color: root.fill;
+    }
+    if root.progress > 0.001 && root.progress < 0.999: Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        stroke: root.fill;
+        stroke-width: root.thickness;
+        stroke-line-cap: round;
+        // Path elements are used instead of a `commands` string, which would format numbers with the decimal separator of the selected translation.
+        MoveTo { x: 50; y: 50 - root.r; }
+        ArcTo {
+            x: 50 + root.r * Math.sin(root.progress * 360deg);
+            y: 50 - root.r * Math.cos(root.progress * 360deg);
+            radius-x: root.r;
+            radius-y: root.r;
+            large-arc: root.progress > 0.5;
+            sweep: true;
+        }
+    }
+}

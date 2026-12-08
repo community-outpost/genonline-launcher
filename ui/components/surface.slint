@@ -1,0 +1,97 @@
+import { Theme } from "../theme.slint";
+import { Locale } from "../locale.slint";
+import { IconLabel } from "iconlabel.slint";
+
+// The tone is `green`, `tan`, `muted` or `danger`.
+export component StatusPill inherits Rectangle {
+    in property <string> text;
+    in property <string> tone: "green";
+    in property <string> icon;
+
+    private property <color> fg: root.tone == "tan" ? Theme.tan
+        : root.tone == "muted" ? Theme.muted
+        : root.tone == "danger" ? Theme.danger-text
+        : Theme.green;
+
+    height: 26px;
+    border-radius: 999px;
+    background: root.tone == "tan" ? Theme.tan-14
+        : root.tone == "muted" ? Theme.panel-3
+        : root.tone == "danger" ? Theme.danger.with-alpha(0.18)
+        : Theme.green-14;
+    preferred-width: pill.text-width + 22px + (root.icon != "" ? 20px : 0px);
+
+    pill := IconLabel {
+        spacing: 6px;
+        pad: 11px;
+        icon: root.icon;
+        icon-size: 14px;
+        tint: root.fg;
+        text: root.text;
+        text-color: root.fg;
+        font-size: 12.5px;
+        font-weight: 700;
+    }
+}
+
+// Children replace the plain value text.
+export component KeyValue inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> last: false;
+    // The compact row is 40 px, which matches the settings pages.
+    in property <bool> compact: false;
+    // A label that wraps makes the row taller than 48 px (40 px compact).
+    height: Math.max(root.compact ? 40px : 48px, label-box.preferred-height + 14px);
+    // The label wraps inside a one-child layout, because only that layout measures wrapped text correctly.
+    label-box := HorizontalLayout {
+        x: Locale.start-x(0px, self.width, parent.width);
+        y: (root.height - self.height) / 2;
+        width: root.value != "" ? parent.width * 0.38 : parent.width - 124px;
+        height: self.preferred-height;
+        Text {
+            text: root.label;
+            wrap: word-wrap;
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 14px;
+        }
+    }
+    if root.value != "": Text {
+        x: Locale.end-x(0px, self.width, parent.width);
+        width: parent.width * 0.6;
+        height: parent.height;
+        text: root.value;
+        color: Theme.text;
+        font-size: 14px;
+        vertical-alignment: center;
+        horizontal-alignment: Locale.end;
+        // value: a path or a version
+        overflow: elide;
+    }
+    HorizontalLayout {
+        alignment: Locale.pack-end;
+        @children
+    }
+    if !root.last: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line.with-alpha(0.6);
+    }
+}
+
+export component ProgressBar inherits Rectangle {
+    in property <float> value: 0.5;
+    in property <color> fill: Theme.green;
+    height: 8px;
+    border-radius: 999px;
+    background: Theme.panel-3;
+    clip: true;
+    Rectangle {
+        x: Locale.start-x(0px, self.width, parent.width);
+        width: parent.width * Math.clamp(root.value, 0, 1);
+        height: parent.height;
+        border-radius: 999px;
+        background: root.fill;
+    }
+}

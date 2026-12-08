@@ -1,0 +1,87 @@
+import { Theme } from "../theme.slint";
+
+// The window is frameless, and `wire` in `src/gui/window_ui.rs` connects these callbacks to the winit window.
+// The window has a fixed size with no resize border and no maximise.
+export global Chrome {
+    out property <length> title-height: 32px;
+    // A left press on an empty part of the title area requests a window move.
+    callback drag();
+    callback minimize();
+    // Close goes through the normal shutdown path, the same as the system close.
+    callback close();
+}
+
+// The value is a count, since boxes report gaining and losing focus, and Esc leaves a box before Options.
+export global TextFocus {
+    in-out property <int> editing: 0;
+}
+
+// Place it below the interactive children of the title area so their own touch areas win.
+export component DragArea inherits TouchArea {
+    pointer-event(event) => {
+        if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+            Chrome.drag();
+        }
+    }
+}
+
+component CaptionButton inherits Rectangle {
+    in property <bool> danger;
+    // The glyph is `minimize` or `close`.
+    in property <string> glyph;
+    callback clicked();
+    // The width matches the Windows 11 caption buttons, and the layout stretches the height.
+    width: 46px;
+    background: touch.has-hover ? (root.danger ? Theme.red : Theme.surface) : transparent;
+    accessible-role: button;
+    accessible-label: root.glyph == "close" ? @tr("Close") : @tr("Minimise");
+    accessible-action-default => { root.clicked(); }
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 11px;
+        height: 11px;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        commands: root.glyph == "close" ? "M0 0 L10 10 M10 0 L0 10" : "M0 5 L10 5";
+        stroke: touch.has-hover ? (root.danger ? #FFFFFF : Theme.text) : Theme.muted;
+        stroke-width: 1.4px;
+        stroke-line-cap: round;
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// The controls take the title bar height, so the hover boxes reach the top and right edges.
+export component WindowControls inherits HorizontalLayout {
+    height: Chrome.title-height;
+    width: 92px;
+    CaptionButton {
+        glyph: "minimize";
+        clicked => { Chrome.minimize(); }
+    }
+    CaptionButton {
+        glyph: "close";
+        danger: true;
+        clicked => { Chrome.close(); }
+    }
+}
+
+// The children sit above the drag region, so they win the clicks while every other point drags the window.
+export component TitleBar inherits Rectangle {
+    height: Chrome.title-height;
+    background: Theme.topbar;
+    DragArea { }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.topbar-line;
+    }
+    @children
+    WindowControls {
+        x: parent.width - self.width;
+        y: 0px;
+        height: parent.height;
+    }
+}
