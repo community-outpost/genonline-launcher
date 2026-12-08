@@ -1,0 +1,47 @@
+=== Generals Online Diagnostics ===
+Time:         2026-01-02 03:04:05
+Privacy:      User name characters have been scrambled
+
+--- System information ---
+CPU:          Unknown
+RAM:          Unknown
+Launcher dir: 
+Game dir:     
+Documents:    
+
+--- Installation ---
+Installation: Failed: Not checked
+Online client:Failed: Not checked
+Updater:      Failed: Not checked
+Documents:    Failed: Not checked
+Settings:     Warning: Not checked
+Anti-cheat:   Not configured
+Community patch: Warning: Not checked
+
+--- System ---
+Windows:      Failed: Not checked
+Data path:    Warning: Not checked
+Compatibility: Warning: Not checked
+Visual C++:   Failed: Not checked
+
+--- Internet ---
+Cloudflare:   Unreachable
+Download:     Failed
+Upload:       Failed
+
+--- Game server ---
+DNS:          FAILED
+Ping (ICMP):  Unreachable
+Protocol:     Unknown
+HTTP Latency: Failed
+Server:       Offline / Unreachable
+
+--- Connectivity ---
+Update source: None available
+Availability: Not checked
+STUN:         Unreachable
+TURN:         Unreachable
+NAT Type:     Unknown - 
+
+--- Recent launcher logs (current session, up to 64 KB) ---
+No launcher events recorded in this session.
