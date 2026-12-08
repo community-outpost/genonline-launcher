@@ -1,0 +1,447 @@
+import { Theme } from "../theme.slint";
+import { Locale } from "../locale.slint";
+import { IconLabel } from "../components/iconlabel.slint";
+import { Icon } from "../components/icon.slint";
+import { KeyFocus } from "../components/focus.slint";
+import { LibraryRow } from "../types.slint";
+import { Library } from "../state.slint";
+import { Autoscroller } from "../components/autoscroll.slint";
+import { ScrollBar, Scrolling } from "../components/scrollbar.slint";
+import { Field, Select, Checkbox } from "../components/field.slint";
+
+// The `strong` flag fills the button with tan.
+component RowAction inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> strong: false;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: label.preferred-width + 24px;
+    height: 30px;
+    border-radius: 4px;
+    border-width: 1.5px;
+    opacity: root.enabled ? 1 : 0.45;
+    border-color: touch.has-hover ? Theme.tan : Theme.tan-ring;
+    background: root.strong ? (touch.has-hover ? Theme.tan.brighter(0.1) : Theme.tan)
+        : touch.has-hover ? Theme.tan-10 : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    animate background, border-color { duration: Theme.duration-fast; }
+    label := IconLabel {
+        icon: root.icon;
+        icon-size: 14px;
+        tint: root.strong ? Theme.ground : Theme.tan;
+        text: root.text;
+        text-color: root.strong ? Theme.ground : Theme.tan;
+        font-size: 13px;
+        font-weight: 700;
+    }
+    key := KeyFocus { enabled: root.enabled; activated => { root.clicked(); } }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { key.focus(); root.clicked(); }
+    }
+}
+
+component LibraryItem inherits Rectangle {
+    in property <LibraryRow> item;
+    in property <bool> last: false;
+    callback play();
+    callback delete();
+    height: 88px;
+    accessible-role: list-item;
+    accessible-label: root.item.title;
+    accessible-description: root.item.detail + " " + root.item.note;
+    thumb := Rectangle {
+        x: Locale.start-x(0px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: 72px;
+        height: 72px;
+        border-radius: Theme.radius-md;
+        background: Theme.panel-3;
+        clip: true;
+        if root.item.has-preview: Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.item.preview;
+            image-fit: contain;
+        }
+        if !root.item.has-preview: Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            name: "maps";
+            size: 24px;
+            tint: Theme.muted;
+        }
+    }
+    private property <length> text-x: 72px + 16px;
+    private property <length> note-width: min(note.preferred-width, 220px);
+    private property <length> actions-width: root.item.is-replay || root.item.can-delete ? actions.preferred-width + 16px : 0px;
+    VerticalLayout {
+        x: Locale.start-x(root.text-x, self.width, parent.width);
+        width: parent.width - root.text-x - root.note-width - root.actions-width - 16px;
+        alignment: center;
+        spacing: 4px;
+        Text {
+            text: root.item.title;
+            color: Theme.text;
+            font-size: 15px;
+            font-weight: 700;
+            horizontal-alignment: Locale.start;
+            // value: a replay or map name
+            overflow: elide;
+        }
+        Text {
+            text: root.item.detail;
+            color: Theme.muted;
+            font-size: 13px;
+            horizontal-alignment: Locale.start;
+            // value: the players, the map and the date
+            overflow: elide;
+        }
+    }
+    note := Text {
+        x: Locale.end-x(root.actions-width, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: root.note-width;
+        text: root.item.note;
+        color: root.item.tone == "green" ? Theme.green : root.item.tone == "tan" ? Theme.tan : Theme.muted;
+        font-size: 13px;
+        horizontal-alignment: Locale.end;
+        wrap: word-wrap;
+    }
+    actions := HorizontalLayout {
+        x: Locale.end-x(0px, self.width, parent.width);
+        y: (parent.height - 30px) / 2;
+        width: root.item.is-replay || root.item.can-delete ? self.preferred-width : 0px;
+        height: 30px;
+        spacing: 8px;
+        visible: root.item.is-replay || root.item.can-delete;
+        if root.item.is-replay && root.item.can-play: RowAction {
+            text: @tr("Play");
+            icon: "play";
+            strong: true;
+            enabled: Library.play-enabled;
+            clicked => { root.play(); }
+        }
+        if root.item.can-delete: RowAction {
+            text: @tr("Delete");
+            clicked => { root.delete(); }
+        }
+    }
+    if !root.last: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line.with-alpha(0.5);
+    }
+}
+
+// Rust fills `Library` when the page is opened.
+export component LibraryView inherits Rectangle {
+    in property <int> page;
+    private property <[LibraryRow]> rows: root.page == 0 ? Library.replays : Library.maps;
+    private property <int> state: root.page == 0 ? Library.replays-state : Library.maps-state;
+    private property <string> folder: root.page == 0 ? Library.replays-folder : Library.maps-folder;
+    private property <int> total: root.page == 0 ? Library.replays-total : Library.maps-total;
+    // The row that a Delete asks about, where -1 means none.
+    in-out property <int> confirm: -1;
+    private property <bool> asking: Library.question != "";
+    private property <bool> bar: root.asking || root.confirm >= 0 || Library.message != "";
+    background: Theme.ground;
+    // Input is accepted at once while the view fades in.
+    opacity: 0;
+    init => {
+        self.opacity = 1;
+        Library.opened(root.page);
+    }
+    animate opacity { duration: Theme.duration-medium-min; easing: ease-out; }
+
+    header := Rectangle {
+        x: 32px;
+        y: 24px;
+        width: parent.width - 64px;
+        height: 40px;
+        Text {
+            x: Locale.start-x(0px, self.width, parent.width);
+            y: (parent.height - self.height) / 2;
+            text: root.page == 0 ? @tr("Replays") : @tr("Maps");
+            color: Theme.text;
+            font-size: Theme.font-size-lg;
+            font-weight: 700;
+        }
+        Text {
+            x: Locale.end-x(open.width + add.width + 24px, self.width, parent.width);
+            y: (parent.height - self.height) / 2;
+            text: root.state == 1 ? @tr("Loading…")
+                : root.rows.length != root.total ? @tr("{} of {}", root.rows.length, root.total)
+                : root.page == 0 ? @tr("{n} replay" | "{n} replays" % root.rows.length)
+                : @tr("{n} map" | "{n} maps" % root.rows.length);
+            color: Theme.muted;
+            font-size: 13px;
+        }
+        add := Rectangle {
+            x: Locale.end-x(open.width + 8px, self.width, parent.width);
+            y: (parent.height - self.height) / 2;
+            width: add-label.preferred-width + 28px;
+            height: 30px;
+            border-radius: 4px;
+            border-width: 1.5px;
+            border-color: add-touch.has-hover ? Theme.tan : Theme.tan-ring;
+            background: add-touch.has-hover ? Theme.tan-10 : transparent;
+            accessible-role: button;
+            accessible-label: root.page == 0 ? @tr("Add replays") : @tr("Add maps");
+            accessible-action-default => { Library.add(root.page); }
+            animate background, border-color { duration: Theme.duration-fast; }
+            add-label := IconLabel {
+                icon: "download";
+                tint: Theme.tan;
+                text: @tr("Add");
+                font-size: 14px;
+                font-weight: 700;
+            }
+            add-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Library.add(root.page); }
+            }
+        }
+        open := Rectangle {
+            x: Locale.end-x(0px, self.width, parent.width);
+            y: (parent.height - self.height) / 2;
+            width: open-label.preferred-width + 28px;
+            height: 30px;
+            border-radius: 4px;
+            border-width: 1.5px;
+            border-color: open-touch.has-hover ? Theme.tan : Theme.tan-ring;
+            background: open-touch.has-hover ? Theme.tan-10 : transparent;
+            visible: root.folder != "";
+            accessible-role: button;
+            accessible-label: @tr("Open folder");
+            accessible-action-default => { Library.open-folder(root.page); }
+            animate background, border-color { duration: Theme.duration-fast; }
+            open-label := IconLabel {
+                icon: "folder-open";
+                tint: Theme.tan;
+                text: @tr("Open folder");
+                font-size: 14px;
+                font-weight: 700;
+            }
+            open-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Library.open-folder(root.page); }
+            }
+        }
+    }
+
+    tools := HorizontalLayout {
+        x: 32px;
+        y: header.y + header.height + 8px;
+        width: parent.width - 64px;
+        height: 32px;
+        spacing: 8px;
+        if root.page == 0: Field {
+            height: 32px;
+            placeholder: @tr("Search name, player or map");
+            text <=> Library.replays-search;
+            changed text => { Library.filter(0); }
+        }
+        if root.page == 0: Select {
+            width: 150px;
+            compact: true;
+            options: [@tr("Any time"), @tr("Last 7 days"), @tr("Last 30 days")];
+            index <=> Library.replays-period;
+            selected => { Library.filter(0); }
+        }
+        if root.page == 0: Select {
+            width: 150px;
+            compact: true;
+            options: [@tr("Newest first"), @tr("Oldest first")];
+            index <=> Library.replays-sort;
+            selected => { Library.filter(0); }
+        }
+        if root.page == 0: Select {
+            width: 150px;
+            compact: true;
+            options: [@tr("Any client"), @tr("Plays here")];
+            index: Library.replays-playable ? 1 : 0;
+            controlled: true;
+            selected(i) => {
+                Library.replays-playable = i == 1;
+                Library.filter(0);
+            }
+        }
+        if root.page == 1: Field {
+            height: 32px;
+            placeholder: @tr("Search maps");
+            text <=> Library.maps-search;
+            changed text => { Library.filter(1); }
+        }
+        if root.page == 1: Select {
+            width: 150px;
+            compact: true;
+            options: [@tr("All maps"), @tr("Official"), @tr("Custom")];
+            index <=> Library.maps-kind;
+            selected => { Library.filter(1); }
+        }
+        if root.page == 1: Select {
+            width: 150px;
+            compact: true;
+            options: [@tr("Any players"), "2", "3", "4", "5", "6", "7", "8"];
+            index <=> Library.maps-players;
+            selected => { Library.filter(1); }
+        }
+        if root.page == 1: Select {
+            width: 150px;
+            compact: true;
+            options: [@tr("By name"), @tr("Most players")];
+            index <=> Library.maps-sort;
+            selected => { Library.filter(1); }
+        }
+    }
+
+    if root.state == 2 && root.rows.length == 0: Text {
+        x: 32px;
+        y: tools.y + tools.height + 24px;
+        width: parent.width - 64px;
+        text: root.total > 0 ? @tr("Nothing matches the search and the filters.")
+            : root.page == 0 ? @tr("No replays yet. The game saves one after every match.")
+            : @tr("No maps found.");
+        color: Theme.muted;
+        font-size: 14px;
+        horizontal-alignment: Locale.start;
+        wrap: word-wrap;
+    }
+
+    list := Flickable {
+        mouse-drag-pan-enabled: false;
+        // The bar strip reaches into the end margin, so the rows end 32 px from the window edge.
+        x: Locale.rtl ? 32px - Scrolling.strip : 32px;
+        y: tools.y + tools.height + 12px;
+        width: parent.width - 64px + Scrolling.strip;
+        height: parent.height - self.y - 16px - (root.bar ? 56px : 0px);
+        content-width: self.width;
+        content-height: column.preferred-height;
+        column := VerticalLayout {
+            width: list.width - Scrolling.strip;
+            x: Locale.rtl ? Scrolling.strip : 0px;
+            for row[index] in root.rows: LibraryItem {
+                item: row;
+                last: index == root.rows.length - 1;
+                play => {
+                    root.confirm = -1;
+                    Library.play(index);
+                }
+                delete => { root.confirm = index; }
+            }
+        }
+    }
+
+    Autoscroller {
+        area-x: list.absolute-position.x;
+        area-y: list.absolute-position.y;
+        area-width: list.width;
+        area-height: list.height;
+        viewport-height: list.content-height;
+        viewport-y <=> list.content-y;
+    }
+
+    ScrollBar {
+        area-x: list.x;
+        area-y: list.y;
+        area-width: list.width;
+        area-height: list.height;
+        visible-height: list.height;
+        content-height: list.content-height;
+        content-y <=> list.content-y;
+    }
+
+    // The drop hint covers the list while files are dragged over the window.
+    if Library.dropping: Rectangle {
+        x: list.x;
+        y: list.y;
+        width: list.width;
+        height: list.height;
+        border-radius: Theme.radius-md;
+        border-width: 2px;
+        border-color: Theme.tan;
+        background: Theme.ground.with-alpha(0.85);
+        Text {
+            width: parent.width - 48px;
+            text: @tr("Drop replays or maps to add them");
+            color: Theme.tan;
+            font-size: Theme.font-size-lg;
+            font-weight: 700;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+
+    // The bar shows the duplicate question first, then the Delete question, and then the last message.
+    if root.bar: Rectangle {
+        x: 32px;
+        y: parent.height - self.height - 12px;
+        width: parent.width - 64px;
+        height: 48px;
+        border-radius: Theme.radius-md;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: root.asking || root.confirm >= 0 ? Theme.tan-ring : Theme.line;
+        Text {
+            x: Locale.start-x(16px, self.width, parent.width);
+            width: parent.width - 32px - (root.asking || root.confirm >= 0 ? buttons.preferred-width + 16px : 0px);
+            height: parent.height;
+            vertical-alignment: center;
+            horizontal-alignment: Locale.start;
+            text: root.asking ? Library.question
+                : root.confirm >= 0 && root.confirm < root.rows.length
+                ? @tr("Delete “{}”? It goes to the Recycle Bin.", root.rows[root.confirm].title)
+                : Library.message;
+            color: Theme.text;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+        buttons := HorizontalLayout {
+            x: Locale.end-x(12px, self.width, parent.width);
+            y: (parent.height - 30px) / 2;
+            width: self.preferred-width;
+            height: 30px;
+            spacing: 8px;
+            visible: root.asking || root.confirm >= 0;
+            if root.asking && Library.questions-left > 1: Checkbox {
+                text: @tr("Apply to all {}", Library.questions-left);
+                checked <=> Library.answer-all;
+            }
+            if root.asking: RowAction {
+                text: @tr("Skip");
+                clicked => { Library.answer(2); }
+            }
+            if root.asking: RowAction {
+                text: @tr("Keep both");
+                clicked => { Library.answer(1); }
+            }
+            if root.asking: RowAction {
+                text: @tr("Replace");
+                strong: true;
+                clicked => { Library.answer(0); }
+            }
+            if !root.asking: RowAction {
+                text: @tr("Cancel");
+                clicked => { root.confirm = -1; }
+            }
+            if !root.asking: RowAction {
+                text: @tr("Delete");
+                strong: true;
+                clicked => {
+                    if (root.page == 0) {
+                        Library.delete(root.confirm);
+                    } else {
+                        Library.delete-map(root.confirm);
+                    }
+                    root.confirm = -1;
+                }
+            }
+        }
+    }
+}

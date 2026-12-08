@@ -1,0 +1,54 @@
+import { Theme } from "../theme.slint";
+import { Locale } from "../locale.slint";
+
+// The icons are Lucide (ISC) glyphs on a 24 x 24 grid with 2 px round strokes, plus the Discord symbol.
+// The SVG files are in `ui/assets/icons/`, see its README for source and licence.
+// The glyphs are single-colour masks, so `tint` carries the colour and the hover states.
+export component Icon inherits Image {
+    in property <string> name;
+    in property <color> tint: Theme.text;
+    in property <length> size: 18px;
+
+    // Arrows mirror and undo becomes redo in right-to-left languages, while the other glyphs keep their shape as in Windows.
+    private property <string> glyph: !Locale.rtl ? root.name
+        : root.name == "arrow-right" ? "arrow-left"
+        : root.name == "arrow-left" ? "arrow-right"
+        : root.name == "undo" ? "undo-rtl" : root.name;
+
+    width: root.size;
+    height: root.size;
+    image-fit: contain;
+    colorize: root.tint;
+    source: root.glyph == "play" ? @image-url("../assets/icons/play-filled.svg")
+        : root.glyph == "download" ? @image-url("../assets/icons/download.svg")
+        : root.glyph == "refresh" ? @image-url("../assets/icons/refresh-cw.svg")
+        : root.glyph == "folder" ? @image-url("../assets/icons/folder.svg")
+        : root.glyph == "folder-open" ? @image-url("../assets/icons/folder-open.svg")
+        : root.glyph == "shield" ? @image-url("../assets/icons/shield.svg")
+        : root.glyph == "check" ? @image-url("../assets/icons/check.svg")
+        : root.glyph == "chevron" ? @image-url("../assets/icons/chevron-down.svg")
+        : root.glyph == "chevron-up" ? @image-url("../assets/icons/chevron-up.svg")
+        : root.glyph == "settings" ? @image-url("../assets/icons/settings.svg")
+        : root.glyph == "x" ? @image-url("../assets/icons/x.svg")
+        : root.glyph == "arrow-right" ? @image-url("../assets/icons/arrow-right.svg")
+        : root.glyph == "arrow-left" ? @image-url("../assets/icons/arrow-left.svg")
+        : root.glyph == "wrench" ? @image-url("../assets/icons/wrench.svg")
+        : root.glyph == "flask" ? @image-url("../assets/icons/flask-conical.svg")
+        : root.glyph == "radar" ? @image-url("../assets/icons/radar.svg")
+        : root.glyph == "copy" ? @image-url("../assets/icons/clipboard-copy.svg")
+        : root.glyph == "undo" ? @image-url("../assets/icons/undo-2.svg")
+        : root.glyph == "undo-rtl" ? @image-url("../assets/icons/redo-2.svg")
+        : root.glyph == "alert" ? @image-url("../assets/icons/triangle-alert.svg")
+        : root.glyph == "info" ? @image-url("../assets/icons/info.svg")
+        : root.glyph == "cpu" ? @image-url("../assets/icons/cpu.svg")
+        : root.glyph == "discord" ? @image-url("../assets/icons/discord.svg")
+        : root.glyph == "gameplay" ? @image-url("../assets/icons/gamepad-2.svg")
+        : root.glyph == "display" ? @image-url("../assets/icons/monitor.svg")
+        : root.glyph == "audio" ? @image-url("../assets/icons/volume-2.svg")
+        : root.glyph == "social" ? @image-url("../assets/icons/users.svg")
+        : root.glyph == "content" ? @image-url("../assets/icons/puzzle.svg")
+        : root.glyph == "support" ? @image-url("../assets/icons/life-buoy.svg")
+        : root.glyph == "replays" ? @image-url("../assets/icons/film.svg")
+        : root.glyph == "maps" ? @image-url("../assets/icons/map.svg")
+        : @image-url("");
+}

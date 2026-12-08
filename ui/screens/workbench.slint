@@ -1,0 +1,333 @@
+import { Theme } from "../theme.slint";
+import { Locale } from "../locale.slint";
+import { GoButton } from "../components/button.slint";
+import { Field, Select } from "../components/field.slint";
+import { Icon } from "../components/icon.slint";
+import { WorkbenchRow } from "../types.slint";
+import { Workbench } from "../state.slint";
+
+// A small square button that moves an add-on in the load order.
+component OrderButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> enabled;
+    callback clicked();
+    width: 32px;
+    height: 32px;
+    border-radius: 4px;
+    border-width: 1.5px;
+    border-color: touch.has-hover && root.enabled ? Theme.tan : Theme.tan-ring;
+    opacity: root.enabled ? 1 : 0.35;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        name: root.icon;
+        tint: Theme.tan;
+        size: 16px;
+    }
+    touch := TouchArea {
+        clicked => { if (root.enabled) { root.clicked(); } }
+    }
+}
+
+component WorkbenchItem inherits Rectangle {
+    in property <WorkbenchRow> item;
+    in property <bool> last;
+    // An add-on the profile loads has the order buttons beside its button.
+    private property <bool> ordered: root.item.earlier || root.item.later;
+    // The unmodded profile never changes, so its add-on and map pack buttons are muted: a click
+    // offers a new profile. Plugins are shared by every profile and stay live.
+    private property <bool> muted: Workbench.unmodded && root.item.kind != "plugin";
+    private property <bool> live: !Workbench.busy;
+    height: max(76px, text.preferred-height + 16px);
+    accessible-role: list-item;
+    accessible-label: root.item.title;
+    accessible-description: root.item.summary;
+    text := VerticalLayout {
+        x: Locale.start-x(0px, self.width, parent.width);
+        width: parent.width - (root.ordered ? 236px : 156px);
+        alignment: center;
+        spacing: 3px;
+        Text {
+            text: root.item.title;
+            horizontal-alignment: Locale.start;
+            color: Theme.text;
+            font-size: 15px;
+            font-weight: 700;
+            // value: the item's name
+            overflow: elide;
+        }
+        Text {
+            text: root.item.summary;
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 13px;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.item.detail;
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 12px;
+            // value: the kind and the release
+            overflow: elide;
+        }
+    }
+    // A locked item is a state, not an action: a calm label in place of the button.
+    if root.item.locked: Text {
+        x: Locale.end-x(0px, self.width, parent.width);
+        width: 140px;
+        height: parent.height;
+        text: @tr("Always on");
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: Theme.muted;
+        font-size: 14px;
+        font-weight: 700;
+    }
+    if !root.item.locked: GoButton {
+        x: Locale.end-x(0px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: 140px;
+        compact: true;
+        kind: root.item.installed || root.muted ? "outline" : "primary";
+        enabled: root.live;
+        opacity: !root.live ? 0.45 : root.muted ? 0.55 : 1;
+        text: root.item.installed ? @tr("Remove") : @tr("Install");
+        clicked => { Workbench.toggle(root.item.name); }
+    }
+    if root.ordered: OrderButton {
+        x: Locale.end-x(184px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        icon: "chevron-up";
+        label: @tr("Load earlier");
+        enabled: root.item.earlier && !Workbench.busy;
+        clicked => { Workbench.move(root.item.name, true); }
+    }
+    if root.ordered: OrderButton {
+        x: Locale.end-x(148px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        icon: "chevron";
+        label: @tr("Load later");
+        enabled: root.item.later && !Workbench.busy;
+        clicked => { Workbench.move(root.item.name, false); }
+    }
+    if !root.last: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line.with-alpha(0.6);
+    }
+}
+
+// The Workbench: the official store items of the game for its active profile, each turned on or
+// off with one button, and the profile picker. The unmodded profile offers a new profile instead
+// of changing.
+export component WorkbenchView inherits Rectangle {
+    VerticalLayout {
+        padding: 24px;
+        spacing: 12px;
+        Text {
+            text: @tr("Workbench");
+            horizontal-alignment: Locale.start;
+            color: Theme.text;
+            font-size: 22px;
+            font-weight: 700;
+        }
+        Text {
+            text: @tr("Official add-ons, plugins and map packs for this game. Everything here is published and signed by Generals Online.");
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+        Rectangle {
+            height: 32px;
+            label := Text {
+                x: Locale.start-x(0px, self.width, parent.width);
+                height: parent.height;
+                text: @tr("Profile");
+                vertical-alignment: center;
+                color: Theme.muted;
+                font-size: 14px;
+            }
+            Select {
+                x: Locale.start-x(label.width + 12px, self.width, parent.width);
+                width: 240px;
+                compact: true;
+                controlled: true;
+                enabled: !Workbench.busy;
+                options: Workbench.profiles;
+                index: Workbench.profile-index;
+                selected(index) => { Workbench.profile-selected(index); }
+            }
+            new := GoButton {
+                x: Locale.start-x(label.width + 264px, self.width, parent.width);
+                width: self.preferred-width;
+                compact: true;
+                kind: "outline";
+                enabled: !Workbench.busy;
+                text: @tr("New profile");
+                clicked => {
+                    Workbench.editing = "";
+                    Workbench.new-profile();
+                }
+            }
+            // The built-in profile is never renamed or deleted.
+            rename := GoButton {
+                x: Locale.start-x(label.width + 272px + new.width, self.width, parent.width);
+                width: self.preferred-width;
+                compact: true;
+                kind: "outline";
+                enabled: !Workbench.busy && !Workbench.unmodded;
+                text: @tr("Rename");
+                clicked => {
+                    Workbench.offer = "";
+                    Workbench.draft = Workbench.profile-name;
+                    Workbench.editing = "rename";
+                }
+            }
+            GoButton {
+                x: Locale.start-x(label.width + 280px + new.width + rename.width, self.width, parent.width);
+                width: self.preferred-width;
+                compact: true;
+                kind: "outline";
+                enabled: !Workbench.busy && !Workbench.unmodded;
+                text: @tr("Delete");
+                clicked => {
+                    Workbench.offer = "";
+                    Workbench.editing = "delete";
+                }
+            }
+        }
+        if Workbench.editing == "rename": Rectangle {
+            height: 56px;
+            border-radius: 4px;
+            background: Theme.tan-08;
+            border-width: 1px;
+            border-color: Theme.tan-ring;
+            name-field := Field {
+                x: Locale.start-x(16px, self.width, parent.width);
+                width: max(0px, parent.width - save.width - stop.width - 56px);
+                y: (parent.height - self.height) / 2;
+                text <=> Workbench.draft;
+                invalid: Workbench.draft == "";
+                accepted => { Workbench.rename-profile(Workbench.draft); }
+            }
+            save := GoButton {
+                x: Locale.end-x(stop.width + 24px, self.width, parent.width);
+                y: (parent.height - self.height) / 2;
+                width: self.preferred-width;
+                compact: true;
+                enabled: Workbench.draft != "";
+                text: @tr("Save");
+                clicked => { Workbench.rename-profile(Workbench.draft); }
+            }
+            stop := GoButton {
+                x: Locale.end-x(16px, self.width, parent.width);
+                y: (parent.height - self.height) / 2;
+                width: self.preferred-width;
+                compact: true;
+                kind: "outline";
+                text: @tr("Cancel");
+                clicked => { Workbench.editing = ""; }
+            }
+            init => { name-field.focus-input(); }
+        }
+        if Workbench.editing == "delete": Rectangle {
+            height: max(56px, delete-text.preferred-height + 24px);
+            border-radius: 4px;
+            background: Theme.tan-08;
+            border-width: 1px;
+            border-color: Theme.tan-ring;
+            delete-text := Text {
+                x: Locale.start-x(16px, self.width, parent.width);
+                width: max(0px, parent.width - remove.width - keep.width - 56px);
+                y: (parent.height - self.height) / 2;
+                text: @tr("Delete the profile {}? The game plays the standard profile until you choose another.", Workbench.profile-name);
+                horizontal-alignment: Locale.start;
+                color: Theme.text;
+                font-size: 14px;
+                wrap: word-wrap;
+            }
+            remove := GoButton {
+                x: Locale.end-x(keep.width + 24px, self.width, parent.width);
+                y: (parent.height - self.height) / 2;
+                width: self.preferred-width;
+                compact: true;
+                text: @tr("Delete");
+                clicked => { Workbench.delete-profile(); }
+            }
+            keep := GoButton {
+                x: Locale.end-x(16px, self.width, parent.width);
+                y: (parent.height - self.height) / 2;
+                width: self.preferred-width;
+                compact: true;
+                kind: "outline";
+                text: @tr("Cancel");
+                clicked => { Workbench.editing = ""; }
+            }
+        }
+        if Workbench.offer != "": Rectangle {
+            height: max(56px, offer-text.preferred-height + 24px);
+            border-radius: 4px;
+            background: Theme.tan-08;
+            border-width: 1px;
+            border-color: Theme.tan-ring;
+            offer-text := Text {
+                x: Locale.start-x(16px, self.width, parent.width);
+                width: max(0px, parent.width - accept.width - cancel.width - 56px);
+                y: (parent.height - self.height) / 2;
+                text: @tr("The standard profile plays the game with the community patch and never changes. Make a new profile with this change?");
+                horizontal-alignment: Locale.start;
+                color: Theme.text;
+                font-size: 14px;
+                wrap: word-wrap;
+            }
+            accept := GoButton {
+                x: Locale.end-x(cancel.width + 24px, self.width, parent.width);
+                y: (parent.height - self.height) / 2;
+                width: self.preferred-width;
+                compact: true;
+                text: @tr("New profile");
+                clicked => { Workbench.accept-offer(); }
+            }
+            cancel := GoButton {
+                x: Locale.end-x(16px, self.width, parent.width);
+                y: (parent.height - self.height) / 2;
+                width: self.preferred-width;
+                compact: true;
+                kind: "outline";
+                text: @tr("Cancel");
+                clicked => { Workbench.offer = ""; }
+            }
+        }
+        if Workbench.offer == "" && Workbench.unmodded: Text {
+            text: @tr("The standard profile is the game with the community patch. Make a new profile to choose add-ons, map packs and the patch.");
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+        if Workbench.message != "": Text {
+            text: Workbench.message;
+            horizontal-alignment: Locale.start;
+            color: Theme.tan;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+        Flickable {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                for row[index] in Workbench.rows: WorkbenchItem {
+                    item: row;
+                    last: index == Workbench.rows.length - 1;
+                }
+            }
+        }
+    }
+}

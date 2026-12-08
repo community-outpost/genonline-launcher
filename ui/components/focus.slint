@@ -1,0 +1,38 @@
+import { Theme } from "../theme.slint";
+
+// Add one before the control's own `TouchArea`, call `focus()` from the click, and `activated` runs on Space and Enter.
+// The ring shows for Tab navigation only, not for focus that a click leaves behind. A negative `outset` draws it inside.
+export component KeyFocus inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <length> outset: 3px;
+    in property <length> radius: 6px;
+    callback activated();
+
+    private property <bool> keyboard;
+    forward-focus: scope;
+    if scope.has-focus && root.keyboard: Rectangle {
+        x: -root.outset;
+        y: -root.outset;
+        width: parent.width + 2 * root.outset;
+        height: parent.height + 2 * root.outset;
+        border-radius: root.radius;
+        border-width: 2px;
+        border-color: Theme.sand;
+    }
+    scope := FocusScope {
+        enabled: root.enabled;
+        focus-gained(reason) => {
+            root.keyboard = reason == FocusReason.tab-navigation;
+        }
+        focus-lost => {
+            root.keyboard = false;
+        }
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.activated();
+                return accept;
+            }
+            return reject;
+        }
+    }
+}

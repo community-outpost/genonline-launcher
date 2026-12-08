@@ -1,0 +1,171 @@
+// One item of the Workbench. The kind is `maps`, `addon` or `plugin`, and a locked item cannot be removed.
+export struct WorkbenchRow {
+    name: string,
+    kind: string,
+    title: string,
+    summary: string,
+    detail: string,
+    installed: bool,
+    locked: bool,
+    // An add-on the profile loads that can move one place earlier or later.
+    earlier: bool,
+    later: bool,
+}
+
+// The rows of the Games step are in order, Generals then Zero Hour.
+export struct GameRow {
+    found: bool,
+    path: string,
+    source: string,
+    // The icon is `download`, `disc` or `folder`.
+    source-icon: string,
+    // A disabled game row is skipped by setup.
+    enabled: bool,
+    // The found folder is offered when a folder was picked by hand and one was found.
+    can-use-found: bool,
+}
+
+// The rows are in install order.
+export struct ReadyRow {
+    name: string,
+    // The note is empty when there is no second line.
+    note: string,
+    admin: bool,
+    // The status is shown at the end edge and is empty when there is none.
+    status: string,
+    done: bool,
+    // The state is 0 for the Ready list, 1 for waiting, 2 for working, 3 for done, 4 for failed and 5 for continuing in the launcher.
+    state: int,
+}
+
+// One game of Troubleshooting > Game files. The tone is `green`, `tan`, `danger` or `muted`.
+export struct GameFilesItem {
+    game: string,
+    status: string,
+    detail: string,
+    tone: string,
+    can-fix: bool,
+    can-undo: bool,
+    busy: bool,
+    // The result of the last fix or undo. Empty hides it.
+    message: string,
+    message-error: bool,
+}
+
+export struct DiagItem {
+    // The header is non-empty only on the first row of a group.
+    header: string,
+    title: string,
+    detail: string,
+    // The status is the pill text, and an empty status draws no pill.
+    status: string,
+    // The tone is `green`, `tan`, `danger` or `muted`.
+    tone: string,
+}
+
+// The values are written by `src/gui/prefs_ui.rs` from the view-model in `src/settings/options.rs`.
+export struct PrefValues {
+    archive-replays: bool,
+    max-camera-height: string,
+    min-camera-height: string,
+    camera-movement: string,
+    cursor-lock-windowed: bool,
+    cursor-lock-fullscreen: bool,
+    edge-scroll-windowed: bool,
+    edge-scroll-fullscreen: bool,
+    observer-overlay: bool,
+    observer-income: bool,
+    observer-stats-font: string,
+    observer-notification-font: string,
+    observer-power-usage: bool,
+    observer-power-purchase: bool,
+    observer-milestones: bool,
+    transition-speed: string,
+    retaliation: bool,
+    double-click-guard: bool,
+    alternate-mouse: bool,
+    right-mouse-scroll: bool,
+    resolution: int,
+    windowed: bool,
+    limit-framerate: bool,
+    fps-limit: string,
+    detail-profile: int,
+    anti-aliasing: int,
+    texture-resolution: int,
+    particle-cap: string,
+    shadows-3d: bool,
+    shadows-2d: bool,
+    cloud-shadows: bool,
+    ground-lighting: bool,
+    soft-water: bool,
+    building-occlusion: bool,
+    trees: bool,
+    extra-animations: bool,
+    dynamic-lod: bool,
+    heat-effects: bool,
+    gamma: string,
+    font-adjustment: string,
+    jpeg-quality: string,
+    latency-font: string,
+    fps-font: string,
+    system-time-font: string,
+    game-time-font: string,
+    player-list-font: string,
+    music: string,
+    sfx: string,
+    voice: string,
+    transaction: string,
+    chat-duration: string,
+    chat-filter: int,
+    friend-online-game: bool,
+    friend-online-menus: bool,
+    friend-offline-game: bool,
+    friend-offline-menus: bool,
+    friend-request-game: bool,
+    friend-request-menus: bool,
+    friend-accepted-game: bool,
+    friend-accepted-menus: bool,
+}
+
+export struct TaskRow {
+    icon: string,
+    title: string,
+    // The state is shown at the end of the title, such as `45%` or `Running`.
+    state: string,
+    detail: string,
+    // The progress is below 0 when the row has none.
+    progress: float,
+    // The update download is one row that can be cancelled.
+    cancellable: bool,
+}
+
+export struct LibraryRow {
+    title: string,
+    detail: string,
+    note: string,
+    // The tone is `green`, `tan` or `muted` and colours the note.
+    tone: string,
+    preview: image,
+    has-preview: bool,
+    // A replay row offers Delete, and Play when a client can play it.
+    is-replay: bool,
+    can-play: bool,
+    // Delete is offered for every replay and the player's own maps, but not for quick match maps.
+    can-delete: bool,
+}
+
+// One line of the patch notes card: `kind` is "heading", "code", "other" or a change type ("new",
+// "improved", "fixed", "changed") that shows as a badge.
+export struct NoteRow {
+    kind: string,
+    text: string,
+}
+
+// The newest note of the website's feed. `url` is empty until a note was loaded.
+export struct FeedNote {
+    title: string,
+    date: string,
+    intro: string,
+    url: string,
+    rows: [NoteRow],
+}

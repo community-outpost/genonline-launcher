@@ -1,0 +1,1409 @@
+import { Theme } from "../theme.slint";
+import { Locale } from "../locale.slint";
+import { IconLabel } from "../components/iconlabel.slint";
+import { Icon } from "../components/icon.slint";
+import { GoButton } from "../components/button.slint";
+import { StatusPill, KeyValue } from "../components/surface.slint";
+import { SideNavItem } from "../components/nav.slint";
+import { Diagnostics, GameFiles, ContentInfo, Folders, Prefs, About } from "../state.slint";
+import { ListView } from "std-widgets.slint";
+import { Autoscroller } from "../components/autoscroll.slint";
+import { ScrollBar, Scrolling } from "../components/scrollbar.slint";
+import { Chrome } from "../components/window.slint";
+import { Section, SettingRow } from "../components/settings.slint";
+import { Select } from "../components/field.slint";
+import { Switch } from "../components/switch.slint";
+import { GameplayTab, DisplayTab, AudioTab, SocialTab } from "settings-tabs.slint";
+
+// One diagnostics line: tone dot, title, detail and an optional status pill. Title and detail wrap
+// when they do not fit beside the pill, and the line grows by the extra lines (48 px with one line
+// each). Nothing is elided.
+component DiagLine inherits Rectangle {
+    in property <string> title;
+    in property <string> detail;
+    in property <string> status;
+    in property <string> tone: "muted";
+    in property <bool> last: false;
+    private property <length> pill-room: root.status == "" ? 0px : 104px;
+    // The extra height of wrapped lines: a line is 1.54 em tall.
+    private property <length> title-extra: Math.max(0px, title-box.preferred-height - 14.5px * 1.54);
+    private property <length> detail-extra: Math.max(0px, detail-box.preferred-height - 13px * 1.54);
+    height: 48px + root.title-extra + root.detail-extra;
+    Rectangle {
+        x: Locale.start-x(0px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
+        background: root.tone == "green" ? Theme.green
+            : root.tone == "tan" ? Theme.tan
+            : root.tone == "danger" ? Theme.danger
+            : Theme.empty;
+    }
+    // Wrapping text is measured right in a one-child layout.
+    title-box := HorizontalLayout {
+        x: Locale.start-x(24px, self.width, parent.width);
+        y: 3px;
+        width: parent.width - 24px - root.pill-room;
+        height: self.preferred-height;
+        Text {
+            horizontal-alignment: Locale.start;
+            text: root.title;
+            wrap: word-wrap;
+            color: Theme.text;
+            font-size: 14.5px;
+            font-weight: 700;
+        }
+    }
+    detail-box := HorizontalLayout {
+        x: Locale.start-x(24px, self.width, parent.width);
+        y: 26px + root.title-extra;
+        width: parent.width - 24px - root.pill-room;
+        height: self.preferred-height;
+        Text {
+            horizontal-alignment: Locale.start;
+            text: root.detail;
+            wrap: word-wrap;
+            color: Theme.muted;
+            font-size: 13px;
+        }
+    }
+    if root.status != "": Rectangle {
+        x: Locale.end-x(0px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: pill.preferred-width;
+        height: 26px;
+        pill := StatusPill { text: root.status; tone: root.tone; }
+    }
+    if !root.last: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line.with-alpha(0.5);
+    }
+}
+
+// The actions of one game under Game files. Check is always there, and Fix and Undo only when the row offers them.
+component GameFilesButtons inherits Rectangle {
+    in property <int> index;
+    in property <bool> can-fix;
+    in property <bool> can-undo;
+    in property <bool> busy;
+    private property <bool> enabled: GameFiles.enabled && !root.busy;
+    height: 40px;
+    if !Locale.rtl: HorizontalLayout {
+        alignment: start;
+        spacing: 10px;
+        padding-top: 6px;
+        GoButton {
+            compact: true;
+            kind: "outline";
+            icon: "refresh";
+            text: @tr("Check files");
+            enabled: root.enabled;
+            clicked => { GameFiles.check(root.index); }
+        }
+        if root.can-fix: GoButton {
+            compact: true;
+            kind: "outline";
+            icon: "wrench";
+            text: @tr("Fix files");
+            enabled: root.enabled;
+            clicked => { GameFiles.fix(root.index); }
+        }
+        if root.can-undo: GoButton {
+            compact: true;
+            kind: "ghost";
+            text: @tr("Undo fix");
+            enabled: root.enabled;
+            clicked => { GameFiles.undo(root.index); }
+        }
+    }
+    if Locale.rtl: HorizontalLayout {
+        alignment: end;
+        spacing: 10px;
+        padding-top: 6px;
+        if root.can-undo: GoButton {
+            compact: true;
+            kind: "ghost";
+            text: @tr("Undo fix");
+            enabled: root.enabled;
+            clicked => { GameFiles.undo(root.index); }
+        }
+        if root.can-fix: GoButton {
+            compact: true;
+            kind: "outline";
+            icon: "wrench";
+            text: @tr("Fix files");
+            enabled: root.enabled;
+            clicked => { GameFiles.fix(root.index); }
+        }
+        GoButton {
+            compact: true;
+            kind: "outline";
+            icon: "refresh";
+            text: @tr("Check files");
+            enabled: root.enabled;
+            clicked => { GameFiles.check(root.index); }
+        }
+    }
+}
+
+// Small uppercase group label of the diagnostics list.
+component GroupLabel inherits Rectangle {
+    in property <string> text;
+    height: 26px;
+    Text {
+        y: parent.height - self.height - 3px;
+        width: parent.width;
+        height: 18px;
+        horizontal-alignment: Locale.start;
+        text: root.text;
+        color: Theme.muted;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: Theme.tracking(1.4px);
+    }
+}
+
+// A column that scrolls with the mouse wheel and shows a scroll bar in its end strip while its
+// content overflows.
+component ScrollColumn inherits Rectangle {
+    in property <length> gap: 0px;
+    // Each page is made when its tab is chosen and fades in. Input is accepted at once.
+    opacity: 0;
+    init => { self.opacity = 1; }
+    animate opacity { duration: Theme.duration-medium-min; easing: ease-out; }
+    Autoscroller {
+        area-x: flick.absolute-position.x;
+        area-y: flick.absolute-position.y;
+        area-width: flick.width;
+        area-height: flick.height;
+        viewport-height: flick.content-height;
+        viewport-y <=> flick.content-y;
+    }
+    flick := Flickable {
+        mouse-drag-pan-enabled: false;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        content-width: self.width;
+        content-height: max(column.preferred-height, self.height);
+        column := VerticalLayout {
+            // The content ends 38 px from the window edge, past the bar strip.
+            x: Locale.rtl ? Scrolling.strip : 0px;
+            y: 0px;
+            width: flick.content-width - Scrolling.strip;
+            padding-bottom: 24px;
+            height: self.preferred-height;
+            spacing: root.gap;
+            alignment: start;
+            @children
+        }
+    }
+    // The bar runs along the window edge, from under the title bar: past the page's 18 px end
+    // padding and its 54 px title row, so it sits in one place on every page.
+    ScrollBar {
+        area-x: Locale.rtl ? -18px : flick.x;
+        area-y: -54px;
+        area-width: flick.width + 18px;
+        area-height: flick.height + 54px;
+        visible-height: flick.height;
+        content-height: flick.content-height;
+        content-y <=> flick.content-y;
+    }
+}
+
+// A folder with an "Open" button and, when it can change, a "Change…" button before it.
+component PathRow inherits Rectangle {
+    in property <string> label;
+    in property <string> path;
+    in property <bool> last: false;
+    in property <bool> can-change: false;
+    in property <bool> change-enabled: true;
+    in property <bool> can-detect: false;
+    callback open();
+    callback change();
+    callback use-detected();
+    private property <length> buttons: root.can-detect ? 300px : root.can-change ? 160px : 52px;
+    height: 52px;
+    Text {
+        x: Locale.start-x(0px, self.width, parent.width);
+        y: 5px;
+        width: parent.width - root.buttons;
+        height: 18px;
+        horizontal-alignment: Locale.start;
+        text: root.label;
+        color: Theme.muted;
+        font-size: 13px;
+    }
+    Text {
+        x: Locale.start-x(0px, self.width, parent.width);
+        y: 26px;
+        width: parent.width - root.buttons;
+        height: 20px;
+        horizontal-alignment: Locale.start;
+        text: root.path;
+        color: Theme.text;
+        font-size: 14px;
+        // value: a folder path
+        overflow: elide;
+    }
+    Rectangle {
+        x: Locale.end-x(0px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: 36px;
+        height: 30px;
+        border-radius: 4px;
+        border-width: 1.5px;
+        border-color: open-touch.has-hover ? Theme.tan : Theme.tan-ring;
+        background: open-touch.has-hover ? Theme.tan-10 : transparent;
+        accessible-role: button;
+        accessible-label: @tr("Open");
+        accessible-action-default => { root.open(); }
+        Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            name: "folder-open";
+            size: 16px;
+            tint: Theme.tan;
+            accessible-role: none;
+        }
+        open-touch := TouchArea { clicked => { root.open(); } }
+    }
+    if root.can-change: GoButton {
+        x: Locale.end-x(44px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: 100px;
+        compact: true;
+        kind: "outline";
+        enabled: root.change-enabled;
+        text: @tr("Change…");
+        clicked => { root.change(); }
+    }
+    if root.can-detect: GoButton {
+        x: Locale.end-x(152px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: 140px;
+        compact: true;
+        kind: "ghost";
+        enabled: root.change-enabled;
+        text: @tr("Use detected");
+        clicked => { root.use-detected(); }
+    }
+    if !root.last: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line.with-alpha(0.6);
+    }
+}
+
+// One entry of About › Licenses: the software, who holds it and under which license, and the
+// button that shows the full text.
+component LicenseRow inherits Rectangle {
+    in property <string> name;
+    in property <string> detail;
+    in property <bool> last: false;
+    callback view();
+    height: 56px;
+    Text {
+        x: Locale.start-x(0px, self.width, parent.width);
+        y: 7px;
+        width: parent.width - 124px;
+        height: 20px;
+        horizontal-alignment: Locale.start;
+        text: root.name;
+        color: Theme.text;
+        font-size: 14px;
+        font-weight: 600;
+        // value: a product name
+        overflow: elide;
+    }
+    Text {
+        x: Locale.start-x(0px, self.width, parent.width);
+        y: 29px;
+        width: parent.width - 124px;
+        height: 18px;
+        horizontal-alignment: Locale.start;
+        text: root.detail;
+        color: Theme.muted;
+        font-size: 13px;
+        // value: holder and license name
+        overflow: elide;
+    }
+    GoButton {
+        x: Locale.end-x(0px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: 108px;
+        compact: true;
+        kind: "outline";
+        text: @tr("View");
+        accessible-label: @tr("View the license of {}", root.name);
+        clicked => { root.view(); }
+    }
+    if !root.last: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line.with-alpha(0.6);
+    }
+}
+
+component Note inherits VerticalLayout {
+    in property <string> text;
+    in property <color> color: Theme.muted;
+    in property <bool> strong: false;
+    padding-top: 6px;
+    padding-bottom: 2px;
+    Text {
+        text: root.text;
+        horizontal-alignment: Locale.start;
+        color: root.color;
+        font-size: root.strong ? 13.5px : 14px;
+        font-weight: root.strong ? 600 : 400;
+        wrap: word-wrap;
+    }
+}
+
+// The "Reset to defaults" action of a settings page title row. It opens the menu with the three
+// reset choices. Picking one raises `reset-page`, `reset-all` or `undo`.
+component ResetAction inherits Rectangle {
+    in property <string> tab-name;
+    callback reset-page();
+    callback reset-all();
+    callback undo();
+
+    width: row.preferred-width;
+    height: 32px;
+    border-radius: 4px;
+    background: touch.has-hover ? Theme.tan-08 : transparent;
+
+    row := IconLabel {
+        pad: 10px;
+        icon: "refresh";
+        icon-size: 15px;
+        tint: touch.has-hover ? Theme.tan : Theme.muted;
+        text: @tr("Reset to defaults");
+        text-color: touch.has-hover ? Theme.tan : Theme.muted;
+        font-size: 13.5px;
+        font-weight: 600;
+        pack: stretch;
+    }
+    touch := TouchArea { clicked => { menu.show(); } }
+    // The widest of the three menu labels (hidden twins), so that the menu is as wide as the
+    // longest translation needs and no label is cut.
+    m-page := Text { visible: false; text: @tr("Reset {} to defaults", root.tab-name); font-size: 15px; }
+    m-all := Text { visible: false; text: @tr("Reset all pages"); font-size: 15px; }
+    m-undo := Text { visible: false; text: @tr("Undo last reset"); font-size: 15px; }
+    menu := PopupWindow {
+        x: Locale.end-x(0px, self.width, parent.width);
+        y: parent.height + 6px;
+        width: max(292px, Math.max(m-page.preferred-width, Math.max(m-all.preferred-width, m-undo.preferred-width)) + 24px + 10px);
+        height: 3 * 34px + 10px;
+        Rectangle {
+            background: Theme.surface;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.line;
+            VerticalLayout {
+                padding: 5px;
+                Rectangle {
+                    height: 34px;
+                    border-radius: 4px;
+                    background: page-touch.has-hover ? Theme.tan-08 : transparent;
+                    Text {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        height: parent.height;
+                        horizontal-alignment: Locale.start;
+                        text: @tr("Reset {} to defaults", root.tab-name);
+                        color: Theme.text;
+                        font-size: 15px;
+                        vertical-alignment: center;
+                    }
+                    page-touch := TouchArea {
+                        clicked => {
+                            root.reset-page();
+                            menu.close();
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 34px;
+                    border-radius: 4px;
+                    background: all-touch.has-hover ? Theme.tan-08 : transparent;
+                    Text {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        height: parent.height;
+                        horizontal-alignment: Locale.start;
+                        text: @tr("Reset all pages");
+                        color: Theme.text;
+                        font-size: 15px;
+                        vertical-alignment: center;
+                    }
+                    all-touch := TouchArea {
+                        clicked => {
+                            root.reset-all();
+                            menu.close();
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 34px;
+                    border-radius: 4px;
+                    opacity: Prefs.can-undo ? 1 : 0.45;
+                    background: undo-touch.has-hover && Prefs.can-undo ? Theme.tan-08 : transparent;
+                    Text {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        height: parent.height;
+                        horizontal-alignment: Locale.start;
+                        text: @tr("Undo last reset");
+                        color: Theme.text;
+                        font-size: 15px;
+                        vertical-alignment: center;
+                    }
+                    undo-touch := TouchArea {
+                        enabled: Prefs.can-undo;
+                        clicked => {
+                            root.undo();
+                            menu.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Bar docked at the bottom of the content area, shown only while there is something to say or
+// ask: a question (leave, discard or reset), unapplied changes with Discard and Apply, or a
+// message about saving or the settings files.
+component ActionBar inherits Rectangle {
+    in property <int> tab;
+    // 0 none, 1 leave Options, 2 discard all, 3 reset this page, 4 reset all pages, 5 close the
+    // launcher window.
+    in-out property <int> prompt;
+    callback leave();
+
+    private property <string> tab-name: root.tab == 0 ? (@tr("Gameplay"))
+        : root.tab == 1 ? (@tr("Display"))
+        : root.tab == 2 ? (@tr("Audio")) : (@tr("Social"));
+    private property <string> question: root.prompt == 1
+        ? (@tr("You have unapplied changes in: {}. Discard them and return to the launcher?", Prefs.changed-pages))
+        : root.prompt == 5
+        ? (@tr("You have unapplied changes in: {}. Discard them and close the launcher?", Prefs.changed-pages))
+        : root.prompt == 2
+        ? (@tr("Discard unapplied changes on all pages ({})? Saved settings stay as they are.", Prefs.changed-pages))
+        : root.prompt == 3
+        ? (@tr("Reset {} to defaults? Nothing is saved until you apply. You can undo the latest reset.", root.tab-name))
+        : (@tr("Reset all pages to defaults? Nothing is saved until you apply. You can undo the latest reset."));
+    private property <string> yes-text: root.prompt == 1 ? (@tr("Discard and leave"))
+        : root.prompt == 5 ? (@tr("Discard and close"))
+        : root.prompt == 2 ? (@tr("Discard"))
+        : (@tr("Reset"));
+    private property <string> no-text: root.prompt == 1 || root.prompt == 5 ? (@tr("Stay"))
+        : root.prompt == 2 ? (@tr("Keep editing"))
+        : (@tr("Cancel"));
+    private property <color> notice-color: Prefs.notice-tone == "danger" ? Theme.danger-text
+        : Prefs.notice-tone == "tan" ? Theme.tan
+        : Prefs.notice-tone == "green" ? Theme.green : Theme.muted;
+
+    // Room for a question of three lines (Russian). The one-line message needs less.
+    height: root.prompt != 0 ? 72px : 54px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.plate-ring;
+    background: Theme.surface;
+
+    // The message or question at the start edge, the buttons at the end edge (the last one of the
+    // reading order is the outermost). Placed by hand: the question wraps.
+    private property <bool> asking: root.prompt != 0;
+    private property <bool> offering: root.prompt == 0 && Prefs.has-changes;
+    private property <length> buttons-width: root.asking ? 12px + yes-button.width + 12px + no-button.width
+        : root.offering ? 12px + discard-button.width + 12px + apply-button.width : 0px;
+    Rectangle {
+        x: Locale.start-x(20px, self.width, parent.width);
+        y: 8px;
+        width: parent.width - 32px - root.buttons-width;
+        height: parent.height - 16px;
+        if root.asking: Text {
+            width: parent.width;
+            height: parent.height;
+            text: root.question;
+            horizontal-alignment: Locale.start;
+            color: Theme.text;
+            font-size: 14px;
+            font-weight: 600;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+        if !root.asking: Rectangle {
+            x: Locale.start-x(0px, self.width, parent.width);
+            y: (parent.height - self.height) / 2;
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: Prefs.has-changes ? Theme.tan : Theme.empty;
+        }
+        if !root.asking: Text {
+            x: Locale.start-x(20px, self.width, parent.width);
+            y: 0px;
+            width: parent.width - 20px;
+            height: parent.height;
+            text: Prefs.notice != "" ? Prefs.notice
+                : @tr("Unapplied changes: {}", Prefs.changed-pages);
+            horizontal-alignment: Locale.start;
+            color: Prefs.notice != "" ? root.notice-color : Theme.tan;
+            font-size: 14px;
+            font-weight: 600;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+    }
+    yes-button := GoButton {
+        compact: true;
+        visible: root.asking;
+        x: Locale.end-x(12px + 12px + no-button.width, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: self.preferred-width;
+        text: root.yes-text;
+        clicked => {
+            if (root.prompt == 1) {
+                Prefs.discard();
+                root.prompt = 0;
+                root.leave();
+            } else if (root.prompt == 5) {
+                // Nothing is unapplied any more, so the close request goes through.
+                Prefs.discard();
+                root.prompt = 0;
+                Chrome.close();
+            } else if (root.prompt == 2) {
+                Prefs.discard();
+                root.prompt = 0;
+            } else if (root.prompt == 3) {
+                Prefs.reset-page(root.tab);
+                root.prompt = 0;
+            } else {
+                Prefs.reset-all();
+                root.prompt = 0;
+            }
+        }
+    }
+    no-button := GoButton {
+        compact: true;
+        visible: root.asking;
+        x: Locale.end-x(12px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: self.preferred-width;
+        kind: "outline";
+        text: root.no-text;
+        clicked => { root.prompt = 0; }
+    }
+    discard-button := GoButton {
+        compact: true;
+        visible: root.offering;
+        x: Locale.end-x(12px + 12px + apply-button.width, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: self.preferred-width;
+        kind: "outline";
+        icon: "undo";
+        text: @tr("Discard");
+        clicked => { root.prompt = 2; }
+    }
+    apply-button := GoButton {
+        compact: true;
+        visible: root.offering;
+        x: Locale.end-x(12px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: self.preferred-width;
+        icon: "check";
+        text: @tr("Apply");
+        enabled: !Prefs.read-only;
+        clicked => { Prefs.apply(); }
+    }
+}
+
+export component OptionsView inherits Rectangle {
+    in-out property <int> tab;
+    // The rail game (0 Zero Hour, 1 Generals) and the channel (0 live, 1 test) the scope labels name.
+    in property <int> game;
+    in property <int> channel;
+    in property <string> storage-note;
+    in property <string> game-path;
+    in-out property <int> language;
+    callback language-changed(int);
+    in property <string> net-detail;
+    in property <string> net-status;
+    in property <string> net-tone: "tan";
+    in property <string> eac-detail;
+    in property <string> eac-status;
+    in property <string> eac-tone: "tan";
+    in property <string> eac-action-text;
+    in property <bool> eac-action-enabled;
+    // A running game holds off every action below that refuses while it runs.
+    in property <bool> game-running;
+    in property <string> eac-message;
+    in property <bool> eac-message-error;
+    callback back();
+    callback eac-action();
+
+    // The question of the action bar (see `ActionBar`). The screenshot example sets it.
+    in-out property <int> prompt: 0;
+    changed tab => {
+        root.prompt = 0;
+        About.viewing = -1;
+        Prefs.commit-all();
+    }
+
+    private property <bool> settings-page: root.tab <= 3;
+    // About › Licenses: the name over each open text (`licenses::Notice::ALL` order).
+    private property <[string]> about-names: [
+        @tr("Generals Online launcher"),
+        "Epic Online Services SDK",
+        "GameNetworkingSockets",
+        "IBM Plex Sans",
+        "Lucide",
+        @tr("Rust packages"),
+    ];
+    private property <string> page-title: root.tab == 0 ? (@tr("Gameplay"))
+        : root.tab == 1 ? (@tr("Display"))
+        : root.tab == 2 ? (@tr("Audio"))
+        : root.tab == 3 ? (@tr("Social"))
+        : root.tab == 4 ? (@tr("Online"))
+        : root.tab == 7 ? (@tr("Launcher"))
+        : root.tab == 8 ? (@tr("Storage"))
+        : root.tab == 5 ? (@tr("Troubleshooting"))
+        : (@tr("About"));
+    // The bar appears only with a question, unapplied changes, or (on the settings pages) a message.
+    private property <bool> show-bar: root.prompt != 0 || Prefs.has-changes
+        || (root.settings-page && Prefs.notice != "");
+
+    Rectangle {
+        Rectangle {
+            x: Locale.start-x(0px, self.width, parent.width);
+            width: 208px;
+            background: Theme.panel;
+            Rectangle {
+                x: Locale.end-x(0px, self.width, parent.width);
+                width: 1px;
+                background: Theme.line;
+            }
+            // The pages. Back to the home is the arrow at the top-left of the title bar.
+            VerticalLayout {
+                padding-left: Locale.left(0px, 1px);
+                padding-right: Locale.right(0px, 1px);
+                padding-top: 10px;
+                alignment: start;
+                SideNavItem { icon: "gameplay"; text: @tr("Gameplay"); current: root.tab == 0; dirty: Prefs.page-dirty[0]; clicked => { root.tab = 0; } }
+                SideNavItem { icon: "display"; text: @tr("Display"); current: root.tab == 1; dirty: Prefs.page-dirty[1]; clicked => { root.tab = 1; } }
+                SideNavItem { icon: "audio"; text: @tr("Audio"); current: root.tab == 2; dirty: Prefs.page-dirty[2]; clicked => { root.tab = 2; } }
+                SideNavItem { icon: "social"; text: @tr("Social"); current: root.tab == 3; dirty: Prefs.page-dirty[3]; clicked => { root.tab = 3; } }
+                SideNavItem { icon: "content"; text: @tr("Online"); current: root.tab == 4; clicked => { root.tab = 4; } }
+                SideNavItem { icon: "settings"; text: @tr("Launcher"); current: root.tab == 7; clicked => { root.tab = 7; } }
+                SideNavItem { icon: "folder"; text: @tr("Storage"); current: root.tab == 8; clicked => { root.tab = 8; } }
+                SideNavItem { icon: "support"; text: @tr("Troubleshooting"); current: root.tab == 5; clicked => { root.tab = 5; } }
+                SideNavItem { icon: "info"; text: @tr("About"); current: root.tab == 6; clicked => { root.tab = 6; } }
+            }
+            if root.storage-note != "": Text {
+                x: Locale.start-x(20px, self.width, parent.width);
+                y: parent.height - self.height - 16px;
+                width: parent.width - 20px - 16px;
+                horizontal-alignment: Locale.start;
+                text: root.storage-note;
+                color: Theme.legal;
+                font-size: 11px;
+                wrap: word-wrap;
+            }
+        }
+
+        VerticalLayout {
+            x: Locale.rtl ? 0px : 208px;
+            width: parent.width - 208px;
+            height: parent.height;
+            padding-left: Locale.left(32px, 18px);
+            // The scroll column keeps its own 14px strip for the thumb at the end edge.
+            padding-right: Locale.right(32px, 18px);
+            padding-top: 14px;
+            padding-bottom: root.show-bar ? 12px : 0px;
+            spacing: 8px;
+            // Page title. The reset action sits at the right end on the settings pages.
+            if !Locale.rtl: HorizontalLayout {
+                height: 32px;
+                padding-left: Locale.left(0px, 4px);
+                padding-right: Locale.right(0px, 4px);
+                spacing: 16px;
+                Text {
+                    horizontal-stretch: 1;
+                    horizontal-alignment: Locale.start;
+                    text: root.page-title;
+                    color: Theme.text;
+                    font-size: 22px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    // value: a page name (at most 280 px of 22 px bold in the longest language)
+                    overflow: elide;
+                }
+                // The settings pages edit files every game and channel shares.
+                if root.settings-page: Text {
+                    horizontal-stretch: 0;
+                    vertical-alignment: center;
+                    text: @tr("Zero Hour and Generals, both channels");
+                    color: Theme.muted;
+                    font-size: 13px;
+                }
+                if root.settings-page: ResetAction {
+                    y: (parent.height - self.height) / 2;
+                    tab-name: root.page-title;
+                    reset-page => { root.prompt = 3; }
+                    reset-all => { root.prompt = 4; }
+                    undo => { Prefs.undo-reset(); }
+                }
+            }
+            if Locale.rtl: HorizontalLayout {
+                height: 32px;
+                padding-left: Locale.left(0px, 4px);
+                padding-right: Locale.right(0px, 4px);
+                spacing: 16px;
+                if root.settings-page: ResetAction {
+                    y: (parent.height - self.height) / 2;
+                    tab-name: root.page-title;
+                    reset-page => { root.prompt = 3; }
+                    reset-all => { root.prompt = 4; }
+                    undo => { Prefs.undo-reset(); }
+                }
+                // The settings pages edit files every game and channel shares.
+                if root.settings-page: Text {
+                    horizontal-stretch: 0;
+                    vertical-alignment: center;
+                    text: @tr("Zero Hour and Generals, both channels");
+                    color: Theme.muted;
+                    font-size: 13px;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    horizontal-alignment: Locale.start;
+                    text: root.page-title;
+                    color: Theme.text;
+                    font-size: 22px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    // value: a page name
+                    overflow: elide;
+                }
+            }
+            if root.tab == 0: ScrollColumn {
+                vertical-stretch: 1;
+                min-height: 80px;
+                preferred-height: 80px;
+                GameplayTab { }
+            }
+            if root.tab == 1: ScrollColumn {
+                vertical-stretch: 1;
+                min-height: 80px;
+                preferred-height: 80px;
+                DisplayTab { }
+            }
+            if root.tab == 2: ScrollColumn {
+                vertical-stretch: 1;
+                min-height: 80px;
+                preferred-height: 80px;
+                AudioTab { }
+            }
+            if root.tab == 3: ScrollColumn {
+                vertical-stretch: 1;
+                min-height: 80px;
+                preferred-height: 80px;
+                SocialTab { }
+            }
+            if root.tab == 7: ScrollColumn {
+                vertical-stretch: 1;
+                min-height: 80px;
+                preferred-height: 80px;
+                VerticalLayout {
+                    spacing: 18px;
+                    alignment: start;
+                    // The language is a launcher setting, not a game option: it applies at once and
+                    // is saved on its own, so it does not belong on the pages with Apply and Reset.
+                    Section {
+                        title: @tr("Language");
+                        SettingRow {
+                            label: @tr("Interface language");
+                            hint: @tr("Applies immediately and is saved for this launcher");
+                            control-width: 210px;
+                            last: true;
+                            Select {
+                                compact: true;
+                                options: ["English", "Deutsch", "Русский", "العربية"];
+                                index <=> root.language;
+                                selected(index) => { root.language-changed(index); }
+                            }
+                        }
+                    }
+                    Section {
+                        title: @tr("Updates");
+                        note: @tr("All games and channels");
+                        SettingRow {
+                            label: @tr("Automatically update the game");
+                            hint: @tr("Installs a new Generals Online release as soon as it is found, never while you play");
+                            control-width: 36px;
+                            last: true;
+                            Switch {
+                                label: @tr("Automatically update the game");
+                                checked: ContentInfo.auto-update;
+                                toggled(on) => { ContentInfo.auto-update-toggled(on); }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.tab == 4: ScrollColumn {
+                vertical-stretch: 1;
+                min-height: 80px;
+                preferred-height: 80px;
+                VerticalLayout {
+                    spacing: 18px;
+                    alignment: start;
+                    if ContentInfo.anticheat-options.length > 0: Section {
+                        title: @tr("Anti-cheat");
+                        note: @tr("All games and channels");
+                        SettingRow {
+                            label: @tr("Provider");
+                            hint: @tr("Used when the game starts online; applies at the next launch");
+                            control-width: 240px;
+                            Select {
+                                compact: true;
+                                controlled: true;
+                                enabled: ContentInfo.anticheat-options.length > 1;
+                                options: ContentInfo.anticheat-options;
+                                index: ContentInfo.anticheat-index;
+                                selected(index) => { ContentInfo.anticheat-selected(index); }
+                            }
+                        }
+                        // EOS P2P, its own choice. Easy Anti-Cheat needs it, so it is locked on there.
+                        SettingRow {
+                            label: "EOS P2P";
+                            hint: ContentInfo.eos-p2p-locked ? @tr("Always on with Easy Anti-Cheat.") : @tr("Connects you through Epic's relay when a direct connection to another player fails.");
+                            control-width: 36px;
+                            last: true;
+                            Switch {
+                                label: "EOS P2P";
+                                checked: ContentInfo.eos-p2p;
+                                enabled: !ContentInfo.eos-p2p-locked;
+                                toggled(on) => { ContentInfo.eos-p2p-toggled(on); }
+                            }
+                        }
+                        if ContentInfo.anticheat-message != "": Note {
+                            text: ContentInfo.anticheat-message;
+                            color: Theme.danger-text;
+                            strong: true;
+                        }
+                    }
+                    Section {
+                        title: @tr("Community patch");
+                        Note {
+                            text: @tr("Community-maintained bug fixes and multiplayer balance updates. Every profile loads it unless the profile turns it off in the Workbench.");
+                        }
+                        KeyValue {
+                            compact: true;
+                            label: @tr("Installed version");
+                            StatusPill { tone: ContentInfo.patch-installed-tone; text: ContentInfo.patch-installed; y: (parent.height - self.height) / 2; }
+                        }
+                        KeyValue {
+                            compact: true;
+                            label: @tr("Latest release");
+                            value: ContentInfo.patch-latest;
+                            last: true;
+                        }
+                        if ContentInfo.patch-repair-notice != "": Note {
+                            text: ContentInfo.patch-repair-notice;
+                            color: Theme.tan;
+                            strong: true;
+                        }
+                        if !Locale.rtl: HorizontalLayout {
+                            alignment: start;
+                            spacing: 10px;
+                            padding-top: 6px;
+                            if ContentInfo.patch-repair-notice != "": GoButton {
+                                compact: true;
+                                kind: "outline";
+                                icon: "refresh";
+                                text: Diagnostics.repair-busy ? (@tr("Repairing…")) : (@tr("Repair"));
+                                enabled: Diagnostics.repair-enabled && !Diagnostics.repair-busy;
+                                clicked => { Diagnostics.repair(); }
+                            }
+                            GoButton {
+                                compact: true;
+                                kind: "ghost";
+                                text: @tr("Release notes");
+                                enabled: ContentInfo.patch-link;
+                                clicked => { ContentInfo.open-patch-page(); }
+                            }
+                        }
+                        if Locale.rtl: HorizontalLayout {
+                            alignment: end;
+                            spacing: 10px;
+                            padding-top: 6px;
+                            GoButton {
+                                compact: true;
+                                kind: "ghost";
+                                text: @tr("Release notes");
+                                enabled: ContentInfo.patch-link;
+                                clicked => { ContentInfo.open-patch-page(); }
+                            }
+                            if ContentInfo.patch-repair-notice != "": GoButton {
+                                compact: true;
+                                kind: "outline";
+                                icon: "refresh";
+                                text: Diagnostics.repair-busy ? (@tr("Repairing…")) : (@tr("Repair"));
+                                enabled: Diagnostics.repair-enabled && !Diagnostics.repair-busy;
+                                clicked => { Diagnostics.repair(); }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.tab == 8: ScrollColumn {
+                vertical-stretch: 1;
+                min-height: 80px;
+                preferred-height: 80px;
+                VerticalLayout {
+                    spacing: 18px;
+                    alignment: start;
+                    if root.game-running: Note {
+                        text: @tr("Close the game to change the folders.");
+                        color: Theme.tan;
+                        strong: true;
+                    }
+                    if Folders.error != "": Note {
+                        text: Folders.error;
+                        color: Theme.danger-text;
+                    }
+                    Section {
+                        // A product name, not translated.
+                        title: "Zero Hour";
+                        PathRow {
+                            label: @tr("Original game folder");
+                            path: root.game-path;
+                            can-change: true;
+                            can-detect: true;
+                            change-enabled: !Folders.locked;
+                            open => { ContentInfo.open-folder("game"); }
+                            change => { Folders.change("game"); }
+                            use-detected => { Folders.use-detected("game"); }
+                        }
+                        PathRow {
+                            label: @tr("Generals Online client folder");
+                            path: Folders.moving ? @tr("Moving…") : Folders.client-dir;
+                            can-change: true;
+                            change-enabled: !Folders.locked;
+                            open => { ContentInfo.open-folder("client-zerohour"); }
+                            change => { Folders.change("client-zerohour"); }
+                        }
+                        PathRow {
+                            label: @tr("User data folder");
+                            path: ContentInfo.zerohour-documents-dir;
+                            last: true;
+                            open => { ContentInfo.open-folder("documents-zerohour"); }
+                        }
+                    }
+                    Section {
+                        // A product name, not translated.
+                        title: "Generals";
+                        PathRow {
+                            label: @tr("Original game folder");
+                            path: ContentInfo.generals-dir != "" ? ContentInfo.generals-dir : @tr("Not set up");
+                            can-change: true;
+                            can-detect: true;
+                            change-enabled: !Folders.locked;
+                            open => { ContentInfo.open-folder("generals"); }
+                            change => { Folders.change("generals"); }
+                            use-detected => { Folders.use-detected("generals"); }
+                        }
+                        if ContentInfo.generals-note != "": Note {
+                            text: ContentInfo.generals-note;
+                            color: Theme.tan;
+                        }
+                        PathRow {
+                            label: @tr("Generals Online client folder");
+                            path: Folders.moving ? @tr("Moving…") : Folders.client-dir-generals;
+                            can-change: true;
+                            change-enabled: !Folders.locked;
+                            open => { ContentInfo.open-folder("client-generals"); }
+                            change => { Folders.change("client-generals"); }
+                        }
+                        PathRow {
+                            label: @tr("User data folder");
+                            path: ContentInfo.generals-documents-dir;
+                            last: true;
+                            open => { ContentInfo.open-folder("documents-generals"); }
+                        }
+                    }
+                    Section {
+                        title: @tr("Launcher");
+                        PathRow {
+                            label: @tr("Launcher folder");
+                            path: ContentInfo.launcher-dir;
+                            last: true;
+                            open => { ContentInfo.open-folder("launcher"); }
+                        }
+                    }
+                }
+            }
+            if root.tab == 5: ScrollColumn {
+                vertical-stretch: 1;
+                min-height: 80px;
+                preferred-height: 80px;
+                VerticalLayout {
+                    spacing: 18px;
+                    alignment: start;
+                    Section {
+                        title: @tr("Live status");
+                        DiagLine {
+                            title: @tr("Anti-cheat service");
+                            detail: root.eac-detail;
+                            status: root.eac-status;
+                            tone: root.eac-tone;
+                        }
+                        DiagLine {
+                            title: @tr("Visual C++ runtime (x86)");
+                            detail: Diagnostics.runtime-detail;
+                            status: Diagnostics.runtime-status;
+                            tone: Diagnostics.runtime-tone;
+                        }
+                        DiagLine {
+                            title: @tr("Network connection");
+                            detail: root.net-detail;
+                            status: root.net-status;
+                            tone: root.net-tone;
+                        }
+                    }
+                    Section {
+                        title: @tr("Repair");
+                        Note {
+                            text: @tr("Installs the Generals Online clients again and adds the anti-cheat and Visual C++ when they are missing.");
+                        }
+                        if !Locale.rtl: HorizontalLayout {
+                            alignment: start;
+                            spacing: 10px;
+                            padding-top: 6px;
+                            GoButton {
+                                compact: true;
+                                kind: "outline";
+                                icon: "wrench";
+                                text: Diagnostics.repair-busy ? (@tr("Repairing…")) : (@tr("Repair"));
+                                enabled: Diagnostics.repair-enabled && !Diagnostics.repair-busy;
+                                clicked => { Diagnostics.repair(); }
+                            }
+                        }
+                        if Locale.rtl: HorizontalLayout {
+                            alignment: end;
+                            spacing: 10px;
+                            padding-top: 6px;
+                            GoButton {
+                                compact: true;
+                                kind: "outline";
+                                icon: "wrench";
+                                text: Diagnostics.repair-busy ? (@tr("Repairing…")) : (@tr("Repair"));
+                                enabled: Diagnostics.repair-enabled && !Diagnostics.repair-busy;
+                                clicked => { Diagnostics.repair(); }
+                            }
+                        }
+                        if root.game-running: Note {
+                            text: @tr("Close the game to repair or install.");
+                            color: Theme.tan;
+                            strong: true;
+                        }
+                        if Diagnostics.repair-message != "": Note {
+                            text: Diagnostics.repair-message;
+                            color: Diagnostics.repair-message-error ? Theme.danger-text : Theme.muted;
+                            strong: true;
+                        }
+                        if root.eac-message != "": Note {
+                            text: root.eac-message;
+                            color: root.eac-message-error ? Theme.danger-text : Theme.muted;
+                            strong: true;
+                        }
+                        if Diagnostics.runtime-message != "": Note {
+                            text: Diagnostics.runtime-message;
+                            color: Diagnostics.runtime-message-error ? Theme.danger-text : Theme.muted;
+                            strong: true;
+                        }
+                    }
+                    Section {
+                        title: @tr("Game files");
+                        for item[i] in GameFiles.items: VerticalLayout {
+                            DiagLine {
+                                title: item.game;
+                                detail: item.detail;
+                                status: item.status;
+                                tone: item.tone;
+                                last: true;
+                            }
+                            GameFilesButtons {
+                                index: i;
+                                can-fix: item.can-fix;
+                                can-undo: item.can-undo;
+                                busy: item.busy;
+                            }
+                            if item.message != "": Note {
+                                text: item.message;
+                                color: item.message-error ? Theme.danger-text : Theme.muted;
+                                strong: true;
+                            }
+                        }
+                        if root.game-running: Note {
+                            text: @tr("Close the game to check or fix its files.");
+                            color: Theme.tan;
+                            strong: true;
+                        }
+                    }
+                    Section {
+                        title: @tr("Report a problem");
+                        note: Diagnostics.summary;
+                        note-color: Diagnostics.summary-warn ? Theme.tan : Theme.muted;
+                        Note {
+                            text: @tr("Send the support bundle when you ask for help. It holds the check results, the launcher and game logs with user names hidden, and the newest crash dumps.");
+                        }
+                        if !Locale.rtl: HorizontalLayout {
+                            alignment: start;
+                            spacing: 10px;
+                            padding-top: 6px;
+                            GoButton {
+                                compact: true;
+                                kind: "outline";
+                                icon: Diagnostics.state == 1 ? "" : "refresh";
+                                text: Diagnostics.state == 1 ? (@tr("Cancel"))
+                                    : Diagnostics.state == 2 ? (@tr("Run again"))
+                                    : (@tr("Run diagnostics"));
+                                clicked => { if (Diagnostics.state == 1) { Diagnostics.cancel(); } else { Diagnostics.run(); } }
+                            }
+                            GoButton {
+                                compact: true;
+                                kind: "outline";
+                                icon: "support";
+                                text: Diagnostics.bundle-busy ? (@tr("Saving…")) : (@tr("Generate support bundle"));
+                                enabled: !Diagnostics.bundle-busy && Diagnostics.state != 1;
+                                clicked => { Diagnostics.support-bundle(); }
+                            }
+                            GoButton {
+                                compact: true;
+                                kind: "ghost";
+                                icon: "folder-open";
+                                text: @tr("Open install folder");
+                                clicked => { Diagnostics.open-install-folder(); }
+                            }
+                        }
+                        if Locale.rtl: HorizontalLayout {
+                            alignment: end;
+                            spacing: 10px;
+                            padding-top: 6px;
+                            GoButton {
+                                compact: true;
+                                kind: "ghost";
+                                icon: "folder-open";
+                                text: @tr("Open install folder");
+                                clicked => { Diagnostics.open-install-folder(); }
+                            }
+                            GoButton {
+                                compact: true;
+                                kind: "outline";
+                                icon: "support";
+                                text: Diagnostics.bundle-busy ? (@tr("Saving…")) : (@tr("Generate support bundle"));
+                                enabled: !Diagnostics.bundle-busy && Diagnostics.state != 1;
+                                clicked => { Diagnostics.support-bundle(); }
+                            }
+                            GoButton {
+                                compact: true;
+                                kind: "outline";
+                                icon: Diagnostics.state == 1 ? "" : "refresh";
+                                text: Diagnostics.state == 1 ? (@tr("Cancel"))
+                                    : Diagnostics.state == 2 ? (@tr("Run again"))
+                                    : (@tr("Run diagnostics"));
+                                clicked => { if (Diagnostics.state == 1) { Diagnostics.cancel(); } else { Diagnostics.run(); } }
+                            }
+                        }
+                        if Diagnostics.bundle-message != "": Note {
+                            text: Diagnostics.bundle-message;
+                            color: Diagnostics.bundle-message-error ? Theme.danger-text : Theme.muted;
+                            strong: true;
+                        }
+                        for item[index] in Diagnostics.items: VerticalLayout {
+                            if item.header != "": GroupLabel { text: item.header; }
+                            DiagLine {
+                                title: item.title;
+                                detail: item.detail;
+                                status: item.status;
+                                tone: item.tone;
+                            }
+                        }
+                    }
+                }
+            }
+            // About: the launcher's version and license, and the licenses of the software it ships.
+            if root.tab == 6 && About.viewing < 0: ScrollColumn {
+                vertical-stretch: 1;
+                min-height: 80px;
+                preferred-height: 80px;
+                VerticalLayout {
+                    spacing: 18px;
+                    alignment: start;
+                    Section {
+                        title: @tr("Generals Online launcher");
+                        KeyValue {
+                            compact: true;
+                            label: @tr("Version");
+                            value: About.version;
+                        }
+                        LicenseRow {
+                            name: @tr("License");
+                            detail: @tr("GNU General Public License, version 3");
+                            last: true;
+                            view => { About.view(0); }
+                        }
+                        Note {
+                            text: @tr("Generals Online is free software: you may share and change it under the GPL. It comes without any warranty.");
+                        }
+                        HorizontalLayout {
+                            alignment: Locale.rtl ? end : start;
+                            padding-top: 6px;
+                            GoButton {
+                                compact: true;
+                                kind: "ghost";
+                                text: @tr("Source code");
+                                clicked => { About.open-source(); }
+                            }
+                        }
+                    }
+                    Section {
+                        title: @tr("Third-party software");
+                        LicenseRow {
+                            name: "Epic Online Services SDK";
+                            detail: @tr("Epic Games, Inc. · for Easy Anti-Cheat and EOS P2P · third-party notices");
+                            view => { About.view(1); }
+                        }
+                        LicenseRow {
+                            name: "GameNetworkingSockets";
+                            detail: @tr("Valve Corporation · in the game client · BSD 3-Clause License");
+                            view => { About.view(2); }
+                        }
+                        LicenseRow {
+                            name: "IBM Plex Sans";
+                            detail: @tr("IBM Corp. · the interface typeface, with IBM Plex Sans Arabic · SIL Open Font License 1.1");
+                            view => { About.view(3); }
+                        }
+                        LicenseRow {
+                            name: "Lucide";
+                            detail: @tr("Lucide Icons and Contributors · ISC License");
+                            view => { About.view(4); }
+                        }
+                        LicenseRow {
+                            name: @tr("Rust packages");
+                            detail: @tr("{} open-source packages built into the launcher", About.packages);
+                            last: true;
+                            view => { About.view(5); }
+                        }
+                    }
+                    Note {
+                        text: @tr("Generals Online is not made or endorsed by Electronic Arts. Command & Conquer, Generals and Zero Hour are trademarks of Electronic Arts Inc.");
+                    }
+                }
+            }
+            // The text of one license. The lines are a list view, so only the visible ones are laid
+            // out (the Rust packages file has thousands). License texts are English, left to right.
+            if root.tab == 6 && About.viewing >= 0: VerticalLayout {
+                vertical-stretch: 1;
+                min-height: 80px;
+                preferred-height: 80px;
+                padding-bottom: 16px;
+                spacing: 10px;
+                if !Locale.rtl: HorizontalLayout {
+                    spacing: 16px;
+                    GoButton {
+                        compact: true;
+                        kind: "outline";
+                        icon: "arrow-left";
+                        text: @tr("Back to About");
+                        horizontal-stretch: 0;
+                        width: self.preferred-width;
+                        clicked => { About.viewing = -1; }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.about-names[About.viewing];
+                        color: Theme.text;
+                        font-size: 15px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        // value: a product name
+                        overflow: elide;
+                    }
+                }
+                if Locale.rtl: HorizontalLayout {
+                    spacing: 16px;
+                    Text {
+                        horizontal-stretch: 1;
+                        horizontal-alignment: right;
+                        text: root.about-names[About.viewing];
+                        color: Theme.text;
+                        font-size: 15px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        // value: a product name
+                        overflow: elide;
+                    }
+                    GoButton {
+                        compact: true;
+                        kind: "outline";
+                        icon: "arrow-left";
+                        text: @tr("Back to About");
+                        horizontal-stretch: 0;
+                        width: self.preferred-width;
+                        clicked => { About.viewing = -1; }
+                    }
+                }
+                about-box := Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: 4px;
+                    border-width: 1px;
+                    border-color: Theme.line.with-alpha(0.6);
+                    Autoscroller {
+                        area-x: about-list.absolute-position.x;
+                        area-y: about-list.absolute-position.y;
+                        area-width: about-list.width;
+                        area-height: about-list.height;
+                        viewport-height: about-list.content-height;
+                        viewport-y <=> about-list.content-y;
+                    }
+                    about-list := ListView {
+                        x: Locale.rtl ? Scrolling.strip : 12px;
+                        y: 8px;
+                        width: parent.width - 12px - Scrolling.strip;
+                        height: parent.height - 16px;
+                        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                        for line in About.lines: Text {
+                            text: line;
+                            color: Theme.text;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                            horizontal-alignment: left;
+                        }
+                    }
+                    ScrollBar {
+                        area-width: parent.width;
+                        area-height: parent.height;
+                        visible-height: about-list.visible-height;
+                        content-height: about-list.content-height;
+                        content-y <=> about-list.content-y;
+                    }
+                }
+            }
+            // Docked at the bottom of the content area. It takes no room while hidden.
+            if root.show-bar: ActionBar {
+                tab: root.tab;
+                prompt <=> root.prompt;
+                leave => { root.back(); }
+            }
+        }
+    }
+}

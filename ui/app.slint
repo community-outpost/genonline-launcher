@@ -1,0 +1,476 @@
+import { Theme } from "theme.slint";
+import { Locale } from "locale.slint";
+import { InstallerScreen } from "screens/installer.slint";
+import { LauncherScreen } from "screens/launcher.slint";
+import { GameRow, ReadyRow, DiagItem, GameFilesItem, PrefValues, TaskRow, LibraryRow, WorkbenchRow, NoteRow, FeedNote } from "types.slint";
+import { Diagnostics, GameFiles, ContentInfo, Folders, Prefs, About, Library, Reconcile, Components, UpdateBanner, Workbench } from "state.slint";
+import { Chrome } from "components/window.slint";
+import { Autoscroll } from "components/autoscroll.slint";
+import { RadarArt } from "components/radar.slint";
+import { Dialog, DialogButton } from "components/dialog.slint";
+
+// Keep open is the primary button because closing stops the task.
+component CloseTaskDialog inherits Dialog {
+    // The task is 1 for a client download, install, update or repair, 2 for a client folder move and 3 for a download that no launcher resumes.
+    in property <int> task;
+    callback close-anyway();
+
+    title: root.task == 2 ? @tr("A client folder move is running.") : @tr("A download is running.");
+    description: body.text;
+    stops: 2;
+    focused: close-button.has-focus ? 0 : keep.has-focus ? 1 : -1;
+    focus-stop(index) => {
+        if (index == 0) {
+            close-button.focus();
+        } else {
+            keep.focus();
+        }
+    }
+
+    body := Text {
+        text: root.task == 3 ? @tr("Close anyway? The download stops and does not continue by itself.") : @tr("Close anyway? It continues the next time you open the launcher.");
+        horizontal-alignment: Locale.start;
+        color: Theme.muted;
+        font-size: 15px;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: Locale.pack-end;
+        spacing: 10px;
+        close-button := DialogButton {
+            text: @tr("Close");
+            clicked => { root.close-anyway(); }
+        }
+        keep := DialogButton {
+            primary: true;
+            text: @tr("Keep open");
+            clicked => { root.close(); }
+        }
+    }
+}
+
+// Cancel is the primary button because an offline start was not what `--play` asked for.
+component PlayOfflineDialog inherits Dialog {
+    callback play-offline();
+
+    title: @tr("Online services unavailable");
+    description: body.text;
+    stops: 2;
+    focused: offline.has-focus ? 0 : cancel.has-focus ? 1 : -1;
+    focus-stop(index) => {
+        if (index == 0) {
+            offline.focus();
+        } else {
+            cancel.focus();
+        }
+    }
+
+    body := Text {
+        text: @tr("Start the game offline instead?");
+        horizontal-alignment: Locale.start;
+        color: Theme.muted;
+        font-size: 15px;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: Locale.pack-end;
+        spacing: 10px;
+        offline := DialogButton {
+            text: @tr("Play offline");
+            clicked => { root.play-offline(); }
+        }
+        cancel := DialogButton {
+            primary: true;
+            text: @tr("Cancel");
+            clicked => { root.close(); }
+        }
+    }
+}
+
+// Cancel leaves the settings alone, so Play does not start into a certain Easy Anti-Cheat failure.
+component CompatRepairDialog inherits Dialog {
+    in property <string> detail;
+    in property <string> error;
+    in property <bool> busy;
+    callback repair();
+
+    title: @tr("Compatibility settings for all users");
+    description: root.detail;
+    stops: 2;
+    focused: repair.has-focus ? 0 : cancel.has-focus ? 1 : -1;
+    focus-stop(index) => {
+        if (index == 0) {
+            repair.focus();
+        } else {
+            cancel.focus();
+        }
+    }
+
+    Text {
+        text: root.detail;
+        horizontal-alignment: Locale.start;
+        color: Theme.muted;
+        font-size: 15px;
+        wrap: word-wrap;
+    }
+    if root.error != "": Text {
+        text: root.error;
+        horizontal-alignment: Locale.start;
+        color: Theme.danger;
+        font-size: 14px;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: Locale.pack-end;
+        spacing: 10px;
+        repair := DialogButton {
+            primary: true;
+            text: root.busy ? @tr("Repairing…") : @tr("Repair (requires administrator)");
+            clicked => {
+                if (!root.busy) {
+                    root.repair();
+                }
+            }
+        }
+        cancel := DialogButton {
+            text: @tr("Cancel");
+            clicked => { root.close(); }
+        }
+    }
+}
+
+export { Theme, Locale, Chrome, GameRow, ReadyRow, DiagItem, GameFilesItem, PrefValues, TaskRow, LibraryRow, WorkbenchRow, NoteRow, FeedNote, Diagnostics, GameFiles, ContentInfo, Folders, Prefs, About, Library, Reconcile, Components, Autoscroll, Workbench, UpdateBanner, RadarArt }
+
+export component App inherits Window {
+    title: "Generals Online";
+    icon: @image-url("assets/generals-online-icon-256.png");
+    no-frame: true;
+    preferred-width: 1024px;
+    preferred-height: 576px;
+    min-width: 1024px;
+    min-height: 576px;
+    max-width: 1024px;
+    max-height: 576px;
+    background: Theme.ground;
+    // The frame probe serves `GENONLINE_LAUNCHER_FPS` on the software renderer, which has no rendering notifier.
+    // Reading animation-tick keeps the window redrawing, so the probe is off by default.
+    callback frame();
+    in property <bool> fps-probe: false;
+    private property <duration> frame-clock: root.fps-probe ? animation-tick() : 0ms;
+    changed frame-clock => { root.frame(); }
+    default-font-family: Theme.font;
+    default-font-size: 15px;
+
+    in-out property <int> stage: 0;
+    in-out property <int> language: 0;
+    in-out property <string> game-path;
+    in property <string> error-message;
+    in property <string> storage-note;
+    // Setup: the Windows display language, whose Welcome card is marked Detected.
+    in property <int> detected-language: -1;
+    in property <string> launcher-version;
+    // There is one row per game, in the order Generals then Zero Hour.
+    in property <[GameRow]> games;
+    // The Generals offer comes from `app_state::GENERALS_ENABLED`.
+    in property <bool> generals-offered: true;
+    in-out property <int> game-menu: -1;
+    // The card picked is 0 for Easy Anti-Cheat and 1 for Generals Online Anti-Cheat.
+    in-out property <int> setup-anticheat: -1;
+    in property <string> agreement-text;
+    in-out property <bool> agreement-accepted;
+    // Easy Anti-Cheat keeps the EOS P2P switch on.
+    in-out property <bool> setup-eos-p2p: true;
+    // The shortcut switches are on only for a fresh install.
+    in property <[ReadyRow]> ready-steps;
+    in property <bool> needs-admin;
+    in property <bool> offer-shortcuts: true;
+    in-out property <bool> desktop-shortcut: true;
+    in-out property <bool> start-menu-shortcut: true;
+    in-out property <bool> send-crash-reports: true;
+    // The install properties apply to stages 5 (Installing), 6 (Finished) and 7 (the failed install).
+    in property <float> install-fraction;
+    in property <string> install-item;
+    in property <string> install-detail;
+    in property <bool> install-cancelling;
+    in property <string> finished-lead;
+    in property <[string]> finished-chips;
+    in property <bool> finished-restart;
+    // The install still finishes when the INI fix fails.
+    in property <bool> finished-ini-failed;
+    // Setup still finishes when the runtime or Easy Anti-Cheat could not be installed.
+    in property <[string]> finished-notes;
+    // An empty install error means the administrator prompt was declined.
+    in property <string> install-error;
+    // The Live release text is `240117`, `Not installed` or `Not available`.
+    in property <string> release-text: "—";
+    // The Test release text is the release of its pointer in a readable form.
+    in property <string> test-release-text: "—";
+    // The tooltip shows the Test release id as published.
+    in property <string> test-release-full;
+    in property <[TaskRow]> tasks;
+    in property <float> tasks-progress: -1;
+    in-out property <bool> tasks-open;
+    in property <string> anticheat-value;
+    in property <bool> anticheat-warn;
+    in property <string> patch-value;
+    in property <bool> patch-warn;
+    in property <string> runtime-value;
+    in property <bool> runtime-warn;
+    in property <bool> has-test-client;
+    in property <bool> game-running;
+    in property <string> play-text;
+    in property <bool> can-play: true;
+    // The home state is 0 for online with stats, 1 for checking, 2 for unavailable and 3 for a game running.
+    in property <int> home-state: 1;
+    // The live pill has no counters, and an empty note hides it.
+    in property <string> home-note;
+    // The pill shows players and open lobbies only when stats are available.
+    in property <bool> has-stats;
+    in property <int> lobbies;
+    in property <string> lobbies-text;
+    in property <string> players-text;
+    // The network and anti-cheat tones are `green` or `tan`.
+    in property <string> net-detail;
+    in property <string> net-status;
+    in property <string> net-tone: "tan";
+    in property <string> eac-detail;
+    in property <string> eac-status;
+    in property <string> eac-tone: "tan";
+    in property <string> eac-action-text;
+    in property <bool> eac-action-enabled;
+    in property <string> eac-message;
+    in property <bool> eac-message-error;
+    // The progress fills the home's one status place and is hidden below 0.
+    in property <float> progress: -1;
+    // The play style is `play`, `go`, `stop` or `danger`.
+    in property <string> play-style: "play";
+    in property <bool> play-spinner;
+    in property <string> status-line;
+    // The status tone is `muted`, `tan` or `danger`.
+    in property <string> status-tone: "muted";
+    in property <string> status-link-text;
+    in property <bool> status-link-enabled;
+    in property <bool> options-enabled: true;
+    // The feature switch: off hides the header tab and the home card.
+    in property <bool> patch-notes-enabled: false;
+    in property <bool> patch-notes-available;
+    in property <string> patch-notes-release;
+    // The newest note of the website's feed (empty `url`: not loaded, the card keeps its link).
+    in property <FeedNote> feed-note;
+    callback open-feed-note(string);
+    // The launcher view is 0 for home and 1 for options, and the options tab runs from 0 for Gameplay to 6 for About.
+    in-out property <int> launcher-view: 0;
+    // The Workbench tab. An empty label hides it.
+    in property <string> workbench-tab: @tr("Workbench");
+    in-out property <int> options-tab: 1;
+    // Only screenshot fixtures set the question open in the Options action bar.
+    in-out property <int> options-prompt: 0;
+    // The running task a close asks about comes from `window_ui::close_task`, and 0 means none.
+    in-out property <int> close-task: 0;
+    callback close-anyway();
+    // `--play` found the online services unavailable and asks before it starts the game offline.
+    in-out property <bool> offline-prompt: false;
+    in-out property <bool> compat-prompt: false;
+    in property <string> compat-detail;
+    in property <string> compat-error;
+    in property <bool> compat-busy;
+    callback repair-compat();
+    callback play-offline();
+    in-out property <int> channel: 0;
+    // The rail game is 0 for Zero Hour and 1 for Generals, which is coming soon.
+    in-out property <int> game;
+    // Each game's background picture is picked at every start, from 0 to 2.
+    in property <int> zero-hour-art: 0;
+    in property <int> generals-art: 1;
+    callback advance();
+    callback go-back();
+    // Finish setup validates, persists the game folder and language, and opens the launcher.
+    callback create-profile();
+    // Cancel stops the install after the current item.
+    callback cancel-install();
+    callback retry-install();
+    callback open-launcher();
+    callback language-changed(int);
+    // The rail game is saved in `launcher-ui.json`.
+    callback game-changed(int);
+    callback browse-game(int);
+    callback game-toggled(int, bool);
+    callback use-found-game(int);
+    // The primary button can read Play, Update and play, Retry update or Restore installation.
+    callback play();
+    // The secondary action is Play offline while the server is unreachable, Cancel download, or Play anyway.
+    callback secondary-action();
+    callback open-patch-notes();
+    // The Help button in the header opens the community support link.
+    callback open-discord();
+    // The agreement links are 0 for the rules and 1 for the privacy policy.
+    callback open-agreement(int);
+    callback channel-changed(int);
+    // Opening the Options view refreshes the anti-cheat service state.
+    callback options-opened();
+    // The anti-cheat service is installed or repaired with elevation, and only on a user click.
+    callback eac-action();
+    callback status-link();
+
+    // The glow shows on the setup screens, because the home covers it.
+    Rectangle {
+        clip: true;
+        Rectangle {
+            x: Locale.end-x(-400px, self.width, parent.width);
+            y: -420px;
+            width: 1100px;
+            height: 1100px;
+            background: @radial-gradient(circle, Theme.tan.with-alpha(0.09) 0%, Theme.tan.with-alpha(0.04) 35%, transparent 70%);
+        }
+    }
+
+    if root.stage != 4: InstallerScreen {
+        stage <=> root.stage;
+        language <=> root.language;
+        error-message: root.error-message;
+        open-agreement(index) => { root.open-agreement(index); }
+        storage-note: root.storage-note;
+        detected-language: root.detected-language;
+        launcher-version: root.launcher-version;
+        games: root.games;
+        generals-offered: root.generals-offered;
+        game-menu <=> root.game-menu;
+        setup-anticheat <=> root.setup-anticheat;
+        agreement-text: root.agreement-text;
+        agreement-accepted <=> root.agreement-accepted;
+        setup-eos-p2p <=> root.setup-eos-p2p;
+        ready-steps: root.ready-steps;
+        needs-admin: root.needs-admin;
+        offer-shortcuts: root.offer-shortcuts;
+        desktop-shortcut <=> root.desktop-shortcut;
+        start-menu-shortcut <=> root.start-menu-shortcut;
+        send-crash-reports <=> root.send-crash-reports;
+        install-fraction: root.install-fraction;
+        install-item: root.install-item;
+        install-detail: root.install-detail;
+        install-cancelling: root.install-cancelling;
+        finished-lead: root.finished-lead;
+        finished-chips: root.finished-chips;
+        finished-restart: root.finished-restart;
+        finished-ini-failed: root.finished-ini-failed;
+        finished-notes: root.finished-notes;
+        install-error: root.install-error;
+        cancel-install => { root.cancel-install(); }
+        retry-install => { root.retry-install(); }
+        open-launcher => { root.open-launcher(); }
+        advance => { root.advance(); }
+        go-back => { root.go-back(); }
+        create-profile => { root.create-profile(); }
+        language-changed(index) => { root.language-changed(index); }
+        browse-game(index) => { root.browse-game(index); }
+        game-toggled(index, on) => { root.game-toggled(index, on); }
+        use-found-game(index) => { root.use-found-game(index); }
+    }
+    if root.stage == 4: LauncherScreen {
+        game-path: root.game-path;
+        language <=> root.language;
+        language-changed(index) => { root.language-changed(index); }
+        storage-note: root.storage-note;
+        release-text: root.release-text;
+        test-release-text: root.test-release-text;
+        test-release-full: root.test-release-full;
+        tasks: root.tasks;
+        tasks-progress: root.tasks-progress;
+        tasks-open <=> root.tasks-open;
+        anticheat-value: root.anticheat-value;
+        anticheat-warn: root.anticheat-warn;
+        patch-value: root.patch-value;
+        patch-warn: root.patch-warn;
+        runtime-value: root.runtime-value;
+        runtime-warn: root.runtime-warn;
+        has-test-client: root.has-test-client;
+        game-running: root.game-running;
+        play-text: root.play-text;
+        can-play: root.can-play;
+        home-state: root.home-state;
+        home-note: root.home-note;
+        has-stats: root.has-stats;
+        lobbies: root.lobbies;
+        lobbies-text: root.lobbies-text;
+        players-text: root.players-text;
+        net-detail: root.net-detail;
+        net-status: root.net-status;
+        net-tone: root.net-tone;
+        eac-detail: root.eac-detail;
+        eac-status: root.eac-status;
+        eac-tone: root.eac-tone;
+        eac-action-text: root.eac-action-text;
+        eac-action-enabled: root.eac-action-enabled;
+        eac-message: root.eac-message;
+        eac-message-error: root.eac-message-error;
+        progress: root.progress;
+        play-style: root.play-style;
+        play-spinner: root.play-spinner;
+        status-line: root.status-line;
+        status-tone: root.status-tone;
+        status-link-text: root.status-link-text;
+        status-link-enabled: root.status-link-enabled;
+        options-enabled: root.options-enabled;
+        generals-offered: root.generals-offered;
+        patch-notes-enabled: root.patch-notes-enabled;
+        patch-notes-available: root.patch-notes-available;
+        patch-notes-release: root.patch-notes-release;
+        feed-note: root.feed-note;
+        launcher-view <=> root.launcher-view;
+        workbench-tab: root.workbench-tab;
+        options-tab <=> root.options-tab;
+        options-prompt <=> root.options-prompt;
+        channel <=> root.channel;
+        game <=> root.game;
+        zero-hour-art: root.zero-hour-art;
+        generals-art: root.generals-art;
+        game-changed(index) => { root.game-changed(index); }
+        play => { root.play(); }
+        secondary-action => { root.secondary-action(); }
+        open-patch-notes => { root.open-patch-notes(); }
+        open-feed-note(url) => { root.open-feed-note(url); }
+        open-discord => { root.open-discord(); }
+        channel-changed(index) => { root.channel-changed(index); }
+        options-opened => { root.options-opened(); }
+        eac-action => { root.eac-action(); }
+        status-link => { root.status-link(); }
+    }
+
+    if root.close-task != 0: CloseTaskDialog {
+        width: root.width;
+        height: root.height;
+        task: root.close-task;
+        close => { root.close-task = 0; }
+        close-anyway => { root.close-anyway(); }
+    }
+
+    if root.compat-prompt: CompatRepairDialog {
+        width: root.width;
+        height: root.height;
+        panel-width: 560px;
+        detail: root.compat-detail;
+        error: root.compat-error;
+        busy: root.compat-busy;
+        close => {
+            if (!root.compat-busy) {
+                root.compat-prompt = false;
+            }
+        }
+        repair => { root.repair-compat(); }
+    }
+
+    if root.offline-prompt: PlayOfflineDialog {
+        width: root.width;
+        height: root.height;
+        close => { root.offline-prompt = false; }
+        play-offline => {
+            root.offline-prompt = false;
+            root.play-offline();
+        }
+    }
+
+    // Slint takes the cursor of the topmost item under the pointer, so this area overrides the rows' cursors until the release.
+    if Autoscroll.active: autoscroll-cursor := TouchArea {
+        mouse-cursor: Autoscroll.step == 0px ? MouseCursor.move : MouseCursor.ns-resize;
+    }
+}
