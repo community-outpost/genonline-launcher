@@ -184,13 +184,13 @@ mod tests {
         assert!(on.easy_anticheat && !on.eac_unavailable);
         for anticheat in ["", "genonline_anticheat"] {
             let off = plan_game_launch(&game_inputs(&fx, anticheat, &[], &[])).unwrap();
-            assert_eq!(off.exe_path, fx.folder.join("genonline_zerohour.exe"));
+            assert_eq!(off.exe_path, fx.folder.join(Game::ZeroHour.client_exe()));
             assert!(!off.easy_anticheat && !off.eac_unavailable);
         }
         let mut offline = game_inputs(&fx, "genonline_eos", &[], &[]);
         offline.offline = true;
         let plan = plan_game_launch(&offline).unwrap();
-        assert_eq!(plan.exe_name, "genonline_zerohour.exe");
+        assert_eq!(plan.exe_name, Game::ZeroHour.client_exe());
         assert!(!plan.eac_unavailable);
     }
 
@@ -201,7 +201,7 @@ mod tests {
         inputs.eac_installed = false;
         inputs.pending_restart = Some("EasyAntiCheat".into());
         let plan = plan_game_launch(&inputs).unwrap();
-        assert_eq!(plan.exe_name, "genonline_zerohour.exe");
+        assert_eq!(plan.exe_name, Game::ZeroHour.client_exe());
         assert!(plan.eac_unavailable && !plan.easy_anticheat);
     }
 
@@ -246,12 +246,12 @@ mod tests {
         let mut inputs = game_inputs(&fx, "", &[], &[]);
         inputs.game = Game::Generals;
         let plan = plan_game_launch(&inputs).unwrap();
-        assert_eq!(plan.exe_path, fx.folder.join("genonline_generals.exe"));
+        assert_eq!(plan.exe_path, fx.folder.join(Game::Generals.client_exe()));
         // The Zero Hour client is not in this folder.
         inputs.game = Game::ZeroHour;
         assert!(matches!(
             plan_game_launch(&inputs),
-            Err(LaunchError::ExecutableMissing(name)) if name == "genonline_zerohour.exe"
+            Err(LaunchError::ExecutableMissing(name)) if name == Game::ZeroHour.client_exe()
         ));
     }
 

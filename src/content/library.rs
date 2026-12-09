@@ -1263,7 +1263,7 @@ mod tests {
     fn client_folder(root: &Path) -> PathBuf {
         let client = root.join("versions").join("genonline_zerohour@2026.11.0");
         fs::create_dir_all(client.join("data")).unwrap();
-        fs::write(client.join("genonline_zerohour.exe"), b"MZ").unwrap();
+        fs::write(client.join(Game::ZeroHour.client_exe()), b"MZ").unwrap();
         fs::write(client.join("genonline_zerohour_protected.exe"), b"MZ").unwrap();
         fs::write(
             client.join("data").join("genonline_zerohour@2026.11.0.gpk"),
@@ -1305,7 +1305,7 @@ mod tests {
             options,
         )
         .unwrap();
-        assert_eq!(plan.exe_path, client.join("genonline_zerohour.exe"));
+        assert_eq!(plan.exe_path, client.join(Game::ZeroHour.client_exe()));
         assert!(!plan.easy_anticheat && plan.offline);
         assert_eq!(plan.working_dir, retail);
         let args: Vec<String> = plan

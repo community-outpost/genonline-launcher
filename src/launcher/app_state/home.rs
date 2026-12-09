@@ -291,7 +291,7 @@ mod tests {
         fs::create_dir_all(&plugin).unwrap();
         fs::create_dir_all(client.join("EasyAntiCheat")).unwrap();
         for file in [
-            client.join("genonline_zerohour.exe"),
+            client.join(Game::ZeroHour.client_exe()),
             client.join("genonline_zerohour_protected.exe"),
             client
                 .join("EasyAntiCheat")
@@ -341,7 +341,7 @@ mod tests {
             )
         );
         // No v2 client installed yet: the retail folder.
-        fs::remove_file(client.join("genonline_zerohour.exe")).unwrap();
+        fs::remove_file(client.join(Game::ZeroHour.client_exe())).unwrap();
         assert_eq!(
             anticheat_folder(&paths, Game::ZeroHour, game.path(), Channel::Test),
             game.path()

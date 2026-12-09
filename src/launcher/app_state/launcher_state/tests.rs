@@ -125,7 +125,7 @@ fn a_launch_after_options_ini_changed_passes_the_new_resolution() {
     let paths = AppPaths::with_data_dir(scratch.path());
     let client = paths.local_root().join("zerohour").join("live");
     fs::create_dir_all(&client).unwrap();
-    fs::write(client.join("genonline_zerohour.exe"), "inert").unwrap();
+    fs::write(client.join(Game::ZeroHour.client_exe()), "inert").unwrap();
     fs::create_dir_all(paths.documents_data()).unwrap();
     fs::write(paths.options_ini(), "Resolution = 1600 900\r\n").unwrap();
     let mut state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
@@ -159,11 +159,11 @@ fn play_starts_the_client_of_the_game_folder_when_one_is_installed() {
     let paths = AppPaths::with_data_dir(scratch.path());
     let client = paths.local_root().join("zerohour").join("live");
     fs::create_dir_all(&client).unwrap();
-    fs::write(client.join("genonline_zerohour.exe"), "inert").unwrap();
+    fs::write(client.join(Game::ZeroHour.client_exe()), "inert").unwrap();
     let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
     let plan = state.plan_route(&paths, &[], false, true).unwrap();
-    assert_eq!(plan.exe_name, "genonline_zerohour.exe");
-    assert_eq!(plan.exe_path, client.join("genonline_zerohour.exe"));
+    assert_eq!(plan.exe_name, Game::ZeroHour.client_exe());
+    assert_eq!(plan.exe_path, client.join(Game::ZeroHour.client_exe()));
     assert_eq!(plan.working_dir, game.path());
     assert!(plan.args.iter().any(|a| a == game.path().as_os_str()));
     assert!(!plan.args.iter().any(|a| a == "-packs"));
@@ -180,10 +180,10 @@ fn the_troubleshooting_target_is_the_client_play_runs_for_each_game_and_channel(
     let mut state = LauncherState::load(&paths, zero_hour.path().to_path_buf(), &[]);
     state.generals_dir = generals.path().to_path_buf();
     state.delivery = true;
-    let install = |game: &str, channel: &str| {
-        let folder = paths.local_root().join(game).join(channel);
+    let install = |game: Game, channel: &str| {
+        let folder = paths.local_root().join(game.machine_name()).join(channel);
         fs::create_dir_all(&folder).unwrap();
-        fs::write(folder.join(format!("genonline_{game}.exe")), "inert").unwrap();
+        fs::write(folder.join(game.client_exe()), "inert").unwrap();
         folder
     };
 
@@ -191,14 +191,14 @@ fn the_troubleshooting_target_is_the_client_play_runs_for_each_game_and_channel(
     assert_eq!(state.new_client_folder(&paths), None);
     assert_eq!(
         state.play_client_exe(&paths),
-        zero_hour.path().join("genonline_zerohour.exe")
+        zero_hour.path().join(Game::ZeroHour.client_exe())
     );
     assert_eq!(state.play_client_release(&paths), None);
     state.game = Game::Generals;
     assert_eq!(state.new_client_folder(&paths), None);
     assert_eq!(
         state.play_client_exe(&paths),
-        generals.path().join("genonline_generals.exe")
+        generals.path().join(Game::Generals.client_exe())
     );
 
     // Test without a new client: nothing to repair for either game.
@@ -208,12 +208,12 @@ fn the_troubleshooting_target_is_the_client_play_runs_for_each_game_and_channel(
     assert_eq!(state.new_client_folder(&paths), None);
 
     // Test with new clients: each game repairs its own client folder.
-    let zh_test = install("zerohour", "test");
-    let generals_test = install("generals", "test");
+    let zh_test = install(Game::ZeroHour, "test");
+    let generals_test = install(Game::Generals, "test");
     assert_eq!(state.new_client_folder(&paths), Some(zh_test.clone()));
     assert_eq!(
         state.play_client_exe(&paths),
-        zh_test.join("genonline_zerohour.exe")
+        zh_test.join(Game::ZeroHour.client_exe())
     );
     state.game = Game::Generals;
     assert_eq!(state.new_client_folder(&paths), Some(generals_test));
@@ -241,7 +241,7 @@ fn the_troubleshooting_target_is_the_client_play_runs_for_each_game_and_channel(
     state.set_use_test_client(&paths, false).unwrap();
     state.new_on_live = vec![Game::ZeroHour, Game::Generals];
     assert_eq!(state.new_client_folder(&paths), None);
-    let generals_live = install("generals", "live");
+    let generals_live = install(Game::Generals, "live");
     assert_eq!(state.new_client_folder(&paths), Some(generals_live));
     state.game = Game::ZeroHour;
     assert_eq!(state.new_client_folder(&paths), None);
@@ -249,9 +249,9 @@ fn the_troubleshooting_target_is_the_client_play_runs_for_each_game_and_channel(
     // Without delivery a client found in the game folder is the one that plays.
     state.delivery = false;
     state.new_on_live.clear();
-    let zh_live = install("zerohour", "live");
+    let zh_live = install(Game::ZeroHour, "live");
     assert_eq!(state.new_client_folder(&paths), Some(zh_live.clone()));
-    fs::remove_file(zh_live.join("genonline_zerohour.exe")).unwrap();
+    fs::remove_file(zh_live.join(Game::ZeroHour.client_exe())).unwrap();
     assert_eq!(state.new_client_folder(&paths), None);
 }
 
@@ -273,7 +273,7 @@ fn with_delivery_a_channel_plays_only_the_client_its_pointer_publishes() {
     // A new client left in the game folder from the test channel does not run on live.
     let client = paths.local_root().join("zerohour").join("test");
     fs::create_dir_all(&client).unwrap();
-    fs::write(client.join("genonline_zerohour.exe"), "inert").unwrap();
+    fs::write(client.join(Game::ZeroHour.client_exe()), "inert").unwrap();
     assert!(matches!(
         state.plan_route(&paths, &[], false, true),
         Err(LaunchError::ExecutableMissing(_))
@@ -302,7 +302,7 @@ fn with_delivery_a_channel_plays_only_the_client_its_pointer_publishes() {
     assert!(!state.can_install_client(&paths));
     assert_eq!(
         state.plan_route(&paths, &[], false, true).unwrap().exe_name,
-        "genonline_zerohour.exe"
+        Game::ZeroHour.client_exe()
     );
     // On test the new client's game folder is the one whose Easy Anti-Cheat counts.
     assert_eq!(state.anticheat_folder(&paths), client);
@@ -317,18 +317,18 @@ fn with_delivery_a_channel_plays_only_the_client_its_pointer_publishes() {
     assert!(state.can_install_client(&paths));
     let live = paths.local_root().join("zerohour").join("live");
     fs::create_dir_all(&live).unwrap();
-    fs::write(live.join("genonline_zerohour.exe"), "inert").unwrap();
+    fs::write(live.join(Game::ZeroHour.client_exe()), "inert").unwrap();
     assert!(state.can_update_client(&paths) && !state.can_install_client(&paths));
     assert_eq!(
         state.plan_route(&paths, &[], false, true).unwrap().exe_name,
-        "genonline_zerohour.exe"
+        Game::ZeroHour.client_exe()
     );
     state.game = Game::Generals;
     assert!(!state.follows_new_client(), "Generals has no live pointer");
     state.game = Game::ZeroHour;
     state.new_on_live.clear();
     state.set_use_test_client(&paths, true).unwrap();
-    fs::remove_file(client.join("genonline_zerohour.exe")).unwrap();
+    fs::remove_file(client.join(Game::ZeroHour.client_exe())).unwrap();
     assert!(!state.can_update_client(&paths));
     assert!(!state.client_installed(&paths));
     assert!(state.can_install_client(&paths));
@@ -349,7 +349,7 @@ fn play_writes_the_environment_of_the_selected_client() {
     let paths = AppPaths::with_data_dir(scratch.path());
     let client = paths.local_root().join("zerohour").join("live");
     fs::create_dir_all(&client).unwrap();
-    fs::write(client.join("genonline_zerohour.exe"), "inert").unwrap();
+    fs::write(client.join(Game::ZeroHour.client_exe()), "inert").unwrap();
     let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
     state.write_client_settings(&paths);
     let text = fs::read_to_string(paths.client_json()).unwrap();
@@ -380,14 +380,14 @@ fn generals_plays_its_own_client_and_never_the_zero_hour_pipeline() {
     assert_eq!(state.game_dir, zero_hour.path());
     assert!(matches!(
         state.plan_route(&paths, &[], false, true),
-        Err(LaunchError::ExecutableMissing(name)) if name == "genonline_generals.exe"
+        Err(LaunchError::ExecutableMissing(name)) if name == Game::Generals.client_exe()
     ));
 
     let client = paths.local_root().join("generals").join("live");
     fs::create_dir_all(&client).unwrap();
-    fs::write(client.join("genonline_generals.exe"), "inert").unwrap();
+    fs::write(client.join(Game::Generals.client_exe()), "inert").unwrap();
     let plan = state.plan_route(&paths, &[], false, true).unwrap();
-    assert_eq!(plan.exe_name, "genonline_generals.exe");
+    assert_eq!(plan.exe_name, Game::Generals.client_exe());
     assert_eq!(plan.working_dir, generals.path());
 }
 
@@ -402,7 +402,7 @@ fn a_game_without_its_client_cannot_be_played() {
     assert!(!state.client_installed(&paths));
     let client = paths.local_root().join("generals").join("live");
     fs::create_dir_all(&client).unwrap();
-    fs::write(client.join("genonline_generals.exe"), "inert").unwrap();
+    fs::write(client.join(Game::Generals.client_exe()), "inert").unwrap();
     state.generals_dir = scratch.path().join("retail");
     assert!(state.client_installed(&paths));
 }
@@ -426,7 +426,7 @@ fn play_without_the_game_executable_reports_it() {
     let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
     assert!(matches!(
         state.plan_route(&paths, &[], false, true),
-        Err(LaunchError::ExecutableMissing(name)) if name == "genonline_zerohour.exe"
+        Err(LaunchError::ExecutableMissing(name)) if name == Game::ZeroHour.client_exe()
     ));
 }
 
@@ -437,13 +437,13 @@ fn play_respects_eac_settings_and_restart_marker() {
     let paths = AppPaths::with_data_dir(scratch.path());
     let client = paths.local_root().join("zerohour").join("live");
     fs::create_dir_all(&client).unwrap();
-    fs::write(client.join("genonline_zerohour.exe"), "x").unwrap();
+    fs::write(client.join(Game::ZeroHour.client_exe()), "x").unwrap();
     fs::write(client.join("genonline_zerohour_protected.exe"), "x").unwrap();
     let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
     // No chosen anti-cheat: the plain client.
     assert_eq!(
         state.plan_route(&paths, &[], false, true).unwrap().exe_name,
-        "genonline_zerohour.exe"
+        Game::ZeroHour.client_exe()
     );
     crate::settings::client::save_client_anticheat(&paths.client_json(), "easyanticheat").unwrap();
     assert_eq!(
@@ -452,7 +452,7 @@ fn play_respects_eac_settings_and_restart_marker() {
     );
     assert_eq!(
         state.plan_route(&paths, &[], true, true).unwrap().exe_name,
-        "genonline_zerohour.exe"
+        Game::ZeroHour.client_exe()
     );
     // A restart marker written during the current boot blocks EAC play.
     restart::mark_required(
@@ -477,7 +477,7 @@ fn profile_fixture() -> (tempfile::TempDir, AppPaths, LauncherState, PathBuf, Pa
     let root = paths.local_root().join("zerohour");
     let client = root.join("live");
     fs::create_dir_all(client.join("data")).unwrap();
-    fs::write(client.join("genonline_zerohour.exe"), "inert").unwrap();
+    fs::write(client.join(Game::ZeroHour.client_exe()), "inert").unwrap();
     fs::write(
         client.join("data").join("genonline_zerohour@2026.11.0.gpk"),
         "baseline",
@@ -898,7 +898,7 @@ fn a_test_channel_without_a_pointer_offers_and_plays_nothing() {
     state.set_use_test_client(&paths, true).unwrap();
     let client = paths.local_root().join("zerohour").join("test");
     fs::create_dir_all(&client).unwrap();
-    fs::write(client.join("genonline_zerohour.exe"), "inert").unwrap();
+    fs::write(client.join(Game::ZeroHour.client_exe()), "inert").unwrap();
     assert!(state.test_channel_offered() && state.client_installed(&paths));
 
     // The installed client stays unplayed while no pointer exists.
