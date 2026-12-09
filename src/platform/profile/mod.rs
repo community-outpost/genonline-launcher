@@ -1,0 +1,26 @@
+//! The platform profiles: which adapter serves each port. The target OS is checked only here.
+//! Every port of [`Profile`] has its `Null` adapter unless the profile sets its own.
+
+mod root;
+
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(windows)]
+mod windows;
+
+pub use root::Root;
+
+use crate::platform::folder_provider::{FolderProvider, NullFolderProvider};
+
+pub trait Profile {
+    fn folder_provider() -> impl FolderProvider {
+        NullFolderProvider
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub type Active = macos::Macos;
+#[cfg(windows)]
+pub type Active = windows::Windows;
+#[cfg(not(any(windows, target_os = "macos")))]
+pub type Active = Root;
