@@ -17,7 +17,10 @@ use super::{
 };
 use crate::{
     anticheat::restart,
-    game::{inventory, paths::AppPaths},
+    game::{
+        inventory,
+        paths::{AppPaths, installed_exe_name},
+    },
     platform::vcruntime::{self, RuntimeAction, RuntimeOutcome},
     settings::config::{GameRuntime, UpdaterSettings},
     testutil::{Reply, Server, zip_bytes},
@@ -130,7 +133,7 @@ fn package() -> Vec<u8> {
 fn stage(fx: &Fixture, zip: &[u8]) -> PathBuf {
     let staging = fx.temp.join("genonline-240117-test");
     fs::create_dir_all(staging.join("helper")).unwrap();
-    fs::write(staging.join("helper").join(helper::HELPER_EXE), b"helper").unwrap();
+    fs::write(staging.join("helper").join(installed_exe_name()), b"helper").unwrap();
     let archive = staging.join("package.zip");
     fs::write(&archive, zip).unwrap();
     extract::extract_safely(&archive, &staging.join("payload"), &Cancel::new()).unwrap();
@@ -970,7 +973,7 @@ async fn a_failed_apply_reports_the_rollback_to_the_relaunched_launcher() {
     let staging = stage(&fx, &package());
     let before = tree(&fx);
     let system = FakeSystem::default();
-    *system.exe.lock().unwrap() = Some(staging.join("helper").join(helper::HELPER_EXE));
+    *system.exe.lock().unwrap() = Some(staging.join("helper").join(installed_exe_name()));
     let data_dir = fx.dir.path().join("data");
     let args = helper::apply_arguments(
         &request(&fx, &staging, false),
@@ -1003,7 +1006,7 @@ fn tracked_setup_returns_3010_when_eac_needs_a_restart() {
         },
         ..FakeSystem::default()
     };
-    *system.exe.lock().unwrap() = Some(staging.join("helper").join(helper::HELPER_EXE));
+    *system.exe.lock().unwrap() = Some(staging.join("helper").join(installed_exe_name()));
     let mut req = request(&fx, &staging, true);
     req.mode = Mode::Tracked;
     let args: Vec<OsString> = vec![
@@ -1050,7 +1053,7 @@ fn update_with_runtime(
         },
         ..FakeSystem::default()
     };
-    *system.exe.lock().unwrap() = Some(staging.join("helper").join(helper::HELPER_EXE));
+    *system.exe.lock().unwrap() = Some(staging.join("helper").join(installed_exe_name()));
     let args = helper::apply_arguments_with_runtime(
         &request(fx, staging, false),
         Path::new("genonline_launcher.exe"),
@@ -1195,7 +1198,7 @@ fn an_update_without_a_runtime_action_never_runs_one() {
     // Even a staged installer is ignored without the explicit argument.
     stage_runtime(&staging, RUNTIME_BYTES);
     let system = FakeSystem::default();
-    *system.exe.lock().unwrap() = Some(staging.join("helper").join(helper::HELPER_EXE));
+    *system.exe.lock().unwrap() = Some(staging.join("helper").join(installed_exe_name()));
     let args = helper::apply_arguments(
         &request(&fx, &staging, false),
         Path::new("genonline_launcher.exe"),
@@ -1215,7 +1218,7 @@ fn an_update_without_a_runtime_action_never_runs_one() {
 fn runtime_staging(fx: &Fixture, bytes: &[u8]) -> PathBuf {
     let staging = fx.temp.join("genonline-runtime-test");
     fs::create_dir_all(staging.join("helper")).unwrap();
-    fs::write(staging.join("helper").join(helper::HELPER_EXE), b"helper").unwrap();
+    fs::write(staging.join("helper").join(installed_exe_name()), b"helper").unwrap();
     stage_runtime(&staging, bytes);
     staging
 }
@@ -1248,7 +1251,7 @@ fn run_runtime_only(
 }
 
 fn helper_in(staging: &Path) -> Option<PathBuf> {
-    Some(staging.join("helper").join(helper::HELPER_EXE))
+    Some(staging.join("helper").join(installed_exe_name()))
 }
 
 #[test]

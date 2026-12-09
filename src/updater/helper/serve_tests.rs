@@ -1,10 +1,11 @@
 use super::{
-    EAC_DIR, EAC_SETUP, EXIT_FAILED, EXIT_OK, HELPER_EXE, HelperSystem, Job, SystemHelper, execute,
+    EAC_DIR, EAC_SETUP, EXIT_FAILED, EXIT_OK, HelperSystem, Job, SystemHelper, execute,
     fixtures::{JobSystem, job_staging},
     jobs::JOBS_RESULT_FILE,
     parse, serve_jobs_arguments,
 };
 use crate::{
+    game::paths::installed_exe_name,
     settings::config::UpdaterSettings,
     updater::runtime::{self as vc},
 };
@@ -116,7 +117,8 @@ fn serve_refuses_a_launcher_whose_exe_is_not_the_helpers_original() {
     // The real check compares the bytes of both exes.
     let own = std::env::current_exe().unwrap();
     assert!(SystemHelper::new().is_launcher_image(&own));
-    assert!(!SystemHelper::new().is_launcher_image(&staging.join("helper").join(HELPER_EXE)));
+    let helper = staging.join("helper").join(installed_exe_name());
+    assert!(!SystemHelper::new().is_launcher_image(&helper));
 }
 
 #[test]

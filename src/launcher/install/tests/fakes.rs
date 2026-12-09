@@ -2,7 +2,7 @@ use crate::{
     game::{
         detect::{Candidate, Origin},
         legacy,
-        paths::AppPaths,
+        paths::{AppPaths, installed_exe_name},
     },
     launcher::{
         app_state::{AntiCheat, Game, GameSetup, ReadyChoices, Session, Stage},
@@ -41,7 +41,7 @@ pub(super) struct FakeShortcuts {
 
 impl ShortcutWriter for FakeShortcuts {
     fn write(&self, place: Place, target: &Path) -> io::Result<PathBuf> {
-        assert!(target.ends_with("genonline_launcher.exe"));
+        assert!(target.ends_with(installed_exe_name()));
         if self.fail == Some(place) {
             return Err(io::Error::other("the shortcut folder is read-only"));
         }
@@ -72,7 +72,7 @@ impl ShortcutWriter for FakeShortcuts {
     }
 
     fn write_at(&self, link: &Path, target: &Path) -> io::Result<()> {
-        assert!(target.ends_with("genonline_launcher.exe"));
+        assert!(target.ends_with(installed_exe_name()));
         assert!(link.exists(), "only an existing link is rewritten");
         if self.fail_at.as_deref() == Some(link) {
             return Err(io::Error::other("the shortcut is read-only"));

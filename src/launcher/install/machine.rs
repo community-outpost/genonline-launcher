@@ -4,7 +4,10 @@ use super::{
 };
 use crate::{
     anticheat::eac::EacLocations,
-    game::{legacy, paths::AppPaths},
+    game::{
+        legacy,
+        paths::{AppPaths, installed_exe_name},
+    },
     launcher::{
         app_state::{self, Game},
         uninstall::EntryStore,
@@ -52,7 +55,7 @@ impl SystemInstall {
         let failed = |error: &dyn std::fmt::Display| Elevation::Failed(error.to_string());
         let helper_dir = staging.join("helper");
         fs::create_dir_all(&helper_dir).map_err(|e| failed(&e))?;
-        let helper_exe = helper_dir.join(helper::HELPER_EXE);
+        let helper_exe = helper_dir.join(installed_exe_name());
         fs::copy(&self.current_exe, &helper_exe).map_err(|e| failed(&e))?;
         let pipe = jobpipe::new_pipe_name().map_err(|e| failed(&e))?;
         let args = helper::serve_jobs_arguments(
@@ -262,7 +265,7 @@ pub fn run_jobs_elevated(
     let run = || {
         let helper_dir = staging.join("helper");
         fs::create_dir_all(&helper_dir).map_err(|e| failed(&e))?;
-        let helper_exe = helper_dir.join(helper::HELPER_EXE);
+        let helper_exe = helper_dir.join(installed_exe_name());
         fs::copy(current_exe, &helper_exe).map_err(|e| failed(&e))?;
         helper::write_jobs(&staging, jobs).map_err(|e| failed(&e))?;
         let args = helper::apply_jobs_arguments(&staging, paths.override_root());
@@ -344,7 +347,7 @@ mod tests {
             let Ok(HelperCommand::ApplyJobs { staging, .. }) = helper::parse(args) else {
                 panic!("not a jobs run");
             };
-            assert!(staging.join("helper").join(helper::HELPER_EXE).is_file());
+            assert!(staging.join("helper").join(installed_exe_name()).is_file());
             (self.0)(&staging)
         }
     }

@@ -203,6 +203,7 @@ pub fn apply(
 mod tests {
     use super::*;
     use crate::{
+        game::paths::installed_exe_name,
         testutil::zip_bytes,
         updater::{
             Cancel,
@@ -378,7 +379,7 @@ mod tests {
         fs::create_dir_all(paths.documents_data()).unwrap();
         let staging = super::super::prepare::new_staging(&paths.temp_root());
         fs::create_dir_all(staging.join("helper")).unwrap();
-        fs::write(staging.join("helper").join(helper::HELPER_EXE), b"helper").unwrap();
+        fs::write(staging.join("helper").join(installed_exe_name()), b"helper").unwrap();
         let archive = staging.join("package.zip");
         fs::write(
             &archive,

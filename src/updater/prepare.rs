@@ -7,7 +7,7 @@ use super::{
     apply::{ApplyRequest, Mode},
     diskspace::{self, FreeSpace, SystemFreeSpace},
     extract,
-    helper::{self, Elevator, HELPER_EXE},
+    helper::{self, Elevator},
     plan,
     runtime::{self, RuntimePackage},
 };
@@ -378,7 +378,7 @@ fn discard_other_partials(temp_root: &Path, keep: &Path) {
 fn copy_helper(staging: &Path, current_exe: &Path) -> Result<PathBuf, UpdateError> {
     let helper_dir = staging.join("helper");
     fs::create_dir_all(&helper_dir)?;
-    let helper = helper_dir.join(HELPER_EXE);
+    let helper = helper_dir.join(crate::game::paths::installed_exe_name());
     fs::copy(current_exe, &helper)?;
     Ok(helper)
 }

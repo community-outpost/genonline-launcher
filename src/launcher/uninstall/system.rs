@@ -87,7 +87,7 @@ pub fn run(raw_args: &[OsString]) -> i32 {
 
 fn hand_over(exe: &Path, raw_args: &[OsString], args: &Args, paths: &AppPaths) -> i32 {
     let work = std::env::temp_dir().join(format!("{WORK_PREFIX}{}", fsutil::unique_token()));
-    let copy = work.join(crate::game::paths::INSTALLED_EXE);
+    let copy = work.join(crate::game::paths::installed_exe_name());
     // `create_dir`, not `create_dir_all`: a folder that already exists (planted under this
     // name) is refused instead of reused.
     let started = fs::create_dir(&work)
