@@ -203,7 +203,9 @@ pub fn rows(result: Option<&DiagnosticsResult>, names: &[String], language: Lang
         tr!(language, "Compatibility settings"),
         &r.compatibility_settings,
     );
-    b.check(tr!(language, "Visual C++ runtime"), &r.visual_cpp_runtime);
+    if let Some(runtime) = &r.visual_cpp_runtime {
+        b.check(tr!(language, "Visual C++ runtime"), runtime);
+    }
 
     b.group(tr!(language, "INTERNET"));
     if r.geo_success {
@@ -395,7 +397,7 @@ mod tests {
             operating_system: CheckResult::passed("Windows"),
             path_compatibility: CheckResult::passed("Compatible path"),
             compatibility_settings: CheckResult::passed("No harmful settings"),
-            visual_cpp_runtime: CheckResult::passed("Installed"),
+            visual_cpp_runtime: Some(CheckResult::passed("Installed")),
             dns_success: true,
             dns_addresses: "1.2.3.4".into(),
             cloudflare_success: true,

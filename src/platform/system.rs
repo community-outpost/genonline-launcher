@@ -1,8 +1,10 @@
 //! `SystemInfo` sits behind a trait so tests never read the machine.
 
 use crate::platform::{
+    client_runtime::ClientRuntime,
+    profile::{self, Profile},
     registry::{self, Hive, View},
-    vcruntime::{self, RuntimeStatus, RuntimeVersion},
+    vcruntime::{RuntimeStatus, RuntimeVersion},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -38,8 +40,8 @@ pub trait SystemInfo: Send + Sync {
     /// "x.x GB" of physical memory, or "Unknown".
     fn ram_amount(&self) -> String;
     fn graphics_adapters(&self) -> Vec<GraphicsAdapter>;
-    /// Checks `HKLM\...\VC\Runtimes\X86` in either registry view through `vcruntime::detect`.
-    fn visual_cpp_x86(&self, minimum: RuntimeVersion) -> RuntimeStatus;
+    /// The runtime the client needs, through the profile's `ClientRuntime`. `None`: the client needs none here.
+    fn client_runtime(&self, minimum: RuntimeVersion) -> Option<RuntimeStatus>;
     fn os_version(&self) -> OsVersion;
 }
 
@@ -94,8 +96,8 @@ impl SystemInfo for SystemMachine {
         adapters
     }
 
-    fn visual_cpp_x86(&self, minimum: RuntimeVersion) -> RuntimeStatus {
-        vcruntime::detect(&vcruntime::SystemRegistry, minimum)
+    fn client_runtime(&self, minimum: RuntimeVersion) -> Option<RuntimeStatus> {
+        profile::Active::client_runtime().status(minimum)
     }
 
     fn os_version(&self) -> OsVersion {
@@ -333,6 +335,8 @@ mod version_tests {
 #[cfg(test)]
 pub struct FakeSystem {
     pub os: OsVersion,
+    /// The client needs a runtime on this system.
+    pub runtime_needed: bool,
     pub vc: bool,
     /// The installed version, where `None` means exactly the minimum.
     pub vc_version: Option<RuntimeVersion>,
@@ -347,6 +351,7 @@ impl Default for FakeSystem {
                 minor: 0,
                 build: 26200,
             },
+            runtime_needed: true,
             vc: true,
             vc_version: None,
         }
@@ -370,14 +375,17 @@ impl SystemInfo for FakeSystem {
         }]
     }
 
-    fn visual_cpp_x86(&self, minimum: RuntimeVersion) -> RuntimeStatus {
-        match (self.vc, self.vc_version) {
+    fn client_runtime(&self, minimum: RuntimeVersion) -> Option<RuntimeStatus> {
+        if !self.runtime_needed {
+            return None;
+        }
+        Some(match (self.vc, self.vc_version) {
             (false, _) => RuntimeStatus::Missing,
             (true, Some(version)) if version < minimum => RuntimeStatus::Outdated { version },
             (true, version) => RuntimeStatus::Present {
                 version: version.unwrap_or(minimum),
             },
-        }
+        })
     }
 
     fn os_version(&self) -> OsVersion {
@@ -408,8 +416,8 @@ mod tests {
         println!("RAM: {}", system.ram_amount());
         println!("GPU: {:?}", system.graphics_adapters());
         println!(
-            "VC++ x86: {:?}",
-            system.visual_cpp_x86(RuntimeVersion::new(14, 51, 36247))
+            "Client runtime: {:?}",
+            system.client_runtime(RuntimeVersion::new(14, 51, 36247))
         );
         println!("OS: {}", system.os_version().version_string());
         assert!(system.os_version().at_least_windows_10());

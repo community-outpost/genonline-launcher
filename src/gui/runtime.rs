@@ -61,11 +61,21 @@ pub(super) fn spawn_runtime_check(ui: &App, state: &State) {
     let _ = slint::spawn_local(async move {
         let Ok(status) = handle.await else { return };
         let Some(ui) = weak.upgrade() else { return };
-        apply_runtime_status(&ui, &state, status);
+        apply_runtime_check(&ui, &state, status);
     });
 }
 
-pub(super) fn apply_runtime_status(ui: &App, state: &State, status: RuntimeStatus) {
+/// Without a runtime for the client the Troubleshooting row goes away and the home keeps offering nothing.
+pub(super) fn apply_runtime_check(ui: &App, state: &State, status: Option<RuntimeStatus>) {
+    ui.global::<Diagnostics>()
+        .set_runtime_shown(status.is_some());
+    let Some(status) = status else {
+        return;
+    };
+    apply_runtime_status(ui, state, status);
+}
+
+fn apply_runtime_status(ui: &App, state: &State, status: RuntimeStatus) {
     {
         let mut s = state.borrow_mut();
         // While the install runs, the row keeps showing what was there before.

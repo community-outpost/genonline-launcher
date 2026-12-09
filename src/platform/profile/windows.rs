@@ -8,9 +8,12 @@ mod ole;
 mod sh_file_operation;
 #[path = "../shortcut/shell_link.rs"]
 mod shell_link;
+#[path = "../client_runtime/vc_registry.rs"]
+mod vc_registry;
 
 use super::Profile;
 use crate::platform::{
+    client_runtime::ClientRuntime,
     file_drop::{DropHandler, FileDrop},
     folder_provider::FolderProvider,
     recycle_bin::RecycleBin,
@@ -21,6 +24,10 @@ pub struct Windows;
 
 impl Profile for Windows {
     const PROGRAM_SUFFIX: &'static str = ".exe";
+
+    fn client_runtime() -> impl ClientRuntime {
+        vc_registry::VcRegistryClientRuntime
+    }
 
     fn folder_provider() -> impl FolderProvider {
         known_folders::KnownFolderProvider

@@ -119,7 +119,8 @@ export global Diagnostics {
     in property <string> bundle-message;
     in property <bool> bundle-message-error: false;
     // Visual C++ runtime (x86): the live-status row (tone green | tan) and the result line of an
-    // install that Repair started.
+    // install that Repair started. The row is gone where the client needs no runtime.
+    in property <bool> runtime-shown: true;
     in property <string> runtime-detail;
     in property <string> runtime-status;
     in property <string> runtime-tone: "tan";

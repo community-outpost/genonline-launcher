@@ -999,7 +999,9 @@ fn mixed_result() -> DiagnosticsResult {
         community_patch: CheckResult::passed("Published release v1.0.1"),
         operating_system: CheckResult::passed("Microsoft Windows NT 10.0.26200.0"),
         path_compatibility: CheckResult::passed("Compatible path"),
-        visual_cpp_runtime: CheckResult::failed("Visual C++ 2015\u{2013}2022 x86 is missing"),
+        visual_cpp_runtime: Some(CheckResult::failed(
+            "Visual C++ 2015\u{2013}2022 x86 is missing",
+        )),
         dns_success: true,
         dns_addresses: "104.21.4.5, 172.67.1.2, 2606:4700::6815:405".into(),
         cloudflare_success: true,

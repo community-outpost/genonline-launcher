@@ -16,7 +16,7 @@ use super::{
     play::{home_action, launch_game, maybe_auto_launch, press_button},
     poll::{SETTINGS_POLL, reconcile_now, spawn_process_poll},
     prefs_ui,
-    runtime::{apply_runtime_status, show_troubleshooting, spawn_runtime_check},
+    runtime::{apply_runtime_check, show_troubleshooting, spawn_runtime_check},
     selfupdate_ui,
     shared::{Shared, State},
     start_request,
@@ -535,7 +535,9 @@ pub(crate) fn enter_launcher(ui: &App, state: &State) {
     });
     let (weak, shared) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
-        let (running, runtime_status) = handle.await.unwrap_or((false, RuntimeStatus::Missing));
+        let (running, runtime_status) = handle
+            .await
+            .unwrap_or((false, Some(RuntimeStatus::Missing)));
         if let Some(ui) = weak.upgrade() {
             dispatch(
                 &ui,
@@ -548,7 +550,7 @@ pub(crate) fn enter_launcher(ui: &App, state: &State) {
             // Before the launcher check answers: a version the previous replacement failed for is
             // not retried by itself.
             selfupdate_ui::report_last_result(&ui, &shared);
-            apply_runtime_status(&ui, &shared, runtime_status);
+            apply_runtime_check(&ui, &shared, runtime_status);
             let last = shared.borrow_mut().last_result.take();
             if let Some(report) = &last
                 && report.should_auto_launch()
@@ -562,7 +564,9 @@ pub(crate) fn enter_launcher(ui: &App, state: &State) {
             }
             // The runtime step of the previous helper run: shown in Troubleshooting, and on the
             // home when the runtime is still missing.
-            if let Some(runtime) = last.as_ref().and_then(|r| r.runtime.as_ref()) {
+            if let Some(runtime) = last.as_ref().and_then(|r| r.runtime.as_ref())
+                && let Some(runtime_status) = runtime_status
+            {
                 let runtime = &runtime.clone().confirmed(runtime_status);
                 log::info(
                     genonline_launcher::updater::AREA,

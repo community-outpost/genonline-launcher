@@ -400,7 +400,7 @@ fn the_ready_list_names_what_setup_will_do_in_install_order() {
     // nothing needs administrator.
     s.set_anticheat(AntiCheat::GeneralsOnline);
     s.set_game_on(Game::Generals, false);
-    s.runtime_installed = true;
+    s.runtime_installed = Some(true);
     assert_eq!(
         s.ready_steps(),
         [
@@ -413,6 +413,25 @@ fn the_ready_list_names_what_setup_will_do_in_install_order() {
     // Easy Anti-Cheat alone still asks.
     s.set_anticheat(AntiCheat::Easy);
     assert!(s.needs_admin());
+}
+
+#[test]
+fn a_system_without_a_client_runtime_lists_no_runtime_line() {
+    let zh = game();
+    let mut s = at_games();
+    s.set_detected(
+        Game::ZeroHour,
+        &[candidate(zh.path(), Origin::Steam, Game::ZeroHour)],
+    );
+    s.advance().unwrap();
+    past_anticheat(&mut s);
+    s.set_anticheat(AntiCheat::GeneralsOnline);
+    s.runtime_installed = None;
+
+    let lines = s.ready_steps();
+
+    assert!(lines.iter().all(|line| line.item != ReadyItem::Runtime));
+    assert!(!s.needs_admin());
 }
 
 #[test]
@@ -687,7 +706,7 @@ fn missing_firewall_rules_add_an_administrator_line() {
     s.advance().unwrap();
     past_anticheat(&mut s);
     s.set_anticheat(AntiCheat::GeneralsOnline);
-    s.runtime_installed = true;
+    s.runtime_installed = Some(true);
     assert!(s.firewall_ready, "counted as there until the check");
     assert!(!s.needs_admin());
     s.firewall_ready = false;
