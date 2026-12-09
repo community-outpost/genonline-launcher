@@ -2,6 +2,7 @@ pub mod display;
 pub mod dll_search;
 pub mod exemeta;
 pub mod firewall;
+pub mod file_drop;
 pub mod folder_provider;
 pub mod fsutil;
 pub mod junction;

@@ -20,7 +20,7 @@ use genonline_launcher::{
         store::{self, Choices, EosNeed, Item, Targets, Wanted},
     },
     launcher::app_state::{self, Game},
-    platform::{log, shell},
+    platform::{file_drop::DropEvent, log, shell},
     settings::{
         client,
         json::{Channel, is_easy_anticheat_value},
@@ -1016,8 +1016,7 @@ fn is_mod_path(path: &Path) -> bool {
 
 /// Files dragged onto the Playsets page: welcome when one of them is a `.big` file or a folder,
 /// and a drop copies them into `custom\` right after the drop call returns.
-pub fn file_drop(ui: &App, state: &State, drop: crate::gui::drop_target::DropEvent) -> bool {
-    use crate::gui::drop_target::DropEvent;
+pub fn file_drop(ui: &App, state: &State, drop: DropEvent) -> bool {
     match drop {
         DropEvent::Hovered(paths) => {
             // Busy (a dialog holds the state): not now.

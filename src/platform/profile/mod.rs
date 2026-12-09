@@ -10,11 +10,18 @@ mod windows;
 
 pub use root::Root;
 
-use crate::platform::folder_provider::{FolderProvider, NullFolderProvider};
+use crate::platform::{
+    file_drop::{DropHandler, FileDrop, NullFileDrop},
+    folder_provider::{FolderProvider, NullFolderProvider},
+};
 
 pub trait Profile {
     fn folder_provider() -> impl FolderProvider {
         NullFolderProvider
+    }
+
+    fn file_drop(_handler: DropHandler) -> impl FileDrop {
+        NullFileDrop
     }
 }
 

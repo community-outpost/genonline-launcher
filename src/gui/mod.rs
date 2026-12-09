@@ -4,8 +4,6 @@ mod anticheat;
 pub mod cli;
 pub mod client_update;
 pub mod compat;
-#[cfg(windows)]
-pub mod drop_target;
 mod folders;
 pub mod home;
 pub mod launcher;

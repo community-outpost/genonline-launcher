@@ -6,7 +6,16 @@
 //! file entered the window. So winit's drag and drop is off (`window_ui::window_attributes`) and
 //! this target is registered instead, with the by-value signature.
 
+use crate::platform::{
+    file_drop::{DropEvent, DropHandler, FileDrop},
+    log,
+};
+use slint::winit_030::winit::{
+    event::WindowEvent,
+    raw_window_handle::{HasWindowHandle, RawWindowHandle},
+};
 use std::{
+    cell::RefCell,
     ffi::{OsString, c_void},
     os::windows::ffi::OsStringExt,
     panic::{AssertUnwindSafe, catch_unwind},
@@ -27,18 +36,6 @@ use windows_sys::{
     },
     core::{GUID, HRESULT},
 };
-
-/// What the drop target reports. `Hovered` and `Dropped` carry every path of the drag.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DropEvent {
-    Hovered(Vec<PathBuf>),
-    Cancelled,
-    Dropped(Vec<PathBuf>),
-}
-
-/// Handles the events of the drop target, and for `Hovered` it answers whether the files are
-/// welcome (the cursor shows Copy then, otherwise No), for the others its answer is not used.
-pub type DropHandler = Box<dyn Fn(DropEvent) -> bool>;
 
 const IID_IUNKNOWN: GUID = GUID::from_u128(0x00000000_0000_0000_c000_000000000046);
 const IID_IDROPTARGET: GUID = GUID::from_u128(0x00000122_0000_0000_c000_000000000046);
@@ -102,7 +99,7 @@ fn new_target(handler: DropHandler) -> *mut Target {
 /// COM call, which cannot unwind).
 fn notify(target: &Target, event: DropEvent) -> bool {
     catch_unwind(AssertUnwindSafe(|| (target.handler)(event))).unwrap_or_else(|_| {
-        genonline_launcher::platform::log::warning("Window", "The file drop handler failed");
+        log::warning("Window", "The file drop handler failed");
         false
     })
 }
@@ -261,9 +258,48 @@ unsafe fn dropped_paths(data: *mut c_void) -> Vec<PathBuf> {
     paths
 }
 
+/// The drop target of the window. It registers at the first event of the window, when its native
+/// window is sure to exist, and the registration ends when this is dropped.
+pub struct OleFileDrop {
+    pending: RefCell<Option<DropHandler>>,
+    registration: RefCell<Option<Registration>>,
+}
+
+impl OleFileDrop {
+    pub fn new(handler: DropHandler) -> Self {
+        Self {
+            pending: RefCell::new(Some(handler)),
+            registration: RefCell::new(None),
+        }
+    }
+}
+
+impl FileDrop for OleFileDrop {
+    fn window_event(&self, window: &dyn HasWindowHandle, _event: &WindowEvent) {
+        let Some(handler) = self.pending.borrow_mut().take() else {
+            return;
+        };
+        let native = match window.window_handle().map(|handle| handle.as_raw()) {
+            Ok(RawWindowHandle::Win32(handle)) => handle.hwnd.get() as HWND,
+            _ => {
+                log::warning(
+                    "Window",
+                    "Files cannot be dropped on the window: no native window",
+                );
+                return;
+            }
+        };
+        let registration = register(native, handler);
+        if registration.is_some() {
+            log::info("Window", "Files can be dropped on the window");
+        }
+        *self.registration.borrow_mut() = registration;
+    }
+}
+
 /// A registered drop target. Dropping it revokes the registration, releases the reference and
 /// undoes the `OleInitialize`.
-pub struct Registration {
+struct Registration {
     window: HWND,
     target: *mut Target,
 }
@@ -281,10 +317,10 @@ impl Drop for Registration {
 
 /// Makes `window` a drop target on this (the UI) thread. `None`, logged, when OLE cannot start
 /// here (another library made the thread multithreaded) or the registration fails.
-pub fn register(window: HWND, handler: DropHandler) -> Option<Registration> {
+fn register(window: HWND, handler: DropHandler) -> Option<Registration> {
     let initialized = unsafe { OleInitialize(ptr::null()) };
     if initialized != S_OK && initialized != S_FALSE {
-        genonline_launcher::platform::log::warning(
+        log::warning(
             "Window",
             &format!("Files cannot be dropped on the window: OleInitialize {initialized:#x}"),
         );
@@ -293,7 +329,7 @@ pub fn register(window: HWND, handler: DropHandler) -> Option<Registration> {
     let target = new_target(handler);
     let registered = unsafe { RegisterDragDrop(window, target.cast()) };
     if registered != S_OK {
-        genonline_launcher::platform::log::warning(
+        log::warning(
             "Window",
             &format!("Files cannot be dropped on the window: RegisterDragDrop {registered:#x}"),
         );
