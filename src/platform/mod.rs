@@ -10,6 +10,7 @@ pub mod folder_provider;
 pub mod fsutil;
 pub mod junction;
 pub mod log;
+pub mod processes;
 pub mod profile;
 pub mod recycle_bin;
 pub mod registry;

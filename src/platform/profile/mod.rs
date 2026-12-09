@@ -16,6 +16,7 @@ use crate::platform::{
     execute_permission::{ExecutePermission, NullExecutePermission},
     file_drop::{DropHandler, FileDrop, NullFileDrop},
     folder_provider::{FolderProvider, NullFolderProvider},
+    processes::{NullProcesses, Processes},
     recycle_bin::{NullRecycleBin, RecycleBin},
     shortcut::{Folders, NullShortcuts, ShortcutWriter},
 };
@@ -40,6 +41,10 @@ pub trait Profile {
 
     fn file_drop(_handler: DropHandler) -> impl FileDrop {
         NullFileDrop
+    }
+
+    fn processes() -> impl Processes {
+        NullProcesses
     }
 
     fn recycle_bin() -> impl RecycleBin {

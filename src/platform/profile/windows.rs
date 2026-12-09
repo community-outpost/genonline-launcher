@@ -8,6 +8,8 @@ mod ole;
 mod sh_file_operation;
 #[path = "../shortcut/shell_link.rs"]
 mod shell_link;
+#[path = "../processes/toolhelp.rs"]
+mod toolhelp;
 #[path = "../client_runtime/vc_registry.rs"]
 mod vc_registry;
 
@@ -17,6 +19,7 @@ use crate::platform::{
     client_runtime::ClientRuntime,
     file_drop::{DropHandler, FileDrop},
     folder_provider::FolderProvider,
+    processes::Processes,
     recycle_bin::RecycleBin,
     shortcut::{Folders, ShortcutWriter},
 };
@@ -37,6 +40,10 @@ impl Profile for Windows {
 
     fn file_drop(handler: DropHandler) -> impl FileDrop {
         ole::OleFileDrop::new(handler)
+    }
+
+    fn processes() -> impl Processes {
+        toolhelp::ToolhelpProcesses
     }
 
     fn recycle_bin() -> impl RecycleBin {

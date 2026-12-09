@@ -93,8 +93,9 @@ impl Default for SystemHelper {
 }
 
 impl HelperSystem for SystemHelper {
+    /// `WaitForProcessExitAsync`: a process that cannot be waited for has already exited.
     fn wait_for_exit(&self, pid: u32) {
-        wait_for_process_exit(pid);
+        let _ = crate::game::launch::wait_for_exit(pid, std::time::Duration::MAX);
     }
 
     fn current_exe(&self) -> Option<PathBuf> {
@@ -145,27 +146,6 @@ fn relaunch_request(executable: &Path, data_dir: Option<&Path>) -> unelevated::R
         working_dir: executable.parent().map(Path::to_path_buf),
     }
 }
-
-/// `WaitForProcessExitAsync`: a process that cannot be opened has already exited.
-#[cfg(windows)]
-fn wait_for_process_exit(pid: u32) {
-    use windows_sys::Win32::{
-        Foundation::CloseHandle,
-        System::Threading::{INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject},
-    };
-    // SAFETY: the handle is checked for null and closed exactly once.
-    unsafe {
-        let handle = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
-        if handle.is_null() {
-            return;
-        }
-        WaitForSingleObject(handle, INFINITE);
-        CloseHandle(handle);
-    }
-}
-
-#[cfg(not(windows))]
-fn wait_for_process_exit(_pid: u32) {}
 
 #[cfg(test)]
 mod tests {

@@ -4,6 +4,8 @@
 mod app_support;
 #[path = "../recycle_bin/file_manager.rs"]
 mod file_manager;
+#[path = "../processes/libproc.rs"]
+mod libproc;
 #[path = "../execute_permission/mode_bits.rs"]
 mod mode_bits;
 #[path = "../file_drop/winit_events.rs"]
@@ -15,6 +17,7 @@ use crate::platform::{
     execute_permission::ExecutePermission,
     file_drop::{DropHandler, FileDrop},
     folder_provider::FolderProvider,
+    processes::Processes,
     recycle_bin::RecycleBin,
 };
 
@@ -33,6 +36,10 @@ impl Profile for Macos {
 
     fn file_drop(handler: DropHandler) -> impl FileDrop {
         winit_events::WinitFileDrop::new(handler)
+    }
+
+    fn processes() -> impl Processes {
+        libproc::LibprocProcesses
     }
 
     fn recycle_bin() -> impl RecycleBin {
