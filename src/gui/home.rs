@@ -82,6 +82,7 @@ pub(crate) fn refresh(ui: &App, shared: &Shared) {
     });
     apply_install(ui, shared);
     ui.set_offer_shortcuts(session.offers_shortcuts());
+    ui.set_setup_upgrade(session.upgrade);
     ui.set_desktop_shortcut(session.ready.desktop_shortcut);
     ui.set_start_menu_shortcut(session.ready.start_menu_shortcut);
     ui.set_send_crash_reports(session.ready.send_crash_reports);

@@ -1,153 +1,28 @@
-//! Per-user shortcuts to the launcher: the desktop and the Start menu entry "Generals Online"
-//! (setup's Ready switches), and the old launcher's shortcuts an
-//! upgrade points at the new exe.
-//!
-//! Writing and reading go through [`ShortcutWriter`], so tests never touch the real desktop or
-//! Start menu. The real writer creates and reads shell links (`IShellLinkW` + `IPersistFile`) in
-//! the folders it was given: the user's known folders, or stand-ins below a `--data-dir` sandbox.
+//! Shortcuts as Windows shell links (`IShellLinkW` + `IPersistFile`) in the folders the writer was
+//! given: the user's known folders, or stand-ins below a `--data-dir` sandbox.
 
+use crate::platform::shortcut::{Folders, NAME, Place, ShortcutWriter};
 use std::{
     io,
+    os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
 };
 
-/// The folder of the pinned taskbar shortcuts, below Roaming AppData.
-const TASKBAR_PINS: &str = r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar";
-
-/// The shell folders retirement looks in. A folder that could not be resolved is `None` and
-/// skipped.
-#[derive(Clone, Debug, Default)]
-pub struct Folders {
-    pub local_app_data: Option<PathBuf>,
-    pub desktop: Option<PathBuf>,
-    pub programs: Option<PathBuf>,
-    /// The user's pinned taskbar shortcuts ([`TASKBAR_PINS`] under Roaming AppData).
-    pub taskbar: Option<PathBuf>,
-    pub common_desktop: Option<PathBuf>,
-    pub common_programs: Option<PathBuf>,
-}
-
-impl Folders {
-    pub fn system() -> Self {
-        #[cfg(windows)]
-        {
-            use windows_sys::Win32::UI::Shell::{
-                FOLDERID_CommonPrograms, FOLDERID_Desktop, FOLDERID_LocalAppData,
-                FOLDERID_Programs, FOLDERID_PublicDesktop, FOLDERID_RoamingAppData,
-            };
-            Self {
-                local_app_data: known_folder(&FOLDERID_LocalAppData),
-                desktop: known_folder(&FOLDERID_Desktop),
-                programs: known_folder(&FOLDERID_Programs),
-                taskbar: known_folder(&FOLDERID_RoamingAppData).map(|dir| dir.join(TASKBAR_PINS)),
-                common_desktop: known_folder(&FOLDERID_PublicDesktop),
-                common_programs: known_folder(&FOLDERID_CommonPrograms),
-            }
-        }
-        #[cfg(not(windows))]
-        Self::default()
-    }
-
-    /// Stand-ins below a `--data-dir` sandbox, which must not touch the real machine: the
-    /// sandbox's `LocalAppData` and `Shortcuts\Desktop`, `Programs`, `TaskBar`, `PublicDesktop`
-    /// and `CommonPrograms`.
-    pub fn sandbox(root: &Path) -> Self {
-        let shortcuts = root.join("Shortcuts");
-        Self {
-            local_app_data: Some(root.join("LocalAppData")),
-            desktop: Some(shortcuts.join("Desktop")),
-            programs: Some(shortcuts.join("Programs")),
-            taskbar: Some(shortcuts.join("TaskBar")),
-            common_desktop: Some(shortcuts.join("PublicDesktop")),
-            common_programs: Some(shortcuts.join("CommonPrograms")),
-        }
-    }
-}
-
-#[cfg(windows)]
-pub(crate) fn known_folder(id: &windows_sys::core::GUID) -> Option<PathBuf> {
-    use std::{ffi::OsString, os::windows::ffi::OsStringExt};
-    use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::SHGetKnownFolderPath};
-    let mut raw: *mut u16 = std::ptr::null_mut();
-    // SAFETY: `raw` is a valid out pointer that, on success, holds a NUL-terminated wide string
-    // allocated by the shell, which is copied and then released with `CoTaskMemFree`.
-    unsafe {
-        let hr = SHGetKnownFolderPath(id, 0, std::ptr::null_mut(), &mut raw);
-        if hr < 0 || raw.is_null() {
-            if !raw.is_null() {
-                CoTaskMemFree(raw.cast());
-            }
-            return None;
-        }
-        let mut len = 0;
-        while *raw.add(len) != 0 {
-            len += 1;
-        }
-        let path = OsString::from_wide(std::slice::from_raw_parts(raw, len));
-        CoTaskMemFree(raw.cast());
-        Some(PathBuf::from(path))
-    }
-}
-
-pub const NAME: &str = "Generals Online";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Place {
-    Desktop,
-    StartMenu,
-}
-
-/// Creates (or replaces) one shortcut to `target` and returns the shortcut's path.
-pub trait ShortcutWriter: Send + Sync {
-    fn write(&self, place: Place, target: &Path) -> io::Result<PathBuf>;
-    /// Where the shortcut at `place` is written, so a failed install can put back what was there.
-    fn path(&self, place: Place) -> Option<PathBuf>;
-    /// The program the shell link at `link` starts, or `None` when it names no file.
-    fn target(&self, link: &Path) -> io::Result<Option<PathBuf>>;
-    /// Rewrites the existing shell link at `link` (same name and folder) to start `target`, with
-    /// its icon.
-    fn write_at(&self, link: &Path, target: &Path) -> io::Result<()>;
-    /// The folders whose links an upgrade takes over and uninstall removes by their target: the
-    /// desktop, the Start menu `Programs` folder and the pinned taskbar.
-    fn link_folders(&self) -> Vec<PathBuf>;
-}
-
-/// The real writer for the given folders (the user's desktop, Start menu `Programs` and pinned
+/// The writer for the given folders (the user's desktop, Start menu `Programs` and pinned
 /// taskbar). Only the first two receive new shortcuts.
-#[derive(Clone, Debug, Default)]
-pub struct SystemShortcuts {
-    pub desktop: Option<PathBuf>,
-    pub programs: Option<PathBuf>,
-    pub taskbar: Option<PathBuf>,
+pub struct ShellLinkShortcuts {
+    desktop: Option<PathBuf>,
+    programs: Option<PathBuf>,
+    taskbar: Option<PathBuf>,
 }
 
-impl SystemShortcuts {
-    pub fn user() -> Self {
-        let folders = Folders::system();
+impl ShellLinkShortcuts {
+    pub fn new(folders: &Folders) -> Self {
         Self {
-            desktop: folders.desktop,
-            programs: folders.programs,
-            taskbar: folders.taskbar,
+            desktop: folders.desktop.clone(),
+            programs: folders.programs.clone(),
+            taskbar: folders.taskbar.clone(),
         }
-    }
-
-    /// Stand-ins below a `--data-dir` sandbox, which must not touch the real machine (the same
-    /// folders as `Folders::sandbox`).
-    pub fn sandbox(root: &Path) -> Self {
-        let folders = Folders::sandbox(root);
-        Self {
-            desktop: folders.desktop,
-            programs: folders.programs,
-            taskbar: folders.taskbar,
-        }
-    }
-
-    pub fn path(&self, place: Place) -> Option<PathBuf> {
-        let folder = match place {
-            Place::Desktop => self.desktop.as_ref(),
-            Place::StartMenu => self.programs.as_ref(),
-        }?;
-        Some(folder.join(format!("{NAME}.lnk")))
     }
 
     /// Only a link directly in one of this writer's folders may be rewritten, so a sandbox never
@@ -161,7 +36,7 @@ impl SystemShortcuts {
     }
 }
 
-impl ShortcutWriter for SystemShortcuts {
+impl ShortcutWriter for ShellLinkShortcuts {
     fn write(&self, place: Place, target: &Path) -> io::Result<PathBuf> {
         let link = self.path(place).ok_or_else(|| {
             io::Error::new(io::ErrorKind::NotFound, "The shortcut folder is unknown")
@@ -174,7 +49,11 @@ impl ShortcutWriter for SystemShortcuts {
     }
 
     fn path(&self, place: Place) -> Option<PathBuf> {
-        SystemShortcuts::path(self, place)
+        let folder = match place {
+            Place::Desktop => self.desktop.as_ref(),
+            Place::StartMenu => self.programs.as_ref(),
+        }?;
+        Some(folder.join(format!("{NAME}.lnk")))
     }
 
     fn target(&self, link: &Path) -> io::Result<Option<PathBuf>> {
@@ -197,6 +76,10 @@ impl ShortcutWriter for SystemShortcuts {
         }
     }
 
+    fn write_link(&self, link: &Path, target: &Path) -> io::Result<()> {
+        write_link(link, target)
+    }
+
     fn link_folders(&self) -> Vec<PathBuf> {
         [&self.desktop, &self.programs, &self.taskbar]
             .into_iter()
@@ -206,7 +89,6 @@ impl ShortcutWriter for SystemShortcuts {
     }
 }
 
-#[cfg(windows)]
 mod com {
     //! The two COM interfaces of a shell link, used through their vtables.
 
@@ -325,24 +207,11 @@ mod com {
 }
 
 fn wide(value: &std::ffi::OsStr) -> Vec<u16> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::ffi::OsStrExt;
-        value.encode_wide().chain(std::iter::once(0)).collect()
-    }
-    #[cfg(not(windows))]
-    {
-        value
-            .to_string_lossy()
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect()
-    }
+    value.encode_wide().chain(std::iter::once(0)).collect()
 }
 
 /// Writes a shell link at `link` that starts `target` in its own folder, with its icon.
-#[cfg(windows)]
-pub fn write_link(link: &Path, target: &Path) -> io::Result<()> {
+fn write_link(link: &Path, target: &Path) -> io::Result<()> {
     use com::check;
 
     let target_w = wide(target.as_os_str());
@@ -373,8 +242,7 @@ pub fn write_link(link: &Path, target: &Path) -> io::Result<()> {
 
 /// The file the shell link at `link` starts (`IShellLinkW::GetPath`, without resolving the link).
 /// It is `None` when the link names no file, such as a link to a shell item.
-#[cfg(windows)]
-pub fn read_link(link: &Path) -> io::Result<Option<PathBuf>> {
+fn read_link(link: &Path) -> io::Result<Option<PathBuf>> {
     use com::check;
     use std::{ffi::OsString, os::windows::ffi::OsStringExt};
 
@@ -407,8 +275,7 @@ pub fn read_link(link: &Path) -> io::Result<Option<PathBuf>> {
 /// Points the existing shell link at `link` at `target` (its folder as the working directory,
 /// its icon) and keeps everything else the link holds: the command-line arguments (`-win`,
 /// `-quickstart`, …), the description, the hotkey and the window state.
-#[cfg(windows)]
-pub fn retarget_link(link: &Path, target: &Path) -> io::Result<()> {
+fn retarget_link(link: &Path, target: &Path) -> io::Result<()> {
     use com::check;
 
     /// `STGM_READWRITE`.
@@ -438,84 +305,57 @@ pub fn retarget_link(link: &Path, target: &Path) -> io::Result<()> {
     })
 }
 
-/// The command-line arguments the shell link at `link` passes (`IShellLinkW::GetArguments`).
-#[cfg(windows)]
-pub fn link_arguments(link: &Path) -> io::Result<String> {
-    use com::check;
-
-    /// `STGM_READ`.
-    const READ: u32 = 0;
-    /// `INFOTIPSIZE`, the most a link's arguments hold.
-    const CAPACITY: usize = 1024;
-    let link_w = wide(link.as_os_str());
-    com::with_shell_link(|link_obj, vtbl, file_obj, file_vtbl| {
-        let mut buffer = vec![0u16; CAPACITY];
-        // SAFETY: as in `read_link`, `buffer` holds `CAPACITY` characters, the size passed.
-        unsafe {
-            check((file_vtbl.load)(file_obj, link_w.as_ptr(), READ), "Load")?;
-            check(
-                (vtbl.get_arguments)(link_obj, buffer.as_mut_ptr(), CAPACITY as i32),
-                "GetArguments",
-            )?;
-        }
-        let len = buffer.iter().position(|&c| c == 0).unwrap_or(0);
-        Ok(String::from_utf16_lossy(&buffer[..len]))
-    })
-}
-
-/// Sets the command-line arguments of the existing shell link at `link`.
-#[cfg(windows)]
-pub fn set_link_arguments(link: &Path, arguments: &str) -> io::Result<()> {
-    use com::check;
-
-    const READ_WRITE: u32 = 2;
-    let link_w = wide(link.as_os_str());
-    let arguments_w = wide(std::ffi::OsStr::new(arguments));
-    com::with_shell_link(|link_obj, vtbl, file_obj, file_vtbl| {
-        // SAFETY: as in `retarget_link`.
-        unsafe {
-            check(
-                (file_vtbl.load)(file_obj, link_w.as_ptr(), READ_WRITE),
-                "Load",
-            )?;
-            check(
-                (vtbl.set_arguments)(link_obj, arguments_w.as_ptr()),
-                "SetArguments",
-            )?;
-            check((file_vtbl.save)(file_obj, link_w.as_ptr(), 1), "Save")
-        }
-    })
-}
-
-#[cfg(not(windows))]
-pub fn retarget_link(_link: &Path, _target: &Path) -> io::Result<()> {
-    write_link(_link, _target)
-}
-
-#[cfg(not(windows))]
-pub fn write_link(_link: &Path, _target: &Path) -> io::Result<()> {
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        "Shortcuts are only available on Windows",
-    ))
-}
-
-#[cfg(not(windows))]
-pub fn read_link(_link: &Path) -> io::Result<Option<PathBuf>> {
-    let _ = wide;
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        "Shortcuts are only available on Windows",
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use com::check;
+
+    /// The command-line arguments the shell link at `link` passes (`IShellLinkW::GetArguments`).
+    fn link_arguments(link: &Path) -> io::Result<String> {
+        /// `STGM_READ`.
+        const READ: u32 = 0;
+        /// `INFOTIPSIZE`, the most a link's arguments hold.
+        const CAPACITY: usize = 1024;
+        let link_w = wide(link.as_os_str());
+        com::with_shell_link(|link_obj, vtbl, file_obj, file_vtbl| {
+            let mut buffer = vec![0u16; CAPACITY];
+            // SAFETY: as in `read_link`, `buffer` holds `CAPACITY` characters, the size passed.
+            unsafe {
+                check((file_vtbl.load)(file_obj, link_w.as_ptr(), READ), "Load")?;
+                check(
+                    (vtbl.get_arguments)(link_obj, buffer.as_mut_ptr(), CAPACITY as i32),
+                    "GetArguments",
+                )?;
+            }
+            let len = buffer.iter().position(|&c| c == 0).unwrap_or(0);
+            Ok(String::from_utf16_lossy(&buffer[..len]))
+        })
+    }
+
+    /// Sets the command-line arguments of the existing shell link at `link`.
+    fn set_link_arguments(link: &Path, arguments: &str) -> io::Result<()> {
+        const READ_WRITE: u32 = 2;
+        let link_w = wide(link.as_os_str());
+        let arguments_w = wide(std::ffi::OsStr::new(arguments));
+        com::with_shell_link(|link_obj, vtbl, file_obj, file_vtbl| {
+            // SAFETY: as in `retarget_link`.
+            unsafe {
+                check(
+                    (file_vtbl.load)(file_obj, link_w.as_ptr(), READ_WRITE),
+                    "Load",
+                )?;
+                check(
+                    (vtbl.set_arguments)(link_obj, arguments_w.as_ptr()),
+                    "SetArguments",
+                )?;
+                check((file_vtbl.save)(file_obj, link_w.as_ptr(), 1), "Save")
+            }
+        })
+    }
 
     #[test]
     fn shortcuts_are_named_generals_online_in_their_folders() {
-        let shortcuts = SystemShortcuts::sandbox(Path::new(r"C:\Sandbox"));
+        let shortcuts = ShellLinkShortcuts::new(&Folders::sandbox(Path::new(r"C:\Sandbox")));
         assert_eq!(
             shortcuts.path(Place::Desktop).unwrap(),
             Path::new(r"C:\Sandbox\Shortcuts\Desktop\Generals Online.lnk")
@@ -524,11 +364,12 @@ mod tests {
             shortcuts.path(Place::StartMenu).unwrap(),
             Path::new(r"C:\Sandbox\Shortcuts\Programs\Generals Online.lnk")
         );
-        assert!(SystemShortcuts::default().path(Place::Desktop).is_none());
+        let nowhere = ShellLinkShortcuts::new(&Folders::default());
+        assert!(nowhere.path(Place::Desktop).is_none());
+        assert!(!nowhere.has_places());
     }
 
     /// A real shell link, written into a temporary folder (never the real desktop or Start menu).
-    #[cfg(windows)]
     #[test]
     fn a_real_shell_link_points_at_the_launcher() {
         let dir = tempfile::tempdir().unwrap();
@@ -538,7 +379,7 @@ mod tests {
             .join("genonline_launcher.exe");
         std::fs::create_dir_all(target.parent().unwrap()).unwrap();
         std::fs::write(&target, b"inert test fixture").unwrap();
-        let shortcuts = SystemShortcuts::sandbox(dir.path());
+        let shortcuts = ShellLinkShortcuts::new(&Folders::sandbox(dir.path()));
         let link = shortcuts.write(Place::StartMenu, &target).unwrap();
         let bytes = std::fs::read(&link).unwrap();
         // The shell link header (HeaderSize 0x4C) and the target path in the link.
@@ -558,7 +399,6 @@ mod tests {
 
     /// An old launcher's link is read (its target) and rewritten in place, in a
     /// temporary folder only.
-    #[cfg(windows)]
     #[test]
     fn a_real_shell_link_is_read_and_rewritten_in_place() {
         let dir = tempfile::tempdir().unwrap();
@@ -572,7 +412,7 @@ mod tests {
             std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
             std::fs::write(exe, b"inert test fixture").unwrap();
         }
-        let shortcuts = SystemShortcuts::sandbox(dir.path());
+        let shortcuts = ShellLinkShortcuts::new(&Folders::sandbox(dir.path()));
         let desktop = shortcuts.desktop.clone().unwrap();
         std::fs::create_dir_all(&desktop).unwrap();
         let link = desktop.join("GeneralsOnline.lnk");

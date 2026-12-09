@@ -14,6 +14,7 @@ use crate::platform::{
     file_drop::{DropHandler, FileDrop, NullFileDrop},
     folder_provider::{FolderProvider, NullFolderProvider},
     recycle_bin::{NullRecycleBin, RecycleBin},
+    shortcut::{Folders, NullShortcuts, ShortcutWriter},
 };
 
 pub trait Profile {
@@ -27,6 +28,10 @@ pub trait Profile {
 
     fn recycle_bin() -> impl RecycleBin {
         NullRecycleBin
+    }
+
+    fn shortcuts(_folders: &Folders) -> impl ShortcutWriter + 'static {
+        NullShortcuts
     }
 }
 

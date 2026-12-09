@@ -10,7 +10,8 @@ use crate::{
     platform::{
         fsutil::{self, to_wide},
         log,
-        shortcut::{ShortcutWriter, SystemShortcuts},
+        profile::{self, Profile},
+        shortcut::{Folders, ShortcutWriter},
     },
     text::i18n::Language,
 };
@@ -54,10 +55,11 @@ pub fn run(raw_args: &[OsString]) -> i32 {
     }
     log::info(AREA, &format!("Starting the uninstall ({})", exe.display()));
     let work = work_folder(&exe);
-    let shortcuts = match paths.override_root() {
-        Some(root) => SystemShortcuts::sandbox(root),
-        None => SystemShortcuts::user(),
+    let folders = match paths.override_root() {
+        Some(root) => Folders::sandbox(root),
+        None => Folders::system(),
     };
+    let shortcuts = profile::Active::shortcuts(&folders);
     let entry = entry_store(&paths);
     let machine = SystemMachine { work: work.clone() };
     let mut keep_pids = vec![std::process::id()];

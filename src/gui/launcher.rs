@@ -43,7 +43,10 @@ use genonline_launcher::{
     },
     online::patch_notes_feed,
     platform::{
-        log, shell, shortcut,
+        log,
+        profile::{self, Profile},
+        shell,
+        shortcut::{self, ShortcutWriter},
         vcruntime::{self, RuntimeStatus},
     },
     settings::{self, json::Channel},
@@ -190,7 +193,7 @@ struct CleanupMachine {
 
 impl legacy_cleanup::Machine for CleanupMachine {
     fn write_link(&self, link: &Path, target: &Path) -> std::io::Result<()> {
-        shortcut::write_link(link, target)
+        profile::Active::shortcuts(&shortcut::Folders::default()).write_link(link, target)
     }
 
     fn remove_old_anticheat_product(&self, folder: &Path) -> Result<(), String> {

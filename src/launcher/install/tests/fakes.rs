@@ -81,6 +81,10 @@ impl ShortcutWriter for FakeShortcuts {
         self.rewritten.lock().unwrap().push(link.to_path_buf());
         Ok(())
     }
+
+    fn write_link(&self, link: &Path, target: &Path) -> io::Result<()> {
+        fs::write(link, target.to_string_lossy().as_bytes())
+    }
 }
 
 /// What the fake machine was asked to do, in order.

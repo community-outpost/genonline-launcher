@@ -10,8 +10,9 @@ use genonline_launcher::{
         perform,
     },
     platform::{
+        profile::{self, Profile},
         registry::Value,
-        shortcut::{Place, ShortcutWriter, SystemShortcuts},
+        shortcut::{Folders, Place, ShortcutWriter},
     },
 };
 use std::{
@@ -117,7 +118,7 @@ impl Prompt for FakePrompt {
 struct Sandbox {
     dir: tempfile::TempDir,
     paths: AppPaths,
-    shortcuts: SystemShortcuts,
+    shortcuts: Box<dyn ShortcutWriter>,
     aside: tempfile::TempDir,
 }
 
@@ -149,7 +150,8 @@ impl Sandbox {
         fs::write(root.join("logs").join("genonline_launcher.log"), b"log").unwrap();
         fs::create_dir_all(root.join("packs")).unwrap();
         fs::write(root.join("packs").join("content.big"), vec![0u8; 4096]).unwrap();
-        let shortcuts = SystemShortcuts::sandbox(dir.path());
+        let shortcuts: Box<dyn ShortcutWriter> =
+            Box::new(profile::Active::shortcuts(&Folders::sandbox(dir.path())));
         for place in [Place::Desktop, Place::StartMenu] {
             let link = shortcuts.path(place).unwrap();
             fs::create_dir_all(link.parent().unwrap()).unwrap();
@@ -174,7 +176,7 @@ impl Sandbox {
     fn removal<'a>(&'a self, entry: &'a FakeEntry, machine: &'a FakeMachine) -> Removal<'a> {
         Removal {
             paths: &self.paths,
-            shortcuts: &self.shortcuts as &dyn ShortcutWriter,
+            shortcuts: self.shortcuts.as_ref(),
             entry: Some(entry as &dyn EntryStore),
             machine,
             keep_pids: vec![7],
@@ -241,7 +243,7 @@ fn an_uninstall_removes_taken_over_shortcuts_by_their_target() {
     let sandbox = Sandbox::installed();
     let desktop = sandbox.shortcuts.path(Place::Desktop).unwrap();
     let programs = sandbox.shortcuts.path(Place::StartMenu).unwrap();
-    let taskbar = sandbox.shortcuts.taskbar.clone().unwrap();
+    let taskbar = Folders::sandbox(sandbox.dir.path()).taskbar.unwrap();
     fs::create_dir_all(&taskbar).unwrap();
     let taken_over = [
         desktop.with_file_name("GeneralsOnline Launcher.lnk"),
