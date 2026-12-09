@@ -10,6 +10,7 @@ use crate::{
         detect::{self, Game},
         paths::AppPaths,
     },
+    platform::profile::{self, Profile},
     settings::json::Channel,
 };
 use std::{
@@ -38,9 +39,13 @@ impl Game {
         format!("genonline_{}", self.machine_name())
     }
 
-    /// `genonline_<game>.exe`, started without Easy Anti-Cheat.
+    /// `genonline_<game>` with the program suffix of the platform, started without Easy Anti-Cheat.
     pub fn client_exe(self) -> String {
-        format!("genonline_{}.exe", self.machine_name())
+        format!(
+            "genonline_{}{}",
+            self.machine_name(),
+            profile::Active::PROGRAM_SUFFIX
+        )
     }
 
     /// `genonline_<game>_protected.exe`, the Easy Anti-Cheat bootstrapper of the client.
