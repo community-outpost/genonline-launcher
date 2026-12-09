@@ -55,7 +55,7 @@ pub fn stage(root: &Path) -> std::path::PathBuf {
     let stage = root.join("stage");
     fs::create_dir_all(stage.join("data")).unwrap();
     fs::create_dir_all(stage.join("plugins/genonline_eos")).unwrap();
-    fs::write(stage.join("genonline_zerohour.exe"), vec![7u8; 9000]).unwrap();
+    fs::write(stage.join(Game::ZeroHour.client_exe()), vec![7u8; 9000]).unwrap();
     fs::write(
         stage.join("genonline_zerohour_protected.exe"),
         vec![8u8; 4000],
@@ -176,8 +176,9 @@ fn a_published_stage_folder_installs_again_through_the_launcher_code() {
         (installed.release.as_str(), installed.sequence),
         (DESCRIBE, 1)
     );
+    let client_exe = Game::ZeroHour.client_exe();
     for relative in [
-        "genonline_zerohour.exe",
+        client_exe.as_str(),
         "genonline_zerohour_protected.exe",
         "data/genonline_zerohour@2026.11.0.gpk",
         "plugins/genonline_eos/plugin.json",
@@ -366,7 +367,7 @@ fn a_release_id_is_never_published_twice_with_different_content() {
     // The same stage again is fine: the same manifest, one more sequence.
     let again = publish::publish(&request(&stage, &out, "2026.11.0-rc.1"), None).unwrap();
     assert_eq!((again.sequence, again.objects_written), (2, 0));
-    fs::write(stage.join("genonline_zerohour.exe"), vec![1u8; 9000]).unwrap();
+    fs::write(stage.join(Game::ZeroHour.client_exe()), vec![1u8; 9000]).unwrap();
     let result = publish::publish(&request(&stage, &out, "2026.11.0-rc.1"), None);
     assert!(
         matches!(result, Err(PublishError::Invalid(_))),

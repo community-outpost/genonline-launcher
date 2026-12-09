@@ -221,7 +221,7 @@ fn the_publisher_leaves_the_retail_files_out_and_says_which() {
     let stage = dir.path().join("stage");
     fs::create_dir_all(stage.join("MSS")).unwrap();
     fs::create_dir_all(stage.join("data")).unwrap();
-    fs::write(stage.join("genonline_zerohour.exe"), vec![7u8; 100]).unwrap();
+    fs::write(stage.join(Game::ZeroHour.client_exe()), vec![7u8; 100]).unwrap();
     fs::write(stage.join("data/a.gpk"), b"pack").unwrap();
     for path in ["mss32.dll", "BINKW32.DLL", "MSS/mssds3d.m3d"] {
         fs::write(stage.join(path), b"retail").unwrap();

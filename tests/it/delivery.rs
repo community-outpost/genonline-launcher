@@ -20,6 +20,7 @@ use std::{
     io::Cursor,
     io::Read,
     path::{Path, PathBuf},
+    sync::LazyLock,
 };
 
 struct Key {
@@ -92,9 +93,12 @@ impl FakeBucket {
 
 const RELEASE: &str = "2026.11.0-rc.1";
 
+/// The client program of Zero Hour, as this system names it.
+static CLIENT_EXE: LazyLock<String> = LazyLock::new(|| Game::ZeroHour.client_exe());
+
 fn files() -> Vec<(&'static str, Vec<u8>)> {
     vec![
-        ("genonline_zerohour.exe", vec![7u8; 5000]),
+        (CLIENT_EXE.as_str(), vec![7u8; 5000]),
         ("genonline_zerohour_protected.exe", vec![8u8; 3000]),
         (
             "data/genonline_zerohour@2026.11.0.gpk",
@@ -254,7 +258,7 @@ fn a_signed_release_installs_every_file_and_leaves_no_partial_download() {
         );
     }
     assert_eq!(versions::Index::read(&version).unwrap().files.len(), 4);
-    assert!(!folder.join("live").join("genonline_zerohour.exe").exists());
+    assert!(!folder.join("live").join(&*CLIENT_EXE).exists());
     assert!(!folder.join("test").exists());
     assert!(folder.join("custom").is_dir());
     assert!(leftovers(&folder).is_empty());
@@ -356,7 +360,7 @@ fn a_manifest_that_is_not_the_one_the_pointer_names_is_refused() {
     // A correctly signed manifest of an older, different build.
     let other = serde_json::json!({
         "format": 1, "game": "zerohour", "release": RELEASE,
-        "files": [{ "path": "genonline_zerohour.exe", "sha256": sha(b"x"), "size": 1 }]
+        "files": [{ "path": *CLIENT_EXE, "sha256": sha(b"x"), "size": 1 }]
     })
     .to_string();
     bucket.put_signed(
@@ -624,7 +628,7 @@ fn an_object_that_does_not_match_its_hash_leaves_the_old_file_and_no_partial_dow
     let folder = dir.path().join("zerohour");
     let version = version_dir(&folder, RELEASE);
     std::fs::create_dir_all(&version).unwrap();
-    std::fs::write(version.join("genonline_zerohour.exe"), b"old").unwrap();
+    std::fs::write(version.join(&*CLIENT_EXE), b"old").unwrap();
     // The object under the exe's hash holds other bytes of the same size.
     let packed = ruzstd::encoding::compress_to_vec(
         &[1u8; 5000][..],
@@ -636,10 +640,7 @@ fn an_object_that_does_not_match_its_hash_leaves_the_old_file_and_no_partial_dow
         matches!(result, Err(DeliveryError::Invalid(_))),
         "{result:?}"
     );
-    assert_eq!(
-        std::fs::read(version.join("genonline_zerohour.exe")).unwrap(),
-        b"old"
-    );
+    assert_eq!(std::fs::read(version.join(&*CLIENT_EXE)).unwrap(), b"old");
     assert!(leftovers(&folder).is_empty());
     assert!(
         versions::Index::read(&version).is_none(),
@@ -694,11 +695,7 @@ fn a_cancelled_install_stops_and_leaves_no_partial_download() {
         "{result:?}"
     );
     assert!(leftovers(&folder).is_empty());
-    assert!(
-        !version_dir(&folder, RELEASE)
-            .join("genonline_zerohour.exe")
-            .exists()
-    );
+    assert!(!version_dir(&folder, RELEASE).join(&*CLIENT_EXE).exists());
 }
 
 #[test]
@@ -998,8 +995,8 @@ fn a_file_a_kept_version_has_is_copied_and_not_downloaded() {
         assert_eq!(std::fs::read(two.join(path)).unwrap(), *content, "{path}");
     }
     assert_ne!(
-        std::fs::read(one.join("genonline_zerohour.exe")).unwrap(),
-        std::fs::read(two.join("genonline_zerohour.exe")).unwrap()
+        std::fs::read(one.join(&*CLIENT_EXE)).unwrap(),
+        std::fs::read(two.join(&*CLIENT_EXE)).unwrap()
     );
     let shared = "data/genonline_zerohour@2026.11.0.gpk";
     let mut through = std::fs::OpenOptions::new()
@@ -1168,8 +1165,8 @@ fn the_channel_folders_show_their_own_version_and_a_switch_changes_nothing_on_di
     assert_eq!(state.get(Channel::Test).unwrap().sequence, 81);
     assert_eq!(state.get(Channel::Live).unwrap().sequence, 10);
     assert_ne!(
-        std::fs::read(root.join("live/genonline_zerohour.exe")).unwrap(),
-        std::fs::read(root.join("test/genonline_zerohour.exe")).unwrap()
+        std::fs::read(root.join("live").join(&*CLIENT_EXE)).unwrap(),
+        std::fs::read(root.join("test").join(&*CLIENT_EXE)).unwrap()
     );
     // The test channel is still refused an older pointer of its own.
     publish_release(&bucket, &key, Channel::Test, "t80", 80, &files());
@@ -1226,16 +1223,13 @@ fn an_update_that_stopped_is_finished_from_the_kept_version_with_no_network() {
         versions::view_state(&root, Game::ZeroHour, Channel::Test),
         ViewState::Ready
     );
-    assert_eq!(
-        std::fs::read(test.join("genonline_zerohour.exe")).unwrap()[0],
-        7 ^ 0xFF
-    );
+    assert_eq!(std::fs::read(test.join(&*CLIENT_EXE)).unwrap()[0], 7 ^ 0xFF);
     assert_eq!(
         std::fs::read(test.join("plugins/genonline_eos/plugin.json")).unwrap(),
         b"{\"v\":2}"
     );
     assert_eq!(
-        std::fs::read(version_dir(&root, "r1").join("genonline_zerohour.exe")).unwrap()[0],
+        std::fs::read(version_dir(&root, "r1").join(&*CLIENT_EXE)).unwrap()[0],
         7
     );
 }
@@ -1260,17 +1254,14 @@ fn no_file_is_one_file_in_two_version_folders() {
     assert_eq!((second.written, second.copied), (1, 3));
     let (one, two) = (version_dir(&root, "r1"), version_dir(&root, "r2"));
     // Nothing was downloaded for the exe: it was copied from the kept version.
-    assert_eq!(
-        std::fs::read(two.join("genonline_zerohour.exe")).unwrap(),
-        release[0].1
-    );
+    assert_eq!(std::fs::read(two.join(&*CLIENT_EXE)).unwrap(), release[0].1);
     let write_through = |path: std::path::PathBuf| {
         let mut file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
         std::io::Write::write_all(&mut file, b"X").unwrap();
     };
-    write_through(one.join("genonline_zerohour.exe"));
+    write_through(one.join(&*CLIENT_EXE));
     assert_eq!(
-        std::fs::read(two.join("genonline_zerohour.exe")).unwrap(),
+        std::fs::read(two.join(&*CLIENT_EXE)).unwrap(),
         release[0].1,
         "the client exe is a file of its own"
     );
@@ -1310,11 +1301,11 @@ fn five_installs_keep_the_pointed_versions_and_at_most_three_in_all() {
         .collect();
     assert_eq!(kept, ["t6", "t5", "l1"]);
     assert_eq!(
-        std::fs::read(root.join("live/genonline_zerohour.exe")).unwrap()[0],
+        std::fs::read(root.join("live").join(&*CLIENT_EXE)).unwrap()[0],
         7
     );
     assert_eq!(
-        std::fs::read(root.join("test/genonline_zerohour.exe")).unwrap()[0],
+        std::fs::read(root.join("test").join(&*CLIENT_EXE)).unwrap()[0],
         6
     );
 }
