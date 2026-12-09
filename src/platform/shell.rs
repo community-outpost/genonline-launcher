@@ -94,65 +94,6 @@ pub fn open_url(url: &str) -> io::Result<()> {
     spawn_opener(parsed.as_str().as_ref())
 }
 
-/// Moves a file to the Recycle Bin, so the player can restore it. Only a regular file is moved.
-/// Nothing is asked or shown, since the launcher asks first.
-#[cfg(windows)]
-pub fn recycle_file(path: &Path) -> io::Result<()> {
-    if !std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()) {
-        return Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            "The file does not exist",
-        ));
-    }
-    recycle(path)
-}
-
-/// Moves a folder with everything in it to the Recycle Bin, like [`recycle_file`]. A link is never
-/// followed: only a real folder is moved.
-#[cfg(windows)]
-pub fn recycle_folder(path: &Path) -> io::Result<()> {
-    if !std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
-        || crate::platform::junction::is_link(path)
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            "The folder does not exist",
-        ));
-    }
-    recycle(path)
-}
-
-#[cfg(windows)]
-fn recycle(path: &Path) -> io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::UI::Shell::{
-        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, SHFILEOPSTRUCTW,
-        SHFileOperationW,
-    };
-    let absolute = std::path::absolute(path)?;
-    // A list of paths ending with an empty one: two NULs.
-    let from: Vec<u16> = absolute.as_os_str().encode_wide().chain([0, 0]).collect();
-    let mut operation = SHFILEOPSTRUCTW {
-        hwnd: std::ptr::null_mut(),
-        wFunc: FO_DELETE,
-        pFrom: from.as_ptr(),
-        pTo: std::ptr::null(),
-        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT) as u16,
-        fAnyOperationsAborted: 0,
-        hNameMappings: std::ptr::null_mut(),
-        lpszProgressTitle: std::ptr::null(),
-    };
-    // SAFETY: `from` is a double-NUL terminated wide string that outlives the call and the
-    // structure asks for no window and no name mappings.
-    let result = unsafe { SHFileOperationW(&mut operation) };
-    if result != 0 || operation.fAnyOperationsAborted != 0 || path.exists() {
-        return Err(io::Error::other(format!(
-            "The file could not be moved to the Recycle Bin (code {result})"
-        )));
-    }
-    Ok(())
-}
-
 pub fn set_clipboard_text(text: &str) -> Result<(), String> {
     arboard::Clipboard::new()
         .and_then(|mut clipboard| clipboard.set_text(text.to_owned()))
@@ -182,23 +123,6 @@ mod tests {
         assert_eq!(explorer_from(None), Path::new("explorer.exe"));
         assert_eq!(explorer_from(Some("".into())), Path::new("explorer.exe"));
         assert!(explorer().is_file(), "{}", explorer().display());
-    }
-
-    #[cfg(windows)]
-    #[test]
-    #[ignore = "moves a temporary file into the real Recycle Bin of this machine"]
-    fn a_file_goes_to_the_recycle_bin_and_a_folder_or_missing_file_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("Last Replay.rep");
-        std::fs::write(&file, b"GENREP").unwrap();
-        recycle_file(&file).unwrap();
-        assert!(!file.exists());
-        assert_eq!(
-            recycle_file(&file).unwrap_err().kind(),
-            io::ErrorKind::NotFound
-        );
-        assert!(recycle_file(dir.path()).is_err());
-        assert!(dir.path().is_dir(), "a folder is never moved");
     }
 
     #[test]

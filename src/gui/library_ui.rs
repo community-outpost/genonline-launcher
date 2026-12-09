@@ -26,7 +26,10 @@ use genonline_launcher::{
     launcher::main_page::{Event, RuntimeState},
     platform::{
         file_drop::DropEvent,
-        log, shell,
+        log,
+        profile::{self, Profile},
+        recycle_bin::RecycleBin,
+        shell,
         vcruntime::{self, RuntimeAction},
     },
     settings::client,
@@ -664,7 +667,7 @@ fn delete(ui: &App, state: &State, index: i32) {
     };
     let language = state.borrow().session.language;
     let library = ui.global::<Library>();
-    match shell::recycle_file(&target.path) {
+    match profile::Active::recycle_bin().recycle_file(&target.path) {
         Ok(()) => {
             log::info(
                 AREA,
@@ -697,7 +700,7 @@ fn delete_map(ui: &App, state: &State, index: i32) {
     };
     let language = state.borrow().session.language;
     let library = ui.global::<Library>();
-    match shell::recycle_folder(&folder) {
+    match profile::Active::recycle_bin().recycle_folder(&folder) {
         Ok(()) => {
             log::info(
                 AREA,
@@ -911,11 +914,12 @@ fn finish_batch(ui: &App, state: &State, language: Language) {
     };
     let nothing = batch.items.is_empty() && batch.identical == 0;
     // What Replace puts aside goes to the Recycle Bin, as Delete does.
+    let bin = profile::Active::recycle_bin();
     let (tally, refused) = batch.finish(|path| {
         if path.is_dir() {
-            shell::recycle_folder(path)
+            bin.recycle_folder(path)
         } else {
-            shell::recycle_file(path)
+            bin.recycle_file(path)
         }
     });
     let mut lines = Vec::new();

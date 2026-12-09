@@ -20,7 +20,13 @@ use genonline_launcher::{
         store::{self, Choices, EosNeed, Item, Targets, Wanted},
     },
     launcher::app_state::{self, Game},
-    platform::{file_drop::DropEvent, log, shell},
+    platform::{
+        file_drop::DropEvent,
+        log,
+        profile::{self, Profile as _},
+        recycle_bin::RecycleBin,
+        shell,
+    },
     settings::{
         client,
         json::{Channel, is_easy_anticheat_value},
@@ -875,10 +881,11 @@ pub fn delete_mod(ui: &App, state: &State, name: &str) {
     }
     let language = state.borrow().session.language;
     let path = layout::custom_dir(&folder).join(name);
+    let bin = profile::Active::recycle_bin();
     let recycled = if path.is_dir() {
-        shell::recycle_folder(&path)
+        bin.recycle_folder(&path)
     } else {
-        shell::recycle_file(&path)
+        bin.recycle_file(&path)
     };
     let page = ui.global::<Workbench>();
     if let Err(error) = recycled {

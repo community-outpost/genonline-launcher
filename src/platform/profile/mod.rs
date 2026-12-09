@@ -13,6 +13,7 @@ pub use root::Root;
 use crate::platform::{
     file_drop::{DropHandler, FileDrop, NullFileDrop},
     folder_provider::{FolderProvider, NullFolderProvider},
+    recycle_bin::{NullRecycleBin, RecycleBin},
 };
 
 pub trait Profile {
@@ -22,6 +23,10 @@ pub trait Profile {
 
     fn file_drop(_handler: DropHandler) -> impl FileDrop {
         NullFileDrop
+    }
+
+    fn recycle_bin() -> impl RecycleBin {
+        NullRecycleBin
     }
 }
 

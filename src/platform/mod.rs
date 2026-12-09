@@ -8,6 +8,7 @@ pub mod fsutil;
 pub mod junction;
 pub mod log;
 pub mod profile;
+pub mod recycle_bin;
 pub mod registry;
 pub mod shell;
 pub mod shortcut;
