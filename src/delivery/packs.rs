@@ -621,6 +621,7 @@ mod tests {
             path: path.to_owned(),
             sha256: "a".repeat(64),
             size: 10,
+            executable: false,
         }
     }
 

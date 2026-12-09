@@ -4,11 +4,14 @@
 mod app_support;
 #[path = "../recycle_bin/file_manager.rs"]
 mod file_manager;
+#[path = "../execute_permission/mode_bits.rs"]
+mod mode_bits;
 #[path = "../file_drop/winit_events.rs"]
 mod winit_events;
 
 use super::Profile;
 use crate::platform::{
+    execute_permission::ExecutePermission,
     file_drop::{DropHandler, FileDrop},
     folder_provider::FolderProvider,
     recycle_bin::RecycleBin,
@@ -17,6 +20,10 @@ use crate::platform::{
 pub struct Macos;
 
 impl Profile for Macos {
+    fn execute_permission() -> impl ExecutePermission {
+        mode_bits::ModeBitsExecutePermission
+    }
+
     fn folder_provider() -> impl FolderProvider {
         app_support::AppSupportFolderProvider
     }

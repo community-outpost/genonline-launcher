@@ -79,6 +79,7 @@ fn file_entries(folder: &Path) -> io::Result<Vec<FileEntry>> {
                     path: relative.to_string_lossy().replace('\\', "/"),
                     sha256: fsutil::sha256_file_hex_upper(&path)?.to_ascii_lowercase(),
                     size: entry.metadata()?.len(),
+                    executable: false,
                 });
             }
         }

@@ -19,7 +19,11 @@ use crate::{
         client::GameFiles,
         engine::{GENERALS_RETAIL_CRC, RETAIL_CRC, Source},
     },
-    platform::fsutil,
+    platform::{
+        execute_permission::ExecutePermission,
+        fsutil,
+        profile::{self, Profile},
+    },
     settings::json::Channel,
 };
 use std::{
@@ -247,6 +251,7 @@ pub fn publish(request: &Request, sign: Option<Sign>) -> Result<Published, Publi
     if files.is_empty() || files.len() > delivery::MAX_FILES {
         return Err(invalid("the stage folder has no files or too many"));
     }
+    let execute_permission = profile::Active::execute_permission();
     let mut entries = Vec::new();
     let mut total = 0u64;
     for (relative, path) in &files {
@@ -262,6 +267,7 @@ pub fn publish(request: &Request, sign: Option<Sign>) -> Result<Published, Publi
             path: relative.clone(),
             sha256: fsutil::sha256_file_hex_upper(path)?.to_ascii_lowercase(),
             size,
+            executable: execute_permission.is_executable(path)?,
         });
     }
     if total > delivery::TOTAL_LIMIT {
@@ -615,6 +621,7 @@ pub fn publish_pack(request: &PackRequest, sign: Option<Sign>) -> Result<Publish
             path: relative.clone(),
             sha256: fsutil::sha256_file_hex_upper(path)?.to_ascii_lowercase(),
             size: fs::metadata(path)?.len(),
+            executable: false,
         });
     }
     let manifest = PackManifest {

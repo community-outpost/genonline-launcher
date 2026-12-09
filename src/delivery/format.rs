@@ -19,6 +19,10 @@ pub struct FileEntry {
     pub path: String,
     pub sha256: String,
     pub size: u64,
+    /// The file runs as a program, so the install lets it run. Optional: a manifest without it has
+    /// no such file, and launchers before it ignore the field.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub executable: bool,
 }
 
 pub fn channel_name(channel: Channel) -> &'static str {
@@ -45,7 +49,33 @@ pub fn is_safe_path(path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::is_safe_path;
+    use super::{FileEntry, is_safe_path};
+
+    fn entry(executable: bool) -> FileEntry {
+        FileEntry {
+            path: "genonline_zerohour".to_owned(),
+            sha256: "a".repeat(64),
+            size: 1,
+            executable,
+        }
+    }
+
+    #[test]
+    fn only_a_program_carries_the_executable_mark() {
+        let plain = serde_json::to_string(&entry(false)).unwrap();
+        let program = serde_json::to_string(&entry(true)).unwrap();
+
+        assert!(!plain.contains("executable"), "{plain}");
+        assert!(program.ends_with(r#","executable":true}"#), "{program}");
+    }
+
+    #[test]
+    fn an_entry_without_the_mark_is_not_a_program() {
+        let parsed: FileEntry =
+            serde_json::from_str(r#"{"path":"a.big","sha256":"00","size":1}"#).unwrap();
+
+        assert!(!parsed.executable);
+    }
 
     #[test]
     fn windows_device_names_are_not_safe_in_any_segment() {
