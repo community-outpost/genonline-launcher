@@ -43,7 +43,7 @@ fn join_inside(root: &Path, parts: &[&str]) -> Result<PathBuf, UpdateError> {
         }
         fsutil::validate_relative(&normalized, false)
             .map_err(|e| unsafe_path(format!("{part}: {e}")))?;
-        path.push(normalized.replace('/', "\\"));
+        path = fsutil::join_segments(&path, &normalized);
     }
     let path = fsutil::normalize_lexical(&path);
     if !fsutil::is_strictly_within(root, &path) {
@@ -331,15 +331,15 @@ mod tests {
         let docs = Path::new(r"C:\Users\u\Documents\Data");
         assert_eq!(
             resolve_destination("GeneralsOnlineGameData/a/b.big", game, docs, &s).unwrap(),
-            docs.join(r"GeneralsOnlineGameData\a\b.big")
+            docs.join("GeneralsOnlineGameData").join("a").join("b.big")
         );
         assert_eq!(
             resolve_destination("maps/x/y.map", game, docs, &s).unwrap(),
-            docs.join(r"Maps\x\y.map")
+            docs.join("Maps").join("x").join("y.map")
         );
         assert_eq!(
             resolve_destination("Data/INI/a.ini", game, docs, &s).unwrap(),
-            game.join(r"Data\INI\a.ini")
+            game.join("Data").join("INI").join("a.ini")
         );
         s.path_overrides
             .push(crate::settings::config::PathOverride {
@@ -349,7 +349,7 @@ mod tests {
             });
         assert_eq!(
             resolve_destination("Maps/Special/z.map", game, docs, &s).unwrap(),
-            game.join(r"SpecialMaps\z.map")
+            game.join("SpecialMaps").join("z.map")
         );
         // A file that would land on the root itself is refused.
         s.path_overrides
