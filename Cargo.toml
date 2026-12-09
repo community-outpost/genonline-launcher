@@ -106,6 +106,10 @@ windows-sys = { version = "0.101", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# FSEvents, the macOS backend of notify, is one of its default features.
+notify = { version = "9", default-features = false, features = ["macos_fsevent"] }
+
 [build-dependencies]
 slint-build = "=1.19.1"
 # Reads the gettext catalogs in i18n/ (the same files Slint bundles) into the Rust-side table.
