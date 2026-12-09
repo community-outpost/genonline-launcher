@@ -21,7 +21,7 @@ use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     sync::OnceLock,
 };
 
@@ -764,23 +764,24 @@ pub enum DirectoryError {
     NotGenerals(GeneralsProblem),
 }
 
-/// The path starts with a drive letter, a colon and a backslash, and has no further colon or forward slash.
-/// It has none of `*?"<>|`, no control characters, no `.` or `..` segment, and no segment that ends in a space or a dot.
+/// A full path on a local drive as this platform writes it ([`fsutil::is_local_absolute`]), with
+/// no other separator and no control characters. It has no `.` or `..` segment, and no name with
+/// one of `*?"<>|:` or that ends in a space or a dot.
 pub fn is_local_absolute_directory(value: &str) -> bool {
-    let chars: Vec<char> = value.chars().collect();
-    chars.len() >= 4
-        && chars[0].is_ascii_alphabetic()
-        && chars[1] == ':'
-        && chars[2] == '\\'
-        && !chars[2..].contains(&':')
-        && !chars.contains(&'/')
-        && !chars
-            .iter()
-            .any(|c| matches!(c, '*' | '?' | '"' | '<' | '>' | '|'))
-        && !chars.iter().any(|c| c.is_control())
+    let path = Path::new(value);
+    fsutil::is_local_absolute(path)
+        && !value.contains(|c: char| c.is_control() || fsutil::is_foreign_separator(c))
         && !value
-            .split('\\')
-            .any(|part| part == "." || part == ".." || part.ends_with(' ') || part.ends_with('.'))
+            .split(std::path::is_separator)
+            .any(|segment| segment == "." || segment == "..")
+        && path.components().all(|component| match component {
+            Component::Normal(name) => is_plain_name(&name.to_string_lossy()),
+            _ => true,
+        })
+}
+
+fn is_plain_name(name: &str) -> bool {
+    !name.contains(['*', '?', '"', '<', '>', '|', ':']) && !name.ends_with([' ', '.'])
 }
 
 /// Returns the full path without a trailing separator.
@@ -819,7 +820,7 @@ pub fn entered_directory(value: &str) -> Option<PathBuf> {
         return None;
     }
     let full = std::path::absolute(value).ok()?;
-    Some(PathBuf::from(full.to_string_lossy().trim_end_matches('\\')))
+    Some(full.components().collect())
 }
 
 /// The launcher keeps the link path to resolve it again before each launch.
@@ -829,13 +830,10 @@ pub fn entered_link(value: &str) -> Option<PathBuf> {
 
 /// The real folder behind `full`, as a plain drive path that passes through no link.
 fn real_directory(full: &Path) -> Result<PathBuf, DirectoryError> {
-    let real = fs::canonicalize(full).map_err(|_| DirectoryError::MissingGameFiles)?;
-    let real = real.to_string_lossy();
-    let real = real
-        .strip_prefix(r"\\?\")
-        .filter(|plain| is_local_absolute_directory(plain))
-        .ok_or(DirectoryError::ReparsePoint)?;
-    let real = PathBuf::from(real.trim_end_matches('\\'));
+    let real = dunce::canonicalize(full).map_err(|_| DirectoryError::MissingGameFiles)?;
+    if !is_local_absolute_directory(&real.to_string_lossy()) {
+        return Err(DirectoryError::ReparsePoint);
+    }
     match fsutil::has_reparse_ancestor(&real) {
         Ok(false) => Ok(real),
         _ => Err(DirectoryError::ReparsePoint),
@@ -871,6 +869,7 @@ fn validate_directory(value: &str, files: &[&str]) -> Result<PathBuf, DirectoryE
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil::{drive_root, on_drive_root};
     use std::collections::HashMap;
 
     #[derive(Default)]
@@ -1776,18 +1775,46 @@ mod tests {
     }
 
     #[test]
+    fn local_absolute_directory_rules_of_this_platform() {
+        for ok in ["Games/Zero Hour", "x", "Games/ZH/", "a b/c-d_e", ""] {
+            let ok = on_drive_root(ok);
+            assert!(is_local_absolute_directory(&ok), "{ok}");
+        }
+        for bad in [
+            "Games/../x",
+            "Games/./x",
+            "Games/x.",
+            "Games/x /y",
+            "Gam:es",
+            "Ga*mes",
+            "Ga?mes",
+            "Ga\"mes",
+            "Ga<mes",
+            "Ga|mes",
+            "Ga\u{7}mes",
+        ] {
+            let bad = on_drive_root(bad);
+            assert!(!is_local_absolute_directory(&bad), "{bad:?}");
+        }
+        for bad in ["", "Games", r"\\server\share\x", r"\\?\C:\x"] {
+            assert!(!is_local_absolute_directory(bad), "{bad:?}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn local_absolute_directory_rules() {
         for ok in [
             r"C:\Games\Zero Hour",
             r"d:\x",
             r"C:\Games\ZH\",
             r"C:\a b\c-d_e",
+            r"C:\",
         ] {
             assert!(is_local_absolute_directory(ok), "{ok}");
         }
         for bad in [
             "",
-            r"C:\",
             r"C:Games",
             r"\\server\share\x",
             r"C:/Games/x",
@@ -1937,22 +1964,40 @@ mod tests {
     }
 
     #[test]
-    fn directories_that_are_not_local_absolute_or_are_a_drive_root_are_told_apart() {
+    fn the_drive_root_of_this_platform_is_told_apart_from_a_path_that_is_not_local_absolute() {
+        let root = drive_root().display().to_string();
+        let separator = std::path::MAIN_SEPARATOR;
         for value in [
-            r"C:\",
-            "C:",
-            "c:/",
-            r"\\server\share\",
-            r"\\?\C:\",
-            r"C:\a\..\b",
+            root.clone(),
+            format!("{root}{separator}"),
+            format!("{root}{separator}{separator}"),
         ] {
+            assert_eq!(
+                validate_setup_directory(&value),
+                Err(DirectoryError::DriveRoot),
+                "{value}"
+            );
+        }
+        for value in [on_drive_root("a/../b"), r"\\server\share\".to_owned()] {
+            assert_eq!(
+                validate_setup_directory(&value),
+                Err(DirectoryError::NotLocalAbsolute),
+                "{value}"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn directories_that_are_not_local_absolute_or_are_a_drive_root_are_told_apart() {
+        for value in ["C:", "c:/", r"\\server\share\", r"\\?\C:\", r"C:\a\..\b"] {
             assert_eq!(
                 validate_setup_directory(value),
                 Err(DirectoryError::NotLocalAbsolute),
                 "{value}"
             );
         }
-        for value in [r"C:\\", r"c:\\\", r"C:\\\\"] {
+        for value in [r"C:\", r"C:\\", r"c:\\\", r"C:\\\\"] {
             assert_eq!(
                 validate_setup_directory(value),
                 Err(DirectoryError::DriveRoot),

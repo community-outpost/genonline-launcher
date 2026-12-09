@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{self, Read, Write},
-    path::{Component, Path, PathBuf},
+    path::{Component, Path, PathBuf, Prefix},
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -197,12 +197,31 @@ pub fn same_file(a: &Path, b: &Path) -> bool {
     matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
 }
 
-/// True for `X:` and `X:\` (a bare drive), after trailing backslashes. Only that form counts, so
-/// `X:/`, UNC and verbatim (`\\?\`) paths are not roots here.
+/// True for the root of a local drive as this platform writes it: `X:` and `X:\` on Windows, `/` on
+/// macOS, after trailing separators. `X:/`, UNC and verbatim (`\\?\`) paths are not roots here.
 pub fn is_drive_root(path: &Path) -> bool {
-    let text = path.to_string_lossy();
-    let bare = text.trim_end_matches('\\');
-    bare.len() == 2 && bare.ends_with(':')
+    !path.to_string_lossy().contains(is_foreign_separator)
+        && starts_at_local_drive(path)
+        && path.components().skip(1).all(|c| c == Component::RootDir)
+}
+
+/// True for a full path on a local drive: `X:\...` on Windows, `/...` on macOS. A network share
+/// (`\\server\share`) and a verbatim (`\\?\`) path are not local here.
+pub fn is_local_absolute(path: &Path) -> bool {
+    path.is_absolute() && starts_at_local_drive(path)
+}
+
+/// A separator this platform takes besides its own: `/` on Windows, none on macOS.
+pub fn is_foreign_separator(c: char) -> bool {
+    std::path::is_separator(c) && c != std::path::MAIN_SEPARATOR
+}
+
+fn starts_at_local_drive(path: &Path) -> bool {
+    match path.components().next() {
+        Some(Component::Prefix(prefix)) => matches!(prefix.kind(), Prefix::Disk(_)),
+        Some(Component::RootDir) => path.is_absolute(),
+        _ => false,
+    }
 }
 
 /// Clears the read-only attribute so a file can be deleted. A link is not followed.
@@ -1628,6 +1647,23 @@ mod tests {
         assert!(!same_file(&missing, &file));
     }
 
+    #[test]
+    fn the_root_of_the_drive_is_a_drive_root_and_a_folder_on_it_is_not() {
+        let root = crate::testutil::drive_root();
+        let doubled = format!("{}{}", root.display(), std::path::MAIN_SEPARATOR);
+        assert!(is_drive_root(&root), "{}", root.display());
+        assert!(is_drive_root(Path::new(&doubled)), "{doubled}");
+        for other in [
+            crate::testutil::on_drive_root("Games"),
+            crate::testutil::on_drive_root("Games/"),
+            String::new(),
+            "Games".to_owned(),
+        ] {
+            assert!(!is_drive_root(Path::new(&other)), "{other}");
+        }
+    }
+
+    #[cfg(windows)]
     #[test]
     fn only_a_bare_drive_letter_is_a_drive_root() {
         for root in [r"C:\", "C:", r"c:\", r"C:\\", "z:"] {

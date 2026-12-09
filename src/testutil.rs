@@ -1,10 +1,11 @@
-//! Test-only helpers: a tiny scripted HTTP/1.1 server and a zip builder. Nothing here is compiled
-//! into the application.
+//! Test-only helpers: a tiny scripted HTTP/1.1 server, a zip builder and paths on the drive the
+//! tests run on. Nothing here is compiled into the application.
 
 use std::{
     collections::HashMap,
     io::{Cursor, Write},
     net::SocketAddr,
+    path::{MAIN_SEPARATOR_STR, PathBuf},
     sync::{Arc, Mutex},
 };
 use tokio::{
@@ -169,4 +170,16 @@ pub fn zip_bytes(entries: &[(&str, &[u8])]) -> Vec<u8> {
         }
     }
     writer.finish().unwrap().into_inner()
+}
+
+/// The root of the drive the tests run on: `C:\` on Windows, `/` on macOS.
+pub fn drive_root() -> PathBuf {
+    let temp = std::env::temp_dir();
+    temp.ancestors().last().unwrap_or(&temp).to_path_buf()
+}
+
+/// `relative`, written with `/`, as a full path on [`drive_root`] in this platform's separators.
+pub fn on_drive_root(relative: &str) -> String {
+    let native = relative.replace('/', MAIN_SEPARATOR_STR);
+    format!("{}{native}", drive_root().display())
 }
