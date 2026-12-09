@@ -1,6 +1,7 @@
 //! A stage folder published into a bucket copy installs again through `delivery`. The sequence only
 //! goes up, and a release is never rewritten.
 
+use crate::common::feed::{manifest_key, pointer_key};
 use base64::Engine;
 use genonline_launcher::{
     delivery::publish::{self, PublishError, Request},
@@ -86,7 +87,7 @@ fn request<'a>(stage: &'a Path, out: &'a Path, release: &'a str) -> Request<'a> 
 }
 
 fn pointer_sequence(out: &Path) -> u64 {
-    let bytes = fs::read(out.join("v1/channels/test/zerohour.json")).unwrap();
+    let bytes = fs::read(out.join(pointer_key(Channel::Test))).unwrap();
     serde_json::from_slice::<delivery::Pointer>(&bytes)
         .unwrap()
         .sequence
@@ -118,7 +119,7 @@ fn a_turned_off_channel_plays_nothing_until_a_release_turns_it_on_again() {
     ));
     assert_eq!(state(), (false, true));
     // A launcher that reads only the release format needs a newer launcher for it.
-    let text = fs::read_to_string(out.join("v1/channels/test/zerohour.json")).unwrap();
+    let text = fs::read_to_string(out.join(pointer_key(Channel::Test))).unwrap();
     assert!(text.contains(r#""format": 2"#) && text.contains(r#""disabled": true"#));
     // The other game and the other channel stay as they were.
     assert!(!delivery::resolve_disabled(
@@ -224,7 +225,7 @@ fn a_replay_identity_is_published_and_kept_with_the_installed_version() {
         Some(&|data| key.sign(data)),
     )
     .unwrap();
-    let manifest = fs::read_to_string(out.join("v1/releases/zerohour/r1/manifest.json")).unwrap();
+    let manifest = fs::read_to_string(out.join(manifest_key("r1"))).unwrap();
     assert!(manifest.contains(r#""exe_crc": "09E084C5""#), "{manifest}");
     let installed_to = dir.path().join("zerohour");
     let installed = delivery::install(
@@ -266,8 +267,7 @@ fn the_expiry_and_the_minimum_launcher_are_in_the_pointer_only_when_asked_for() 
     let stage = stage(dir.path());
     let sign = |data: &[u8]| key.sign(data);
     let pointer = |out: &Path| -> serde_json::Value {
-        serde_json::from_slice(&fs::read(out.join("v1/channels/test/zerohour.json")).unwrap())
-            .unwrap()
+        serde_json::from_slice(&fs::read(out.join(pointer_key(Channel::Test))).unwrap()).unwrap()
     };
     let plain = dir.path().join("plain");
     publish::publish(&request(&stage, &plain, "r1"), Some(&sign)).unwrap();
@@ -285,7 +285,7 @@ fn the_expiry_and_the_minimum_launcher_are_in_the_pointer_only_when_asked_for() 
         Some(&sign),
     )
     .unwrap();
-    let asked_bytes = fs::read(asked.join("v1/channels/test/zerohour.json")).unwrap();
+    let asked_bytes = fs::read(asked.join(pointer_key(Channel::Test))).unwrap();
     let asked = pointer(&asked);
     assert_eq!(asked["min_launcher"], "2026.12.5");
     assert!(asked["expires"].as_str().is_some());
@@ -394,8 +394,8 @@ fn unsigned_publishes_leave_no_signature_and_signed_ones_leave_two() {
     let out = dir.path().join("bucket");
     let signatures = || {
         [
-            "v1/releases/zerohour/r1/manifest.json.minisig",
-            "v1/channels/test/zerohour.json.minisig",
+            format!("{}.minisig", manifest_key("r1")),
+            format!("{}.minisig", pointer_key(Channel::Test)),
         ]
         .iter()
         .filter(|path| out.join(path).is_file())
@@ -444,5 +444,5 @@ fn a_failing_signer_is_reported_and_the_pointer_is_not_left_unsigned() {
     );
     assert!(matches!(result, Err(PublishError::Invalid(ref text)) if text.contains("locked")));
     // The manifest was written but the pointer, which a launcher follows, was not.
-    assert!(!out.join("v1/channels/test/zerohour.json").exists());
+    assert!(!out.join(pointer_key(Channel::Test)).exists());
 }

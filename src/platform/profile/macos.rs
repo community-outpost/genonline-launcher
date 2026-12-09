@@ -11,6 +11,7 @@ mod winit_events;
 
 use super::Profile;
 use crate::platform::{
+    client_feed::ClientFeed,
     execute_permission::ExecutePermission,
     file_drop::{DropHandler, FileDrop},
     folder_provider::FolderProvider,
@@ -20,6 +21,8 @@ use crate::platform::{
 pub struct Macos;
 
 impl Profile for Macos {
+    const CLIENT_FEED: ClientFeed = ClientFeed::Platform("darwin");
+
     fn execute_permission() -> impl ExecutePermission {
         mode_bits::ModeBitsExecutePermission
     }

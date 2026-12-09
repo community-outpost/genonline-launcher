@@ -22,6 +22,9 @@
 //! Without `--key` nothing is signed. The key password is read from `GENONLINE_KEY_PASSWORD`, or
 //! asked on the terminal when that is not set. The key and the password are never printed. This
 //! tool uploads nothing: copying `<bucket copy>\v1` to the bucket is a separate step.
+//!
+//! A release and `disable` go to the client of the system the tool runs on: its program names,
+//! its execute marks and its platform folder of the feed, so each platform publishes on its own.
 
 use genonline_launcher::{
     delivery::packs::PackKind,

@@ -60,7 +60,7 @@ pub(super) fn spawn_client_install(
     channel: Channel,
 ) {
     let cancel = Cancel::new();
-    let (folder, retail, state_path, keys, bases, runtime, patch, cache) = {
+    let (folder, retail, state_path, source, runtime, patch, cache) = {
         let mut s = state.borrow_mut();
         let Some(launcher) = s.launcher.as_ref() else {
             return;
@@ -75,10 +75,7 @@ pub(super) fn spawn_client_install(
         let retail = launcher.retail_dir_of(game).to_path_buf();
         let folder = layout::game_folder(&s.paths, game, layout::Location::AppData, &retail);
         let state_path = layout::install_state_file(&s.paths, game);
-        let (keys, bases) = (
-            s.updater.delivery.content_keys.clone(),
-            s.updater.delivery.base_urls.clone(),
-        );
+        let source = delivery::client_source(&s.updater.delivery);
         let running = launch::is_game_running(s.table.as_ref());
         let runtime = s.runtime.clone();
         // The patch pack goes into the game folder this install writes, which may not hold a
@@ -98,15 +95,13 @@ pub(super) fn spawn_client_install(
             apply_home_view(ui, &s);
             return;
         }
-        (
-            folder, retail, state_path, keys, bases, runtime, patch, cache,
-        )
+        (folder, retail, state_path, source, runtime, patch, cache)
     };
     apply_home_view(ui, &state.borrow());
     let (sender, mut receiver) = tokio::sync::watch::channel((0u64, 0u64));
     let task = runtime.spawn_blocking(move || {
-        let keys = ContentKeys::parse(&keys)?;
-        let bucket = HttpBucket::new(&bases)?;
+        let keys = ContentKeys::parse(&source.content_keys)?;
+        let bucket = HttpBucket::new(&source.base_urls)?;
         // Sequences count within one channel, so the floor is the channel's own.
         let mut install_state = versions::State::read(&state_path);
         // The anti-cheat catalog of the version covers the retail Miles and Bink files, so the
