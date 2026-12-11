@@ -685,7 +685,8 @@ impl ReplaceSystem for SystemReplace {
 }
 
 /// The copy runs from `genonline-launcher-<its own version>\` of the temp root, and is newer than
-/// the installed exe (an old staged copy started by hand must never downgrade the launcher).
+/// the installed exe or another build of its version (an old staged copy started by hand must never
+/// downgrade the launcher).
 fn check_replacement(paths: &AppPaths, running: &Path, version: Version) -> Result<(), String> {
     let expected = staged_exe(paths, version);
     // Launchers up to 2026.11.7 stage the copy in `Updates\launcher-<version>\` of the data root.
@@ -706,7 +707,11 @@ fn check_replacement(paths: &AppPaths, running: &Path, version: Version) -> Resu
     let installed = paths.installed_exe();
     if let Ok(bytes) = fs::read(&installed)
         && let Ok(current) = exe_version(&bytes)
-        && current >= version
+        && refuses(
+            current,
+            version,
+            current == version && fs::read(running).is_ok_and(|own| own == bytes),
+        )
     {
         return Err(format!(
             "the installed launcher is already version {}",
@@ -714,6 +719,12 @@ fn check_replacement(paths: &AppPaths, running: &Path, version: Version) -> Resu
         ));
     }
     Ok(())
+}
+
+/// A copy replaces an older launcher, or another build of its own version (a rebuilt copy the player
+/// chose to install at start-up); never a newer launcher, nor the very same bytes.
+fn refuses(installed: Version, own: Version, same_bytes: bool) -> bool {
+    installed > own || (installed == own && same_bytes)
 }
 
 /// Sets `DisplayVersion` of an existing uninstall entry, and does nothing when there is no entry.
@@ -925,6 +936,15 @@ mod tests {
             true
         ));
         assert!(!url_allowed(&plain, &plain, false));
+    }
+
+    #[test]
+    fn a_copy_replaces_an_older_launcher_or_another_build_of_its_version() {
+        let own = Version([2026, 12, 5, 0]);
+        assert!(!refuses(Version([2026, 12, 4, 0]), own, false), "older");
+        assert!(!refuses(own, own, false), "another build of the same version");
+        assert!(refuses(own, own, true), "the very same bytes");
+        assert!(refuses(Version([2026, 12, 6, 0]), own, false), "newer");
     }
 
     #[test]
