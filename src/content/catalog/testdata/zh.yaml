@@ -1,0 +1,26 @@
+modDatas:
+- ModName: Rise Of The Reds
+  ModLink: https://example.test/rotr.yaml
+  ModPatches:
+  - https://example.test/rotr-patch.yaml
+  ModAddons:
+  - https://example.test/rotr-addon.yaml
+- ModName: Contra
+  ModLink: https://example.test/contra.yaml
+  ModPatches: []
+  ModAddons:
+  - https://example.test/rotr-addon.yaml
+- ModName: No Lists
+  ModLink: https://example.test/nolists.yaml
+globalAddonsData: []
+originalGameAddons:
+- https://example.test/zh-addon.yaml
+originalGamePatches: []
+AdvData:
+- ModName: Do you like GenLauncher?
+  ModLink: https://example.test/AdvData.yaml
+  ImagesData:
+  - https://example.test/1.jpg
+LauncherVersion: 1.0.1.0
+DownloadLink: https://example.test/GenLauncher1010.zip
+VulkanReposData: https://example.test/VulkanTest.yaml

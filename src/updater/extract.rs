@@ -12,7 +12,7 @@ use std::{
 /// The EAC setup must be non-empty and at most 64 MiB (`DownloadEasyAntiCheatSetupAsync`).
 pub const MAXIMUM_EAC_SETUP_BYTES: u64 = 64 * 1024 * 1024;
 
-/// Normalizes an entry name, refusing a drive or stream separator (`:`), control characters, and any name that would leave the folder.
+/// Normalizes an entry name, refusing a drive or stream separator (`:`), control characters, any name that would leave the folder, Windows device names and segments Windows would trim (a trailing `.` or space).
 pub fn checked_name(name: &str) -> Result<String, UpdateError> {
     let unsafe_name = || UpdateError::UnsafeArchive(name.to_owned());
     if name.contains(':') || name.chars().any(char::is_control) {
@@ -23,7 +23,11 @@ pub fn checked_name(name: &str) -> Result<String, UpdateError> {
         .split(['/', '\\'])
         .filter(|segment| !segment.is_empty() && *segment != ".")
         .collect();
-    if normalized.is_empty() {
+    if normalized.is_empty()
+        || normalized
+            .iter()
+            .any(|segment| segment.ends_with(['.', ' ']) || fsutil::is_device_name(segment))
+    {
         return Err(unsafe_name());
     }
     Ok(normalized.join("\\"))
@@ -207,6 +211,49 @@ mod tests {
                 "{bad}: {result:?}"
             );
             assert!(!dir.path().join("evil.txt").exists());
+        }
+    }
+
+    #[test]
+    fn device_names_and_names_windows_would_trim_are_refused() {
+        for bad in [
+            "CON",
+            "nul.txt",
+            "Data/aux.big",
+            "com1.dll",
+            "LPT9",
+            "conin$",
+            "CONOUT$.log",
+            "con .txt",
+            "Prn  ",
+            "a.",
+            "a ",
+            "Data./a.ini",
+            "Data /a.ini",
+        ] {
+            assert!(checked_name(bad).is_err(), "{bad}");
+        }
+    }
+
+    /// Names the updater accepted before the device-name rule still pass, unchanged.
+    #[test]
+    fn plain_names_are_still_accepted() {
+        for (name, normalized) in [
+            ("a.txt", "a.txt"),
+            ("empty/", "empty"),
+            ("sub/./b.txt", "sub\\b.txt"),
+            ("sub\\c.txt", "sub\\c.txt"),
+            ("Data/INI/console.ini", "Data\\INI\\console.ini"),
+            ("auxiliary.big", "auxiliary.big"),
+            ("COM10", "COM10"),
+            ("COM0.txt", "COM0.txt"),
+            ("a.con", "a.con"),
+            ("conin.txt", "conin.txt"),
+            ("GeneralsOnlineZH_30.exe", "GeneralsOnlineZH_30.exe"),
+            (".hidden", ".hidden"),
+            ("a/..b/c", "a\\..b\\c"),
+        ] {
+            assert_eq!(checked_name(name).unwrap(), normalized, "{name}");
         }
     }
 

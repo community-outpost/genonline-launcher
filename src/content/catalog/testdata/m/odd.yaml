@@ -1,0 +1,20 @@
+ModificationType: Addon
+Name: ZHE - Infantry Icon 75%
+Version: 1.10
+SimpleDownloadLink:
+UIImageSourceLink: ''
+DiscordLink: ''
+ModDBLink: ''
+NewsLink: ''
+DependenceName: Zero Hour Enhanced
+S3HostLink: 'gen.insave.ovh:9000'
+S3BucketName: ''
+S3FolderName: ''
+S3HostPublicKey: ''
+S3HostSecretKey: ''
+NetworkInfo: ''
+Deprecated: true
+SupportLink : https://example.test/support
+ColorsInformation:
+  GenLauncherActiveColor: '#FF00FF'
+  GenLauncherBorderColor: '#000000'

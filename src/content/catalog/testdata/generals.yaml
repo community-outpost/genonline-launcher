@@ -1,0 +1,13 @@
+modDatas:
+- ModName: Project Tomahawk Storm
+  ModLink: https://example.test/pts.yaml
+  ModPatches: []
+  ModAddons: []
+- ModName: Generals Enhanced
+  ModLink: https://example.test/ge.yaml
+  ModPatches: []
+  ModAddons: []
+globalAddonsData: []
+originalGameAddons: []
+originalGamePatches: []
+LauncherVersion: 1.0.1.0
