@@ -2,8 +2,9 @@
 
 use super::options::{LaunchOptions, build_args, eq_ci};
 use crate::{
-    game::detect::Game, platform::anticheat_runtime::ProtectedStart,
-    settings::json::ANTICHEAT_EOS,
+    game::detect::Game,
+    platform::anticheat_runtime::ProtectedStart,
+    settings::{client::service_folder_overlay, json::ANTICHEAT_EOS},
 };
 use std::{
     ffi::OsString,
@@ -70,8 +71,11 @@ pub struct GameLaunchInputs<'a> {
     /// Easy Anti-Cheat can protect a start on this machine: its service is installed, or the
     /// system needs none.
     pub eac_installed: bool,
+    /// The launcher's `genonline` folder, which holds the settings.client.json the client reads.
+    pub service_folder: &'a Path,
     /// Per launch overlays of settings.client.json, each a file path or inline JSON, passed
-    /// with `-settings` in this order (later ones win). A launch with an overlay saves nothing.
+    /// with `-settings` in this order (later ones win). The client leaves their keys out of
+    /// every save.
     pub overlays: &'a [String],
     /// Arguments the launcher itself received, forwarded verbatim and first.
     pub incoming_args: &'a [OsString],
@@ -85,8 +89,8 @@ pub struct GameLaunchInputs<'a> {
 /// The launch: with Easy Anti-Cheat on, online and able to protect a start, the bootstrapper of
 /// the protected start with its own arguments first (it forwards the rest), otherwise
 /// `genonline_<game>` from the same folder. Arguments: the forwarded ones, then
-/// `-setCwd <retail folder>` unless already given, then one `-settings <overlay>` per overlay,
-/// then [`build_args`] (`-win`, `-xres`, `-yres`).
+/// `-setCwd <retail folder>` unless already given, then `-settings` with the service folder,
+/// then one `-settings <overlay>` per overlay, then [`build_args`] (`-win`, `-xres`, `-yres`).
 ///
 /// The working directory is the retail game folder. The Easy Anti-Cheat launcher resolves its
 /// `executable` against its own folder, not the working directory, and the game resolves its
@@ -116,6 +120,8 @@ pub fn plan_game_launch(inputs: &GameLaunchInputs<'_>) -> Result<LaunchPlan, Lau
         args.push("-setCwd".into());
         args.push(inputs.retail_dir.as_os_str().to_owned());
     }
+    args.push("-settings".into());
+    args.push(service_folder_overlay(inputs.service_folder).into());
     for overlay in inputs.overlays {
         args.push("-settings".into());
         args.push(overlay.into());
@@ -141,6 +147,7 @@ mod tests {
         _root: tempfile::TempDir,
         folder: PathBuf,
         retail: PathBuf,
+        service: PathBuf,
     }
 
     fn game_fixture(game: Game) -> GameFixture {
@@ -152,10 +159,12 @@ mod tests {
         }
         let retail = root.path().join("Zero Hour");
         std::fs::create_dir_all(&retail).unwrap();
+        let service = root.path().join("genonline");
         GameFixture {
             _root: root,
             folder,
             retail,
+            service,
         }
     }
 
@@ -175,6 +184,7 @@ mod tests {
                 args: Vec::new(),
             }),
             eac_installed: true,
+            service_folder: &fx.service,
             overlays,
             incoming_args: args,
             options: opts(),
@@ -240,6 +250,7 @@ mod tests {
             "-setCwd",
         ]);
         expected.push(fx.retail.clone().into_os_string());
+        expected.extend(os(&["-settings", &service_folder_overlay(&fx.service)]));
         expected.extend(os(&["-xres", "1920", "-yres", "1080"]));
         assert_eq!(plan.args, expected);
     }
@@ -256,7 +267,7 @@ mod tests {
     }
 
     #[test]
-    fn the_retail_folder_and_the_overlays_are_passed_once_each_in_order() {
+    fn the_retail_folder_the_service_folder_and_the_overlays_are_passed_once_each_in_order() {
         let fx = game_fixture(Game::ZeroHour);
         let overlays = vec![
             r#"{"data":{"include":["a@1.gpk"]}}"#.to_owned(),
@@ -266,6 +277,7 @@ mod tests {
         let plan = plan_game_launch(&game_inputs(&fx, "", &overlays, &incoming)).unwrap();
         let mut expected = os(&["-foo", "-setCwd"]);
         expected.push(fx.retail.clone().into_os_string());
+        expected.extend(os(&["-settings", &service_folder_overlay(&fx.service)]));
         expected.extend(os(&["-settings", &overlays[0], "-settings", "x.json"]));
         expected.extend(os(&["-xres", "1920", "-yres", "1080"]));
         assert_eq!(plan.args, expected);

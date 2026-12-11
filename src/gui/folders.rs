@@ -180,6 +180,21 @@ pub(super) fn save_game_folders(s: &Shared) {
     }
 }
 
+/// Tells the client the root of its user data folders through `data.user_data_folder`. A
+/// failure is only logged, because the client then falls back to its own default root.
+pub(super) fn save_user_data_folder(s: &Shared) {
+    if let Err(error) = settings::client::save_user_data_folder(
+        &s.paths.client_json(),
+        s.paths.documents_root(),
+        s.page.game_running,
+    ) {
+        log::warning(
+            "Settings",
+            &format!("Could not write data.user_data_folder: {error}"),
+        );
+    }
+}
+
 /// Detection as the setup Games step runs it, without the saved install path, so it never
 /// returns the folder that is stored now.
 struct WithoutSaved<'a>(SystemSources<'a>);

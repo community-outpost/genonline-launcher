@@ -983,6 +983,7 @@ pub fn plan_replay(
     target: &ReplayTarget,
     game_folder: &Path,
     retail: &Path,
+    service_folder: &Path,
     player_include: Option<&[String]>,
     options: LaunchOptions,
 ) -> Result<LaunchPlan, LaunchError> {
@@ -1005,6 +1006,7 @@ pub fn plan_replay(
         anticheat: "",
         protected_start: None,
         eac_installed: false,
+        service_folder,
         overlays: &overlays,
         incoming_args: &["-replay".into(), target.path.clone().into_os_string()],
         options,
@@ -1283,6 +1285,7 @@ mod tests {
         fs::create_dir_all(&patch).unwrap();
         fs::write(patch.join("community_patch.gpk"), b"BIGF").unwrap();
         let replay = dir.path().join("Replays").join("Last Replay.rep");
+        let service = dir.path().join("genonline");
         let options = LaunchOptions {
             windowed: true,
             width: 1280,
@@ -1302,6 +1305,7 @@ mod tests {
             &target(Some(DataSet::CommunityPatch("1.0.1".into()))),
             &root,
             &retail,
+            &service,
             None,
             options,
         )
@@ -1323,8 +1327,15 @@ mod tests {
                 &retail.to_string_lossy()
             ]
         );
-        assert_eq!(args[4], "-settings");
-        let overlay: serde_json::Value = serde_json::from_str(&args[5]).unwrap();
+        assert_eq!(
+            &args[4..6],
+            [
+                "-settings",
+                &crate::settings::client::service_folder_overlay(&service)
+            ]
+        );
+        assert_eq!(args[6], "-settings");
+        let overlay: serde_json::Value = serde_json::from_str(&args[7]).unwrap();
         assert_eq!(
             overlay["data"]["include"],
             serde_json::json!([
@@ -1346,16 +1357,28 @@ mod tests {
             &target(Some(DataSet::Retail)),
             &root,
             &retail,
+            &service,
             None,
             options,
         )
         .unwrap();
         let overlay: serde_json::Value =
-            serde_json::from_str(&plan.args[5].to_string_lossy()).unwrap();
+            serde_json::from_str(&plan.args[7].to_string_lossy()).unwrap();
         assert_eq!(overlay["data"]["include"].as_array().unwrap().len(), 1);
-        let plan =
-            plan_replay(Game::ZeroHour, &target(None), &root, &retail, None, options).unwrap();
-        assert!(!plan.args.iter().any(|arg| arg == "-settings"));
+        let plan = plan_replay(
+            Game::ZeroHour,
+            &target(None),
+            &root,
+            &retail,
+            &service,
+            None,
+            options,
+        )
+        .unwrap();
+        assert_eq!(
+            plan.args.iter().filter(|arg| *arg == "-settings").count(),
+            1
+        );
         // A patch that is not installed, or no client, is an error and starts nothing.
         assert!(
             plan_replay(
@@ -1363,6 +1386,7 @@ mod tests {
                 &target(Some(DataSet::CommunityPatch("1.0.0".into()))),
                 &root,
                 &retail,
+                &service,
                 None,
                 options
             )
@@ -1372,7 +1396,9 @@ mod tests {
             client: None,
             ..target(None)
         };
-        assert!(plan_replay(Game::ZeroHour, &none, &root, &retail, None, options).is_err());
+        assert!(
+            plan_replay(Game::ZeroHour, &none, &root, &retail, &service, None, options).is_err()
+        );
     }
 
     #[test]
@@ -1694,6 +1720,7 @@ mod tests {
                 .to_string_lossy()
                 .into_owned()
         };
+        let service = dir.path().join("genonline");
         let own = r"C:\mods\my mod.big".to_owned();
         let patch = path(&["versions", "community_patch@1.0.1", "community_patch.gpk"]);
         // The list names the installed release through its channel's link, `live` or `test`, and
@@ -1713,11 +1740,12 @@ mod tests {
                 &target,
                 &root,
                 &retail,
+                &service,
                 Some(&include),
                 options,
             )
             .unwrap();
-            let at = plan.args.iter().position(|arg| arg == "-settings").unwrap();
+            let at = plan.args.iter().rposition(|arg| arg == "-settings").unwrap();
             let overlay: serde_json::Value =
                 serde_json::from_str(&plan.args[at + 1].to_string_lossy()).unwrap();
             assert_eq!(

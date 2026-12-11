@@ -234,6 +234,7 @@ impl World {
             target,
             &self.root(),
             &self.retail(),
+            &self.root().join("genonline"),
             Some(&[current]),
             LaunchOptions {
                 windowed: false,
@@ -242,7 +243,7 @@ impl World {
             },
         )
         .unwrap();
-        let at = plan.args.iter().position(|arg| arg == "-settings").unwrap();
+        let at = plan.args.iter().rposition(|arg| arg == "-settings").unwrap();
         let overlay: serde_json::Value =
             serde_json::from_str(&plan.args[at + 1].to_string_lossy()).unwrap();
         serde_json::from_value(overlay["data"]["include"].clone()).unwrap()
