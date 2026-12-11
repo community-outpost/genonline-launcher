@@ -302,7 +302,7 @@ export component LibraryView inherits Rectangle {
     // A new search, filter or order starts the list at the top: kept scrolled far down, a shorter
     // result would leave the view past its end.
     function refilter(page: int) {
-        list.viewport-y = 0;
+        list.content-y = 0;
         Library.filter(page);
     }
 
