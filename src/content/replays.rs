@@ -863,7 +863,9 @@ mod tests {
     #[test]
     fn the_legacy_catalog_names_each_build_once() {
         let clients = legacy_clients();
-        assert_eq!(clients.len(), 25);
+        // 082826_QFE3 and QFE4 shipped the exe of 082826_QFE2, and 092226_QFE2's packed exe carries
+        // no build time, so neither is listed.
+        assert_eq!(clients.len(), 36);
         let mut crcs: Vec<u32> = clients.iter().map(|client| client.exe_crc).collect();
         crcs.sort_unstable();
         crcs.dedup();
@@ -873,7 +875,7 @@ mod tests {
                 .iter()
                 .filter(|client| client.seen_in_replay)
                 .count(),
-            6
+            7
         );
         let mut times: Vec<(u32, BuildTime)> = clients
             .iter()

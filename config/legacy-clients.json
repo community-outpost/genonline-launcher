@@ -149,6 +149,72 @@
       "exe_crc": "B9DB8815",
       "built": "Aug 28 2026 20:41:56",
       "seen_in_replay": false
+    },
+    {
+      "build": "082826_QFE2",
+      "exe_crc": "0F47BE36",
+      "built": "Sep 22 2026 22:49:28",
+      "seen_in_replay": false
+    },
+    {
+      "build": "092226",
+      "exe_crc": "0AC00E58",
+      "built": "Sep 22 2026 23:25:29",
+      "seen_in_replay": false
+    },
+    {
+      "build": "092226_QFE1",
+      "exe_crc": "FBA615FA",
+      "built": "Sep 23 2026 00:07:44",
+      "seen_in_replay": false
+    },
+    {
+      "build": "092826",
+      "exe_crc": "0B1C9440",
+      "built": "Sep 28 2026 18:17:22",
+      "seen_in_replay": false
+    },
+    {
+      "build": "092826_QFE1",
+      "exe_crc": "E9FC88FF",
+      "built": "Sep 29 2026 20:36:22",
+      "seen_in_replay": false
+    },
+    {
+      "build": "100126",
+      "exe_crc": "5CE9C591",
+      "built": "Oct  1 2026 21:17:16",
+      "seen_in_replay": false
+    },
+    {
+      "build": "100126_QFE1",
+      "exe_crc": "0196354C",
+      "built": "Oct  1 2026 21:49:58",
+      "seen_in_replay": false
+    },
+    {
+      "build": "100126_QFE2",
+      "exe_crc": "80685894",
+      "built": "Oct  1 2026 22:17:24",
+      "seen_in_replay": false
+    },
+    {
+      "build": "100126_QFE3",
+      "exe_crc": "913E0FA4",
+      "built": "Oct  2 2026 00:07:58",
+      "seen_in_replay": false
+    },
+    {
+      "build": "100126_QFE4",
+      "exe_crc": "7BEADE4D",
+      "built": "Oct  2 2026 21:09:02",
+      "seen_in_replay": false
+    },
+    {
+      "build": "100126_QFE6",
+      "exe_crc": "216B3EEA",
+      "built": "Oct  2 2026 22:44:06",
+      "seen_in_replay": true
     }
   ]
 }
