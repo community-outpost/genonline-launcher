@@ -1703,7 +1703,7 @@ dependencies = [
 
 [[package]]
 name = "genonline-launcher"
-version = "2026.12.6"
+version = "2026.12.7"
 dependencies = [
  "arboard",
  "base64",
