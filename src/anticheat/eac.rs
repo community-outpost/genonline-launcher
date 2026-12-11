@@ -557,7 +557,12 @@ impl EacService {
                 component: pending.component,
             };
         }
-        let Some(setup) = self.locations.find_setup(game_dir) else {
+        // A setup answers for the product even when the installed service is too old to know the command.
+        let Some(setup) = self
+            .locations
+            .find_game_setup(game_dir)
+            .or_else(|| self.locations.find_setup(game_dir))
+        else {
             return EacStatus::NotInstalledNoSetup;
         };
         let outcome = create_command(&setup, &self.product_for(game_dir), Operation::Verify)
@@ -620,15 +625,27 @@ impl EacService {
         if game_running() {
             return Err(EacError::GameRunning);
         }
-        let setup = match self.locations.find_setup(game_dir) {
+        // An install runs a setup before the installed service: an outdated service only marks the
+        // product as installed and stays outdated, while a setup updates it.
+        let found = if install {
+            self.locations.find_game_setup(game_dir)
+        } else {
+            self.locations.find_setup(game_dir)
+        };
+        let setup = match found {
             Some(setup) => setup,
             None if !install => return Ok(EacStatus::NotInstalled),
             None => {
-                let Some(download) = &self.setup_download else {
-                    return Err(EacError::SetupMissing);
-                };
-                log::info("Anti-cheat", "Downloading the Easy Anti-Cheat setup");
-                download().map_err(EacError::SetupDownload)?
+                let downloaded = self.setup_download.as_ref().map(|download| {
+                    log::info("Anti-cheat", "Downloading the Easy Anti-Cheat setup");
+                    download()
+                });
+                match (downloaded, self.locations.find_setup(game_dir)) {
+                    (Some(Ok(path)), _) => path,
+                    (_, Some(service)) => service,
+                    (Some(Err(detail)), None) => return Err(EacError::SetupDownload(detail)),
+                    (None, None) => return Err(EacError::SetupMissing),
+                }
             }
         };
         // Checked again right before the system change.
@@ -1312,12 +1329,12 @@ mod tests {
         assert!(fs::read_dir(&updates).map_or(true, |mut d| d.next().is_none()));
     }
 
-    /// The Program Files case keeps its behaviour: the installed service runs in place (working
-    /// folder beside it), after its signature was checked on that path. A failed check refuses.
+    /// With no setup to run, the installed service runs in place (working folder beside it), after
+    /// its signature was checked on that path. A failed check refuses.
     #[test]
     fn the_installed_service_runs_in_place_after_its_check() {
         let fake = Fake::new();
-        let fx = fixture(true);
+        let fx = fixture(false);
         let program_files = fx.dir.path().join("Program Files (x86)");
         let service_exe = program_files
             .join("EasyAntiCheat_EOS")
@@ -1347,6 +1364,48 @@ mod tests {
 
     fn never_running() -> bool {
         false
+    }
+
+    /// An outdated installed service only marks a product as installed and does not know the
+    /// verify command, so an install and the check after it run the setup of the game instead.
+    #[test]
+    fn an_install_runs_the_setup_before_an_outdated_service() {
+        let fx = fixture(true);
+        let program_files = fx.dir.path().join("Program Files (x86)");
+        let service_exe = program_files
+            .join("EasyAntiCheat_EOS")
+            .join("EasyAntiCheat_EOS.exe");
+        fs::create_dir_all(service_exe.parent().unwrap()).unwrap();
+        fs::write(&service_exe, "outdated service").unwrap();
+        let runner = SharedService::with(&[]);
+        let mut svc = EacService::new(
+            runner.clone(),
+            EacLocations {
+                program_files_x86: Some(program_files),
+                cached_installer: fx
+                    .dir
+                    .path()
+                    .join("cache")
+                    .join("EasyAntiCheat_EOS_Setup.exe"),
+            },
+            fx.marker.clone(),
+            PRODUCT.to_owned(),
+        )
+        .with_staging_root(fx.dir.path().join("Updates"));
+        svc.verifier = accept_all();
+        assert_eq!(
+            svc.change(&fx.game, true, &never_running).unwrap(),
+            EacStatus::Installed
+        );
+        let programs = runner.programs.lock().unwrap().clone();
+        assert!(!programs.is_empty());
+        for program in &programs {
+            assert_eq!(
+                program.file_name().unwrap(),
+                "EasyAntiCheat_EOS_Setup.exe",
+                "{programs:?}"
+            );
+        }
     }
 
     #[test]
