@@ -181,6 +181,7 @@ fn client(server: &Server, key: &TestKey, max_setup_bytes: u64) -> SelfUpdateCli
     SelfUpdateClient::new(SelfUpdateConfig {
         enabled: true,
         source: Url::parse(&server.url("/launcher/installer-release.json")).unwrap(),
+        platform: "windows-i686",
         public_key: key.public.clone(),
         allow_http: true,
         max_exe_bytes: max_setup_bytes,

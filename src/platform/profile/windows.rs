@@ -36,6 +36,7 @@ impl Profile for Windows {
     const PROGRAM_SUFFIX: &'static str = ".exe";
     const LIBRARY_SUFFIX: &'static str = ".dll";
     const CLIENT_FEED: ClientFeed = ClientFeed::Original;
+    const LAUNCHER_RELEASE: Option<&'static str> = Some("windows-i686");
 
     fn anticheat_runtime() -> impl AntiCheatRuntime {
         service::ServiceAntiCheatRuntime
