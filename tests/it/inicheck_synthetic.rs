@@ -23,6 +23,7 @@ fn do_scan(game_dir: &Path, mod_path: Option<PathBuf>, disable_patch: bool) -> S
         game_dir: game_dir.into(),
         user_data: Some(ud),
         fallback: Fallback::None,
+        pack_folder: None,
         mod_path,
         disable_patch_arg: disable_patch,
     })
@@ -211,6 +212,7 @@ fn generals_folder_archive_adds_unique_files_only() {
         game_dir: g.clone(),
         user_data: Some(ud.clone()),
         fallback: fb,
+        pack_folder: None,
         mod_path: None,
         disable_patch_arg: false,
     };
@@ -297,7 +299,7 @@ fn missing_generals_online_is_reported_instead_of_retail_rules() {
     std::fs::write(g.join("genonline_zerohour.exe"), b"MZ").unwrap();
     assert!(run_check(&req).is_ok());
     std::fs::write(g.join("genonline_zerohour_test.exe"), b"MZ").unwrap();
-    let info = genonline_launcher::inicheck::install::generals_online_info(&g, &root);
+    let info = genonline_launcher::inicheck::install::generals_online_info(&g, &root, None);
     assert_eq!(
         info.client_exes,
         ["genonline_zerohour.exe", "genonline_zerohour_test.exe"],
@@ -758,5 +760,73 @@ fn generals_mismatch_without_a_movable_cause_is_unknown() {
         matches!(&health, RetailHealth::Unknown { reason } if reason.contains("12345678")),
         "{health:?}"
     );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// Moves the Documents copy of the community patch into the data pack the launcher installs, and returns the game folder that holds `versions`.
+fn move_patch_into_pack(root: &Path, game: &Path, version: &str) -> PathBuf {
+    use genonline_launcher::game::datapacks::{COMMUNITY_PATCH, PackName, pack_archive};
+    let legacy = root
+        .join("userdata")
+        .join("GeneralsOnlineGameData")
+        .join(genonline_launcher::inicheck::install::PATCH_FILE);
+    let pack_folder = root.join("genonline");
+    let archive = pack_archive(
+        &pack_folder,
+        &PackName {
+            name: COMMUNITY_PATCH.to_owned(),
+            version: version.to_owned(),
+        },
+    );
+    std::fs::create_dir_all(archive.parent().unwrap()).unwrap();
+    std::fs::rename(&legacy, &archive).unwrap();
+    assert!(game.is_dir());
+    pack_folder
+}
+
+/// The patch installed as a data pack gives the same expected value as the Documents copy, and the Documents copy still works alone.
+#[test]
+fn the_installed_pack_is_the_community_patch_and_documents_is_the_fallback() {
+    use genonline_launcher::inicheck::{CheckRequest, run_check};
+    let root = tmp("packpatch");
+    let g = root.join("game");
+    fixtures::zh_go(&g);
+    let crcs = |req: &CheckRequest| {
+        let r = run_check(req).unwrap().report;
+        (
+            r.verdict,
+            r.expected.iter().map(|e| e.crc.clone()).collect::<Vec<_>>(),
+        )
+    };
+    let legacy = crcs(&go_request(&g));
+    assert_ne!(legacy.0, Verdict::Unknown);
+
+    let pack_folder = move_patch_into_pack(&root, &g, "1.2.3");
+    let packed = crcs(&CheckRequest {
+        pack_folder: Some(pack_folder.clone()),
+        ..go_request(&g)
+    });
+    assert_eq!(packed, legacy, "the pack holds the same bytes");
+
+    // Without the pack folder and without the Documents copy nothing is left to compute from.
+    let missing = run_check(&go_request(&g)).unwrap().report;
+    assert!(
+        missing
+            .culprits
+            .iter()
+            .any(|c| c.kind == CulpritKind::PatchMissing)
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// A missing patch is a typed health result, not an English summary.
+#[test]
+fn a_missing_patch_is_its_own_health_result() {
+    use genonline_launcher::inicheck::{Health, health_with};
+    let root = tmp("nopatch");
+    let g = root.join("game");
+    fixtures::zh_go(&g);
+    let _ = move_patch_into_pack(&root, &g, "1.0.0");
+    assert_eq!(health_with(&go_request(&g)), Health::PatchMissing);
     std::fs::remove_dir_all(&root).ok();
 }

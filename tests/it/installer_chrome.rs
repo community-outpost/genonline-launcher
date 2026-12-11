@@ -478,7 +478,7 @@ fn the_anticheat_step_offers_two_cards_easy_anticheat_first_and_nothing_picked()
         "Recommended",
         "Epic's anti-cheat service. Installs a small Windows service.",
         "Proprietary license · needs administrator",
-        "Built into the game client. Nothing extra to install.",
+        "Built into the game. Nothing extra to install.",
         "Open source · GPL v3",
     ] {
         assert!(has_text(&app, text), "{text}");

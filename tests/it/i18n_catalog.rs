@@ -20,11 +20,12 @@ const TRANSLATED: [(Language, usize); 3] = [
 
 /// Messages whose translation may equal the English text, such as product names, and every other message must differ from English.
 const SAME_AS_ENGLISH: &[&str] = &[
+    // An example path, which is the same in every language.
+    "Data/INI/Object/*.ini",
     "2x MSAA",
     "4x MSAA",
     "8x MSAA",
     "Audio",
-    "Community Data Patch",
     "Community patch",
     "Community patch: ",
     "Discord",
@@ -47,6 +48,10 @@ const SAME_AS_ENGLISH: &[&str] = &[
     "online",
     "Online",
     "Launcher",
+    "Mod",
+    "Mods",
+    "Patch",
+    "Patches",
 ];
 
 fn language_name(language: Language) -> &'static str {

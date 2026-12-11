@@ -18,6 +18,7 @@ use genonline_launcher::{
     },
     text,
     text::options_text::{self, Latest},
+    tr,
     updater::selfupdate::Notice,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -436,6 +437,9 @@ const LOCALIZED: &[&str] = &[
     "finished-generals",
     "launcher-home",
     "launcher-home-generals",
+    "store",
+    "launcher-home-mod",
+    "launcher-home-mods",
     "launcher-home-offline",
     "launcher-home-running",
     "update-available",
@@ -509,6 +513,9 @@ struct Shot {
     /// 4 reset all, 5 close the window).
     prompt: i32,
     channel: i32,
+    /// Every page in its other view: Replays and Installed as thumbnails, Maps and the catalog
+    /// as a list.
+    flip_views: bool,
     /// The game selected in the rail (0 Zero Hour, 1 Generals).
     game: i32,
     /// State of the Gameplay, Display, Audio and Social pages.
@@ -552,6 +559,17 @@ struct Shot {
     starting: Option<text::Starting>,
     /// The Easy Anti-Cheat launcher file is not in the game folder.
     eac_launcher_missing: bool,
+    /// The standard playset is active (the Playsets page mutes its switches), else "Playset 2".
+    standard_playset: bool,
+    /// Your mods on the Playsets page (some on, one off, one missing), and the home's note.
+    mods: bool,
+    /// Community mods on the Playsets page (a mod with an add-on under it, a patch, a gone entry)
+    /// while an install runs.
+    community: bool,
+    /// Fake catalog cards for the mod store, with an install running.
+    browsing: bool,
+    /// Two installed mods in the rail under Zero Hour, the first one played, with its add-ons.
+    playing_mod: bool,
     /// The pointer rests here (logical pixels) while the shot is taken, to show a hover state.
     pointer: Option<(f32, f32)>,
     size: (f32, f32),
@@ -584,6 +602,7 @@ const BASE: Shot = Shot {
     about_view: -1,
     prompt: 0,
     channel: 0,
+    flip_views: false,
     game: 0,
     prefs: PrefFix::Clean,
     games: GamesFix::OneMissing,
@@ -604,9 +623,359 @@ const BASE: Shot = Shot {
     fail: Fail::None,
     starting: None,
     eac_launcher_missing: false,
+    standard_playset: false,
+    mods: false,
+    community: false,
+    browsing: false,
+    playing_mod: false,
     pointer: None,
     size: (1024., 576.),
 };
+
+/// The Playsets page (view 4) and the home's playset line as `workbench_ui` fills them: four
+/// store items of a player's playset, or of the standard one.
+fn apply_playsets(app: &App, standard: bool, mods: bool, language: Language) {
+    let row = |name: &str, kind: &str, title: &str, summary: &str, detail: String| WorkbenchRow {
+        name: name.into(),
+        kind: kind.into(),
+        title: title.into(),
+        summary: summary.into(),
+        detail: detail.into(),
+        ..Default::default()
+    };
+    let addon = |release: &str, place: usize| {
+        let detail = format!("{} · {release}", tr!(language, "Add-on"));
+        if standard {
+            detail
+        } else {
+            let loads = tr!(
+                language,
+                "Loads {place} of {count}",
+                place = place,
+                count = 2
+            );
+            format!("{detail} · {loads}")
+        }
+    };
+    // The community patch is the channel's, shown apart from the add-ons as the app does.
+    let channel_rows = vec![
+        WorkbenchRow {
+            installed: true,
+            ..row(
+                "community_patch",
+                "data",
+                tr!(language, "Community patch"),
+                tr!(
+                    language,
+                    "Community-maintained bug fixes and multiplayer balance updates."
+                ),
+                format!("{} · 2026.12.5", tr!(language, "Data pack")),
+            )
+        },
+    ];
+    let rows = vec![
+        WorkbenchRow {
+            installed: !standard,
+            later: !standard,
+            ..row(
+                "control-bar",
+                "addon",
+                "Control Bar HD",
+                "A sharper command bar for wide screens.",
+                addon("1.4", 1),
+            )
+        },
+        WorkbenchRow {
+            installed: !standard,
+            earlier: !standard,
+            ..row(
+                "shockwave",
+                "addon",
+                "Shockwave Lite",
+                "New units and generals for every faction.",
+                addon("2.0", 2),
+            )
+        },
+    ];
+    let page = app.global::<Workbench>();
+    page.set_rows(ModelRc::new(VecModel::from(rows)));
+    page.set_channel_rows(ModelRc::new(VecModel::from(channel_rows)));
+    page.set_offers_test(true);
+    // A playset of the player's excludes files; the standard one excludes nothing.
+    let excludes: Vec<slint::SharedString> = if standard {
+        Vec::new()
+    } else {
+        vec![
+            "Data/INI/Object/AmericaVehicle.ini".into(),
+            "user:Maps/Old/".into(),
+        ]
+    };
+    page.set_excludes(ModelRc::new(VecModel::from(excludes)));
+    // The Maps page shows the map packs apart from the add-ons.
+    page.set_map_packs(ModelRc::new(VecModel::from(vec![WorkbenchRow {
+        installed: true,
+        locked: true,
+        ..row(
+            "ladder-maps",
+            "maps",
+            "Ladder maps",
+            "The maps of the ranked ladder.",
+            format!("{} · 2026.12", tr!(language, "Map pack")),
+        )
+    }])));
+    // A map pack on offer that the playset leaves off, which the Maps page's Browse lists.
+    page.set_map_offers(ModelRc::new(VecModel::from(vec![row(
+        "tournament-classics",
+        "maps",
+        "Tournament classics",
+        "The maps of past community tournaments.",
+        format!("{} · 2026.11", tr!(language, "Map pack")),
+    )])));
+    // Your mods as `workbench_ui::mod_rows` lists them: on the standard playset all are off.
+    let checked = tr!(language, "Not checked by Generals Online");
+    let custom = |name: &str, place: Option<usize>, summary: &str| {
+        let on = place.filter(|_| !standard);
+        WorkbenchRow {
+            name: name.into(),
+            kind: "custom".into(),
+            title: name.into(),
+            summary: summary.into(),
+            detail: on
+                .map(|place| {
+                    tr!(
+                        language,
+                        "Loads {place} of {count}",
+                        place = place,
+                        count = 3
+                    )
+                })
+                .unwrap_or_default()
+                .into(),
+            installed: on.is_some(),
+            earlier: on.is_some_and(|place| place > 1),
+            later: on.is_some_and(|place| place < 3),
+            ..Default::default()
+        }
+    };
+    let mine = if mods {
+        vec![
+            custom("HD Textures Pack.big", Some(2), checked),
+            custom("Rise of the Reds", Some(1), checked),
+            custom("Shockwave_Voices.big", None, checked),
+            custom(
+                "old_maps.big",
+                Some(3),
+                tr!(language, "Missing from your mods folder"),
+            ),
+        ]
+        .into_iter()
+        .filter(|row| !standard || row.summary.as_str() == checked)
+        .collect()
+    } else {
+        Vec::new()
+    };
+    page.set_mods(ModelRc::new(VecModel::from(mine)));
+    page.set_mods_folder(true);
+    page.set_mods_message(if mods && !standard {
+        tr!(
+            language,
+            "Your mods folder already has {name}, so it was not added.",
+            name = "HD Textures Pack.big"
+        )
+        .into()
+    } else {
+        slint::SharedString::default()
+    });
+    app.set_mods_note(if mods && !standard {
+        tr!(
+            language,
+            "Your mods change game data: online games need the same mods."
+        )
+        .into()
+    } else {
+        slint::SharedString::default()
+    });
+}
+
+/// Community mods and the Browse mods view as `workbench_ui` fills them, from fake catalog data
+/// (nothing is fetched), with an install of Contra running.
+/// Rise of the Reds and Shockwave installed for Zero Hour, Rise of the Reds played with its HUD on
+/// and a patch off; or no mods at all.
+fn apply_rail_mods(app: &App, playing: bool, language: Language) {
+    let page = app.global::<Workbench>();
+    let tile = |id: &str, title: &str, badge: &str| RailMod {
+        id: id.into(),
+        title: title.into(),
+        badge: badge.into(),
+        game: 0,
+    };
+    let (tiles, active, addons) = if playing {
+        let addon = |name: &str, title: &str, kind: &str, on: bool| WorkbenchRow {
+            name: name.into(),
+            kind: "catalog".into(),
+            title: title.into(),
+            detail: format!("{kind} · 2.2").into(),
+            installed: on,
+            nested: true,
+            ..Default::default()
+        };
+        (
+            vec![
+                tile("rise-of-the-reds@1-87", "Rise of the Reds", "RR"),
+                tile("shockwave@1-201", "Shockwave", "Sh"),
+            ],
+            ActiveMod {
+                id: "rise-of-the-reds@1-87".into(),
+                title: "Rise of the Reds".into(),
+                version: "1.87".into(),
+                moddb: true,
+                discord: true,
+            },
+            vec![
+                addon(
+                    "rotr-hd-hud@2-2",
+                    "ROTR HD HUD",
+                    tr!(language, "Add-on"),
+                    true,
+                ),
+                addon("rotr-fixes@1", "ROTR Fixes", tr!(language, "Patch"), false),
+            ],
+        )
+    } else {
+        (Vec::new(), ActiveMod::default(), Vec::new())
+    };
+    page.set_zero_hour_mods(ModelRc::new(VecModel::from(tiles)));
+    page.set_generals_mods(ModelRc::default());
+    page.set_active_mod(active);
+    page.set_mod_addons(ModelRc::new(VecModel::from(addons)));
+}
+
+fn apply_catalog(app: &App, community: bool, browsing: bool, view: i32, language: Language) {
+    let page = app.global::<Workbench>();
+    let installing = community || browsing;
+    page.set_addons_browse(browsing);
+    page.set_deleting(slint::SharedString::default());
+    page.set_catalog_message(slint::SharedString::default());
+    page.set_progress_text(if installing {
+        tr!(
+            language,
+            "Downloading {name}… {percent}%",
+            name = "Contra",
+            percent = 45
+        )
+        .into()
+    } else {
+        slint::SharedString::default()
+    });
+    page.set_progress(if installing { 0.45 } else { -1.0 });
+    let checked = tr!(language, "Not checked by Generals Online");
+    let loads = |place: usize| {
+        tr!(
+            language,
+            "Loads {place} of {count}",
+            place = place,
+            count = 3
+        )
+    };
+    let row =
+        |id: &str, title: &str, detail: String, place: Option<usize>, nested: bool| WorkbenchRow {
+            name: id.into(),
+            kind: "catalog".into(),
+            title: title.into(),
+            summary: checked.into(),
+            detail: place
+                .map_or(detail.clone(), |place| {
+                    format!("{detail} · {}", loads(place))
+                })
+                .into(),
+            installed: place.is_some(),
+            earlier: place == Some(2),
+            later: place == Some(1),
+            nested,
+            ..Default::default()
+        };
+    let rows = if community {
+        vec![
+            row(
+                "rise-of-the-reds@1.87",
+                "Rise of the Reds",
+                format!("{} · 1.87", tr!(language, "Mod")),
+                Some(3),
+                false,
+            ),
+            row(
+                "rotr-hd-hud@2.1",
+                "ROTR HD HUD",
+                format!("{} · 2.1", tr!(language, "Add-on")),
+                Some(1),
+                true,
+            ),
+            row(
+                "zh-fixes@1.04",
+                "Zero Hour Fixes",
+                format!("{} · 1.04", tr!(language, "Patch")),
+                None,
+                false,
+            ),
+            WorkbenchRow {
+                kind: "catalog-gone".into(),
+                summary: tr!(language, "No longer installed").into(),
+                earlier: true,
+                later: false,
+                ..row(
+                    "shockwave@1.2",
+                    "shockwave@1.2",
+                    String::new(),
+                    Some(2),
+                    false,
+                )
+            },
+        ]
+    } else {
+        Vec::new()
+    };
+    page.set_community(ModelRc::new(VecModel::from(rows)));
+    let item = |index: i32, title: &str, kind: &str, version: &str, action: &str| CatalogRow {
+        index,
+        title: title.into(),
+        detail: format!("{kind} · {version}").into(),
+        action: action.into(),
+        update: version.into(),
+        moddb: true,
+        ..Default::default()
+    };
+    let (modk, addon, patch) = (
+        tr!(language, "Mod"),
+        tr!(language, "Add-on"),
+        tr!(language, "Patch"),
+    );
+    // The rail's + page lists total conversions, a tile's Browse its add-ons and patches.
+    let catalog = if !browsing {
+        Vec::new()
+    } else if view == 5 {
+        vec![
+            CatalogRow {
+                discord: true,
+                ..item(0, "Rise of the Reds", modk, "1.87", "installed")
+            },
+            item(2, "Contra", modk, "009 Final", "install"),
+            CatalogRow {
+                detail: format!("{modk} · 3.5 · {}", tr!(language, "Deprecated")).into(),
+                discord: true,
+                ..item(4, "Shockwave", modk, "3.5", "author")
+            },
+            item(6, "The End of Days", modk, "0.98", "update"),
+        ]
+    } else {
+        vec![
+            item(1, "Control Bar HD", addon, "1.4", "installed"),
+            item(3, "Shockwave Lite", addon, "2.2", "update"),
+            item(5, "Zero Hour Fixes", patch, "1.04", "install"),
+            item(7, "HD Ladder Maps", addon, "3", "install"),
+        ]
+    };
+    page.set_catalog(ModelRc::new(VecModel::from(catalog)));
+}
 
 /// A finished run with passed, warning and failed checks (fixture data, nothing measured).
 fn mixed_result() -> DiagnosticsResult {
@@ -1189,6 +1558,100 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
+            name: "launcher-home-standard",
+            stage: 4,
+            standard_playset: true,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-home-no-test-client",
+            stage: 4,
+            test_client: false,
+            ..BASE
+        },
+        Shot {
+            name: "store",
+            stage: 4,
+            launcher_view: 5,
+            browsing: true,
+            ..BASE
+        },
+        Shot {
+            name: "store-de",
+            stage: 4,
+            launcher_view: 5,
+            browsing: true,
+            language: 1,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-addons-browse",
+            stage: 4,
+            launcher_view: 6,
+            browsing: true,
+            ..BASE
+        },
+        // The cards wrap into more columns in a wider window.
+        Shot {
+            name: "store-wide",
+            stage: 4,
+            launcher_view: 5,
+            browsing: true,
+            size: (1600., 900.),
+            ..BASE
+        },
+        Shot {
+            name: "launcher-home-mods",
+            stage: 4,
+            mods: true,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-addons",
+            stage: 4,
+            launcher_view: 6,
+            mods: true,
+            community: true,
+            ..BASE
+        },
+        // The Test channel picks its community patch release on the patch row.
+        Shot {
+            name: "launcher-addons-test",
+            stage: 4,
+            launcher_view: 6,
+            channel: 1,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-addons-ar",
+            stage: 4,
+            launcher_view: 6,
+            mods: true,
+            community: true,
+            language: 3,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-home-mod",
+            stage: 4,
+            playing_mod: true,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-home-mod-de",
+            stage: 4,
+            playing_mod: true,
+            language: 1,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-home-mods-de",
+            stage: 4,
+            mods: true,
+            language: 1,
+            ..BASE
+        },
+        Shot {
             name: "launcher-home-running",
             stage: 4,
             net: Net::Running,
@@ -1313,6 +1776,165 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             stage: 4,
             patch: PatchFix::Missing,
             feed_note: true,
+            ..BASE
+        },
+        Shot {
+            name: "home-size-1280",
+            stage: 4,
+            feed_note: true,
+            size: (1280., 720.),
+            ..BASE
+        },
+        Shot {
+            name: "home-size-1920",
+            stage: 4,
+            feed_note: true,
+            size: (1920., 1080.),
+            ..BASE
+        },
+        Shot {
+            name: "home-size-1920-ar",
+            stage: 4,
+            feed_note: true,
+            size: (1920., 1080.),
+            language: 3,
+            ..BASE
+        },
+        Shot {
+            name: "size-1920-welcome",
+            size: (1920., 1080.),
+            ..BASE
+        },
+        Shot {
+            name: "size-1920-options",
+            stage: 4,
+            launcher_view: 1,
+            options_tab: 0,
+            size: (1920., 1080.),
+            ..BASE
+        },
+        Shot {
+            name: "size-1920-options-ar",
+            stage: 4,
+            launcher_view: 1,
+            options_tab: 1,
+            size: (1920., 1080.),
+            language: 3,
+            ..BASE
+        },
+        Shot {
+            name: "size-1920-addons",
+            stage: 4,
+            launcher_view: 6,
+            size: (1920., 1080.),
+            ..BASE
+        },
+        Shot {
+            name: "size-1920-addons-browse",
+            stage: 4,
+            launcher_view: 6,
+            browsing: true,
+            size: (1920., 1080.),
+            ..BASE
+        },
+        Shot {
+            name: "launcher-maps",
+            stage: 4,
+            launcher_view: 3,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-maps-browse",
+            stage: 4,
+            launcher_view: 3,
+            browsing: true,
+            ..BASE
+        },
+        Shot {
+            name: "launcher-maps-browse-ar",
+            stage: 4,
+            launcher_view: 3,
+            browsing: true,
+            language: 3,
+            ..BASE
+        },
+        // Each page in its other view.
+        Shot {
+            name: "views-maps-list",
+            stage: 4,
+            launcher_view: 3,
+            flip_views: true,
+            ..BASE
+        },
+        Shot {
+            name: "views-replays-list",
+            stage: 4,
+            launcher_view: 2,
+            ..BASE
+        },
+        Shot {
+            name: "views-replays-grid",
+            stage: 4,
+            launcher_view: 2,
+            flip_views: true,
+            ..BASE
+        },
+        Shot {
+            name: "views-installed-grid",
+            stage: 4,
+            launcher_view: 6,
+            mods: true,
+            community: true,
+            flip_views: true,
+            ..BASE
+        },
+        Shot {
+            name: "views-installed-grid-ar",
+            stage: 4,
+            launcher_view: 6,
+            mods: true,
+            community: true,
+            flip_views: true,
+            language: 3,
+            ..BASE
+        },
+        Shot {
+            name: "views-browse-list",
+            stage: 4,
+            launcher_view: 6,
+            browsing: true,
+            flip_views: true,
+            ..BASE
+        },
+        Shot {
+            name: "views-store-list",
+            stage: 4,
+            launcher_view: 5,
+            browsing: true,
+            flip_views: true,
+            ..BASE
+        },
+        Shot {
+            name: "views-store-list-ar",
+            stage: 4,
+            launcher_view: 5,
+            browsing: true,
+            flip_views: true,
+            language: 3,
+            ..BASE
+        },
+        Shot {
+            name: "size-1920-maps",
+            stage: 4,
+            launcher_view: 3,
+            size: (1920., 1080.),
+            ..BASE
+        },
+        Shot {
+            name: "home-size-tall",
+            stage: 4,
+            feed_note: true,
+            size: (1024., 900.),
             ..BASE
         },
         Shot {
@@ -2085,6 +2707,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.set_options_prompt(shot.prompt);
         apply_about(&app, shot.about_view);
         app.set_channel(shot.channel);
+        {
+            let page = app.global::<Workbench>();
+            let test = shot.channel == 1;
+            let releases: Vec<slint::SharedString> = if test {
+                vec![
+                    tr!(language, "{release} (recommended)", release = "1.1.0-rc.2").into(),
+                    "1.0.4".into(),
+                ]
+            } else {
+                Vec::new()
+            };
+            page.set_patch_releases(ModelRc::new(VecModel::from(releases)));
+            page.set_patch_pick(0);
+            page.set_test_channel(test);
+        }
         app.set_game(shot.game);
         app.set_games(ModelRc::new(VecModel::from(games_fixture(
             shot.games,
@@ -2109,6 +2746,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             starting: shot.starting,
         };
         let page = home_fixture::apply_home(&app, &fixture);
+        apply_playsets(&app, shot.standard_playset, shot.mods, language);
+        apply_catalog(
+            &app,
+            shot.community,
+            shot.browsing,
+            shot.launcher_view,
+            language,
+        );
+        apply_rail_mods(&app, shot.playing_mod, language);
+        if shot.launcher_view == 3 {
+            apply_maps(&app);
+            app.global::<Library>().set_maps_browse(shot.browsing);
+        }
+        if shot.launcher_view == 2 {
+            apply_replays(&app);
+        }
+        // Add a mod is a build feature, shown only on its own page.
+        app.global::<Workbench>()
+            .set_mods_offered(shot.launcher_view == 5);
+        {
+            let views = app.global::<Views>();
+            views.set_replays_grid(shot.flip_views);
+            views.set_maps_grid(!shot.flip_views);
+            views.set_catalog_grid(!shot.flip_views);
+            views.set_installed_grid(shot.flip_views);
+        }
         if shot.feed_note {
             let notes = patch_notes_feed::parse_notes(SAMPLE_NOTE.as_bytes());
             patch_notes_feed::apply(&app, patch_notes_feed::pick(&notes, &[]), language);
@@ -2148,6 +2811,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         diagnostics.set_runtime_message_error(is_error);
         apply_options_fixtures(&app, &shot, language);
         apply_prefs_fixture(&app, &shot, language);
+        // One render first builds what the view shows, so a fade-in that starts at `init` (the home
+        // after the Playsets page) has run by the snapshot.
+        let _ = app.window().take_snapshot()?;
         // Mock time also drives the radar sweep and pings. A 1.13 s step keeps the sweep off its start angle.
         i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(1130));
         slint::platform::update_timers_and_animations();
@@ -2188,4 +2854,88 @@ fn apply_about(app: &App, view: i32) {
         .unwrap_or_default();
     about.set_lines(ModelRc::new(VecModel::from(lines)));
     about.set_viewing(view);
+}
+
+/// Twelve maps for the Maps grid, each with a flat two-tone preview the size the launcher decodes.
+/// Six fake replays, two of them for another client version (fixture data).
+fn apply_replays(app: &App) {
+    let rows: Vec<LibraryRow> = (0..6)
+        .map(|i| LibraryRow {
+            title: format!("Ladder match {}", i + 1).into(),
+            detail: if i % 2 == 0 {
+                "Alpha, Bravo · Tournament Desert"
+            } else {
+                "Alpha, Bravo, Charlie, Delta · Twilight Flame"
+            }
+            .into(),
+            facts: format!(
+                "2026-12-0{} 21:14 · {} min{}",
+                9 - i,
+                12 + i * 3,
+                if i == 3 { " · Desync" } else { "" }
+            )
+            .into(),
+            note: if i < 4 { "Plays here" } else { "Other version" }.into(),
+            tone: if i < 4 { "green" } else { "muted" }.into(),
+            is_replay: true,
+            can_play: i < 4,
+            can_delete: true,
+            ..Default::default()
+        })
+        .collect();
+    let library = app.global::<Library>();
+    library.set_replays_total(rows.len() as i32);
+    library.set_replays(ModelRc::new(VecModel::from(rows)));
+    library.set_replays_state(2);
+}
+
+fn apply_maps(app: &App) {
+    use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
+    let names = [
+        "Alpine Assault",
+        "Bitter Winter",
+        "Canyon Frost",
+        "Dark Mountain",
+        "Death Valley",
+        "Desert Fury",
+        "Dust Devil",
+        "Flash Fire",
+        "Golden Oasis",
+        "Mine",
+        "Tournament Desert",
+        "Twilight Flame",
+    ];
+    let rows: Vec<LibraryRow> = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let mut pixels = SharedPixelBuffer::<Rgba8Pixel>::new(72, 72);
+            let (a, b) = ([150 + i as u8 * 6, 130, 90], [70, 90 + i as u8 * 8, 60]);
+            for (n, pixel) in pixels.make_mut_slice().iter_mut().enumerate() {
+                let [r, g, bl] = if (n % 72) + (n / 72) < 80 { a } else { b };
+                *pixel = Rgba8Pixel {
+                    r,
+                    g,
+                    b: bl,
+                    a: 255,
+                };
+            }
+            let mine = *name == "Mine";
+            LibraryRow {
+                title: (*name).into(),
+                detail: format!("{} players · {} KB", 2 + (i % 4) * 2, 180 + i * 37).into(),
+                facts: if mine { "Added 2026-11-28" } else { "" }.into(),
+                note: if mine { "Your map" } else { "Official" }.into(),
+                tone: "muted".into(),
+                preview: Image::from_rgba8(pixels),
+                has_preview: true,
+                can_delete: mine,
+                ..Default::default()
+            }
+        })
+        .collect();
+    let library = app.global::<Library>();
+    library.set_maps_total(rows.len() as i32);
+    library.set_maps(ModelRc::new(VecModel::from(rows)));
+    library.set_maps_state(2);
 }

@@ -115,9 +115,9 @@ fn options_controls_report_edits() {
     app.show().unwrap();
     let log = record(&app);
 
-    // Audio: the Music slider track spans x 854..1018 at y 132 to 160, clicked at its middle row 146 (1152 x 720 layout).
+    // Audio: the Music slider track spans x 850..1014 at y 150 to 178, clicked at its middle row 164 (1152 x 720 layout).
     open(&app, 2, &model());
-    click(&app, 936., 146.);
+    click(&app, 932., 164.);
     assert_eq!(
         log.borrow().last().map(String::as_str),
         Some("text MusicVolume=50"),
@@ -128,7 +128,7 @@ fn options_controls_report_edits() {
     // The value is owned by the model, which has not changed: a drag reports positions.
     log.borrow_mut().clear();
     let window = app.window();
-    let start = LogicalPosition::new(866., 146.);
+    let start = LogicalPosition::new(866., 164.);
     window.dispatch_event(WindowEvent::PointerMoved { position: start });
     window.dispatch_event(WindowEvent::PointerPressed {
         position: start,
@@ -136,11 +136,11 @@ fn options_controls_report_edits() {
     });
     for x in [906., 956., 1100., 100.] {
         window.dispatch_event(WindowEvent::PointerMoved {
-            position: LogicalPosition::new(x, 146.),
+            position: LogicalPosition::new(x, 164.),
         });
     }
     window.dispatch_event(WindowEvent::PointerReleased {
-        position: LogicalPosition::new(100., 146.),
+        position: LogicalPosition::new(100., 164.),
         button: PointerEventButton::Left,
     });
     let drag = log.borrow().clone();
@@ -157,7 +157,7 @@ fn options_controls_report_edits() {
 
     // Keyboard: the press focused the slider, arrows step by 5, and End jumps to the maximum.
     log.borrow_mut().clear();
-    click(&app, 936., 146.);
+    click(&app, 932., 164.);
     log.borrow_mut().clear();
     press(&app, Key::RightArrow);
     press(&app, Key::PageUp);
@@ -179,14 +179,14 @@ fn options_controls_report_edits() {
     log.borrow_mut().clear();
     open(&app, 3, &model());
     // "In game" column of "Friend comes online" (checked by default).
-    click(&app, 996., 309.);
+    click(&app, 992., 327.);
     assert_eq!(
         *log.borrow(),
         ["check FriendOnlineInGame=false"],
         "{:?}",
         log.borrow()
     );
-    click(&app, 996., 309.);
+    click(&app, 992., 327.);
     assert_eq!(
         log.borrow().last().map(String::as_str),
         Some("check FriendOnlineInGame=false"),
@@ -195,7 +195,7 @@ fn options_controls_report_edits() {
 
     // The number box reports typing with the full text, and the owner's text comes back.
     log.borrow_mut().clear();
-    click(&app, 1056., 133.);
+    click(&app, 1052., 151.);
     type_text(&app, "7");
     let typed = log.borrow().clone();
     assert!(
@@ -300,10 +300,10 @@ fn options_controls_report_edits() {
     app.set_options_prompt(0);
     app.global::<Prefs>().set_has_changes(false);
 
-    // The Music slider track spans x 134..298 at y 132 to 160, clicked at its middle row 146 with the controls at the left.
+    // The Music slider track spans x 138..302 at y 150 to 178, clicked at its middle row 164 with the controls at the left.
     log.borrow_mut().clear();
     open(&app, 2, &model());
-    click(&app, 179., 146.);
+    click(&app, 183., 164.);
     assert_eq!(
         log.borrow().last().map(String::as_str),
         Some("text MusicVolume=75"),
@@ -311,7 +311,7 @@ fn options_controls_report_edits() {
         log.borrow()
     );
     log.borrow_mut().clear();
-    click(&app, 179., 146.);
+    click(&app, 183., 164.);
     log.borrow_mut().clear();
     press(&app, Key::RightArrow);
     press(&app, Key::LeftArrow);
@@ -326,11 +326,11 @@ fn options_controls_report_edits() {
         "Right is \"less\" and Left is \"more\" when the minimum is on the right"
     );
 
-    // Social: the "In game" column is the right one of the pair (x 158), "In menus" the left one.
+    // Social: the "In game" column is the right one of the pair (x 162), "In menus" the left one.
     log.borrow_mut().clear();
     open(&app, 3, &model());
-    click(&app, 164., 309.);
-    click(&app, 80., 309.);
+    click(&app, 168., 327.);
+    click(&app, 84., 327.);
     assert_eq!(
         *log.borrow(),
         [
@@ -418,7 +418,11 @@ fn tab_through(app: &App, log: &Log, stops: usize) -> Vec<String> {
     for _ in 0..stops {
         press(app, Key::Tab);
         press(app, Key::Space);
-        // Space on a side navigation item selects its page, and the page under test is put back.
+        // Space on a side navigation item selects its page, and Space on a rail tile leaves
+        // Options for another view: the page under test is put back.
+        if app.get_launcher_view() != 1 {
+            app.set_launcher_view(1);
+        }
         if app.get_options_tab() != page {
             app.set_options_tab(page);
         }
@@ -731,16 +735,16 @@ fn the_scroll_bar_sits_at_the_window_edge_and_only_shows_on_overflow() {
         "a short page has no scroll bar"
     );
 
-    // Gameplay overflows 1024 x 576: the 6 px bar is 2 px inside the window edge and starts under
-    // the title bar, above the page title.
+    // Gameplay overflows 1024 x 576: the 10 px bar is 4 px inside the window edge, centred under
+    // the 18 px arrows, and starts beside the rows, below the page title.
     open(&app, 0, &model);
     app.window().set_size(slint::LogicalSize::new(1024., 576.));
     slint::platform::update_timers_and_animations();
     let bars = scroll_bars(&app);
     assert_eq!(bars.len(), 1);
     let (at, size) = (bars[0].absolute_position(), bars[0].size());
-    assert_eq!(at.x + size.width, 1024. - 2., "2 px inside the window edge");
-    assert!(size.width == 6. && at.y >= 22. && at.y < 76. && at.y + size.height <= 576.);
+    assert_eq!(at.x + size.width, 1024. - 4., "4 px inside the window edge");
+    assert!(size.width == 10. && at.y >= 110. && at.y < 160. && at.y + size.height <= 576.);
 
     // Mirrored: the bar is at the left edge in Arabic.
     app.global::<Locale>().set_rtl(true);
@@ -749,8 +753,8 @@ fn the_scroll_bar_sits_at_the_window_edge_and_only_shows_on_overflow() {
     assert_eq!(bars.len(), 1);
     assert_eq!(
         bars[0].absolute_position().x,
-        2.,
-        "2 px inside the window edge"
+        4.,
+        "4 px inside the window edge"
     );
     app.global::<Locale>().set_rtl(false);
 }
@@ -762,8 +766,8 @@ fn the_scroll_bar_drags_pages_on_its_track_and_takes_the_wheel() {
     app.show().unwrap();
     open(&app, 0, &model());
     // The row probe reads only rows on screen, so the window is shorter than the design size and
-    // a page moves past the first row.
-    app.window().set_size(slint::LogicalSize::new(1024., 450.));
+    // a page moves past the first row (a 352 px column under the 72 px title row).
+    app.window().set_size(slint::LogicalSize::new(1024., 468.));
     slint::platform::update_timers_and_animations();
     let bars = scroll_bars(&app);
     assert_eq!(bars.len(), 1);

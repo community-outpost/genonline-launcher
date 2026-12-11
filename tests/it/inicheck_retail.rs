@@ -26,6 +26,7 @@ fn zero_hour_retail_crc_and_engine_checkpoint() {
         game_dir: root,
         user_data: Some(empty),
         fallback: Fallback::None,
+        pack_folder: None,
         mod_path: None,
         disable_patch_arg: false,
     });
@@ -157,6 +158,7 @@ fn ini_crcs_of_the_replay_data_sets() {
             game_dir: zero_hour.clone(),
             user_data: Some(user_data),
             fallback: Fallback::None,
+            pack_folder: None,
             mod_path: None,
             disable_patch_arg: false,
         });

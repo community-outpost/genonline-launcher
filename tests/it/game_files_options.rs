@@ -1,5 +1,5 @@
-//! Troubleshooting > Game files renders one row per game with the actions its state offers, and
-//! the buttons call the callbacks with the row's index.
+//! Troubleshooting > Game files renders one row per game with its state. Repair is the page's
+//! one fixing button, so a row offers only Undo fix, after a repair moved files aside.
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -68,9 +68,9 @@ fn each_game_offers_only_the_actions_its_state_allows() {
     for text in ["Zero Hour", "Generals", "Problems found", "Healthy"] {
         assert!(has_text(&app, text), "{text}");
     }
-    assert_eq!(buttons(&app, "Check files").len(), 2);
-    assert_eq!(buttons(&app, "Fix files").len(), 1);
+    assert!(buttons(&app, "Check files").is_empty() && buttons(&app, "Fix files").is_empty());
     assert_eq!(buttons(&app, "Undo fix").len(), 1);
+    assert_eq!(buttons(&app, "Repair").len(), 1, "one Repair on the page");
 }
 
 #[test]
@@ -82,15 +82,9 @@ fn the_buttons_call_back_with_their_row() {
     let calls = Rc::new(RefCell::new(Vec::new()));
     let g = app.global::<GameFiles>();
     let log = calls.clone();
-    g.on_check(move |i| log.borrow_mut().push(("check", i)));
-    let log = calls.clone();
-    g.on_fix(move |i| log.borrow_mut().push(("fix", i)));
-    let log = calls.clone();
     g.on_undo(move |i| log.borrow_mut().push(("undo", i)));
-    buttons(&app, "Check files")[0].invoke_accessible_default_action();
-    buttons(&app, "Fix files")[0].invoke_accessible_default_action();
     buttons(&app, "Undo fix")[0].invoke_accessible_default_action();
-    assert_eq!(*calls.borrow(), [("check", 0), ("fix", 1), ("undo", 1)]);
+    assert_eq!(*calls.borrow(), [("undo", 1)]);
 }
 
 #[test]
@@ -104,17 +98,15 @@ fn nothing_is_enabled_while_the_game_runs_or_a_row_works() {
             .map(|b| b.accessible_enabled())
             .collect::<Vec<_>>()
     };
-    assert_eq!(enabled("Check files"), [Some(true), Some(false)]);
+    assert_eq!(enabled("Undo fix"), [Some(true), Some(false)]);
     app.global::<GameFiles>().set_enabled(false);
     app.set_game_running(true);
     slint::platform::update_timers_and_animations();
-    for label in ["Check files", "Fix files", "Undo fix"] {
-        assert!(enabled(label).iter().all(|e| *e == Some(false)), "{label}");
-    }
+    assert!(enabled("Undo fix").iter().all(|e| *e == Some(false)));
     assert!(has_text(&app, "Close the game to check or fix its files."));
 }
 
-/// In every language the three buttons stay inside the 1024 px window and do not overlap, in both reading directions.
+/// In every language Undo fix stays inside the 1024 px window, in both reading directions.
 #[test]
 fn the_buttons_fit_the_window_in_every_language() {
     for language in Language::ALL {
@@ -141,21 +133,12 @@ fn the_buttons_fit_the_window_in_every_language() {
         app.window().set_size(slint::LogicalSize::new(1024., 1400.));
         app.global::<Locale>().set_rtl(language.is_rtl());
         slint::platform::update_timers_and_animations();
-        let mut boxes = Vec::new();
-        for label in ["Check files", "Fix files", "Undo fix"] {
-            let found = buttons(&app, tr(language, label));
-            assert_eq!(found.len(), 1, "{language:?} {label}");
-            let (at, size) = (found[0].absolute_position(), found[0].size());
-            assert!(
-                at.x >= 0. && at.x + size.width <= 1024.,
-                "{language:?} {label} sticks out: {at:?} {size:?}"
-            );
-            boxes.push((at.x, at.x + size.width));
-        }
-        boxes.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let found = buttons(&app, tr(language, "Undo fix"));
+        assert_eq!(found.len(), 1, "{language:?}");
+        let (at, size) = (found[0].absolute_position(), found[0].size());
         assert!(
-            boxes.windows(2).all(|pair| pair[0].1 <= pair[1].0),
-            "{language:?} buttons overlap: {boxes:?}"
+            at.x >= 0. && at.x + size.width <= 1024.,
+            "{language:?} Undo fix sticks out: {at:?} {size:?}"
         );
     }
     Language::English.select_for_slint();

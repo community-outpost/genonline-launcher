@@ -25,7 +25,7 @@ const GUTTER: f32 = 32.;
 /// The game rail runs the full height at the start edge, beside the title bar and the hero.
 const RAIL: f32 = 72.;
 const BAR: f32 = 44.;
-/// The client selector sits above Play and its joined settings cog, the block centred under the radar.
+/// The game version dropdown sits above Play and its joined settings cog, the block centred under the radar.
 const CTA_WIDTH: f32 = 300.;
 /// The pair stands 80 px over the bottom edge, higher when a long line under it needs the room.
 const CTA_BOTTOM: f32 = 80.;
@@ -169,8 +169,10 @@ fn check(
         w: WIDTH,
         h: HEIGHT,
     };
-    // The patch notes card shares the start column with the notice.
-    let notes_card = tab_bar;
+    // The home's card (the patch notes, or the add-ons without them) shares the start column with
+    // the notice.
+    let _ = tab_bar;
+    let notes_card = true;
     // The hero starts under the title bar and the launcher update banner, which has no height
     // while it is hidden.
     let banner = ElementHandle::find_by_element_id(app, "LauncherScreen::banner")
@@ -211,7 +213,7 @@ fn check(
         }
     }
 
-    // The call to action: the client selector (300 x 36) above Play (260 x 52) and its settings cog
+    // The call to action: the game version dropdown (300 x 32) above Play (260 x 52) and its settings cog
     // (40 x 52), 8 px apart, centred under the radar, Play at least 80 px over the bottom edge.
     let buttons: Vec<Rect> = ElementQuery::from_root(app)
         .match_accessible_role(AccessibleRole::Button)
@@ -235,7 +237,7 @@ fn check(
     };
     let primary = one(CTA_WIDTH - 40., 52., "primary button", &mut fail);
     let cog = one(40., 52., "settings cog", &mut fail);
-    let selector = one(CTA_WIDTH, 36., "client selector", &mut fail);
+    let selector = one(CTA_WIDTH, 32., "game version dropdown", &mut fail);
     if let (Some(button), Some(cog), Some(select)) = (primary, cog, selector) {
         let area_centre = if rtl {
             (WIDTH - RAIL - PANEL) / 2.
@@ -260,6 +262,31 @@ fn check(
             fail(format!(
                 "the selector and Play are not centred under the radar: {select:?} {button:?}"
             ));
+        }
+    }
+    // The game version label stands over the dropdown, inside its column.
+    if let Some(select) = selector {
+        let band = Rect {
+            x: select.x - 40.,
+            y: select.y - 56.,
+            w: select.w + 80.,
+            h: 56.,
+        };
+        let column = Rect {
+            y: band.y,
+            h: band.h,
+            ..select
+        };
+        let above: Vec<&(String, Rect)> = all.iter().filter(|(_, r)| r.overlaps(band)).collect();
+        if above.is_empty() {
+            fail(format!("the game version label is missing: {above:?}"));
+        }
+        for (label, rect) in above {
+            if !rect.within(column) {
+                fail(format!(
+                    "{label:?} leaves the column over the game version: {rect:?}"
+                ));
+            }
         }
     }
     // The play state is the one line under Play on the radar side, and its link is shown once too.
@@ -611,7 +638,8 @@ fn elide_is_only_used_for_values() {
         "overflow: elide without a `// value` comment (messages must wrap):\n{}",
         unmarked.join("\n")
     );
-    // The home has one value box: the version in the client selector.
+    // The home has two values that elide: the version in the game version dropdown, and the
+    // title, which a long mod name can fill.
     let launcher = std::fs::read_to_string(ui.join("screens/launcher.slint")).unwrap();
-    assert_eq!(launcher.matches("overflow: elide;").count(), 1);
+    assert_eq!(launcher.matches("overflow: elide;").count(), 2);
 }

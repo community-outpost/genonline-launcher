@@ -95,7 +95,7 @@ fn check(
     if !area.contains(bar) {
         problems.push(format!("{name}: the bar {bar:?} leaves its area {area:?}"));
     }
-    if (bar.w - 6.).abs() > TOLERANCE {
+    if (bar.w - 10.).abs() > TOLERANCE {
         problems.push(format!("{name}: the bar is {} px wide", bar.w));
     }
     let gap = if rtl {
@@ -216,10 +216,17 @@ fn every_scroll_bar_sits_inside_its_area_and_clear_of_its_content() {
                     app.global::<About>().set_viewing(0);
                 },
             );
-            look("Library", "LibraryView::list", (0., 0.), &|app| {
-                app.global::<About>().set_viewing(-1);
-                app.set_launcher_view(2);
-            });
+            // The bar reaches past the 32 px page margin to the window edge, and up from the list
+            // at y 160 to the heading row at y 68.
+            look(
+                "Library",
+                "LibraryView::list",
+                (32. - 24., 160. - 68.),
+                &|app| {
+                    app.global::<About>().set_viewing(-1);
+                    app.set_launcher_view(2);
+                },
+            );
             look("License Agreement", "TextBox::root", (0., 0.), &|app| {
                 app.set_stage(8);
             });

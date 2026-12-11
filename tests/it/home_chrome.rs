@@ -92,12 +92,12 @@ fn caption_buttons_are_windows_11_sized_and_flush_with_the_corner() {
 }
 
 #[test]
-fn the_title_bar_holds_the_play_tab_and_draws_no_title() {
+fn the_title_bar_holds_the_home_tab_and_draws_no_title() {
     let app = home();
     // The window's name is set for the taskbar and Alt+Tab, but not drawn.
     assert!(texts_labelled(&app, "Generals Online Launcher").is_empty());
     assert!(texts_labelled(&app, "Generals Online").is_empty());
-    let play = element(&app, AccessibleRole::Tab, "Play");
+    let play = element(&app, AccessibleRole::Tab, "Home");
     assert_eq!(play.accessible_item_selected(), Some(true));
     let (at, size) = (play.absolute_position(), play.size());
     assert!(
@@ -144,7 +144,7 @@ fn the_title_bar_only_drags_and_the_rail_navigates() {
     assert_eq!((closed.get(), dragged.get()), (1, 0));
 
     // A tab never starts a drag.
-    let (x, y) = centre(&element(&app, AccessibleRole::Tab, "Play"));
+    let (x, y) = centre(&element(&app, AccessibleRole::Tab, "Home"));
     click(&app, x, y);
     assert_eq!(dragged.get(), 0, "a click on a tab is a click");
 
@@ -174,57 +174,44 @@ fn the_title_bar_only_drags_and_the_rail_navigates() {
         "no game is current while Options is open"
     );
     // The page tabs belong to the home: Options does not show them.
-    assert!(elements(&app, AccessibleRole::Tab, "Play").is_empty());
+    assert!(elements(&app, AccessibleRole::Tab, "Home").is_empty());
     assert!(elements(&app, AccessibleRole::TabList, "Pages").is_empty());
     let (x, y) = centre(&element(&app, AccessibleRole::Tab, "Zero Hour"));
     click(&app, x, y);
     assert_eq!(app.get_launcher_view(), 0);
-    assert_eq!(elements(&app, AccessibleRole::Tab, "Play").len(), 1);
+    assert_eq!(elements(&app, AccessibleRole::Tab, "Home").len(), 1);
 }
 
 #[test]
-fn the_page_tabs_are_play_replays_and_maps() {
+fn the_page_tabs_are_home_maps_and_replays() {
     let app = home();
     for patch_notes in [false, true] {
         app.set_patch_notes_enabled(patch_notes);
         app.set_patch_notes_available(patch_notes);
         slint::platform::update_timers_and_animations();
-        for label in ["Play", "Replays", "Maps"] {
+        for label in ["Home", "Maps", "Replays"] {
             assert_eq!(
                 elements(&app, AccessibleRole::Tab, label).len(),
                 1,
                 "{label}, patch notes {patch_notes}"
             );
         }
-        // No dead tabs: the old Mods tab and Patch notes are gone.
-        for label in ["Patch notes", "Mods"] {
+        // No dead tabs: the old Mods, Playsets, Play and Workbench tabs are gone.
+        for label in ["Mods", "Playsets", "Play", "Workbench"] {
             assert!(
                 elements(&app, AccessibleRole::Tab, label).is_empty(),
                 "{label}"
             );
         }
     }
-    // The Workbench tab shows while its label is set, after Maps, and opens view 4.
-    app.set_workbench_tab("Workbench".into());
-    slint::platform::update_timers_and_animations();
-    let (workbench, maps) = (
-        element(&app, AccessibleRole::Tab, "Workbench"),
-        element(&app, AccessibleRole::Tab, "Maps"),
-    );
-    assert!(workbench.absolute_position().x > maps.absolute_position().x);
-    let (cx, cy) = centre(&workbench);
-    click(&app, cx, cy);
-    assert_eq!(app.get_launcher_view(), 4);
-    app.set_workbench_tab("".into());
-    slint::platform::update_timers_and_animations();
     // In reading order, and each one opens its page.
     let x = |label: &str| {
         element(&app, AccessibleRole::Tab, label)
             .absolute_position()
             .x
     };
-    assert!(x("Play") < x("Replays") && x("Replays") < x("Maps"));
-    for (label, view) in [("Replays", 2), ("Maps", 3), ("Play", 0)] {
+    assert!(x("Home") < x("Maps") && x("Maps") < x("Replays"));
+    for (label, view) in [("Maps", 3), ("Replays", 2), ("Home", 0)] {
         let (cx, cy) = centre(&element(&app, AccessibleRole::Tab, label));
         click(&app, cx, cy);
         assert_eq!(app.get_launcher_view(), view, "{label}");
@@ -239,7 +226,7 @@ fn the_page_tabs_are_play_replays_and_maps() {
     app.global::<Locale>().set_rtl(true);
     slint::platform::update_timers_and_animations();
     let minimise = element(&app, AccessibleRole::Button, "Minimise");
-    for label in ["Play", "Replays", "Maps"] {
+    for label in ["Home", "Maps", "Replays"] {
         let tab = element(&app, AccessibleRole::Tab, label);
         assert!(
             tab.absolute_position().x + tab.size().width <= minimise.absolute_position().x,
@@ -277,7 +264,7 @@ fn the_header_names_the_game_and_has_no_version_line() {
 }
 
 #[test]
-fn the_client_selector_sits_above_play_and_opens_the_client_menu() {
+fn the_game_version_dropdown_sits_above_play_and_opens_the_client_menu() {
     let app = home();
     // Without a test client there is nothing to choose, so the selector shows the version with no chevron and nothing to click.
     app.set_has_test_client(false);
@@ -286,15 +273,15 @@ fn the_client_selector_sits_above_play_and_opens_the_client_menu() {
     app.set_test_release_full("2026.11.0-rc.1-10-gbefb25f5f9-signed".into());
     slint::platform::update_timers_and_animations();
     assert_eq!(
-        element(&app, AccessibleRole::Button, "Game client").accessible_enabled(),
+        element(&app, AccessibleRole::Button, "Game version").accessible_enabled(),
         Some(false)
     );
 
     app.set_has_test_client(true);
     slint::platform::update_timers_and_animations();
-    let selector = element(&app, AccessibleRole::Button, "Game client");
+    let selector = element(&app, AccessibleRole::Button, "Game version");
     let (at, size) = (selector.absolute_position(), selector.size());
-    assert_eq!((size.width, size.height), (300., 36.));
+    assert_eq!((size.width, size.height), (300., 32.));
     // Centred over Play under the radar: both are 300 px wide on the 540 px radar side.
     assert_eq!(at.x, RAIL + 412. + (540. - 300.) / 2.);
     assert_eq!(
@@ -305,7 +292,7 @@ fn the_client_selector_sits_above_play_and_opens_the_client_menu() {
     let picked = Rc::new(std::cell::RefCell::new(Vec::new()));
     let log = picked.clone();
     app.on_channel_changed(move |index| log.borrow_mut().push(index));
-    let selector = element(&app, AccessibleRole::Button, "Game client");
+    let selector = element(&app, AccessibleRole::Button, "Game version");
     assert_eq!(selector.accessible_enabled(), Some(true));
     let (x, y) = centre(&selector);
     click(&app, x, y);
@@ -324,20 +311,20 @@ fn the_client_selector_sits_above_play_and_opens_the_client_menu() {
         "closed"
     );
     assert_eq!(
-        element(&app, AccessibleRole::Button, "Game client")
+        element(&app, AccessibleRole::Button, "Game version")
             .accessible_value()
             .as_deref(),
-        Some("Test 2026.11.0 rc.1 (build 10)"),
+        Some("Test \u{b7} 2026.11.0 rc.1 (build 10)"),
         "the Test channel shows the release of its pointer, not a placeholder"
     );
 
     // Picking the client in use again changes nothing, and a click elsewhere closes the menu.
-    let (x, y) = centre(&element(&app, AccessibleRole::Button, "Game client"));
+    let (x, y) = centre(&element(&app, AccessibleRole::Button, "Game version"));
     click(&app, x, y);
     let (x, y) = centre(&element(&app, AccessibleRole::Button, "Test"));
     click(&app, x, y);
     assert_eq!(*picked.borrow(), [1]);
-    let (x, y) = centre(&element(&app, AccessibleRole::Button, "Game client"));
+    let (x, y) = centre(&element(&app, AccessibleRole::Button, "Game version"));
     click(&app, x, y);
     click(&app, 700., 300.);
     assert!(elements(&app, AccessibleRole::Button, "Live").is_empty());
@@ -358,6 +345,73 @@ fn the_client_selector_sits_above_play_and_opens_the_client_menu() {
     let (x, y) = centre(&link);
     click(&app, x, y);
     assert_eq!(offline.get(), 1);
+}
+
+/// The home keeps the patch notes to itself and says nothing of the add-ons, which have a tab.
+#[test]
+fn the_home_leaves_the_add_ons_to_their_tab() {
+    let app = home();
+    assert!(texts_labelled(&app, "Playset").is_empty());
+    assert!(texts_labelled(&app, "No add-ons on").is_empty());
+    app.set_patch_notes_enabled(true);
+    app.set_patch_notes_available(true);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(texts_labelled(&app, "Patch notes").len(), 1);
+    assert_eq!(
+        element(&app, AccessibleRole::Tab, "Add-ons").accessible_item_selected(),
+        Some(false)
+    );
+}
+
+/// Each item of the Add-ons page is a switch that is on while the game loads it. The switch
+/// only reports the click and follows what is saved. A locked item says "Always on" and has no
+/// switch.
+#[test]
+fn the_add_ons_tab_turns_items_on_and_off_with_switches() {
+    use slint::{ModelRc, VecModel};
+    let app = home();
+    // Your mods and Community mods come first, so the official rows need a taller window.
+    app.window().set_size(slint::LogicalSize::new(1024., 800.));
+    let page = app.global::<Workbench>();
+    let row = |name: &str, installed: bool, locked: bool| WorkbenchRow {
+        name: name.into(),
+        kind: "addon".into(),
+        title: name.to_uppercase().into(),
+        installed,
+        locked,
+        ..Default::default()
+    };
+    page.set_rows(ModelRc::new(VecModel::from(vec![
+        row("on", true, false),
+        row("off", false, false),
+        row("core", true, true),
+    ])));
+    let toggled = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = toggled.clone();
+    page.on_toggle(move |name| log.borrow_mut().push(name.to_string()));
+    app.set_launcher_view(6);
+    slint::platform::update_timers_and_animations();
+    for label in ["Install", "Remove"] {
+        assert!(
+            elements(&app, AccessibleRole::Button, label).is_empty(),
+            "{label}"
+        );
+    }
+    let on = element(&app, AccessibleRole::Switch, "ON");
+    assert_eq!(on.accessible_checked(), Some(true));
+    let off = element(&app, AccessibleRole::Switch, "OFF");
+    assert_eq!(off.accessible_checked(), Some(false));
+    assert!(elements(&app, AccessibleRole::Switch, "CORE").is_empty());
+    assert_eq!(texts_labelled(&app, "Always on").len(), 1);
+    let (x, y) = centre(&off);
+    click(&app, x, y);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(*toggled.borrow(), ["off"]);
+    assert_eq!(
+        element(&app, AccessibleRole::Switch, "OFF").accessible_checked(),
+        Some(false),
+        "the switch follows the playset, not the click"
+    );
 }
 
 #[test]
@@ -390,7 +444,7 @@ fn the_panel_moves_to_the_end_side_in_a_right_to_left_language() {
     app.global::<Locale>().set_rtl(true);
     slint::platform::update_timers_and_animations();
     // The radar side with the selector and Play is at the left in a right-to-left layout.
-    let selector = element(&app, AccessibleRole::Button, "Game client");
+    let selector = element(&app, AccessibleRole::Button, "Game version");
     let (at, size) = (selector.absolute_position(), selector.size());
     assert_eq!(at.x, (540. - 300.) / 2., "{at:?} {size:?}");
     let name = texts_labelled(&app, "ZERO HOUR");
@@ -601,9 +655,7 @@ fn texts_labelled(app: &App, label: &str) -> Vec<ElementHandle> {
 #[test]
 fn choosing_a_tab_keeps_its_label_the_same_width() {
     let app = home();
-    app.set_workbench_tab("Workbench".into());
-    slint::platform::update_timers_and_animations();
-    let labels = [("Play", 0), ("Replays", 2), ("Maps", 3), ("Workbench", 4)];
+    let labels = [("Home", 0), ("Maps", 3), ("Replays", 2)];
     let width = |app: &App, label: &str| -> f32 {
         let tab = element(app, AccessibleRole::Tab, label);
         texts_labelled(app, label)
@@ -630,15 +682,12 @@ fn choosing_a_tab_keeps_its_label_the_same_width() {
         assert_eq!(width(&app, label), idle, "{label} chosen");
     }
     app.set_launcher_view(0);
-    app.set_workbench_tab("".into());
 }
 
 #[test]
 fn switching_the_page_tabs_moves_only_the_bar() {
     let app = home();
-    app.set_workbench_tab("Workbench".into());
-    slint::platform::update_timers_and_animations();
-    let labels = ["Play", "Replays", "Maps", "Workbench"];
+    let labels = ["Home", "Maps", "Replays"];
     let places = |app: &App| -> Vec<(f32, f32)> {
         labels
             .iter()
@@ -656,13 +705,12 @@ fn switching_the_page_tabs_moves_only_the_bar() {
             .collect()
     };
     let before = places(&app);
-    for (label, view) in [("Replays", 2), ("Maps", 3), ("Workbench", 4), ("Play", 0)] {
+    for (label, view) in [("Maps", 3), ("Replays", 2), ("Home", 0)] {
         let (x, y) = centre(&element(&app, AccessibleRole::Tab, label));
         click(&app, x, y);
         assert_eq!(app.get_launcher_view(), view);
         assert_eq!(places(&app), before, "after choosing {label}");
     }
-    app.set_workbench_tab("".into());
 }
 
 #[test]
@@ -700,7 +748,7 @@ fn maps_of_the_player_can_be_deleted_and_both_pages_add_files() {
     let (x, y) = centre(confirm.last().unwrap());
     click(&app, x, y);
     assert_eq!(deleted.get(), 1);
-    let (x, y) = centre(&element(&app, AccessibleRole::Button, "Add maps"));
+    let (x, y) = centre(&element(&app, AccessibleRole::Button, "Import maps"));
     click(&app, x, y);
     assert_eq!(added.get(), 1);
     // Files dragged over the window: the list says where they go.
@@ -731,7 +779,7 @@ fn the_filters_of_each_page_ask_for_their_rows_and_stay_for_the_session() {
         .find(|select| {
             select
                 .query_descendants()
-                .match_predicate(|e| e.accessible_label().is_some_and(|l| l == "Any client"))
+                .match_predicate(|e| e.accessible_label().is_some_and(|l| l == "Any version"))
                 .find_first()
                 .is_some()
         })
@@ -784,8 +832,11 @@ fn the_replays_and_maps_lists_scroll_and_show_a_scroll_bar() {
             1,
             "{tab}: a scroll bar while the list overflows"
         );
+        // The probe stays on screen while the list scrolls: a row of the replays, a card of the
+        // maps grid's second row.
+        let probe = if page == 0 { "Replay 3" } else { "Replay 4" };
         let first = || {
-            element(&app, AccessibleRole::ListItem, "Replay 3")
+            element(&app, AccessibleRole::ListItem, probe)
                 .absolute_position()
                 .y
         };
@@ -990,7 +1041,8 @@ fn the_replays_page_lists_its_rows_with_the_map_thumbnail() {
     let thumbnail = Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::new(72, 72));
     let row = |title: &str, preview: Option<Image>| LibraryRow {
         title: title.into(),
-        detail: "Alice, Bob · Tansooo · 2026-11-23 18:57".into(),
+        detail: "Alice, Bob · Tansooo".into(),
+        facts: "2026-11-23 18:57 · 14 min".into(),
         note: "Legacy build 062026".into(),
         tone: "tan".into(),
         has_preview: preview.is_some(),
@@ -1095,6 +1147,7 @@ fn capture_the_replays_and_maps_pages_with_real_data() {
                     LibraryRow {
                         title: row.title.into(),
                         detail: row.detail.into(),
+                        facts: row.facts.into(),
                         note: row.note.into(),
                         tone: row.tone.into(),
                         has_preview: preview.is_some(),
@@ -1133,4 +1186,124 @@ fn capture_the_replays_and_maps_pages_with_real_data() {
         )
         .unwrap();
     }
+}
+
+/// The window resizes, and the home reflows: the start column grows with the window up to a
+/// readable width, and the game version and Play stay centred in the rest, inside the window.
+#[test]
+fn the_home_reflows_with_the_window_size() {
+    let app = home();
+    app.set_has_test_client(true);
+    for (width, height, column) in [
+        (1024., 576., 412.),
+        (1280., 720., (1280. - RAIL) * 0.42),
+        (1920., 1080., 680.),
+    ] {
+        app.window()
+            .set_size(slint::LogicalSize::new(width, height));
+        slint::platform::update_timers_and_animations();
+        let version = element(&app, AccessibleRole::Button, "Game version");
+        let (at, size) = (version.absolute_position(), version.size());
+        let area = (RAIL + column, width);
+        let centre = at.x + size.width / 2.;
+        assert!(
+            (centre - (area.0 + area.1) / 2.).abs() < 1.,
+            "{width} x {height}: the dropdown is centred in the hero ({centre})"
+        );
+        assert!(
+            at.y + size.height < height - 60.,
+            "{width} x {height}: Play fits under it"
+        );
+    }
+}
+
+/// The Maps page is a grid: more columns as the window grows, every card the same width.
+#[test]
+fn the_maps_grid_adds_columns_as_the_window_grows() {
+    use slint::{ModelRc, VecModel};
+    let app = home();
+    let library = app.global::<Library>();
+    let rows: Vec<LibraryRow> = (0..12)
+        .map(|n| LibraryRow {
+            title: format!("Map {n}").into(),
+            ..Default::default()
+        })
+        .collect();
+    library.set_maps(ModelRc::new(VecModel::from(rows)));
+    library.set_maps_state(2);
+    app.set_launcher_view(3);
+    // Past 1280 px of content the column stops growing and centres, so 1920 px shows 6.
+    for (width, columns) in [(1024., 4), (1920., 6)] {
+        app.window().set_size(slint::LogicalSize::new(width, 1080.));
+        slint::platform::update_timers_and_animations();
+        let cards = ElementQuery::from_root(&app)
+            .match_inherits("MapCard")
+            .find_all();
+        let top = cards[0].absolute_position().y;
+        let in_first_row = cards
+            .iter()
+            .filter(|card| card.absolute_position().y == top)
+            .count();
+        assert_eq!(in_first_row, columns, "{width} px wide");
+        assert!(
+            cards
+                .iter()
+                .all(|card| (card.size().width - cards[0].size().width).abs() <= 1.),
+            "{width} px wide: every card has one width, to the pixel"
+        );
+    }
+}
+
+#[test]
+fn a_new_filter_starts_a_list_scrolled_far_down_at_the_top() {
+    let app = home();
+    app.set_launcher_view(3);
+    let library = app.global::<Library>();
+    let rows = |n: usize| -> slint::ModelRc<LibraryRow> {
+        let rows: Vec<LibraryRow> = (0..n)
+            .map(|i| LibraryRow {
+                title: format!("Map {i}").into(),
+                ..LibraryRow::default()
+            })
+            .collect();
+        slint::ModelRc::new(slint::VecModel::from(rows))
+    };
+    library.set_maps(rows(60));
+    library.set_maps_total(60);
+    library.set_maps_state(2);
+    // As Rust does: the filter shows the few rows that pass.
+    let filtered = app.as_weak();
+    library.on_filter(move |_| {
+        let app = filtered.unwrap();
+        app.global::<Library>().set_maps(rows(3));
+    });
+    slint::platform::update_timers_and_animations();
+    let first_row = || {
+        ElementQuery::from_root(&app)
+            .match_accessible_role(AccessibleRole::ListItem)
+            .match_predicate(|e| e.accessible_label().is_some_and(|l| l.starts_with("Map ")))
+            .find_all()
+            .into_iter()
+            .map(|e| (e.accessible_label().unwrap(), e.absolute_position().y))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap()
+    };
+    let top = first_row();
+    assert_eq!(top.0, "Map 0");
+
+    // Scrolled to the end of the long list.
+    let position = LogicalPosition::new(500., 400.);
+    app.window().dispatch_event(WindowEvent::PointerMoved { position });
+    app.window().dispatch_event(WindowEvent::PointerScrolled {
+        position,
+        delta_x: 0.,
+        delta_y: -100000.,
+    });
+    slint::platform::update_timers_and_animations();
+    assert_ne!(first_row(), top, "the list scrolled");
+
+    // A search shows three rows, from the top of the list.
+    library.set_maps_search("Map".into());
+    slint::platform::update_timers_and_animations();
+    assert_eq!(first_row(), top);
 }
