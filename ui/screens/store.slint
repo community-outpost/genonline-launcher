@@ -1,0 +1,325 @@
+import { Theme } from "../theme.slint";
+import { Locale } from "../locale.slint";
+import { GoButton } from "../components/button.slint";
+import { Icon } from "../components/icon.slint";
+import { Segmented, ViewToggle } from "../components/nav.slint";
+import { Autoscroller } from "../components/autoscroll.slint";
+import { ScrollBar, Scrolling } from "../components/scrollbar.slint";
+import { CatalogRow } from "../types.slint";
+import { Workbench, Views } from "../state.slint";
+import { CatalogAction, InstallProgress } from "workbench.slint";
+
+// One mod, add-on or patch of the catalog as a card. Cards share a row's height, and the action
+// stays at the bottom.
+component StoreCard inherits Rectangle {
+    in property <CatalogRow> item;
+    in property <bool> subscribe;
+    private property <bool> live: !Workbench.busy && Workbench.progress-text == "";
+    // Every card of the grid has the same width, the last row's too.
+    in property <length> card-width;
+    min-width: root.card-width;
+    max-width: root.card-width;
+    horizontal-stretch: 1;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.panel;
+    accessible-role: list-item;
+    accessible-label: root.item.title;
+    accessible-description: root.item.detail;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 6px;
+        // Stands in for the mod's banner until the store shows images.
+        Rectangle {
+            height: 56px;
+            border-radius: 2px;
+            background: Theme.tan-08;
+            Icon {
+                name: "content";
+                tint: Theme.tan;
+                size: 24px;
+            }
+        }
+        Text {
+            text: root.item.title;
+            horizontal-alignment: Locale.start;
+            color: Theme.text;
+            font-size: 15px;
+            font-weight: 700;
+            // value: the mod's name
+            overflow: elide;
+        }
+        Text {
+            text: root.item.detail;
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 12px;
+            // value: the kind and the version
+            overflow: elide;
+        }
+        if root.item.note != "": Text {
+            text: root.item.note;
+            horizontal-alignment: Locale.start;
+            color: Theme.tan;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+        Rectangle { vertical-stretch: 1; }
+        CatalogAction {
+            item: root.item;
+            live: root.live;
+            subscribe: root.subscribe;
+        }
+        if root.item.moddb || root.item.discord: HorizontalLayout {
+            alignment: Locale.pack-start;
+            spacing: 6px;
+            if root.item.moddb: GoButton {
+                compact: true;
+                kind: "outline";
+                text: "ModDB";
+                clicked => { Workbench.open-link(root.item.index, "moddb"); }
+            }
+            if root.item.discord: GoButton {
+                compact: true;
+                kind: "outline";
+                icon: "discord";
+                text: "Discord";
+                clicked => { Workbench.open-link(root.item.index, "discord"); }
+            }
+        }
+    }
+}
+
+// One mod, add-on or patch of the catalog as a list row: its name and version at the start, its
+// links and its action at the end.
+component StoreRow inherits Rectangle {
+    in property <CatalogRow> item;
+    in property <bool> subscribe;
+    in property <bool> last;
+    private property <bool> live: !Workbench.busy && Workbench.progress-text == "";
+    height: max(64px, text.preferred-height + 16px);
+    accessible-role: list-item;
+    accessible-label: root.item.title;
+    accessible-description: root.item.detail;
+    text := VerticalLayout {
+        x: Locale.start-x(0px, self.width, parent.width);
+        width: max(0px, parent.width - actions.width - 16px);
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.item.title;
+            horizontal-alignment: Locale.start;
+            color: Theme.text;
+            font-size: 15px;
+            font-weight: 700;
+            // value: the mod's name
+            overflow: elide;
+        }
+        Text {
+            text: root.item.detail;
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 12px;
+            // value: the kind and the version
+            overflow: elide;
+        }
+        if root.item.note != "": Text {
+            text: root.item.note;
+            horizontal-alignment: Locale.start;
+            color: Theme.tan;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+    actions := HorizontalLayout {
+        x: Locale.end-x(0px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: self.preferred-width;
+        height: 32px;
+        spacing: 6px;
+        if root.item.moddb: GoButton {
+            compact: true;
+            kind: "outline";
+            text: "ModDB";
+            clicked => { Workbench.open-link(root.item.index, "moddb"); }
+        }
+        if root.item.discord: GoButton {
+            compact: true;
+            kind: "outline";
+            icon: "discord";
+            text: "Discord";
+            clicked => { Workbench.open-link(root.item.index, "discord"); }
+        }
+        CatalogAction {
+            min-width: 140px;
+            item: root.item;
+            live: root.live;
+            subscribe: root.subscribe;
+        }
+    }
+    if !root.last: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line.with-alpha(0.6);
+    }
+}
+
+// The catalog items of the open page, as cards that wrap with the window width or as a list,
+// fetched when the grid
+// appears: a rail tile's add-ons and patches, which `subscribe` names as subscriptions, or the
+// total conversions of the + page. Nothing here is checked by Generals Online.
+export component CatalogGrid inherits VerticalLayout {
+    in property <bool> subscribe;
+    // The page's end margin, which the scroll bar reaches.
+    in property <length> bar-reach: 32px;
+    // As few columns as keep a card at most 320 px wide, so a wider page shows more of them.
+    private property <length> grid-width: list.width - Scrolling.strip;
+    private property <int> columns: max(1, Math.ceil((root.grid-width + 12px) / 332px));
+    private property <length> card-width: (root.grid-width - (root.columns - 1) * 12px) / root.columns;
+    spacing: 12px;
+    init => { Workbench.browse(); }
+    if Workbench.catalog-message != "": Text {
+        text: Workbench.catalog-message;
+        horizontal-alignment: Locale.start;
+        color: Theme.tan;
+        font-size: 14px;
+        wrap: word-wrap;
+    }
+    if Workbench.progress-text != "": InstallProgress { }
+    if Workbench.catalog-message == "" && Workbench.catalog.length == 0: Text {
+        text: @tr("Nothing in this list yet.");
+        horizontal-alignment: Locale.start;
+        color: Theme.muted;
+        font-size: 14px;
+    }
+    Rectangle {
+        vertical-stretch: 1;
+        // The bar strip reaches into the end margin, so the cards end 32 px from the window edge.
+        list := Flickable {
+            mouse-drag-pan-enabled: false;
+            x: Locale.rtl ? -Scrolling.strip : 0px;
+            width: parent.width + Scrolling.strip;
+            content-width: self.width;
+            content-height: cards.preferred-height;
+            cards := VerticalLayout {
+                x: Locale.rtl ? Scrolling.strip : 0px;
+                width: list.width - Scrolling.strip;
+                if !Views.catalog-grid: VerticalLayout {
+                    for row[index] in Workbench.catalog: StoreRow {
+                        item: row;
+                        subscribe: root.subscribe;
+                        last: index == Workbench.catalog.length - 1;
+                    }
+                }
+                // The first card sits at the start edge. The direction is fixed in each branch,
+                // since a direction bound to the language makes a binding loop with the height.
+                if Views.catalog-grid && !Locale.rtl: FlexboxLayout {
+                    spacing: 12px;
+                    alignment: stretch;
+                    for row in Workbench.catalog: StoreCard {
+                        item: row;
+                        subscribe: root.subscribe;
+                        card-width: root.card-width;
+                    }
+                }
+                if Views.catalog-grid && Locale.rtl: FlexboxLayout {
+                    flex-direction: row-reverse;
+                    spacing: 12px;
+                    alignment: stretch;
+                    for row in Workbench.catalog: StoreCard {
+                        item: row;
+                        subscribe: root.subscribe;
+                        card-width: root.card-width;
+                    }
+                }
+            }
+        }
+        Autoscroller {
+            area-x: list.absolute-position.x;
+            area-y: list.absolute-position.y;
+            area-width: list.width;
+            area-height: list.height;
+            viewport-height: list.content-height;
+            viewport-y <=> list.content-y;
+        }
+        ScrollBar {
+            area-x: list.x;
+            area-y: list.y;
+            area-width: list.width;
+            area-height: list.height;
+            // To the window edge, past the page margin.
+            reach: root.bar-reach;
+            edges: true;
+            visible-height: list.height;
+            content-height: list.content-height;
+            content-y <=> list.content-y;
+        }
+    }
+}
+
+// The rail's + page: the total conversions of the rail game, which each get a tile of their own
+// once installed. The picker switches the rail game when Generals is offered.
+export component StoreView inherits Rectangle {
+    in property <int> game;
+    in property <bool> generals-offered;
+    callback game-picked(int);
+    // The list of the other game is fetched when the rail game changes.
+    changed game => { Workbench.browse(); }
+    private property <length> margin: Theme.page-margin(root.width);
+    VerticalLayout {
+        padding-left: root.margin;
+        padding-right: root.margin;
+        padding-top: 24px;
+        padding-bottom: 16px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 16px;
+            alignment: space-between;
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: @tr("Add a mod");
+                    horizontal-alignment: Locale.start;
+                    color: Theme.text;
+                    font-size: 22px;
+                    font-weight: 700;
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                ViewToggle {
+                    y: (parent.height - self.height) / 2;
+                    grid: Views.catalog-grid;
+                    picked(grid) => {
+                        Views.catalog-grid = grid;
+                        Views.changed();
+                    }
+                }
+                if root.generals-offered: Segmented {
+                    y: (parent.height - self.height) / 2;
+                    width: self.preferred-width;
+                    // Product names, not translated.
+                    options: ["Zero Hour", "Generals"];
+                    controlled: true;
+                    index: root.game;
+                    selected(index) => { root.game-picked(index); }
+                }
+            }
+        }
+        Text {
+            text: @tr("Total conversions get their own tile in the rail. They are made by the community and not checked by Generals Online.");
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+        CatalogGrid {
+            vertical-stretch: 1;
+            subscribe: false;
+            bar-reach: root.margin;
+        }
+    }
+}

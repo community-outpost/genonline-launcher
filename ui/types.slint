@@ -10,6 +10,43 @@ export struct WorkbenchRow {
     // An add-on the profile loads that can move one place earlier or later.
     earlier: bool,
     later: bool,
+    // An add-on or patch of the community mod above it, shown indented.
+    nested: bool,
+}
+
+// One mod, add-on or patch of the community catalog in the Browse mods view. `index` is its place in
+// the fetched catalog. `action` is `install`, `update` (to `update`), `installed`, `author` (only the
+// author's page has it) or empty.
+export struct CatalogRow {
+    index: int,
+    title: string,
+    detail: string,
+    // Why it may not work yet, such as a missing parent mod. Empty hides it.
+    note: string,
+    nested: bool,
+    action: string,
+    update: string,
+    moddb: bool,
+    discord: bool,
+}
+
+// An installed total conversion, which the rail lists under its game. `id` is `<slug>@<version>`,
+// and `badge` is the short mark on its tile.
+export struct RailMod {
+    id: string,
+    title: string,
+    badge: string,
+    game: int,
+}
+
+// The total conversion whose own playset is active in the rail game, which the home shows in
+// place of the game. An empty `id` is none.
+export struct ActiveMod {
+    id: string,
+    title: string,
+    version: string,
+    moddb: bool,
+    discord: bool,
 }
 
 // The rows of the Games step are in order, Generals then Zero Hour.
@@ -142,6 +179,8 @@ export struct TaskRow {
 export struct LibraryRow {
     title: string,
     detail: string,
+    // A third line: a replay's date, length and how it ended, or when a map was added.
+    facts: string,
     note: string,
     // The tone is `green`, `tan` or `muted` and colours the note.
     tone: string,

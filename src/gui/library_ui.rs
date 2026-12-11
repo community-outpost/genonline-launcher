@@ -143,6 +143,7 @@ fn to_ui(rows: &[Row]) -> Vec<LibraryRow> {
             LibraryRow {
                 title: set_text(row.title.clone()),
                 detail: set_text(row.detail.clone()),
+                facts: set_text(row.facts.clone()),
                 note: set_text(row.note.clone()),
                 tone: row.tone.into(),
                 has_preview: preview.is_some(),

@@ -43,7 +43,7 @@ use gui::{
     start_request,
     tasks::{record_running_tasks, running_tasks},
     update::create_update_client,
-    window_ui,
+    window_ui, workbench_ui,
 };
 use slint::ComponentHandle;
 use std::{
@@ -450,10 +450,15 @@ fn run() -> Result<(), String> {
                 recheck_client_update(&ui, &shared);
             }
         },
+        // The Add-ons page takes mods, every other page replays and maps.
         move |drop| {
-            drop_weak
-                .upgrade()
-                .is_some_and(|ui| library_ui::file_drop(&ui, &drop_shared, drop))
+            drop_weak.upgrade().is_some_and(|ui| {
+                if ui.get_launcher_view() == workbench_ui::ADDONS_VIEW {
+                    workbench_ui::file_drop(&ui, &drop_shared, drop)
+                } else {
+                    library_ui::file_drop(&ui, &drop_shared, drop)
+                }
+            })
         },
         move || {
             let s = task_shared.borrow();

@@ -32,7 +32,7 @@ use genonline_launcher::{
     delivery,
     game::{
         detect::{self, SystemSources},
-        launch, layout, legacy_cleanup,
+        launch, layout, legacy_cleanup, patch_pack,
         patch_watch::PatchWatcher,
         paths::AppPaths,
     },
@@ -136,7 +136,7 @@ pub(super) fn apply_feed_note(ui: &App, s: &Shared) {
 /// Reads the executable and patch file on a blocking worker, then updates the home facts. A
 /// patch hash that is not known locally is resolved against the GitHub releases afterwards.
 pub(super) fn spawn_home_refresh(ui: &App, state: &State) {
-    let (paths, updater, game, game_dir, use_test_client, new_client, runtime) = {
+    let (paths, updater, game, game_dir, use_test_client, new_client, runtime, patch) = {
         let s = state.borrow();
         let Some(launcher) = &s.launcher else {
             return;
@@ -149,17 +149,20 @@ pub(super) fn spawn_home_refresh(ui: &App, state: &State) {
             launcher.use_test_client(),
             launcher.new_client_allowed(),
             s.runtime.clone(),
+            launcher.patch_request(&s.paths, &s.updater),
         )
     };
     let handle = runtime.spawn_blocking(move || {
-        app_state::gather_home(
+        let mut home = app_state::gather_home(
             &paths,
             &updater,
             game,
             &game_dir,
             use_test_client,
             new_client,
-        )
+        );
+        home.patch_pack_repair = patch.as_ref().is_some_and(patch_pack::needs_repair);
+        home
     });
     let (weak, state) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
@@ -376,6 +379,7 @@ pub(crate) fn enter_launcher(ui: &App, state: &State) {
     spawn_eac_inspect(ui, state);
     restart_patch_watcher(ui, state);
     options_ui::spawn_patch_pack_install(state);
+    super::workbench_ui::show_playset(ui, state);
     super::workbench_ui::spawn_sync(ui, state, false);
     // 1 s process poll and the 10 s stats refresh. Both only schedule
     // background work. The state machine decides what is actually needed.
@@ -711,6 +715,35 @@ pub(crate) fn wire_launcher(ui: &App, state: &State) {
         }
     });
 
+    ui.global::<Workbench>()
+        .set_mods_offered(cfg!(feature = "mod-store"));
+
+    // Each page's list or thumbnail view: brought back, and saved when one changes.
+    {
+        use genonline_launcher::launcher::window_place::{self, Views as Saved};
+        let path = state.borrow().paths.ui_state();
+        let saved = window_place::load_views(&path);
+        let views = ui.global::<Views>();
+        views.set_replays_grid(saved.replays_grid);
+        views.set_maps_grid(saved.maps_grid);
+        views.set_catalog_grid(saved.catalog_grid);
+        views.set_installed_grid(saved.installed_grid);
+        let weak = ui.as_weak();
+        views.on_changed(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let views = ui.global::<Views>();
+            let choice = Saved {
+                replays_grid: views.get_replays_grid(),
+                maps_grid: views.get_maps_grid(),
+                catalog_grid: views.get_catalog_grid(),
+                installed_grid: views.get_installed_grid(),
+            };
+            if let Err(error) = window_place::save_views(&path, choice) {
+                log::error("Settings", "Could not save the page views", &error);
+            }
+        });
+    }
+
     // The game of the rail: remembered for the next start (only real changes are written).
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.on_game_changed(move |index| {
@@ -734,6 +767,8 @@ pub(crate) fn wire_launcher(ui: &App, state: &State) {
         drop(s);
         if let Some(ui) = weak.upgrade() {
             ui.set_has_test_client(has_test_client);
+            // The home names the playset of the new rail game.
+            super::workbench_ui::show_playset(&ui, &shared);
             if !fill_missing_generals(&ui, &shared) {
                 spawn_home_refresh(&ui, &shared);
             }
@@ -805,6 +840,8 @@ pub(crate) fn wire_launcher(ui: &App, state: &State) {
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.global::<Workbench>().on_opened(move || {
         if let Some(ui) = weak.upgrade() {
+            ui.global::<Workbench>()
+                .set_mods_message(SharedString::default());
             super::workbench_ui::refresh(&ui, &shared);
         }
     });
@@ -814,43 +851,123 @@ pub(crate) fn wire_launcher(ui: &App, state: &State) {
             super::workbench_ui::toggle(&ui, &shared, name.as_str());
         }
     });
-    // The profile picker, a new profile, the offer of one and the load order.
+    // The channel switch of the page is Home's: it changes the same setting, then lists again.
+    ui.global::<Workbench>().on_pick_channel({
+        let (weak, shared) = (ui.as_weak(), state.clone());
+        move |test| {
+            let Some(ui) = weak.upgrade() else { return };
+            let index = i32::from(test);
+            if ui.get_channel() != index {
+                ui.set_channel(index);
+                ui.invoke_channel_changed(index);
+            }
+            super::workbench_ui::refresh(&ui, &shared);
+        }
+    });
+    // The load order.
     let (weak, shared) = (ui.as_weak(), state.clone());
-    ui.global::<Workbench>().on_profile_selected(move |index| {
+    ui.global::<Workbench>().on_pick_patch({
+        let (weak, shared) = (ui.as_weak(), state.clone());
+        move |index| {
+            if let Some(ui) = weak.upgrade() {
+                super::workbench_ui::pick_patch(&ui, &shared, index);
+            }
+        }
+    });
+    ui.global::<Workbench>().on_move(move |name, steps| {
         if let Some(ui) = weak.upgrade() {
-            super::workbench_ui::choose_profile(&ui, &shared, index);
+            super::workbench_ui::move_addon(&ui, &shared, name.as_str(), steps);
+        }
+    });
+    // Your mods: on, off, the load order, Add mod and Open folder.
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    ui.global::<Workbench>().on_toggle_mod(move |name| {
+        if let Some(ui) = weak.upgrade() {
+            super::workbench_ui::toggle_mod(&ui, &shared, name.as_str());
         }
     });
     let (weak, shared) = (ui.as_weak(), state.clone());
-    ui.global::<Workbench>().on_new_profile(move || {
+    ui.global::<Workbench>().on_move_mod(move |name, steps| {
         if let Some(ui) = weak.upgrade() {
-            super::workbench_ui::new_profile(&ui, &shared);
+            super::workbench_ui::move_mod(&ui, &shared, name.as_str(), steps);
         }
     });
     let (weak, shared) = (ui.as_weak(), state.clone());
-    ui.global::<Workbench>().on_accept_offer(move || {
+    let (weak_exclude, shared_exclude) = (ui.as_weak(), state.clone());
+    ui.global::<Workbench>().on_add_exclude(move |text| {
+        if let Some(ui) = weak_exclude.upgrade() {
+            super::workbench_ui::add_exclude(&ui, &shared_exclude, text.as_str());
+        }
+    });
+    let (weak_exclude, shared_exclude) = (ui.as_weak(), state.clone());
+    ui.global::<Workbench>().on_remove_exclude(move |index| {
+        if let Some(ui) = weak_exclude.upgrade() {
+            super::workbench_ui::remove_exclude(&ui, &shared_exclude, index);
+        }
+    });
+    ui.global::<Workbench>().on_add_mod(move |folder| {
         if let Some(ui) = weak.upgrade() {
-            super::workbench_ui::accept_offer(&ui, &shared);
+            super::workbench_ui::add_mod(&ui, &shared, folder);
+        }
+    });
+    let shared = state.clone();
+    ui.global::<Workbench>()
+        .on_open_mods(move || super::workbench_ui::open_mods(&shared));
+    // Community mods: on, off, the load order and Delete; Browse mods fetches the catalog, installs
+    // with Cancel and opens the authors' pages.
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    ui.global::<Workbench>().on_toggle_catalog(move |id| {
+        if let Some(ui) = weak.upgrade() {
+            super::workbench_ui::toggle_catalog(&ui, &shared, id.as_str());
         }
     });
     let (weak, shared) = (ui.as_weak(), state.clone());
-    ui.global::<Workbench>().on_rename_profile(move |name| {
+    ui.global::<Workbench>().on_move_catalog(move |id, steps| {
         if let Some(ui) = weak.upgrade() {
-            super::workbench_ui::rename_profile(&ui, &shared, name.as_str());
+            super::workbench_ui::move_catalog(&ui, &shared, id.as_str(), steps);
         }
     });
     let (weak, shared) = (ui.as_weak(), state.clone());
-    ui.global::<Workbench>().on_delete_profile(move || {
+    ui.global::<Workbench>().on_delete_catalog(move |id| {
         if let Some(ui) = weak.upgrade() {
-            super::workbench_ui::delete_profile(&ui, &shared);
+            super::workbench_ui::delete_catalog(&ui, &shared, id.as_str());
         }
     });
     let (weak, shared) = (ui.as_weak(), state.clone());
-    ui.global::<Workbench>().on_move(move |name, earlier| {
+    ui.global::<Workbench>().on_browse(move || {
         if let Some(ui) = weak.upgrade() {
-            super::workbench_ui::move_addon(&ui, &shared, name.as_str(), earlier);
+            super::workbench_ui::browse(&ui, &shared);
         }
     });
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    ui.global::<Workbench>().on_play_mod(move |game, id| {
+        if let Some(ui) = weak.upgrade() {
+            super::workbench_ui::play_mod(&ui, &shared, game, id.as_str());
+        }
+    });
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    ui.global::<Workbench>().on_leave_mod(move || {
+        if let Some(ui) = weak.upgrade() {
+            super::workbench_ui::leave_mod(&ui, &shared);
+        }
+    });
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    ui.global::<Workbench>().on_open_mod_link(move |which| {
+        if let Some(ui) = weak.upgrade() {
+            super::workbench_ui::open_mod_link(&ui, &shared, which.as_str());
+        }
+    });
+
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    ui.global::<Workbench>().on_install_catalog(move |index| {
+        if let Some(ui) = weak.upgrade() {
+            super::workbench_ui::install_catalog(&ui, &shared, index);
+        }
+    });
+    ui.global::<Workbench>()
+        .on_open_link(|index, which| super::workbench_ui::open_link(index, which.as_str()));
+    ui.global::<Workbench>()
+        .on_cancel_install(super::workbench_ui::cancel_install);
 
     // Options > Content & plugins: EOS P2P, written to client.json at once. Turning it on without
     // the EOS plugin installs it through Repair, like the Repair installation button.

@@ -2,9 +2,9 @@ import { Theme } from "theme.slint";
 import { Locale } from "locale.slint";
 import { InstallerScreen } from "screens/installer.slint";
 import { LauncherScreen } from "screens/launcher.slint";
-import { GameRow, ReadyRow, DiagItem, GameFilesItem, PrefValues, TaskRow, LibraryRow, WorkbenchRow, NoteRow, FeedNote } from "types.slint";
-import { Diagnostics, GameFiles, ContentInfo, Folders, Prefs, About, Library, Reconcile, Components, UpdateBanner, Workbench } from "state.slint";
-import { Chrome } from "components/window.slint";
+import { GameRow, ReadyRow, DiagItem, GameFilesItem, PrefValues, TaskRow, LibraryRow, WorkbenchRow, CatalogRow, NoteRow, FeedNote, RailMod, ActiveMod } from "types.slint";
+import { Diagnostics, GameFiles, ContentInfo, Folders, Prefs, About, Library, Reconcile, Components, UpdateBanner, Workbench, Views } from "state.slint";
+import { Chrome, ResizeEdges } from "components/window.slint";
 import { Autoscroll } from "components/autoscroll.slint";
 import { RadarArt } from "components/radar.slint";
 import { Dialog, DialogButton } from "components/dialog.slint";
@@ -15,7 +15,7 @@ component CloseTaskDialog inherits Dialog {
     in property <int> task;
     callback close-anyway();
 
-    title: root.task == 2 ? @tr("A client folder move is running.") : @tr("A download is running.");
+    title: root.task == 2 ? @tr("A game folder move is running.") : @tr("A download is running.");
     description: body.text;
     stops: 2;
     focused: close-button.has-focus ? 0 : keep.has-focus ? 1 : -1;
@@ -139,7 +139,7 @@ component CompatRepairDialog inherits Dialog {
     }
 }
 
-export { Theme, Locale, Chrome, GameRow, ReadyRow, DiagItem, GameFilesItem, PrefValues, TaskRow, LibraryRow, WorkbenchRow, NoteRow, FeedNote, Diagnostics, GameFiles, ContentInfo, Folders, Prefs, About, Library, Reconcile, Components, Autoscroll, Workbench, UpdateBanner, RadarArt }
+export { Theme, Locale, Chrome, GameRow, ReadyRow, DiagItem, GameFilesItem, PrefValues, TaskRow, LibraryRow, WorkbenchRow, CatalogRow, RailMod, ActiveMod, NoteRow, FeedNote, Diagnostics, GameFiles, ContentInfo, Folders, Prefs, About, Library, Reconcile, Components, Autoscroll, Workbench, Views, UpdateBanner, RadarArt }
 
 export component App inherits Window {
     title: "Generals Online";
@@ -149,8 +149,6 @@ export component App inherits Window {
     preferred-height: 576px;
     min-width: 1024px;
     min-height: 576px;
-    max-width: 1024px;
-    max-height: 576px;
     background: Theme.ground;
     // The frame probe serves `GENONLINE_LAUNCHER_FPS` on the software renderer, which has no rendering notifier.
     // Reading animation-tick keeps the window redrawing, so the probe is off by default.
@@ -246,6 +244,8 @@ export component App inherits Window {
     in property <string> play-style: "play";
     in property <bool> play-spinner;
     in property <string> status-line;
+    // The quiet note under the status line while the playset loads your own mods. Empty hides it.
+    in property <string> mods-note;
     // The status tone is `muted`, `tan` or `danger`.
     in property <string> status-tone: "muted";
     in property <string> status-link-text;
@@ -260,8 +260,7 @@ export component App inherits Window {
     callback open-feed-note(string);
     // The launcher view is 0 for home and 1 for options, and the options tab runs from 0 for Gameplay to 6 for About.
     in-out property <int> launcher-view: 0;
-    // The Workbench tab. An empty label hides it.
-    in property <string> workbench-tab: @tr("Workbench");
+    // The Playsets tab (the Workbench page in the code). An empty label hides it and the home's playset line.
     in-out property <int> options-tab: 1;
     // Only screenshot fixtures set the question open in the Options action bar.
     in-out property <int> options-prompt: 0;
@@ -407,6 +406,7 @@ export component App inherits Window {
         play-style: root.play-style;
         play-spinner: root.play-spinner;
         status-line: root.status-line;
+        mods-note: root.mods-note;
         status-tone: root.status-tone;
         status-link-text: root.status-link-text;
         status-link-enabled: root.status-link-enabled;
@@ -417,7 +417,6 @@ export component App inherits Window {
         patch-notes-release: root.patch-notes-release;
         feed-note: root.feed-note;
         launcher-view <=> root.launcher-view;
-        workbench-tab: root.workbench-tab;
         options-tab <=> root.options-tab;
         options-prompt <=> root.options-prompt;
         channel <=> root.channel;
@@ -473,4 +472,6 @@ export component App inherits Window {
     if Autoscroll.active: autoscroll-cursor := TouchArea {
         mouse-cursor: Autoscroll.step == 0px ? MouseCursor.move : MouseCursor.ns-resize;
     }
+    // The resize border is above everything, along the window's edges.
+    ResizeEdges { }
 }

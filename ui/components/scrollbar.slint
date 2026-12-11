@@ -1,43 +1,118 @@
 import { Theme } from "../theme.slint";
 import { Locale } from "../locale.slint";
 
-// Scroll areas reserve this strip at their end edge. The 6 px bar sits at its outer side, 12 px clear of the content.
+// Scroll areas reserve this strip at their end edge. The 10 px bar sits at its outer side, 12 px
+// clear of the content.
 export global Scrolling {
-    out property <length> strip: 20px;
+    out property <length> strip: 24px;
+}
+
+// An arrow at one end of the bar: a click scrolls a step, and holding it keeps scrolling. It is a
+// solid triangle as wide as the track and centred on it, so it reads as part of the bar.
+component BarArrow inherits Rectangle {
+    in property <bool> up;
+    in property <bool> enabled;
+    callback step();
+    width: 18px;
+    height: 22px;
+    border-radius: 3px;
+    background: touch.pressed ? Theme.line : touch.has-hover && root.enabled ? Theme.line.with-alpha(0.6) : transparent;
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 10px;
+        height: 6px;
+        viewbox-width: 10;
+        viewbox-height: 6;
+        commands: root.up ? "M 0 6 L 5 0 L 10 6 Z" : "M 0 0 L 5 6 L 10 0 Z";
+        fill: root.enabled ? Theme.empty.with-alpha(touch.has-hover ? 0.9 : 0.65) : Theme.line.with-alpha(0.5);
+    }
+    // Set once the arrow was held for a moment, from when it repeats.
+    private property <bool> held;
+    touch := TouchArea {
+        enabled: root.enabled;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                root.held = false;
+                root.step();
+            }
+        }
+    }
+    Timer {
+        interval: 300ms;
+        running: touch.pressed && !root.held;
+        triggered => { root.held = true; }
+    }
+    Timer {
+        interval: 60ms;
+        running: touch.pressed && root.held;
+        triggered => { root.step(); }
+    }
 }
 
 // The area is in the coordinates of the common parent, because the bar is a sibling of the list.
+// `reach` moves the bar past the area's end edge by the page's end margin, so every page's bar
+// runs along the window edge. A line marks an edge of the view that hides more content.
 export component ScrollBar inherits Rectangle {
     in property <length> area-x;
     in property <length> area-y;
     in property <length> area-width;
     in property <length> area-height;
+    in property <length> reach: 0px;
+    // Page bars mark a view edge that hides more; a bar inside a box leaves that to the box.
+    in property <bool> edges: false;
     // The visible height is less than the area height when the area has padding.
     in property <length> visible-height;
     in property <length> content-height;
     in-out property <length> content-y;
     private property <length> range: max(0px, root.content-height - root.visible-height);
-    private property <length> track-height: max(0px, root.height - 8px);
+    private property <length> arrow: 24px;
+    private property <length> track-height: max(0px, root.height - 8px - 2 * root.arrow);
     private property <length> thumb-height: min(root.track-height,
         max(32px, root.track-height * root.visible-height / max(1px, root.content-height)));
     private property <length> thumb-y: (root.track-height - root.thumb-height) * (-root.content-y) / max(1px, root.range);
     private property <bool> dragging;
     private property <length> drag-from;
-    x: Locale.rtl ? root.area-x : root.area-x + root.area-width - Scrolling.strip;
+    // The 18 px arrows reach the window edge and the 10 px track centres under them.
+    private property <length> track-x: Locale.rtl ? 4px : root.width - 14px;
+    private property <length> bar-x: Locale.rtl ? 0px : root.width - 18px;
+    x: Locale.rtl ? root.area-x - root.reach : root.area-x + root.area-width - Scrolling.strip;
     y: root.area-y;
-    width: Scrolling.strip;
+    width: Scrolling.strip + root.reach;
     height: root.area-height;
 
     function scroll-to(y: length) {
         root.content-y = max(-root.range, min(0px, y));
     }
 
+    // The edges of the view, drawn across the content (outside this strip) when more is hidden.
+    private property <length> content-x: Locale.rtl ? Scrolling.strip + root.reach : -(root.area-width - Scrolling.strip);
+    private property <length> content-width: root.area-width - Scrolling.strip;
+    if root.edges && root.content-y < -1px: Rectangle {
+        x: root.content-x;
+        y: 0px;
+        width: root.content-width;
+        height: 1px;
+        background: Theme.line;
+    }
+    if root.edges && root.range + root.content-y > 1px: Rectangle {
+        x: root.content-x;
+        y: root.visible-height - 1px;
+        width: root.content-width;
+        height: 1px;
+        background: Theme.line;
+    }
+
     if root.range > 1px: touch := TouchArea {
+        x: root.track-x - 5px;
+        y: 4px + root.arrow;
+        width: 18px;
+        height: root.track-height;
         pointer-event(event) => {
             if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
-                if (self.mouse-y < 4px + root.thumb-y) {
+                if (self.mouse-y < root.thumb-y) {
                     root.scroll-to(root.content-y + root.visible-height);
-                } else if (self.mouse-y > 4px + root.thumb-y + root.thumb-height) {
+                } else if (self.mouse-y > root.thumb-y + root.thumb-height) {
                     root.scroll-to(root.content-y - root.visible-height);
                 } else {
                     root.dragging = true;
@@ -57,11 +132,10 @@ export component ScrollBar inherits Rectangle {
             accept
         }
         track := Rectangle {
-            x: Locale.rtl ? 2px : root.width - 8px;
-            y: 4px;
-            width: 6px;
+            x: 5px;
+            width: 10px;
             height: root.track-height;
-            border-radius: 3px;
+            border-radius: 5px;
             background: Theme.line.with-alpha(0.3);
             Rectangle {
                 y: root.thumb-y;
@@ -71,5 +145,19 @@ export component ScrollBar inherits Rectangle {
                 background: Theme.empty.with-alpha(touch.has-hover || root.dragging ? 0.9 : 0.65);
             }
         }
+    }
+    if root.range > 1px: BarArrow {
+        x: root.bar-x;
+        y: 4px;
+        up: true;
+        enabled: root.content-y < 0px;
+        step => { root.scroll-to(root.content-y + 48px); }
+    }
+    if root.range > 1px: BarArrow {
+        x: root.bar-x;
+        y: root.height - 4px - self.height;
+        up: false;
+        enabled: root.content-y > -root.range;
+        step => { root.scroll-to(root.content-y - 48px); }
     }
 }

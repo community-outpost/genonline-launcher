@@ -1,0 +1,76 @@
+import { Theme } from "../theme.slint";
+import { Locale } from "../locale.slint";
+import { GoButton } from "../components/button.slint";
+import { Workbench } from "../state.slint";
+import { DeleteConfirm } from "workbench.slint";
+
+// The home of a total conversion in place of the patch notes: what it is, its links, and
+// uninstalling it. Its add-ons and patches are on the Add-ons page.
+export component ModCard inherits Rectangle {
+    in property <string> game-name;
+    // The card takes at most the height left in the column.
+    in property <length> limit;
+    height: min(root.limit, column.preferred-height);
+    clip: true;
+    border-radius: 4px;
+    background: Theme.panel.with-alpha(0.92);
+    border-width: 1px;
+    border-color: Theme.line;
+    column := VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        Text {
+            text: @tr("Mod for {}", root.game-name) + " · " + Workbench.active-mod.version;
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 13px;
+            // value: the game name and the mod's version
+            overflow: elide;
+        }
+        Text {
+            text: @tr("Made by the community and not checked by Generals Online. Online games need the same mod on every PC.");
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 13px;
+            wrap: word-wrap;
+        }
+        if Workbench.active-mod.moddb || Workbench.active-mod.discord: HorizontalLayout {
+            alignment: Locale.pack-start;
+            spacing: 8px;
+            // The first button sits at the start edge: on the right in right-to-left languages.
+            if !Locale.rtl && Workbench.active-mod.moddb: GoButton {
+                compact: true;
+                kind: "outline";
+                text: "ModDB";
+                clicked => { Workbench.open-mod-link("moddb"); }
+            }
+            if Workbench.active-mod.discord: GoButton {
+                compact: true;
+                kind: "outline";
+                icon: "discord";
+                text: "Discord";
+                clicked => { Workbench.open-mod-link("discord"); }
+            }
+            if Locale.rtl && Workbench.active-mod.moddb: GoButton {
+                compact: true;
+                kind: "outline";
+                text: "ModDB";
+                clicked => { Workbench.open-mod-link("moddb"); }
+            }
+        }
+        if Workbench.deleting != "": DeleteConfirm { }
+        HorizontalLayout {
+            alignment: Locale.pack-start;
+            spacing: 8px;
+            GoButton {
+                compact: true;
+                kind: "outline";
+                text: @tr("Uninstall");
+                clicked => {
+                    Workbench.deleting-title = Workbench.active-mod.title;
+                    Workbench.deleting = Workbench.active-mod.id;
+                }
+            }
+        }
+    }
+}

@@ -56,6 +56,51 @@ export component SideNavItem inherits Rectangle {
     touch := TouchArea { clicked => { key.focus(); root.clicked(); } }
 }
 
+// Shows a page as a list or as thumbnails (`grid`). List sits at the start edge. The owner keeps
+// `grid` bound to its state, and the toggle only reports the pick.
+export component ViewToggle inherits Rectangle {
+    in property <bool> grid;
+    callback picked(bool);
+    height: 32px;
+    width: 2 * 34px + 3 * 3px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.ground;
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 3px;
+        for pos in 2: Rectangle {
+            // The start cell is the list, on the right in right-to-left languages.
+            property <bool> is-grid: Locale.rtl ? pos == 0 : pos == 1;
+            property <bool> current: self.is-grid == root.grid;
+            width: 34px;
+            border-radius: 4px;
+            background: self.current ? Theme.tan-14 : (cell-touch.has-hover ? Theme.tan-08 : transparent);
+            animate background { duration: Theme.duration-fast; }
+            accessible-role: button;
+            accessible-label: self.is-grid ? @tr("Thumbnails") : @tr("List");
+            accessible-checkable: true;
+            accessible-checked: self.current;
+            accessible-action-default => { root.picked(self.is-grid); }
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                name: parent.is-grid ? "grid" : "list";
+                tint: parent.current ? Theme.tan : Theme.muted;
+                size: 16px;
+            }
+            cell-key := KeyFocus {
+                radius: 4px;
+                activated => { root.picked(parent.is-grid); }
+            }
+            cell-touch := TouchArea {
+                clicked => { root.picked(parent.is-grid); }
+            }
+        }
+    }
+}
+
 export component Segmented inherits Rectangle {
     in property <[string]> options;
     in-out property <int> index;
@@ -76,10 +121,12 @@ export component Segmented inherits Rectangle {
         // The first option sits at the start edge, so the index is mirrored in right-to-left languages.
         for option[pos] in root.options: Rectangle {
             property <int> i: Locale.rtl ? root.options.length - 1 - pos : pos;
+            // Each option keeps room around its label, so a control at its preferred width stays readable.
+            min-width: label.preferred-width + 24px;
             border-radius: 4px;
             background: i == root.index ? Theme.tan-14 : (seg-touch.has-hover ? Theme.tan-08 : transparent);
             animate background { duration: Theme.duration-fast; }
-            Text {
+            label := Text {
                 text: root.options[i];
                 width: parent.width;
                 height: parent.height;

@@ -3,7 +3,6 @@
 use super::{
     anticheat::spawn_eac_inspect,
     client_update::{recheck_client_update, spawn_feed_check},
-    compat,
     home::apply_page,
     launcher::spawn_home_refresh,
     options_ui,
@@ -11,7 +10,6 @@ use super::{
     poll::spawn_stats,
     runtime::{spawn_runtime_check, spawn_runtime_install},
     selfupdate_ui,
-    setup::spawn_game_install,
     shared::State,
 };
 use genonline_launcher::{
@@ -59,10 +57,7 @@ pub(super) fn dispatch(ui: &App, state: &State, event: Event) {
                 spawn_runtime_check(ui, state);
                 spawn_eac_inspect(ui, state);
             }
-            Effect::RepairClient => {
-                compat::offer_all_users_repair(ui, state, false);
-                spawn_game_install(ui, state);
-            }
+            Effect::RepairClient => options_ui::repair_all(ui, state),
             Effect::CancelUpdate => {
                 if let Some(cancel) = &state.borrow().update_cancel {
                     cancel.cancel();

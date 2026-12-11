@@ -1121,7 +1121,7 @@ export component InstallerScreen inherits Rectangle {
                                 }
                                 Text {
                                     text: root.upgrade ? @tr("The new launcher replaces the old one. Your games, settings and anti-cheat choice stay as they are.")
-                                        : @tr("Ranked matchmaking, lobbies and a maintained game client for Generals and Zero Hour. Setup takes about a minute.");
+                                        : @tr("Ranked matchmaking, lobbies and ongoing fixes for Generals and Zero Hour. Setup takes about a minute.");
                                     horizontal-alignment: Locale.start;
                                     color: Theme.muted;
                                     font-size: 14px;
@@ -1287,8 +1287,8 @@ export component InstallerScreen inherits Rectangle {
                                     spacing: 12px;
                                     alignment: Locale.pack-start;
                                     Text {
-                                        text: Folders.moving ? @tr("Moving the Generals Online client folder…")
-                                            : @tr("Generals Online client folder: {}", Folders.client-dir);
+                                        text: Folders.moving ? @tr("Moving the Generals Online game folder…")
+                                            : @tr("Generals Online game folder: {}", Folders.client-dir);
                                         horizontal-alignment: Locale.start;
                                         vertical-alignment: center;
                                         color: Theme.muted;
@@ -1344,7 +1344,7 @@ export component InstallerScreen inherits Rectangle {
                                     prominent: self.i == 0;
                                     name: self.i == 0 ? "Easy Anti-Cheat" : "Generals Online Anti-Cheat";
                                     chip: self.i == 0 ? @tr("Recommended") : "";
-                                    description: self.i == 0 ? @tr("Epic's anti-cheat service. Installs a small Windows service.") : @tr("Built into the game client. Nothing extra to install.");
+                                    description: self.i == 0 ? @tr("Epic's anti-cheat service. Installs a small Windows service.") : @tr("Built into the game. Nothing extra to install.");
                                     meta: self.i == 0 ? @tr("Proprietary license · needs administrator") : @tr("Open source · GPL v3");
                                     checked: root.setup-anticheat == self.i;
                                     picked => { root.setup-anticheat = self.i; }

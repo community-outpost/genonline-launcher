@@ -14,8 +14,20 @@ msgstr ""
 "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 
 #: src/content/library.rs
-msgid "No known client"
-msgstr "Нет известного клиента"
+msgid "Added {date}"
+msgstr "Добавлена {date}"
+
+#: src/content/library.rs
+msgid "Desync"
+msgstr "Рассинхронизация"
+
+#: src/content/library.rs
+msgid "Left early"
+msgstr "Вышел раньше"
+
+#: src/content/library.rs
+msgid "No known version"
+msgstr "Нет известной версии"
 
 #: src/content/library.rs ui/screens/library.slint
 msgid "Official"
@@ -34,8 +46,23 @@ msgid "Recorded with {release}"
 msgstr "Записано в {release}"
 
 #: src/content/library.rs
+msgid "Under a minute"
+msgstr "Меньше минуты"
+
+#: src/content/library.rs
 msgid "Your map"
 msgstr "Ваша карта"
+
+#: src/content/library.rs
+msgid "{count} player"
+msgid_plural "{count} players"
+msgstr[0] "{count} игрок"
+msgstr[1] "{count} игрока"
+msgstr[2] "{count} игроков"
+
+#: src/content/library.rs
+msgid "{minutes} min"
+msgstr "{minutes} мин"
 
 #: src/diagnostics/view.rs
 msgid "Anti-cheat provider"
@@ -64,9 +91,9 @@ msgstr[0] "Проверка завершена. Замечаний: {n}"
 msgstr[1] "Проверка завершена. Замечаний: {n}"
 msgstr[2] "Проверка завершена. Замечаний: {n}"
 
-#: src/diagnostics/view.rs src/gui/workbench_ui.rs
-msgid "Community Data Patch"
-msgstr "Community Data Patch"
+#: src/diagnostics/view.rs src/gui/workbench_ui.rs ui/screens/options.slint
+msgid "Community patch"
+msgstr "Community patch"
 
 #: src/diagnostics/view.rs
 msgid "Compatibility settings"
@@ -121,8 +148,8 @@ msgid "Game folder"
 msgstr "Папка игры"
 
 #: src/diagnostics/view.rs
-msgid "Generals Online client"
-msgstr "Клиент Generals Online"
+msgid "Generals Online game"
+msgstr "Игра Generals Online"
 
 #: src/diagnostics/view.rs
 msgid "Generals Online installation"
@@ -254,8 +281,8 @@ msgid "Checking"
 msgstr "Проверка"
 
 #: src/gui/anticheat.rs
-msgid "A newer game version manages these settings. Update the launcher to change them here."
-msgstr "Этими настройками управляет более новая версия игры. Обновите лаунчер, чтобы изменить их здесь."
+msgid "A newer game version manages these settings. Install the new launcher version to change them here."
+msgstr "Этими настройками управляет более новая версия игры. Установите новую версию лаунчера, чтобы изменить их здесь."
 
 #: src/gui/anticheat.rs
 msgid "Couldn't save this setting. Check the launcher log for details."
@@ -272,6 +299,10 @@ msgstr "Сохранённая папка Generals заменена: {why}"
 #: src/gui/home.rs src/text/home_view/mod.rs
 msgid "Not available"
 msgstr "Недоступно"
+
+#: src/gui/home.rs
+msgid "Your mods change game data: online games need the same mods."
+msgstr "Ваши моды меняют данные игры: для сетевой игры нужны те же моды."
 
 #: src/gui/library_ui.rs
 msgid "A map named “{name}” is already there, with other content."
@@ -305,7 +336,7 @@ msgstr "«{name}» — та же карта, что и уже имеющаяся
 msgid "“{name}” is the same replay as “{other}”, which is already there."
 msgstr "«{name}» — тот же повтор, что и уже имеющийся «{other}»."
 
-#: src/gui/options_ui.rs src/text/home_view/mod.rs ui/screens/launcher.slint
+#: src/gui/options_ui.rs ui/screens/addons.slint ui/screens/launcher.slint
 msgid "Live"
 msgstr "Основной"
 
@@ -313,19 +344,19 @@ msgstr "Основной"
 msgid "Support bundle saved as {path}. Send this file to support."
 msgstr "Пакет для поддержки сохранён: {path}. Отправьте этот файл в поддержку."
 
-#: src/gui/options_ui.rs src/text/home_view/mod.rs ui/screens/launcher.slint
+#: src/gui/options_ui.rs ui/screens/addons.slint ui/screens/launcher.slint
 msgid "Test"
 msgstr "Тестовый"
-
-#: src/gui/options_ui.rs src/launcher/game_files.rs
-msgid "The check could not finish: {reason}"
-msgstr "Проверку не удалось завершить: {reason}"
 
 #: src/gui/options_ui.rs
 msgid "The checks did not finish, so no support bundle was made."
 msgstr "Проверки не завершились, поэтому пакет для поддержки не создан."
 
-#: src/gui/options_ui.rs
+#: src/gui/options_ui.rs src/launcher/game_files.rs
+msgid "The game files could not be checked."
+msgstr "Не удалось проверить файлы игры."
+
+#: src/gui/options_ui.rs src/gui/workbench_ui.rs
 msgid "The install was cancelled."
 msgstr "Установка отменена."
 
@@ -342,16 +373,44 @@ msgid "Running"
 msgstr "Выполняется"
 
 #: src/gui/workbench_ui.rs
+msgid "A path cannot hold < > \" or |."
+msgstr "Путь не может содержать < > \" или |."
+
+#: src/gui/workbench_ui.rs
 msgid "Add-on"
 msgstr "Дополнение"
+
+#: src/gui/workbench_ui.rs
+msgid "Added {names}. Turn it on in a playset to use it."
+msgstr "Добавлено: {names}. Включите в сборке, чтобы использовать."
 
 #: src/gui/workbench_ui.rs
 msgid "Community-maintained bug fixes and multiplayer balance updates."
 msgstr "Исправления ошибок и обновления баланса мультиплеера от сообщества."
 
 #: src/gui/workbench_ui.rs
+msgid "Copying your mods…"
+msgstr "Копирование модов…"
+
+#: src/gui/workbench_ui.rs
 msgid "Data pack"
 msgstr "Пакет данных"
+
+#: src/gui/workbench_ui.rs
+msgid "Deprecated"
+msgstr "Устарело"
+
+#: src/gui/workbench_ui.rs
+msgid "Downloading {name}…"
+msgstr "Загрузка {name}…"
+
+#: src/gui/workbench_ui.rs
+msgid "Downloading {name}… {percent}%"
+msgstr "Загрузка {name}… {percent}%"
+
+#: src/gui/workbench_ui.rs
+msgid "Give a path after game: or user:."
+msgstr "Укажите путь после game: или user:."
 
 #: src/gui/workbench_ui.rs
 msgid "Loads {place} of {count}"
@@ -362,24 +421,132 @@ msgid "Map pack"
 msgstr "Пакет карт"
 
 #: src/gui/workbench_ui.rs
+msgid "Missing from your mods folder"
+msgstr "Нет в папке модов"
+
+#: src/gui/workbench_ui.rs
+msgid "Mod"
+msgstr "Мод"
+
+#: src/gui/workbench_ui.rs
+msgid "No longer installed"
+msgstr "Больше не установлено"
+
+#: src/gui/workbench_ui.rs
+msgid "Not checked by Generals Online"
+msgstr "Не проверено Generals Online"
+
+#: src/gui/workbench_ui.rs
 msgid "Nothing is on offer yet."
 msgstr "Пока ничего не предлагается."
+
+#: src/gui/workbench_ui.rs
+msgid "Patch"
+msgstr "Патч"
+
+#: src/gui/workbench_ui.rs
+msgid "Playset {number}"
+msgstr "Сборка {number}"
 
 #: src/gui/workbench_ui.rs
 msgid "Plugin"
 msgstr "Плагин"
 
 #: src/gui/workbench_ui.rs
-msgid "Profile {number}"
-msgstr "Профиль {number}"
-
-#: src/gui/workbench_ui.rs ui/screens/settings-tabs.slint
-msgid "Standard"
-msgstr "Обычный"
+msgid "Reading the mod list…"
+msgstr "Чтение списка модов…"
 
 #: src/gui/workbench_ui.rs
-msgid "The Workbench could not be reached ({why})."
-msgstr "Не удалось связаться с Мастерской ({why})."
+msgid "That pattern is already excluded."
+msgstr "Этот шаблон уже исключён."
+
+#: src/gui/workbench_ui.rs
+msgid "The add-on store could not be reached ({why})."
+msgstr "Не удалось связаться с магазином дополнений ({why})."
+
+#: src/gui/workbench_ui.rs
+msgid "The disk is full. Free some space and try again."
+msgstr "Диск заполнен. Освободите место и повторите попытку."
+
+#: src/gui/workbench_ui.rs
+msgid "The download failed. Check your connection and try again."
+msgstr "Загрузка не удалась. Проверьте подключение и повторите попытку."
+
+#: src/gui/workbench_ui.rs
+msgid "The download holds files that are not safe, so nothing was installed."
+msgstr "В загрузке есть небезопасные файлы, поэтому ничего не установлено."
+
+#: src/gui/workbench_ui.rs
+msgid "The download holds no game data."
+msgstr "В загрузке нет игровых данных."
+
+#: src/gui/workbench_ui.rs
+msgid "The download is not a mod archive."
+msgstr "Загрузка не является архивом мода."
+
+#: src/gui/workbench_ui.rs
+msgid "The download is too large."
+msgstr "Загрузка слишком большая."
+
+#: src/gui/workbench_ui.rs
+msgid "The download was damaged. Try again."
+msgstr "Загрузка повреждена. Повторите попытку."
+
+#: src/gui/workbench_ui.rs
+msgid "The files could not be written ({why})."
+msgstr "Не удалось записать файлы ({why})."
+
+#: src/gui/workbench_ui.rs
+msgid "The launcher cannot download {name}. Get it from the author instead."
+msgstr "Лаунчер не может загрузить {name}. Скачайте его у автора."
+
+#: src/gui/workbench_ui.rs
+msgid "The mod list could not be reached. Check your connection and try again."
+msgstr "Список модов недоступен. Проверьте подключение и повторите попытку."
+
+#: src/gui/workbench_ui.rs
+msgid "The mod's files could not be read."
+msgstr "Не удалось прочитать файлы мода."
+
+#: src/gui/workbench_ui.rs
+msgid "This mod is already being installed."
+msgstr "Этот мод уже устанавливается."
+
+#: src/gui/workbench_ui.rs
+msgid "Unpacking {name}…"
+msgstr "Распаковка {name}…"
+
+#: src/gui/workbench_ui.rs
+msgid "Your mods folder already has {name}, so it was not added."
+msgstr "В папке модов уже есть {name}, поэтому он не добавлен."
+
+#: src/gui/workbench_ui.rs
+msgid "{name} could not be added ({why})."
+msgstr "Не удалось добавить {name} ({why})."
+
+#: src/gui/workbench_ui.rs
+msgid "{name} is a link or holds one, so it was not added."
+msgstr "{name} — ссылка или содержит ссылку, поэтому не добавлен."
+
+#: src/gui/workbench_ui.rs
+msgid "{name} is already installed."
+msgstr "{name} уже установлен."
+
+#: src/gui/workbench_ui.rs
+msgid "{name} is installed and on."
+msgstr "{name} установлено и включено."
+
+#: src/gui/workbench_ui.rs
+msgid "{name} is not a .big file or a folder."
+msgstr "{name} — не файл .big и не папка."
+
+#: src/gui/workbench_ui.rs
+msgid "{name} is not installed."
+msgstr "{name} не установлен."
+
+#: src/gui/workbench_ui.rs
+msgid "{release} (recommended)"
+msgstr "{release} (рекомендуется)"
 
 #: src/launcher/game_files.rs
 msgid "Administrator permission was declined. Nothing was changed."
@@ -428,6 +595,10 @@ msgstr "Перемещённые файлы возвращаются на мес
 #: src/launcher/game_files.rs
 msgid "Reading the INI files the game loads."
 msgstr "Читаются INI-файлы, которые загружает игра."
+
+#: src/launcher/game_files.rs
+msgid "The community patch is not installed yet. Run Repair in Troubleshooting to install it."
+msgstr "Патч сообщества ещё не установлен. Нажмите «Восстановить» в разделе «Диагностика», чтобы установить его."
 
 #: src/launcher/game_files.rs
 msgid "The files could not be moved: {detail}"
@@ -494,7 +665,7 @@ msgstr "Generals Online удалён."
 msgid "This removes the launcher, its shortcuts and its entry in Apps & features. Your games stay as they are."
 msgstr "Будут удалены лаунчер, его ярлыки и запись в «Приложения и возможности». Ваши игры останутся без изменений."
 
-#: src/launcher/uninstall.rs
+#: src/launcher/uninstall.rs ui/screens/modhome.slint
 msgid "Uninstall"
 msgstr "Удалить"
 
@@ -550,15 +721,15 @@ msgstr "Не удалось изменить Easy Anti-Cheat"
 msgid "Easy Anti-Cheat is up to date."
 msgstr "Easy Anti-Cheat актуален."
 
-#: src/text/diagnostics.rs src/text/home_view/mod.rs src/text/runtime.rs ui/screens/installer.slint ui/screens/workbench.slint
+#: src/text/diagnostics.rs src/text/home_view/mod.rs src/text/launcher_banner.rs src/text/runtime.rs ui/screens/installer.slint ui/screens/workbench.slint
 msgid "Install"
 msgstr "Установить"
 
 #: src/text/diagnostics.rs
-msgid "Install the game first. Easy Anti-Cheat is set up for its client."
-msgstr "Сначала установите игру. Easy Anti-Cheat настраивается для её клиента."
+msgid "Install the game first. Easy Anti-Cheat is set up for the game."
+msgstr "Сначала установите игру. Easy Anti-Cheat настраивается для этой игры."
 
-#: src/text/diagnostics.rs src/text/home_status.rs
+#: src/text/diagnostics.rs src/text/home_status.rs ui/screens/addons.slint ui/screens/workbench.slint
 msgid "Installed"
 msgstr "Установлено"
 
@@ -752,8 +923,8 @@ msgid "Choose a folder outside the game folders."
 msgstr "Выберите папку вне папок игр."
 
 #: src/text/folder.rs
-msgid "Choose a folder that is not inside the current client folder and does not hold it."
-msgstr "Выберите папку, которая не находится внутри текущей папки клиента и не содержит её."
+msgid "Choose a folder that is not inside the current game folder and does not hold it."
+msgstr "Выберите папку, которая не находится внутри текущей папки игры и не содержит её."
 
 #: src/text/folder.rs
 msgid "Choose a full folder path on a local drive, for example D:\\Games\\Generals Online."
@@ -768,12 +939,12 @@ msgid "Choose an empty folder. This one holds other files."
 msgstr "Выберите пустую папку. В этой есть другие файлы."
 
 #: src/text/folder.rs
-msgid "Choose the Generals Online client folder"
-msgstr "Выберите папку клиента Generals Online"
+msgid "Choose the Generals Online game folder"
+msgstr "Выберите папку игры Generals Online"
 
 #: src/text/folder.rs
-msgid "Close the game before you change the client folder."
-msgstr "Закройте игру перед сменой папки клиента."
+msgid "Close the game before you change the game folder."
+msgstr "Закройте игру перед сменой папки игры."
 
 #: src/text/folder.rs
 msgid "Could not save your setup"
@@ -848,14 +1019,6 @@ msgid "The Generals folder must contain INI.big, Textures.big, W3D.big, Terrain.
 msgstr "Папка Generals должна содержать INI.big, Textures.big, W3D.big, Terrain.big и Maps.big."
 
 #: src/text/folder.rs
-msgid "The client folder could not be moved. The current folder is still used"
-msgstr "Не удалось переместить папку клиента. Используется текущая папка"
-
-#: src/text/folder.rs
-msgid "The client folder path must not pass through file-system links."
-msgstr "Путь к папке клиента не должен содержать ссылок файловой системы."
-
-#: src/text/folder.rs
 msgid "The folder contains Zero Hour files. Choose the Generals folder."
 msgstr "В папке есть файлы Zero Hour. Выберите папку Generals."
 
@@ -866,6 +1029,10 @@ msgstr "Папка содержит папку Zero Hour. Выберите па�
 #: src/text/folder.rs
 msgid "The folder must contain Generals.exe and W3DZH.big."
 msgstr "В папке должны быть Generals.exe и W3DZH.big."
+
+#: src/text/folder.rs
+msgid "The game folder could not be moved. The current folder is still used"
+msgstr "Не удалось переместить папку игры. Используется текущая папка"
 
 #: src/text/folder.rs
 msgid "The game folder path must not pass through file-system links."
@@ -880,8 +1047,12 @@ msgid "Windows registry"
 msgstr "Реестр Windows"
 
 #: src/text/home_status.rs
-msgid "Could not save the client channel"
-msgstr "Не удалось сохранить канал клиента"
+msgid "Could not install the community patch"
+msgstr "Не удалось установить патч сообщества"
+
+#: src/text/home_status.rs
+msgid "Could not save the channel"
+msgstr "Не удалось сохранить канал"
 
 #: src/text/home_status.rs
 msgid "Could not start the game"
@@ -916,8 +1087,8 @@ msgid "Ready"
 msgstr "Готово"
 
 #: src/text/home_status.rs
-msgid "The community patch could not be installed ({why}). Turn it off in Options or press Play to try again."
-msgstr "Не удалось установить патч сообщества ({why}). Отключите его в настройках или нажмите «Играть», чтобы повторить."
+msgid "The community patch could not be installed ({why}). Turn it off for this playset in Playsets or press Play to try again."
+msgstr "Не удалось установить патч сообщества ({why}). Отключите его для этой сборки в разделе «Сборки» или нажмите «Играть», чтобы повторить."
 
 #: src/text/home_status.rs
 msgid "The game starts once it is in place."
@@ -960,8 +1131,8 @@ msgid "Close the game to install."
 msgstr "Закройте игру, чтобы установить."
 
 #: src/text/home_view/mod.rs
-msgid "Community Patch needs repair"
-msgstr "Community Patch нужно восстановить"
+msgid "Community patch needs repair"
+msgstr "Патч сообщества нужно восстановить"
 
 #: src/text/home_view/mod.rs
 msgid "Could not check for updates"
@@ -1072,8 +1243,8 @@ msgid "Stop now"
 msgstr "Остановить сейчас"
 
 #: src/text/home_view/mod.rs
-msgid "The Community Patch file is not a published release"
-msgstr "Файл Community Patch не соответствует ни одному выпуску"
+msgid "The community patch file is not a published release"
+msgstr "Файл патча сообщества не соответствует ни одному выпуску"
 
 #: src/text/home_view/mod.rs src/text/runtime.rs
 msgid "The game runtime could not be installed"
@@ -1083,7 +1254,7 @@ msgstr "Не удалось установить игровую среду"
 msgid "The launcher restarts when it is done"
 msgstr "Лаунчер перезапустится по завершении"
 
-#: src/text/home_view/mod.rs src/text/launcher_banner.rs
+#: src/text/home_view/mod.rs
 msgid "Update"
 msgstr "Обновить"
 
@@ -1283,7 +1454,7 @@ msgstr "Не проверено"
 msgid "Game running"
 msgstr "Игра запущена"
 
-#: src/text/labels.rs ui/screens/launcher.slint ui/screens/library.slint
+#: src/text/labels.rs ui/screens/library.slint
 msgid "Play"
 msgstr "Играть"
 
@@ -1300,20 +1471,20 @@ msgid "Unrecognized"
 msgstr "Не распознан"
 
 #: src/text/launcher_banner.rs
-msgid "Checking launcher update {version}…"
-msgstr "Проверка обновления лаунчера {version}…"
+msgid "Checking launcher version {version}…"
+msgstr "Проверка версии лаунчера {version}…"
 
 #: src/text/launcher_banner.rs
 msgid "Close the game and try again."
 msgstr "Закройте игру и попробуйте снова."
 
 #: src/text/launcher_banner.rs
-msgid "Downloading launcher update {version} · {percent}%"
-msgstr "Загрузка обновления лаунчера {version} · {percent}%"
+msgid "Downloading launcher version {version} · {percent}%"
+msgstr "Загрузка версии лаунчера {version} · {percent}%"
 
 #: src/text/launcher_banner.rs
-msgid "Launcher update {version} available"
-msgstr "Доступно обновление лаунчера {version}"
+msgid "New launcher version {version} available"
+msgstr "Доступна новая версия лаунчера {version}"
 
 #: src/text/launcher_banner.rs
 msgid "Restart now"
@@ -1332,16 +1503,16 @@ msgid "The downloaded file failed the signature check."
 msgstr "Загруженный файл не прошёл проверку подписи."
 
 #: src/text/launcher_banner.rs
-msgid "The launcher restarts in {seconds} s to finish its update"
-msgstr "Лаунчер перезапустится через {seconds} с, чтобы завершить обновление"
-
-#: src/text/launcher_banner.rs
-msgid "The launcher update failed."
-msgstr "Не удалось обновить лаунчер."
+msgid "The launcher restarts in {seconds} s to finish installing"
+msgstr "Лаунчер перезапустится через {seconds} с, чтобы завершить установку"
 
 #: src/text/launcher_banner.rs
 msgid "The new launcher could not be saved to the disk."
 msgstr "Не удалось сохранить новый лаунчер на диск."
+
+#: src/text/launcher_banner.rs
+msgid "The new launcher version could not be installed."
+msgstr "Не удалось установить новую версию лаунчера."
 
 #: src/text/options_text.rs
 msgid "A game changed {keys} while this page was open. Apply again to overwrite them."
@@ -1350,14 +1521,6 @@ msgstr "Игра изменила {keys}, пока эта страница бы�
 #: src/text/options_text.rs ui/screens/options.slint
 msgid "Audio"
 msgstr "Звук"
-
-#: src/text/options_text.rs
-msgid "Community Data Patch does not match any published release"
-msgstr "Community Data Patch не совпадает ни с одним выпущенным релизом"
-
-#: src/text/options_text.rs
-msgid "Community Data Patch is missing"
-msgstr "Community Data Patch отсутствует"
 
 #: src/text/options_text.rs
 msgid "Diagnostics cancelled."
@@ -1376,19 +1539,8 @@ msgid "Gameplay"
 msgstr "Геймплей"
 
 #: src/text/options_text.rs
-msgid "Installed {n} Generals Online client again."
-msgid_plural "Installed {n} Generals Online clients again."
-msgstr[0] "Переустановлено клиентов Generals Online: {n}."
-msgstr[1] "Переустановлено клиентов Generals Online: {n}."
-msgstr[2] "Переустановлено клиентов Generals Online: {n}."
-
-#: src/text/options_text.rs
 msgid "Missing - repair required"
 msgstr "Отсутствует - нужно восстановление"
-
-#: src/text/options_text.rs
-msgid "No Generals Online client is installed, so no client was installed again."
-msgstr "Клиент Generals Online не установлен, поэтому ничего не переустановлено."
 
 #: src/text/options_text.rs
 msgid "Present - not verified"
@@ -1399,8 +1551,8 @@ msgid "Ready to check"
 msgstr "Готово к проверке"
 
 #: src/text/options_text.rs
-msgid "Repair recommended: {issue}."
-msgstr "Рекомендуется восстановление: {issue}."
+msgid "Repair finished. Everything this game needs is in place."
+msgstr "Восстановление завершено. Всё, что нужно этой игре, на месте."
 
 #: src/text/options_text.rs
 msgid "Running checks…"
@@ -1413,6 +1565,14 @@ msgstr "Настройки сохранены"
 #: src/text/options_text.rs ui/screens/options.slint
 msgid "Social"
 msgstr "Друзья"
+
+#: src/text/options_text.rs
+msgid "The community patch does not match any published release"
+msgstr "Патч сообщества не совпадает ни с одним выпущенным релизом"
+
+#: src/text/options_text.rs
+msgid "The community patch is missing"
+msgstr "Патч сообщества отсутствует"
 
 #: src/text/options_text.rs
 msgid "The game is running. Close it to apply changes: it rewrites these files when it exits."
@@ -1433,6 +1593,10 @@ msgstr "Не распознан - нужно восстановление"
 #: src/text/options_text.rs
 msgid "settings.json could not be read. Defaults are staged: Apply replaces the file, Discard leaves it as it is."
 msgstr "Не удалось прочитать settings.json. Подготовлены значения по умолчанию: «Применить» заменит файл, «Отменить» оставит как есть."
+
+#: src/text/options_text.rs
+msgid "{issue}. Run Repair in Troubleshooting."
+msgstr "{issue}. Нажмите «Восстановить» в разделе «Диагностика»."
 
 #: src/text/runtime.rs
 msgid "Administrator permission was declined. The game runtime was not installed."
@@ -1515,12 +1679,12 @@ msgid "Zero Hour needs the Microsoft Visual C++ runtime (x86)."
 msgstr "Zero Hour требуется среда Microsoft Visual C++ (x86)."
 
 #: ui/app.slint
-msgid "A client folder move is running."
-msgstr "Идёт перенос папки клиента."
-
-#: ui/app.slint
 msgid "A download is running."
 msgstr "Идёт загрузка."
+
+#: ui/app.slint
+msgid "A game folder move is running."
+msgstr "Идёт перенос папки игры."
 
 #: ui/app.slint ui/components/window.slint ui/screens/launcher.slint
 msgid "Close"
@@ -1554,13 +1718,53 @@ msgstr "Восстановление…"
 msgid "Start the game offline instead?"
 msgstr "Запустить игру в офлайн-режиме?"
 
-#: ui/app.slint ui/screens/workbench.slint
-msgid "Workbench"
-msgstr "Мастерская"
+#: ui/components/nav.slint
+msgid "List"
+msgstr "Список"
+
+#: ui/components/nav.slint
+msgid "Thumbnails"
+msgstr "Плитки"
 
 #: ui/components/window.slint
 msgid "Minimise"
 msgstr "Свернуть"
+
+#: ui/screens/addons.slint ui/screens/launcher.slint
+msgid "Add-ons"
+msgstr "Дополнения"
+
+#: ui/screens/addons.slint
+msgid "All channels"
+msgstr "Все каналы"
+
+#: ui/screens/addons.slint
+msgid "Browse"
+msgstr "Обзор"
+
+#: ui/screens/addons.slint
+msgid "For {}"
+msgstr "Для {}"
+
+#: ui/screens/addons.slint ui/screens/library.slint
+msgid "Import"
+msgstr "Импорт"
+
+#: ui/screens/addons.slint
+msgid "Import works once the game is installed. Install it from Home."
+msgstr "Импорт доступен после установки игры. Установите её на главной странице."
+
+#: ui/screens/addons.slint
+msgid "Live channel"
+msgstr "Основной канал"
+
+#: ui/screens/addons.slint
+msgid "None installed yet."
+msgstr "Пока ничего не установлено."
+
+#: ui/screens/addons.slint
+msgid "Test channel"
+msgstr "Тестовый канал"
 
 #: ui/screens/installer.slint
 msgid "Admin"
@@ -1591,8 +1795,8 @@ msgid "Browse…"
 msgstr "Обзор…"
 
 #: ui/screens/installer.slint
-msgid "Built into the game client. Nothing extra to install."
-msgstr "Встроен в игровой клиент. Ничего дополнительно устанавливать не нужно."
+msgid "Built into the game. Nothing extra to install."
+msgstr "Встроен в игру. Ничего дополнительно устанавливать не нужно."
 
 #: ui/screens/installer.slint
 msgid "CHOOSE YOUR ANTI-CHEAT"
@@ -1647,8 +1851,8 @@ msgid "Generals Online Setup"
 msgstr "Установка Generals Online"
 
 #: ui/screens/installer.slint
-msgid "Generals Online client folder: {}"
-msgstr "Папка клиента Generals Online: {}"
+msgid "Generals Online game folder: {}"
+msgstr "Папка игры Generals Online: {}"
 
 #: ui/screens/installer.slint
 msgid "Generals Online is a community project. It is not affiliated with or endorsed by Electronic Arts."
@@ -1695,8 +1899,8 @@ msgid "Launcher {}"
 msgstr "Лаунчер {}"
 
 #: ui/screens/installer.slint
-msgid "Moving the Generals Online client folder…"
-msgstr "Перемещение папки клиента Generals Online…"
+msgid "Moving the Generals Online game folder…"
+msgstr "Перемещение папки игры Generals Online…"
 
 #: ui/screens/installer.slint
 msgid "Next"
@@ -1759,8 +1963,8 @@ msgid "READY TO UPGRADE"
 msgstr "ГОТОВО К ОБНОВЛЕНИЮ"
 
 #: ui/screens/installer.slint
-msgid "Ranked matchmaking, lobbies and a maintained game client for Generals and Zero Hour. Setup takes about a minute."
-msgstr "Рейтинговые матчи, лобби и поддерживаемый игровой клиент для Generals и Zero Hour. Установка займёт около минуты."
+msgid "Ranked matchmaking, lobbies and ongoing fixes for Generals and Zero Hour. Setup takes about a minute."
+msgstr "Рейтинговые матчи, лобби и постоянные исправления для Generals и Zero Hour. Установка займёт около минуты."
 
 #: ui/screens/installer.slint
 msgid "Recommended"
@@ -1863,6 +2067,10 @@ msgctxt "setup step"
 msgid "Upgrade"
 msgstr "Обновление"
 
+#: ui/screens/launcher.slint ui/screens/store.slint
+msgid "Add a mod"
+msgstr "Добавить мод"
+
 #: ui/screens/launcher.slint
 msgid "All patch notes"
 msgstr "Все заметки к патчам"
@@ -1888,8 +2096,8 @@ msgid "Fixed"
 msgstr "Исправлено"
 
 #: ui/screens/launcher.slint
-msgid "Game client"
-msgstr "Игровой клиент"
+msgid "Game version"
+msgstr "Версия игры"
 
 #: ui/screens/launcher.slint
 msgid "Generals Online is coming to Command & Conquer Generals. Zero Hour is ready to play now."
@@ -1898,6 +2106,10 @@ msgstr "Generals Online скоро появится в Command & Conquer General
 #: ui/screens/launcher.slint
 msgid "Go to Zero Hour"
 msgstr "Перейти к Zero Hour"
+
+#: ui/screens/launcher.slint
+msgid "Home"
+msgstr "Главная"
 
 #: ui/screens/launcher.slint
 msgid "Improved"
@@ -1910,6 +2122,10 @@ msgstr "Присоединяйтесь к нам в Discord"
 #: ui/screens/launcher.slint ui/screens/library.slint
 msgid "Maps"
 msgstr "Карты"
+
+#: ui/screens/launcher.slint ui/screens/modhome.slint
+msgid "Mod for {}"
+msgstr "Мод для {}"
 
 #: ui/screens/launcher.slint
 msgid "New"
@@ -1940,6 +2156,10 @@ msgid "Tasks"
 msgstr "Задачи"
 
 #: ui/screens/launcher.slint
+msgid "Total conversions for Generals and Zero Hour"
+msgstr "Глобальные моды для Generals и Zero Hour"
+
+#: ui/screens/launcher.slint
 msgid "What's new in {}"
 msgstr "Что нового в {}"
 
@@ -1955,24 +2175,8 @@ msgstr[1] "открытых лобби"
 msgstr[2] "открытых лобби"
 
 #: ui/screens/library.slint
-msgid "Add"
-msgstr "Добавить"
-
-#: ui/screens/library.slint
-msgid "Add maps"
-msgstr "Добавить карты"
-
-#: ui/screens/library.slint
-msgid "Add replays"
-msgstr "Добавить повторы"
-
-#: ui/screens/library.slint
 msgid "All maps"
 msgstr "Все карты"
-
-#: ui/screens/library.slint
-msgid "Any client"
-msgstr "Любой клиент"
 
 #: ui/screens/library.slint
 msgid "Any players"
@@ -1981,6 +2185,10 @@ msgstr "Любое число игроков"
 #: ui/screens/library.slint
 msgid "Any time"
 msgstr "За всё время"
+
+#: ui/screens/library.slint
+msgid "Any version"
+msgstr "Любая версия"
 
 #: ui/screens/library.slint
 msgid "Apply to all {}"
@@ -2007,6 +2215,14 @@ msgid "Drop replays or maps to add them"
 msgstr "Перетащите сюда повторы или карты, чтобы добавить их"
 
 #: ui/screens/library.slint
+msgid "Import maps"
+msgstr "Импорт карт"
+
+#: ui/screens/library.slint
+msgid "Import replays"
+msgstr "Импорт повторов"
+
+#: ui/screens/library.slint
 msgid "Keep both"
 msgstr "Оставить оба"
 
@@ -2023,12 +2239,20 @@ msgid "Loading…"
 msgstr "Загрузка…"
 
 #: ui/screens/library.slint
+msgid "Map packs"
+msgstr "Наборы карт"
+
+#: ui/screens/library.slint
 msgid "Most players"
 msgstr "Больше игроков"
 
 #: ui/screens/library.slint
 msgid "Newest first"
 msgstr "Сначала новые"
+
+#: ui/screens/library.slint
+msgid "No map packs are on offer yet."
+msgstr "Наборов карт пока нет."
 
 #: ui/screens/library.slint
 msgid "No maps found."
@@ -2088,6 +2312,10 @@ msgstr[2] "{n} повторов"
 msgid "{} of {}"
 msgstr "{} из {}"
 
+#: ui/screens/modhome.slint
+msgid "Made by the community and not checked by Generals Online. Online games need the same mod on every PC."
+msgstr "Создан сообществом и не проверяется Generals Online. Для игры по сети на всех ПК нужен один и тот же мод."
+
 #: ui/screens/options.slint
 msgid "About"
 msgstr "О программе"
@@ -2121,8 +2349,8 @@ msgid "Back to About"
 msgstr "Назад к разделу «О программе»"
 
 #: ui/screens/options.slint
-msgid "Check files"
-msgstr "Проверить файлы"
+msgid "Checks this game's files, the community patch, the anti-cheat and Visual C++, fixes what is missing or damaged, and moves stray mod files out of the game folder."
+msgstr "Проверяет файлы этой игры, патч сообщества, античит и Visual C++, исправляет недостающее или повреждённое и убирает из папки игры лишние файлы модов."
 
 #: ui/screens/options.slint
 msgid "Close the game to change the folders."
@@ -2137,12 +2365,12 @@ msgid "Close the game to repair or install."
 msgstr "Закройте игру, чтобы восстановить или установить."
 
 #: ui/screens/options.slint
-msgid "Community patch"
-msgstr "Community patch"
+msgid "Community-maintained bug fixes and multiplayer balance updates. Every playset loads it unless the playset turns it off in Playsets."
+msgstr "Исправления ошибок и обновления баланса для сетевой игры от сообщества. Каждая сборка загружает его, если сборка не отключает его в разделе «Сборки»."
 
 #: ui/screens/options.slint
-msgid "Community-maintained bug fixes and multiplayer balance updates. Every profile loads it unless the profile turns it off in the Workbench."
-msgstr "Исправления ошибок и обновления баланса для сетевой игры от сообщества. Каждый профиль загружает его, если профиль не отключает его в мастерской."
+msgid "Diagnostics results"
+msgstr "Результаты диагностики"
 
 #: ui/screens/options.slint
 msgid "Discard"
@@ -2165,10 +2393,6 @@ msgid "Epic Games, Inc. · for Easy Anti-Cheat and EOS P2P · third-party notice
 msgstr "Epic Games, Inc. · для Easy Anti-Cheat и EOS P2P · уведомления о стороннем ПО"
 
 #: ui/screens/options.slint
-msgid "Fix files"
-msgstr "Исправить файлы"
-
-#: ui/screens/options.slint
 msgid "GNU General Public License, version 3"
 msgstr "GNU General Public License, версия 3"
 
@@ -2177,8 +2401,12 @@ msgid "Game files"
 msgstr "Файлы игры"
 
 #: ui/screens/options.slint
-msgid "Generals Online client folder"
-msgstr "Папка клиента Generals Online"
+msgid "Game updates"
+msgstr "Обновления игры"
+
+#: ui/screens/options.slint
+msgid "Generals Online game folder"
+msgstr "Папка игры Generals Online"
 
 #: ui/screens/options.slint
 msgid "Generals Online is free software: you may share and change it under the GPL. It comes without any warranty."
@@ -2203,10 +2431,6 @@ msgstr "Установленная версия"
 #: ui/screens/options.slint
 msgid "Installs a new Generals Online release as soon as it is found, never while you play"
 msgstr "Устанавливает новую версию Generals Online сразу после её обнаружения, но не во время игры"
-
-#: ui/screens/options.slint
-msgid "Installs the Generals Online clients again and adds the anti-cheat and Visual C++ when they are missing."
-msgstr "Заново устанавливает клиенты Generals Online и добавляет античит и Visual C++, если их нет."
 
 #: ui/screens/options.slint
 msgid "Interface language"
@@ -2351,10 +2575,6 @@ msgstr "Отменить исправление"
 #: ui/screens/options.slint
 msgid "Undo last reset"
 msgstr "Отменить последний сброс"
-
-#: ui/screens/options.slint
-msgid "Updates"
-msgstr "Обновления"
 
 #: ui/screens/options.slint
 msgid "Use detected"
@@ -2845,6 +3065,10 @@ msgid "Soundtrack and menu music"
 msgstr "Саундтрек и музыка меню"
 
 #: ui/screens/settings-tabs.slint
+msgid "Standard"
+msgstr "Обычный"
+
+#: ui/screens/settings-tabs.slint
 msgid "Statistics font size"
 msgstr "Размер шрифта статистики"
 
@@ -2924,13 +3148,41 @@ msgstr "Оконный режим"
 msgid "sec"
 msgstr "сек"
 
+#: ui/screens/store.slint
+msgid "Nothing in this list yet."
+msgstr "В этом списке пока ничего нет."
+
+#: ui/screens/store.slint
+msgid "Total conversions get their own tile in the rail. They are made by the community and not checked by Generals Online."
+msgstr "Глобальные моды получают свою плитку на панели. Их создаёт сообщество, Generals Online их не проверяет."
+
 #: ui/screens/workbench.slint
 msgid "Always on"
 msgstr "Всегда включён"
 
 #: ui/screens/workbench.slint
-msgid "Delete the profile {}? The game plays the standard profile until you choose another."
-msgstr "Удалить профиль {}? Игра будет использовать обычный профиль, пока вы не выберете другой."
+msgid "Data/INI/Object/*.ini"
+msgstr "Data/INI/Object/*.ini"
+
+#: ui/screens/workbench.slint
+msgid "Delete {}? Its files are removed from this PC."
+msgstr "Удалить {}? Его файлы будут удалены с этого ПК."
+
+#: ui/screens/workbench.slint
+msgid "Exclude"
+msgstr "Исключить"
+
+#: ui/screens/workbench.slint
+msgid "Excluded files"
+msgstr "Исключённые файлы"
+
+#: ui/screens/workbench.slint
+msgid "Files the game skips when it loads, from the game folder unless the path starts with user: for the user data folder. * matches any text, and a path ending in / is a whole folder."
+msgstr "Файлы, которые игра пропускает при загрузке: из папки игры, а если путь начинается с user: — из папки пользовательских данных. * соответствует любому тексту, а путь, оканчивающийся на /, — это целая папка."
+
+#: ui/screens/workbench.slint
+msgid "Get it from the author"
+msgstr "Скачать у автора"
 
 #: ui/screens/workbench.slint
 msgid "Load earlier"
@@ -2941,33 +3193,17 @@ msgid "Load later"
 msgstr "Загружать позже"
 
 #: ui/screens/workbench.slint
-msgid "New profile"
-msgstr "Новый профиль"
+msgid "Remove {}"
+msgstr "Удалить {}"
 
 #: ui/screens/workbench.slint
-msgid "Official add-ons, plugins and map packs for this game. Everything here is published and signed by Generals Online."
-msgstr "Официальные дополнения, плагины и пакеты карт для этой игры. Всё здесь опубликовано и подписано Generals Online."
+msgid "Subscribe"
+msgstr "Подписаться"
 
 #: ui/screens/workbench.slint
-msgid "Profile"
-msgstr "Профиль"
+msgid "Subscribed"
+msgstr "Подписка оформлена"
 
 #: ui/screens/workbench.slint
-msgid "Remove"
-msgstr "Удалить"
-
-#: ui/screens/workbench.slint
-msgid "Rename"
-msgstr "Переименовать"
-
-#: ui/screens/workbench.slint
-msgid "Save"
-msgstr "Сохранить"
-
-#: ui/screens/workbench.slint
-msgid "The standard profile is the game with the community patch. Make a new profile to choose add-ons, map packs and the patch."
-msgstr "Обычный профиль — это игра с патчем сообщества. Создайте новый профиль, чтобы выбрать дополнения, наборы карт и патч."
-
-#: ui/screens/workbench.slint
-msgid "The standard profile plays the game with the community patch and never changes. Make a new profile with this change?"
-msgstr "Обычный профиль запускает игру с патчем сообщества и никогда не меняется. Создать новый профиль с этим изменением?"
+msgid "Update to {}"
+msgstr "Обновить до {}"

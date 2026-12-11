@@ -1,11 +1,13 @@
 import { Theme } from "../theme.slint";
 
 // The window is frameless, and `wire` in `src/gui/window_ui.rs` connects these callbacks to the winit window.
-// The window has a fixed size with no resize border and no maximise.
+// The window resizes from its edges (`ResizeEdges`) and has no maximise.
 export global Chrome {
     out property <length> title-height: 32px;
     // A left press on an empty part of the title area requests a window move.
     callback drag();
+    // A left press on an edge or corner resizes from it: n, s, e, w, ne, nw, se or sw.
+    callback resize(string);
     callback minimize();
     // Close goes through the normal shutdown path, the same as the system close.
     callback close();
@@ -23,6 +25,32 @@ export component DragArea inherits TouchArea {
             Chrome.drag();
         }
     }
+}
+
+component ResizeEdge inherits TouchArea {
+    in property <string> edge;
+    pointer-event(event) => {
+        if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+            Chrome.resize(root.edge);
+        }
+    }
+}
+
+// The window's resize border: thin strips along the edges and squares at the corners, above
+// everything else. Place it last in the window. The strips stay 3 px wide, so a scroll bar along
+// the window's edge keeps its track.
+export component ResizeEdges inherits Rectangle {
+    // The strip a press resizes from.
+    property <length> edge: 3px;
+    property <length> corner: 6px;
+    ResizeEdge { edge: "n"; x: root.corner; y: 0; width: root.width - 2 * root.corner; height: root.edge; mouse-cursor: ns-resize; }
+    ResizeEdge { edge: "s"; x: root.corner; y: root.height - root.edge; width: root.width - 2 * root.corner; height: root.edge; mouse-cursor: ns-resize; }
+    ResizeEdge { edge: "w"; x: 0; y: root.corner; width: root.edge; height: root.height - 2 * root.corner; mouse-cursor: ew-resize; }
+    ResizeEdge { edge: "e"; x: root.width - root.edge; y: root.corner; width: root.edge; height: root.height - 2 * root.corner; mouse-cursor: ew-resize; }
+    ResizeEdge { edge: "nw"; x: 0; y: 0; width: root.corner; height: root.corner; mouse-cursor: nwse-resize; }
+    ResizeEdge { edge: "se"; x: root.width - root.corner; y: root.height - root.corner; width: root.corner; height: root.corner; mouse-cursor: nwse-resize; }
+    ResizeEdge { edge: "ne"; x: root.width - root.corner; y: 0; width: root.corner; height: root.corner; mouse-cursor: nesw-resize; }
+    ResizeEdge { edge: "sw"; x: 0; y: root.height - root.corner; width: root.corner; height: root.corner; mouse-cursor: nesw-resize; }
 }
 
 component CaptionButton inherits Rectangle {

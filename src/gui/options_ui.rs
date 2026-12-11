@@ -5,6 +5,7 @@
 
 use super::{
     anticheat::spawn_eac_install,
+    compat,
     home::apply_page,
     setup::spawn_client_install,
     shared::{Shared, State, game_paths, set_text},
@@ -15,7 +16,9 @@ use genonline_launcher::{
     Language,
     anticheat::eac::EacStatus,
     delivery::packs,
-    diagnostics::{self, Context, DiagnosticsResult, bundle, net::Endpoints, report, view},
+    diagnostics::{
+        self, Context, DiagnosticsResult, bundle, net::Endpoints, report, system_logs, view,
+    },
     game::{
         compat_flags,
         patch::PatchDetector,
@@ -54,12 +57,10 @@ enum Notice {
     Failed,
 }
 
-/// One Repair under way: the clients still to install, how many were installed, and why the
-/// clients stopped.
+/// One Repair under way: the games still to repair and why the repair stopped.
 struct RepairRun {
     pending: VecDeque<(app_state::Game, Channel)>,
     current: Option<(app_state::Game, Channel)>,
-    done: usize,
     failure: Option<String>,
 }
 
@@ -280,10 +281,16 @@ fn run_game_files(ui: &App, state: &State, index: i32, busy: Busy) {
     let handle = runtime.spawn_blocking(move || {
         let result = match busy {
             Busy::Checking => None,
-            Busy::Fixing => Some(game_files::fix(&paths, game, &folder)),
+            // Repair asks for this on every run, so it moves files only when a check finds stray
+            // ones: fixing may ask for administrator permission.
+            Busy::Fixing => matches!(
+                game_files::check_with(&paths, game, &folder).finding,
+                game_files::Finding::Fixable(_)
+            )
+            .then(|| game_files::fix(&paths, game, &folder)),
             Busy::Undoing => Some(game_files::undo(&paths, game, &folder)),
         };
-        (result, game_files::check(game, &folder))
+        (result, game_files::check_with(&paths, game, &folder))
     });
     let (weak, shared) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
@@ -302,9 +309,8 @@ fn run_game_files(ui: &App, state: &State, index: i32, busy: Busy) {
             }
             Err(error) => {
                 log::warning("Diagnostics", &format!("Game files check failed: {error}"));
-                let reason = error.to_string();
                 entry.message = Some((
-                    tr!(language, "The check could not finish: {reason}", reason),
+                    tr!(language, "The game files could not be checked.").to_owned(),
                     true,
                 ));
             }
@@ -562,6 +568,11 @@ fn spawn_patch_detection(ui: &App, state: &State, with_latest: bool) {
 pub fn opened(ui: &App, state: &State) {
     spawn_patch_detection(ui, state, true);
     apply_diagnostics(ui, &state.borrow());
+    // Troubleshooting shows each game folder's state; Repair is the only button that fixes it.
+    let count = game_files_folders(&state.borrow()).len();
+    for index in 0..count {
+        run_game_files(ui, state, i32::try_from(index).unwrap_or(0), Busy::Checking);
+    }
 }
 
 /// The checks look at the client Play runs for the game of the rail and at that game's Documents
@@ -699,7 +710,16 @@ fn write_bundle(ui: &App, state: &State) {
     };
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
     let handle = runtime.spawn_blocking(move || {
-        bundle::write(&dir, &stamp, &report_text, &logs_dir, &dumps_dir, &names)
+        let system = system_logs::collect();
+        bundle::write(
+            &dir,
+            &stamp,
+            &report_text,
+            &logs_dir,
+            &dumps_dir,
+            system,
+            &names,
+        )
     });
     let (weak, shared) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
@@ -791,10 +811,24 @@ fn repair_blocked(shared: &Shared) -> bool {
         || shared.options.repair_busy
 }
 
-/// Options > Troubleshooting > Repair: installs every installed new client of both games and
-/// both channels again in turn, and installs the anti-cheat and the Visual C++ runtime when they
-/// are missing. The legacy client is left as it is.
-fn repair_all(ui: &App, state: &State) {
+/// The one Repair of the home and of Options > Troubleshooting, for the game and channel of the
+/// rail: moves stray mod files out of that game's folder, cleans the compatibility settings,
+/// installs the Visual C++ runtime and the anti-cheat when they are missing, verifies the client
+/// files and the community patch the profile loads, and downloads only what is missing or
+/// damaged. The legacy client is left as it is.
+pub(super) fn repair_all(ui: &App, state: &State) {
+    // Stray files in the rail game's folder are moved aside first, while nothing else is busy.
+    let rail_folder = {
+        let s = state.borrow();
+        s.launcher.as_ref().and_then(|launcher| {
+            game_files_folders(&s)
+                .iter()
+                .position(|(game, _)| *game == launcher.game)
+        })
+    };
+    if let Some(index) = rail_folder {
+        run_game_files(ui, state, i32::try_from(index).unwrap_or(0), Busy::Fixing);
+    }
     let (runtime_install, eac_missing) = {
         let mut s = state.borrow_mut();
         let language = s.session.language;
@@ -807,7 +841,7 @@ fn repair_all(ui: &App, state: &State) {
         let Some(launcher) = s.launcher.as_ref() else {
             return;
         };
-        let pending = launcher.repairable_clients(&s.paths).into();
+        let pending = launcher.repair_target().into_iter().collect();
         let package = s.updater.game_runtime.for_this_system().package_version();
         let runtime_install = s
             .runtime_status
@@ -829,13 +863,13 @@ fn repair_all(ui: &App, state: &State) {
         s.options.repair_run = Some(RepairRun {
             pending,
             current: None,
-            done: 0,
             failure: None,
         });
         apply_repair(ui, &s);
         (runtime_install, eac_missing)
     };
     log::info("Repair", "Repair started");
+    compat::offer_all_users_repair(ui, state, false);
     if runtime_install {
         dispatch(
             ui,
@@ -897,8 +931,6 @@ pub(super) fn continue_repair(ui: &App, state: &State, failure: Option<String>, 
             run.failure = Some(
                 failure.unwrap_or_else(|| tr!(language, "The install was cancelled.").to_owned()),
             );
-        } else {
-            run.done += 1;
         }
     }
     start_next_client(ui, state);
@@ -926,7 +958,6 @@ fn finish_repair(ui: &App, state: &State) {
         .zip(run.failure.as_deref())
         .map(|((game, channel), failure)| (client_name(game, channel, language), failure));
     let clients = options_text::repair_clients_text(
-        run.done,
         failed
             .as_ref()
             .map(|(name, failure)| (name.as_str(), *failure)),

@@ -538,6 +538,24 @@ pub(super) fn apply_channel_labels(ui: &App, shared: &Shared) {
     ui.set_test_release_full(set_text(full));
 }
 
+/// The quiet note under the status line while Play loads the player's own mods, which online
+/// games need on every side. It never holds Play back.
+pub(super) fn apply_mods_note(ui: &App, shared: &Shared) {
+    let on = shared
+        .launcher
+        .as_ref()
+        .is_some_and(|launcher| launcher.loads_custom_mods(&shared.paths));
+    ui.set_mods_note(if on {
+        tr!(
+            shared.session.language,
+            "Your mods change game data: online games need the same mods."
+        )
+        .into()
+    } else {
+        SharedString::default()
+    });
+}
+
 /// Maps the home view onto the status list, the play bar and the notice area.
 pub(super) fn apply_home_view(ui: &App, shared: &Shared) {
     apply_channel_labels(ui, shared);
@@ -557,6 +575,7 @@ pub(super) fn apply_home_view(ui: &App, shared: &Shared) {
     ui.set_play_style(view.style.into());
     ui.set_play_spinner(view.spinner);
     ui.set_status_line(set_text(view.line));
+    apply_mods_note(ui, shared);
     ui.set_status_tone(view.tone.into());
     let link = view.link.unwrap_or(text::HomeLink {
         action: text::HomeAction::Primary,

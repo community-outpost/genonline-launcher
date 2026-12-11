@@ -3,7 +3,10 @@ import { Locale } from "../locale.slint";
 import { GoButton } from "../components/button.slint";
 import { Field, Select } from "../components/field.slint";
 import { Icon } from "../components/icon.slint";
-import { WorkbenchRow } from "../types.slint";
+import { Switch } from "../components/switch.slint";
+import { KeyFocus } from "../components/focus.slint";
+import { ProgressBar } from "../components/surface.slint";
+import { WorkbenchRow, CatalogRow } from "../types.slint";
 import { Workbench } from "../state.slint";
 
 // A small square button that moves an add-on in the load order.
@@ -29,29 +32,215 @@ component OrderButton inherits Rectangle {
         tint: Theme.tan;
         size: 16px;
     }
+    key := KeyFocus { enabled: root.enabled; activated => { root.clicked(); } }
     touch := TouchArea {
-        clicked => { if (root.enabled) { root.clicked(); } }
+        enabled: root.enabled;
+        clicked => { key.focus(); root.clicked(); }
     }
 }
 
-component WorkbenchItem inherits Rectangle {
+export component WorkbenchItem inherits Rectangle {
     in property <WorkbenchRow> item;
     in property <bool> last;
-    // An add-on the profile loads has the order buttons beside its button.
+    // An add-on the playset loads has the order buttons beside its switch.
     private property <bool> ordered: root.item.earlier || root.item.later;
-    // The unmodded profile never changes, so its add-on and map pack buttons are muted: a click
-    // offers a new profile. Plugins are shared by every profile and stay live.
-    private property <bool> muted: Workbench.unmodded && root.item.kind != "plugin";
+
+    // One of your mods, which the playset lists by its name in the custom folder.
+    private property <bool> custom: root.item.kind == "custom";
+    // A community mod, listed by its catalog id; "catalog-gone" is no longer installed.
+    private property <bool> catalog: root.item.kind == "catalog" || root.item.kind == "catalog-gone";
+    // An installed community mod has Delete beside its order buttons.
+    private property <length> delete-width: root.item.kind == "catalog" ? 40px : 0px;
+    private property <length> indent: root.item.nested ? 24px : 0px;
     private property <bool> live: !Workbench.busy;
+    // The community patch on the Test channel picks its release beside its switch.
+    private property <bool> picks-release: root.item.name == "community_patch"
+        && Workbench.patch-releases.length > 1;
+    // The end column holds the switch, or the "Always on" label of a locked item.
+    private property <length> control-width: (root.item.locked ? 140px : 44px)
+        + (root.picks-release ? 276px : 0px);
     height: max(76px, text.preferred-height + 16px);
     accessible-role: list-item;
     accessible-label: root.item.title;
     accessible-description: root.item.summary;
-    text := VerticalLayout {
-        x: Locale.start-x(0px, self.width, parent.width);
-        width: parent.width - (root.ordered ? 236px : 156px);
-        alignment: center;
-        spacing: 3px;
+    // An ordered row can be dragged up or down: it follows the pointer, and on release it moves
+    // as many places as rows it crossed. The order buttons do the same one place at a time.
+    private property <length> drag-y;
+    private property <bool> dragging: drag.pressed && abs(root.drag-y) > 4px;
+    z: root.dragging ? 1 : 0;
+    function move-by(steps: int) {
+        if (root.custom) {
+            Workbench.move-mod(root.item.name, steps);
+        } else if (root.catalog) {
+            Workbench.move-catalog(root.item.name, steps);
+        } else {
+            Workbench.move(root.item.name, steps);
+        }
+    }
+    drag := TouchArea {
+        enabled: root.ordered && !Workbench.busy;
+        mouse-cursor: root.dragging ? MouseCursor.grabbing : self.enabled ? MouseCursor.grab : MouseCursor.default;
+        moved => { root.drag-y = self.mouse-y - self.pressed-y; }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                if (abs(root.drag-y) > 4px && event.kind == PointerEventKind.up) {
+                    root.move-by(Math.round(root.drag-y / root.height));
+                }
+                root.drag-y = 0;
+            }
+        }
+    }
+    body := Rectangle {
+        y: root.dragging ? root.drag-y : 0px;
+        width: parent.width;
+        height: parent.height;
+        background: root.dragging ? Theme.surface : drag.has-hover ? Theme.tan-04 : transparent;
+        border-radius: root.dragging ? 4px : 0px;
+        border-width: root.dragging ? 1px : 0px;
+        border-color: Theme.tan-ring;
+        text := VerticalLayout {
+            x: Locale.start-x(root.indent, self.width, parent.width);
+            width: parent.width - root.indent - root.control-width - root.delete-width - (root.ordered ? 104px : 24px);
+            alignment: center;
+            spacing: 3px;
+            Text {
+                text: root.item.title;
+                horizontal-alignment: Locale.start;
+                color: Theme.text;
+                font-size: 15px;
+                font-weight: 700;
+                // value: the item's name
+                overflow: elide;
+            }
+            Text {
+                text: root.item.summary;
+                horizontal-alignment: Locale.start;
+                color: Theme.muted;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+            // The picker shows the patch's release, so its line would only repeat or contradict it.
+            if root.item.detail != "" && !root.picks-release: Text {
+                text: root.item.detail;
+                horizontal-alignment: Locale.start;
+                color: Theme.muted;
+                font-size: 12px;
+                // value: the kind and the release
+                overflow: elide;
+            }
+        }
+        // A locked item is a state, not an action: a calm label in place of the button.
+        if root.item.locked: Text {
+            x: Locale.end-x(0px, self.width, parent.width);
+            width: 140px;
+            height: parent.height;
+            text: @tr("Always on");
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: Theme.muted;
+            font-size: 14px;
+            font-weight: 700;
+        }
+        // On is loaded in this playset. The switch only reports the click: it follows the row, so on
+        // the standard playset it stays put while the page offers a new playset.
+        if !root.item.locked: Switch {
+            x: Locale.end-x(4px, self.width, parent.width);
+            y: (parent.height - self.height) / 2;
+            checked: root.item.installed;
+            enabled: root.live;
+            opacity: !root.live ? 0.45 : 1;
+            label: root.item.title;
+            toggled => {
+                if (root.custom) {
+                    Workbench.toggle-mod(root.item.name);
+                } else if (root.catalog) {
+                    Workbench.toggle-catalog(root.item.name);
+                } else {
+                    Workbench.toggle(root.item.name);
+                }
+            }
+        }
+        if root.picks-release: Select {
+            x: Locale.end-x(64px, self.width, parent.width);
+            y: (parent.height - self.height) / 2;
+            width: 260px;
+            compact: true;
+            controlled: true;
+            enabled: root.live && root.item.installed;
+            options: Workbench.patch-releases;
+            index: Workbench.patch-pick;
+            selected(index) => { Workbench.pick-patch(index); }
+        }
+        if root.ordered: OrderButton {
+            x: Locale.end-x(root.control-width + 56px, self.width, parent.width);
+            y: (parent.height - self.height) / 2;
+            icon: "chevron-up";
+            label: @tr("Load earlier");
+            enabled: root.item.earlier && !Workbench.busy;
+            clicked => { root.move-by(-1); }
+        }
+        if root.ordered: OrderButton {
+            x: Locale.end-x(root.control-width + 20px, self.width, parent.width);
+            y: (parent.height - self.height) / 2;
+            icon: "chevron";
+            label: @tr("Load later");
+            enabled: root.item.later && !Workbench.busy;
+            clicked => { root.move-by(1); }
+        }
+        // Delete asks first, in the strip over the community mods.
+        if root.item.kind == "catalog": OrderButton {
+            x: Locale.end-x(root.control-width + (root.ordered ? 96px : 20px), self.width, parent.width);
+            y: (parent.height - self.height) / 2;
+            icon: "x";
+            label: @tr("Delete");
+            enabled: root.live && Workbench.progress-text == "";
+            clicked => {
+                Workbench.deleting-title = root.item.title;
+                Workbench.deleting = root.item.name;
+            }
+        }
+        if !root.last: Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: Theme.line.with-alpha(0.6);
+        }
+    }
+}
+
+// One add-on, patch or mod of the Installed page as a thumbnail: its name, what it does and its
+// release, its switch or "Always on", and Delete for a community item. The load order is set in
+// the list. Every card of the grid has the width the grid gives it.
+export component WorkbenchCard inherits Rectangle {
+    in property <WorkbenchRow> item;
+    in property <length> card-width;
+    private property <bool> custom: root.item.kind == "custom";
+    private property <bool> catalog: root.item.kind == "catalog" || root.item.kind == "catalog-gone";
+    private property <bool> live: !Workbench.busy;
+    private property <bool> picks-release: root.item.name == "community_patch"
+        && Workbench.patch-releases.length > 1;
+    min-width: root.card-width;
+    max-width: root.card-width;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.panel;
+    accessible-role: list-item;
+    accessible-label: root.item.title;
+    accessible-description: root.item.summary;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 6px;
+        // Stands in for the item's banner until the store shows images.
+        Rectangle {
+            height: 56px;
+            border-radius: 2px;
+            background: Theme.tan-08;
+            Icon {
+                name: "content";
+                tint: Theme.tan;
+                size: 24px;
+            }
+        }
         Text {
             text: root.item.title;
             horizontal-alignment: Locale.start;
@@ -62,13 +251,16 @@ component WorkbenchItem inherits Rectangle {
             overflow: elide;
         }
         Text {
+            height: 34px;
             text: root.item.summary;
             horizontal-alignment: Locale.start;
             color: Theme.muted;
             font-size: 13px;
             wrap: word-wrap;
+            // value: the item's description, two lines at most
+            overflow: elide;
         }
-        Text {
+        if root.item.detail != "" && !root.picks-release: Text {
             text: root.item.detail;
             horizontal-alignment: Locale.start;
             color: Theme.muted;
@@ -76,258 +268,248 @@ component WorkbenchItem inherits Rectangle {
             // value: the kind and the release
             overflow: elide;
         }
+        if root.picks-release: Select {
+            compact: true;
+            controlled: true;
+            enabled: root.live && root.item.installed;
+            options: Workbench.patch-releases;
+            index: Workbench.patch-pick;
+            selected(index) => { Workbench.pick-patch(index); }
+        }
+        Rectangle { vertical-stretch: 1; }
+        Rectangle {
+            height: 32px;
+            if root.item.locked: Text {
+                x: Locale.start-x(0px, self.width, parent.width);
+                height: parent.height;
+                text: @tr("Always on");
+                vertical-alignment: center;
+                color: Theme.muted;
+                font-size: 14px;
+                font-weight: 700;
+            }
+            if !root.item.locked: Switch {
+                x: Locale.start-x(0px, self.width, parent.width);
+                y: (parent.height - self.height) / 2;
+                checked: root.item.installed;
+                enabled: root.live;
+                opacity: !root.live ? 0.45 : 1;
+                label: root.item.title;
+                toggled => {
+                    if (root.custom) {
+                        Workbench.toggle-mod(root.item.name);
+                    } else if (root.catalog) {
+                        Workbench.toggle-catalog(root.item.name);
+                    } else {
+                        Workbench.toggle(root.item.name);
+                    }
+                }
+            }
+            if root.item.kind == "catalog": OrderButton {
+                x: Locale.end-x(0px, self.width, parent.width);
+                y: (parent.height - self.height) / 2;
+                icon: "x";
+                label: @tr("Delete");
+                enabled: root.live && Workbench.progress-text == "";
+                clicked => {
+                    Workbench.deleting-title = root.item.title;
+                    Workbench.deleting = root.item.name;
+                }
+            }
+        }
     }
-    // A locked item is a state, not an action: a calm label in place of the button.
-    if root.item.locked: Text {
-        x: Locale.end-x(0px, self.width, parent.width);
-        width: 140px;
-        height: parent.height;
-        text: @tr("Always on");
+}
+
+// What a running install does, with its progress and Cancel.
+export component InstallProgress inherits Rectangle {
+    height: max(56px, line.preferred-height + 34px);
+    border-radius: 4px;
+    background: Theme.tan-08;
+    border-width: 1px;
+    border-color: Theme.tan-ring;
+    line := Text {
+        x: Locale.start-x(16px, self.width, parent.width);
+        y: 8px;
+        width: max(0px, parent.width - stop.width - 48px);
+        text: Workbench.progress-text;
+        horizontal-alignment: Locale.start;
+        color: Theme.text;
+        font-size: 14px;
+        wrap: word-wrap;
+    }
+    ProgressBar {
+        x: Locale.start-x(16px, self.width, parent.width);
+        y: parent.height - 18px;
+        width: max(0px, parent.width - stop.width - 48px);
+        accessible-role: progress-indicator;
+        accessible-label: Workbench.progress-text;
+        accessible-value: Workbench.progress < 0 ? "" : Math.round(Workbench.progress * 100) + "%";
+        value: Workbench.progress < 0 ? 0 : Workbench.progress;
+        fill: Theme.tan;
+    }
+    stop := GoButton {
+        x: Locale.end-x(16px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: self.preferred-width;
+        compact: true;
+        kind: "outline";
+        text: @tr("Cancel");
+        clicked => { Workbench.cancel-install(); }
+    }
+}
+
+// The install action of a catalog row: Install, Update to, Get it from the author, or the
+// Installed label.
+// A card's action. As a subscription, an add-on or patch installs and stays up to date by itself.
+export component CatalogAction inherits HorizontalLayout {
+    in property <CatalogRow> item;
+    in property <bool> live;
+    in property <bool> subscribe;
+    if root.item.action == "install": GoButton {
+        compact: true;
+        icon: "download";
+        enabled: root.live;
+        text: root.subscribe ? @tr("Subscribe") : @tr("Install");
+        clicked => { Workbench.install-catalog(root.item.index); }
+    }
+    if root.item.action == "update": GoButton {
+        compact: true;
+        icon: "download";
+        enabled: root.live;
+        text: @tr("Update to {}", root.item.update);
+        clicked => { Workbench.install-catalog(root.item.index); }
+    }
+    if root.item.action == "author": GoButton {
+        compact: true;
+        kind: "outline";
+        text: @tr("Get it from the author");
+        clicked => { Workbench.open-link(root.item.index, "author"); }
+    }
+    // Installed is a state, not an action: a calm label in place of the button.
+    if root.item.action == "installed": Text {
+        min-width: 96px;
+        text: root.subscribe ? @tr("Subscribed") : @tr("Installed");
         horizontal-alignment: center;
         vertical-alignment: center;
         color: Theme.muted;
         font-size: 14px;
         font-weight: 700;
     }
-    if !root.item.locked: GoButton {
-        x: Locale.end-x(0px, self.width, parent.width);
+}
+
+// Asks before a community mod's files are deleted: `Workbench.deleting` names it.
+export component DeleteConfirm inherits Rectangle {
+    height: max(56px, deleting-text.preferred-height + 24px);
+    border-radius: 4px;
+    background: Theme.tan-08;
+    border-width: 1px;
+    border-color: Theme.tan-ring;
+    deleting-text := Text {
+        x: Locale.start-x(16px, self.width, parent.width);
+        width: max(0px, parent.width - drop.width - keep-mod.width - 56px);
         y: (parent.height - self.height) / 2;
-        width: 140px;
+        text: @tr("Delete {}? Its files are removed from this PC.", Workbench.deleting-title);
+        horizontal-alignment: Locale.start;
+        color: Theme.text;
+        font-size: 14px;
+        wrap: word-wrap;
+    }
+    drop := GoButton {
+        x: Locale.end-x(keep-mod.width + 24px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: self.preferred-width;
         compact: true;
-        kind: root.item.installed || root.muted ? "outline" : "primary";
-        enabled: root.live;
-        opacity: !root.live ? 0.45 : root.muted ? 0.55 : 1;
-        text: root.item.installed ? @tr("Remove") : @tr("Install");
-        clicked => { Workbench.toggle(root.item.name); }
+        text: @tr("Delete");
+        clicked => {
+            Workbench.delete-catalog(Workbench.deleting);
+            Workbench.deleting = "";
+        }
     }
-    if root.ordered: OrderButton {
-        x: Locale.end-x(184px, self.width, parent.width);
+    keep-mod := GoButton {
+        x: Locale.end-x(16px, self.width, parent.width);
         y: (parent.height - self.height) / 2;
-        icon: "chevron-up";
-        label: @tr("Load earlier");
-        enabled: root.item.earlier && !Workbench.busy;
-        clicked => { Workbench.move(root.item.name, true); }
-    }
-    if root.ordered: OrderButton {
-        x: Locale.end-x(148px, self.width, parent.width);
-        y: (parent.height - self.height) / 2;
-        icon: "chevron";
-        label: @tr("Load later");
-        enabled: root.item.later && !Workbench.busy;
-        clicked => { Workbench.move(root.item.name, false); }
-    }
-    if !root.last: Rectangle {
-        y: parent.height - 1px;
-        height: 1px;
-        background: Theme.line.with-alpha(0.6);
+        width: self.preferred-width;
+        compact: true;
+        kind: "outline";
+        text: @tr("Cancel");
+        clicked => { Workbench.deleting = ""; }
     }
 }
 
-// The Workbench: the official store items of the game for its active profile, each turned on or
-// off with one button, and the profile picker. The unmodded profile offers a new profile instead
-// of changing.
-export component WorkbenchView inherits Rectangle {
-    VerticalLayout {
-        padding: 24px;
+// Playsets: the player's own mods, the official store items of the game for its active playset (a profile in the code),
+// each turned on or off with a switch, and the playset picker. The standard playset offers a new
+// playset instead of changing.
+
+// The active playset's exclude patterns: files and folders the game skips when it loads. Each
+// has its remove button, and the field below adds one.
+export component ExcludeList inherits VerticalLayout {
+    padding-top: 20px;
+    spacing: 8px;
+    Text {
+        text: @tr("Excluded files");
+        horizontal-alignment: Locale.start;
+        color: Theme.text;
+        font-size: 15px;
+        font-weight: 700;
+    }
+    Text {
+        text: @tr("Files the game skips when it loads, from the game folder unless the path starts with user: for the user data folder. * matches any text, and a path ending in / is a whole folder.");
+        horizontal-alignment: Locale.start;
+        color: Theme.muted;
+        font-size: 13px;
+        wrap: word-wrap;
+    }
+    for pattern[index] in Workbench.excludes: HorizontalLayout {
         spacing: 12px;
+        height: 34px;
         Text {
-            text: @tr("Workbench");
+            text: pattern;
             horizontal-alignment: Locale.start;
+            vertical-alignment: center;
             color: Theme.text;
-            font-size: 22px;
-            font-weight: 700;
+            font-size: 13px;
+            // value: a path pattern the player typed
+            overflow: elide;
         }
-        Text {
-            text: @tr("Official add-ons, plugins and map packs for this game. Everything here is published and signed by Generals Online.");
-            horizontal-alignment: Locale.start;
-            color: Theme.muted;
-            font-size: 14px;
-            wrap: word-wrap;
+        OrderButton {
+            y: (parent.height - self.height) / 2;
+            icon: "x";
+            label: @tr("Remove {}", pattern);
+            enabled: true;
+            clicked => { Workbench.remove-exclude(index); }
         }
-        Rectangle {
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        field := Field {
             height: 32px;
-            label := Text {
-                x: Locale.start-x(0px, self.width, parent.width);
-                height: parent.height;
-                text: @tr("Profile");
-                vertical-alignment: center;
-                color: Theme.muted;
-                font-size: 14px;
-            }
-            Select {
-                x: Locale.start-x(label.width + 12px, self.width, parent.width);
-                width: 240px;
-                compact: true;
-                controlled: true;
-                enabled: !Workbench.busy;
-                options: Workbench.profiles;
-                index: Workbench.profile-index;
-                selected(index) => { Workbench.profile-selected(index); }
-            }
-            new := GoButton {
-                x: Locale.start-x(label.width + 264px, self.width, parent.width);
-                width: self.preferred-width;
-                compact: true;
-                kind: "outline";
-                enabled: !Workbench.busy;
-                text: @tr("New profile");
-                clicked => {
-                    Workbench.editing = "";
-                    Workbench.new-profile();
-                }
-            }
-            // The built-in profile is never renamed or deleted.
-            rename := GoButton {
-                x: Locale.start-x(label.width + 272px + new.width, self.width, parent.width);
-                width: self.preferred-width;
-                compact: true;
-                kind: "outline";
-                enabled: !Workbench.busy && !Workbench.unmodded;
-                text: @tr("Rename");
-                clicked => {
-                    Workbench.offer = "";
-                    Workbench.draft = Workbench.profile-name;
-                    Workbench.editing = "rename";
-                }
-            }
-            GoButton {
-                x: Locale.start-x(label.width + 280px + new.width + rename.width, self.width, parent.width);
-                width: self.preferred-width;
-                compact: true;
-                kind: "outline";
-                enabled: !Workbench.busy && !Workbench.unmodded;
-                text: @tr("Delete");
-                clicked => {
-                    Workbench.offer = "";
-                    Workbench.editing = "delete";
-                }
-            }
+            horizontal-stretch: 1;
+            placeholder: @tr("Data/INI/Object/*.ini");
+            invalid: Workbench.exclude-error != "";
+            accepted => { root.add(); }
         }
-        if Workbench.editing == "rename": Rectangle {
-            height: 56px;
-            border-radius: 4px;
-            background: Theme.tan-08;
-            border-width: 1px;
-            border-color: Theme.tan-ring;
-            name-field := Field {
-                x: Locale.start-x(16px, self.width, parent.width);
-                width: max(0px, parent.width - save.width - stop.width - 56px);
-                y: (parent.height - self.height) / 2;
-                text <=> Workbench.draft;
-                invalid: Workbench.draft == "";
-                accepted => { Workbench.rename-profile(Workbench.draft); }
-            }
-            save := GoButton {
-                x: Locale.end-x(stop.width + 24px, self.width, parent.width);
-                y: (parent.height - self.height) / 2;
-                width: self.preferred-width;
-                compact: true;
-                enabled: Workbench.draft != "";
-                text: @tr("Save");
-                clicked => { Workbench.rename-profile(Workbench.draft); }
-            }
-            stop := GoButton {
-                x: Locale.end-x(16px, self.width, parent.width);
-                y: (parent.height - self.height) / 2;
-                width: self.preferred-width;
-                compact: true;
-                kind: "outline";
-                text: @tr("Cancel");
-                clicked => { Workbench.editing = ""; }
-            }
-            init => { name-field.focus-input(); }
+        GoButton {
+            y: (parent.height - self.height) / 2;
+            width: self.preferred-width;
+            horizontal-stretch: 0;
+            compact: true;
+            kind: "outline";
+            text: @tr("Exclude");
+            enabled: field.text != "";
+            clicked => { root.add(); }
         }
-        if Workbench.editing == "delete": Rectangle {
-            height: max(56px, delete-text.preferred-height + 24px);
-            border-radius: 4px;
-            background: Theme.tan-08;
-            border-width: 1px;
-            border-color: Theme.tan-ring;
-            delete-text := Text {
-                x: Locale.start-x(16px, self.width, parent.width);
-                width: max(0px, parent.width - remove.width - keep.width - 56px);
-                y: (parent.height - self.height) / 2;
-                text: @tr("Delete the profile {}? The game plays the standard profile until you choose another.", Workbench.profile-name);
-                horizontal-alignment: Locale.start;
-                color: Theme.text;
-                font-size: 14px;
-                wrap: word-wrap;
-            }
-            remove := GoButton {
-                x: Locale.end-x(keep.width + 24px, self.width, parent.width);
-                y: (parent.height - self.height) / 2;
-                width: self.preferred-width;
-                compact: true;
-                text: @tr("Delete");
-                clicked => { Workbench.delete-profile(); }
-            }
-            keep := GoButton {
-                x: Locale.end-x(16px, self.width, parent.width);
-                y: (parent.height - self.height) / 2;
-                width: self.preferred-width;
-                compact: true;
-                kind: "outline";
-                text: @tr("Cancel");
-                clicked => { Workbench.editing = ""; }
-            }
-        }
-        if Workbench.offer != "": Rectangle {
-            height: max(56px, offer-text.preferred-height + 24px);
-            border-radius: 4px;
-            background: Theme.tan-08;
-            border-width: 1px;
-            border-color: Theme.tan-ring;
-            offer-text := Text {
-                x: Locale.start-x(16px, self.width, parent.width);
-                width: max(0px, parent.width - accept.width - cancel.width - 56px);
-                y: (parent.height - self.height) / 2;
-                text: @tr("The standard profile plays the game with the community patch and never changes. Make a new profile with this change?");
-                horizontal-alignment: Locale.start;
-                color: Theme.text;
-                font-size: 14px;
-                wrap: word-wrap;
-            }
-            accept := GoButton {
-                x: Locale.end-x(cancel.width + 24px, self.width, parent.width);
-                y: (parent.height - self.height) / 2;
-                width: self.preferred-width;
-                compact: true;
-                text: @tr("New profile");
-                clicked => { Workbench.accept-offer(); }
-            }
-            cancel := GoButton {
-                x: Locale.end-x(16px, self.width, parent.width);
-                y: (parent.height - self.height) / 2;
-                width: self.preferred-width;
-                compact: true;
-                kind: "outline";
-                text: @tr("Cancel");
-                clicked => { Workbench.offer = ""; }
-            }
-        }
-        if Workbench.offer == "" && Workbench.unmodded: Text {
-            text: @tr("The standard profile is the game with the community patch. Make a new profile to choose add-ons, map packs and the patch.");
-            horizontal-alignment: Locale.start;
-            color: Theme.muted;
-            font-size: 14px;
-            wrap: word-wrap;
-        }
-        if Workbench.message != "": Text {
-            text: Workbench.message;
-            horizontal-alignment: Locale.start;
-            color: Theme.tan;
-            font-size: 14px;
-            wrap: word-wrap;
-        }
-        Flickable {
-            vertical-stretch: 1;
-            VerticalLayout {
-                alignment: start;
-                for row[index] in Workbench.rows: WorkbenchItem {
-                    item: row;
-                    last: index == Workbench.rows.length - 1;
-                }
-            }
+    }
+    if Workbench.exclude-error != "": Text {
+        text: Workbench.exclude-error;
+        horizontal-alignment: Locale.start;
+        color: Theme.tan;
+        font-size: 13px;
+        wrap: word-wrap;
+    }
+    function add() {
+        Workbench.add-exclude(field.text);
+        if (Workbench.exclude-error == "") {
+            field.text = "";
         }
     }
 }

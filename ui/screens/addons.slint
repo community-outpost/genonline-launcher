@@ -1,0 +1,278 @@
+import { Theme } from "../theme.slint";
+import { Locale } from "../locale.slint";
+import { GoButton } from "../components/button.slint";
+import { ScrollBar, Scrolling } from "../components/scrollbar.slint";
+import { Segmented, ViewToggle } from "../components/nav.slint";
+import { Workbench, Views } from "../state.slint";
+import { WorkbenchItem, WorkbenchCard, DeleteConfirm, InstallProgress, ExcludeList } from "workbench.slint";
+import { CatalogGrid } from "store.slint";
+import { WorkbenchRow } from "../types.slint";
+
+// The heading of one part of a game's Installed list: the channel Home plays, with Home's Live/Test
+// switch, or what all channels share.
+component SectionHeading inherits HorizontalLayout {
+    in property <bool> channel;
+    alignment: space-between;
+    padding-top: 12px;
+    padding-bottom: 4px;
+    Text {
+        text: !root.channel ? @tr("All channels") : Workbench.test-channel ? @tr("Test channel") : @tr("Live channel");
+        vertical-alignment: center;
+        color: Theme.text;
+        font-size: 14px;
+        font-weight: 700;
+    }
+    if root.channel && Workbench.offers-test: Segmented {
+        width: self.preferred-width;
+        options: [@tr("Live"), @tr("Test")];
+        controlled: true;
+        enabled: !Workbench.busy;
+        index: Workbench.test-channel ? 1 : 0;
+        selected(index) => { Workbench.pick-channel(index == 1); }
+    }
+}
+
+// Cards in rows that wrap. The direction is fixed in each branch, since one bound to the language
+// makes a binding loop with the height.
+component CardFlow inherits VerticalLayout {
+    in property <[WorkbenchRow]> first;
+    in property <[WorkbenchRow]> second;
+    in property <[WorkbenchRow]> third;
+    in property <length> card-width;
+    if !Locale.rtl: FlexboxLayout {
+        spacing: 12px;
+        alignment: start;
+        for row in root.first: WorkbenchCard { item: row; card-width: root.card-width; }
+        for row in root.second: WorkbenchCard { item: row; card-width: root.card-width; }
+        for row in root.third: WorkbenchCard { item: row; card-width: root.card-width; }
+    }
+    if Locale.rtl: FlexboxLayout {
+        flex-direction: row-reverse;
+        spacing: 12px;
+        alignment: start;
+        for row in root.first: WorkbenchCard { item: row; card-width: root.card-width; }
+        for row in root.second: WorkbenchCard { item: row; card-width: root.card-width; }
+        for row in root.third: WorkbenchCard { item: row; card-width: root.card-width; }
+    }
+}
+
+// The Add-ons page of a rail tile. Installed is what the game or the mod loads besides itself,
+// each with a switch: a game lists the official add-ons, the community add-ons and patches and
+// your own mods, a mod only its own add-ons and patches. Browse is what the tile can subscribe to.
+export component AddonsPage inherits Rectangle {
+    // The tile's name, which the heading names.
+    in property <string> tile-name;
+    private property <bool> playing-mod: Workbench.active-mod.id != "";
+    // The content column matches Maps and Replays: at most Theme.page-max-width, centred.
+    private property <length> gutter: Theme.page-margin(root.width);
+    private property <length> column-width: root.width - 2 * root.gutter;
+    // The thumbnails take as few columns as keep a card at most 280 px wide.
+    private property <length> grid-width: root.column-width;
+    private property <int> columns: max(1, Math.ceil((root.grid-width + 12px) / 292px));
+    private property <length> card-width: (root.grid-width - (root.columns - 1) * 12px) / root.columns;
+    // The list is read again each time the page opens.
+    init => { Workbench.opened(); }
+    private property <bool> browse: Workbench.addons-browse;
+    // Thumbnails or a list: Browse and Installed each keep their own choice.
+    private property <bool> grid: root.browse ? Views.catalog-grid : Views.installed-grid;
+    // The rows of the Installed page: a mod's own add-ons, or the game's in three groups.
+    private property <[WorkbenchRow]> first-rows: root.playing-mod ? Workbench.mod-addons : Workbench.rows;
+    private property <[WorkbenchRow]> community-rows: root.playing-mod ? [] : Workbench.community;
+    private property <[WorkbenchRow]> mod-rows: root.playing-mod ? [] : Workbench.mods;
+    // A game's list opens with what belongs to the channel Home plays, under its own heading.
+    private property <bool> split: !root.playing-mod && Workbench.channel-rows.length > 0;
+    VerticalLayout {
+        x: Locale.start-x(root.gutter, self.width, root.width);
+        width: root.column-width;
+        // The header matches Maps and Replays: one 40 px row, 24 px from the top.
+        padding-top: 24px;
+        padding-bottom: 16px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 16px;
+            alignment: space-between;
+            min-height: 40px;
+            Text {
+                text: @tr("Add-ons");
+                vertical-alignment: center;
+                color: Theme.text;
+                font-size: Theme.font-size-lg;
+                font-weight: 700;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                // Where Maps shows its count: whose add-ons these are.
+                Text {
+                    text: @tr("For {}", root.tile-name);
+                    vertical-alignment: center;
+                    color: Theme.muted;
+                    font-size: 13px;
+                    // value: the game's or the mod's name
+                    overflow: elide;
+                }
+                ViewToggle {
+                    y: (parent.height - self.height) / 2;
+                    grid: root.grid;
+                    picked(grid) => {
+                        if (root.browse) {
+                            Views.catalog-grid = grid;
+                        } else {
+                            Views.installed-grid = grid;
+                        }
+                        Views.changed();
+                    }
+                }
+                if !root.browse && !root.playing-mod: GoButton {
+                    y: (parent.height - self.height) / 2;
+                    compact: true;
+                    kind: "outline";
+                    icon: "download";
+                    enabled: Workbench.mods-folder && !Workbench.busy;
+                    text: @tr("Import");
+                    clicked => { Workbench.add-mod(false); }
+                }
+                Segmented {
+                    y: (parent.height - self.height) / 2;
+                    width: self.preferred-width;
+                    options: [@tr("Installed"), @tr("Browse")];
+                    controlled: true;
+                    index: root.browse ? 1 : 0;
+                    selected(index) => { Workbench.addons-browse = index == 1; }
+                }
+            }
+        }
+        if root.browse: CatalogGrid {
+            vertical-stretch: 1;
+            subscribe: true;
+            bar-reach: root.gutter;
+        }
+        if !root.browse: Rectangle {
+            vertical-stretch: 1;
+            VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                spacing: 12px;
+                if Workbench.message != "" && !root.playing-mod: Text {
+                    text: Workbench.message;
+                    horizontal-alignment: Locale.start;
+                    color: Theme.tan;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+                // Your own mods go into the client's custom folder, which needs the client.
+                if !Workbench.mods-folder && !root.playing-mod: Text {
+                    text: @tr("Import works once the game is installed. Install it from Home.");
+                    horizontal-alignment: Locale.start;
+                    color: Theme.muted;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+                if Workbench.deleting != "": DeleteConfirm { }
+                if Workbench.progress-text != "": InstallProgress { }
+                Rectangle {
+                    vertical-stretch: 1;
+                    // The bar's strip lies past the column's end, as on Maps, so rows span the column.
+                    flick := Flickable {
+                        mouse-drag-pan-enabled: false;
+                        x: Locale.rtl ? -Scrolling.strip : 0px;
+                        width: parent.width + Scrolling.strip;
+                        height: parent.height;
+                        content-width: self.width;
+                        content-height: max(list.preferred-height, self.height);
+                        list := VerticalLayout {
+                            // Pinned to the top: an element not placed by a layout is centred otherwise.
+                            y: 0px;
+                            x: Locale.rtl ? Scrolling.strip : 0px;
+                            width: flick.content-width - Scrolling.strip;
+                            height: self.preferred-height;
+                            alignment: start;
+                            if !root.grid: VerticalLayout {
+                                if root.playing-mod: VerticalLayout {
+                                    for row in Workbench.mod-addons: WorkbenchItem {
+                                        item: row;
+                                        last: false;
+                                    }
+                                    if Workbench.mod-addons.length == 0: Text {
+                                        text: @tr("None installed yet.");
+                                        horizontal-alignment: Locale.start;
+                                        color: Theme.muted;
+                                        font-size: 13px;
+                                    }
+                                }
+                                if !root.playing-mod: VerticalLayout {
+                                    if root.split: SectionHeading { channel: true; }
+                                    for row in Workbench.channel-rows: WorkbenchItem {
+                                        item: row;
+                                        last: false;
+                                    }
+                                    if root.split: SectionHeading { }
+                                    for row in Workbench.rows: WorkbenchItem {
+                                        item: row;
+                                        last: false;
+                                    }
+                                    for row in Workbench.community: WorkbenchItem {
+                                        item: row;
+                                        last: false;
+                                    }
+                                    for row in Workbench.mods: WorkbenchItem {
+                                        item: row;
+                                        last: false;
+                                    }
+                                    if Workbench.mods-message != "": Text {
+                                        text: Workbench.mods-message;
+                                        horizontal-alignment: Locale.start;
+                                        color: Theme.tan;
+                                        font-size: 13px;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+                            if root.grid: VerticalLayout {
+                                spacing: 12px;
+                                if root.split: SectionHeading { channel: true; }
+                                if root.split: CardFlow {
+                                    first: Workbench.channel-rows;
+                                    card-width: root.card-width;
+                                }
+                                if root.split: SectionHeading { }
+                                CardFlow {
+                                    first: root.first-rows;
+                                    second: root.community-rows;
+                                    third: root.mod-rows;
+                                    card-width: root.card-width;
+                                }
+                                if root.playing-mod && Workbench.mod-addons.length == 0: Text {
+                                    text: @tr("None installed yet.");
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.muted;
+                                    font-size: 13px;
+                                }
+                                if !root.playing-mod && Workbench.mods-message != "": Text {
+                                    text: Workbench.mods-message;
+                                    horizontal-alignment: Locale.start;
+                                    color: Theme.tan;
+                                    font-size: 13px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            ExcludeList { }
+                        }
+                    }
+                    ScrollBar {
+                        area-x: flick.x;
+                        area-y: 0px;
+                        area-width: flick.width;
+                        area-height: parent.height;
+                        // To the window edge, past the page margin.
+                        reach: root.gutter - Scrolling.strip;
+                        edges: true;
+                        visible-height: flick.height;
+                        content-height: flick.content-height;
+                        content-y <=> flick.content-y;
+                    }
+                }
+            }
+        }
+    }
+}

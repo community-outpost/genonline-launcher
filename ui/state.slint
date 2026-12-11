@@ -1,38 +1,104 @@
-import { DiagItem, GameFilesItem, LibraryRow, PrefValues, WorkbenchRow } from "types.slint";
+import { DiagItem, GameFilesItem, LibraryRow, PrefValues, WorkbenchRow, CatalogRow, RailMod, ActiveMod } from "types.slint";
 
-// The Workbench page. `opened` lists the items again, `toggle` installs or removes one by name in
-// the active profile.
+// The add-ons of the home's card. `opened` lists the items again, `toggle` installs or removes one
+// by name in the active profile.
 export global Workbench {
+    // The rail offers total conversions ("Add a mod"); off unless built with the mod-store feature.
+    in property <bool> mods-offered: false;
     in property <[WorkbenchRow]> rows;
+    // What belongs to the channel Home plays, the community patch and plugins, apart from `rows`,
+    // which Live and Test share. `pick-channel` switches it as Home's dropdown does; `offers-test`
+    // is false where the game has only Live.
+    in property <[WorkbenchRow]> channel-rows;
+    in property <bool> test-channel;
+    in property <bool> offers-test;
+    callback pick-channel(bool);
+    // The map packs, which the Maps page shows apart from the add-ons: the ones the playset loads,
+    // and in its Browse the ones on offer that it does not.
+    in property <[WorkbenchRow]> map-packs;
+    in property <[WorkbenchRow]> map-offers;
     // Why the list is empty or could not be read. Empty hides it.
     in property <string> message;
     // A sync runs, so the buttons wait.
     in property <bool> busy;
-    // The profiles of the game, the built-in one first, and the active one.
-    in property <[string]> profiles;
-    in property <int> profile-index;
-    // The built-in profile is active, which plays the game as released and never changes.
-    in property <bool> unmodded;
-    // The item whose change the unmodded profile refused, offered as a new profile. Empty hides it.
-    in-out property <string> offer;
-    // The name of the active profile, which Rename starts from and Delete names.
-    in property <string> profile-name;
-    // "rename" or "delete" while the row asks about the active profile, else empty.
-    in-out property <string> editing;
-    in-out property <string> draft;
     callback opened();
     callback toggle(string);
-    callback profile-selected(int);
-    callback new-profile();
-    callback accept-offer();
-    callback rename-profile(string);
-    callback delete-profile();
-    // Moves an add-on one place earlier (true) or later in the profile's load order.
-    callback move(string, bool);
+    // The community patch releases the Test channel can load, for the patch row's picker: the
+    // feed's release first, then the others on disk. `patch-pick` is the one loaded. Empty on
+    // Live, which always loads the feed's release.
+    in property <[string]> patch-releases;
+    in property <int> patch-pick;
+    callback pick-patch(int);
+    // Moves an add-on in the profile's load order by a number of places: below 0 earlier (it
+    // wins more), above 0 later. The order buttons move one place, a drag as far as it went.
+    callback move(string, int);
+    // Your mods: the entries of the game's custom folder and the playset's entries that are gone
+    // from it, with what the last Add or drop did. `mods-folder` is false without a game folder.
+    in property <[WorkbenchRow]> mods;
+    in property <string> mods-message;
+    in property <bool> mods-folder;
+    callback toggle-mod(string);
+    callback move-mod(string, int);
+    // Picks mods to copy in: .big files (false) or a folder (true).
+    callback add-mod(bool);
+    callback open-mods();
+    // The active playset's exclude patterns, which the game skips; `exclude-error` says why the
+    // last pattern was refused, and the field keeps it.
+    in property <[string]> excludes;
+    in property <string> exclude-error;
+    callback add-exclude(string);
+    callback remove-exclude(int);
+    // Community mods: the installed catalog items, add-ons and patches under their mod, and the
+    // playset's catalog entries that are no longer installed. `deleting` is the id whose Delete is
+    // asked about, named by `deleting-title`.
+    in property <[WorkbenchRow]> community;
+    in-out property <string> deleting;
+    in-out property <string> deleting-title;
+    callback toggle-catalog(string);
+    callback move-catalog(string, int);
+    callback delete-catalog(string);
+    // The catalog is fetched only when `browse` runs. `catalog-message` reports the last fetch,
+    // install or delete. Empty hides it. `catalog` holds the cards of the open page: the rail
+    // tile's add-ons and patches, or the total conversions of the rail's + page.
+    // `addons-browse` shows what the tile can get on its Add-ons page, in place of what it has.
+    in-out property <bool> addons-browse;
+    in property <[CatalogRow]> catalog;
+    // The rail: the installed total conversions of each game, and the one whose own playset is
+    // active, with its installed add-ons and patches (`installed` means on in that playset).
+    // `play-mod` makes a mod's playset active (game, id), `leave-mod` goes back to the playset
+    // before it, and `open-mod-link` opens the active mod's `moddb` or `discord` page.
+    in property <[RailMod]> zero-hour-mods;
+    in property <[RailMod]> generals-mods;
+    in property <ActiveMod> active-mod;
+    in property <[WorkbenchRow]> mod-addons;
+    callback play-mod(int, string);
+    callback leave-mod();
+    callback open-mod-link(string);
+    in property <string> catalog-message;
+    callback browse();
+    callback install-catalog(int);
+    // Opens a row's `author`, `moddb` or `discord` page in the browser.
+    callback open-link(int, string);
+    // A running install: its line with the percent and the fraction (below 0 unknown). Empty text
+    // means none runs.
+    in property <string> progress-text;
+    in property <float> progress: -1;
+    callback cancel-install();
 }
 
 // Troubleshooting: the diagnostics run, its rows and the repair actions. Written by src/gui/options_ui.rs.
 // The Options view only reads it.
+// How each page shows its items: as a list or as thumbnails (`grid`). The choice lasts while the
+// launcher runs.
+export global Views {
+    in-out property <bool> replays-grid: false;
+    in-out property <bool> maps-grid: true;
+    in-out property <bool> catalog-grid: true;
+    in-out property <bool> installed-grid: false;
+    // A page's view changed, to be saved for the next start.
+    callback changed();
+}
+
 export global Diagnostics {
     // 0 idle, 1 running, 2 finished.
     in property <int> state: 0;
@@ -226,6 +292,8 @@ export global Library {
     in-out property <int> maps-kind;
     in-out property <int> maps-players;
     in-out property <int> maps-sort;
+    // The Maps page shows the map packs on offer instead of the maps.
+    in-out property <bool> maps-browse;
     // The rows of a page before the search and the filters (the count in the header).
     in property <int> replays-total;
     in property <int> maps-total;

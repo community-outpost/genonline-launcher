@@ -12,7 +12,10 @@ import { Chrome, DragArea, TextFocus, TitleBar } from "../components/window.slin
 import { Prefs, Workbench, UpdateBanner } from "../state.slint";
 import { OptionsView } from "options.slint";
 import { LibraryView } from "library.slint";
-import { WorkbenchView } from "workbench.slint";
+import { WorkbenchItem, DeleteConfirm, InstallProgress } from "workbench.slint";
+import { StoreView } from "store.slint";
+import { ModCard } from "modhome.slint";
+import { AddonsPage } from "addons.slint";
 
 // No message is ever cut off, since wrapping text sits in a one-child layout and the notice area scrolls when a message is longer than the panel.
 // `overflow: elide` is used only for values (names and versions in fixed-width boxes), each marked `// value`.
@@ -70,6 +73,8 @@ component HeaderTab inherits Rectangle {
 component RailTile inherits Rectangle {
     in property <image> emblem;
     in property <string> icon;
+    // A mod's tile shows this short mark, smaller than a game's emblem.
+    in property <string> badge;
     in property <string> name;
     in property <string> description;
     in property <bool> current;
@@ -80,7 +85,7 @@ component RailTile inherits Rectangle {
     callback clicked();
     out property <bool> hovered: touch.has-hover;
     width: 72px;
-    height: root.icon == "" ? 52px : 44px;
+    height: root.badge != "" ? 40px : root.icon == "" ? 52px : 44px;
     accessible-role: tab;
     accessible-label: root.name;
     accessible-description: root.description;
@@ -90,14 +95,33 @@ component RailTile inherits Rectangle {
     tile := Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        width: root.icon == "" ? 52px : 44px;
+        width: root.badge != "" ? 36px : root.icon == "" ? 52px : 44px;
         height: self.width;
         border-radius: 4px;
         background: root.current ? Theme.panel-3 : (touch.has-hover && root.enabled ? Theme.surface : transparent);
         opacity: !root.enabled ? 0.45 : 1;
         animate background { duration: Theme.duration-fast; }
         // The emblems are pre-scaled to 72 px with an area filter, so drawing them at 36 px only halves them, see `ui/assets/games/README.md`.
-        if root.icon == "": Image {
+        if root.badge != "": Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 28px;
+            height: 28px;
+            border-radius: 4px;
+            background: root.current ? Theme.tan-14 : Theme.tan-08;
+            border-width: 1px;
+            border-color: root.current ? Theme.tan-ring : Theme.line;
+            Text {
+                text: root.badge;
+                color: root.current ? Theme.tan : Theme.muted;
+                font-size: 12px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                accessible-role: none;
+            }
+        }
+        if root.icon == "" && root.badge == "": Image {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: 36px;
@@ -123,10 +147,10 @@ component RailTile inherits Rectangle {
         }
     }
     if root.current && root.icon == "": Rectangle {
-        x: Locale.start-x((parent.width - 52px) / 2, self.width, parent.width);
+        x: Locale.start-x((parent.width - (root.badge != "" ? 36px : 52px)) / 2, self.width, parent.width);
         y: (parent.height - self.height) / 2;
         width: 3px;
-        height: 32px;
+        height: root.badge != "" ? 20px : 32px;
         border-radius: 3px;
         background: Theme.tan;
     }
@@ -182,18 +206,31 @@ component GameRail inherits Rectangle {
     // Below 0 the Tasks button shows no progress ring.
     in property <float> tasks-progress: -1;
     in property <bool> tasks-open;
+    in property <bool> store-open;
     callback game-selected(int);
+    // A mod's tile: its game and its id.
+    callback mod-selected(int, string);
+    callback store();
     callback options();
     callback tasks();
     // The tooltip shows the hovered tile's name, and it is empty when no tile is hovered.
     private property <bool> generals-hovered: root.generals-offered && generals.hovered;
-    out property <string> tip: zero-hour.hovered ? zero-hour.name
+    // A mod's own playset is active, so its tile is current instead of its game's.
+    private property <bool> playing-mod: Workbench.active-mod.id != "";
+    // The hovered mod tile's name and middle, which its tile reports.
+    private property <string> mod-tip;
+    private property <length> mod-tip-y;
+    out property <string> tip: root.mod-tip != "" ? root.mod-tip
+        : zero-hour.hovered ? zero-hour.name
         : root.generals-hovered ? generals.name
+        : add-tile.visible && add-tile.hovered ? add-tile.name
         : tasks-tile.visible && tasks-tile.hovered ? tasks-tile.name
         : options.hovered ? options.name : "";
     out property <string> tip-detail: "";
-    out property <length> tip-y: zero-hour.hovered ? games.y + zero-hour.y + zero-hour.height / 2
+    out property <length> tip-y: root.mod-tip != "" ? root.mod-tip-y
+        : zero-hour.hovered ? games.y + zero-hour.y + zero-hour.height / 2
         : root.generals-hovered ? games.y + generals.y + generals.height / 2
+        : add-tile.visible && add-tile.hovered ? add-tile.y + add-tile.height / 2
         : tasks-tile.visible && tasks-tile.hovered ? tasks-tile.y + tasks-tile.height / 2
         : options.y + options.height / 2;
     background: Theme.panel;
@@ -229,23 +266,53 @@ component GameRail inherits Rectangle {
             emblem: @image-url("../assets/games/zero-hour.png");
             name: "Zero Hour";
             description: "Command & Conquer Generals Zero Hour";
-            current: root.home && root.game == 0;
+            current: root.home && root.game == 0 && !root.playing-mod;
             clicked => { root.game-selected(0); }
+        }
+        for mod in Workbench.zero-hour-mods: RailTile {
+            badge: mod.badge;
+            name: mod.title;
+            description: @tr("Mod for {}", "Zero Hour");
+            current: root.home && root.game == 0 && Workbench.active-mod.id == mod.id;
+            changed hovered => {
+                if (self.hovered) {
+                    root.mod-tip = mod.title;
+                    root.mod-tip-y = games.y + self.y + self.height / 2;
+                } else if (root.mod-tip == mod.title) {
+                    root.mod-tip = "";
+                }
+            }
+            clicked => { root.mod-selected(0, mod.id); }
         }
         generals := RailTile {
             emblem: @image-url("../assets/games/generals.png");
             name: "Generals";
             description: "Command & Conquer Generals";
-            current: root.home && root.game == 1;
+            current: root.home && root.game == 1 && !root.playing-mod;
             // The Generals tile is last, so hiding it leaves no gap.
             visible: root.generals-offered;
             clicked => { root.game-selected(1); }
+        }
+        for mod in Workbench.generals-mods: RailTile {
+            badge: mod.badge;
+            name: mod.title;
+            description: @tr("Mod for {}", "Generals");
+            current: root.home && root.game == 1 && Workbench.active-mod.id == mod.id;
+            changed hovered => {
+                if (self.hovered) {
+                    root.mod-tip = mod.title;
+                    root.mod-tip-y = games.y + self.y + self.height / 2;
+                } else if (root.mod-tip == mod.title) {
+                    root.mod-tip = "";
+                }
+            }
+            clicked => { root.mod-selected(1, mod.id); }
         }
     }
     // Play's own work shows on its button, so the Tasks tile covers only the other background work.
     tasks-tile := RailTile {
         visible: root.tasks-progress >= 0;
-        y: options.y - 8px - self.height;
+        y: (add-tile.visible ? add-tile.y : options.y) - 8px - self.height;
         icon: "download";
         name: @tr("Tasks");
         description: @tr("Downloads and installs in progress");
@@ -253,12 +320,22 @@ component GameRail inherits Rectangle {
         ring: root.tasks-progress;
         clicked => { root.tasks(); }
     }
+    // Adding a total conversion adds a tile to the rail, so its button sits in the rail too.
+    add-tile := RailTile {
+        visible: Workbench.mods-offered;
+        y: options.y - 8px - self.height;
+        icon: "plus";
+        name: @tr("Add a mod");
+        description: @tr("Total conversions for Generals and Zero Hour");
+        current: root.store-open;
+        clicked => { root.store(); }
+    }
     options := RailTile {
         y: parent.height - 12px - self.height;
         icon: "settings";
         name: @tr("Options");
         description: @tr("Settings for Generals and Zero Hour");
-        current: !root.home;
+        current: !root.home && !root.store-open;
         enabled: root.options-enabled;
         clicked => { root.options(); }
     }
@@ -464,8 +541,8 @@ component NoteLine inherits VerticalLayout {
     }
 }
 
-// The patch notes as a card: the newest note of the website's feed (title, date, intro and the
-// changes by section, scrolling when it is taller than the column), or, while the feed is not
+// The patch notes as a card: the newest note of the website's feed (title, date, intro and its
+// first changes by section, scrolling only in a window too short for them), or, while the feed is not
 // loaded, a timeline with the release the notes describe. Both end with a link to all of them. It
 // is the card of the home's start column, under the live pill.
 component NotesCard inherits Rectangle {
@@ -475,7 +552,8 @@ component NotesCard inherits Rectangle {
     // The card takes at most the height left in the column.
     in property <length> limit;
     callback clicked();
-    height: min(root.limit, column.preferred-height);
+    // A feed note ends level with Play, so the two columns share a bottom line.
+    height: root.note.url != "" ? root.limit : min(root.limit, column.preferred-height);
     border-radius: 4px;
     background: Theme.panel.with-alpha(0.92);
     border-width: 1px;
@@ -494,13 +572,18 @@ component NotesCard inherits Rectangle {
         if root.note.url != "": Rectangle {
             // The scroller takes what is left of the card, up to the height of the whole note.
             preferred-height: body.preferred-height;
+            // The bar's strip reaches 8 px into the card's padding, as page bars sit in the margin,
+            // so the notes keep most of the card's width.
             flick := Flickable {
                 mouse-drag-pan-enabled: false;
-                width: parent.width;
+                x: Locale.rtl ? -8px : 0px;
+                width: parent.width + 8px;
                 height: parent.height;
                 content-width: self.width;
                 content-height: max(body.preferred-height, self.height);
                 body := VerticalLayout {
+                    // Pinned to the top: an element not placed by a layout is centred otherwise.
+                    y: 0px;
                     x: Locale.rtl ? Scrolling.strip : 0px;
                     width: flick.content-width - Scrolling.strip;
                     height: self.preferred-height;
@@ -538,9 +621,9 @@ component NotesCard inherits Rectangle {
                 }
             }
             ScrollBar {
-                area-x: 0px;
+                area-x: flick.x;
                 area-y: 0px;
-                area-width: parent.width;
+                area-width: flick.width;
                 area-height: parent.height;
                 visible-height: flick.height;
                 content-height: flick.content-height;
@@ -610,7 +693,9 @@ component HomePanel inherits Rectangle {
     private property <length> notes-y: 92px;
     // The content ends above the bottom edge of the hero.
     in property <length> bottom-limit;
-    // The game name is a product name and is not translated.
+    // A mod's own playset shows the mod in place of the game.
+    private property <bool> playing-mod: Workbench.active-mod.id != "";
+    // The game name is a product name and is not translated, and so is a mod's name.
     VerticalLayout {
         x: Locale.start-x(root.gutter, self.width, parent.width);
         y: 28px;
@@ -618,13 +703,23 @@ component HomePanel inherits Rectangle {
         height: 44px;
         alignment: center;
         Text {
-            text: root.game == 0 ? "ZERO HOUR" : "GENERALS";
+            text: root.playing-mod ? Workbench.active-mod.title.to-uppercase()
+                : root.game == 0 ? "ZERO HOUR" : "GENERALS";
             color: Theme.text;
             font-size: 38px;
             font-weight: 700;
             letter-spacing: Theme.tracking(0.8px);
             horizontal-alignment: Locale.start;
+            // value: the game's or the mod's name
+            overflow: elide;
         }
+    }
+    if root.playing-mod: ModCard {
+        x: Locale.start-x(root.gutter, self.width, parent.width);
+        y: root.notes-y;
+        width: root.inner;
+        limit: max(0px, root.bottom-limit - self.y);
+        game-name: root.game == 0 ? "Zero Hour" : "Generals";
     }
     if !root.supported: Text {
         x: Locale.start-x(root.gutter, self.width, parent.width);
@@ -662,7 +757,8 @@ component HomePanel inherits Rectangle {
             }
         }
     }
-    if (root.notes-visible || root.feed-note.url != "") && root.supported: NotesCard {
+    private property <bool> has-notes: root.notes-visible || root.feed-note.url != "";
+    if root.has-notes && root.supported && !root.playing-mod: NotesCard {
         x: Locale.start-x(root.gutter, self.width, parent.width);
         y: root.notes-y;
         width: root.inner;
@@ -693,6 +789,7 @@ component FlaskBadge inherits Rectangle {
     }
 }
 
+// The game version dropdown over Play: the channel and its release, which opens the client menu.
 component ClientSelector inherits Rectangle {
     in property <image> emblem;
     in property <string> name;
@@ -703,14 +800,14 @@ component ClientSelector inherits Rectangle {
     in property <bool> open;
     callback clicked();
     private property <bool> lit: root.enabled && (touch.has-hover || root.open);
-    height: 36px;
+    height: 32px;
     border-radius: 4px;
     background: root.lit ? Theme.panel-3.with-alpha(0.92) : Theme.ground.with-alpha(0.88);
     border-width: 1px;
     border-color: root.open ? Theme.tan-ring : Theme.line;
     accessible-role: button;
-    accessible-label: @tr("Game client");
-    accessible-value: root.name + " " + root.version;
+    accessible-label: @tr("Game version");
+    accessible-value: root.name + " \u{00B7} " + root.version;
     accessible-enabled: root.enabled;
     accessible-expanded: root.open;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
@@ -718,39 +815,49 @@ component ClientSelector inherits Rectangle {
     Image {
         x: Locale.start-x(10px, self.width, parent.width);
         y: (parent.height - self.height) / 2;
-        width: 22px;
-        height: 22px;
+        width: 20px;
+        height: 20px;
         source: root.emblem;
         image-fit: contain;
         accessible-role: none;
     }
     if root.test: FlaskBadge {
-        x: Locale.start-x(10px + 22px - 11px, self.width, parent.width);
-        y: (parent.height - 22px) / 2 + 22px - 11px;
+        x: Locale.start-x(10px + 20px - 10px, self.width, parent.width);
+        y: (parent.height - 20px) / 2 + 20px - 10px;
         size: 12px;
     }
-    HorizontalLayout {
-        x: Locale.start-x(42px, self.width, parent.width);
-        width: parent.width - 42px - 34px;
-        spacing: 8px;
-        Text {
-            text: root.name;
-            color: root.test ? Theme.tan : Theme.text;
-            font-size: 14px;
-            font-weight: 700;
-            vertical-alignment: center;
-            horizontal-stretch: 0;
-        }
-        Text {
-            text: root.version;
-            color: Theme.muted;
-            font-size: 12px;
-            vertical-alignment: center;
-            horizontal-alignment: Locale.start;
-            horizontal-stretch: 1;
-            // value
-            overflow: elide;
-        }
+    // Placed one by one from the start edge, so the channel leads in right-to-left languages too.
+    channel := Text {
+        x: Locale.start-x(40px, self.width, parent.width);
+        width: self.preferred-width;
+        height: parent.height;
+        text: root.name;
+        color: root.test ? Theme.tan : Theme.text;
+        font-size: 14px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+    dot := Text {
+        x: Locale.start-x(40px + channel.width + 6px, self.width, parent.width);
+        width: self.preferred-width;
+        height: parent.height;
+        text: "\u{00B7}";
+        color: Theme.muted;
+        font-size: 14px;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+    Text {
+        x: Locale.start-x(40px + channel.width + dot.width + 12px, self.width, parent.width);
+        width: max(0px, parent.width - 40px - channel.width - dot.width - 12px - 34px);
+        height: parent.height;
+        text: root.version;
+        color: Theme.muted;
+        font-size: 12px;
+        vertical-alignment: center;
+        horizontal-alignment: Locale.start;
+        // value
+        overflow: elide;
     }
     if root.enabled: Icon {
         x: Locale.end-x(14px, self.width, parent.width);
@@ -1244,6 +1351,8 @@ export component LauncherScreen inherits FocusScope {
     in property <string> play-style: "play";
     in property <bool> play-spinner;
     in property <string> status-line;
+    // Your mods change the game data: a quiet note under the status line. Empty hides it.
+    in property <string> mods-note;
     // The status tone is `muted`, `tan` or `danger`.
     in property <string> status-tone: "muted";
     in property <string> status-link-text;
@@ -1252,7 +1361,6 @@ export component LauncherScreen inherits FocusScope {
     in property <bool> generals-offered: true;
     // The patch notes tab and home card are hidden when this is off, whatever the state.
     in property <bool> patch-notes-enabled: false;
-    in property <string> workbench-tab;
     in property <bool> patch-notes-available;
     in property <string> patch-notes-release;
     in property <FeedNote> feed-note;
@@ -1286,9 +1394,6 @@ export component LauncherScreen inherits FocusScope {
         if (root.launcher-view == 1) {
             root.options-opened();
         }
-        if (root.launcher-view == 4) {
-            Workbench.opened();
-        }
     }
     capture-key-pressed(event) => {
         if (event.text != Key.Escape || root.launcher-view != 1) {
@@ -1309,8 +1414,12 @@ export component LauncherScreen inherits FocusScope {
 
     private property <length> gutter: 32px;
     private property <bool> home: root.launcher-view == 0;
-    // Options is not one of the page views, so the page tabs are hidden there.
-    private property <bool> pages: root.launcher-view != 1;
+    // Options and the rail's + page are not pages of a tile, so the page tabs are hidden there.
+    private property <bool> pages: root.launcher-view != 1 && root.launcher-view != 5;
+    private property <bool> addons-view: root.launcher-view == 6;
+    // The rail tile's name: the mod's, or the game's. Both are product names and not translated.
+    private property <string> tile-name: Workbench.active-mod.id != "" ? Workbench.active-mod.title
+        : root.game == 0 ? "Zero Hour" : "Generals";
     private property <length> rail-width: 72px;
     private property <length> content-x: Locale.rtl ? 0px : root.rail-width;
     private property <length> content-width: root.width - root.rail-width;
@@ -1320,7 +1429,9 @@ export component LauncherScreen inherits FocusScope {
     private property <length> top-height: root.bar-height + banner.height;
     // Right to left, the window controls stay top-right, so the rail starts under the title bar there.
     private property <bool> side-bar: !Locale.rtl;
-    private property <length> panel-width: 412px;
+    // The home's start column grows with the window, up to a readable line length, and the hero
+    // (the radar and Play, drawn at one size) centres in what is left.
+    private property <length> panel-width: max(412px, min(680px, root.content-width * 0.42));
     in-out property <bool> channel-menu-open;
 
     Rectangle {
@@ -1365,18 +1476,11 @@ export component LauncherScreen inherits FocusScope {
                 accessible-role: tab-list;
                 accessible-label: @tr("Pages");
                 play-tab := HeaderTab {
-                    text: @tr("Play");
+                    text: @tr("Home");
                     icon: "radar";
                     current: root.home;
                     bar: false;
                     clicked => { root.go-home(); }
-                }
-                replays-tab := HeaderTab {
-                    text: @tr("Replays");
-                    icon: "replays";
-                    current: root.launcher-view == 2;
-                    bar: false;
-                    clicked => { root.launcher-view = 2; }
                 }
                 maps-tab := HeaderTab {
                     text: @tr("Maps");
@@ -1385,24 +1489,30 @@ export component LauncherScreen inherits FocusScope {
                     bar: false;
                     clicked => { root.launcher-view = 3; }
                 }
-                // The slot stays in the tree, so the bar can follow it while the tab is hidden.
-                workbench-slot := HorizontalLayout {
-                    if root.workbench-tab != "": HeaderTab {
-                        text: root.workbench-tab;
-                        icon: "content";
-                        current: root.launcher-view == 4;
-                        bar: false;
-                        clicked => { root.launcher-view = 4; }
-                    }
+                replays-tab := HeaderTab {
+                    text: @tr("Replays");
+                    icon: "replays";
+                    current: root.launcher-view == 2;
+                    bar: false;
+                    clicked => { root.launcher-view = 2; }
+                }
+                addons-tab := HeaderTab {
+                    text: @tr("Add-ons");
+                    icon: "content";
+                    current: root.addons-view;
+                    bar: false;
+                    clicked => { root.launcher-view = 6; }
                 }
             }
             Rectangle {
                 property <length> tab-x: root.launcher-view == 2 ? replays-tab.x
                     : root.launcher-view == 3 ? maps-tab.x
-                    : root.launcher-view == 4 ? workbench-slot.x : play-tab.x;
+                    : root.addons-view ? addons-tab.x
+                    : play-tab.x;
                 property <length> tab-width: root.launcher-view == 2 ? replays-tab.width
                     : root.launcher-view == 3 ? maps-tab.width
-                    : root.launcher-view == 4 ? workbench-slot.width : play-tab.width;
+                    : root.addons-view ? addons-tab.width
+                    : play-tab.width;
                 x: self.tab-x + 12px;
                 y: parent.height - 2px;
                 width: self.tab-width - 24px;
@@ -1483,9 +1593,22 @@ export component LauncherScreen inherits FocusScope {
         generals-offered: root.generals-offered;
         tasks-progress: root.tasks-progress;
         tasks-open: root.tasks-open;
+        store-open: root.launcher-view == 5;
+        store => {
+            root.channel-menu-open = false;
+            root.launcher-view = 5;
+        }
         game-selected(index) => {
             root.channel-menu-open = false;
+            if (Workbench.active-mod.id != "") {
+                Workbench.leave-mod();
+            }
             root.game = index;
+            root.go-home();
+        }
+        mod-selected(game, id) => {
+            root.channel-menu-open = false;
+            Workbench.play-mod(game, id);
             root.go-home();
         }
         // Options closes again to the view it was opened from.
@@ -1519,10 +1642,15 @@ export component LauncherScreen inherits FocusScope {
         property <length> line-block: root.supported && root.status-line != ""
             ? m-wrap.preferred-height
                 + (root.status-link-text != "" && !self.link-inline ? 2px + m-line.preferred-height : 0px)
+                + (root.mods-note != "" ? 2px + m-note.preferred-height : 0px)
             : 0px;
         property <length> cta-y: self.height - max(80px, 10px + self.line-block + 16px) - 52px;
-        // Bottom up: status line, Play, the client picker, then the radar van with its nameplate.
-        property <length> pill-y: self.cta-y - 8px - 36px - 12px - Theme.pill-height;
+        // Bottom up: status line, Play, the game version dropdown under its label, the playset line,
+        // then the radar van with its nameplate.
+        property <length> version-y: self.cta-y - 8px - 32px;
+        property <length> version-label-y: self.version-y - 2px - 18px;
+        property <length> playset-y: self.version-label-y - 8px - 20px;
+        property <length> pill-y: self.playset-y - 12px - Theme.pill-height;
         // The key art is darkened behind the column, so its text reads.
         Image {
             width: parent.width;
@@ -1553,9 +1681,11 @@ export component LauncherScreen inherits FocusScope {
             width: RadarArt.width;
             x: parent.area-x + (parent.area-width - self.width) / 2;
             // The van's shadow ends 64/560 of the width below the centre and keeps 10 px above the
-            // picker (the plate covers the shadow instead); the radar rises past the top edge in short windows.
-            y: min(16px, (parent.note-plate ? parent.pill-y - self.width * 50 / 560
-                : parent.cta-y - 8px - 36px - 10px - self.width * 64 / 560) - self.width / 2);
+            // playset line (the plate covers the shadow instead); the radar rises past the top edge in short
+            // windows, and in tall ones it sits halfway between the top and that place, near Play.
+            property <length> above-play: (parent.note-plate ? parent.pill-y - self.width * 50 / 560
+                : parent.playset-y - 10px - self.width * 64 / 560) - self.width / 2;
+            y: min(self.above-play, max(16px, (self.above-play + 16px) / 2));
             lobbies: root.has-stats && root.supported ? min(root.lobbies, 5) : 0;
         }
         if hero.note-plate: LivePill {
@@ -1587,9 +1717,20 @@ export component LauncherScreen inherits FocusScope {
             Text { text: root.lobbies-text; color: Theme.pill-value; font-size: 22px; font-weight: 700; horizontal-alignment: left; }
             Text { text: @tr("open lobby" | "open lobbies" % root.lobbies); color: Theme.pill-text; font-size: 12px; horizontal-alignment: left; }
         }
+        if root.supported: Text {
+            x: parent.cta-x;
+            y: parent.version-label-y;
+            width: parent.cta-width;
+            height: 18px;
+            text: @tr("Game version");
+            color: Theme.muted;
+            font-size: 12px;
+            vertical-alignment: center;
+            horizontal-alignment: Locale.start;
+        }
         if root.supported: ClientSelector {
             x: parent.cta-x;
-            y: parent.cta-y - 8px - self.height;
+            y: parent.version-y;
             width: parent.cta-width;
             emblem: root.game == 0 ? @image-url("../assets/games/zero-hour.png") : @image-url("../assets/games/generals.png");
             name: root.channel == 1 ? @tr("Test") : @tr("Live");
@@ -1639,6 +1780,13 @@ export component LauncherScreen inherits FocusScope {
             wrap: word-wrap;
             font-size: 13px;
         }
+        m-note := Text {
+            visible: false;
+            width: parent.cta-width;
+            text: root.mods-note;
+            wrap: word-wrap;
+            font-size: 12px;
+        }
         property <bool> link-inline: m-line.preferred-width <= self.cta-width;
         if root.supported && root.status-line != "": VerticalLayout {
             x: parent.cta-x;
@@ -1676,6 +1824,15 @@ export component LauncherScreen inherits FocusScope {
                     clicked => { root.status-link(); }
                 }
             }
+            // A note, not a block: Play stays as it is.
+            if root.mods-note != "": Text {
+                text: root.mods-note;
+                wrap: word-wrap;
+                color: Theme.tan;
+                opacity: 0.85;
+                font-size: 12px;
+                horizontal-alignment: center;
+            }
         }
         panel := HomePanel {
             x: Locale.start-x(0px, self.width, parent.width);
@@ -1685,7 +1842,8 @@ export component LauncherScreen inherits FocusScope {
             notes-visible: root.patch-notes-enabled && root.patch-notes-available;
             notes-release: root.patch-notes-release;
             feed-note: root.feed-note;
-            bottom-limit: parent.height - 24px;
+            // The bottom of Play: the cards of the start column end there.
+            bottom-limit: hero.cta-y + 52px;
             game: root.game;
             supported: root.supported;
             play-zero-hour => { root.game = 0; }
@@ -1698,7 +1856,7 @@ export component LauncherScreen inherits FocusScope {
         }
         if root.channel-menu-open && root.has-test-client && root.supported: ClientMenu {
             x: parent.cta-x;
-            y: parent.cta-y - 8px - 36px - 6px - self.height;
+            y: parent.version-y - 6px - self.height;
             emblem: root.game == 0 ? @image-url("../assets/games/zero-hour.png") : @image-url("../assets/games/generals.png");
             channel: root.channel;
             versions: [root.release-text, root.test-release-text];
@@ -1733,11 +1891,29 @@ export component LauncherScreen inherits FocusScope {
         page: 1;
     }
 
-    if root.launcher-view == 4: WorkbenchView {
+
+    if root.launcher-view == 5: StoreView {
         x: root.content-x;
         width: root.content-width;
         y: root.top-height;
         height: root.height - root.top-height;
+        game: root.game;
+        generals-offered: root.generals-offered;
+        // The + page lists the total conversions of the rail game; picking the other game
+        // leaves a mod being played, as its tile would.
+        game-picked(index) => {
+            if (Workbench.active-mod.id != "") {
+                Workbench.leave-mod();
+            }
+            root.game = index;
+        }
+    }
+    if root.launcher-view == 6: AddonsPage {
+        x: root.content-x;
+        width: root.content-width;
+        y: root.top-height;
+        height: root.height - root.top-height;
+        tile-name: root.tile-name;
     }
 
     if root.launcher-view == 1: OptionsView {

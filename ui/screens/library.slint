@@ -1,10 +1,13 @@
 import { Theme } from "../theme.slint";
+import { GoButton } from "../components/button.slint";
 import { Locale } from "../locale.slint";
 import { IconLabel } from "../components/iconlabel.slint";
 import { Icon } from "../components/icon.slint";
 import { KeyFocus } from "../components/focus.slint";
 import { LibraryRow } from "../types.slint";
-import { Library } from "../state.slint";
+import { Library, Views, Workbench } from "../state.slint";
+import { WorkbenchItem } from "workbench.slint";
+import { ViewToggle, Segmented } from "../components/nav.slint";
 import { Autoscroller } from "../components/autoscroll.slint";
 import { ScrollBar, Scrolling } from "../components/scrollbar.slint";
 import { Field, Select, Checkbox } from "../components/field.slint";
@@ -99,7 +102,15 @@ component LibraryItem inherits Rectangle {
             color: Theme.muted;
             font-size: 13px;
             horizontal-alignment: Locale.start;
-            // value: the players, the map and the date
+            // value: the players and the map, or a map's players and size
+            overflow: elide;
+        }
+        if root.item.facts != "": Text {
+            text: root.item.facts;
+            color: Theme.muted;
+            font-size: 13px;
+            horizontal-alignment: Locale.start;
+            // value: a replay's date, length and end, or when a map was added
             overflow: elide;
         }
     }
@@ -139,30 +150,166 @@ component LibraryItem inherits Rectangle {
     }
 }
 
+// One map or replay as a thumbnail: its preview, its name and what it is, and on its bottom line,
+// as in a list row, where it comes from, Play for a replay this client can play and Delete where
+// the row offers it. Every card of the grid has the width the grid gives it.
+component MapCard inherits Rectangle {
+    in property <LibraryRow> item;
+    in property <length> card-width;
+    callback play();
+    callback delete();
+    min-width: root.card-width;
+    max-width: root.card-width;
+    // Map previews are mostly square, so the preview area is too, for a replay's map as well; one
+    // without a preview keeps the square, so the cards of a row line up.
+    private property <length> preview-height: root.card-width;
+    // Every card has the same info area, so the names and the buttons line up across a grid row.
+    height: root.preview-height + 116px;
+    border-radius: Theme.radius-md;
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.line;
+    clip: true;
+    accessible-role: list-item;
+    accessible-label: root.item.title;
+    accessible-description: root.item.detail + " " + root.item.note;
+    Rectangle {
+        y: 0px;
+        height: root.preview-height;
+        background: Theme.panel-3;
+        // The preview fills the square; one that is not square keeps its shape.
+        if root.item.has-preview: Image {
+            width: parent.width;
+            height: parent.height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: root.item.preview;
+            image-fit: contain;
+            image-rendering: smooth;
+        }
+        if !root.item.has-preview: Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            name: root.item.is-replay ? "replays" : "maps";
+            size: 28px;
+            tint: Theme.muted;
+        }
+    }
+    VerticalLayout {
+        x: 12px;
+        y: root.preview-height + 10px;
+        width: parent.width - 24px;
+        height: self.preferred-height;
+        spacing: 2px;
+        Text {
+            text: root.item.title;
+            color: Theme.text;
+            font-size: 14px;
+            font-weight: 700;
+            horizontal-alignment: Locale.start;
+            // value: a map name
+            overflow: elide;
+        }
+        Text {
+            text: root.item.detail;
+            color: Theme.muted;
+            font-size: 12px;
+            horizontal-alignment: Locale.start;
+            // value: the players and the size, or a replay's players and map
+            overflow: elide;
+        }
+        if root.item.facts != "": Text {
+            text: root.item.facts;
+            color: Theme.muted;
+            font-size: 12px;
+            horizontal-alignment: Locale.start;
+            // value: a replay's date, length and end, or when a map was added
+            overflow: elide;
+        }
+    }
+    // The bottom line, as in a list row: where it comes from at the start, the actions at the end.
+    actions := HorizontalLayout {
+        x: Locale.end-x(12px, self.width, parent.width);
+        y: parent.height - 12px - 30px;
+        width: self.preferred-width;
+        height: 30px;
+        spacing: 8px;
+        if root.item.is-replay && root.item.can-play: RowAction {
+            text: @tr("Play");
+            icon: "play";
+            strong: true;
+            enabled: Library.play-enabled;
+            clicked => { root.play(); }
+        }
+        if root.item.can-delete: RowAction {
+            text: @tr("Delete");
+            clicked => { root.delete(); }
+        }
+    }
+    // A replay's Play already says it plays here, and the card has no room for both.
+    if root.item.note != "" && !(root.item.is-replay && root.item.can-play): Text {
+        x: Locale.start-x(12px, self.width, parent.width);
+        y: parent.height - 12px - 30px;
+        width: parent.width - 24px - actions.width - (actions.width > 0px ? 8px : 0px);
+        height: 30px;
+        text: root.item.note;
+        color: root.item.tone == "green" ? Theme.green : root.item.tone == "tan" ? Theme.tan : Theme.muted;
+        font-size: 12px;
+        horizontal-alignment: Locale.start;
+        vertical-alignment: center;
+        // value: where the map comes from
+        overflow: elide;
+    }
+}
+
 // Rust fills `Library` when the page is opened.
 export component LibraryView inherits Rectangle {
     in property <int> page;
     private property <[LibraryRow]> rows: root.page == 0 ? Library.replays : Library.maps;
     private property <int> state: root.page == 0 ? Library.replays-state : Library.maps-state;
     private property <string> folder: root.page == 0 ? Library.replays-folder : Library.maps-folder;
+    // Thumbnails or a list, chosen per page.
+    private property <bool> grid: root.page == 0 ? Views.replays-grid : Views.maps-grid;
+    // The content column: at most Theme.page-max-width, centred.
+    private property <length> margin: Theme.page-margin(root.width);
     private property <int> total: root.page == 0 ? Library.replays-total : Library.maps-total;
+    // Maps shows the map packs instead of the maps, and the header keeps only its switch.
+    private property <bool> browsing: root.page == 1 && Library.maps-browse;
+    // The Maps and Map packs switch sits at the end, where the Add-ons page has its switch.
+    private property <length> switch-width: root.page == 1 ? browse.width + 8px : 0px;
     // The row that a Delete asks about, where -1 means none.
     in-out property <int> confirm: -1;
     private property <bool> asking: Library.question != "";
     private property <bool> bar: root.asking || root.confirm >= 0 || Library.message != "";
+    // The thumbnails take as few columns as keep a card at most 280 px wide, so a wider window
+    // shows more columns.
+    private property <length> grid-width: list.width - Scrolling.strip;
+    private property <length> card-width: (root.grid-width - (root.columns - 1) * 12px) / root.columns;
+    // Maps take narrower cards, at most 220 px, since their square previews make them tall.
+    private property <int> columns: max(1, Math.ceil((root.grid-width + 12px) / (root.page == 1 ? 232px : 292px)));
     background: Theme.ground;
     // Input is accepted at once while the view fades in.
     opacity: 0;
     init => {
         self.opacity = 1;
         Library.opened(root.page);
+        if (root.page == 1) {
+            Workbench.opened();
+        }
     }
     animate opacity { duration: Theme.duration-medium-min; easing: ease-out; }
 
+    // A new search, filter or order starts the list at the top: kept scrolled far down, a shorter
+    // result would leave the view past its end.
+    function refilter(page: int) {
+        list.viewport-y = 0;
+        Library.filter(page);
+    }
+
     header := Rectangle {
-        x: 32px;
+        x: root.margin;
         y: 24px;
-        width: parent.width - 64px;
+        width: parent.width - 2 * root.margin;
         height: 40px;
         Text {
             x: Locale.start-x(0px, self.width, parent.width);
@@ -173,8 +320,9 @@ export component LibraryView inherits Rectangle {
             font-weight: 700;
         }
         Text {
-            x: Locale.end-x(open.width + add.width + 24px, self.width, parent.width);
+            x: Locale.end-x(root.switch-width + open.width + add.width + view.width + 32px, self.width, parent.width);
             y: (parent.height - self.height) / 2;
+            visible: !root.browsing;
             text: root.state == 1 ? @tr("Loading…")
                 : root.rows.length != root.total ? @tr("{} of {}", root.rows.length, root.total)
                 : root.page == 0 ? @tr("{n} replay" | "{n} replays" % root.rows.length)
@@ -182,129 +330,127 @@ export component LibraryView inherits Rectangle {
             color: Theme.muted;
             font-size: 13px;
         }
-        add := Rectangle {
-            x: Locale.end-x(open.width + 8px, self.width, parent.width);
+        view := ViewToggle {
+            x: Locale.end-x(root.switch-width + open.width + add.width + 16px, self.width, parent.width);
             y: (parent.height - self.height) / 2;
-            width: add-label.preferred-width + 28px;
-            height: 30px;
-            border-radius: 4px;
-            border-width: 1.5px;
-            border-color: add-touch.has-hover ? Theme.tan : Theme.tan-ring;
-            background: add-touch.has-hover ? Theme.tan-10 : transparent;
-            accessible-role: button;
-            accessible-label: root.page == 0 ? @tr("Add replays") : @tr("Add maps");
-            accessible-action-default => { Library.add(root.page); }
-            animate background, border-color { duration: Theme.duration-fast; }
-            add-label := IconLabel {
-                icon: "download";
-                tint: Theme.tan;
-                text: @tr("Add");
-                font-size: 14px;
-                font-weight: 700;
-            }
-            add-touch := TouchArea {
-                mouse-cursor: pointer;
-                clicked => { Library.add(root.page); }
+            visible: !root.browsing;
+            grid: root.grid;
+            picked(grid) => {
+                if (root.page == 0) {
+                    Views.replays-grid = grid;
+                } else {
+                    Views.maps-grid = grid;
+                }
+                Views.changed();
             }
         }
-        open := Rectangle {
+        add := GoButton {
+            x: Locale.end-x(root.switch-width + open.width + 8px, self.width, parent.width);
+            y: (parent.height - self.height) / 2;
+            visible: !root.browsing;
+            width: self.preferred-width;
+            compact: true;
+            kind: "outline";
+            icon: "download";
+            text: @tr("Import");
+            accessible-label: root.page == 0 ? @tr("Import replays") : @tr("Import maps");
+            clicked => { Library.add(root.page); }
+        }
+        open := GoButton {
+            x: Locale.end-x(root.switch-width, self.width, parent.width);
+            y: (parent.height - self.height) / 2;
+            // Hidden, it takes no room, so the buttons before it close up.
+            width: self.visible ? self.preferred-width : -8px;
+            visible: root.folder != "" && !root.browsing;
+            compact: true;
+            kind: "outline";
+            icon: "folder-open";
+            text: @tr("Open folder");
+            clicked => { Library.open-folder(root.page); }
+        }
+        browse := Segmented {
             x: Locale.end-x(0px, self.width, parent.width);
             y: (parent.height - self.height) / 2;
-            width: open-label.preferred-width + 28px;
-            height: 30px;
-            border-radius: 4px;
-            border-width: 1.5px;
-            border-color: open-touch.has-hover ? Theme.tan : Theme.tan-ring;
-            background: open-touch.has-hover ? Theme.tan-10 : transparent;
-            visible: root.folder != "";
-            accessible-role: button;
-            accessible-label: @tr("Open folder");
-            accessible-action-default => { Library.open-folder(root.page); }
-            animate background, border-color { duration: Theme.duration-fast; }
-            open-label := IconLabel {
-                icon: "folder-open";
-                tint: Theme.tan;
-                text: @tr("Open folder");
-                font-size: 14px;
-                font-weight: 700;
-            }
-            open-touch := TouchArea {
-                mouse-cursor: pointer;
-                clicked => { Library.open-folder(root.page); }
-            }
+            width: root.page == 1 ? self.preferred-width : 0px;
+            visible: root.page == 1;
+            options: [@tr("Maps"), @tr("Map packs")];
+            controlled: true;
+            index: Library.maps-browse ? 1 : 0;
+            selected(index) => { Library.maps-browse = index == 1; }
         }
     }
 
     tools := HorizontalLayout {
-        x: 32px;
+        visible: !root.browsing;
+        x: root.margin;
         y: header.y + header.height + 8px;
-        width: parent.width - 64px;
+        width: parent.width - 2 * root.margin;
         height: 32px;
         spacing: 8px;
         if root.page == 0: Field {
             height: 32px;
             placeholder: @tr("Search name, player or map");
             text <=> Library.replays-search;
-            changed text => { Library.filter(0); }
+            changed text => { root.refilter(0); }
         }
         if root.page == 0: Select {
             width: 150px;
             compact: true;
             options: [@tr("Any time"), @tr("Last 7 days"), @tr("Last 30 days")];
             index <=> Library.replays-period;
-            selected => { Library.filter(0); }
+            selected => { root.refilter(0); }
         }
         if root.page == 0: Select {
             width: 150px;
             compact: true;
             options: [@tr("Newest first"), @tr("Oldest first")];
             index <=> Library.replays-sort;
-            selected => { Library.filter(0); }
+            selected => { root.refilter(0); }
         }
         if root.page == 0: Select {
             width: 150px;
             compact: true;
-            options: [@tr("Any client"), @tr("Plays here")];
+            options: [@tr("Any version"), @tr("Plays here")];
             index: Library.replays-playable ? 1 : 0;
             controlled: true;
             selected(i) => {
                 Library.replays-playable = i == 1;
-                Library.filter(0);
+                root.refilter(0);
             }
         }
         if root.page == 1: Field {
             height: 32px;
             placeholder: @tr("Search maps");
             text <=> Library.maps-search;
-            changed text => { Library.filter(1); }
+            changed text => { root.refilter(1); }
         }
         if root.page == 1: Select {
             width: 150px;
             compact: true;
             options: [@tr("All maps"), @tr("Official"), @tr("Custom")];
             index <=> Library.maps-kind;
-            selected => { Library.filter(1); }
+            selected => { root.refilter(1); }
         }
         if root.page == 1: Select {
             width: 150px;
             compact: true;
             options: [@tr("Any players"), "2", "3", "4", "5", "6", "7", "8"];
             index <=> Library.maps-players;
-            selected => { Library.filter(1); }
+            selected => { root.refilter(1); }
         }
         if root.page == 1: Select {
             width: 150px;
             compact: true;
             options: [@tr("By name"), @tr("Most players")];
             index <=> Library.maps-sort;
-            selected => { Library.filter(1); }
+            selected => { root.refilter(1); }
         }
     }
 
-    if root.state == 2 && root.rows.length == 0: Text {
-        x: 32px;
+    if root.state == 2 && root.rows.length == 0 && !root.browsing: Text {
+        x: root.margin;
         y: tools.y + tools.height + 24px;
-        width: parent.width - 64px;
+        width: parent.width - 2 * root.margin;
         text: root.total > 0 ? @tr("Nothing matches the search and the filters.")
             : root.page == 0 ? @tr("No replays yet. The game saves one after every match.")
             : @tr("No maps found.");
@@ -314,26 +460,82 @@ export component LibraryView inherits Rectangle {
         wrap: word-wrap;
     }
 
+    // Every map pack: the ones the playset loads, then the ones on offer it leaves off. A switch
+    // turns one on or off.
+    if root.browsing: VerticalLayout {
+        x: root.margin;
+        y: header.y + header.height + 12px;
+        width: parent.width - 2 * root.margin;
+        height: self.preferred-height;
+        for row in Workbench.map-packs: WorkbenchItem {
+            item: row;
+            last: false;
+        }
+        for row in Workbench.map-offers: WorkbenchItem {
+            item: row;
+            last: false;
+        }
+        if Workbench.map-packs.length + Workbench.map-offers.length == 0: Text {
+            text: @tr("No map packs are on offer yet.");
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+    }
+
     list := Flickable {
+        visible: !root.browsing;
         mouse-drag-pan-enabled: false;
         // The bar strip reaches into the end margin, so the rows end 32 px from the window edge.
-        x: Locale.rtl ? 32px - Scrolling.strip : 32px;
+        x: Locale.rtl ? root.margin - Scrolling.strip : root.margin;
         y: tools.y + tools.height + 12px;
-        width: parent.width - 64px + Scrolling.strip;
+        width: parent.width - 2 * root.margin + Scrolling.strip;
         height: parent.height - self.y - 16px - (root.bar ? 56px : 0px);
         content-width: self.width;
         content-height: column.preferred-height;
+        // A list of rows, or a grid of thumbnails that fills the width of the window. The
+        // direction is fixed in each branch, since one bound to the language makes a binding loop.
         column := VerticalLayout {
             width: list.width - Scrolling.strip;
             x: Locale.rtl ? Scrolling.strip : 0px;
-            for row[index] in root.rows: LibraryItem {
-                item: row;
-                last: index == root.rows.length - 1;
-                play => {
-                    root.confirm = -1;
-                    Library.play(index);
+            if !root.grid: VerticalLayout {
+                for row[index] in root.rows: LibraryItem {
+                    item: row;
+                    last: index == root.rows.length - 1;
+                    play => {
+                        root.confirm = -1;
+                        Library.play(index);
+                    }
+                    delete => { root.confirm = index; }
                 }
-                delete => { root.confirm = index; }
+            }
+            if root.grid && !Locale.rtl: FlexboxLayout {
+                spacing: 12px;
+                alignment: start;
+                for row[index] in root.rows: MapCard {
+                    item: row;
+                    card-width: root.card-width;
+                    play => {
+                        root.confirm = -1;
+                        Library.play(index);
+                    }
+                    delete => { root.confirm = index; }
+                }
+            }
+            if root.grid && Locale.rtl: FlexboxLayout {
+                flex-direction: row-reverse;
+                spacing: 12px;
+                alignment: start;
+                for row[index] in root.rows: MapCard {
+                    item: row;
+                    card-width: root.card-width;
+                    play => {
+                        root.confirm = -1;
+                        Library.play(index);
+                    }
+                    delete => { root.confirm = index; }
+                }
             }
         }
     }
@@ -348,10 +550,14 @@ export component LibraryView inherits Rectangle {
     }
 
     ScrollBar {
+        visible: !root.browsing;
         area-x: list.x;
         area-y: list.y;
         area-width: list.width;
         area-height: list.height;
+        // To the window edge, past the page margin.
+        reach: root.margin - Scrolling.strip;
+        edges: true;
         visible-height: list.height;
         content-height: list.content-height;
         content-y <=> list.content-y;
@@ -380,9 +586,9 @@ export component LibraryView inherits Rectangle {
 
     // The bar shows the duplicate question first, then the Delete question, and then the last message.
     if root.bar: Rectangle {
-        x: 32px;
+        x: root.margin;
         y: parent.height - self.height - 12px;
-        width: parent.width - 64px;
+        width: parent.width - 2 * root.margin;
         height: 48px;
         border-radius: Theme.radius-md;
         background: Theme.panel;

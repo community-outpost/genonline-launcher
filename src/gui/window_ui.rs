@@ -1,6 +1,6 @@
-//! Frameless, fixed-size window chrome: the screens draw their own title area (`Chrome` in
-//! `ui/components/window.slint`). This wires its drag region, Minimise and Close to the winit
-//! window. The window cannot be resized or maximised.
+//! Frameless window chrome: the screens draw their own title area and resize edges (`Chrome` in
+//! `ui/components/window.slint`). This wires its drag region, its edges, Minimise and Close to the
+//! winit window. The window resizes down to its design size and has no maximise button.
 
 use crate::{App, Autoscroll, Chrome, Prefs, Theme};
 use genonline_launcher::platform::log;
@@ -11,13 +11,19 @@ use slint::{
 use std::sync::atomic::{AtomicBool, Ordering};
 use winit::window::{WindowAttributes, WindowButtons};
 
-/// Window attributes for the frameless window: fixed size, only Minimise and Close, and the
-/// Windows 11 shadow and rounded corners that a window without decorations would otherwise lose.
-/// Not resizable also keeps Aero Snap and zone tools from stretching it.
+/// Window attributes for the frameless window: resizable, only Minimise and Close, the size it
+/// opens at, and the Windows 11 shadow and rounded corners that a window without decorations would
+/// otherwise lose.
 pub fn window_attributes(attributes: WindowAttributes) -> WindowAttributes {
     let attributes = attributes
-        .with_resizable(false)
+        .with_resizable(true)
         .with_enabled_buttons(WindowButtons::MINIMIZE | WindowButtons::CLOSE);
+    let attributes = match START_SIZE.get() {
+        Some(&(width, height)) => {
+            attributes.with_inner_size(winit::dpi::PhysicalSize::new(width, height))
+        }
+        None => attributes,
+    };
     // The place the window last had, already brought inside a screen (`restore_place`).
     let attributes = match START_AT.get() {
         Some(&(x, y)) => attributes.with_position(winit::dpi::PhysicalPosition::new(x, y)),
@@ -197,7 +203,7 @@ fn place(at: (i32, i32), size: (u32, u32), screen: &Screen) -> (i32, i32) {
     )
 }
 
-/// The window's size in physical pixels when it is drawn with `factor`.
+/// The window's smallest size in physical pixels when it is drawn with `factor`.
 fn design_pixels(factor: f64) -> slint::PhysicalSize {
     slint::PhysicalSize::new(
         (DESIGN_SIZE.0 * factor).round() as u32,
@@ -212,15 +218,19 @@ fn current(window: &slint::Window) -> Option<(Screen, f64)> {
     Some((screen, f64::from(window.scale_factor())))
 }
 
-/// Draws the window with `draw.factor` at the design size, then moves it inside `draw.into`.
-/// Slint ignores the system's scale changes while `SLINT_SCALE_FACTOR` is set, so the factor is
-/// dispatched here. The system resizes the window itself after a scale change, so the size and
-/// the place are asked for again once it is done.
+/// Draws the window with `draw.factor` at the logical size it has now (at least the design size),
+/// then moves it inside `draw.into`. Slint ignores the system's scale changes while
+/// `SLINT_SCALE_FACTOR` is set, so the factor is dispatched here. The system resizes the window
+/// itself after a scale change, so the size and the place are asked for again once it is done.
 fn apply(ui: &App, draw: Draw) {
     let window = ui.window();
     // In physical pixels: Slint turns a logical size into pixels with the system's factor, not
     // with the one it draws with, which left the window at the design size around larger content.
-    let design = design_pixels(draw.factor);
+    let logical = window.size().to_logical(window.scale_factor());
+    let design = slint::PhysicalSize::new(
+        (f64::from(logical.width).max(DESIGN_SIZE.0) * draw.factor).round() as u32,
+        (f64::from(logical.height).max(DESIGN_SIZE.1) * draw.factor).round() as u32,
+    );
     if needs_rescale(f64::from(window.scale_factor()), draw.factor) {
         log::info("Window", &format!("Scale {:.2}", draw.factor));
         window.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged {
@@ -375,6 +385,12 @@ fn follow_screen_scale(ui: &App, focused: impl Fn() + 'static) {
             winit::event::WindowEvent::Destroyed => {
                 DROP_TARGET.with(|target| target.borrow_mut().take());
             }
+            // An edge drag saves once on the release, and a resize by Snap or by keys saves here.
+            winit::event::WindowEvent::Resized(_) => {
+                if !FOLLOWER.with(|f| f.borrow().dragging) {
+                    remember_place(window);
+                }
+            }
             winit::event::WindowEvent::Moved(_) => {
                 // A drag saves once on the drop, and a move by keys or by the system saves here.
                 if !FOLLOWER.with(|f| f.borrow().dragging) {
@@ -436,15 +452,31 @@ pub fn apply_ui_scale() {
 static PLACE_FILE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 /// Where the window opens, in physical pixels, when a place was saved.
 static START_AT: std::sync::OnceLock<(i32, i32)> = std::sync::OnceLock::new();
+/// The size the window opens at, in physical pixels.
+static START_SIZE: std::sync::OnceLock<(u32, u32)> = std::sync::OnceLock::new();
 
-/// Reads the window place saved when the window last moved and works out where it opens, inside
-/// a screen that shows it now. Runs before the window exists, since [`window_attributes`] reads it.
+/// Reads the window place saved when the window last moved or resized and works out its size and
+/// where it opens, inside a screen that shows it now. Runs after [`apply_ui_scale`] and before the
+/// window exists, since [`window_attributes`] reads it.
 pub fn restore_place(settings: std::path::PathBuf) {
     use genonline_launcher::launcher::window_place;
-    if let Some(saved) = window_place::load(&settings)
-        && let Some((areas, primary)) = work_areas()
-    {
-        let _ = START_AT.set(window_place::restore(saved, &areas, primary));
+    let saved = window_place::load(&settings);
+    if let Some((areas, primary)) = work_areas() {
+        let factor = std::env::var("SLINT_SCALE_FACTOR")
+            .ok()
+            .and_then(|factor| factor.parse::<f64>().ok())
+            .unwrap_or(1.0);
+        let min = design_pixels(factor);
+        let size = window_place::start_size(saved, primary, (min.width, min.height));
+        let _ = START_SIZE.set(size);
+        if let Some(saved) = saved {
+            let place = window_place::WindowPlace {
+                width: size.0,
+                height: size.1,
+                ..saved
+            };
+            let _ = START_AT.set(window_place::restore(place, &areas, primary));
+        }
     }
     let _ = PLACE_FILE.set(settings);
 }
@@ -745,6 +777,11 @@ pub fn wire(
     accept_dropped_files(ui, files);
     follow_animation_setting(ui);
     drive_clock(ui);
+    // Slint opens the window at the layout's preferred size unless a size is asked for first.
+    if let Some(&(width, height)) = START_SIZE.get() {
+        ui.window()
+            .set_size(slint::PhysicalSize::new(width, height));
+    }
     let chrome = ui.global::<Chrome>();
     let weak = ui.as_weak();
     chrome.on_drag(move || {
@@ -759,6 +796,33 @@ pub fn wire(
         let result = ui.window().with_winit_window(|w| w.drag_window());
         if let Some(Err(error)) = result {
             log::warning("Window", &format!("Could not move the window: {error}"));
+        }
+    });
+
+    // An edge drag resizes in Windows' own modal loop, which the move timer draws through as it
+    // does a move; the place is saved when the button is up.
+    let weak = ui.as_weak();
+    chrome.on_resize(move |edge| {
+        use winit::window::ResizeDirection as To;
+        let Some(ui) = weak.upgrade() else { return };
+        let to = match edge.as_str() {
+            "n" => To::North,
+            "s" => To::South,
+            "e" => To::East,
+            "w" => To::West,
+            "ne" => To::NorthEast,
+            "nw" => To::NorthWest,
+            "se" => To::SouthEast,
+            _ => To::SouthWest,
+        };
+        #[cfg(windows)]
+        {
+            FOLLOWER.with(|f| f.borrow_mut().begin_drag());
+            move_frames::start(&ui);
+        }
+        let result = ui.window().with_winit_window(|w| w.drag_resize_window(to));
+        if let Some(Err(error)) = result {
+            log::warning("Window", &format!("Could not resize the window: {error}"));
         }
     });
 

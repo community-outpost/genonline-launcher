@@ -16,7 +16,7 @@ use genonline_launcher::{
     delivery::{self, ContentKeys, DeliveryError, HttpBucket},
     game::{
         detect::{self, SystemSources},
-        launch, layout, legacy,
+        launch, layout, legacy, patch_pack,
         paths::AppPaths,
         versions,
     },
@@ -30,10 +30,11 @@ use genonline_launcher::{
 use slint::{ComponentHandle, SharedString};
 use std::sync::Arc;
 
-/// Installs the new client of the game of the rail from the bucket into its game folder in the
-/// data folder, which needs no administrator rights. The legacy client keeps its own pipeline in
-/// the retail folder. The Install button of the home starts it, and so does a Repair of the new
-/// client, which installs the release of the channel again even when its sequence is installed.
+/// Gets the game of the rail ready: installs its new client from the bucket into its game folder
+/// in the data folder, which needs no administrator rights, then the community patch the profile
+/// loads when it is not in place. The legacy client keeps its own pipeline in the retail folder.
+/// Install, Update and Repair all run it, and the install verifies the files in place, so only
+/// what is missing or damaged is downloaded.
 pub(super) fn spawn_game_install(ui: &App, state: &State) {
     let target = state
         .borrow()
@@ -45,8 +46,8 @@ pub(super) fn spawn_game_install(ui: &App, state: &State) {
     }
 }
 
-/// Installs the release of `channel` of the new client of `game`, which a repair runs for every
-/// installed client in turn.
+/// Installs the release of `channel` of the new client of `game`, and for the rail's game and
+/// channel the community patch the active profile loads.
 pub(super) fn spawn_client_install(
     ui: &App,
     state: &State,
@@ -54,7 +55,7 @@ pub(super) fn spawn_client_install(
     channel: Channel,
 ) {
     let cancel = Cancel::new();
-    let (folder, retail, state_path, keys, bases, runtime) = {
+    let (folder, retail, state_path, keys, bases, runtime, patch, cache) = {
         let mut s = state.borrow_mut();
         let Some(launcher) = s.launcher.as_ref() else {
             return;
@@ -75,6 +76,13 @@ pub(super) fn spawn_client_install(
         );
         let running = launch::is_game_running(s.table.as_ref());
         let runtime = s.runtime.clone();
+        // The patch pack goes into the game folder this install writes, which may not hold a
+        // client yet.
+        let patch = (launcher.community_patch_wanted()
+            && (launcher.game, launcher.delivery_channel()) == (game, channel))
+            .then(|| launcher.community_patch_request_at(&s.paths, &s.updater, folder.clone()))
+            .flatten();
+        let cache = s.paths.community_patch_cache();
         s.game_install = Some(GameInstall {
             game,
             running: !running,
@@ -87,7 +95,9 @@ pub(super) fn spawn_client_install(
             apply_home_view(ui, &s);
             return;
         }
-        (folder, retail, state_path, keys, bases, runtime)
+        (
+            folder, retail, state_path, keys, bases, runtime, patch, cache,
+        )
     };
     apply_home_view(ui, &state.borrow());
     let (sender, mut receiver) = tokio::sync::watch::channel((0u64, 0u64));
@@ -135,7 +145,19 @@ pub(super) fn spawn_client_install(
             Ok(_) => {}
             Err(error) => log::warning("Delivery", &format!("Could not prune versions: {error}")),
         }
-        Ok(installed)
+        // The patch is part of a ready game. Its failure leaves the client installed.
+        let patch_failure = patch
+            .filter(|request| !patch_pack::ready(request))
+            .and_then(|request| {
+                log::info(
+                    "Community patch",
+                    "Installing the community patch with the client",
+                );
+                patch_pack::install_from_feed(&bucket, &keys, channel, &request, &cache, &cancel)
+                    .err()
+            })
+            .filter(|_| !cancel.is_cancelled());
+        Ok((installed, patch_failure))
     });
     let (weak, shared) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
@@ -154,8 +176,9 @@ pub(super) fn spawn_client_install(
         let Some(ui) = weak.upgrade() else { return };
         let installed_ok = matches!(outcome, Ok(Ok(_)));
         let cancelled = matches!(outcome, Ok(Err(DeliveryError::Cancelled)));
-        let failure = match outcome {
-            Ok(Ok(installed)) => {
+        let language = state.borrow().session.language;
+        let (failure, patch_failure) = match outcome {
+            Ok(Ok((installed, patch_failure))) => {
                 log::info(
                     "Delivery",
                     &format!(
@@ -163,24 +186,40 @@ pub(super) fn spawn_client_install(
                         installed.release, installed.written, installed.copied
                     ),
                 );
-                None
+                let patch_failure = patch_failure.map(|why| {
+                    log::warning(
+                        "Community patch",
+                        &format!("The patch was not installed with the client: {why}"),
+                    );
+                    text::HomeError::patch_install_failed(&why, language)
+                });
+                (None, patch_failure)
             }
-            Ok(Err(DeliveryError::Cancelled)) => None,
+            Ok(Err(DeliveryError::Cancelled)) => (None, None),
             Ok(Err(error)) => {
                 log::warning("Delivery", &format!("Install failed: {error}"));
-                Some(text::delivery_error_text(
-                    &error,
-                    state.borrow().session.language,
-                ))
+                (Some(text::delivery_error_text(&error, language)), None)
             }
             Err(error) => {
                 log::warning("Delivery", &format!("The install task failed: {error}"));
-                Some(error.to_string())
+                (Some(error.to_string()), None)
             }
         };
+        // A repair reports the patch like any other part it could not fix.
+        let repair_failure = failure.clone().or_else(|| {
+            patch_failure
+                .as_ref()
+                .map(|error| format!("{}: {}", error.title, error.body))
+        });
         {
             let mut guard = state.borrow_mut();
             let s = &mut *guard;
+            // A ready game clears what the last start or install reported, and a patch that
+            // could not be installed says so on the home line. Play's own patch fetch keeps its
+            // line.
+            if installed_ok && !s.patch_fetching {
+                s.home_error = patch_failure;
+            }
             if cancelled {
                 s.auto_skip = s
                     .client_update
@@ -206,7 +245,12 @@ pub(super) fn spawn_client_install(
         if installed_ok {
             super::workbench_ui::spawn_sync(&ui, &state, play);
         }
-        options_ui::continue_repair(&ui, &state, failure.filter(|_| !cancelled), cancelled);
+        options_ui::continue_repair(
+            &ui,
+            &state,
+            repair_failure.filter(|_| !cancelled),
+            cancelled,
+        );
     });
 }
 
@@ -376,6 +420,8 @@ pub(super) fn change_language(ui: &App, state: &State, language: Language) {
     if launcher {
         // The pills, facts and the anti-cheat text come from the home data, so it is read again.
         spawn_home_refresh(ui, state);
+        // The standard playset's name is translated.
+        super::workbench_ui::show_playset(ui, state);
         spawn_notes_feed(ui, state);
     }
 }

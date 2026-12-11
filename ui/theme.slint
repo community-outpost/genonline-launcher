@@ -39,6 +39,11 @@ export global Theme {
     out property <length> font-size-sm: 14px;
     out property <length> font-size-md: 16px;
     out property <length> font-size-lg: 20px;
+    // Page content stops at this width and centres in a wider window.
+    out property <length> page-max-width: 1280px;
+    public pure function page-margin(width: length) -> length {
+        return max(32px, (width - root.page-max-width) / 2);
+    }
     out property <length> font-size-xl: 26px;
     out property <length> font-size-2xl: 38px;
 

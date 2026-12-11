@@ -249,7 +249,7 @@ pub(super) fn client_save_message(outcome: ClientSave, language: Language) -> &'
         ClientSave::Saved => "",
         ClientSave::Newer => tr!(
             language,
-            "A newer game version manages these settings. Update the launcher to change them here."
+            "A newer game version manages these settings. Install the new launcher version to change them here."
         ),
         ClientSave::Failed => tr!(
             language,
@@ -386,7 +386,7 @@ mod tests {
         );
         assert_eq!(
             client_save_message(ClientSave::Newer, Language::English),
-            "A newer game version manages these settings. Update the launcher to change them here."
+            "A newer game version manages these settings. Install the new launcher version to change them here."
         );
         assert_eq!(
             client_save_message(ClientSave::Failed, Language::English),
