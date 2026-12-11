@@ -22,6 +22,10 @@ name = "slow"
 path = "tests/slow/main.rs"
 test = false
 
+[features]
+# The rail's "Add a mod" page, which installs total conversions from the catalog.
+mod-store = []
+
 [dependencies]
 # Already in the tree through Slint, and it decodes the TGA map previews (src/content/maps.rs).
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "tga"] }
@@ -53,6 +57,17 @@ pelite = { version = "0.10", default-features = false, features = ["std"] }
 ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 # Launcher panic reports (src/online/crash_report.rs), sent over the reqwest and rustls above.
 sentry = { version = "0.49.6", default-features = false, features = ["reqwest", "panic"] }
+# The mod catalog (src/content/catalog): GenLauncher manifests are YAML, S3 listings XML, files MD5-checked.
+serde-saphyr = { version = "3", default-features = false, features = ["deserialize"] }
+roxmltree = "0.21"
+md-5 = "0.11"
+# Signs a bucket listing with the keys a mod author published (AWS SigV4); the secret never leaves memory.
+hmac = "0.13"
+# Mods come as zip, 7z or rar archives.
+# LZMA and LZMA2, what 7-Zip writes by default; no encryption.
+sevenz-rust2 = { version = "0.27", default-features = false }
+# Pure Rust. It does not build without a crypto backend: the pure-Rust one, not aws-lc. Encrypted members are refused.
+unrar-rs = { version = "=0.16.11", default-features = false, features = ["crypto-rust"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
@@ -106,6 +121,8 @@ tokio = { version = "1", features = ["net", "io-util", "macros", "rt-multi-threa
 rspolib = "0.1.2"
 # Self-update tests sign a throwaway release with a generated key pair.
 minisign = "0.10"
+# The mod catalog tests build their 7z archives.
+sevenz-rust2 = { version = "0.27", default-features = false, features = ["compress"] }
 
 # Debug info makes every one of the ~20 test executables link slowly and the target folder huge.
 [profile.dev]
