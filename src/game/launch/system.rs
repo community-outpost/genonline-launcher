@@ -2,6 +2,7 @@
 
 use super::{
     names::GameProcess,
+    spawn::GameChild,
     table::{ProcessTable, RunningImage},
 };
 use std::{io, path::PathBuf, time::Duration};
@@ -57,6 +58,16 @@ impl ProcessTable for SystemProcessTable {
     }
 
     #[cfg(windows)]
+    fn watch(&self, pid: u32) -> Option<Box<dyn GameChild>> {
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        // SAFETY: a null handle is rejected; a non-null one is owned by `WatchedProcess`.
+        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        (!handle.is_null()).then(|| Box::new(WatchedProcess(handle)) as Box<dyn GameChild>)
+    }
+
+    #[cfg(windows)]
     fn visible_window_pids(&self) -> io::Result<Vec<u32>> {
         use windows_sys::{
             Win32::{
@@ -84,6 +95,39 @@ impl ProcessTable for SystemProcessTable {
             return Err(io::Error::last_os_error());
         }
         Ok(pids)
+    }
+}
+
+/// An open process handle, closed on drop.
+#[cfg(windows)]
+struct WatchedProcess(windows_sys::Win32::Foundation::HANDLE);
+
+// SAFETY: a process handle may be used and closed from any thread.
+#[cfg(windows)]
+unsafe impl Send for WatchedProcess {}
+
+#[cfg(windows)]
+impl GameChild for WatchedProcess {
+    fn has_exited(&mut self) -> bool {
+        self.exit_code().is_some()
+    }
+
+    /// `None` while the process runs (STILL_ACTIVE) or when the code cannot be read.
+    fn exit_code(&mut self) -> Option<i32> {
+        const STILL_ACTIVE: u32 = 259;
+        let mut code = 0u32;
+        // SAFETY: the handle is open for the lifetime of `self`.
+        let ok =
+            unsafe { windows_sys::Win32::System::Threading::GetExitCodeProcess(self.0, &mut code) };
+        (ok != 0 && code != STILL_ACTIVE).then_some(code as i32)
+    }
+}
+
+#[cfg(windows)]
+impl Drop for WatchedProcess {
+    fn drop(&mut self) {
+        // SAFETY: the handle was opened by `watch` and is closed exactly once.
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.0) };
     }
 }
 

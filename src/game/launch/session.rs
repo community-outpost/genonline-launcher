@@ -1,7 +1,7 @@
 //! Tracking the started game across the Easy Anti-Cheat hand-off.
 
 use super::{
-    names::is_bootstrapper_name,
+    names::{GameProcess, is_bootstrapper_name, is_game_process_name},
     spawn::GameChild,
     table::{ProcessTable, game_window_visible, is_game_running, is_of, is_running_for},
 };
@@ -47,6 +47,24 @@ pub struct SessionTracker {
     last: Option<GameState>,
     /// The exit code of a started game that ended before its window showed.
     early_exit: Option<i32>,
+    /// Game processes of this session, held open so their exit codes can be logged.
+    watched: Vec<(GameProcess, Box<dyn GameChild>)>,
+    seen_pids: std::collections::HashSet<u32>,
+}
+
+/// The log line for a game process that ended: the code tells a clean exit (0), a crash (an
+/// NTSTATUS such as 0xC0000005) and a process ended by another program apart.
+pub fn describe_exit(process: &GameProcess, code: Option<i32>) -> String {
+    match code {
+        Some(code) => format!(
+            "{} ({}) exited with code 0x{:08X}",
+            process.name, process.pid, code as u32
+        ),
+        None => format!(
+            "{} ({}) exited, exit code unavailable",
+            process.name, process.pid
+        ),
+    }
 }
 
 impl SessionTracker {
@@ -59,6 +77,8 @@ impl SessionTracker {
         self.window_seen = false;
         self.game = None;
         self.early_exit = None;
+        self.watched.clear();
+        self.seen_pids.clear();
     }
 
     /// The exit code of the last session's game when it ended before its window showed. A
@@ -118,6 +138,9 @@ impl SessionTracker {
         let follows =
             |name: &str| is_of(name, game) && !(after_window && is_bootstrapper_name(name));
         let ignore_child = after_window && self.child_bootstraps;
+        if self.child.is_some() {
+            self.watch_exits(table);
+        }
         if let Some(child) = self.child.as_mut() {
             let started_process_running = !ignore_child && !child.has_exited();
             let session_process = table
@@ -140,6 +163,32 @@ impl SessionTracker {
         }
         self.child.is_some() || any_game_process
     }
+
+    /// Starts watching game processes new to this session and logs the exit code of each one
+    /// that ended since the last poll.
+    fn watch_exits(&mut self, table: &dyn ProcessTable) {
+        for process in table.processes().unwrap_or_default() {
+            if is_game_process_name(&process.name)
+                && self.seen_pids.insert(process.pid)
+                && let Some(handle) = table.watch(process.pid)
+            {
+                self.watched.push((process, handle));
+            }
+        }
+        self.watched.retain_mut(|(process, handle)| {
+            if !handle.has_exited() {
+                return true;
+            }
+            let code = handle.exit_code();
+            let line = describe_exit(process, code);
+            if code == Some(0) {
+                crate::platform::log::info("Game", &line);
+            } else {
+                crate::platform::log::warning("Game", &line);
+            }
+            false
+        });
+    }
 }
 
 #[cfg(test)]
@@ -148,7 +197,7 @@ mod tests {
     use crate::game::launch::{
         names::GameProcess,
         spawn::launch,
-        testing::{FakeSpawner, FakeTable, sample_plan},
+        testing::{FakeChild, FakeSpawner, FakeTable, sample_plan},
     };
     use std::{
         cell::RefCell,
@@ -158,6 +207,69 @@ mod tests {
             atomic::{AtomicBool, Ordering},
         },
     };
+
+    /// A table whose processes can be watched: records each pid opened and ends every watched
+    /// process when `ended` is set.
+    struct WatchingTable {
+        names: Arc<Mutex<Vec<&'static str>>>,
+        opened: Arc<Mutex<Vec<u32>>>,
+        ended: Arc<AtomicBool>,
+    }
+
+    impl ProcessTable for WatchingTable {
+        fn processes(&self) -> io::Result<Vec<GameProcess>> {
+            FakeTable(self.names.clone()).processes()
+        }
+
+        fn watch(&self, pid: u32) -> Option<Box<dyn GameChild>> {
+            self.opened.lock().unwrap().push(pid);
+            Some(Box::new(FakeChild(self.ended.clone())))
+        }
+    }
+
+    #[test]
+    fn each_game_process_of_a_session_is_watched_once() {
+        let names = Arc::new(Mutex::new(vec!["genonline_zerohour_protected", "explorer"]));
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let table = WatchingTable {
+            names: names.clone(),
+            opened: opened.clone(),
+            ended: Arc::default(),
+        };
+        let mut tracker = SessionTracker::default();
+        // Without a session nothing is watched.
+        tracker.poll(&table);
+        assert!(opened.lock().unwrap().is_empty());
+
+        tracker.start(Box::new(FakeChild(Arc::default())), true);
+        tracker.poll(&table);
+        tracker.poll(&table);
+        assert_eq!(
+            *opened.lock().unwrap(),
+            vec![100],
+            "only the game process, only once"
+        );
+        // The hand-off: the game appears and is watched as well.
+        names.lock().unwrap().push("genonline_zerohour");
+        tracker.poll(&table);
+        assert_eq!(*opened.lock().unwrap(), vec![100, 102]);
+    }
+
+    #[test]
+    fn exit_lines_show_the_code_in_hex() {
+        let game = GameProcess {
+            name: "genonline_zerohour".into(),
+            pid: 42,
+        };
+        assert_eq!(
+            describe_exit(&game, Some(0xC000_0005_u32 as i32)),
+            "genonline_zerohour (42) exited with code 0xC0000005"
+        );
+        assert_eq!(
+            describe_exit(&game, None),
+            "genonline_zerohour (42) exited, exit code unavailable"
+        );
+    }
 
     #[test]
     fn session_ends_only_after_three_quiet_polls() {

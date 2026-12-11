@@ -1,5 +1,6 @@
-//! The support bundle: one zip with the diagnostics report, every launcher and client log and the
-//! newest small crash dumps. User names in the logs are scrambled as in the report.
+//! The support bundle: one zip with the diagnostics report, every launcher and client log, the
+//! newest small crash dumps and the Easy Anti-Cheat and Windows records of `system_logs`. User names
+//! in every text file are scrambled as in the report.
 
 use super::report::scramble_user_names;
 use std::{
@@ -19,6 +20,7 @@ pub fn write(
     report: &str,
     logs_dir: &Path,
     dumps_dir: &Path,
+    system: Vec<(String, Vec<u8>)>,
     names: &[String],
 ) -> io::Result<PathBuf> {
     fs::create_dir_all(dir)?;
@@ -41,12 +43,21 @@ pub fn write(
         zip.start_file(format!("crashes/{name}"), options)?;
         zip.write_all(&bytes)?;
     }
+    for (name, bytes) in system {
+        zip.start_file(name.as_str(), options)?;
+        if name.to_ascii_lowercase().ends_with(".mdmp") {
+            zip.write_all(&bytes)?;
+        } else {
+            let text = scramble_user_names(&String::from_utf8_lossy(&bytes), names);
+            zip.write_all(text.as_bytes())?;
+        }
+    }
     zip.finish()?;
     Ok(path)
 }
 
 /// The files in `dir` whose name passes `keep`, newest first.
-fn files(dir: &Path, keep: impl Fn(&str) -> bool) -> Vec<(String, PathBuf)> {
+pub(super) fn files(dir: &Path, keep: impl Fn(&str) -> bool) -> Vec<(String, PathBuf)> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -105,6 +116,10 @@ mod tests {
             "report",
             &logs,
             &dumps,
+            vec![(
+                "windows/events.txt".to_owned(),
+                br"C:\Users\Alice\x".to_vec(),
+            )],
             &names,
         )
         .unwrap();
@@ -146,13 +161,19 @@ mod tests {
                 .count(),
             3
         );
+        let mut events = String::new();
+        zip.by_name("windows/events.txt")
+            .unwrap()
+            .read_to_string(&mut events)
+            .unwrap();
+        assert!(!events.contains("Alice"), "{events}");
     }
 
     #[test]
     fn a_missing_log_folder_still_gives_the_report() {
         let root = tempfile::tempdir().unwrap();
         let none = root.path().join("none");
-        let path = write(root.path(), "x", "report", &none, &none, &[]).unwrap();
+        let path = write(root.path(), "x", "report", &none, &none, Vec::new(), &[]).unwrap();
         let zip = zip::ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
         assert_eq!(zip.len(), 1);
     }

@@ -6,6 +6,7 @@ pub mod icmp;
 pub mod net;
 pub mod report;
 pub mod stun;
+pub mod system_logs;
 pub mod view;
 
 use crate::{
@@ -360,7 +361,7 @@ pub async fn run(context: Arc<Context>) -> DiagnosticsResult {
                     )
                     .await
                 } else {
-                    CheckResult::passed("Turned off in this profile")
+                    CheckResult::passed("Turned off in this playset")
                 }
             },
             CheckResult::warning("Release verification unavailable")
@@ -503,7 +504,7 @@ pub fn run_local_checks(context: &Context, result: &mut DiagnosticsResult) {
     } else {
         result.game_installation =
             CheckResult::failed("Generals Online installation was not found");
-        result.online_client = CheckResult::failed("Generals Online client is missing");
+        result.online_client = CheckResult::failed("Generals Online game is missing");
     }
 
     result.updater_settings = match UpdaterSettings::load().and_then(|s| s.validate()) {
@@ -675,7 +676,7 @@ mod tests {
         );
         assert_eq!(
             r.online_client,
-            CheckResult::failed("Generals Online client is missing")
+            CheckResult::failed("Generals Online game is missing")
         );
         assert_eq!(r.updater_settings, CheckResult::passed("Valid"));
         assert_eq!(
@@ -741,7 +742,7 @@ mod tests {
         run_local_checks(&context, &mut result);
         assert_eq!(
             result.online_client,
-            CheckResult::failed("Generals Online client is missing")
+            CheckResult::failed("Generals Online game is missing")
         );
         fs::write(&context.client_exe, "inert").unwrap();
         fs::create_dir_all(paths.client_json().parent().unwrap()).unwrap();

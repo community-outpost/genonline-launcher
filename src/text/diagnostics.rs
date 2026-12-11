@@ -135,7 +135,7 @@ pub fn eac_error_text(error: &EacError, language: Language) -> String {
 pub fn eac_needs_client_text(language: Language) -> &'static str {
     tr!(
         language,
-        "Install the game first. Easy Anti-Cheat is set up for its client."
+        "Install the game first. Easy Anti-Cheat is set up for the game."
     )
 }
 

@@ -186,12 +186,12 @@ pub fn rows(result: Option<&DiagnosticsResult>, names: &[String], language: Lang
         tr!(language, "Generals Online installation"),
         &r.game_installation,
     );
-    b.check(tr!(language, "Generals Online client"), &r.online_client);
+    b.check(tr!(language, "Generals Online game"), &r.online_client);
     b.check(tr!(language, "Updater settings"), &r.updater_settings);
     b.check(tr!(language, "Documents folder"), &r.documents_directory);
     b.check(tr!(language, "Settings files"), &r.settings_files);
     b.info(tr!(language, "Anti-cheat provider"), &r.selected_anti_cheat);
-    b.check(tr!(language, "Community Data Patch"), &r.community_patch);
+    b.check(tr!(language, "Community patch"), &r.community_patch);
 
     b.group(tr!(language, "SYSTEM"));
     b.check("Windows", &r.operating_system);

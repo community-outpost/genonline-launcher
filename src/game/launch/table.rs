@@ -4,6 +4,7 @@ use super::names::{
     GameProcess, is_bootstrapper_name, is_game_image, is_game_process_name, is_process_of,
     is_retail_name,
 };
+use super::spawn::GameChild;
 use crate::game::{detect::Game, paths::AppPaths};
 use std::{
     io,
@@ -16,6 +17,11 @@ pub trait ProcessTable: Send + Sync {
 
     fn visible_window_pids(&self) -> io::Result<Vec<u32>> {
         Err(io::Error::from(io::ErrorKind::Unsupported))
+    }
+
+    /// A handle that outlives the process `pid`, so its exit code can be read after it ends.
+    fn watch(&self, _pid: u32) -> Option<Box<dyn GameChild>> {
+        None
     }
 }
 
@@ -45,6 +51,10 @@ impl ProcessTable for Snapshot<'_> {
 
     fn visible_window_pids(&self) -> io::Result<Vec<u32>> {
         self.table.visible_window_pids()
+    }
+
+    fn watch(&self, pid: u32) -> Option<Box<dyn GameChild>> {
+        self.table.watch(pid)
     }
 }
 
