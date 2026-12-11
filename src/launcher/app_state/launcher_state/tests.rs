@@ -662,6 +662,69 @@ fn play_lists_the_profile_add_ons_after_its_entries_in_order() {
     assert_eq!(json_list(&paths, &["data", "include"]), [baseline]);
 }
 
+/// Catalog items load after the `custom\` entries: add-ons and patches, then mods, then the
+/// Workbench add-ons and the default packs. Writing `data.include` again removes nothing of
+/// `mods\`.
+#[test]
+fn play_lists_catalog_items_after_the_entries_and_keeps_mods() {
+    use crate::content::catalog::{Kind, installed::tests};
+    let (_scratch, paths, mut state, client, custom) = profile_fixture();
+    let game_folder = client.parent().unwrap().to_path_buf();
+    let rotr = tests::item(Kind::Mod, "Rise Of The Reds", "1.87");
+    let hud = tests::item(Kind::Addon, "HUD", "1");
+    let rotr_folder = tests::place(&game_folder, &rotr);
+    let hud_folder = tests::place(&game_folder, &hud);
+    let addon = crate::game::datapacks::pack_archive(
+        &game_folder,
+        &crate::game::datapacks::PackName {
+            name: "icons".into(),
+            version: "1.0".into(),
+        },
+    );
+    fs::create_dir_all(addon.parent().unwrap()).unwrap();
+    fs::write(&addon, "icons").unwrap();
+    let mut mine = profiles::Profile {
+        id: "mine".into(),
+        name: "Mine".into(),
+        entries: vec!["look.gpk".into()],
+        ..profiles::Profile::default()
+    };
+    mine.set_addon("icons", true);
+    mine.set_catalog(&rotr.id(), true, true);
+    mine.set_catalog(&hud.id(), true, false);
+    mine.set_catalog("gone@1", true, false);
+    let mut all = state.profiles();
+    all.upsert(mine).unwrap();
+    all.set_active("mine").unwrap();
+    profiles::write(&mut state.launcher, Game::ZeroHour, &all);
+    for _ in 0..2 {
+        let resolved = state.apply_profile(&paths, &client, "2026.11.0").unwrap();
+        assert_eq!(resolved.missing, ["gone@1"]);
+        assert_eq!(
+            json_list(&paths, &["data", "include"]),
+            [
+                custom.join("look.gpk").display().to_string(),
+                hud_folder.display().to_string(),
+                rotr_folder.display().to_string(),
+                addon.display().to_string(),
+                client
+                    .join("data")
+                    .join("genonline_zerohour@2026.11.0.gpk")
+                    .display()
+                    .to_string(),
+            ]
+        );
+    }
+    assert!(!state.community_patch_wanted(), "a total conversion");
+    assert!(state.loads_custom_mods(&paths));
+    // Without the catalog items, the next Play leaves their folders where they are.
+    all.edit_active(|profile| profile.catalog.clear()).unwrap();
+    profiles::write(&mut state.launcher, Game::ZeroHour, &all);
+    state.apply_profile(&paths, &client, "2026.11.0").unwrap();
+    state.apply_profile(&paths, &client, "2026.11.0").unwrap();
+    assert!(rotr_folder.join("a.big").exists() && hud_folder.join("a.big").exists());
+}
+
 #[test]
 fn an_entry_that_is_gone_is_skipped_and_named() {
     let (_scratch, paths, mut state, client, custom) = profile_fixture();
@@ -685,6 +748,25 @@ fn an_entry_that_is_gone_is_skipped_and_named() {
         !custom.join("removed.gpk").exists(),
         "nothing is made for it"
     );
+}
+
+/// The home notes your own mods only while the active profile loads one that is there.
+#[test]
+fn the_home_knows_when_play_loads_your_own_mods() {
+    let (_scratch, paths, mut state, _client, custom) = profile_fixture();
+    assert!(!state.loads_custom_mods(&paths), "the standard profile");
+    let mut all = state.profiles();
+    all.create_from_active("Mine");
+    all.edit_active(|profile| profile.set_entry("gone.big", true))
+        .unwrap();
+    profiles::write(&mut state.launcher, Game::ZeroHour, &all);
+    assert!(!state.loads_custom_mods(&paths), "only a missing entry");
+    all.edit_active(|profile| profile.set_entry("look.gpk", true))
+        .unwrap();
+    profiles::write(&mut state.launcher, Game::ZeroHour, &all);
+    assert!(state.loads_custom_mods(&paths));
+    fs::remove_file(custom.join("look.gpk")).unwrap();
+    assert!(!state.loads_custom_mods(&paths), "the entry is gone");
 }
 
 #[test]
@@ -782,41 +864,26 @@ fn a_test_channel_without_a_pointer_offers_and_plays_nothing() {
 }
 
 #[test]
-fn a_repair_lists_every_installed_new_client_with_a_published_channel() {
+fn a_repair_targets_only_the_client_of_the_rail_game_and_channel() {
     let zero_hour = game();
     let generals = tempfile::tempdir().unwrap();
     let scratch = tempfile::tempdir().unwrap();
     let paths = AppPaths::with_data_dir(scratch.path());
     let mut state = LauncherState::load(&paths, zero_hour.path().to_path_buf(), &[]);
-    state.generals_dir = generals.path().to_path_buf();
-    let install = |game: &str, channel: &str, exe: &str| {
-        let folder = paths.local_root().join(game).join(channel);
-        fs::create_dir_all(&folder).unwrap();
-        fs::write(folder.join(exe), "inert").unwrap();
-    };
-    install("zerohour", "test", "genonline_zerohour.exe");
-    install("zerohour", "live", "genonline_zerohour.exe");
-    install("generals", "test", "genonline_generals.exe");
     // Without delivery there is nothing to install from.
-    assert!(state.repairable_clients(&paths).is_empty());
+    assert_eq!(state.repair_target(), None);
 
     state.delivery = true;
-    // The live client of Zero Hour waits for its live pointer, whatever game the rail shows.
-    state.game = Game::Generals;
-    assert_eq!(
-        state.repairable_clients(&paths),
-        [
-            (Game::ZeroHour, Channel::Test),
-            (Game::Generals, Channel::Test)
-        ]
-    );
     state.new_on_live = vec![Game::ZeroHour];
-    state.test_off = vec![Game::Generals];
-    assert_eq!(
-        state.repairable_clients(&paths),
-        [
-            (Game::ZeroHour, Channel::Live),
-            (Game::ZeroHour, Channel::Test)
-        ]
-    );
+    assert_eq!(state.repair_target(), Some((Game::ZeroHour, Channel::Live)));
+    // The other game's clients are left alone, and a live channel without the new client has
+    // nothing to repair.
+    state.game = Game::Generals;
+    state.generals_dir = generals.path().to_path_buf();
+    assert_eq!(state.repair_target(), None);
+    state.new_on_live = vec![Game::ZeroHour, Game::Generals];
+    assert_eq!(state.repair_target(), Some((Game::Generals, Channel::Live)));
+    // A Generals client needs its folder first.
+    state.generals_dir = PathBuf::new();
+    assert_eq!(state.repair_target(), None);
 }

@@ -50,15 +50,15 @@ pub fn validation_text(error: Validation, language: Language) -> &'static str {
 }
 
 pub fn client_folder_title(language: Language) -> &'static str {
-    tr!(language, "Choose the Generals Online client folder")
+    tr!(language, "Choose the Generals Online game folder")
 }
 
-/// Why the Generals Online client folder could not be changed.
+/// Why the Generals Online game folder could not be changed.
 pub fn client_folder_error_text(error: &MoveError, language: Language) -> String {
     match error {
         MoveError::GameRunning => tr!(
             language,
-            "Close the game before you change the client folder."
+            "Close the game before you change the game folder."
         )
         .to_owned(),
         MoveError::NotLocalAbsolute => tr!(
@@ -79,7 +79,7 @@ pub fn client_folder_error_text(error: &MoveError, language: Language) -> String
         }
         MoveError::Overlaps => tr!(
             language,
-            "Choose a folder that is not inside the current client folder and does not hold it."
+            "Choose a folder that is not inside the current game folder and does not hold it."
         )
         .to_owned(),
         MoveError::NotEmpty => tr!(
@@ -89,13 +89,13 @@ pub fn client_folder_error_text(error: &MoveError, language: Language) -> String
         .to_owned(),
         MoveError::LinkedPath => tr!(
             language,
-            "The client folder path must not pass through file-system links."
+            "The game folder path must not pass through file-system links."
         )
         .to_owned(),
         MoveError::Failed(error) => {
             let summary = tr!(
                 language,
-                "The client folder could not be moved. The current folder is still used"
+                "The game folder could not be moved. The current folder is still used"
             );
             format!("{summary}: {error}")
         }

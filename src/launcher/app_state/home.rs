@@ -22,6 +22,9 @@ pub struct Home {
     /// Whether the Documents patch file counts, which only the old client loads: a patch that does
     /// not count never recommends a repair.
     pub patch_enabled: bool,
+    /// The community patch data pack the active profile loads was installed before and is
+    /// missing or damaged now (`patch_pack::needs_repair`), which the home refresh fills in.
+    pub patch_pack_repair: bool,
     pub anticheat_provider: String,
     pub anticheat_available: bool,
     /// The provider every game and channel shares, as saved, which Options shows. Play falls back to an installed one when the client lacks it.
@@ -145,6 +148,7 @@ pub fn gather_home(
         // file in Documents, so that file's state asks for no repair there.
         // Matches `LauncherState::documents_patch_checked`, which `new_client` already decided.
         patch_enabled: !new_client,
+        patch_pack_repair: false,
         anticheat_provider: provider,
         anticheat_available: available,
         anticheat_choice,

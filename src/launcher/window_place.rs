@@ -3,7 +3,7 @@
 
 use crate::{
     platform::fsutil,
-    settings::json::{WINDOW_KEY, pretty},
+    settings::json::{VIEWS_KEY, WINDOW_KEY, pretty},
 };
 use serde::{Deserialize, Serialize};
 use std::{io, path::Path};
@@ -36,9 +36,48 @@ pub fn load(path: &Path) -> Option<WindowPlace> {
     (place.width > 0 && place.height > 0).then_some(place)
 }
 
-/// Saves `place` and keeps every other key. Before the launcher may write to its data folder the
-/// file does not exist, and nothing is written.
+/// Saves `place` and keeps every other key.
 pub fn save(path: &Path, place: WindowPlace) -> io::Result<()> {
+    save_key(path, WINDOW_KEY, place)
+}
+
+/// Each page's list or thumbnail view, kept as `views` beside the window place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Views {
+    pub replays_grid: bool,
+    pub maps_grid: bool,
+    pub catalog_grid: bool,
+    pub installed_grid: bool,
+}
+
+impl Default for Views {
+    fn default() -> Self {
+        Self {
+            replays_grid: false,
+            maps_grid: true,
+            catalog_grid: true,
+            installed_grid: false,
+        }
+    }
+}
+
+/// The saved views, or the defaults when there are none or they cannot be read.
+pub fn load_views(path: &Path) -> Views {
+    fsutil::read_limited(path, LIMIT)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .and_then(|mut file| serde_json::from_value(file.get_mut(VIEWS_KEY)?.take()).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_views(path: &Path, views: Views) -> io::Result<()> {
+    save_key(path, VIEWS_KEY, views)
+}
+
+/// Writes `value` as `key` and keeps every other key. Before the launcher may write to its data
+/// folder the file does not exist, and nothing is written.
+fn save_key(path: &Path, key: &str, value: impl Serialize) -> io::Result<()> {
     let bytes = match fsutil::read_limited(path, LIMIT) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -49,8 +88,8 @@ pub fn save(path: &Path, place: WindowPlace) -> io::Result<()> {
         .as_object_mut()
         .ok_or_else(|| io::Error::other("settings.launcher.json is not an object"))?;
     object.insert(
-        WINDOW_KEY.to_owned(),
-        serde_json::to_value(place).map_err(io::Error::other)?,
+        key.to_owned(),
+        serde_json::to_value(value).map_err(io::Error::other)?,
     );
     fsutil::atomic_write(path, pretty(&file).as_bytes())
 }
@@ -106,10 +145,86 @@ pub fn restore(saved: WindowPlace, areas: &[Area], primary: Area) -> (i32, i32) 
     }
 }
 
+/// The size the window opens at, in physical pixels: the saved size, or the first time two
+/// thirds of the work area's width (at most three quarters of its height) at 16:9, and at most
+/// 1600 x 900 at the drawing scale, since a wide screen would otherwise open a window the software
+/// renderer has to fill. Never under `min` (the design size at the drawing scale) and never larger
+/// than the work area. A saved size no larger than `min` is the fixed size of the launchers before
+/// the window resized, so it opens at the first-time size instead.
+pub fn start_size(saved: Option<WindowPlace>, area: Area, min: (u32, u32)) -> (u32, u32) {
+    let (width, height) = match saved {
+        Some(saved) if saved.width > min.0 || saved.height > min.1 => (saved.width, saved.height),
+        _ => {
+            let width = (area.width * 2 / 3)
+                .min(area.height * 3 / 4 * 16 / 9)
+                .min(min.0 * 25 / 16);
+            (width, width * 9 / 16)
+        }
+    };
+    (
+        width.min(area.width).max(min.0),
+        height.min(area.height).max(min.1),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
+
+    /// The first start opens at two thirds of the screen's width at 16:9; a saved size comes back;
+    /// both stay between the design size and the work area.
+    #[test]
+    fn the_window_opens_at_two_thirds_of_the_screen_or_its_saved_size() {
+        let full_hd = Area {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1040,
+        };
+        let min = (1024, 576);
+        assert_eq!(start_size(None, full_hd, min), (1280, 720));
+        let laptop = Area {
+            width: 1366,
+            height: 728,
+            ..full_hd
+        };
+        assert_eq!(
+            start_size(None, laptop, min),
+            (1024, 576),
+            "the design size"
+        );
+        let saved = |width, height| {
+            Some(WindowPlace {
+                x: 10,
+                y: 10,
+                width,
+                height,
+            })
+        };
+        assert_eq!(start_size(saved(1600, 900), full_hd, min), (1600, 900));
+        // An ultrawide 5120 x 2160 screen and a 4K one at 150%, whose design size is 1536 x 864.
+        let ultrawide = Area {
+            width: 5120,
+            height: 2120,
+            ..full_hd
+        };
+        assert_eq!(start_size(None, ultrawide, min), (1600, 900));
+        let uhd = Area {
+            width: 3840,
+            height: 2100,
+            ..full_hd
+        };
+        assert_eq!(start_size(None, uhd, (1536, 864)), (2400, 1350));
+        assert_eq!(
+            start_size(saved(1024, 576), full_hd, min),
+            (1280, 720),
+            "the fixed size of older launchers"
+        );
+        assert_eq!(start_size(saved(800, 400), full_hd, min), (1280, 720));
+        assert_eq!(start_size(saved(1100, 500), full_hd, min), (1100, 576));
+        assert_eq!(start_size(saved(2560, 1400), full_hd, min), (1920, 1040));
+    }
 
     const LEFT: Area = Area {
         x: 0,
@@ -200,6 +315,28 @@ mod tests {
         save(&path, at(10, 20)).unwrap();
         settings.save(&path).unwrap();
         assert_eq!(load(&path), Some(at(10, 20)));
+    }
+
+    #[test]
+    fn the_views_round_trip_and_survive_a_settings_save() {
+        use crate::settings::json::LauncherSettingsFile;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.launcher.json");
+        fs::write(&path, r#"{"views":{"maps_grid":false}}"#).unwrap();
+        let older = load_views(&path);
+        assert!(
+            !older.maps_grid && older.catalog_grid,
+            "missing views keep their default"
+        );
+        let settings = LauncherSettingsFile::load_or_create(&path).unwrap();
+        let views = Views {
+            replays_grid: true,
+            ..Views::default()
+        };
+        save_views(&path, views).unwrap();
+        save(&path, at(10, 20)).unwrap();
+        settings.save(&path).unwrap();
+        assert_eq!(load_views(&path), views);
     }
 
     #[test]

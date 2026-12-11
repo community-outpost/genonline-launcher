@@ -20,14 +20,7 @@ fn each_home_state_maps_to_a_button_a_line_and_a_tone() {
         (
             "ready",
             Case::new(),
-            row(
-                "Play",
-                true,
-                Primary,
-                "Test · 2026.11.0 rc.1",
-                "muted",
-                None,
-            ),
+            row("Play", true, Primary, "Ready to play", "muted", None),
         ),
         (
             "ready live",
@@ -36,7 +29,7 @@ fn each_home_state_maps_to_a_button_a_line_and_a_tone() {
                 release: Some("240117"),
                 ..Case::new()
             },
-            row("Play", true, Primary, "Live · 240117", "muted", None),
+            row("Play", true, Primary, "Ready to play", "muted", None),
         ),
         (
             "ready without a release",
@@ -138,7 +131,7 @@ fn each_home_state_maps_to_a_button_a_line_and_a_tone() {
                 "Play",
                 true,
                 Primary,
-                "Test · 2026.11.0 rc.1 · Generals is also running",
+                "Ready to play · Generals is also running",
                 "muted",
                 None,
             ),
@@ -274,14 +267,7 @@ fn each_home_state_maps_to_a_button_a_line_and_a_tone() {
                 stopped: Some(Duration::from_secs(30)),
                 ..Case::new()
             },
-            row(
-                "Play",
-                true,
-                Primary,
-                "Test · 2026.11.0 rc.1",
-                "muted",
-                None,
-            ),
+            row("Play", true, Primary, "Ready to play", "muted", None),
         ),
         (
             "the game closed while starting",
@@ -308,7 +294,7 @@ fn each_home_state_maps_to_a_button_a_line_and_a_tone() {
                 "Play",
                 true,
                 Primary,
-                "Could not save the client channel: Access denied",
+                "Could not save the channel: Access denied",
                 "tan",
                 None,
             ),
@@ -329,14 +315,7 @@ fn each_home_state_maps_to_a_button_a_line_and_a_tone() {
         (
             "launcher required",
             Case::new().page(|p| p.launcher = LauncherUpdate::Required(version)),
-            row(
-                "Play",
-                false,
-                Primary,
-                "Test · 2026.11.0 rc.1",
-                "muted",
-                None,
-            ),
+            row("Play", false, Primary, "Ready to play", "muted", None),
         ),
         (
             "launcher downloading",
@@ -349,14 +328,7 @@ fn each_home_state_maps_to_a_button_a_line_and_a_tone() {
                     },
                 }
             }),
-            row(
-                "Play",
-                false,
-                Primary,
-                "Test · 2026.11.0 rc.1",
-                "muted",
-                None,
-            ),
+            row("Play", false, Primary, "Ready to play", "muted", None),
         ),
         (
             "launcher restarting",
@@ -366,14 +338,7 @@ fn each_home_state_maps_to_a_button_a_line_and_a_tone() {
                     stage: LauncherStage::Restarting { seconds: 5 },
                 }
             }),
-            row(
-                "Play",
-                false,
-                Primary,
-                "Test · 2026.11.0 rc.1",
-                "muted",
-                None,
-            ),
+            row("Play", false, Primary, "Ready to play", "muted", None),
         ),
         (
             "launcher failed",
@@ -383,14 +348,7 @@ fn each_home_state_maps_to_a_button_a_line_and_a_tone() {
                     reason: FailureKind::Signature,
                 }
             }),
-            row(
-                "Play",
-                true,
-                Primary,
-                "Test · 2026.11.0 rc.1",
-                "muted",
-                None,
-            ),
+            row("Play", true, Primary, "Ready to play", "muted", None),
         ),
         (
             "runtime missing",
@@ -541,14 +499,7 @@ fn each_home_state_maps_to_a_button_a_line_and_a_tone() {
                 eac_error: Some("The setup was refused"),
                 ..Case::new()
             },
-            row(
-                "Play",
-                true,
-                Primary,
-                "Test · 2026.11.0 rc.1",
-                "muted",
-                None,
-            ),
+            row("Play", true, Primary, "Ready to play", "muted", None),
         ),
         // Offline play needs neither the launcher nor the service.
         (
@@ -575,7 +526,7 @@ fn each_home_state_maps_to_a_button_a_line_and_a_tone() {
                 "Repair",
                 true,
                 Repair,
-                "Community Patch needs repair",
+                "Community patch needs repair",
                 "tan",
                 Some(("Play anyway", Play)),
             ),
@@ -587,10 +538,33 @@ fn each_home_state_maps_to_a_button_a_line_and_a_tone() {
                 "Repair",
                 true,
                 Repair,
-                "The Community Patch file is not a published release",
+                "The community patch file is not a published release",
                 "tan",
                 Some(("Play anyway", Play)),
             ),
+        ),
+        (
+            "patch pack installed before, now missing or damaged",
+            Case::new().home(|h| {
+                h.patch_enabled = false;
+                h.patch_pack_repair = true;
+            }),
+            row(
+                "Repair",
+                true,
+                Repair,
+                "Community patch needs repair",
+                "tan",
+                Some(("Play anyway", Play)),
+            ),
+        ),
+        (
+            "patch pack never installed",
+            Case::new().home(|h| {
+                h.patch_enabled = false;
+                h.patch = PatchStatus::Missing;
+            }),
+            row("Play", true, Primary, "Ready to play", "muted", None),
         ),
     ];
     let mut failures = Vec::new();

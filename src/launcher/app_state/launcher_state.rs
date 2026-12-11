@@ -155,7 +155,9 @@ impl LauncherState {
 
     /// The community patch release the channel's pack feed installed last.
     pub fn community_patch_recorded(&self, paths: &AppPaths) -> Option<String> {
-        patch_pack::channel_release(&paths.community_patch_cache(), self.delivery_channel())
+        let cache = paths.community_patch_cache();
+        patch_pack::picked_release(&cache, self.delivery_channel())
+            .or_else(|| patch_pack::channel_release(&cache, self.delivery_channel()))
     }
 
     /// The executable of the client Play runs, which without a client is the new client's name in the retail folder, so a check reports it missing.
@@ -239,23 +241,11 @@ impl LauncherState {
         }
     }
 
-    /// Every installed new client whose channel still publishes a pointer, so a repair can install
-    /// each again.
-    pub fn repairable_clients(&self, paths: &AppPaths) -> Vec<(Game, Channel)> {
-        if !self.delivery {
-            return Vec::new();
-        }
-        [Game::ZeroHour, Game::Generals]
-            .into_iter()
-            .flat_map(|game| [(game, Channel::Live), (game, Channel::Test)])
-            .filter(|&(game, channel)| match channel {
-                Channel::Live => self.new_on_live.contains(&game),
-                Channel::Test => !self.test_off.contains(&game),
-            })
-            .filter(|&(game, channel)| {
-                installed_client(paths, game, self.retail_dir_of(game), channel).is_some()
-            })
-            .collect()
+    /// The client a repair checks and fixes: the one of the rail game and channel, `None` when
+    /// that channel plays no new client or the game has no folder.
+    pub fn repair_target(&self) -> Option<(Game, Channel)> {
+        (self.follows_new_client() && !self.retail_dir().as_os_str().is_empty())
+            .then(|| (self.game, self.delivery_channel()))
     }
 
     /// `channel` selects the test environment.
@@ -316,6 +306,17 @@ impl LauncherState {
         updater: &UpdaterSettings,
     ) -> Option<patch_pack::Request> {
         let game_folder = self.patch_pack_folder(paths)?;
+        self.community_patch_request_at(paths, updater, game_folder)
+    }
+
+    /// [`Self::community_patch_request`] for the game folder `game_folder`, which an install
+    /// names before its client is in place.
+    pub fn community_patch_request_at(
+        &self,
+        paths: &AppPaths,
+        updater: &UpdaterSettings,
+        game_folder: PathBuf,
+    ) -> Option<patch_pack::Request> {
         let documents_file =
             fsutil::resolve_below(paths.documents_data(), &updater.community_patch.file).ok()?;
         Some(patch_pack::Request {
@@ -376,9 +377,17 @@ impl LauncherState {
         Ok(())
     }
 
+    /// Whether Play loads at least one of the player's own mods: the active profile has an entry
+    /// of `custom\` that is there, in the game folder of the client Play runs.
+    pub fn loads_custom_mods(&self, paths: &AppPaths) -> bool {
+        self.patch_pack_folder(paths).is_some_and(|game_folder| {
+            profiles::loads_custom(&game_folder, &self.profiles().active_profile())
+        })
+    }
+
     /// Writes `data.include` for the active profile: its `custom\` entries first, then its
-    /// downloaded Workbench add-ons in its order, then the default data packs. `custom\` is left
-    /// untouched.
+    /// installed catalog add-ons and patches, then its catalog mods, then its downloaded Workbench
+    /// add-ons in its order, then the default data packs. `custom\` and `mods\` are left untouched.
     pub fn apply_profile(
         &self,
         paths: &AppPaths,
@@ -439,6 +448,7 @@ impl LauncherState {
             &include,
             &profile.exclude,
             &owned,
+            &patch_pack::kept_releases(&paths.community_patch_cache()),
             false,
         ) {
             log::warning(

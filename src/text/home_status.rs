@@ -113,9 +113,20 @@ impl HomeError {
             title: tr!(language, "Could not start the game").to_owned(),
             body: tr!(
                 language,
-                "The community patch could not be installed ({why}). Turn it off in Options or press Play to try again.",
+                "The community patch could not be installed ({why}). Turn it off for this playset in Playsets or press Play to try again.",
                 why
             ),
+        }
+    }
+
+    /// Install, Update or Repair put the client in place but not the community patch the
+    /// profile loads. Play stays, and fetches the patch again.
+    pub fn patch_install_failed(why: &str, language: Language) -> Self {
+        Self {
+            launch: false,
+            fix: LaunchFix::Unknown,
+            title: tr!(language, "Could not install the community patch").to_owned(),
+            body: why.to_owned(),
         }
     }
 
@@ -123,7 +134,7 @@ impl HomeError {
         Self {
             launch: false,
             fix: LaunchFix::Unknown,
-            title: tr!(language, "Could not save the client channel").to_owned(),
+            title: tr!(language, "Could not save the channel").to_owned(),
             body: error.to_string(),
         }
     }
@@ -234,6 +245,9 @@ pub(super) fn patch_value(home: Option<&Home>, language: Language) -> StatusValu
     let Some(home) = home else {
         return status_value(tr!(language, "Checking…"), false);
     };
+    if home.patch_pack_repair {
+        return status_value(tr!(language, "Missing · repair"), true);
+    }
     let repair = version::community_patch_repair_recommended(&home.patch, home.patch_enabled);
     match (&home.patch, repair) {
         (PatchStatus::Recognized(v), _) => status_value(language.isolate(v), false),

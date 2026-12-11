@@ -369,8 +369,10 @@ impl LauncherSettingsFile {
 pub const UI_KEY: &str = "ui";
 /// The key of `settings.launcher.json` that holds where the window was last.
 pub const WINDOW_KEY: &str = "window";
+/// The key of `settings.launcher.json` that holds each page's list or thumbnail view.
+pub const VIEWS_KEY: &str = "views";
 /// The keys of `settings.launcher.json` that setup and the window write, not this type.
-const OTHER_WRITERS_KEYS: [&str; 3] = [UI_KEY, "agreement", WINDOW_KEY];
+const OTHER_WRITERS_KEYS: [&str; 4] = [UI_KEY, "agreement", WINDOW_KEY, VIEWS_KEY];
 
 fn parse_object<T: serde::de::DeserializeOwned + Default>(text: &str) -> Result<T, SettingsError> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);

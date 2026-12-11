@@ -38,7 +38,7 @@ pub fn launcher_banner(page: &MainPage, language: Language) -> Option<LauncherBa
         LauncherUpdate::Required(version) => LauncherBanner {
             text: tr!(
                 language,
-                "Launcher update {version} available",
+                "New launcher version {version} available",
                 version = version.short()
             ),
             tone: "tan",
@@ -52,7 +52,7 @@ pub fn launcher_banner(page: &MainPage, language: Language) -> Option<LauncherBa
             LauncherBanner {
                 text: tr!(
                     language,
-                    "Downloading launcher update {version} · {percent}%",
+                    "Downloading launcher version {version} · {percent}%",
                     version = version.short(),
                     percent
                 ),
@@ -67,7 +67,7 @@ pub fn launcher_banner(page: &MainPage, language: Language) -> Option<LauncherBa
         } => LauncherBanner {
             text: tr!(
                 language,
-                "Checking launcher update {version}…",
+                "Checking launcher version {version}…",
                 version = version.short()
             ),
             tone: "muted",
@@ -80,7 +80,7 @@ pub fn launcher_banner(page: &MainPage, language: Language) -> Option<LauncherBa
         } => LauncherBanner {
             text: tr!(
                 language,
-                "The launcher restarts in {seconds} s to finish its update",
+                "The launcher restarts in {seconds} s to finish installing",
                 seconds
             ),
             tone: "tan",
@@ -89,7 +89,7 @@ pub fn launcher_banner(page: &MainPage, language: Language) -> Option<LauncherBa
         LauncherUpdate::Failed { reason, .. } => LauncherBanner {
             text: format!(
                 "{} {}",
-                tr!(language, "The launcher update failed."),
+                tr!(language, "The new launcher version could not be installed."),
                 launcher_failure_reason(*reason, language)
             ),
             tone: "danger",
@@ -102,7 +102,7 @@ pub fn launcher_banner(page: &MainPage, language: Language) -> Option<LauncherBa
     };
     if let Some((action, enabled)) = page.launcher_action() {
         banner.action = match action {
-            LauncherAction::Update => tr!(language, "Update"),
+            LauncherAction::Update => tr!(language, "Install"),
             LauncherAction::Retry => tr!(language, "Retry"),
             LauncherAction::RestartNow => tr!(language, "Restart now"),
         }
@@ -126,10 +126,10 @@ mod tests {
 
         page.launcher = LauncherUpdate::Required(v);
         let banner = launcher_banner(&page, Language::English).unwrap();
-        assert_eq!(banner.text, "Launcher update 1.0.14 available");
+        assert_eq!(banner.text, "New launcher version 1.0.14 available");
         assert_eq!(
             (banner.action.as_str(), banner.action_enabled),
-            ("Update", true)
+            ("Install", true)
         );
 
         page.launcher = LauncherUpdate::Updating {
@@ -140,19 +140,19 @@ mod tests {
             },
         };
         let banner = launcher_banner(&page, Language::English).unwrap();
-        assert_eq!(banner.text, "Downloading launcher update 1.0.14 · 42%");
+        assert_eq!(banner.text, "Downloading launcher version 1.0.14 · 42%");
         assert_eq!(banner.progress, Some(0.42));
         assert_eq!(banner.action, "");
         assert_eq!(
             launcher_banner(&page, Language::German).unwrap().text,
-            "Launcher-Update 1.0.14 wird geladen · 42 %"
+            "Launcher-Version 1.0.14 wird geladen · 42 %"
         );
         page.reduce(Event::LauncherProgress(Progress::Verifying));
         page.reduce(Event::LauncherRestarting);
         let banner = launcher_banner(&page, Language::English).unwrap();
         assert_eq!(
             banner.text,
-            "The launcher restarts in 5 s to finish its update"
+            "The launcher restarts in 5 s to finish installing"
         );
         assert_eq!(
             (banner.action.as_str(), banner.action_enabled),
@@ -176,7 +176,7 @@ mod tests {
             let banner = launcher_banner(&page, Language::English).unwrap();
             assert_eq!(
                 banner.text,
-                format!("The launcher update failed. {sentence}")
+                format!("The new launcher version could not be installed. {sentence}")
             );
             assert_eq!(banner.tone, "danger");
             assert_eq!(

@@ -471,18 +471,18 @@ pub fn home_view(page: &MainPage, facts: &HomeFacts<'_>, language: Language) -> 
         }
         Anticheat::Checking | Anticheat::Ready | Anticheat::Unknown => {}
     }
-    if let Some(home) = facts
-        .installation
-        .filter(|home| version::community_patch_repair_recommended(&home.patch, home.patch_enabled))
-    {
+    if let Some(home) = facts.installation.filter(|home| {
+        home.patch_pack_repair
+            || version::community_patch_repair_recommended(&home.patch, home.patch_enabled)
+    }) {
         let line = match home.patch {
-            PatchStatus::Unrecognized => {
+            PatchStatus::Unrecognized if !home.patch_pack_repair => {
                 tr!(
                     language,
-                    "The Community Patch file is not a published release"
+                    "The community patch file is not a published release"
                 )
             }
-            _ => tr!(language, "Community Patch needs repair"),
+            _ => tr!(language, "Community patch needs repair"),
         };
         return play_anyway(
             view.button(
@@ -493,17 +493,8 @@ pub fn home_view(page: &MainPage, facts: &HomeFacts<'_>, language: Language) -> 
             .line("tan", line),
         );
     }
-    let mut view = match facts.release.filter(|release| !release.is_empty()) {
-        Some(release) => {
-            let channel = if facts.test_channel {
-                tr!(language, "Test")
-            } else {
-                tr!(language, "Live")
-            };
-            view.line("muted", format!("{channel} · {release}"))
-        }
-        None => view.line("muted", tr!(language, "Ready to play")),
-    };
+    // The game version dropdown over Play names the channel and release.
+    let mut view = view.line("muted", tr!(language, "Ready to play"));
     if let Some(game) = facts.other_running {
         view.line = format!(
             "{} · {}",

@@ -125,6 +125,24 @@ impl Note {
         rows
     }
 
+    /// The rows the home card shows: the first `count` changes under their headings, without
+    /// code, so the card needs no scrolling; "All patch notes" opens the rest.
+    pub fn highlights(&self, count: usize) -> Vec<Row> {
+        let mut rows = Vec::new();
+        let mut changes = 0;
+        for row in self.rows() {
+            match row.kind {
+                "code" => continue,
+                "heading" if changes == count => break,
+                "heading" => {}
+                _ if changes == count => break,
+                _ => changes += 1,
+            }
+            rows.push(row);
+        }
+        rows
+    }
+
     pub fn intro(&self) -> &str {
         self.intro.as_deref().unwrap_or_default()
     }
@@ -143,6 +161,10 @@ impl Note {
     }
 }
 
+/// How many changes of the newest note the home card shows.
+#[cfg(not(test))]
+const HOME_CHANGES: usize = 4;
+
 /// Puts the note on the home card (the generated UI is not built for the unit tests), or clears it (the card keeps its link-only form).
 #[cfg(not(test))]
 pub fn apply(app: &App, note: Option<&Note>, language: Language) {
@@ -152,7 +174,7 @@ pub fn apply(app: &App, note: Option<&Note>, language: Language) {
         intro: note.intro().into(),
         url: note.url.as_str().into(),
         rows: ModelRc::new(VecModel::from(
-            note.rows()
+            note.highlights(HOME_CHANGES)
                 .into_iter()
                 .map(|row| NoteRow {
                     kind: row.kind.into(),
@@ -227,6 +249,21 @@ mod tests {
         );
         assert_eq!(title(&[]), Some("Test only"));
         assert_eq!(pick(&[], &["2026.12.1"]), None);
+    }
+
+    #[test]
+    fn the_highlights_are_the_first_changes_under_their_headings_without_code() {
+        let body = r#"{"notes":[{"date":"x","title":"T","url":"https://x/1","sections":[
+          {"heading":"A","changes":[{"type":"new","text":"1","code":"c"},{"type":"fixed","text":"2"}]},
+          {"heading":"B","changes":[{"type":"new","text":"3"}]},
+          {"heading":"C","changes":[{"type":"new","text":"4"}]}]}]}"#;
+        let note = parse_newest(body.as_bytes()).unwrap();
+        let texts = |count| -> Vec<String> {
+            note.highlights(count).into_iter().map(|r| r.text).collect()
+        };
+        assert_eq!(texts(2), ["A", "1", "2"], "no heading without its changes");
+        assert_eq!(texts(3), ["A", "1", "2", "B", "3"]);
+        assert_eq!(texts(9).len(), 7, "a short note shows whole, without its code");
     }
 
     #[test]

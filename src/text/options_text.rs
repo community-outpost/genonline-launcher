@@ -2,7 +2,6 @@
 
 use crate::{
     game::version::PatchStatus,
-    ntr,
     settings::options::{ApplyError, Page},
     text::i18n::Language,
     tr,
@@ -26,11 +25,11 @@ pub fn latest_text(latest: &Latest, language: Language) -> String {
 /// The repair description of the patch status, which also feeds the integrity summary.
 pub fn patch_issue(status: &PatchStatus, language: Language) -> Option<String> {
     match status {
-        PatchStatus::Missing => Some(tr!(language, "Community Data Patch is missing").to_owned()),
+        PatchStatus::Missing => Some(tr!(language, "The community patch is missing").to_owned()),
         PatchStatus::Unrecognized => Some(
             tr!(
                 language,
-                "Community Data Patch does not match any published release"
+                "The community patch does not match any published release"
             )
             .to_owned(),
         ),
@@ -66,7 +65,11 @@ pub fn patch_repair_notice(
         return None;
     }
     let issue = patch_issue(status?, language)?;
-    Some(tr!(language, "Repair recommended: {issue}.", issue))
+    Some(tr!(
+        language,
+        "{issue}. Run Repair in Troubleshooting.",
+        issue
+    ))
 }
 
 pub fn diagnostics_ready(language: Language) -> &'static str {
@@ -136,13 +139,8 @@ pub fn settings_unreadable(language: Language) -> &'static str {
     )
 }
 
-/// The client half of the Repair line: how many clients were installed again, or which one
-/// stopped the repair and why.
-pub fn repair_clients_text(
-    done: usize,
-    failed: Option<(&str, &str)>,
-    language: Language,
-) -> String {
+/// The Repair line: which game stopped the repair and why, or that it finished.
+pub fn repair_clients_text(failed: Option<(&str, &str)>, language: Language) -> String {
     match failed {
         Some((client, detail)) => tr!(
             language,
@@ -150,17 +148,11 @@ pub fn repair_clients_text(
             client,
             detail
         ),
-        None if done == 0 => tr!(
+        None => tr!(
             language,
-            "No Generals Online client is installed, so no client was installed again."
+            "Repair finished. Everything this game needs is in place."
         )
         .to_owned(),
-        None => ntr!(
-            language,
-            "Installed {n} Generals Online client again.",
-            "Installed {n} Generals Online clients again.",
-            done
-        ),
     }
 }
 
@@ -197,12 +189,12 @@ mod tests {
 
         assert_eq!(
             patch_repair_notice(Some(&PatchStatus::Missing), true, EN).unwrap(),
-            "Repair recommended: Community Data Patch is missing."
+            "The community patch is missing. Run Repair in Troubleshooting."
         );
         assert!(
             patch_repair_notice(Some(&PatchStatus::Unrecognized), true, DE)
                 .unwrap()
-                .starts_with("Reparatur empfohlen: Community-Daten-Patch entspricht keiner")
+                .starts_with("Der Community-Patch entspricht keiner")
         );
         // Not recommended (disabled patch, or a status without a repair): no notice.
         assert_eq!(
@@ -253,7 +245,7 @@ mod tests {
         assert!(latest_text(&Latest::Checking, EN).starts_with("Checking"));
         assert_eq!(
             patch_issue(&PatchStatus::Missing, EN).as_deref(),
-            Some("Community Data Patch is missing")
+            Some("The community patch is missing")
         );
         assert_eq!(patch_issue(&PatchStatus::Recognized("x".into()), EN), None);
     }

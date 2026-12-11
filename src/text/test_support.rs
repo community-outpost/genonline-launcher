@@ -14,6 +14,7 @@ pub fn healthy_home() -> Home {
         channel_release: None,
         patch: PatchStatus::Recognized("1.0.1".into()),
         patch_enabled: true,
+        patch_pack_repair: false,
         anticheat_provider: "easyanticheat".into(),
         anticheat_available: true,
         anticheat_choice: "easyanticheat",
