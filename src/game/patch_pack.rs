@@ -50,16 +50,60 @@ fn channel_key(channel: Channel) -> &'static str {
     }
 }
 
-fn read_channels(cache: &Path) -> BTreeMap<String, String> {
-    fsutil::read_limited(&channel_record(cache), 64 * 1024)
+/// `community-patch-picks.json` next to the hash cache, `{ "test": "1.0.0" }`: the release a
+/// player picked for a channel in place of the one its feed installed.
+fn pick_record(cache: &Path) -> PathBuf {
+    cache.with_file_name("community-patch-picks.json")
+}
+
+fn read_record(path: &Path) -> BTreeMap<String, String> {
+    fsutil::read_limited(path, 64 * 1024)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
 }
 
+fn read_channels(cache: &Path) -> BTreeMap<String, String> {
+    read_record(&channel_record(cache))
+}
+
 /// The release the pack feed of `channel` installed last.
 pub fn channel_release(cache: &Path, channel: Channel) -> Option<String> {
     read_channels(cache).remove(channel_key(channel))
+}
+
+/// The release a player picked for `channel`, if any.
+pub fn picked_release(cache: &Path, channel: Channel) -> Option<String> {
+    read_record(&pick_record(cache)).remove(channel_key(channel))
+}
+
+/// Picks `release` for `channel`, or goes back to the feed's release with `None`.
+pub fn pick_release(cache: &Path, channel: Channel, release: Option<&str>) -> std::io::Result<()> {
+    let mut all = read_record(&pick_record(cache));
+    match release {
+        Some(release) => all.insert(channel_key(channel).to_owned(), release.to_owned()),
+        None => all.remove(channel_key(channel)),
+    };
+    let json = serde_json::to_vec_pretty(&all).map_err(std::io::Error::other)?;
+    fsutil::atomic_write(&pick_record(cache), &json)
+}
+
+/// Every release a channel loads, by its feed or by a pick, so a launch of one channel never
+/// deletes the release of the other.
+pub fn kept_releases(cache: &Path) -> Vec<PackName> {
+    let mut versions: Vec<String> = read_channels(cache)
+        .into_values()
+        .chain(read_record(&pick_record(cache)).into_values())
+        .collect();
+    versions.sort();
+    versions.dedup();
+    versions
+        .into_iter()
+        .map(|version| PackName {
+            name: COMMUNITY_PATCH.to_owned(),
+            version,
+        })
+        .collect()
 }
 
 fn remember_channel_release(cache: &Path, channel: Channel, release: &str) {
@@ -197,6 +241,13 @@ pub fn ready(request: &Request) -> bool {
         .is_some_and(|version| installed(request, version))
 }
 
+/// The patch the profile loads was installed from the channel's feed before but is missing or
+/// damaged now, so the home offers Repair. A patch never installed is fetched by Install, Update
+/// and Play instead.
+pub fn needs_repair(request: &Request) -> bool {
+    request.enabled && request.channel_release.is_some() && !ready(request)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -204,6 +255,29 @@ mod tests {
         fs,
         path::{Path, PathBuf},
     };
+
+    /// A pick is kept per channel, cleared by `None`, and kept from cleanup with the feed's
+    /// releases.
+    #[test]
+    fn a_picked_release_is_per_channel_and_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("hashes.json");
+        remember_channel_release(&cache, Channel::Live, "1.0.1");
+        remember_channel_release(&cache, Channel::Test, "1.0.2");
+        pick_release(&cache, Channel::Test, Some("1.0.0")).unwrap();
+        assert_eq!(
+            picked_release(&cache, Channel::Test).as_deref(),
+            Some("1.0.0")
+        );
+        assert_eq!(picked_release(&cache, Channel::Live), None);
+        let kept: Vec<String> = kept_releases(&cache)
+            .into_iter()
+            .map(|p| p.version)
+            .collect();
+        assert_eq!(kept, ["1.0.0", "1.0.1", "1.0.2"]);
+        pick_release(&cache, Channel::Test, None).unwrap();
+        assert_eq!(picked_release(&cache, Channel::Test), None);
+    }
 
     const OLD: &[u8] = b"patch 1.0.0";
     const NEW: &[u8] = b"patch 1.0.1";
@@ -349,5 +423,34 @@ mod tests {
             (None, false)
         );
         assert_eq!(before, modified());
+    }
+
+    #[test]
+    fn only_a_patch_installed_before_and_not_in_place_needs_repair() {
+        let fx = Fixture::new();
+        let mut request = Request {
+            game: Game::ZeroHour,
+            enabled: true,
+            game_folder: fx.game_folder(),
+            documents_file: fx.no_documents(),
+            known: fx.known.clone(),
+            channel_release: None,
+        };
+        // Never installed: Install, Update and Play fetch it, no Repair.
+        assert!(!needs_repair(&request));
+        // Installed before, now missing.
+        request.channel_release = Some("1.0.1".to_owned());
+        assert!(needs_repair(&request));
+        // Damaged: the archive no longer hashes to its version.
+        fs::create_dir_all(fx.archive("1.0.1").parent().unwrap()).unwrap();
+        fs::write(fx.archive("1.0.1"), b"damaged").unwrap();
+        assert!(needs_repair(&request));
+        // In place.
+        fs::write(fx.archive("1.0.1"), NEW).unwrap();
+        assert!(!needs_repair(&request));
+        // A profile without the patch never asks for it.
+        fs::remove_file(fx.archive("1.0.1")).unwrap();
+        request.enabled = false;
+        assert!(!needs_repair(&request));
     }
 }

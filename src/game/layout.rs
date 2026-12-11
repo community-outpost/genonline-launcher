@@ -92,6 +92,20 @@ pub fn custom_dir(game_folder: &Path) -> PathBuf {
     game_folder.join(CUSTOM_FOLDER)
 }
 
+/// The folder of the mods installed from the GenLauncher catalog: one folder `<slug>@<version>`
+/// each, with its `catalog.json` record. The launcher owns it, unlike `custom\`.
+pub const MODS_FOLDER: &str = "mods";
+/// The folder below `mods\` where a mod is downloaded and unpacked before it moves into place.
+pub const MODS_STAGING_FOLDER: &str = ".staging";
+
+pub fn mods_dir(game_folder: &Path) -> PathBuf {
+    game_folder.join(MODS_FOLDER)
+}
+
+pub fn mods_staging_dir(game_folder: &Path) -> PathBuf {
+    mods_dir(game_folder).join(MODS_STAGING_FOLDER)
+}
+
 pub fn version_folder_name(name: &str, version: &str) -> String {
     format!("{name}{VERSION_SEPARATOR}{version}")
 }

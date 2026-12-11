@@ -111,6 +111,30 @@ pub fn file_name_of(value: &str) -> &str {
         .map_or(value, |index| &value[index + 1..])
 }
 
+/// `CON`, `NUL`, `COM1`, `CONIN$`... open a device on Windows whatever the case, extension
+/// (`nul.txt`) or spaces before it (`con .txt`), and so do the superscript digits of `COM²`.
+pub fn is_device_name(segment: &str) -> bool {
+    let stem = segment
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(' ')
+        .to_ascii_uppercase();
+    matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"))
+        .is_some_and(|number| {
+            let mut digits = number.chars();
+            matches!(
+                digits.next(),
+                Some('1'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}')
+            ) && digits.next().is_none()
+        })
+}
+
 /// Validates an archive/config relative path: not rooted, no `..` segment.
 pub fn validate_relative(value: &str, allow_empty: bool) -> Result<(), PathError> {
     if value.trim().is_empty() {

@@ -39,25 +39,8 @@ pub fn is_safe_path(path: &str) -> bool {
                 && !segment.ends_with(['.', ' '])
                 && !segment.contains([':', '<', '>', '"', '|', '?', '*'])
                 && !segment.chars().any(char::is_control)
-                && !is_device_name(segment)
+                && !crate::platform::fsutil::is_device_name(segment)
         })
-}
-
-/// `CON`, `NUL`, `COM1`... open a device on Windows whatever the case and extension (`nul.txt`),
-/// and so do the superscript digits of `COM²`.
-fn is_device_name(segment: &str) -> bool {
-    let stem = segment.split('.').next().unwrap_or("").to_ascii_uppercase();
-    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || stem
-            .strip_prefix("COM")
-            .or_else(|| stem.strip_prefix("LPT"))
-            .is_some_and(|number| {
-                let mut digits = number.chars();
-                matches!(
-                    digits.next(),
-                    Some('1'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}')
-                ) && digits.next().is_none()
-            })
 }
 
 #[cfg(test)]
@@ -82,6 +65,9 @@ mod tests {
             "COM\u{b9}",
             "lpt\u{b2}.txt",
             "COM\u{b3}",
+            "conin$",
+            "CONOUT$.txt",
+            "con .txt",
         ] {
             assert!(!is_safe_path(bad), "{bad}");
         }

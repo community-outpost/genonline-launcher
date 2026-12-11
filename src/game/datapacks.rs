@@ -189,6 +189,20 @@ pub fn community_patch_release(game_folder: &Path, recorded: Option<String>) -> 
         .or_else(|| newest(game_folder, COMMUNITY_PATCH))
 }
 
+/// Every installed version of the pack `name`, newest first.
+pub fn installed_versions(game_folder: &Path, name: &str) -> Vec<String> {
+    let mut versions: Vec<String> = fs::read_dir(layout::versions_dir(game_folder))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| parse_folder_name(&entry.file_name().to_string_lossy()))
+        .filter(|pack| pack.name == name && pack_archive(game_folder, pack).is_file())
+        .map(|pack| pack.version)
+        .collect();
+    versions.sort_by(|a, b| cmp_versions(b, a));
+    versions
+}
+
 pub fn newest(game_folder: &Path, name: &str) -> Option<String> {
     fs::read_dir(layout::versions_dir(game_folder))
         .ok()?
@@ -200,8 +214,10 @@ pub fn newest(game_folder: &Path, name: &str) -> Option<String> {
 }
 
 /// Deletes the managed packs that neither the new nor the old `data.include` names, so the previous version stays until the next launch.
-/// A crash in the middle of an update therefore still leaves a working set.
+/// A crash in the middle of an update therefore still leaves a working set. `keep` are packs
+/// another channel loads, which stay too.
 /// The change never happens while the game runs.
+#[allow(clippy::too_many_arguments)]
 pub fn apply_include(
     settings: &Path,
     client_folder: &Path,
@@ -209,6 +225,7 @@ pub fn apply_include(
     include: &[String],
     exclude: &[String],
     addons: &[String],
+    keep: &[PackName],
     game_running: bool,
 ) -> io::Result<Vec<PathBuf>> {
     let previous = client::read_data_include(settings).unwrap_or_default();
@@ -217,6 +234,7 @@ pub fn apply_include(
         .iter()
         .chain(&previous)
         .filter_map(|entry| parse_entry(entry))
+        .chain(keep.iter().cloned())
         .map(|pack| pack.key())
         .collect();
     let mut removed = Vec::new();
@@ -375,7 +393,7 @@ mod tests {
             [r"C:\x\mod~look@3.gpk", "custom.gpk"]
         );
         let settings = dir.path().join("settings.client.json");
-        apply_include(&settings, &client, dir.path(), &[], &[], &[], false).unwrap();
+        apply_include(&settings, &client, dir.path(), &[], &[], &[], &[], false).unwrap();
         assert!(
             data.join("mod~look@3.gpk").is_file(),
             "a player's pack stays"
@@ -403,18 +421,60 @@ mod tests {
 
         // Version 1 was listed before, so it stays as the previous version while 3 is removed.
         client::save_data_lists(&settings, &[entry(0)], None, false).unwrap();
-        let removed =
-            apply_include(&settings, &client, dir.path(), &[entry(1)], &[], &[], false).unwrap();
+        let removed = apply_include(
+            &settings,
+            &client,
+            dir.path(),
+            &[entry(1)],
+            &[],
+            &[],
+            &[],
+            false,
+        )
+        .unwrap();
         assert_eq!(removed, [folder(2)]);
         assert!(archives[0].is_file());
 
-        // On the next launch, 1 is no longer the previous version and is removed.
-        let removed =
-            apply_include(&settings, &client, dir.path(), &[entry(1)], &[], &[], false).unwrap();
+        // On the next launch, 1 is no longer the previous version and is removed, unless the
+        // other channel loads it.
+        let other = [pack("community_patch", "1")];
+        let removed = apply_include(
+            &settings,
+            &client,
+            dir.path(),
+            &[entry(1)],
+            &[],
+            &[],
+            &other,
+            false,
+        )
+        .unwrap();
+        assert!(removed.is_empty(), "the other channel's release stays");
+        let removed = apply_include(
+            &settings,
+            &client,
+            dir.path(),
+            &[entry(1)],
+            &[],
+            &[],
+            &[],
+            false,
+        )
+        .unwrap();
         assert_eq!(removed, [folder(0)]);
         assert!(layout::versions_dir(dir.path()).join("notes.txt").is_file());
         assert!(
-            apply_include(&settings, &client, dir.path(), &[entry(1)], &[], &[], true).is_err()
+            apply_include(
+                &settings,
+                &client,
+                dir.path(),
+                &[entry(1)],
+                &[],
+                &[],
+                &[],
+                true
+            )
+            .is_err()
         );
     }
 }

@@ -5,10 +5,15 @@
 use serde::{Deserialize, Serialize};
 use std::{fs, io::Read, path::Path, sync::OnceLock};
 
-/// The first bytes of every replay file.
+/// The first bytes of a retail-format replay file.
 const MAGIC: &[u8] = b"GENREP";
 /// The player slots the header has a disconnect flag for (`MAX_SLOTS`).
 const SLOTS: usize = 8;
+/// The first bytes of a replay of the 12-player client (since 2026-12-09), whose header is the
+/// retail one with a disconnect flag for each of 12 slots. Inferred from its replays: no source
+/// for it was at hand.
+const MAGIC_12: &[u8] = b"GENR12";
+const SLOTS_12: usize = 12;
 /// More than any header needs, and the moves that follow are never read.
 const HEADER_LIMIT: u64 = 64 * 1024;
 /// The longest text field the reader accepts, in UTF-16 units.
@@ -126,9 +131,13 @@ impl Reader<'_> {
 }
 
 pub fn parse_header(data: &[u8]) -> Result<ReplayHeader, HeaderError> {
-    if !data.starts_with(MAGIC) {
+    let slots = if data.starts_with(MAGIC) {
+        SLOTS
+    } else if data.starts_with(MAGIC_12) {
+        SLOTS_12
+    } else {
         return Err(HeaderError::NotAReplay);
-    }
+    };
     let mut reader = Reader {
         data,
         at: MAGIC.len(),
@@ -138,7 +147,7 @@ pub fn parse_header(data: &[u8]) -> Result<ReplayHeader, HeaderError> {
     let frames = reader.u32()?;
     let desync = reader.flag()?;
     let quit_early = reader.flag()?;
-    reader.take(SLOTS)?;
+    reader.take(slots)?;
     let name = reader.text()?;
     // The local time the game was saved (SYSTEMTIME).
     reader.take(16)?;
@@ -578,12 +587,16 @@ mod tests {
 
     /// A header laid out the way `RecorderClass::startRecording` writes it.
     fn replay(exe_crc: u32, ini_crc: u32) -> Vec<u8> {
-        let mut data = MAGIC.to_vec();
+        replay_with(MAGIC, SLOTS, exe_crc, ini_crc)
+    }
+
+    fn replay_with(magic: &[u8], slots: usize, exe_crc: u32, ini_crc: u32) -> Vec<u8> {
+        let mut data = magic.to_vec();
         for value in [1_700_000_000u32, 1_700_000_600, 18_000] {
             data.extend(value.to_le_bytes());
         }
         data.extend([0, 1]);
-        data.extend([0; SLOTS]);
+        data.extend(vec![0; slots]);
         data.extend(text("Last Replay"));
         data.extend([7; 16]);
         data.extend(text("Version 1.04"));
@@ -595,6 +608,21 @@ mod tests {
         data.push(0);
         data.extend(b"moves follow");
         data
+    }
+
+    #[test]
+    fn a_12_player_replay_reads_like_a_retail_one() {
+        let header =
+            parse_header(&replay_with(MAGIC_12, SLOTS_12, 0x421B_E332, 0xF95B_1C81)).unwrap();
+        assert_eq!(header.name, "Last Replay");
+        assert_eq!(header.version, "Version 1.04");
+        assert_eq!((header.exe_crc, header.ini_crc), (0x421B_E332, 0xF95B_1C81));
+        assert_eq!(header.map_key().as_deref(), Some("userdata/maps/tansooo"));
+        // Read with 8 slots, the names would start 4 bytes early.
+        assert_ne!(
+            parse_header(&replay_with(MAGIC_12, SLOTS, 0, 0)).map(|h| h.name),
+            Ok("Last Replay".to_owned())
+        );
     }
 
     #[test]

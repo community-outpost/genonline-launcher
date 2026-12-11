@@ -12,6 +12,7 @@ use crate::{
         launch::{self, LaunchError, LaunchOptions, LaunchPlan},
         layout, versions,
     },
+    ntr,
     text::i18n::Language,
     tr,
 };
@@ -25,6 +26,8 @@ use std::{
 pub struct Row {
     pub title: String,
     pub detail: String,
+    /// A third line: a replay's date, length and how it ended, or when a map was added.
+    pub facts: String,
     pub note: String,
     pub tone: &'static str,
     pub thumbnail: Option<Thumbnail>,
@@ -213,6 +216,26 @@ fn modified(path: &Path) -> (String, i64) {
         .unwrap_or_default()
 }
 
+/// The parts that are not empty, joined as the rows show them.
+fn joined<const N: usize>(parts: [String; N]) -> String {
+    parts
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// How long the game ran, from the header's start and end times: the frame rate is not fixed
+/// (about 30 a second in retail replays, 40 to 60 in Generals Online ones). Empty when the header
+/// has no end.
+fn game_length(language: Language, start_time: u32, end_time: u32) -> String {
+    match end_time.checked_sub(start_time) {
+        None | Some(0) => String::new(),
+        Some(0..60) => tr!(language, "Under a minute").to_owned(),
+        Some(seconds) => tr!(language, "{minutes} min", minutes = seconds / 60),
+    }
+}
+
 /// The name the replay rows give the retail game.
 const RETAIL_RELEASE: &str = "Zero Hour 1.04";
 
@@ -303,21 +326,29 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
                     ),
                     "muted",
                 ),
-                Player::Unknown => (tr!(language, "No known client").to_owned(), "muted"),
+                Player::Unknown => (tr!(language, "No known version").to_owned(), "muted"),
             };
             let (date, time) = modified(path);
             let title = path.file_stem()?.to_string_lossy().into_owned();
             let search =
                 format!("{title} {} {map_name}", header.players().join(" ")).to_lowercase();
-            let detail = [header.players().join(", "), map_name, date]
-                .into_iter()
-                .filter(|part| !part.is_empty())
-                .collect::<Vec<_>>()
-                .join(" · ");
+            let detail = joined([header.players().join(", "), map_name]);
+            let facts = joined([
+                date,
+                game_length(language, header.start_time, header.end_time),
+                if header.desync {
+                    tr!(language, "Desync").to_owned()
+                } else if header.quit_early {
+                    tr!(language, "Left early").to_owned()
+                } else {
+                    String::new()
+                },
+            ]);
             let playable = client.is_some();
             Some(Row {
                 title,
                 detail,
+                facts,
                 note,
                 tone,
                 thumbnail,
@@ -347,8 +378,29 @@ pub fn map_rows(sources: &Sources) -> Vec<Row> {
         .filter(MapEntry::selectable)
         .map(|map| {
             let is_managed = !map.official && managed.contains(&map.name.to_lowercase());
+            let players = map.cache.map_or(0, |cache| cache.players);
+            let added = map
+                .folder
+                .as_deref()
+                .map(|folder| modified(folder).0)
+                .and_then(|date| date.get(..10).map(str::to_owned))
+                .map(|date| tr!(language, "Added {date}", date));
             Row {
-                detail: format!("{} KB", map.size.div_ceil(1024)),
+                detail: joined([
+                    if players > 0 {
+                        ntr!(
+                            language,
+                            "{count} player",
+                            "{count} players",
+                            players,
+                            count = players
+                        )
+                    } else {
+                        String::new()
+                    },
+                    format!("{} KB", map.size.div_ceil(1024)),
+                ]),
+                facts: added.unwrap_or_default(),
                 note: if map.official {
                     tr!(language, "Official").to_owned()
                 } else if is_managed {
@@ -367,7 +419,7 @@ pub fn map_rows(sources: &Sources) -> Vec<Row> {
                 time: 0,
                 playable: false,
                 official: map.official,
-                players: map.cache.map_or(0, |cache| cache.players),
+                players,
                 title: map.name,
                 replay: None,
             }
@@ -454,6 +506,17 @@ pub fn plan_replay(
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_replay_says_how_long_its_game_ran() {
+        let english = Language::English;
+        assert_eq!(game_length(english, 100, 100), "");
+        assert_eq!(game_length(english, 100, 0), "", "an end before the start");
+        assert_eq!(game_length(english, 100, 159), "Under a minute");
+        // A Generals Online match: 36,158 frames in 626 seconds.
+        assert_eq!(game_length(english, 1000, 1626), "10 min");
+        assert_eq!(joined(["a".into(), String::new(), "b".into()]), "a · b");
+    }
+
     fn row(
         title: &str,
         search: &str,
@@ -465,6 +528,7 @@ mod tests {
         Row {
             title: title.into(),
             detail: String::new(),
+            facts: String::new(),
             note: String::new(),
             tone: "muted",
             thumbnail: None,
@@ -651,11 +715,8 @@ mod tests {
         assert_eq!(rows.len(), 1);
         let row = &rows[0];
         assert_eq!(row.title, "Last Replay");
-        assert!(
-            row.detail.starts_with("Alice, Bob · Tansooo · "),
-            "{}",
-            row.detail
-        );
+        assert_eq!(row.detail, "Alice, Bob · Tansooo");
+        assert!(row.facts.starts_with("20"), "the date leads: {}", row.facts);
         assert_eq!(
             (row.note.as_str(), row.tone),
             ("Recorded with 062026", "muted"),
