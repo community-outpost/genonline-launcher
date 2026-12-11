@@ -15,6 +15,7 @@ use crate::platform::{
     client_feed::ClientFeed,
     client_runtime::{ClientRuntime, NullClientRuntime},
     execute_permission::{ExecutePermission, NullExecutePermission},
+    exemeta::{ExeMeta, NullExeMeta},
     file_drop::{DropHandler, FileDrop, NullFileDrop},
     folder_provider::{FolderProvider, NullFolderProvider},
     processes::{NullProcesses, Processes},
@@ -41,6 +42,10 @@ pub trait Profile {
 
     fn execute_permission() -> impl ExecutePermission {
         NullExecutePermission
+    }
+
+    fn exe_meta() -> impl ExeMeta {
+        NullExeMeta
     }
 
     fn folder_provider() -> impl FolderProvider {
