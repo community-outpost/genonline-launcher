@@ -583,9 +583,9 @@ fn mods_folder(state: &State) -> Option<PathBuf> {
         .or_else(|| layout::installed_folder(&s.paths, launcher.game, launcher.retail_dir()))
 }
 
-/// Your mods: the entries of `custom\` in name order, then the playset's entries that are gone
-/// from it, which can only be turned off. An entry that is on shows its place in the playset's
-/// load order, the same order Play writes.
+/// Your mods: the playset's entries in load order, those gone from `custom\` among them, which
+/// can only be turned off, then the folder's other entries in name order. An entry that is on
+/// shows its place in the playset's load order, the same order Play writes.
 fn mod_rows(
     listed: &[CustomEntry],
     profile: &Profile,
@@ -593,14 +593,16 @@ fn mod_rows(
     language: text::i18n::Language,
 ) -> Vec<WorkbenchRow> {
     let count = profile.entries.len();
-    let gone = profile
-        .entries
-        .iter()
-        .filter(|entry| !listed.iter().any(|listed| &listed.name == *entry));
-    listed
+    // The loaded ones in load order, so a move or a drag shows where the mod now loads, then
+    // the rest of the folder by name.
+    let off = listed
         .iter()
         .map(|entry| &entry.name)
-        .chain(gone)
+        .filter(|name| !profile.entries.contains(name));
+    profile
+        .entries
+        .iter()
+        .chain(off)
         .map(|name| {
             let order = profile.entries.iter().position(|entry| entry == name);
             WorkbenchRow {
@@ -853,6 +855,43 @@ pub fn toggle_mod(ui: &App, state: &State, name: &str) {
     change_mods(ui, state, |all| {
         all.edit_active(|profile| profile.set_entry(name, !row.installed))
     });
+}
+
+/// Moves one of your mods to the Recycle Bin, after the page asked, and turns it off in the
+/// active playset; another playset that loads it shows it as gone.
+pub fn delete_mod(ui: &App, state: &State, name: &str) {
+    let Some(folder) = mods_folder(state) else {
+        return;
+    };
+    // `name` is one entry of the custom folder as the page listed it, never a path.
+    if !profiles::is_entry_name(name) {
+        return;
+    }
+    let language = state.borrow().session.language;
+    let path = layout::custom_dir(&folder).join(name);
+    let recycled = if path.is_dir() {
+        shell::recycle_folder(&path)
+    } else {
+        shell::recycle_file(&path)
+    };
+    let page = ui.global::<Workbench>();
+    if let Err(error) = recycled {
+        log::warning(AREA, &format!("Could not delete {name}: {error}"));
+        page.set_mods_message(tr!(language, "Could not delete {name}: {error}", name, error).into());
+        return;
+    }
+    log::info(AREA, &format!("Moved {name} to the Recycle Bin"));
+    page.set_mods_message(SharedString::default());
+    let on = (0..slint::Model::row_count(&page.get_mods()))
+        .filter_map(|i| slint::Model::row_data(&page.get_mods(), i))
+        .any(|row| row.name == name && row.installed);
+    if on {
+        change_mods(ui, state, |all| {
+            all.edit_active(|profile| profile.set_entry(name, false))
+        });
+    } else {
+        show_mods(ui, state);
+    }
 }
 
 /// Moves one of your mods `steps` places in the active playset: below 0 earlier.
@@ -1676,7 +1715,7 @@ mod tests {
     /// The folder's entries in name order, then the playset's gone ones. On entries show their
     /// place, the order buttons follow it, and a gone entry stays on so it can be turned off.
     #[test]
-    fn your_mods_list_the_folder_then_the_missing_entries_in_load_order() {
+    fn your_mods_list_the_loaded_ones_in_load_order_then_the_others_by_name() {
         let language = text::i18n::Language::English;
         let profile = Profile {
             id: "mine".into(),
@@ -1691,9 +1730,9 @@ mod tests {
             language,
         );
         let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
-        assert_eq!(names, ["a.big", "b.big", "off.big", "gone.big"]);
+        assert_eq!(names, ["b.big", "gone.big", "a.big", "off.big"]);
         assert!(rows.iter().all(|row| row.kind == "custom" && !row.locked));
-        let (a, b, off, gone) = (&rows[0], &rows[1], &rows[2], &rows[3]);
+        let (b, gone, a, off) = (&rows[0], &rows[1], &rows[2], &rows[3]);
         assert_eq!(b.detail, "Loads 1 of 3");
         assert!(b.installed && !b.earlier && b.later);
         assert_eq!(a.detail, "Loads 3 of 3");

@@ -390,6 +390,10 @@ msgid "Copying your mods…"
 msgstr ""
 
 #: src/gui/workbench_ui.rs
+msgid "Could not delete {name}: {error}"
+msgstr ""
+
+#: src/gui/workbench_ui.rs
 msgid "Data pack"
 msgstr ""
 
@@ -3153,6 +3157,10 @@ msgstr ""
 
 #: ui/screens/workbench.slint
 msgid "Data/INI/Object/*.ini"
+msgstr ""
+
+#: ui/screens/workbench.slint
+msgid "Delete {}? It goes to the Recycle Bin."
 msgstr ""
 
 #: ui/screens/workbench.slint

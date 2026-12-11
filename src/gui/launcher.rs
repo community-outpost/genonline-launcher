@@ -727,7 +727,6 @@ pub(crate) fn wire_launcher(ui: &App, state: &State) {
         views.set_replays_grid(saved.replays_grid);
         views.set_maps_grid(saved.maps_grid);
         views.set_catalog_grid(saved.catalog_grid);
-        views.set_installed_grid(saved.installed_grid);
         let weak = ui.as_weak();
         views.on_changed(move || {
             let Some(ui) = weak.upgrade() else { return };
@@ -736,7 +735,6 @@ pub(crate) fn wire_launcher(ui: &App, state: &State) {
                 replays_grid: views.get_replays_grid(),
                 maps_grid: views.get_maps_grid(),
                 catalog_grid: views.get_catalog_grid(),
-                installed_grid: views.get_installed_grid(),
             };
             if let Err(error) = window_place::save_views(&path, choice) {
                 log::error("Settings", "Could not save the page views", &error);
@@ -925,6 +923,12 @@ pub(crate) fn wire_launcher(ui: &App, state: &State) {
     ui.global::<Workbench>().on_move_catalog(move |id, steps| {
         if let Some(ui) = weak.upgrade() {
             super::workbench_ui::move_catalog(&ui, &shared, id.as_str(), steps);
+        }
+    });
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    ui.global::<Workbench>().on_delete_mod(move |name| {
+        if let Some(ui) = weak.upgrade() {
+            super::workbench_ui::delete_mod(&ui, &shared, name.as_str());
         }
     });
     let (weak, shared) = (ui.as_weak(), state.clone());

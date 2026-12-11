@@ -424,8 +424,36 @@ fn dragging_a_row_moves_it_in_the_load_order() {
     };
     drag(-2.);
     assert!(calls.borrow().is_empty(), "a wiggle is not a drag");
-    drag(-2. * size.height);
+
+    // While the third row is held over the first, the first and second move down into its place.
+    let title_y = |name: &str| {
+        ElementHandle::find_by_accessible_label(&app, name)
+            .find(|e| e.accessible_role() == Some(AccessibleRole::Text))
+            .expect("the row's title")
+            .absolute_position()
+            .y
+    };
+    let first_before = title_y("first.big");
+    let start = LogicalPosition::new(at.x + 80., at.y + size.height / 2.);
+    let held = LogicalPosition::new(start.x, start.y - 2. * size.height);
+    window.dispatch_event(WindowEvent::PointerMoved { position: start });
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position: start,
+        button: PointerEventButton::Left,
+    });
+    window.dispatch_event(WindowEvent::PointerMoved { position: held });
+    for _ in 0..20 {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+        slint::platform::update_timers_and_animations();
+    }
+    assert_eq!(title_y("first.big"), first_before + size.height, "the first row made room");
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: held,
+        button: PointerEventButton::Left,
+    });
+    slint::platform::update_timers_and_animations();
     assert_eq!(*calls.borrow(), ["move third.big -2"]);
+    assert_eq!(page.get_drag_group(), "", "the drag ended");
 }
 
 /// Community add-ons and Browse: Tab reaches a community item's switch and Delete, and a catalog

@@ -393,6 +393,10 @@ msgid "Copying your mods…"
 msgstr "Копирование модов…"
 
 #: src/gui/workbench_ui.rs
+msgid "Could not delete {name}: {error}"
+msgstr "Не удалось удалить {name}: {error}"
+
+#: src/gui/workbench_ui.rs
 msgid "Data pack"
 msgstr "Пакет данных"
 
@@ -3163,6 +3167,10 @@ msgstr "Всегда включён"
 #: ui/screens/workbench.slint
 msgid "Data/INI/Object/*.ini"
 msgstr "Data/INI/Object/*.ini"
+
+#: ui/screens/workbench.slint
+msgid "Delete {}? It goes to the Recycle Bin."
+msgstr "Удалить {}? Он будет перемещён в корзину."
 
 #: ui/screens/workbench.slint
 msgid "Delete {}? Its files are removed from this PC."

@@ -57,6 +57,15 @@ export global Workbench {
     callback toggle-catalog(string);
     callback move-catalog(string, int);
     callback delete-catalog(string);
+    // `deleting` is one of your mods: Delete moves it to the Recycle Bin.
+    in-out property <bool> deleting-mod;
+    // The row being dragged in the Installed list: its group, its place and the place it would
+    // drop at, so the rows in between move aside. An empty group is no drag.
+    in-out property <string> drag-group;
+    in-out property <int> drag-from;
+    in-out property <int> drag-to;
+    in-out property <length> drag-height;
+    callback delete-mod(string);
     // The catalog is fetched only when `browse` runs. `catalog-message` reports the last fetch,
     // install or delete. Empty hides it. `catalog` holds the cards of the open page: the rail
     // tile's add-ons and patches, or the total conversions of the rail's + page.
@@ -94,7 +103,6 @@ export global Views {
     in-out property <bool> replays-grid: false;
     in-out property <bool> maps-grid: true;
     in-out property <bool> catalog-grid: true;
-    in-out property <bool> installed-grid: false;
     // A page's view changed, to be saved for the next start.
     callback changed();
 }

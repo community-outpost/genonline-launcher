@@ -48,7 +48,6 @@ pub struct Views {
     pub replays_grid: bool,
     pub maps_grid: bool,
     pub catalog_grid: bool,
-    pub installed_grid: bool,
 }
 
 impl Default for Views {
@@ -57,7 +56,6 @@ impl Default for Views {
             replays_grid: false,
             maps_grid: true,
             catalog_grid: true,
-            installed_grid: false,
         }
     }
 }

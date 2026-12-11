@@ -1880,25 +1880,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..BASE
         },
         Shot {
-            name: "views-installed-grid",
-            stage: 4,
-            launcher_view: 6,
-            mods: true,
-            community: true,
-            flip_views: true,
-            ..BASE
-        },
-        Shot {
-            name: "views-installed-grid-ar",
-            stage: 4,
-            launcher_view: 6,
-            mods: true,
-            community: true,
-            flip_views: true,
-            language: 3,
-            ..BASE
-        },
-        Shot {
             name: "views-browse-list",
             stage: 4,
             launcher_view: 6,
@@ -2770,7 +2751,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             views.set_replays_grid(shot.flip_views);
             views.set_maps_grid(!shot.flip_views);
             views.set_catalog_grid(!shot.flip_views);
-            views.set_installed_grid(shot.flip_views);
         }
         if shot.feed_note {
             let notes = patch_notes_feed::parse_notes(SAMPLE_NOTE.as_bytes());
@@ -2863,9 +2843,9 @@ fn apply_replays(app: &App) {
         .map(|i| LibraryRow {
             title: format!("Ladder match {}", i + 1).into(),
             detail: if i % 2 == 0 {
-                "Alpha, Bravo · Tournament Desert"
+                "Tournament Desert · Alpha, Bravo"
             } else {
-                "Alpha, Bravo, Charlie, Delta · Twilight Flame"
+                "Twilight Flame · Alpha, Bravo, Charlie, Delta"
             }
             .into(),
             facts: format!(

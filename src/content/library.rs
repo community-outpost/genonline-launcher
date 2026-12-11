@@ -332,7 +332,7 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
             let title = path.file_stem()?.to_string_lossy().into_owned();
             let search =
                 format!("{title} {} {map_name}", header.players().join(" ")).to_lowercase();
-            let detail = joined([header.players().join(", "), map_name]);
+            let detail = joined([map_name, header.players().join(", ")]);
             let facts = joined([
                 date,
                 game_length(language, header.start_time, header.end_time),
@@ -715,7 +715,7 @@ mod tests {
         assert_eq!(rows.len(), 1);
         let row = &rows[0];
         assert_eq!(row.title, "Last Replay");
-        assert_eq!(row.detail, "Alice, Bob · Tansooo");
+        assert_eq!(row.detail, "Tansooo · Alice, Bob");
         assert!(row.facts.starts_with("20"), "the date leads: {}", row.facts);
         assert_eq!(
             (row.note.as_str(), row.tone),

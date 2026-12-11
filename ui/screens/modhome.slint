@@ -68,6 +68,7 @@ export component ModCard inherits Rectangle {
                 text: @tr("Uninstall");
                 clicked => {
                     Workbench.deleting-title = Workbench.active-mod.title;
+                    Workbench.deleting-mod = false;
                     Workbench.deleting = Workbench.active-mod.id;
                 }
             }

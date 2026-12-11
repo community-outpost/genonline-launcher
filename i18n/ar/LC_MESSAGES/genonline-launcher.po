@@ -399,6 +399,10 @@ msgid "Copying your mods…"
 msgstr "جارٍ نسخ تعديلاتك…"
 
 #: src/gui/workbench_ui.rs
+msgid "Could not delete {name}: {error}"
+msgstr "تعذّر حذف {name}: {error}"
+
+#: src/gui/workbench_ui.rs
 msgid "Data pack"
 msgstr "حزمة بيانات"
 
@@ -3187,6 +3191,10 @@ msgstr "مفعّل دائمًا"
 #: ui/screens/workbench.slint
 msgid "Data/INI/Object/*.ini"
 msgstr "Data/INI/Object/*.ini"
+
+#: ui/screens/workbench.slint
+msgid "Delete {}? It goes to the Recycle Bin."
+msgstr "حذف {}؟ سيُنقل إلى سلة المحذوفات."
 
 #: ui/screens/workbench.slint
 msgid "Delete {}? Its files are removed from this PC."

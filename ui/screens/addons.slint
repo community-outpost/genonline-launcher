@@ -4,9 +4,8 @@ import { GoButton } from "../components/button.slint";
 import { ScrollBar, Scrolling } from "../components/scrollbar.slint";
 import { Segmented, ViewToggle } from "../components/nav.slint";
 import { Workbench, Views } from "../state.slint";
-import { WorkbenchItem, WorkbenchCard, DeleteConfirm, InstallProgress, ExcludeList } from "workbench.slint";
+import { WorkbenchItem, DeleteConfirm, InstallProgress, ExcludeList } from "workbench.slint";
 import { CatalogGrid } from "store.slint";
-import { WorkbenchRow } from "../types.slint";
 
 // The heading of one part of a game's Installed list: the channel Home plays, with Home's Live/Test
 // switch, or what all channels share.
@@ -32,30 +31,6 @@ component SectionHeading inherits HorizontalLayout {
     }
 }
 
-// Cards in rows that wrap. The direction is fixed in each branch, since one bound to the language
-// makes a binding loop with the height.
-component CardFlow inherits VerticalLayout {
-    in property <[WorkbenchRow]> first;
-    in property <[WorkbenchRow]> second;
-    in property <[WorkbenchRow]> third;
-    in property <length> card-width;
-    if !Locale.rtl: FlexboxLayout {
-        spacing: 12px;
-        alignment: start;
-        for row in root.first: WorkbenchCard { item: row; card-width: root.card-width; }
-        for row in root.second: WorkbenchCard { item: row; card-width: root.card-width; }
-        for row in root.third: WorkbenchCard { item: row; card-width: root.card-width; }
-    }
-    if Locale.rtl: FlexboxLayout {
-        flex-direction: row-reverse;
-        spacing: 12px;
-        alignment: start;
-        for row in root.first: WorkbenchCard { item: row; card-width: root.card-width; }
-        for row in root.second: WorkbenchCard { item: row; card-width: root.card-width; }
-        for row in root.third: WorkbenchCard { item: row; card-width: root.card-width; }
-    }
-}
-
 // The Add-ons page of a rail tile. Installed is what the game or the mod loads besides itself,
 // each with a switch: a game lists the official add-ons, the community add-ons and patches and
 // your own mods, a mod only its own add-ons and patches. Browse is what the tile can subscribe to.
@@ -66,19 +41,10 @@ export component AddonsPage inherits Rectangle {
     // The content column matches Maps and Replays: at most Theme.page-max-width, centred.
     private property <length> gutter: Theme.page-margin(root.width);
     private property <length> column-width: root.width - 2 * root.gutter;
-    // The thumbnails take as few columns as keep a card at most 280 px wide.
-    private property <length> grid-width: root.column-width;
-    private property <int> columns: max(1, Math.ceil((root.grid-width + 12px) / 292px));
-    private property <length> card-width: (root.grid-width - (root.columns - 1) * 12px) / root.columns;
     // The list is read again each time the page opens.
     init => { Workbench.opened(); }
     private property <bool> browse: Workbench.addons-browse;
     // Thumbnails or a list: Browse and Installed each keep their own choice.
-    private property <bool> grid: root.browse ? Views.catalog-grid : Views.installed-grid;
-    // The rows of the Installed page: a mod's own add-ons, or the game's in three groups.
-    private property <[WorkbenchRow]> first-rows: root.playing-mod ? Workbench.mod-addons : Workbench.rows;
-    private property <[WorkbenchRow]> community-rows: root.playing-mod ? [] : Workbench.community;
-    private property <[WorkbenchRow]> mod-rows: root.playing-mod ? [] : Workbench.mods;
     // A game's list opens with what belongs to the channel Home plays, under its own heading.
     private property <bool> split: !root.playing-mod && Workbench.channel-rows.length > 0;
     VerticalLayout {
@@ -111,15 +77,12 @@ export component AddonsPage inherits Rectangle {
                     // value: the game's or the mod's name
                     overflow: elide;
                 }
-                ViewToggle {
+                // Installed is a list: its rows have switches and a load order.
+                if root.browse: ViewToggle {
                     y: (parent.height - self.height) / 2;
-                    grid: root.grid;
+                    grid: Views.catalog-grid;
                     picked(grid) => {
-                        if (root.browse) {
-                            Views.catalog-grid = grid;
-                        } else {
-                            Views.installed-grid = grid;
-                        }
+                        Views.catalog-grid = grid;
                         Views.changed();
                     }
                 }
@@ -187,10 +150,11 @@ export component AddonsPage inherits Rectangle {
                             width: flick.content-width - Scrolling.strip;
                             height: self.preferred-height;
                             alignment: start;
-                            if !root.grid: VerticalLayout {
+                            VerticalLayout {
                                 if root.playing-mod: VerticalLayout {
-                                    for row in Workbench.mod-addons: WorkbenchItem {
+                                    for row[i] in Workbench.mod-addons: WorkbenchItem {
                                         item: row;
+                                        index: i;
                                         last: false;
                                     }
                                     if Workbench.mod-addons.length == 0: Text {
@@ -207,16 +171,19 @@ export component AddonsPage inherits Rectangle {
                                         last: false;
                                     }
                                     if root.split: SectionHeading { }
-                                    for row in Workbench.rows: WorkbenchItem {
+                                    for row[i] in Workbench.rows: WorkbenchItem {
                                         item: row;
+                                        index: i;
                                         last: false;
                                     }
-                                    for row in Workbench.community: WorkbenchItem {
+                                    for row[i] in Workbench.community: WorkbenchItem {
                                         item: row;
+                                        index: i;
                                         last: false;
                                     }
-                                    for row in Workbench.mods: WorkbenchItem {
+                                    for row[i] in Workbench.mods: WorkbenchItem {
                                         item: row;
+                                        index: i;
                                         last: false;
                                     }
                                     if Workbench.mods-message != "": Text {
@@ -226,34 +193,6 @@ export component AddonsPage inherits Rectangle {
                                         font-size: 13px;
                                         wrap: word-wrap;
                                     }
-                                }
-                            }
-                            if root.grid: VerticalLayout {
-                                spacing: 12px;
-                                if root.split: SectionHeading { channel: true; }
-                                if root.split: CardFlow {
-                                    first: Workbench.channel-rows;
-                                    card-width: root.card-width;
-                                }
-                                if root.split: SectionHeading { }
-                                CardFlow {
-                                    first: root.first-rows;
-                                    second: root.community-rows;
-                                    third: root.mod-rows;
-                                    card-width: root.card-width;
-                                }
-                                if root.playing-mod && Workbench.mod-addons.length == 0: Text {
-                                    text: @tr("None installed yet.");
-                                    horizontal-alignment: Locale.start;
-                                    color: Theme.muted;
-                                    font-size: 13px;
-                                }
-                                if !root.playing-mod && Workbench.mods-message != "": Text {
-                                    text: Workbench.mods-message;
-                                    horizontal-alignment: Locale.start;
-                                    color: Theme.tan;
-                                    font-size: 13px;
-                                    wrap: word-wrap;
                                 }
                             }
                             ExcludeList { }
