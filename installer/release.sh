@@ -403,7 +403,7 @@ $head"
     info "  $payload_url"
     info "  $stable_url"
     info "  SHA-256 $sha256"
-    info "Tag the release commit: git tag launcher-v$version"
+    info "Tag the release commit: git tag -s v$version -m 'Generals Online launcher $version'"
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
