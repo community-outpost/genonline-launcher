@@ -42,6 +42,10 @@ msgid "Plays with {release}"
 msgstr "Запускается в {release}"
 
 #: src/content/library.rs
+msgid "Plays with {release} and its own data"
+msgstr "Запускается в {release} со своими данными"
+
+#: src/content/library.rs
 msgid "Quick match map"
 msgstr "Карта быстрой игры"
 
@@ -345,6 +349,10 @@ msgid "Downloading {name}… {percent}%"
 msgstr "Загрузка {name}… {percent}%"
 
 #: src/gui/library_ui.rs
+msgid "Getting the {build} client ready…"
+msgstr "Подготовка клиента {build}…"
+
+#: src/gui/library_ui.rs
 msgid "Not a replay or a map the game can use: {names}"
 msgstr "Это не повтор и не карта, которую может использовать игра: {names}"
 
@@ -355,6 +363,10 @@ msgstr "Не удалось переместить карту в корзину.
 #: src/gui/library_ui.rs
 msgid "The replay could not be moved to the Recycle Bin."
 msgstr "Не удалось переместить повтор в корзину."
+
+#: src/gui/library_ui.rs
+msgid "The replay could not be started with the {build} client."
+msgstr "Не удалось запустить повтор в клиенте {build}."
 
 #: src/gui/library_ui.rs
 msgid "“{name}” is the same map as “{other}”, which is already there."
@@ -2499,6 +2511,10 @@ msgstr "Состояние сервера"
 #: ui/screens/options.slint
 msgid "Lucide Icons and Contributors · ISC License"
 msgstr "Lucide Icons и участники · лицензия ISC"
+
+#: ui/screens/options.slint
+msgid "Microsoft Corporation · in the legacy replay player · MIT License"
+msgstr "Microsoft Corporation · в проигрывателе старых повторов · лицензия MIT"
 
 #: ui/screens/options.slint
 msgid "Moving…"

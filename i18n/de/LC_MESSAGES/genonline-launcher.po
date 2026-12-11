@@ -42,6 +42,10 @@ msgid "Plays with {release}"
 msgstr "Läuft mit {release}"
 
 #: src/content/library.rs
+msgid "Plays with {release} and its own data"
+msgstr "Läuft mit {release} und dessen eigenen Daten"
+
+#: src/content/library.rs
 msgid "Quick match map"
 msgstr "Quickmatch-Karte"
 
@@ -343,6 +347,10 @@ msgid "Downloading {name}… {percent}%"
 msgstr "{name} wird heruntergeladen… {percent} %"
 
 #: src/gui/library_ui.rs
+msgid "Getting the {build} client ready…"
+msgstr "Der Client {build} wird vorbereitet…"
+
+#: src/gui/library_ui.rs
 msgid "Not a replay or a map the game can use: {names}"
 msgstr "Kein Replay und keine Karte, die das Spiel verwenden kann: {names}"
 
@@ -353,6 +361,10 @@ msgstr "Die Karte konnte nicht in den Papierkorb verschoben werden."
 #: src/gui/library_ui.rs
 msgid "The replay could not be moved to the Recycle Bin."
 msgstr "Das Replay konnte nicht in den Papierkorb verschoben werden."
+
+#: src/gui/library_ui.rs
+msgid "The replay could not be started with the {build} client."
+msgstr "Das Replay konnte mit dem Client {build} nicht gestartet werden."
 
 #: src/gui/library_ui.rs
 msgid "“{name}” is the same map as “{other}”, which is already there."
@@ -2491,6 +2503,10 @@ msgstr "Aktuell"
 #: ui/screens/options.slint
 msgid "Lucide Icons and Contributors · ISC License"
 msgstr "Lucide Icons und Mitwirkende · ISC-Lizenz"
+
+#: ui/screens/options.slint
+msgid "Microsoft Corporation · in the legacy replay player · MIT License"
+msgstr "Microsoft Corporation · im Player für alte Replays · MIT-Lizenz"
 
 #: ui/screens/options.slint
 msgid "Moving…"

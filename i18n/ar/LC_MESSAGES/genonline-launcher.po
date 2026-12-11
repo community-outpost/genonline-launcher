@@ -42,6 +42,10 @@ msgid "Plays with {release}"
 msgstr "تعمل مع {release}"
 
 #: src/content/library.rs
+msgid "Plays with {release} and its own data"
+msgstr "تعمل مع {release} وبياناته الخاصة"
+
+#: src/content/library.rs
 msgid "Quick match map"
 msgstr "خريطة المباراة السريعة"
 
@@ -351,6 +355,10 @@ msgid "Downloading {name}… {percent}%"
 msgstr "جارٍ تنزيل {name}… {percent}%"
 
 #: src/gui/library_ui.rs
+msgid "Getting the {build} client ready…"
+msgstr "جارٍ تجهيز العميل {build}…"
+
+#: src/gui/library_ui.rs
 msgid "Not a replay or a map the game can use: {names}"
 msgstr "ليست إعادة أو خريطة يمكن للعبة استخدامها: {names}"
 
@@ -361,6 +369,10 @@ msgstr "تعذّر نقل الخريطة إلى سلة المحذوفات."
 #: src/gui/library_ui.rs
 msgid "The replay could not be moved to the Recycle Bin."
 msgstr "تعذّر نقل الإعادة إلى سلة المحذوفات."
+
+#: src/gui/library_ui.rs
+msgid "The replay could not be started with the {build} client."
+msgstr "تعذّر تشغيل الإعادة باستخدام العميل {build}."
 
 #: src/gui/library_ui.rs
 msgid "“{name}” is the same map as “{other}”, which is already there."
@@ -2523,6 +2535,10 @@ msgstr "الحالة المباشرة"
 #: ui/screens/options.slint
 msgid "Lucide Icons and Contributors · ISC License"
 msgstr "Lucide Icons والمساهمون · رخصة ISC"
+
+#: ui/screens/options.slint
+msgid "Microsoft Corporation · in the legacy replay player · MIT License"
+msgstr "Microsoft Corporation · في مشغّل الإعادات القديمة · ترخيص MIT"
 
 #: ui/screens/options.slint
 msgid "Moving…"

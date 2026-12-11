@@ -23,7 +23,9 @@ fn main() {
     // The target decides, not the host, because release.sh cross-builds the Windows launcher on Linux.
     if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
         embed_windows_resources();
+        build_legacy_player();
     }
+    println!("cargo::rustc-check-cfg=cfg(legacy_player)");
     // Windows demands elevation for a manifestless exe whose name contains patch, setup, update or install (error 740), so tests and examples get an asInvoker manifest.
     if std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc") {
         for kind in ["tests", "examples"] {
@@ -45,6 +47,96 @@ fn main() {
         }
         println!("cargo:rustc-link-arg-bins=delayimp.lib");
     }
+}
+
+/// The Detours sources of `third_party/detours` (its `src/Makefile` object list).
+const DETOURS_SOURCES: [&str; 10] = [
+    "detours.cpp",
+    "modules.cpp",
+    "disasm.cpp",
+    "image.cpp",
+    "creatwth.cpp",
+    "disolx86.cpp",
+    "disolx64.cpp",
+    "disolia64.cpp",
+    "disolarm.cpp",
+    "disolarm64.cpp",
+];
+
+/// Builds the 32-bit legacy player (`legacy_player/`, docs/REPLAYS.md) with Detours into
+/// `OUT_DIR`: `legacy_hook.dll`, `legacy_player.exe` and the test stand-in `legacy_probe.exe`.
+/// The launcher embeds the first two and is built with `cfg(legacy_player)`. The 32-bit MSVC
+/// tools are needed, so a host without them (the Linux cross-build) builds a launcher that says
+/// it cannot play legacy replays.
+fn build_legacy_player() {
+    use std::{env, path::PathBuf, process::Command};
+
+    const TARGET: &str = "i686-pc-windows-msvc";
+    println!("cargo:rerun-if-changed=legacy_player");
+    println!("cargo:rerun-if-changed=third_party/detours/src");
+    let host = env::var("HOST").expect("HOST");
+    if !host.ends_with("windows-msvc") {
+        println!("cargo:warning=The legacy player needs the MSVC tools and is left out on {host}");
+        return;
+    }
+    let out = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
+    let detours_dir = PathBuf::from("third_party/detours/src");
+    let mut build = cc::Build::new();
+    build
+        .cpp(true)
+        .target(TARGET)
+        .host(&host)
+        .opt_level(2)
+        .debug(false)
+        .static_crt(true)
+        .cargo_metadata(false)
+        .warnings(false)
+        .define("WIN32_LEAN_AND_MEAN", None)
+        .define("_WIN32_WINNT", "0x0601")
+        .define("DETOUR_DEBUG", "0")
+        .include(&detours_dir)
+        .out_dir(out.join("detours"));
+    for source in DETOURS_SOURCES {
+        build.file(detours_dir.join(source));
+    }
+    build.compile("detours");
+    let detours = out.join("detours").join("detours.lib");
+    let link = |name: &str, source: &str, compile: &[&str], linker: &[String]| {
+        let objects = out.join(format!("{name}-obj"));
+        std::fs::create_dir_all(&objects).expect("create the object folder");
+        let mut command: Command = build.get_compiler().to_command();
+        command
+            .args(["/EHsc", "/DUNICODE", "/D_UNICODE"])
+            .arg(format!("/Fo{}\\", objects.display()))
+            .arg(format!("/Fe{}", out.join(name).display()))
+            .arg(format!("legacy_player/{source}"))
+            .args(compile)
+            .arg("/link")
+            .arg(&detours)
+            .args(["shell32.lib", "ole32.lib", "user32.lib"])
+            .args(linker);
+        let status = command.status().expect("start the MSVC compiler");
+        assert!(status.success(), "building {name} failed");
+    };
+    // The hook exports DetourFinishHelperProcess as ordinal 1, which the Detours import needs.
+    let def = format!("/DEF:{}", PathBuf::from("legacy_player/hook.def").display());
+    link("legacy_hook.dll", "hook.cpp", &["/LD"], &[def]);
+    link(
+        "legacy_player.exe",
+        "player.cpp",
+        &[],
+        &["/SUBSYSTEM:WINDOWS".to_owned()],
+    );
+    link(
+        "legacy_probe.exe",
+        "probe.cpp",
+        &[],
+        &[
+            "/SUBSYSTEM:WINDOWS".to_owned(),
+            "/ENTRY:wmainCRTStartup".to_owned(),
+        ],
+    );
+    println!("cargo:rustc-cfg=legacy_player");
 }
 
 fn embed_windows_resources() {

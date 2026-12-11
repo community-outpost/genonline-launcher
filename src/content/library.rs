@@ -4,14 +4,17 @@
 use crate::{
     content::{
         maps::{self, MapEntry, Thumbnail},
-        replays::{self, CrcKind, DataSet, Player, PublishedClient},
+        replays::{self, CrcKind, DataSet, LegacyData, Player, PublishedClient},
     },
+    delivery::Bucket,
     delivery::replays::{self as replay_list, Needs, ReplayIndex},
     game::{
         datapacks::{self, PackName},
         detect::Game,
         launch::{self, LaunchError, LaunchOptions, LaunchPlan},
-        layout, versions,
+        layout,
+        legacy_player::{self, Folders, Sandbox},
+        versions,
     },
     inicheck::{client::GameFiles, engine::Source, paths::walk_files},
     ntr,
@@ -20,7 +23,7 @@ use crate::{
 };
 use std::{
     collections::{BTreeMap, HashMap},
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
     time::SystemTime,
@@ -144,6 +147,11 @@ pub struct ReplayTarget {
     pub path: PathBuf,
     /// The client folder that plays it, when one installed client does.
     pub client: Option<PathBuf>,
+    /// The legacy build that recorded it and plays it through the legacy player, and the data it
+    /// plays with.
+    pub legacy: Option<(String, LegacyData)>,
+    /// The replay's map folder, when it is a map of the user data folder.
+    pub map_folder: Option<PathBuf>,
     /// The data the replay ran with, `None` when its INI CRC is in no known data set and no installed client and community patch give it.
     pub data: Option<DataSet>,
     /// What has to be downloaded before it plays.
@@ -451,7 +459,13 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
             let player = replays::player_for(&header, &published);
             let (client, legacy) = match &player {
                 Player::Published(client) => (Some(client.folder.clone()), None),
-                Player::Legacy(client) => (None, Some(client.build.clone())),
+                Player::Legacy(client) => (
+                    None,
+                    Some((
+                        client.build.clone(),
+                        replays::legacy_data_for(client, header.ini_crc),
+                    )),
+                ),
                 Player::Unknown => (None, None),
             };
             let retail = matches!(player, Player::Unknown)
@@ -465,7 +479,9 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
             let data = replays::data_set_of_either_kind(sources.game, kind, header.ini_crc)
                 .or_else(|| installed.find(client.as_deref()?, header.ini_crc));
             let (data, needs) = needs(sources, &header, client.is_some(), data);
-            // Only a published client plays a replay here, and the others only say what recorded it.
+            let map_folder = map.and_then(|map| map.folder.clone());
+            // A published client or, through the legacy player, the legacy build plays a replay;
+            // a retail one only says what recorded it.
             let (note, tone) = match player {
                 _ if !needs.is_empty() => (
                     tr!(
@@ -483,13 +499,21 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
                     ),
                     "green",
                 ),
+                Player::Legacy(client) if matches!(&legacy, Some((_, LegacyData::Unknown))) => (
+                    tr!(
+                        language,
+                        "Plays with {release} and its own data",
+                        release = client.build.clone()
+                    ),
+                    "green",
+                ),
                 Player::Legacy(client) => (
                     tr!(
                         language,
-                        "Recorded with {release}",
+                        "Plays with {release}",
                         release = client.build.clone()
                     ),
-                    "muted",
+                    "green",
                 ),
                 Player::Unknown if retail => (
                     tr!(
@@ -517,7 +541,9 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
                     String::new()
                 },
             ]);
-            let playable = client.is_some() || needs.client.is_some();
+            let playable = client.is_some()
+                || needs.client.is_some()
+                || (legacy.is_some() && legacy_player::available());
             Some(Row {
                 title,
                 detail,
@@ -534,6 +560,8 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
                 replay: Some(ReplayTarget {
                     path: path.clone(),
                     client,
+                    legacy,
+                    map_folder,
                     data,
                     needs,
                 }),
@@ -733,6 +761,78 @@ fn patch_archive(
                 .to_string(),
         )
     })
+}
+
+/// What the start of a legacy build's replay needs besides the replay.
+pub struct LegacyInputs<'a> {
+    pub folders: &'a Folders,
+    pub bucket: &'a dyn Bucket,
+    /// The launcher's game folder, for the community patch versions.
+    pub game_folder: &'a Path,
+    pub retail: &'a Path,
+    /// The player's real user data folder, whose display settings the sandbox takes.
+    pub user_data: &'a Path,
+    /// `community_patch.file` of the updater settings.
+    pub patch_file: &'a str,
+    pub options: LaunchOptions,
+}
+
+/// The start of a legacy build's replay through the legacy player (`legacy_player`): the build
+/// is downloaded first when it is not there, and the sandbox gets the replay, its map, the
+/// community patch it plays with and its own `settings.json`. The patch is the one the build
+/// ships when the replay's INI CRC is that patch's, else the installed patch version of its data
+/// set, none for retail data, and for data in no known set the one the build ships (if any).
+/// Runs off the UI thread.
+pub fn plan_legacy_replay(
+    target: &ReplayTarget,
+    inputs: &LegacyInputs<'_>,
+) -> io::Result<LaunchPlan> {
+    let missing = |what: String| io::Error::new(io::ErrorKind::NotFound, what);
+    let (build, data) = target
+        .legacy
+        .as_ref()
+        .ok_or_else(|| missing("The replay has no legacy build".to_owned()))?;
+    let client = replays::legacy_clients()
+        .iter()
+        .find(|client| &client.build == build)
+        .ok_or_else(|| missing(format!("{build} is not in the catalog")))?;
+    let bundled = inputs.folders.bundled_patch(build, inputs.patch_file);
+    // A patch version that is not installed stops the start before anything is downloaded.
+    let installed = match data {
+        LegacyData::Patch(version) => patch_archive(
+            inputs.game_folder,
+            Some(DataSet::CommunityPatch((*version).into())),
+        )
+        .map_err(|error| missing(error.to_string()))?,
+        _ => None,
+    };
+    let player = legacy_player::install_player(inputs.folders)?;
+    let exe =
+        legacy_player::prepare_client(client, inputs.folders, inputs.bucket, inputs.patch_file)?;
+    let patch = match data {
+        LegacyData::Patch(_) => installed,
+        LegacyData::Retail => None,
+        LegacyData::Bundled => Some(bundled),
+        LegacyData::Unknown => Some(bundled).filter(|bundled| bundled.is_file()),
+    };
+    let name = legacy_player::prepare_documents(
+        inputs.folders,
+        &Sandbox {
+            replay: &target.path,
+            map: target.map_folder.as_deref(),
+            patch: patch.as_deref(),
+            patch_file: inputs.patch_file,
+            real_user_data: inputs.user_data,
+        },
+    )?;
+    Ok(legacy_player::plan(
+        &player,
+        &exe,
+        inputs.retail,
+        inputs.folders,
+        name,
+        inputs.options,
+    ))
 }
 
 /// The replay starts the plain exe of its client, never Easy Anti-Cheat, with `-replay`, `-setCwd`, the data the replay ran with as a `-settings` overlay that saves nothing, and the player's window options.
@@ -990,12 +1090,17 @@ mod tests {
         assert!(row.facts.starts_with("20"), "the date leads: {}", row.facts);
         assert_eq!(
             (row.note.as_str(), row.tone),
-            ("Recorded with 062026", "muted"),
-            "a legacy build's replay says what recorded it and offers no Play"
+            ("Plays with 062026", "green"),
+            "a legacy build's replay plays through the legacy player"
         );
-        assert!(!row.playable);
+        assert_eq!(row.playable, legacy_player::available());
         let target = row.replay.as_ref().unwrap();
+        assert_eq!(
+            target.legacy,
+            Some(("062026".to_owned(), LegacyData::Retail))
+        );
         assert_eq!(target.client, None);
+        assert_eq!(target.map_folder.as_deref(), Some(map.as_path()));
         assert_eq!(
             target.data,
             Some(DataSet::Retail),
@@ -1044,6 +1149,8 @@ mod tests {
         let target = |data| ReplayTarget {
             path: replay.clone(),
             client: Some(client.clone()),
+            legacy: None,
+            map_folder: None,
             data,
             needs: Needs::default(),
         };
@@ -1227,6 +1334,8 @@ mod tests {
         let target = ReplayTarget {
             path: dir.path().join("Last Replay.rep"),
             client: Some(client.clone()),
+            legacy: None,
+            map_folder: None,
             data: None,
             needs: Needs::default(),
         };

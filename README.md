@@ -117,7 +117,7 @@ cargo test --test slow
 ```
 
 - `cargo test` runs the unit tests and `tests/it` in under a minute.
-- `cargo test --test slow` runs the slow suite: installer and uninstall flows, the self-update, network failovers, every home state in every language and the third-party notices. Run it before changing those areas.
+- `cargo test --test slow` runs the slow suite: installer and uninstall flows, the self-update, network failovers, the legacy replay player, every home state in every language and the third-party notices. Run it before changing those areas.
 - Tests use temporary folders only. They never start the real game or write to a real game folder or Documents.
 - `cargo run --example capture -- <empty folder>` renders every screen to PNG files in all four languages, without opening a window.
 

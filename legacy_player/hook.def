@@ -1,0 +1,3 @@
+LIBRARY legacy_hook
+EXPORTS
+    DetourFinishHelperProcess @1 NONAME

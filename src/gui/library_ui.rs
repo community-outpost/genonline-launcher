@@ -12,13 +12,14 @@ use genonline_launcher::{
     Language,
     content::{
         imports,
-        library::{self, Query, ReplayTarget, Row, Sort, Sources},
+        library::{self, LegacyInputs, Query, ReplayTarget, Row, Sort, Sources},
+        replays,
     },
-    delivery::{self, DeliveryError, packs, replays::ReplayIndex},
+    delivery::{self, DeliveryError, HttpBucket, packs, replays::ReplayIndex},
     game::{
         detect::Game,
         launch::{self, SystemSpawner},
-        layout,
+        layout, legacy_player,
     },
     platform::{log, shell},
     settings::client,
@@ -273,6 +274,82 @@ fn shown_replay(index: i32) -> Option<ReplayTarget> {
     REPLAYS_SHOWN.with(|shown| shown.borrow().get(index).cloned())
 }
 
+/// Starts a legacy build's replay through the legacy player. Fetching the build can take a
+/// while, so it runs on a worker thread and the page says so meanwhile.
+fn play_legacy(ui: &App, state: &State, target: ReplayTarget) {
+    let Some((build, _)) = target.legacy.clone() else {
+        return;
+    };
+    let s = state.borrow();
+    let Some(launcher) = s.launcher.as_ref() else {
+        return;
+    };
+    let language = s.session.language;
+    let game = launcher.game;
+    let retail = launcher.retail_dir().to_path_buf();
+    let game_folder = layout::game_folder(&s.paths, game, layout::Location::AppData, &retail);
+    let user_data = library::user_data(s.paths.documents_data(), game);
+    let folders = legacy_player::Folders::new(s.paths.local_root());
+    let patch_file = s.updater.community_patch.file.clone();
+    let options = launcher.options;
+    let monitor = s.monitor.clone();
+    ui.global::<Library>().set_message(set_text(tr!(
+        language,
+        "Getting the {build} client ready…",
+        build = build.clone()
+    )));
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let result = HttpBucket::new(replays::legacy_base_urls())
+            .map_err(|error| std::io::Error::other(error.to_string()))
+            .and_then(|bucket| {
+                library::plan_legacy_replay(
+                    &target,
+                    &LegacyInputs {
+                        folders: &folders,
+                        bucket: &bucket,
+                        game_folder: &game_folder,
+                        retail: &retail,
+                        user_data: &user_data,
+                        patch_file: &patch_file,
+                        options,
+                    },
+                )
+            })
+            .and_then(|plan| {
+                monitor
+                    .launch(&plan, &SystemSpawner, game)
+                    .map_err(|error| std::io::Error::other(error.to_string()))
+            });
+        let message = match result {
+            Ok(()) => {
+                log::info(
+                    legacy_player::AREA,
+                    &format!("Playing {} with {build}", target.path.display()),
+                );
+                String::new()
+            }
+            Err(error) => {
+                log::error(
+                    legacy_player::AREA,
+                    "The legacy replay could not be started",
+                    &error,
+                );
+                tr!(
+                    language,
+                    "The replay could not be started with the {build} client.",
+                    build = build
+                )
+            }
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.global::<Library>().set_message(set_text(message));
+            }
+        });
+    });
+}
+
 /// Plays the replay of a row, after downloading what it needs.
 fn play(ui: &App, state: &State, index: i32) {
     let Some(target) = shown_replay(index) else {
@@ -402,6 +479,10 @@ fn start(ui: &App, state: &State, target: &ReplayTarget) {
         if let Some(launcher) = s.launcher.as_mut() {
             launcher.reread_options(&s.paths, &s.game_args);
         }
+    }
+    if target.legacy.is_some() {
+        play_legacy(ui, state, target.clone());
+        return;
     }
     let result = {
         let s = state.borrow();

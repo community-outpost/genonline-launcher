@@ -1,6 +1,6 @@
 //! A replay plays only on the build that recorded it, because the header holds that build's exe CRC and the INI CRC of the data it ran with (`RecorderClass::readReplayHeader`).
 //! The exe CRC names the client, which [`exe_crc`] computes the way `GlobalData::generateExeCRC` does, and the INI CRC names the data set, such as the community patch or the data packs.
-//! [`legacy_clients`] lists the legacy builds that a replay can name, from `config/legacy-clients.json`.
+//! [`legacy_clients`] lists the legacy builds that a replay can name and whose archives the CDN still serves, from `config/legacy-clients.json`.
 
 use serde::{Deserialize, Serialize};
 use std::{borrow::Cow, fs, io::Read, path::Path, sync::OnceLock};
@@ -348,6 +348,21 @@ pub(crate) mod hex {
     }
 }
 
+mod hex_option {
+    use serde::{Deserialize, Deserializer};
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<u32>, D::Error> {
+        Option::<String>::deserialize(deserializer)?
+            .map(|text| {
+                super::hex::parse(&text)
+                    .ok_or_else(|| serde::de::Error::custom(format!("not a CRC: {text}")))
+            })
+            .transpose()
+    }
+}
+
 mod hex_list {
     use serde::{Deserialize, Deserializer, Serializer, ser::SerializeSeq};
 
@@ -375,12 +390,20 @@ pub fn parse_crc(text: &str) -> Option<u32> {
     hex::parse(text.trim())
 }
 
-/// A legacy Generals Online build, known by the exe CRC and the build time its replays carry.
+/// A legacy Generals Online build, known by the exe CRC and the build time its replays carry, and the portable archive the CDN serves it in.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct LegacyClient {
     pub build: String,
+    pub archive: String,
+    pub archive_sha256: String,
+    pub archive_size: u64,
+    pub exe_sha256: String,
     #[serde(with = "hex")]
     pub exe_crc: u32,
+    /// The INI CRC (retail flavour) of the community patch the archive ships in
+    /// `GeneralsOnlineGameData`, `None` for a build that ships none.
+    #[serde(with = "hex_option")]
+    pub bundled_patch_ini_crc: Option<u32>,
     pub built: BuildTime,
     /// The CRC was checked against a replay this build recorded.
     pub seen_in_replay: bool,
@@ -388,6 +411,7 @@ pub struct LegacyClient {
 
 #[derive(Deserialize)]
 struct LegacyCatalog {
+    base_urls: Vec<String>,
     clients: Vec<LegacyClient>,
 }
 
@@ -402,6 +426,11 @@ fn catalog() -> &'static LegacyCatalog {
 /// The cataloged legacy clients, oldest first.
 pub fn legacy_clients() -> &'static [LegacyClient] {
     &catalog().clients
+}
+
+/// The CDN bases the legacy archives are downloaded from, in order.
+pub fn legacy_base_urls() -> &'static [String] {
+    &catalog().base_urls
 }
 
 /// The legacy build that recorded a replay has the same exe CRC and build time, since a dev build can write another build's CRC and the build time tells them apart.
@@ -465,7 +494,7 @@ pub fn retail_replay_crcs(retail: &Path) -> Option<[u32; 3]> {
 pub enum Player<'a> {
     /// The newest published client that plays the replay's exe CRC.
     Published(&'a PublishedClient),
-    /// No published client plays it, but the legacy build that recorded it is known.
+    /// No published client plays it; the legacy build that recorded it does, through the legacy player.
     Legacy(&'static LegacyClient),
     Unknown,
 }
@@ -524,10 +553,46 @@ const DATA_SETS: [(crate::game::detect::Game, CrcKind, u32, DataSet); 10] = {
         (ZeroHour, GenOnline, 0xDDF3_1B10, DataSet::Retail), // Matched by a recorded replay.
         (ZeroHour, GenOnline, 0xE212_5B44, DataSet::patch("1.0.0")),
         (ZeroHour, GenOnline, 0x9769_B2B3, DataSet::patch("1.0.1")),
-        (ZeroHour, GenOnline, 0x76C1_BA36, DataSet::patch("1.1.0-rc.2")),
+        (
+            ZeroHour,
+            GenOnline,
+            0x76C1_BA36,
+            DataSet::patch("1.1.0-rc.2"),
+        ),
         (Generals, GenOnline, 0xB546_7F64, DataSet::Retail),
     ]
 };
+
+/// The data a legacy build's replay plays with, from its INI CRC (retail flavour).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LegacyData {
+    /// The community patch the build ships, which the replay ran with.
+    Bundled,
+    /// A known community patch other than the one the build ships.
+    Patch(&'static str),
+    /// The retail data, without a community patch.
+    Retail,
+    /// No known data set: the build plays with the patch it ships, if any.
+    Unknown,
+}
+
+/// Where a legacy build's replay gets its data: the patch the build ships when the INI CRC is
+/// that patch's, else the known data set of the INI CRC, else [`LegacyData::Unknown`].
+pub fn legacy_data_for(client: &LegacyClient, ini_crc: u32) -> LegacyData {
+    if client.bundled_patch_ini_crc == Some(ini_crc) {
+        return LegacyData::Bundled;
+    }
+    match data_set_for(
+        crate::game::detect::Game::ZeroHour,
+        CrcKind::Retail,
+        ini_crc,
+    ) {
+        // The table names its versions, so they live as long as the program.
+        Some(DataSet::CommunityPatch(Cow::Borrowed(version))) => LegacyData::Patch(version),
+        Some(DataSet::Retail) => LegacyData::Retail,
+        Some(DataSet::CommunityPatch(Cow::Owned(_))) | None => LegacyData::Unknown,
+    }
+}
 
 /// The data set that a replay of `game` with this INI CRC ran with, or `None` for one not in the table, such as a mod or other packs.
 pub fn data_set_for(
@@ -863,6 +928,34 @@ mod tests {
     }
 
     #[test]
+    fn a_legacy_replay_plays_with_the_patch_of_its_ini_crc() {
+        let build = |name: &str| {
+            legacy_clients()
+                .iter()
+                .find(|client| client.build == name)
+                .unwrap()
+        };
+        // The two 100126_QFE6 replays of the development machine (domi001, 20261030_192116).
+        let qfe6 = build("100126_QFE6");
+        assert_eq!(legacy_data_for(qfe6, 0x81FB_5632), LegacyData::Bundled);
+        assert_eq!(
+            legacy_data_for(qfe6, 0xCF56_8FE6),
+            LegacyData::Patch("1.0.0")
+        );
+        assert_eq!(legacy_data_for(qfe6, 0xFEAA_E3F3), LegacyData::Retail);
+        assert_eq!(legacy_data_for(qfe6, 0x1234_5678), LegacyData::Unknown);
+        // A build that ships no patch takes a known one from the launcher.
+        assert_eq!(
+            legacy_data_for(build("062026"), 0x81FB_5632),
+            LegacyData::Patch("1.0.1")
+        );
+        assert_eq!(
+            legacy_data_for(build("081326_QFE3"), 0xCF56_8FE6),
+            LegacyData::Bundled
+        );
+    }
+
+    #[test]
     fn the_legacy_catalog_names_each_build_once() {
         let clients = legacy_clients();
         // 082826_QFE3 and QFE4 shipped the exe of 082826_QFE2, and 092226_QFE2's packed exe carries
@@ -878,6 +971,38 @@ mod tests {
                 .filter(|client| client.seen_in_replay)
                 .count(),
             7
+        );
+        for client in clients {
+            assert_eq!(
+                client.archive,
+                format!("GeneralsOnline_portable_{}.zip", client.build)
+            );
+            assert_eq!(client.archive_sha256.len(), 64, "{}", client.build);
+            assert_eq!(client.exe_sha256.len(), 64, "{}", client.build);
+            // Every patch a build ships is a known data set, so its replays resolve.
+            if let Some(crc) = client.bundled_patch_ini_crc {
+                assert!(
+                    matches!(
+                        data_set_for(crate::game::detect::Game::ZeroHour, CrcKind::Retail, crc),
+                        Some(DataSet::CommunityPatch(_))
+                    ),
+                    "{}",
+                    client.build
+                );
+            }
+        }
+        // The builds since 081326 ship the community patch, the earlier ones none.
+        assert_eq!(
+            clients
+                .iter()
+                .filter(|client| client.bundled_patch_ini_crc.is_some())
+                .count(),
+            17
+        );
+        assert!(
+            legacy_base_urls()
+                .iter()
+                .all(|url| url.starts_with("https://") && url.ends_with('/'))
         );
         let mut times: Vec<(u32, BuildTime)> = clients
             .iter()
@@ -903,6 +1028,8 @@ mod tests {
     fn real_replays_find_their_legacy_build() {
         let folder = std::env::var_os("GENONLINE_REPLAYS").expect("set GENONLINE_REPLAYS");
         let mut legacy = std::collections::BTreeMap::<&str, usize>::new();
+        let mut data = std::collections::BTreeMap::<String, usize>::new();
+        let mut others = std::collections::BTreeMap::<String, usize>::new();
         let mut unknown = 0;
         for entry in fs::read_dir(folder).unwrap().flatten() {
             let Ok(header) = read_header(&entry.path()) else {
@@ -910,11 +1037,32 @@ mod tests {
             };
             assert!(header.build_time.is_some(), "{}", header.built);
             match player_for(&header, &[]) {
-                Player::Legacy(client) => *legacy.entry(client.build.as_str()).or_default() += 1,
-                _ => unknown += 1,
+                Player::Legacy(client) => {
+                    *legacy.entry(client.build.as_str()).or_default() += 1;
+                    let resolved = legacy_data_for(client, header.ini_crc);
+                    println!(
+                        "{}: {} INI {:08X} -> {resolved:?}",
+                        entry.file_name().to_string_lossy(),
+                        client.build,
+                        header.ini_crc
+                    );
+                    *data.entry(format!("{resolved:?}")).or_default() += 1;
+                }
+                _ => {
+                    unknown += 1;
+                    let set = data_set_for(
+                        crate::game::detect::Game::ZeroHour,
+                        CrcKind::GenOnline,
+                        header.ini_crc,
+                    );
+                    *others
+                        .entry(format!("{:08X} {set:?}", header.ini_crc))
+                        .or_default() += 1;
+                }
             }
         }
-        println!("legacy builds: {legacy:?}, no client: {unknown}");
+        println!("legacy builds: {legacy:?}, data: {data:?}, no client: {unknown}");
+        println!("the others' INI CRCs (GenOnline flavour): {others:?}");
         assert!(!legacy.is_empty());
     }
 }
