@@ -13,6 +13,8 @@ pub struct CheckRequest {
     pub disable_patch_arg: bool,
     /// The default reads the registry like the game does, and tests pass [`Fallback::None`] so they never read the machine.
     pub fallback: Fallback,
+    /// The new client's game folder (the one with `versions`), for the community patch the launcher installed.
+    pub pack_folder: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -74,7 +76,7 @@ pub fn run_check(req: &CheckRequest) -> Result<CheckOutcome, CheckError> {
     let user_data = req.user_data.clone().or_else(install::user_data_dir);
     let go = user_data
         .as_deref()
-        .map(|u| install::generals_online_info(&dir, u));
+        .map(|u| install::generals_online_info(&dir, u, req.pack_folder.as_deref()));
     if !go.as_ref().is_some_and(|g| g.installed) {
         return Err(CheckError::NoGeneralsOnline(dir));
     }
@@ -82,6 +84,7 @@ pub fn run_check(req: &CheckRequest) -> Result<CheckOutcome, CheckError> {
         game_dir: dir.clone(),
         user_data,
         fallback: req.fallback.clone(),
+        pack_folder: req.pack_folder.clone(),
         mod_path: req.mod_path.clone(),
         disable_patch_arg: req.disable_patch_arg,
     });

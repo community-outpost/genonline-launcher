@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::inicheck::{
-    analysis::{Report, Verdict},
+    analysis::{CulpritKind, Report, Verdict},
     check::{CheckRequest, movable_files, run_check, running_game},
     fix::{self, Move},
 };
@@ -22,6 +22,8 @@ pub enum Health {
     Fixable { files: Vec<PathBuf> },
     /// A mismatch with nothing to move (for example the community patch is turned off).
     Unfixable,
+    /// No verdict, because the community patch is in neither the data pack folder nor Documents.
+    PatchMissing,
     /// No verdict, because the check could not run or found no reference value, and the string
     /// gives the reason.
     Unknown(String),
@@ -50,6 +52,14 @@ pub fn health_with(req: &CheckRequest) -> Health {
 fn classify(report: &Report) -> Health {
     match report.verdict {
         Verdict::Match => Health::Ok,
+        Verdict::Unknown
+            if report
+                .culprits
+                .iter()
+                .any(|c| c.kind == CulpritKind::PatchMissing) =>
+        {
+            Health::PatchMissing
+        }
         Verdict::Unknown => Health::Unknown(report.summary.clone()),
         Verdict::Mismatch => {
             let files = movable_files(report);

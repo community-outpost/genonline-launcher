@@ -25,6 +25,8 @@ pub struct ScanOptions {
     /// `None` detects the folder from the registry and Documents.
     pub user_data: Option<PathBuf>,
     pub fallback: Fallback,
+    /// The new client's game folder, whose installed community patch data pack is used before the Documents copy.
+    pub pack_folder: Option<PathBuf>,
     /// Simulated `-mod <path>` argument, which is a file or a folder.
     pub mod_path: Option<PathBuf>,
     /// Simulated `-disableCommunityDataPatch` argument.
@@ -182,6 +184,7 @@ pub fn scan_retail_for(game: Reference, game_dir: &Path, fallback: Fallback) -> 
         game_dir: game_dir.to_path_buf(),
         user_data: None,
         fallback,
+        pack_folder: None,
         mod_path: None,
         disable_patch_arg: false,
     };
@@ -254,7 +257,7 @@ fn scan_with_user_data(options: ScanOptions, user_data: Option<PathBuf>, game: R
     let mut patch_not_loaded = None;
     let go = user_data
         .as_deref()
-        .map(|u| install::generals_online_info(&game_dir, u));
+        .map(|u| install::generals_online_info(&game_dir, u, options.pack_folder.as_deref()));
     if let Some(info) = &go
         && info.patch_exists
     {

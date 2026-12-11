@@ -205,7 +205,12 @@ pub struct GeneralsOnlineInfo {
 }
 
 /// The legacy `<game>\GeneralsOnline_settings.json` is migrated over `<UserData>\GeneralsOnlineData\settings.json` on start, as in GeneralsOnline_Settings.cpp:97-131.
-pub fn generals_online_info(game_dir: &Path, user_data: &Path) -> GeneralsOnlineInfo {
+/// `pack_folder` is the new client's game folder: the patch the launcher installed there as a data pack wins over the legacy Documents copy.
+pub fn generals_online_info(
+    game_dir: &Path,
+    user_data: &Path,
+    pack_folder: Option<&Path>,
+) -> GeneralsOnlineInfo {
     let client_exes: Vec<String> = std::fs::read_dir(game_dir)
         .map(|rd| {
             rd.flatten()
@@ -246,7 +251,10 @@ pub fn generals_online_info(game_dir: &Path, user_data: &Path) -> GeneralsOnline
             Err(e) => settings_error = Some(e),
         }
     }
-    let patch_path = user_data.join("GeneralsOnlineGameData").join(PATCH_FILE);
+    let pack_patch = pack_folder.and_then(installed_pack_patch);
+    let patch_path = pack_patch
+        .clone()
+        .unwrap_or_else(|| user_data.join("GeneralsOnlineGameData").join(PATCH_FILE));
     let patch_meta = std::fs::metadata(&patch_path).ok();
     let patch_size = patch_meta.as_ref().map(|m| m.len());
     let patch_date = patch_meta
@@ -256,7 +264,9 @@ pub fn generals_online_info(game_dir: &Path, user_data: &Path) -> GeneralsOnline
             let (y, m, day, ..) = crate::inicheck::paths::civil_from_secs(d.as_secs());
             format!("{y:04}-{m:02}-{day:02}")
         });
-    let installed = !client_exes.is_empty() || user_data.join("GeneralsOnlineData").is_dir();
+    let installed = !client_exes.is_empty()
+        || pack_patch.is_some()
+        || user_data.join("GeneralsOnlineData").is_dir();
     GeneralsOnlineInfo {
         installed,
         client_exes,
@@ -268,6 +278,19 @@ pub fn generals_online_info(game_dir: &Path, user_data: &Path) -> GeneralsOnline
         patch_date,
         patch_path,
     }
+}
+
+/// The newest `versions\community_patch@<v>\community_patch.gpk`, a BIG archive holding the verified patch bytes.
+fn installed_pack_patch(game_folder: &Path) -> Option<PathBuf> {
+    use crate::game::datapacks::{COMMUNITY_PATCH, PackName, newest, pack_archive};
+    let version = newest(game_folder, COMMUNITY_PATCH)?;
+    Some(pack_archive(
+        game_folder,
+        &PackName {
+            name: COMMUNITY_PATCH.to_owned(),
+            version,
+        },
+    ))
 }
 
 pub fn running_from(dir: &Path) -> Vec<String> {
@@ -351,21 +374,21 @@ mod tests {
         let ud = dir.join("ud");
         std::fs::create_dir_all(ud.join("GeneralsOnlineData")).unwrap();
         std::fs::create_dir_all(&game).unwrap();
-        let info = generals_online_info(&game, &ud);
+        let info = generals_online_info(&game, &ud, None);
         assert!(info.installed && info.patch_enabled && !info.patch_exists);
         std::fs::write(
             ud.join("GeneralsOnlineData").join("settings.json"),
             r#"{"data_packs":{"use_community_data_patch":false}}"#,
         )
         .unwrap();
-        assert!(!generals_online_info(&game, &ud).patch_enabled);
+        assert!(!generals_online_info(&game, &ud, None).patch_enabled);
         // The legacy file in the game folder wins, because it is migrated over the new one.
         std::fs::write(
             game.join("GeneralsOnline_settings.json"),
             r#"{"data_packs":{"use_community_data_patch":true}}"#,
         )
         .unwrap();
-        assert!(generals_online_info(&game, &ud).patch_enabled);
+        assert!(generals_online_info(&game, &ud, None).patch_enabled);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

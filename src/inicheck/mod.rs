@@ -57,6 +57,7 @@ mod tests {
             game_dir: game.clone(),
             user_data: Some(user_data.clone()),
             fallback: Fallback::None,
+            pack_folder: None,
             mod_path: None,
             disable_patch_arg: false,
         }));

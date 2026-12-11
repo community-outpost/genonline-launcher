@@ -8,11 +8,13 @@ use crate::{
     game::{
         detect::{self, Game},
         folder_access::{self, Preview, SystemFolderAccess},
+        layout,
         paths::AppPaths,
     },
-    inicheck::{self, RetailHealth, health},
+    inicheck::{self, CheckRequest, RetailHealth, health},
     launcher::install,
     ntr,
+    platform::log,
     text::i18n::Language,
     tr,
     updater::helper::RunasElevator,
@@ -28,6 +30,9 @@ pub enum Finding {
     Unfixable,
     /// A standard game archive itself differs, so the player verifies the game files.
     Changed(String),
+    /// The community patch is not installed, so there is no value to compare with.
+    PatchMissing,
+    /// The reason is for the log only, because it is untranslated.
     Unknown(String),
 }
 
@@ -117,9 +122,15 @@ pub fn view(entry: &Entry, language: Language) -> View {
             ),
             "danger",
         ),
-        (None, Some(Finding::Unknown(reason))) => (
+        (None, Some(Finding::PatchMissing)) => (
             tr!(language, "Could not check"),
-            tr!(language, "The check could not finish: {reason}", reason),
+            tr!(language, "The community patch is not installed yet. Run Repair in Troubleshooting to install it.")
+                .to_owned(),
+            "tan",
+        ),
+        (None, Some(Finding::Unknown(_))) => (
+            tr!(language, "Could not check"),
+            tr!(language, "The game files could not be checked.").to_owned(),
             "tan",
         ),
     };
@@ -210,13 +221,17 @@ pub struct Checked {
     pub can_undo: bool,
 }
 
-/// Blocks, so run it off the UI thread.
-pub fn check(game: Game, folder: &Path) -> Checked {
+/// Blocks, so run it off the UI thread. `folder` is the retail folder, and the community patch is in the new client's game folder.
+pub fn check_with(paths: &AppPaths, game: Game, folder: &Path) -> Checked {
     let finding = match game {
-        Game::ZeroHour => match health::health(folder) {
+        Game::ZeroHour => match health::health_with(&CheckRequest {
+            pack_folder: layout::installed_folder(paths, game, folder),
+            ..health::request(folder)
+        }) {
             health::Health::Ok => Finding::Healthy,
             health::Health::Fixable { files } => Finding::Fixable(files.len()),
             health::Health::Unfixable => Finding::Unfixable,
+            health::Health::PatchMissing => Finding::PatchMissing,
             health::Health::Unknown(reason) => Finding::Unknown(reason),
         },
         Game::Generals => {
@@ -232,6 +247,12 @@ pub fn check(game: Game, folder: &Path) -> Checked {
             }
         }
     };
+    if let Finding::Unknown(reason) = &finding {
+        log::warning(
+            "Game files",
+            &format!("{game:?} check gave no verdict: {reason}"),
+        );
+    }
     Checked {
         finding,
         can_undo: health::can_undo(folder),
@@ -323,6 +344,7 @@ mod tests {
             Finding::Healthy,
             Finding::Unfixable,
             Finding::Changed("INI.big".into()),
+            Finding::PatchMissing,
             Finding::Unknown("no".into()),
         ] {
             assert!(!shown(Some(finding), None, false).can_fix);
@@ -346,6 +368,18 @@ mod tests {
             assert_eq!(v.status, status);
             assert!(v.busy && !v.can_fix && !v.can_undo);
         }
+    }
+
+    #[test]
+    fn an_unknown_result_never_shows_untranslated_text() {
+        let patch = shown(Some(Finding::PatchMissing), None, false);
+        assert_eq!(
+            patch.detail,
+            "The community patch is not installed yet. Run Repair in Troubleshooting to install it."
+        );
+        let other = shown(Some(Finding::Unknown("raw english".into())), None, false);
+        assert_eq!(other.detail, "The game files could not be checked.");
+        assert_eq!(other.status, "Could not check");
     }
 
     #[test]
@@ -386,7 +420,12 @@ mod tests {
     fn a_game_folder_without_ini_files_gives_no_verdict() {
         let dir = tempfile::tempdir().unwrap();
         assert!(matches!(
-            check(Game::Generals, dir.path()).finding,
+            check_with(
+                &AppPaths::with_data_dir(dir.path()),
+                Game::Generals,
+                dir.path()
+            )
+            .finding,
             Finding::Unknown(_)
         ));
     }
