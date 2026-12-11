@@ -512,17 +512,19 @@ pub enum CrcKind {
 /// `ini_crcs_of_the_replay_data_sets` test) and, where marked, matched by a recorded replay. A client whose
 /// baseline pack holds INI files the CRC reads (since 2026.12) records another value, which the launcher
 /// computes from the installed files (`library::InstalledData`).
-const DATA_SETS: [(crate::game::detect::Game, CrcKind, u32, DataSet); 8] = {
+const DATA_SETS: [(crate::game::detect::Game, CrcKind, u32, DataSet); 10] = {
     use crate::game::detect::Game::{Generals, ZeroHour};
     use CrcKind::{GenOnline, Retail};
     [
         (ZeroHour, Retail, 0xFEAA_E3F3, DataSet::Retail), // Matched by a recorded replay.
         (ZeroHour, Retail, 0xCF56_8FE6, DataSet::patch("1.0.0")), // Matched by a recorded replay.
         (ZeroHour, Retail, 0x81FB_5632, DataSet::patch("1.0.1")), // Matched by a recorded replay.
+        (ZeroHour, Retail, 0x6B79_80C8, DataSet::patch("1.1.0-rc.2")),
         (Generals, Retail, 0x98FA_8CC7, DataSet::Retail),
         (ZeroHour, GenOnline, 0xDDF3_1B10, DataSet::Retail), // Matched by a recorded replay.
         (ZeroHour, GenOnline, 0xE212_5B44, DataSet::patch("1.0.0")),
         (ZeroHour, GenOnline, 0x9769_B2B3, DataSet::patch("1.0.1")),
+        (ZeroHour, GenOnline, 0x76C1_BA36, DataSet::patch("1.1.0-rc.2")),
         (Generals, GenOnline, 0xB546_7F64, DataSet::Retail),
     ]
 };

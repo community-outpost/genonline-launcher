@@ -765,7 +765,7 @@ mod tests {
         );
         // The required launcher self-update ships switched on.
         assert!(s.launcher_updates.enabled);
-        assert_eq!(s.community_patch.hash_versions.len(), 2);
+        assert_eq!(s.community_patch.hash_versions.len(), 3);
         assert_eq!(s.path_overrides.len(), 2);
         assert_eq!(s.delete_before_update.len(), 14);
         assert!(

@@ -283,14 +283,14 @@ mod tests {
         )
         .unwrap();
         let known = known_patch_hashes(&s, &cache);
-        assert_eq!(known.len(), 2, "invalid cache entries are dropped");
+        assert_eq!(known.len(), 3, "invalid cache entries are dropped");
         assert_eq!(
             known["6A02ACA9AEBE6602B3E4BB76BF6E2CF35086A33FEC7C6F000D8E7A4048629775"], "1.0.1",
             "embedded versions win over the cache"
         );
         // Malformed cache files are ignored wholesale.
         fs::write(&cache, "{").unwrap();
-        assert_eq!(known_patch_hashes(&s, &cache).len(), 2);
+        assert_eq!(known_patch_hashes(&s, &cache).len(), 3);
     }
 
     #[test]
