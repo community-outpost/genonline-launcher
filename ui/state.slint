@@ -118,6 +118,8 @@ export global Diagnostics {
     in property <bool> bundle-busy: false;
     in property <string> bundle-message;
     in property <bool> bundle-message-error: false;
+    // The anti-cheat service row is gone where Easy Anti-Cheat needs no service.
+    in property <bool> eac-service-shown: true;
     // Visual C++ runtime (x86): the live-status row (tone green | tan) and the result line of an
     // install that Repair started. The row is gone where the client needs no runtime.
     in property <bool> runtime-shown: true;

@@ -2,6 +2,8 @@
 
 #[path = "../folder_provider/app_support.rs"]
 mod app_support;
+#[path = "../anticheat_runtime/app_bootstrapper.rs"]
+mod app_bootstrapper;
 #[path = "../recycle_bin/file_manager.rs"]
 mod file_manager;
 #[path = "../processes/libproc.rs"]
@@ -13,6 +15,7 @@ mod winit_events;
 
 use super::Profile;
 use crate::platform::{
+    anticheat_runtime::AntiCheatRuntime,
     client_feed::ClientFeed,
     execute_permission::ExecutePermission,
     file_drop::{DropHandler, FileDrop},
@@ -24,7 +27,12 @@ use crate::platform::{
 pub struct Macos;
 
 impl Profile for Macos {
+    const LIBRARY_SUFFIX: &'static str = ".dylib";
     const CLIENT_FEED: ClientFeed = ClientFeed::Platform("darwin");
+
+    fn anticheat_runtime() -> impl AntiCheatRuntime {
+        app_bootstrapper::AppBootstrapperAntiCheatRuntime
+    }
 
     fn execute_permission() -> impl ExecutePermission {
         mode_bits::ModeBitsExecutePermission

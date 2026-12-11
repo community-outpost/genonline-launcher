@@ -77,13 +77,8 @@ pub fn launch(
         ),
     );
     let child = spawner.spawn(plan).map_err(LaunchError::Spawn)?;
-    let stem = std::path::Path::new(&plan.exe_name)
-        .file_stem()
-        .map(|stem| stem.to_string_lossy());
-    tracker.start(
-        child,
-        stem.is_some_and(|stem| super::names::is_bootstrapper_name(&stem)),
-    );
+    // A protected start runs the Easy Anti-Cheat bootstrapper, which is not the game.
+    tracker.start(child, plan.easy_anticheat);
     Ok(())
 }
 

@@ -46,6 +46,9 @@ pub(crate) fn refresh(ui: &App, shared: &Shared) {
     ui.global::<Locale>().set_rtl(session.language.is_rtl());
     ui.set_game_path(set_text(session.game_directory.clone()));
     ui.set_setup_anticheat(session.anticheat_index());
+    ui.set_setup_eac_service(session.eac_service);
+    ui.global::<Diagnostics>()
+        .set_eac_service_shown(session.eac_service);
     ui.set_agreement_accepted(session.agreement_accepted);
     ui.set_agreement_text(set_text(app_state::agreement_text()));
     ui.set_setup_eos_p2p(session.eos_p2p);

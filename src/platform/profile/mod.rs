@@ -11,6 +11,7 @@ mod windows;
 pub use root::Root;
 
 use crate::platform::{
+    anticheat_runtime::{AntiCheatRuntime, NullAntiCheatRuntime},
     client_feed::ClientFeed,
     client_runtime::{ClientRuntime, NullClientRuntime},
     execute_permission::{ExecutePermission, NullExecutePermission},
@@ -24,8 +25,15 @@ use crate::platform::{
 pub trait Profile {
     /// The end of a program's file name after its stem.
     const PROGRAM_SUFFIX: &'static str = "";
+    /// The end of a loadable library's file name, which the plugins of the client carry. Empty
+    /// when the client of this system loads no plugins.
+    const LIBRARY_SUFFIX: &'static str = "";
     /// The documents of the delivery feed that carry the client of this system.
     const CLIENT_FEED: ClientFeed = ClientFeed::Absent;
+
+    fn anticheat_runtime() -> impl AntiCheatRuntime {
+        NullAntiCheatRuntime
+    }
 
     fn client_runtime() -> impl ClientRuntime {
         NullClientRuntime

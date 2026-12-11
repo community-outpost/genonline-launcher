@@ -1952,6 +1952,10 @@ msgid "Epic's anti-cheat service. Installs a small Windows service."
 msgstr "Античит-сервис Epic. Устанавливает небольшую службу Windows."
 
 #: ui/screens/installer.slint
+msgid "Epic's anti-cheat. Starts with the game, no service to install."
+msgstr "Античит Epic. Запускается вместе с игрой, служба не нужна."
+
+#: ui/screens/installer.slint
 msgid "Exit"
 msgstr "Выйти"
 
@@ -2070,6 +2074,10 @@ msgstr "Прочитайте его. Для установки его нужно
 #: ui/screens/installer.slint
 msgid "Privacy Policy"
 msgstr "Политика конфиденциальности"
+
+#: ui/screens/installer.slint
+msgid "Proprietary license"
+msgstr "Проприетарная лицензия"
 
 #: ui/screens/installer.slint
 msgid "Proprietary license · needs administrator"

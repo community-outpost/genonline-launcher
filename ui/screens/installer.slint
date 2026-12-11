@@ -971,6 +971,8 @@ export component InstallerScreen inherits Rectangle {
     callback use-found-game(int);
     // The card picked is 0 for Easy Anti-Cheat and 1 for Generals Online Anti-Cheat, and -1 means nothing is preselected.
     in-out property <int> setup-anticheat: -1;
+    // Easy Anti-Cheat runs through a system service here, which setup installs with administrator rights.
+    in property <bool> setup-eac-service: true;
     // The EOS P2P switch is only for Generals Online Anti-Cheat.
     in-out property <bool> setup-eos-p2p: true;
     // The shortcut switches are offered only on a fresh install, since an upgrade keeps the old launcher's shortcuts,
@@ -1344,8 +1346,12 @@ export component InstallerScreen inherits Rectangle {
                                     prominent: self.i == 0;
                                     name: self.i == 0 ? "Easy Anti-Cheat" : "Generals Online Anti-Cheat";
                                     chip: self.i == 0 ? @tr("Recommended") : "";
-                                    description: self.i == 0 ? @tr("Epic's anti-cheat service. Installs a small Windows service.") : @tr("Built into the game. Nothing extra to install.");
-                                    meta: self.i == 0 ? @tr("Proprietary license · needs administrator") : @tr("Open source · GPL v3");
+                                    description: self.i == 1 ? @tr("Built into the game. Nothing extra to install.")
+                                        : root.setup-eac-service ? @tr("Epic's anti-cheat service. Installs a small Windows service.")
+                                        : @tr("Epic's anti-cheat. Starts with the game, no service to install.");
+                                    meta: self.i == 1 ? @tr("Open source · GPL v3")
+                                        : root.setup-eac-service ? @tr("Proprietary license · needs administrator")
+                                        : @tr("Proprietary license");
                                     checked: root.setup-anticheat == self.i;
                                     picked => { root.setup-anticheat = self.i; }
                                 }

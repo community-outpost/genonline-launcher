@@ -1,7 +1,10 @@
 //! Launch planning: which executable starts and with which arguments.
 
 use super::options::{LaunchOptions, build_args, eq_ci};
-use crate::{game::detect::Game, settings::json::ANTICHEAT_EOS};
+use crate::{
+    game::detect::Game, platform::anticheat_runtime::ProtectedStart,
+    settings::json::ANTICHEAT_EOS,
+};
 use std::{
     ffi::OsString,
     io,
@@ -62,7 +65,10 @@ pub struct GameLaunchInputs<'a> {
     pub retail_dir: &'a Path,
     /// settings.client.json `plugins.anticheat`: `genonline_eos` (Easy Anti-Cheat) or empty.
     pub anticheat: &'a str,
-    /// The Easy Anti-Cheat service is installed on this machine.
+    /// How this system starts a protected game, `None` when it has no Easy Anti-Cheat.
+    pub protected_start: Option<ProtectedStart>,
+    /// Easy Anti-Cheat can protect a start on this machine: its service is installed, or the
+    /// system needs none.
     pub eac_installed: bool,
     /// Per launch overlays of settings.client.json, each a file path or inline JSON, passed
     /// with `-settings` in this order (later ones win). A launch with an overlay saves nothing.
@@ -76,9 +82,9 @@ pub struct GameLaunchInputs<'a> {
     pub pending_restart: Option<String>,
 }
 
-/// The launch: with Easy Anti-Cheat on, online and the service installed,
-/// `genonline_<game>_protected.exe` (the bootstrapper forwards every argument), otherwise
-/// `genonline_<game>.exe` from the same folder. Arguments: the forwarded ones, then
+/// The launch: with Easy Anti-Cheat on, online and able to protect a start, the bootstrapper of
+/// the protected start with its own arguments first (it forwards the rest), otherwise
+/// `genonline_<game>` from the same folder. Arguments: the forwarded ones, then
 /// `-setCwd <retail folder>` unless already given, then one `-settings <overlay>` per overlay,
 /// then [`build_args`] (`-win`, `-xres`, `-yres`).
 ///
@@ -87,21 +93,25 @@ pub struct GameLaunchInputs<'a> {
 /// data through `-setCwd`.
 pub fn plan_game_launch(inputs: &GameLaunchInputs<'_>) -> Result<LaunchPlan, LaunchError> {
     let wants_eac = !inputs.offline && inputs.anticheat.eq_ignore_ascii_case(ANTICHEAT_EOS);
-    let easy_anticheat = wants_eac && inputs.eac_installed;
+    let protected = inputs
+        .protected_start
+        .as_ref()
+        .filter(|_| wants_eac && inputs.eac_installed);
+    let easy_anticheat = protected.is_some();
     if easy_anticheat && let Some(component) = &inputs.pending_restart {
         return Err(LaunchError::RestartRequired(component.clone()));
     }
-    let exe_name = if easy_anticheat {
-        inputs.game.protected_exe()
-    } else {
-        inputs.game.client_exe()
+    let (program, mut args) = match protected {
+        Some(start) => (start.program.clone(), start.args.clone()),
+        None => (PathBuf::from(inputs.game.client_exe()), Vec::new()),
     };
-    let exe_path = inputs.game_folder.join(&exe_name);
+    let exe_name = program.to_string_lossy().into_owned();
+    let exe_path = inputs.game_folder.join(&program);
     if !exe_path.is_file() {
         return Err(LaunchError::ExecutableMissing(exe_name));
     }
     let incoming = inputs.incoming_args;
-    let mut args = incoming.to_vec();
+    args.extend_from_slice(incoming);
     if !incoming.iter().any(|a| eq_ci(a, "-setCwd")) {
         args.push("-setCwd".into());
         args.push(inputs.retail_dir.as_os_str().to_owned());
@@ -116,7 +126,7 @@ pub fn plan_game_launch(inputs: &GameLaunchInputs<'_>) -> Result<LaunchPlan, Lau
         working_dir: inputs.retail_dir.to_path_buf(),
         args: build_args(&args, &inputs.options),
         easy_anticheat,
-        eac_unavailable: wants_eac && !inputs.eac_installed,
+        eac_unavailable: wants_eac && !easy_anticheat,
         offline: inputs.offline,
         windowed: inputs.options.windowed,
     })
@@ -160,6 +170,10 @@ mod tests {
             game_folder: &fx.folder,
             retail_dir: &fx.retail,
             anticheat,
+            protected_start: Some(ProtectedStart {
+                program: Game::ZeroHour.protected_exe().into(),
+                args: Vec::new(),
+            }),
             eac_installed: true,
             overlays,
             incoming_args: args,
@@ -199,6 +213,42 @@ mod tests {
         let fx = game_fixture(Game::ZeroHour);
         let mut inputs = game_inputs(&fx, "genonline_eos", &[], &[]);
         inputs.eac_installed = false;
+        inputs.pending_restart = Some("EasyAntiCheat".into());
+        let plan = plan_game_launch(&inputs).unwrap();
+        assert_eq!(plan.exe_name, Game::ZeroHour.client_exe());
+        assert!(plan.eac_unavailable && !plan.easy_anticheat);
+    }
+
+    #[test]
+    fn a_bootstrapper_in_a_bundle_gets_its_own_arguments_before_the_game_arguments() {
+        let fx = game_fixture(Game::ZeroHour);
+        let program = PathBuf::from("start_protected_game.app/Contents/MacOS/start_protected_game");
+        std::fs::create_dir_all(fx.folder.join(program.parent().unwrap())).unwrap();
+        std::fs::write(fx.folder.join(&program), "inert test fixture").unwrap();
+        let incoming = os(&["-foo"]);
+        let mut inputs = game_inputs(&fx, "genonline_eos", &[], &incoming);
+        inputs.protected_start = Some(ProtectedStart {
+            program: program.clone(),
+            args: os(&["-anticheat_settings=Settings_genonline_zerohour.json"]),
+        });
+        let plan = plan_game_launch(&inputs).unwrap();
+        assert_eq!(plan.exe_path, fx.folder.join(&program));
+        assert!(plan.easy_anticheat);
+        let mut expected = os(&[
+            "-anticheat_settings=Settings_genonline_zerohour.json",
+            "-foo",
+            "-setCwd",
+        ]);
+        expected.push(fx.retail.clone().into_os_string());
+        expected.extend(os(&["-xres", "1920", "-yres", "1080"]));
+        assert_eq!(plan.args, expected);
+    }
+
+    #[test]
+    fn a_system_without_easy_anticheat_starts_the_client_and_says_so() {
+        let fx = game_fixture(Game::ZeroHour);
+        let mut inputs = game_inputs(&fx, "genonline_eos", &[], &[]);
+        inputs.protected_start = None;
         inputs.pending_restart = Some("EasyAntiCheat".into());
         let plan = plan_game_launch(&inputs).unwrap();
         assert_eq!(plan.exe_name, Game::ZeroHour.client_exe());

@@ -7,7 +7,11 @@ use crate::{
         paths::AppPaths,
         version::{self, PatchStatus},
     },
-    platform::{exemeta, log},
+    platform::{
+        anticheat_runtime::{AntiCheatRuntime, ProtectedStart},
+        exemeta, log,
+        profile::{self, Profile},
+    },
     settings::{client::read_client_anticheat, config::UpdaterSettings, json::Channel},
 };
 use std::path::Path;
@@ -40,9 +44,9 @@ pub struct Home {
     pub eac_launcher: Option<launch::EacLauncherFile>,
 }
 
-/// The Easy Anti-Cheat launcher Play starts, as `launch::plan_game_launch` picks it: `genonline_<game>_protected.exe` beside the client when settings.client.json selects `genonline_eos`.
+/// The Easy Anti-Cheat launcher Play starts, as `launch::plan_game_launch` picks it: the bootstrapper of the system's protected start beside the client when settings.client.json selects `genonline_eos`.
 fn client_eac_launcher(
-    game: Game,
+    protected_start: Option<ProtectedStart>,
     folder: &Path,
     client_json: &Path,
 ) -> Option<launch::EacLauncherFile> {
@@ -50,10 +54,10 @@ fn client_eac_launcher(
     if !anticheat.eq_ignore_ascii_case(crate::settings::json::ANTICHEAT_EOS) {
         return None;
     }
-    let name = game.protected_exe();
+    let program = protected_start?.program;
     Some(launch::EacLauncherFile {
-        present: folder.join(&name).is_file(),
-        name,
+        present: folder.join(&program).is_file(),
+        name: program.to_string_lossy().into_owned(),
     })
 }
 
@@ -156,9 +160,13 @@ pub fn gather_home(
         new_client: anticheat::new_client_installed(&anticheat_dir),
         eos_p2p,
         eos_plugin_installed: anticheat::eos_plugin_installed(&anticheat_dir),
-        eac_launcher: client
-            .as_ref()
-            .and_then(|folder| client_eac_launcher(game, folder, &paths.client_json())),
+        eac_launcher: client.as_ref().and_then(|folder| {
+            client_eac_launcher(
+                profile::Active::anticheat_runtime().protected_start(game),
+                folder,
+                &paths.client_json(),
+            )
+        }),
     }
 }
 
@@ -170,9 +178,24 @@ mod tests {
             Game, anticheat_folder, gather_home,
             test_support::{game, updater},
         },
+        platform::{
+            anticheat_runtime::AntiCheatRuntime,
+            profile::{self, Profile},
+        },
         settings::json::Channel,
     };
-    use std::fs;
+    use std::{fs, path::PathBuf};
+
+    fn eos_library() -> String {
+        format!("genonline_eos{}", profile::Active::LIBRARY_SUFFIX)
+    }
+
+    fn protected_program() -> PathBuf {
+        profile::Active::anticheat_runtime()
+            .protected_start(Game::ZeroHour)
+            .map(|start| start.program)
+            .unwrap_or_default()
+    }
 
     #[test]
     fn home_facts_report_anticheat_and_missing_patch() {
@@ -235,7 +258,7 @@ mod tests {
         crate::settings::client::save_eos_p2p(&paths.client_json(), false).unwrap();
         let plugin = client.join("plugins").join("genonline_eos");
         fs::create_dir_all(&plugin).unwrap();
-        fs::write(plugin.join("genonline_eos.dll"), "inert test fixture").unwrap();
+        fs::write(plugin.join(eos_library()), "inert test fixture").unwrap();
         fs::write(plugin.join("plugin.manifest"), "inert test fixture").unwrap();
         crate::settings::client::save_client_anticheat(&paths.client_json(), "goanticheat")
             .unwrap();
@@ -264,7 +287,7 @@ mod tests {
         let plugin = client.join("plugins").join("genonline_eos");
         fs::create_dir_all(&plugin).unwrap();
         fs::write(client.join(Game::ZeroHour.client_exe()), "inert").unwrap();
-        fs::write(plugin.join("genonline_eos.dll"), "inert").unwrap();
+        fs::write(plugin.join(eos_library()), "inert").unwrap();
         fs::write(plugin.join("plugin.manifest"), "inert").unwrap();
         let home = || gather_home(&paths, &updater(), Game::ZeroHour, game.path(), false, true);
 
@@ -290,13 +313,15 @@ mod tests {
         let plugin = client.join("plugins").join("genonline_eos");
         fs::create_dir_all(&plugin).unwrap();
         fs::create_dir_all(client.join("EasyAntiCheat")).unwrap();
+        let bootstrapper = client.join(protected_program());
+        fs::create_dir_all(bootstrapper.parent().unwrap()).unwrap();
         for file in [
             client.join(Game::ZeroHour.client_exe()),
-            client.join("genonline_zerohour_protected.exe"),
+            bootstrapper,
             client
                 .join("EasyAntiCheat")
                 .join("EasyAntiCheat_EOS_Setup.exe"),
-            plugin.join("genonline_eos.dll"),
+            plugin.join(eos_library()),
             plugin.join("plugin.manifest"),
         ] {
             fs::write(file, "inert test fixture").unwrap();
@@ -319,7 +344,7 @@ mod tests {
         assert_eq!(
             home.eac_launcher,
             Some(launch::EacLauncherFile {
-                name: "genonline_zerohour_protected.exe".into(),
+                name: protected_program().to_string_lossy().into_owned(),
                 present: true
             })
         );

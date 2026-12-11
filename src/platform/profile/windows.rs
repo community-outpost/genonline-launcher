@@ -6,6 +6,8 @@ mod known_folders;
 mod ole;
 #[path = "../recycle_bin/sh_file_operation.rs"]
 mod sh_file_operation;
+#[path = "../anticheat_runtime/service.rs"]
+mod service;
 #[path = "../shortcut/shell_link.rs"]
 mod shell_link;
 #[path = "../processes/toolhelp.rs"]
@@ -15,6 +17,7 @@ mod vc_registry;
 
 use super::Profile;
 use crate::platform::{
+    anticheat_runtime::AntiCheatRuntime,
     client_feed::ClientFeed,
     client_runtime::ClientRuntime,
     file_drop::{DropHandler, FileDrop},
@@ -28,7 +31,12 @@ pub struct Windows;
 
 impl Profile for Windows {
     const PROGRAM_SUFFIX: &'static str = ".exe";
+    const LIBRARY_SUFFIX: &'static str = ".dll";
     const CLIENT_FEED: ClientFeed = ClientFeed::Original;
+
+    fn anticheat_runtime() -> impl AntiCheatRuntime {
+        service::ServiceAntiCheatRuntime
+    }
 
     fn client_runtime() -> impl ClientRuntime {
         vc_registry::VcRegistryClientRuntime

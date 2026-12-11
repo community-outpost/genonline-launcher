@@ -438,7 +438,7 @@ fn play_respects_eac_settings_and_restart_marker() {
     let client = paths.local_root().join("zerohour").join("live");
     fs::create_dir_all(&client).unwrap();
     fs::write(client.join(Game::ZeroHour.client_exe()), "x").unwrap();
-    fs::write(client.join("genonline_zerohour_protected.exe"), "x").unwrap();
+    let protected = protected_program(&client);
     let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
     // No chosen anti-cheat: the plain client.
     assert_eq!(
@@ -448,7 +448,7 @@ fn play_respects_eac_settings_and_restart_marker() {
     crate::settings::client::save_client_anticheat(&paths.client_json(), "easyanticheat").unwrap();
     assert_eq!(
         state.plan_route(&paths, &[], false, true).unwrap().exe_name,
-        "genonline_zerohour_protected.exe"
+        protected
     );
     assert_eq!(
         state.plan_route(&paths, &[], true, true).unwrap().exe_name,
@@ -466,6 +466,18 @@ fn play_respects_eac_settings_and_restart_marker() {
         state.plan_route(&paths, &[], false, true),
         Err(LaunchError::RestartRequired(_))
     ));
+}
+
+/// The program this system starts for a protected Zero Hour, written into `client`, or the plain
+/// client where Easy Anti-Cheat has no protected start.
+fn protected_program(client: &Path) -> String {
+    let Some(start) = profile::Active::anticheat_runtime().protected_start(Game::ZeroHour) else {
+        return Game::ZeroHour.client_exe();
+    };
+    let path = client.join(&start.program);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, "x").unwrap();
+    start.program.to_string_lossy().into_owned()
 }
 
 /// A game folder with a client in `live` whose baseline pack is in place, and a custom folder

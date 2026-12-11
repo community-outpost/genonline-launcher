@@ -1003,6 +1003,7 @@ pub fn plan_replay(
         game_folder: client,
         retail_dir: retail,
         anticheat: "",
+        protected_start: None,
         eac_installed: false,
         overlays: &overlays,
         incoming_args: &["-replay".into(), target.path.clone().into_os_string()],

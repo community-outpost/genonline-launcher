@@ -53,6 +53,9 @@ pub struct Session {
     /// This machine has a place for the launcher's shortcuts
     /// ([`crate::platform::shortcut::ShortcutWriter::has_places`]), so a fresh install offers them.
     pub shortcut_places: bool,
+    /// Easy Anti-Cheat runs through a system service here
+    /// ([`crate::platform::anticheat_runtime::AntiCheatRuntime::needs_service`]), so picking it adds the service install.
+    pub eac_service: bool,
     /// The upgrade also removes the old Inno install's all-users pieces, which needs
     /// administrator rights (one prompt).
     pub retire_machine: bool,
@@ -81,6 +84,7 @@ impl Default for Session {
             ready: ReadyChoices::default(),
             upgrade: false,
             shortcut_places: true,
+            eac_service: true,
             retire_machine: false,
             runtime_installed: Some(false),
             fixes: CommonFixes::default(),
@@ -212,7 +216,7 @@ impl Session {
                 done: runtime,
             });
         }
-        if self.anticheat() == AntiCheat::Easy {
+        if self.anticheat() == AntiCheat::Easy && self.eac_service {
             steps.push(ReadyStep {
                 item: ReadyItem::EasyAntiCheat,
                 admin: true,

@@ -1223,9 +1223,13 @@ fn apply_start_request(ui: &App, state: &State) {
     }
 }
 
-/// Easy Anti-Cheat can protect the launch of the client of the rail: its own product is installed
-/// in the service. Until that is known, the service being there at all counts.
+/// Easy Anti-Cheat can protect the launch of the client of the rail: the system needs no service,
+/// or its own product is installed in the service. Until that is known, the service being there
+/// at all counts.
 pub(super) fn eac_ready(shared: &Shared) -> bool {
+    if !shared.session.eac_service {
+        return true;
+    }
     match shared.eac_status {
         Some(EacStatus::Installed) => true,
         Some(EacStatus::NotInstalled | EacStatus::NotInstalledNoSetup) => false,

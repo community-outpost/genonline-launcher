@@ -5,6 +5,7 @@ pub mod eaclog;
 pub mod restart;
 
 use crate::game::detect::Game;
+use crate::platform::profile::{self, Profile};
 use crate::settings::json::{
     ANTICHEAT_EASY, ANTICHEAT_GENERALS_ONLINE, is_built_in_anticheat_value, is_easy_anticheat_value,
 };
@@ -13,22 +14,29 @@ use std::{fs, path::Path};
 /// The folder of the Easy Anti-Cheat plugin under `plugins/`.
 const EOS_PLUGIN_FOLDER: &str = "genonline_eos";
 
-fn has_extension(directory: &Path, extension: &str) -> bool {
+/// An empty suffix names no library, so a client without plugins finds none.
+fn has_library(directory: &Path, suffix: &str) -> bool {
+    if suffix.is_empty() {
+        return false;
+    }
+    let suffix = suffix.to_ascii_lowercase();
     fs::read_dir(directory).is_ok_and(|entries| {
         entries.filter_map(Result::ok).any(|entry| {
             entry
-                .path()
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case(extension))
+                .file_name()
+                .to_string_lossy()
+                .to_ascii_lowercase()
+                .ends_with(&suffix)
                 && entry.path().is_file()
         })
     })
 }
 
-/// The EOS plugin folder holds at least one `.dll` and its `plugin.manifest`.
+/// The EOS plugin folder holds at least one library of the platform and its `plugin.manifest`.
 pub fn eos_plugin_installed(game_dir: &Path) -> bool {
     let directory = game_dir.join("plugins").join(EOS_PLUGIN_FOLDER);
-    directory.join("plugin.manifest").is_file() && has_extension(&directory, "dll")
+    directory.join("plugin.manifest").is_file()
+        && has_library(&directory, profile::Active::LIBRARY_SUFFIX)
 }
 
 /// Easy Anti-Cheat (either name) is available with the EOS plugin, and the built-in anti-cheat
@@ -100,12 +108,16 @@ mod tests {
         }
     }
 
+    fn library(stem: &str) -> String {
+        format!("{stem}{}", profile::Active::LIBRARY_SUFFIX)
+    }
+
     #[test]
     fn the_eos_plugin_and_the_renamed_client_are_found() {
         let dir = tempfile::tempdir().unwrap();
         assert!(!eos_plugin_installed(dir.path()));
         assert!(!new_client_installed(dir.path()));
-        provider(dir.path(), "genonline_eos", &["genonline_eos.dll"]);
+        provider(dir.path(), "genonline_eos", &[&library("genonline_eos")]);
         assert!(!eos_plugin_installed(dir.path()));
         provider(dir.path(), "genonline_eos", &["plugin.manifest"]);
         assert!(eos_plugin_installed(dir.path()));
@@ -115,6 +127,18 @@ mod tests {
         )
         .unwrap();
         assert!(new_client_installed(dir.path()));
+    }
+
+    #[test]
+    fn only_a_library_with_the_suffix_of_the_platform_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("genonline_eos.so"), "x").unwrap();
+        assert!(!has_library(dir.path(), ".dylib"));
+        assert!(!has_library(dir.path(), ""));
+        fs::write(dir.path().join("GENONLINE_EOS.DYLIB"), "x").unwrap();
+        assert!(has_library(dir.path(), ".dylib"));
+        fs::create_dir(dir.path().join("folder.dll")).unwrap();
+        assert!(!has_library(dir.path(), ".dll"));
     }
 
     /// Turning EOS P2P on without the plugin installs it through Repair, when Options may.
@@ -137,8 +161,8 @@ mod tests {
             dir.path(),
             "genonline_eos",
             &[
-                "genonline_eos.dll",
-                "EOSSDK-Win32-Shipping.dll",
+                &library("genonline_eos"),
+                &library("EOSSDK-Shipping"),
                 "plugin.manifest",
                 "plugin.manifest.minisig",
             ],
@@ -170,7 +194,7 @@ mod tests {
         assert_eq!(resolve(dir.path(), Some("easyanticheat")), "goanticheat");
         assert_eq!(resolve(dir.path(), None), "goanticheat");
         fs::write(dir.path().join(Game::ZeroHour.client_exe()), "x").unwrap();
-        provider(dir.path(), "genonline_eos", &["b.dll", "plugin.manifest"]);
+        provider(dir.path(), "genonline_eos", &[&library("b"), "plugin.manifest"]);
         assert_eq!(resolve(dir.path(), Some("goanticheat")), "goanticheat");
         assert_eq!(resolve(dir.path(), Some("missing")), "easyanticheat");
         assert_eq!(resolve(dir.path(), None), "easyanticheat");

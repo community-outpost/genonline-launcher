@@ -435,6 +435,26 @@ fn a_system_without_a_client_runtime_lists_no_runtime_line() {
 }
 
 #[test]
+fn easy_anticheat_without_a_service_lists_no_service_line() {
+    let zh = game();
+    let mut s = at_games();
+    s.set_detected(
+        Game::ZeroHour,
+        &[candidate(zh.path(), Origin::Steam, Game::ZeroHour)],
+    );
+    s.advance().unwrap();
+    past_anticheat(&mut s);
+    s.set_anticheat(AntiCheat::Easy);
+    s.runtime_installed = None;
+    s.eac_service = false;
+
+    let lines = s.ready_steps();
+
+    assert!(lines.iter().all(|line| line.item != ReadyItem::EasyAntiCheat));
+    assert!(!s.needs_admin());
+}
+
+#[test]
 fn pasted_paths_lose_quotes_and_spaces() {
     let dir = game();
     let mut s = fresh();

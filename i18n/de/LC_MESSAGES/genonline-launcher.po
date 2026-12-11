@@ -1944,6 +1944,10 @@ msgid "Epic's anti-cheat service. Installs a small Windows service."
 msgstr "Der Anti-Cheat-Dienst von Epic. Installiert einen kleinen Windows-Dienst."
 
 #: ui/screens/installer.slint
+msgid "Epic's anti-cheat. Starts with the game, no service to install."
+msgstr "Das Anti-Cheat von Epic. Startet mit dem Spiel, ohne Dienst zu installieren."
+
+#: ui/screens/installer.slint
 msgid "Exit"
 msgstr "Beenden"
 
@@ -2062,6 +2066,10 @@ msgstr "Bitte lies sie. Du musst sie akzeptieren, um zu installieren."
 #: ui/screens/installer.slint
 msgid "Privacy Policy"
 msgstr "Datenschutzerklärung"
+
+#: ui/screens/installer.slint
+msgid "Proprietary license"
+msgstr "Proprietäre Lizenz"
 
 #: ui/screens/installer.slint
 msgid "Proprietary license · needs administrator"
