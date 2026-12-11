@@ -4,7 +4,7 @@ import { GoButton } from "../components/button.slint";
 import { ScrollBar, Scrolling } from "../components/scrollbar.slint";
 import { Segmented, ViewToggle } from "../components/nav.slint";
 import { Workbench, Views } from "../state.slint";
-import { WorkbenchItem, DeleteConfirm, InstallProgress, ExcludeList } from "workbench.slint";
+import { WorkbenchItem, InstallProgress, ExcludeList } from "workbench.slint";
 import { CatalogGrid } from "store.slint";
 
 // The heading of one part of a game's Installed list: the channel Home plays, with Home's Live/Test
@@ -131,7 +131,6 @@ export component AddonsPage inherits Rectangle {
                     font-size: 13px;
                     wrap: word-wrap;
                 }
-                if Workbench.deleting != "": DeleteConfirm { }
                 if Workbench.progress-text != "": InstallProgress { }
                 Rectangle {
                     vertical-stretch: 1;

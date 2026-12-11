@@ -84,6 +84,7 @@ export component GoButton inherits Rectangle {
         }
         touch := TouchArea {
             enabled: root.enabled;
+            mouse-cursor: pointer;
             clicked => {
                 focus.focus();
                 root.clicked();

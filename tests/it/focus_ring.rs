@@ -496,22 +496,24 @@ fn tab_reaches_community_mod_controls_and_the_store() {
         .expect("the community mod's switch");
     tab_to(&app, || ring_drawn(&app, &switch));
     press(&app, " ");
-    // The row's Delete is the small square one; it asks first.
+    // The row's Delete is the small square one; it asks first, in the window's dialog.
     let delete = ElementHandle::find_by_accessible_label(&app, "Delete")
         .find(|e| e.accessible_role() == Some(AccessibleRole::Button) && e.size().width < 40.)
         .expect("the community mod's Delete");
     tab_to(&app, || ring_drawn(&app, &delete));
     press(&app, "\n");
-    assert_eq!(page.get_deleting(), "rise-of-the-reds@1.87");
-    assert_eq!(page.get_deleting_title(), "Rise of the Reds");
+    let ask = app.global::<DeleteAsk>();
+    assert_eq!(ask.get_kind(), "catalog");
+    assert_eq!(ask.get_name(), "rise-of-the-reds@1.87");
+    assert_eq!(ask.get_title(), "Rise of the Reds");
     slint::platform::update_timers_and_animations();
     let confirm = ElementHandle::find_by_accessible_label(&app, "Delete")
         .filter(|e| e.accessible_role() == Some(AccessibleRole::Button) && e.size().width >= 40.)
         .max_by(|a, b| a.absolute_position().y.total_cmp(&b.absolute_position().y))
-        .expect("the confirmation's Delete");
+        .expect("the dialog's Delete");
     tab_to(&app, || ring_drawn(&app, &confirm));
     press(&app, " ");
-    assert_eq!(page.get_deleting(), "");
+    assert_eq!(ask.get_kind(), "", "the dialog closed");
     page.set_addons_browse(true);
     slint::platform::update_timers_and_animations();
     assert_eq!(

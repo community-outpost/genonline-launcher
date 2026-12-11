@@ -49,22 +49,18 @@ export global Workbench {
     callback add-exclude(string);
     callback remove-exclude(int);
     // Community mods: the installed catalog items, add-ons and patches under their mod, and the
-    // playset's catalog entries that are no longer installed. `deleting` is the id whose Delete is
-    // asked about, named by `deleting-title`.
+    // playset's catalog entries that are no longer installed.
     in property <[WorkbenchRow]> community;
-    in-out property <string> deleting;
-    in-out property <string> deleting-title;
     callback toggle-catalog(string);
     callback move-catalog(string, int);
     callback delete-catalog(string);
-    // `deleting` is one of your mods: Delete moves it to the Recycle Bin.
-    in-out property <bool> deleting-mod;
     // The row being dragged in the Installed list: its group, its place and the place it would
     // drop at, so the rows in between move aside. An empty group is no drag.
     in-out property <string> drag-group;
     in-out property <int> drag-from;
     in-out property <int> drag-to;
     in-out property <length> drag-height;
+    // Delete moves one of your mods to the Recycle Bin.
     callback delete-mod(string);
     // The catalog is fetched only when `browse` runs. `catalog-message` reports the last fetch,
     // install or delete. Empty hides it. `catalog` holds the cards of the open page: the rail
@@ -328,4 +324,13 @@ export global Library {
     in property <int> questions-left;
     in-out property <bool> answer-all;
     callback answer(int);
+}
+
+// The Delete that the window's dialog asks about. `kind` is "" for none, "catalog" or "mod" for
+// the Add-ons page, named by `name`, or "replay" or "map" for the row `index` of its page.
+export global DeleteAsk {
+    in-out property <string> kind;
+    in-out property <string> name;
+    in-out property <int> index: -1;
+    in-out property <string> title;
 }

@@ -1109,7 +1109,7 @@ msgstr "Anti-Cheat-Dateien fehlen"
 msgid "Anti-cheat · needs administrator"
 msgstr "Anti-Cheat · braucht Administratorrechte"
 
-#: src/text/home_view/mod.rs ui/app.slint ui/screens/installer.slint ui/screens/launcher.slint ui/screens/library.slint ui/screens/options.slint ui/screens/workbench.slint
+#: src/text/home_view/mod.rs ui/app.slint ui/screens/installer.slint ui/screens/launcher.slint ui/screens/options.slint ui/screens/workbench.slint
 msgid "Cancel"
 msgstr "Abbrechen"
 
@@ -1701,6 +1701,22 @@ msgstr "Trotzdem schließen? Der Download bricht ab und geht nicht von selbst we
 msgid "Compatibility settings for all users"
 msgstr "Kompatibilitätseinstellungen für alle Benutzer"
 
+#: ui/app.slint ui/screens/library.slint ui/screens/workbench.slint
+msgid "Delete"
+msgstr "Löschen"
+
+#: ui/app.slint
+msgid "Delete {}?"
+msgstr "{} löschen?"
+
+#: ui/app.slint
+msgid "It goes to the Recycle Bin."
+msgstr "Es wird in den Papierkorb verschoben."
+
+#: ui/app.slint
+msgid "Its files are removed from this PC."
+msgstr "Seine Dateien werden von diesem PC entfernt."
+
 #: ui/app.slint
 msgid "Keep open"
 msgstr "Geöffnet lassen"
@@ -2199,14 +2215,6 @@ msgstr "Nach Name"
 #: ui/screens/library.slint ui/screens/settings-tabs.slint
 msgid "Custom"
 msgstr "Benutzerdefiniert"
-
-#: ui/screens/library.slint ui/screens/workbench.slint
-msgid "Delete"
-msgstr "Löschen"
-
-#: ui/screens/library.slint
-msgid "Delete “{}”? It goes to the Recycle Bin."
-msgstr "„{}“ löschen? Es wird in den Papierkorb verschoben."
 
 #: ui/screens/library.slint
 msgid "Drop replays or maps to add them"
@@ -3159,14 +3167,6 @@ msgstr "Immer an"
 #: ui/screens/workbench.slint
 msgid "Data/INI/Object/*.ini"
 msgstr "Data/INI/Object/*.ini"
-
-#: ui/screens/workbench.slint
-msgid "Delete {}? It goes to the Recycle Bin."
-msgstr "{} löschen? Es wird in den Papierkorb verschoben."
-
-#: ui/screens/workbench.slint
-msgid "Delete {}? Its files are removed from this PC."
-msgstr "{} löschen? Die Dateien werden von diesem PC entfernt."
 
 #: ui/screens/workbench.slint
 msgid "Exclude"

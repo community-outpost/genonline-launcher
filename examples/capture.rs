@@ -854,7 +854,7 @@ fn apply_catalog(app: &App, community: bool, browsing: bool, view: i32, language
     let page = app.global::<Workbench>();
     let installing = community || browsing;
     page.set_addons_browse(browsing);
-    page.set_deleting(slint::SharedString::default());
+    app.global::<DeleteAsk>().set_kind(slint::SharedString::default());
     page.set_catalog_message(slint::SharedString::default());
     page.set_progress_text(if installing {
         tr!(

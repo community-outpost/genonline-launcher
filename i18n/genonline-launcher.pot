@@ -1108,7 +1108,7 @@ msgstr ""
 msgid "Anti-cheat · needs administrator"
 msgstr ""
 
-#: src/text/home_view/mod.rs ui/app.slint ui/screens/installer.slint ui/screens/launcher.slint ui/screens/library.slint ui/screens/options.slint ui/screens/workbench.slint
+#: src/text/home_view/mod.rs ui/app.slint ui/screens/installer.slint ui/screens/launcher.slint ui/screens/options.slint ui/screens/workbench.slint
 msgid "Cancel"
 msgstr ""
 
@@ -1700,6 +1700,22 @@ msgstr ""
 msgid "Compatibility settings for all users"
 msgstr ""
 
+#: ui/app.slint ui/screens/library.slint ui/screens/workbench.slint
+msgid "Delete"
+msgstr ""
+
+#: ui/app.slint
+msgid "Delete {}?"
+msgstr ""
+
+#: ui/app.slint
+msgid "It goes to the Recycle Bin."
+msgstr ""
+
+#: ui/app.slint
+msgid "Its files are removed from this PC."
+msgstr ""
+
 #: ui/app.slint
 msgid "Keep open"
 msgstr ""
@@ -2197,14 +2213,6 @@ msgstr ""
 
 #: ui/screens/library.slint ui/screens/settings-tabs.slint
 msgid "Custom"
-msgstr ""
-
-#: ui/screens/library.slint ui/screens/workbench.slint
-msgid "Delete"
-msgstr ""
-
-#: ui/screens/library.slint
-msgid "Delete “{}”? It goes to the Recycle Bin."
 msgstr ""
 
 #: ui/screens/library.slint
@@ -3157,14 +3165,6 @@ msgstr ""
 
 #: ui/screens/workbench.slint
 msgid "Data/INI/Object/*.ini"
-msgstr ""
-
-#: ui/screens/workbench.slint
-msgid "Delete {}? It goes to the Recycle Bin."
-msgstr ""
-
-#: ui/screens/workbench.slint
-msgid "Delete {}? Its files are removed from this PC."
 msgstr ""
 
 #: ui/screens/workbench.slint

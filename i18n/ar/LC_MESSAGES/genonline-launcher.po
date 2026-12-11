@@ -1129,7 +1129,7 @@ msgstr "ملفات مكافحة الغش مفقودة"
 msgid "Anti-cheat · needs administrator"
 msgstr "مكافحة الغش · تتطلب صلاحيات المسؤول"
 
-#: src/text/home_view/mod.rs ui/app.slint ui/screens/installer.slint ui/screens/launcher.slint ui/screens/library.slint ui/screens/options.slint ui/screens/workbench.slint
+#: src/text/home_view/mod.rs ui/app.slint ui/screens/installer.slint ui/screens/launcher.slint ui/screens/options.slint ui/screens/workbench.slint
 msgid "Cancel"
 msgstr "إلغاء"
 
@@ -1721,6 +1721,22 @@ msgstr "هل تريد الإغلاق على أي حال؟ سيتوقف التن�
 msgid "Compatibility settings for all users"
 msgstr "إعدادات التوافق لجميع المستخدمين"
 
+#: ui/app.slint ui/screens/library.slint ui/screens/workbench.slint
+msgid "Delete"
+msgstr "حذف"
+
+#: ui/app.slint
+msgid "Delete {}?"
+msgstr "حذف {}؟"
+
+#: ui/app.slint
+msgid "It goes to the Recycle Bin."
+msgstr "سيُنقل إلى سلة المحذوفات."
+
+#: ui/app.slint
+msgid "Its files are removed from this PC."
+msgstr "ستُزال ملفاته من هذا الكمبيوتر."
+
 #: ui/app.slint
 msgid "Keep open"
 msgstr "إبقاء مفتوحًا"
@@ -2223,14 +2239,6 @@ msgstr "حسب الاسم"
 #: ui/screens/library.slint ui/screens/settings-tabs.slint
 msgid "Custom"
 msgstr "مخصص"
-
-#: ui/screens/library.slint ui/screens/workbench.slint
-msgid "Delete"
-msgstr "حذف"
-
-#: ui/screens/library.slint
-msgid "Delete “{}”? It goes to the Recycle Bin."
-msgstr "حذف «{}»؟ سيُنقل إلى سلة المحذوفات."
 
 #: ui/screens/library.slint
 msgid "Drop replays or maps to add them"
@@ -3191,14 +3199,6 @@ msgstr "مفعّل دائمًا"
 #: ui/screens/workbench.slint
 msgid "Data/INI/Object/*.ini"
 msgstr "Data/INI/Object/*.ini"
-
-#: ui/screens/workbench.slint
-msgid "Delete {}? It goes to the Recycle Bin."
-msgstr "حذف {}؟ سيُنقل إلى سلة المحذوفات."
-
-#: ui/screens/workbench.slint
-msgid "Delete {}? Its files are removed from this PC."
-msgstr "حذف {}؟ ستُزال ملفاته من هذا الكمبيوتر."
 
 #: ui/screens/workbench.slint
 msgid "Exclude"

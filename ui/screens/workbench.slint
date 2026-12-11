@@ -7,7 +7,7 @@ import { Switch } from "../components/switch.slint";
 import { KeyFocus } from "../components/focus.slint";
 import { ProgressBar } from "../components/surface.slint";
 import { WorkbenchRow, CatalogRow } from "../types.slint";
-import { Workbench } from "../state.slint";
+import { Workbench, DeleteAsk } from "../state.slint";
 
 // A small square button that moves an add-on in the load order.
 component OrderButton inherits Rectangle {
@@ -35,6 +35,7 @@ component OrderButton inherits Rectangle {
     key := KeyFocus { enabled: root.enabled; activated => { root.clicked(); } }
     touch := TouchArea {
         enabled: root.enabled;
+        mouse-cursor: pointer;
         clicked => { key.focus(); root.clicked(); }
     }
 }
@@ -209,17 +210,17 @@ export component WorkbenchItem inherits Rectangle {
                 enabled: root.item.later && !Workbench.busy;
                 clicked => { root.move-by(1); }
             }
-            // Delete asks first, in the strip over the list.
+            // Delete asks first, in the window's dialog.
             if root.item.kind == "catalog" || root.custom: OrderButton {
                 x: Locale.end-x(root.control-width + (root.ordered ? 96px : 20px), self.width, parent.width);
                 y: (parent.height - self.height) / 2;
-                icon: "x";
+                icon: "trash";
                 label: @tr("Delete");
                 enabled: root.live && Workbench.progress-text == "";
                 clicked => {
-                    Workbench.deleting-title = root.item.title;
-                    Workbench.deleting-mod = root.custom;
-                    Workbench.deleting = root.item.name;
+                    DeleteAsk.title = root.item.title;
+                    DeleteAsk.name = root.item.name;
+                    DeleteAsk.kind = root.custom ? "mod" : "catalog";
                 }
             }
             if !root.last: Rectangle {
@@ -305,51 +306,6 @@ export component CatalogAction inherits HorizontalLayout {
         color: Theme.muted;
         font-size: 14px;
         font-weight: 700;
-    }
-}
-
-// Asks before a community mod or one of your mods is deleted: `Workbench.deleting` names it.
-export component DeleteConfirm inherits Rectangle {
-    height: max(56px, deleting-text.preferred-height + 24px);
-    border-radius: 4px;
-    background: Theme.tan-08;
-    border-width: 1px;
-    border-color: Theme.tan-ring;
-    deleting-text := Text {
-        x: Locale.start-x(16px, self.width, parent.width);
-        width: max(0px, parent.width - drop.width - keep-mod.width - 56px);
-        y: (parent.height - self.height) / 2;
-        text: Workbench.deleting-mod
-            ? @tr("Delete {}? It goes to the Recycle Bin.", Workbench.deleting-title)
-            : @tr("Delete {}? Its files are removed from this PC.", Workbench.deleting-title);
-        horizontal-alignment: Locale.start;
-        color: Theme.text;
-        font-size: 14px;
-        wrap: word-wrap;
-    }
-    drop := GoButton {
-        x: Locale.end-x(keep-mod.width + 24px, self.width, parent.width);
-        y: (parent.height - self.height) / 2;
-        width: self.preferred-width;
-        compact: true;
-        text: @tr("Delete");
-        clicked => {
-            if (Workbench.deleting-mod) {
-                Workbench.delete-mod(Workbench.deleting);
-            } else {
-                Workbench.delete-catalog(Workbench.deleting);
-            }
-            Workbench.deleting = "";
-        }
-    }
-    keep-mod := GoButton {
-        x: Locale.end-x(16px, self.width, parent.width);
-        y: (parent.height - self.height) / 2;
-        width: self.preferred-width;
-        compact: true;
-        kind: "outline";
-        text: @tr("Cancel");
-        clicked => { Workbench.deleting = ""; }
     }
 }
 

@@ -1114,7 +1114,7 @@ msgstr "Файлы античита отсутствуют"
 msgid "Anti-cheat · needs administrator"
 msgstr "Античит · нужны права администратора"
 
-#: src/text/home_view/mod.rs ui/app.slint ui/screens/installer.slint ui/screens/launcher.slint ui/screens/library.slint ui/screens/options.slint ui/screens/workbench.slint
+#: src/text/home_view/mod.rs ui/app.slint ui/screens/installer.slint ui/screens/launcher.slint ui/screens/options.slint ui/screens/workbench.slint
 msgid "Cancel"
 msgstr "Отмена"
 
@@ -1706,6 +1706,22 @@ msgstr "Всё равно закрыть? Загрузка остановитс�
 msgid "Compatibility settings for all users"
 msgstr "Параметры совместимости для всех пользователей"
 
+#: ui/app.slint ui/screens/library.slint ui/screens/workbench.slint
+msgid "Delete"
+msgstr "Удалить"
+
+#: ui/app.slint
+msgid "Delete {}?"
+msgstr "Удалить {}?"
+
+#: ui/app.slint
+msgid "It goes to the Recycle Bin."
+msgstr "Он будет перемещён в корзину."
+
+#: ui/app.slint
+msgid "Its files are removed from this PC."
+msgstr "Его файлы будут удалены с этого компьютера."
+
 #: ui/app.slint
 msgid "Keep open"
 msgstr "Не закрывать"
@@ -2205,14 +2221,6 @@ msgstr "По названию"
 #: ui/screens/library.slint ui/screens/settings-tabs.slint
 msgid "Custom"
 msgstr "Своё"
-
-#: ui/screens/library.slint ui/screens/workbench.slint
-msgid "Delete"
-msgstr "Удалить"
-
-#: ui/screens/library.slint
-msgid "Delete “{}”? It goes to the Recycle Bin."
-msgstr "Удалить «{}»? Он будет перемещён в корзину."
 
 #: ui/screens/library.slint
 msgid "Drop replays or maps to add them"
@@ -3167,14 +3175,6 @@ msgstr "Всегда включён"
 #: ui/screens/workbench.slint
 msgid "Data/INI/Object/*.ini"
 msgstr "Data/INI/Object/*.ini"
-
-#: ui/screens/workbench.slint
-msgid "Delete {}? It goes to the Recycle Bin."
-msgstr "Удалить {}? Он будет перемещён в корзину."
-
-#: ui/screens/workbench.slint
-msgid "Delete {}? Its files are removed from this PC."
-msgstr "Удалить {}? Его файлы будут удалены с этого ПК."
 
 #: ui/screens/workbench.slint
 msgid "Exclude"

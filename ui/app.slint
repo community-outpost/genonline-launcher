@@ -3,7 +3,7 @@ import { Locale } from "locale.slint";
 import { InstallerScreen } from "screens/installer.slint";
 import { LauncherScreen } from "screens/launcher.slint";
 import { GameRow, ReadyRow, DiagItem, GameFilesItem, PrefValues, TaskRow, LibraryRow, WorkbenchRow, CatalogRow, NoteRow, FeedNote, RailMod, ActiveMod } from "types.slint";
-import { Diagnostics, GameFiles, ContentInfo, Folders, Prefs, About, Library, Reconcile, Components, UpdateBanner, Workbench, Views } from "state.slint";
+import { Diagnostics, GameFiles, ContentInfo, Folders, Prefs, About, Library, Reconcile, Components, UpdateBanner, Workbench, Views, DeleteAsk } from "state.slint";
 import { Chrome, ResizeEdges } from "components/window.slint";
 import { Autoscroll } from "components/autoscroll.slint";
 import { RadarArt } from "components/radar.slint";
@@ -44,6 +44,45 @@ component CloseTaskDialog inherits Dialog {
         keep := DialogButton {
             primary: true;
             text: @tr("Keep open");
+            clicked => { root.close(); }
+        }
+    }
+}
+
+// Asks before any page deletes something. Cancel is the primary button, so Enter keeps the item.
+component DeleteDialog inherits Dialog {
+    callback delete();
+
+    title: @tr("Delete {}?", DeleteAsk.title);
+    description: body.text;
+    stops: 2;
+    focused: drop.has-focus ? 0 : cancel.has-focus ? 1 : -1;
+    focus-stop(index) => {
+        if (index == 0) {
+            drop.focus();
+        } else {
+            cancel.focus();
+        }
+    }
+
+    body := Text {
+        text: DeleteAsk.kind == "catalog" ? @tr("Its files are removed from this PC.")
+            : @tr("It goes to the Recycle Bin.");
+        horizontal-alignment: Locale.start;
+        color: Theme.muted;
+        font-size: 15px;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: Locale.pack-end;
+        spacing: 10px;
+        drop := DialogButton {
+            text: @tr("Delete");
+            clicked => { root.delete(); }
+        }
+        cancel := DialogButton {
+            primary: true;
+            text: @tr("Cancel");
             clicked => { root.close(); }
         }
     }
@@ -139,7 +178,7 @@ component CompatRepairDialog inherits Dialog {
     }
 }
 
-export { Theme, Locale, Chrome, GameRow, ReadyRow, DiagItem, GameFilesItem, PrefValues, TaskRow, LibraryRow, WorkbenchRow, CatalogRow, RailMod, ActiveMod, NoteRow, FeedNote, Diagnostics, GameFiles, ContentInfo, Folders, Prefs, About, Library, Reconcile, Components, Autoscroll, Workbench, Views, UpdateBanner, RadarArt }
+export { Theme, Locale, Chrome, GameRow, ReadyRow, DiagItem, GameFilesItem, PrefValues, TaskRow, LibraryRow, WorkbenchRow, CatalogRow, RailMod, ActiveMod, NoteRow, FeedNote, Diagnostics, GameFiles, ContentInfo, Folders, Prefs, About, Library, Reconcile, Components, Autoscroll, Workbench, Views, DeleteAsk, UpdateBanner, RadarArt }
 
 export component App inherits Window {
     title: "Generals Online";
@@ -456,6 +495,24 @@ export component App inherits Window {
             }
         }
         repair => { root.repair-compat(); }
+    }
+
+    if DeleteAsk.kind != "": DeleteDialog {
+        width: root.width;
+        height: root.height;
+        close => { DeleteAsk.kind = ""; }
+        delete => {
+            if (DeleteAsk.kind == "catalog") {
+                Workbench.delete-catalog(DeleteAsk.name);
+            } else if (DeleteAsk.kind == "mod") {
+                Workbench.delete-mod(DeleteAsk.name);
+            } else if (DeleteAsk.kind == "replay") {
+                Library.delete(DeleteAsk.index);
+            } else {
+                Library.delete-map(DeleteAsk.index);
+            }
+            DeleteAsk.kind = "";
+        }
     }
 
     if root.offline-prompt: PlayOfflineDialog {

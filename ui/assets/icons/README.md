@@ -5,8 +5,9 @@ logo, the radar, the world map and the poster in `ui/assets/` are art, not icons
 
 | Files | Source | Version | Licence |
 | --- | --- | --- | --- |
-| All except `discord.svg` and `play-filled.svg` | [Lucide](https://lucide.dev), npm package `lucide-static` | 1.64.0 | ISC, see `LICENSE-lucide.txt` |
-| `play-filled.svg` | `play.svg` of the same package with `fill="currentColor"` added (the only edit of any file here) | 1.64.0 | ISC |
+| All except `discord.svg`, `play-filled.svg` and `trash.svg` | [Lucide](https://lucide.dev), npm package `lucide-static` | 1.64.0 | ISC, see `LICENSE-lucide.txt` |
+| `play-filled.svg` | `play.svg` of the same package with `fill="currentColor"` added | 1.64.0 | ISC |
+| `trash.svg` | `trash-2.svg` of the same package without its two inner lines, which blur together at 14 to 16 px | 1.64.0 | ISC |
 | `discord.svg` | [Simple Icons](https://simpleicons.org), npm package `simple-icons`, `icons/discord.svg` | 16.36.0 | CC0 1.0 for the file, see `LICENSE-simple-icons.md` |
 
 The files are plain SVG (paths, circles, rects and lines only: no script, style, link or image

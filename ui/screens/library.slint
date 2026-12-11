@@ -5,7 +5,7 @@ import { IconLabel } from "../components/iconlabel.slint";
 import { Icon } from "../components/icon.slint";
 import { KeyFocus } from "../components/focus.slint";
 import { LibraryRow } from "../types.slint";
-import { Library, Views, Workbench } from "../state.slint";
+import { Library, Views, Workbench, DeleteAsk } from "../state.slint";
 import { WorkbenchItem } from "workbench.slint";
 import { ViewToggle, Segmented } from "../components/nav.slint";
 import { Autoscroller } from "../components/autoscroll.slint";
@@ -18,8 +18,10 @@ component RowAction inherits Rectangle {
     in property <string> icon;
     in property <bool> strong: false;
     in property <bool> enabled: true;
+    // Only the icon, in a square, where a card has no room for the text; the text stays its label.
+    in property <bool> icon-only: false;
     callback clicked();
-    width: label.preferred-width + 24px;
+    width: root.icon-only ? self.height : label.preferred-width + 24px;
     height: 30px;
     border-radius: 4px;
     border-width: 1.5px;
@@ -32,7 +34,15 @@ component RowAction inherits Rectangle {
     accessible-enabled: root.enabled;
     accessible-action-default => { if root.enabled { root.clicked(); } }
     animate background, border-color { duration: Theme.duration-fast; }
+    if root.icon-only: Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        name: root.icon;
+        size: 16px;
+        tint: root.strong ? Theme.ground : Theme.tan;
+    }
     label := IconLabel {
+        visible: !root.icon-only;
         icon: root.icon;
         icon-size: 14px;
         tint: root.strong ? Theme.ground : Theme.tan;
@@ -139,6 +149,7 @@ component LibraryItem inherits Rectangle {
             clicked => { root.play(); }
         }
         if root.item.can-delete: RowAction {
+            icon: "trash";
             text: @tr("Delete");
             clicked => { root.delete(); }
         }
@@ -164,7 +175,7 @@ component MapCard inherits Rectangle {
     // without a preview keeps the square, so the cards of a row line up.
     private property <length> preview-height: root.card-width;
     // Every card has the same info area, so the names and the buttons line up across a grid row.
-    height: root.preview-height + 116px;
+    height: root.preview-height + 128px;
     border-radius: Theme.radius-md;
     background: Theme.panel;
     border-width: 1px;
@@ -242,6 +253,8 @@ component MapCard inherits Rectangle {
             clicked => { root.play(); }
         }
         if root.item.can-delete: RowAction {
+            icon: "trash";
+            icon-only: true;
             text: @tr("Delete");
             clicked => { root.delete(); }
         }
@@ -277,10 +290,14 @@ export component LibraryView inherits Rectangle {
     private property <bool> browsing: root.page == 1 && Library.maps-browse;
     // The Maps and Map packs switch sits at the end, where the Add-ons page has its switch.
     private property <length> switch-width: root.page == 1 ? browse.width + 8px : 0px;
-    // The row that a Delete asks about, where -1 means none.
-    in-out property <int> confirm: -1;
     private property <bool> asking: Library.question != "";
-    private property <bool> bar: root.asking || root.confirm >= 0 || Library.message != "";
+    private property <bool> bar: root.asking || Library.message != "";
+    // Delete asks in the window's dialog.
+    function ask-delete(index: int) {
+        DeleteAsk.title = root.rows[index].title;
+        DeleteAsk.index = index;
+        DeleteAsk.kind = root.page == 0 ? "replay" : "map";
+    }
     // The thumbnails take as few columns as keep a card at most 280 px wide, so a wider window
     // shows more columns.
     private property <length> grid-width: list.width - Scrolling.strip;
@@ -503,11 +520,8 @@ export component LibraryView inherits Rectangle {
                 for row[index] in root.rows: LibraryItem {
                     item: row;
                     last: index == root.rows.length - 1;
-                    play => {
-                        root.confirm = -1;
-                        Library.play(index);
-                    }
-                    delete => { root.confirm = index; }
+                    play => { Library.play(index); }
+                    delete => { root.ask-delete(index); }
                 }
             }
             if root.grid && !Locale.rtl: FlexboxLayout {
@@ -516,11 +530,8 @@ export component LibraryView inherits Rectangle {
                 for row[index] in root.rows: MapCard {
                     item: row;
                     card-width: root.card-width;
-                    play => {
-                        root.confirm = -1;
-                        Library.play(index);
-                    }
-                    delete => { root.confirm = index; }
+                    play => { Library.play(index); }
+                    delete => { root.ask-delete(index); }
                 }
             }
             if root.grid && Locale.rtl: FlexboxLayout {
@@ -530,11 +541,8 @@ export component LibraryView inherits Rectangle {
                 for row[index] in root.rows: MapCard {
                     item: row;
                     card-width: root.card-width;
-                    play => {
-                        root.confirm = -1;
-                        Library.play(index);
-                    }
-                    delete => { root.confirm = index; }
+                    play => { Library.play(index); }
+                    delete => { root.ask-delete(index); }
                 }
             }
         }
@@ -584,7 +592,7 @@ export component LibraryView inherits Rectangle {
         }
     }
 
-    // The bar shows the duplicate question first, then the Delete question, and then the last message.
+    // The bar shows the duplicate question first, then the last message.
     if root.bar: Rectangle {
         x: root.margin;
         y: parent.height - self.height - 12px;
@@ -593,17 +601,14 @@ export component LibraryView inherits Rectangle {
         border-radius: Theme.radius-md;
         background: Theme.panel;
         border-width: 1px;
-        border-color: root.asking || root.confirm >= 0 ? Theme.tan-ring : Theme.line;
+        border-color: root.asking ? Theme.tan-ring : Theme.line;
         Text {
             x: Locale.start-x(16px, self.width, parent.width);
-            width: parent.width - 32px - (root.asking || root.confirm >= 0 ? buttons.preferred-width + 16px : 0px);
+            width: parent.width - 32px - (root.asking ? buttons.preferred-width + 16px : 0px);
             height: parent.height;
             vertical-alignment: center;
             horizontal-alignment: Locale.start;
-            text: root.asking ? Library.question
-                : root.confirm >= 0 && root.confirm < root.rows.length
-                ? @tr("Delete “{}”? It goes to the Recycle Bin.", root.rows[root.confirm].title)
-                : Library.message;
+            text: root.asking ? Library.question : Library.message;
             color: Theme.text;
             font-size: 14px;
             wrap: word-wrap;
@@ -614,39 +619,23 @@ export component LibraryView inherits Rectangle {
             width: self.preferred-width;
             height: 30px;
             spacing: 8px;
-            visible: root.asking || root.confirm >= 0;
+            visible: root.asking;
             if root.asking && Library.questions-left > 1: Checkbox {
                 text: @tr("Apply to all {}", Library.questions-left);
                 checked <=> Library.answer-all;
             }
-            if root.asking: RowAction {
+            RowAction {
                 text: @tr("Skip");
                 clicked => { Library.answer(2); }
             }
-            if root.asking: RowAction {
+            RowAction {
                 text: @tr("Keep both");
                 clicked => { Library.answer(1); }
             }
-            if root.asking: RowAction {
+            RowAction {
                 text: @tr("Replace");
                 strong: true;
                 clicked => { Library.answer(0); }
-            }
-            if !root.asking: RowAction {
-                text: @tr("Cancel");
-                clicked => { root.confirm = -1; }
-            }
-            if !root.asking: RowAction {
-                text: @tr("Delete");
-                strong: true;
-                clicked => {
-                    if (root.page == 0) {
-                        Library.delete(root.confirm);
-                    } else {
-                        Library.delete-map(root.confirm);
-                    }
-                    root.confirm = -1;
-                }
             }
         }
     }

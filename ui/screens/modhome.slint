@@ -1,8 +1,7 @@
 import { Theme } from "../theme.slint";
 import { Locale } from "../locale.slint";
 import { GoButton } from "../components/button.slint";
-import { Workbench } from "../state.slint";
-import { DeleteConfirm } from "workbench.slint";
+import { Workbench, DeleteAsk } from "../state.slint";
 
 // The home of a total conversion in place of the patch notes: what it is, its links, and
 // uninstalling it. Its add-ons and patches are on the Add-ons page.
@@ -58,7 +57,6 @@ export component ModCard inherits Rectangle {
                 clicked => { Workbench.open-mod-link("moddb"); }
             }
         }
-        if Workbench.deleting != "": DeleteConfirm { }
         HorizontalLayout {
             alignment: Locale.pack-start;
             spacing: 8px;
@@ -67,9 +65,9 @@ export component ModCard inherits Rectangle {
                 kind: "outline";
                 text: @tr("Uninstall");
                 clicked => {
-                    Workbench.deleting-title = Workbench.active-mod.title;
-                    Workbench.deleting-mod = false;
-                    Workbench.deleting = Workbench.active-mod.id;
+                    DeleteAsk.title = Workbench.active-mod.title;
+                    DeleteAsk.name = Workbench.active-mod.id;
+                    DeleteAsk.kind = "catalog";
                 }
             }
         }
