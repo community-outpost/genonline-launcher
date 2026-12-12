@@ -19,6 +19,7 @@ use crate::platform::{
     exemeta::{ExeMeta, NullExeMeta},
     file_drop::{DropHandler, FileDrop, NullFileDrop},
     folder_provider::{FolderProvider, NullFolderProvider},
+    launcher_install::LauncherInstall,
     processes::{NullProcesses, Processes},
     recycle_bin::{NullRecycleBin, RecycleBin},
     shortcut::{Folders, NullShortcuts, ShortcutWriter},
@@ -37,6 +38,9 @@ pub trait Profile {
     /// when the launcher releases carry no launcher for this system, and the launcher does not
     /// update itself.
     const LAUNCHER_RELEASE: Option<&'static str> = None;
+    /// Where the installed launcher runs from: where the player keeps it, or a copy that setup
+    /// puts into the data root.
+    const LAUNCHER_INSTALL: LauncherInstall = LauncherInstall::InPlace;
     /// The SteamCMD that downloads the games from Steam on this system, which the Games step of
     /// setup then offers beside Browse. `None` where the player installs the games with a Steam
     /// client or another store.

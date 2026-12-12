@@ -14,8 +14,9 @@ use crate::{
         app_state::{self, AntiCheat, Game},
         uninstall::{self as uninstall_entry},
     },
-    platform::{log, shortcut::Place},
+    platform::{launcher_install::LauncherInstall, log, shortcut::Place},
     settings::{client, config::UpdaterSettings, json::LauncherSettingsFile},
+    updater::selfupdate::Version,
 };
 use std::{fs, io};
 
@@ -52,27 +53,17 @@ pub(super) fn save_launcher(
     );
     files.extend(takeover.rewrite.iter().cloned());
     let snapshot = Snapshot::take(&files)?;
-    let entry = system.uninstall_entry();
+    // The entry names the copy in the data root, which a launcher in place does not have.
+    let entry = system
+        .uninstall_entry()
+        .filter(|_| system.launcher_install() == LauncherInstall::DataRootCopy);
     let previous_entry = entry.map(|entry| entry.read()).transpose()?.flatten();
     let mut exe = None;
     let mut entry_written = false;
     // Setup never downgrades, so a newer installed launcher stays.
     let kept = system.newer_installed_launcher(paths);
     let written = (|| {
-        note(Detail::CopyingLauncher);
-        let installed = exe.insert(match kept {
-            Some(version) => {
-                log::info(
-                    AREA,
-                    &format!(
-                        "The installed launcher {} is newer than this one: it is kept",
-                        version.short()
-                    ),
-                );
-                InstalledExe::kept(paths)
-            }
-            None => install_exe(&system.running_exe(), paths)?,
-        });
+        let installed = exe.insert(place_launcher(system, paths, kept, note)?);
         match entry {
             Some(entry) => {
                 note(Detail::Registering);
@@ -99,7 +90,7 @@ pub(super) fn save_launcher(
             }
             None => log::info(
                 AREA,
-                "Sandbox (--data-dir): the Apps & features entry is not written",
+                "A sandbox (--data-dir) or a launcher in place: the Apps & features entry is not written",
             ),
         }
         note(Detail::SavingSettings);
@@ -167,6 +158,32 @@ pub(super) fn save_launcher(
         }
     }
     written
+}
+
+/// The launcher that the shortcuts and the uninstall entry name: the running one when it runs in
+/// place, otherwise its copy in the data root, which setup never downgrades.
+fn place_launcher(
+    system: &dyn InstallSystem,
+    paths: &AppPaths,
+    kept: Option<Version>,
+    note: &dyn Fn(Detail),
+) -> io::Result<InstalledExe> {
+    if system.launcher_install() == LauncherInstall::InPlace {
+        log::info(AREA, "The launcher runs in place: nothing is copied");
+        return Ok(InstalledExe::in_place(system.running_exe()));
+    }
+    note(Detail::CopyingLauncher);
+    let Some(version) = kept else {
+        return install_exe(&system.running_exe(), paths);
+    };
+    log::info(
+        AREA,
+        &format!(
+            "The installed launcher {} is newer than this one: it is kept",
+            version.short()
+        ),
+    );
+    Ok(InstalledExe::kept(paths))
 }
 
 /// Checks the files and folders of the launcher line before anything is written.

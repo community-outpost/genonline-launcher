@@ -18,11 +18,14 @@
 //! "Installed" means the uninstall entry and the installed exe both exist. A `--data-dir` sandbox
 //! has no entry, because it never reads or writes the real registry, so the sandbox's installed exe
 //! alone counts there.
+//!
+//! A launcher that runs in place (`LauncherInstall::InPlace`) has no installed copy: the running
+//! program is the installed one, and it counts as installed once setup was completed.
 
 use crate::{
     game::paths::AppPaths,
-    launcher::uninstall::EntryStore,
-    platform::{fsutil, log, unelevated},
+    launcher::{app_state, uninstall::EntryStore},
+    platform::{fsutil, launcher_install::LauncherInstall, log, unelevated},
     updater::selfupdate::{self, Version},
 };
 use std::{ffi::OsString, fs, path::Path};
@@ -78,7 +81,15 @@ pub fn decide(facts: &Facts) -> Role {
 }
 
 /// A registry read error counts as installed and is logged, so a passing error never sends an installed launcher to setup.
-pub fn facts(paths: &AppPaths, running: &Path, entry: &dyn EntryStore) -> Facts {
+pub fn facts(
+    paths: &AppPaths,
+    running: &Path,
+    entry: &dyn EntryStore,
+    install: LauncherInstall,
+) -> Facts {
+    if install == LauncherInstall::InPlace {
+        return in_place_facts(paths);
+    }
     let exe = paths.installed_exe();
     let exe_present = exe.is_file();
     let registered = paths.override_root().is_some()
@@ -114,6 +125,18 @@ pub fn facts(paths: &AppPaths, running: &Path, entry: &dyn EntryStore) -> Facts 
         running_version,
         other_build: build_matches == Some(false),
         same_build: build_matches == Some(true),
+    }
+}
+
+/// The running program is the installed one, so a start never hands off, and setup runs until it was completed.
+fn in_place_facts(paths: &AppPaths) -> Facts {
+    Facts {
+        running_is_installed: true,
+        installed: app_state::setup_completed(paths),
+        installed_version: None,
+        running_version: selfupdate::running_version(),
+        other_build: false,
+        same_build: false,
     }
 }
 

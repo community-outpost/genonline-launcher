@@ -28,6 +28,16 @@ impl InstalledExe {
         }
     }
 
+    /// The running launcher is the installed one, so nothing is copied, finished or undone.
+    pub(super) fn in_place(running: PathBuf) -> Self {
+        Self {
+            installed: running,
+            replaced: PathBuf::new(),
+            copied: false,
+            moved_old: false,
+        }
+    }
+
     /// A replaced copy that still runs stays until the next start.
     pub(crate) fn finish(&self) {
         if self.moved_old

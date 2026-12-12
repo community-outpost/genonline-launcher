@@ -10,6 +10,7 @@ use crate::{
         uninstall::EntryStore,
     },
     platform::{
+        launcher_install::LauncherInstall,
         registry::Value,
         shortcut::{self, Place, ShortcutWriter},
     },
@@ -121,6 +122,7 @@ pub(super) struct FakeSystem {
     pub(super) ini_fails: Option<String>,
     /// The installed launcher is newer than the running one.
     pub(super) newer_installed: Option<Version>,
+    pub(super) launcher_install: LauncherInstall,
 }
 
 #[derive(Default)]
@@ -224,7 +226,14 @@ impl FakeSystem {
             registry: FakeRegistry::default(),
             ini_fails: None,
             newer_installed: None,
+            launcher_install: LauncherInstall::DataRootCopy,
         }
+    }
+
+    /// A launcher that runs in place, on a machine whose Apps & features entry stays as it is.
+    pub(super) fn in_place(mut self) -> Self {
+        self.launcher_install = LauncherInstall::InPlace;
+        self
     }
 
     pub(super) fn running_from(mut self, exe: &Path) -> Self {
@@ -339,6 +348,9 @@ impl InstallSystem for FakeSystem {
         self.running
             .clone()
             .unwrap_or_else(|| self.exe_dir.path().join("genonline_launcher.exe"))
+    }
+    fn launcher_install(&self) -> LauncherInstall {
+        self.launcher_install
     }
     fn uninstall_entry(&self) -> Option<&dyn EntryStore> {
         self.entry.as_ref().map(|entry| entry as &dyn EntryStore)

@@ -13,7 +13,9 @@ use crate::{
         uninstall::EntryStore,
     },
     platform::{
+        launcher_install::LauncherInstall,
         log,
+        profile::{self, Profile},
         shortcut::{self, ShortcutWriter},
     },
     settings::config::UpdaterSettings,
@@ -124,6 +126,10 @@ impl InstallSystem for SystemInstall {
 
     fn running_exe(&self) -> PathBuf {
         self.current_exe.clone()
+    }
+
+    fn launcher_install(&self) -> LauncherInstall {
+        profile::Active::LAUNCHER_INSTALL
     }
 
     fn uninstall_entry(&self) -> Option<&dyn EntryStore> {
