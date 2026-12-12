@@ -3,9 +3,10 @@ use genonline_launcher::{
     Language,
     diagnostics::{CheckResult, DiagnosticsResult, NatType, view},
     game::detect::Origin,
+    game::steam_download::{Progress, ProgressStep},
     game::version,
     launcher::app_state::{
-        AntiCheat, CommonFixes, FolderSource, Game, IniFix, ReadyItem, ReadyStep,
+        AntiCheat, CommonFixes, FolderSource, Game, IniFix, ReadyItem, ReadyStep, SteamStep,
     },
     launcher::install::{Detail, Finished, LineState},
     online::patch_notes_feed,
@@ -171,6 +172,39 @@ enum GamesFix {
     Skipped,
     /// Zero Hour picked by hand, its cog menu open (with "Use the folder we found").
     Menu,
+}
+
+/// The Steam download of the Games step, offered where the platform profile names a SteamCMD.
+#[derive(Clone, Copy, PartialEq)]
+enum SteamFix {
+    Off,
+    /// The cards of missing games offer Download from Steam beside Browse.
+    Offered,
+    /// The Steam dialog is open mid-download.
+    Downloading,
+}
+
+fn steam_fixture(fix: SteamFix, language: Language) -> SteamView {
+    if fix != SteamFix::Downloading {
+        return SteamView::default();
+    }
+    let progress = Progress {
+        step: ProgressStep::Downloading,
+        done: 1_205_862_400,
+        total: 3_042_652_651,
+    };
+    let step = SteamStep::Working(progress);
+    let (status, detail) = text::steam_status(&step, "player", "Rosetta 2", language);
+    SteamView {
+        open: true,
+        status: status.into(),
+        detail: detail.into(),
+        fraction: progress.fraction().unwrap_or(-1.0),
+        running: true,
+        account: "player".into(),
+        folder: "/Users/player/Library/Application Support/Generals Online/genonline/Command & Conquer Generals - Zero Hour (screenshot fixture)".into(),
+        ..SteamView::default()
+    }
 }
 
 /// What the setup's Ready step lists.
@@ -419,6 +453,8 @@ const LOCALIZED: &[&str] = &[
     "game-location",
     "game-location-both",
     "game-location-menu",
+    "game-location-steam",
+    "game-location-steam-download",
     "anticheat",
     "anticheat-none",
     "anticheat-go",
@@ -522,6 +558,7 @@ struct Shot {
     prefs: PrefFix,
     /// The games of the game-location page (the Games step).
     games: GamesFix,
+    steam: SteamFix,
     /// The anti-cheat step: the card picked (0 Easy Anti-Cheat, 1 Generals Online Anti-Cheat),
     /// the Easy Anti-Cheat terms accepted and unfolded.
     anticheat: i32,
@@ -606,6 +643,7 @@ const BASE: Shot = Shot {
     game: 0,
     prefs: PrefFix::Clean,
     games: GamesFix::OneMissing,
+    steam: SteamFix::Off,
     anticheat: 0,
     eos_p2p: true,
     options_anticheat: -1,
@@ -1312,6 +1350,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             stage: 1,
             language: 1,
             games: GamesFix::None,
+            ..BASE
+        },
+        Shot {
+            name: "game-location-steam",
+            stage: 1,
+            games: GamesFix::None,
+            steam: SteamFix::Offered,
+            ..BASE
+        },
+        Shot {
+            name: "game-location-steam-one-missing",
+            stage: 1,
+            steam: SteamFix::Offered,
+            ..BASE
+        },
+        Shot {
+            name: "game-location-steam-de",
+            stage: 1,
+            language: 1,
+            games: GamesFix::None,
+            steam: SteamFix::Offered,
+            ..BASE
+        },
+        Shot {
+            name: "game-location-steam-download",
+            stage: 1,
+            games: GamesFix::None,
+            steam: SteamFix::Downloading,
             ..BASE
         },
         Shot {
@@ -2711,6 +2777,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Language::from_index(shot.language),
         ))));
         app.set_game_menu(if shot.games == GamesFix::Menu { 1 } else { -1 });
+        app.set_steam_offered(shot.steam != SteamFix::Off);
+        app.set_steam(steam_fixture(
+            shot.steam,
+            Language::from_index(shot.language),
+        ));
         app.set_setup_anticheat(shot.anticheat);
         app.set_setup_eos_p2p(shot.eos_p2p);
         let language = Language::from_index(shot.language);

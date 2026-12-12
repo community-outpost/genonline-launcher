@@ -2,7 +2,7 @@ import { Theme } from "theme.slint";
 import { Locale } from "locale.slint";
 import { InstallerScreen } from "screens/installer.slint";
 import { LauncherScreen } from "screens/launcher.slint";
-import { GameRow, ReadyRow, DiagItem, GameFilesItem, PrefValues, TaskRow, LibraryRow, WorkbenchRow, CatalogRow, NoteRow, FeedNote, RailMod, ActiveMod } from "types.slint";
+import { GameRow, ReadyRow, SteamView, DiagItem, GameFilesItem, PrefValues, TaskRow, LibraryRow, WorkbenchRow, CatalogRow, NoteRow, FeedNote, RailMod, ActiveMod } from "types.slint";
 import { Diagnostics, GameFiles, ContentInfo, Folders, Prefs, About, Library, Reconcile, Components, UpdateBanner, Workbench, Views, DeleteAsk } from "state.slint";
 import { Chrome, ResizeEdges } from "components/window.slint";
 import { Autoscroll } from "components/autoscroll.slint";
@@ -217,7 +217,7 @@ component RepairConfirmDialog inherits Dialog {
     }
 }
 
-export { Theme, Locale, Chrome, GameRow, ReadyRow, DiagItem, GameFilesItem, PrefValues, TaskRow, LibraryRow, WorkbenchRow, CatalogRow, RailMod, ActiveMod, NoteRow, FeedNote, Diagnostics, GameFiles, ContentInfo, Folders, Prefs, About, Library, Reconcile, Components, Autoscroll, Workbench, Views, DeleteAsk, UpdateBanner, RadarArt }
+export { Theme, Locale, Chrome, GameRow, ReadyRow, SteamView, DiagItem, GameFilesItem, PrefValues, TaskRow, LibraryRow, WorkbenchRow, CatalogRow, RailMod, ActiveMod, NoteRow, FeedNote, Diagnostics, GameFiles, ContentInfo, Folders, Prefs, About, Library, Reconcile, Components, Autoscroll, Workbench, Views, DeleteAsk, UpdateBanner, RadarArt }
 
 export component App inherits Window {
     title: "Generals Online";
@@ -249,6 +249,9 @@ export component App inherits Window {
     in property <[GameRow]> games;
     // The Generals offer comes from `app_state::GENERALS_ENABLED`.
     in property <bool> generals-offered: true;
+    // The platform profile names a SteamCMD, so a game not found can be downloaded from Steam.
+    in property <bool> steam-offered: false;
+    in property <SteamView> steam;
     in-out property <int> game-menu: -1;
     // The card picked is 0 for Easy Anti-Cheat and 1 for Generals Online Anti-Cheat.
     in-out property <int> setup-anticheat: -1;
@@ -382,6 +385,15 @@ export component App inherits Window {
     callback browse-game(int);
     callback game-toggled(int, bool);
     callback use-found-game(int);
+    // The Steam download dialog of the Games step (`gui::steam_ui`).
+    callback steam-open();
+    callback steam-start(string);
+    callback steam-answer(string);
+    callback steam-install-translation();
+    callback steam-cancel();
+    callback steam-retry();
+    callback steam-close();
+    callback steam-open-store();
     // The primary button can read Play, Update and play, Retry update or Restore installation.
     callback play();
     // The secondary action is Play offline while the server is unreachable, Cancel download, or Play anyway.
@@ -420,6 +432,8 @@ export component App inherits Window {
         launcher-version: root.launcher-version;
         games: root.games;
         generals-offered: root.generals-offered;
+        steam-offered: root.steam-offered;
+        steam: root.steam;
         game-menu <=> root.game-menu;
         setup-anticheat <=> root.setup-anticheat;
         setup-eac-service: root.setup-eac-service;
@@ -453,6 +467,14 @@ export component App inherits Window {
         browse-game(index) => { root.browse-game(index); }
         game-toggled(index, on) => { root.game-toggled(index, on); }
         use-found-game(index) => { root.use-found-game(index); }
+        steam-open => { root.steam-open(); }
+        steam-start(account) => { root.steam-start(account); }
+        steam-answer(text) => { root.steam-answer(text); }
+        steam-install-translation => { root.steam-install-translation(); }
+        steam-cancel => { root.steam-cancel(); }
+        steam-retry => { root.steam-retry(); }
+        steam-close => { root.steam-close(); }
+        steam-open-store => { root.steam-open-store(); }
     }
     if root.stage == 4: LauncherScreen {
         game-path: root.game-path;

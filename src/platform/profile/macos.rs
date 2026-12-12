@@ -12,12 +12,15 @@ mod file_manager;
 mod libproc;
 #[path = "../execute_permission/mode_bits.rs"]
 mod mode_bits;
+#[path = "../binary_translation/rosetta.rs"]
+mod rosetta;
 #[path = "../file_drop/winit_events.rs"]
 mod winit_events;
 
 use super::Profile;
 use crate::platform::{
     anticheat_runtime::AntiCheatRuntime,
+    binary_translation::BinaryTranslation,
     client_feed::ClientFeed,
     execute_permission::ExecutePermission,
     exemeta::ExeMeta,
@@ -25,6 +28,7 @@ use crate::platform::{
     folder_provider::FolderProvider,
     processes::Processes,
     recycle_bin::RecycleBin,
+    steam_cmd::SteamCmd,
 };
 
 pub struct Macos;
@@ -32,9 +36,19 @@ pub struct Macos;
 impl Profile for Macos {
     const LIBRARY_SUFFIX: &'static str = ".dylib";
     const CLIENT_FEED: ClientFeed = ClientFeed::Platform("darwin");
+    /// The games have no Steam client build for macOS, so SteamCMD downloads their Windows depots.
+    const STEAM_CMD: Option<SteamCmd> = Some(SteamCmd {
+        archive: "https://steamcdn-a.akamaihd.net/client/installer/steamcmd_osx.tar.gz",
+        program: "steamcmd",
+    });
 
     fn anticheat_runtime() -> impl AntiCheatRuntime {
         app_bootstrapper::AppBootstrapperAntiCheatRuntime
+    }
+
+    /// The SteamCMD of the archive is an Intel program until its first run updates it.
+    fn binary_translation() -> impl BinaryTranslation {
+        rosetta::RosettaBinaryTranslation
     }
 
     fn execute_permission() -> impl ExecutePermission {

@@ -285,6 +285,19 @@ impl AppPaths {
         self.local_root.join("profiles")
     }
 
+    /// `steamcmd\`: Valve's SteamCMD, which downloads the games from Steam
+    /// (`crate::game::steam_download`).
+    pub fn steamcmd_dir(&self) -> PathBuf {
+        self.local_root.join("steamcmd")
+    }
+
+    /// The Zero Hour folder a Steam download fills, in the Generals Online client folder and named
+    /// as Steam names it.
+    pub fn steam_download_dir(&self) -> PathBuf {
+        self.client_root(crate::game::detect::Game::ZeroHour)
+            .join(crate::game::steam_download::INSTALL_FOLDER)
+    }
+
     /// `cleanup.json`: the once-only record of the legacy file cleanup per game
     /// (`updater::v2::cleanup`).
     pub fn cleanup_record(&self) -> PathBuf {

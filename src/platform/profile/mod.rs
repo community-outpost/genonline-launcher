@@ -12,6 +12,7 @@ pub use root::Root;
 
 use crate::platform::{
     anticheat_runtime::{AntiCheatRuntime, NullAntiCheatRuntime},
+    binary_translation::{BinaryTranslation, NullBinaryTranslation},
     client_feed::ClientFeed,
     client_runtime::{ClientRuntime, NullClientRuntime},
     execute_permission::{ExecutePermission, NullExecutePermission},
@@ -21,6 +22,7 @@ use crate::platform::{
     processes::{NullProcesses, Processes},
     recycle_bin::{NullRecycleBin, RecycleBin},
     shortcut::{Folders, NullShortcuts, ShortcutWriter},
+    steam_cmd::SteamCmd,
 };
 
 pub trait Profile {
@@ -35,9 +37,17 @@ pub trait Profile {
     /// when the launcher releases carry no launcher for this system, and the launcher does not
     /// update itself.
     const LAUNCHER_RELEASE: Option<&'static str> = None;
+    /// The SteamCMD that downloads the games from Steam on this system, which the Games step of
+    /// setup then offers beside Browse. `None` where the player installs the games with a Steam
+    /// client or another store.
+    const STEAM_CMD: Option<SteamCmd> = None;
 
     fn anticheat_runtime() -> impl AntiCheatRuntime {
         NullAntiCheatRuntime
+    }
+
+    fn binary_translation() -> impl BinaryTranslation {
+        NullBinaryTranslation
     }
 
     fn client_runtime() -> impl ClientRuntime {

@@ -1,4 +1,5 @@
 pub mod anticheat_runtime;
+pub mod binary_translation;
 pub mod client_feed;
 pub mod client_runtime;
 pub mod display;
@@ -18,6 +19,7 @@ pub mod registry;
 pub mod shell;
 pub mod shortcut;
 pub mod state_file;
+pub mod steam_cmd;
 pub mod system;
 pub mod tls;
 pub mod unelevated;

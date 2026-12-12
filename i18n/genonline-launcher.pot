@@ -1340,7 +1340,7 @@ msgstr ""
 msgid "{game} stopped"
 msgstr ""
 
-#: src/text/home_view/mod.rs
+#: src/text/home_view/mod.rs src/text/steam_download.rs
 msgid "{received} of {total} MB"
 msgstr ""
 
@@ -1728,6 +1728,94 @@ msgstr ""
 msgid "Zero Hour needs the Microsoft Visual C++ runtime (x86)."
 msgstr ""
 
+#: src/text/steam_download.rs
+msgid "Confirm the sign-in in the Steam app on your phone."
+msgstr ""
+
+#: src/text/steam_download.rs
+msgid "Downloading SteamCMD…"
+msgstr ""
+
+#: src/text/steam_download.rs
+msgid "Downloading the games from Steam…"
+msgstr ""
+
+#: src/text/steam_download.rs
+msgid "Enter the Steam Guard code from the Steam email or the Steam app."
+msgstr ""
+
+#: src/text/steam_download.rs
+msgid "Enter the Steam password of {account}."
+msgstr ""
+
+#: src/text/steam_download.rs
+msgid "Installing {translation}…"
+msgstr ""
+
+#: src/text/steam_download.rs
+msgid "Preparing the download…"
+msgstr ""
+
+#: src/text/steam_download.rs
+msgid "Signing in to Steam…"
+msgstr ""
+
+#: src/text/steam_download.rs
+msgid "Steam did not accept the Steam Guard code."
+msgstr ""
+
+#: src/text/steam_download.rs
+msgid "Steam did not accept the password."
+msgstr ""
+
+#: src/text/steam_download.rs
+msgid "Steam paused sign-ins from this computer after too many tries. Try again later."
+msgstr ""
+
+#: src/text/steam_download.rs
+msgid "Steam refused the sign-in: {line}"
+msgstr ""
+
+#: src/text/steam_download.rs
+msgid "SteamCMD could not run: {error}"
+msgstr ""
+
+#: src/text/steam_download.rs
+msgid "SteamCMD ended without the games (exit code {code})."
+msgstr ""
+
+#: src/text/steam_download.rs
+msgid "SteamCMD needs {translation} to run on this computer. The system asks for an administrator password to install it."
+msgstr ""
+
+#: src/text/steam_download.rs
+msgid "SteamCMD stopped the download: {line}"
+msgstr ""
+
+#: src/text/steam_download.rs
+msgid "The Steam download stopped."
+msgstr ""
+
+#: src/text/steam_download.rs
+msgid "The games are downloaded and set up on the Games step."
+msgstr ""
+
+#: src/text/steam_download.rs
+msgid "This Steam account does not own Command & Conquer: Generals – Zero Hour."
+msgstr ""
+
+#: src/text/steam_download.rs
+msgid "Updating SteamCMD…"
+msgstr ""
+
+#: src/text/steam_download.rs
+msgid "Verifying the game files…"
+msgstr ""
+
+#: src/text/steam_download.rs
+msgid "{translation} could not be installed: {error}"
+msgstr ""
+
 #: ui/app.slint
 msgid "A download is running."
 msgstr ""
@@ -1736,7 +1824,7 @@ msgstr ""
 msgid "A game folder move is running."
 msgstr ""
 
-#: ui/app.slint ui/components/window.slint ui/screens/launcher.slint
+#: ui/app.slint ui/components/window.slint ui/screens/installer.slint ui/screens/launcher.slint
 msgid "Close"
 msgstr ""
 
@@ -1899,6 +1987,10 @@ msgid "Back"
 msgstr ""
 
 #: ui/screens/installer.slint
+msgid "Both games at once"
+msgstr ""
+
+#: ui/screens/installer.slint
 msgid "Both games will be set up."
 msgstr ""
 
@@ -1939,6 +2031,18 @@ msgid "Detected"
 msgstr ""
 
 #: ui/screens/installer.slint
+msgid "Download"
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Download from Steam"
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Download from Steam…"
+msgstr ""
+
+#: ui/screens/installer.slint
 msgid "Epic's anti-cheat service. Installs a small Windows service."
 msgstr ""
 
@@ -1952,6 +2056,10 @@ msgstr ""
 
 #: ui/screens/installer.slint
 msgid "FIND YOUR GAMES"
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Folder: {}"
 msgstr ""
 
 #: ui/screens/installer.slint
@@ -2046,8 +2154,16 @@ msgstr ""
 msgid "Open source · GPL v3"
 msgstr ""
 
+#: ui/screens/installer.slint
+msgid "Open the Steam store"
+msgstr ""
+
 #: ui/screens/installer.slint ui/screens/launcher.slint
 msgid "Options"
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Password"
 msgstr ""
 
 #: ui/screens/installer.slint
@@ -2056,6 +2172,10 @@ msgstr ""
 
 #: ui/screens/installer.slint
 msgid "Pick the folder that contains generals.exe."
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Pick the game folder"
 msgstr ""
 
 #: ui/screens/installer.slint
@@ -2135,7 +2255,27 @@ msgid "Start menu shortcut"
 msgstr ""
 
 #: ui/screens/installer.slint
+msgid "Steam Guard code"
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Steam account name"
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "SteamCMD, Valve's download tool, downloads the Windows edition of the games your Steam account owns. Zero Hour comes with Generals."
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "The account name, not the email. Steam may then ask for the password and a Steam Guard code."
+msgstr ""
+
+#: ui/screens/installer.slint
 msgid "The new launcher replaces the old one. Your games, settings and anti-cheat choice stay as they are."
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "The password goes to SteamCMD only. Generals Online does not keep it."
 msgstr ""
 
 #: ui/screens/installer.slint

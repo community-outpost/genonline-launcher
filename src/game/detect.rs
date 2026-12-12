@@ -47,7 +47,7 @@ pub const ZERO_HOUR_GENERALS_FOLDER: &str = "ZH_Generals";
 const ZERO_HOUR_SETUP_FILES: [&str; 2] = ["Generals.exe", "W3DZH.big"];
 const GENERALS_FOLDERS: [&str; 2] = ["Command and Conquer Generals", "Command & Conquer Generals"];
 /// Steam's app IDs of the two games. Their `appmanifest_<id>.acf` names the folder in `installdir`, under the `common` folder of `steamapps`.
-const STEAM_ZERO_HOUR_APP: &str = "2732960";
+pub const STEAM_ZERO_HOUR_APP: &str = "2732960";
 const STEAM_GENERALS_APP: &str = "2229870";
 /// The Start menu shortcuts that only the retail disc installer creates, as GenPatcher checks them.
 /// They are the evidence for "Retail disc" in English, German, French and Korean editions.
