@@ -10,6 +10,7 @@ pub mod firewall;
 pub mod file_drop;
 pub mod folder_provider;
 pub mod fsutil;
+pub mod install_path_record;
 pub mod junction;
 pub mod launcher_install;
 pub mod log;

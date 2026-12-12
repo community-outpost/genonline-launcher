@@ -19,6 +19,7 @@ use crate::platform::{
     exemeta::{ExeMeta, NullExeMeta},
     file_drop::{DropHandler, FileDrop, NullFileDrop},
     folder_provider::{FolderProvider, NullFolderProvider},
+    install_path_record::InstallPathRecord,
     launcher_install::LauncherInstall,
     processes::{NullProcesses, Processes},
     recycle_bin::{NullRecycleBin, RecycleBin},
@@ -41,6 +42,8 @@ pub trait Profile {
     /// Where the installed launcher runs from: where the player keeps it, or a copy that setup
     /// puts into the data root.
     const LAUNCHER_INSTALL: LauncherInstall = LauncherInstall::InPlace;
+    /// Where the launcher records the Zero Hour folder that setup chose.
+    const INSTALL_PATH_RECORD: InstallPathRecord = InstallPathRecord::DataRootFile;
     /// The SteamCMD that downloads the games from Steam on this system, which the Games step of
     /// setup then offers beside Browse. `None` where the player installs the games with a Steam
     /// client or another store.
