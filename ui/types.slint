@@ -189,6 +189,8 @@ export struct LibraryRow {
     // A replay row offers Delete, and Play when a client can play it.
     is-replay: bool,
     can-play: bool,
+    // Play first downloads the client or the community patch the replay needs.
+    needs-download: bool,
     // Delete is offered for every replay and the player's own maps, but not for quick match maps.
     can-delete: bool,
 }

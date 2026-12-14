@@ -2837,7 +2837,7 @@ fn apply_about(app: &App, view: i32) {
 }
 
 /// Twelve maps for the Maps grid, each with a flat two-tone preview the size the launcher decodes.
-/// Six fake replays, two of them for another client version (fixture data).
+/// Six fake replays, one that needs a download and one for another client version (fixture data).
 fn apply_replays(app: &App) {
     let rows: Vec<LibraryRow> = (0..6)
         .map(|i| LibraryRow {
@@ -2855,10 +2855,21 @@ fn apply_replays(app: &App) {
                 if i == 3 { " · Desync" } else { "" }
             )
             .into(),
-            note: if i < 4 { "Plays here" } else { "Other version" }.into(),
-            tone: if i < 4 { "green" } else { "muted" }.into(),
+            note: match i {
+                4 => "Needs 2026.12.2, Community Patch 1.0.1",
+                5 => "Other version",
+                _ => "Plays here",
+            }
+            .into(),
+            tone: match i {
+                4 => "tan",
+                5 => "muted",
+                _ => "green",
+            }
+            .into(),
             is_replay: true,
-            can_play: i < 4,
+            can_play: i < 5,
+            needs_download: i == 4,
             can_delete: true,
             ..Default::default()
         })

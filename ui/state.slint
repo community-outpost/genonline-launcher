@@ -315,6 +315,9 @@ export global Library {
     // asks first).
     callback play(int);
     callback delete(int);
+    // What a replay needs is being downloaded: `message` holds the progress, and no replay plays.
+    in property <bool> downloading: false;
+    callback cancel-download();
     // Replay Play follows the gate of the home Play button.
     in property <bool> play-enabled: true;
     // A replay or a map being added is already there: the question (empty: none), how many

@@ -26,6 +26,10 @@ msgid "Left early"
 msgstr "Vorzeitig verlassen"
 
 #: src/content/library.rs
+msgid "Needs {release}"
+msgstr "Benötigt {release}"
+
+#: src/content/library.rs
 msgid "No known version"
 msgstr "Keine bekannte Version"
 
@@ -326,6 +330,18 @@ msgstr "Ein Replay namens „{name}“ ist schon da, mit anderem Inhalt."
 msgid "Added {added}, replaced {replaced}, skipped {skipped}."
 msgstr "Hinzugefügt: {added}, ersetzt: {replaced}, übersprungen: {skipped}."
 
+#: src/gui/library_ui.rs src/text/launcher_banner.rs
+msgid "Close the game and try again."
+msgstr "Schließe das Spiel und versuche es erneut."
+
+#: src/gui/library_ui.rs src/gui/workbench_ui.rs
+msgid "Downloading {name}…"
+msgstr "{name} wird heruntergeladen…"
+
+#: src/gui/library_ui.rs src/gui/workbench_ui.rs
+msgid "Downloading {name}… {percent}%"
+msgstr "{name} wird heruntergeladen… {percent} %"
+
 #: src/gui/library_ui.rs
 msgid "Not a replay or a map the game can use: {names}"
 msgstr "Kein Replay und keine Karte, die das Spiel verwenden kann: {names}"
@@ -413,14 +429,6 @@ msgstr "Datenpaket"
 #: src/gui/workbench_ui.rs
 msgid "Deprecated"
 msgstr "Veraltet"
-
-#: src/gui/workbench_ui.rs
-msgid "Downloading {name}…"
-msgstr "{name} wird heruntergeladen…"
-
-#: src/gui/workbench_ui.rs
-msgid "Downloading {name}… {percent}%"
-msgstr "{name} wird heruntergeladen… {percent} %"
 
 #: src/gui/workbench_ui.rs
 msgid "Give a path after game: or user:."
@@ -1121,7 +1129,7 @@ msgstr "Anti-Cheat-Dateien fehlen"
 msgid "Anti-cheat · needs administrator"
 msgstr "Anti-Cheat · braucht Administratorrechte"
 
-#: src/text/home_view/mod.rs ui/app.slint ui/screens/installer.slint ui/screens/launcher.slint ui/screens/options.slint ui/screens/workbench.slint
+#: src/text/home_view/mod.rs ui/app.slint ui/screens/installer.slint ui/screens/launcher.slint ui/screens/library.slint ui/screens/options.slint ui/screens/workbench.slint
 msgid "Cancel"
 msgstr "Abbrechen"
 
@@ -1484,10 +1492,6 @@ msgstr "Nicht erkannt"
 #: src/text/launcher_banner.rs
 msgid "Checking launcher version {version}…"
 msgstr "Launcher-Version {version} wird geprüft…"
-
-#: src/text/launcher_banner.rs
-msgid "Close the game and try again."
-msgstr "Schließe das Spiel und versuche es erneut."
 
 #: src/text/launcher_banner.rs
 msgid "Downloading launcher version {version} · {percent}%"
@@ -2227,6 +2231,10 @@ msgstr "Nach Name"
 #: ui/screens/library.slint ui/screens/settings-tabs.slint
 msgid "Custom"
 msgstr "Benutzerdefiniert"
+
+#: ui/screens/library.slint
+msgid "Download and play"
+msgstr "Herunterladen und abspielen"
 
 #: ui/screens/library.slint
 msgid "Drop replays or maps to add them"

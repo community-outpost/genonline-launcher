@@ -25,6 +25,10 @@ msgid "Left early"
 msgstr ""
 
 #: src/content/library.rs
+msgid "Needs {release}"
+msgstr ""
+
+#: src/content/library.rs
 msgid "No known version"
 msgstr ""
 
@@ -325,6 +329,18 @@ msgstr ""
 msgid "Added {added}, replaced {replaced}, skipped {skipped}."
 msgstr ""
 
+#: src/gui/library_ui.rs src/text/launcher_banner.rs
+msgid "Close the game and try again."
+msgstr ""
+
+#: src/gui/library_ui.rs src/gui/workbench_ui.rs
+msgid "Downloading {name}…"
+msgstr ""
+
+#: src/gui/library_ui.rs src/gui/workbench_ui.rs
+msgid "Downloading {name}… {percent}%"
+msgstr ""
+
 #: src/gui/library_ui.rs
 msgid "Not a replay or a map the game can use: {names}"
 msgstr ""
@@ -411,14 +427,6 @@ msgstr ""
 
 #: src/gui/workbench_ui.rs
 msgid "Deprecated"
-msgstr ""
-
-#: src/gui/workbench_ui.rs
-msgid "Downloading {name}…"
-msgstr ""
-
-#: src/gui/workbench_ui.rs
-msgid "Downloading {name}… {percent}%"
 msgstr ""
 
 #: src/gui/workbench_ui.rs
@@ -1120,7 +1128,7 @@ msgstr ""
 msgid "Anti-cheat · needs administrator"
 msgstr ""
 
-#: src/text/home_view/mod.rs ui/app.slint ui/screens/installer.slint ui/screens/launcher.slint ui/screens/options.slint ui/screens/workbench.slint
+#: src/text/home_view/mod.rs ui/app.slint ui/screens/installer.slint ui/screens/launcher.slint ui/screens/library.slint ui/screens/options.slint ui/screens/workbench.slint
 msgid "Cancel"
 msgstr ""
 
@@ -1482,10 +1490,6 @@ msgstr ""
 
 #: src/text/launcher_banner.rs
 msgid "Checking launcher version {version}…"
-msgstr ""
-
-#: src/text/launcher_banner.rs
-msgid "Close the game and try again."
 msgstr ""
 
 #: src/text/launcher_banner.rs
@@ -2225,6 +2229,10 @@ msgstr ""
 
 #: ui/screens/library.slint ui/screens/settings-tabs.slint
 msgid "Custom"
+msgstr ""
+
+#: ui/screens/library.slint
+msgid "Download and play"
 msgstr ""
 
 #: ui/screens/library.slint

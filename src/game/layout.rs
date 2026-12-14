@@ -88,6 +88,14 @@ pub fn versions_dir(game_folder: &Path) -> PathBuf {
     game_folder.join(VERSIONS_FOLDER)
 }
 
+/// The clients and community patches that replays need and no channel uses. It has a `versions\`
+/// of its own, like the game folder it is in.
+pub const REPLAYS_FOLDER: &str = "replays";
+
+pub fn replays_dir(game_folder: &Path) -> PathBuf {
+    game_folder.join(REPLAYS_FOLDER)
+}
+
 pub fn custom_dir(game_folder: &Path) -> PathBuf {
     game_folder.join(CUSTOM_FOLDER)
 }

@@ -18,4 +18,5 @@ mod installer_chrome;
 mod options_controls;
 mod packs;
 mod publish;
+mod replay_downloads;
 mod retail_media;

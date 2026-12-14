@@ -26,6 +26,10 @@ msgid "Left early"
 msgstr "غادر مبكرًا"
 
 #: src/content/library.rs
+msgid "Needs {release}"
+msgstr "تحتاج إلى {release}"
+
+#: src/content/library.rs
 msgid "No known version"
 msgstr "لا يوجد إصدار معروف"
 
@@ -334,6 +338,18 @@ msgstr "توجد بالفعل إعادة باسم «{name}» بمحتوى مخت
 msgid "Added {added}, replaced {replaced}, skipped {skipped}."
 msgstr "أُضيف: {added}، استُبدل: {replaced}، تم التخطي: {skipped}."
 
+#: src/gui/library_ui.rs src/text/launcher_banner.rs
+msgid "Close the game and try again."
+msgstr "أغلق اللعبة ثم حاول مرة أخرى."
+
+#: src/gui/library_ui.rs src/gui/workbench_ui.rs
+msgid "Downloading {name}…"
+msgstr "جارٍ تنزيل {name}…"
+
+#: src/gui/library_ui.rs src/gui/workbench_ui.rs
+msgid "Downloading {name}… {percent}%"
+msgstr "جارٍ تنزيل {name}… {percent}%"
+
 #: src/gui/library_ui.rs
 msgid "Not a replay or a map the game can use: {names}"
 msgstr "ليست إعادة أو خريطة يمكن للعبة استخدامها: {names}"
@@ -421,14 +437,6 @@ msgstr "حزمة بيانات"
 #: src/gui/workbench_ui.rs
 msgid "Deprecated"
 msgstr "متوقف"
-
-#: src/gui/workbench_ui.rs
-msgid "Downloading {name}…"
-msgstr "جارٍ تنزيل {name}…"
-
-#: src/gui/workbench_ui.rs
-msgid "Downloading {name}… {percent}%"
-msgstr "جارٍ تنزيل {name}… {percent}%"
 
 #: src/gui/workbench_ui.rs
 msgid "Give a path after game: or user:."
@@ -1141,7 +1149,7 @@ msgstr "ملفات مكافحة الغش مفقودة"
 msgid "Anti-cheat · needs administrator"
 msgstr "مكافحة الغش · تتطلب صلاحيات المسؤول"
 
-#: src/text/home_view/mod.rs ui/app.slint ui/screens/installer.slint ui/screens/launcher.slint ui/screens/options.slint ui/screens/workbench.slint
+#: src/text/home_view/mod.rs ui/app.slint ui/screens/installer.slint ui/screens/launcher.slint ui/screens/library.slint ui/screens/options.slint ui/screens/workbench.slint
 msgid "Cancel"
 msgstr "إلغاء"
 
@@ -1504,10 +1512,6 @@ msgstr "غير معروف"
 #: src/text/launcher_banner.rs
 msgid "Checking launcher version {version}…"
 msgstr "جارٍ فحص إصدار المشغّل {version}…"
-
-#: src/text/launcher_banner.rs
-msgid "Close the game and try again."
-msgstr "أغلق اللعبة ثم حاول مرة أخرى."
 
 #: src/text/launcher_banner.rs
 msgid "Downloading launcher version {version} · {percent}%"
@@ -2251,6 +2255,10 @@ msgstr "حسب الاسم"
 #: ui/screens/library.slint ui/screens/settings-tabs.slint
 msgid "Custom"
 msgstr "مخصص"
+
+#: ui/screens/library.slint
+msgid "Download and play"
+msgstr "تنزيل وتشغيل"
 
 #: ui/screens/library.slint
 msgid "Drop replays or maps to add them"

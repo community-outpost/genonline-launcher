@@ -10,6 +10,7 @@
 pub mod format;
 pub mod packs;
 pub mod publish;
+pub mod replays;
 
 use crate::{
     game::detect::Game,
@@ -932,11 +933,7 @@ pub fn install(
             "the channel points at an older release than the installed one".to_owned(),
         ));
     }
-    let manifest_key = format!(
-        "{PREFIX}/releases/{}/{}/manifest.json",
-        game.machine_name(),
-        pointer.release
-    );
+    let manifest_key = replays::manifest_key(game, &pointer.release);
     let manifest_bytes = bucket.read_signed(keys, &manifest_key)?;
     if !fsutil::sha256_hex_upper(&manifest_bytes).eq_ignore_ascii_case(&pointer.manifest_sha256) {
         return Err(DeliveryError::Invalid(
@@ -944,6 +941,32 @@ pub fn install(
         ));
     }
     let manifest = Manifest::parse(&manifest_bytes, game, &pointer.release)?;
+    layout::prepare_game_folder(target.root)?;
+    install_files(
+        bucket,
+        game,
+        manifest,
+        pointer.sequence,
+        target,
+        None,
+        cancel,
+        progress,
+    )
+}
+
+/// Installs the files of a checked `manifest` into its folder of `versions\` of `target.root`. Files
+/// are also copied from the versions of the game folder `reuse`.
+#[allow(clippy::too_many_arguments)]
+fn install_files(
+    bucket: &dyn Bucket,
+    game: Game,
+    manifest: Manifest,
+    sequence: u64,
+    target: &Target,
+    reuse: Option<&Path>,
+    cancel: &Cancel,
+    progress: &dyn Fn(u64, u64),
+) -> Result<Installed, DeliveryError> {
     // An archive that ends in .big inside the retail folder would be loaded by the game itself.
     if target.inside_retail
         && let Some(file) = manifest
@@ -956,19 +979,23 @@ pub fn install(
             file.path
         )));
     }
-    let version = versions::client_folder_name(game, &pointer.release);
+    let version = versions::client_folder_name(game, &manifest.release);
     let folder = layout::versions_dir(target.root).join(&version);
-    layout::prepare_game_folder(target.root)?;
     fs::create_dir_all(&folder)?;
     // The catalog of this version covers the retail Miles and Bink files, so they come first.
     if let Some(retail) = target.retail {
         retail_media::sync(game, retail, &folder)
             .map_err(|error| DeliveryError::RetailFiles(error.to_string()))?;
     }
-    let reusable = versions::reusable_files(target.root, game, &folder);
+    let mut reusable = versions::reusable_files(target.root, game, &folder);
+    if let Some(reuse) = reuse {
+        for (hash, file) in versions::reusable_files(reuse, game, &folder) {
+            reusable.entry(hash).or_insert(file);
+        }
+    }
     let index = versions::Index {
-        release: pointer.release.clone(),
-        sequence: pointer.sequence,
+        release: manifest.release.clone(),
+        sequence,
         files: manifest.files.clone(),
         replay: manifest.replay.clone(),
     };
@@ -1039,8 +1066,8 @@ pub fn install(
     remove_unlisted_plugin_files(&folder, &index.files)?;
     index.write(&folder)?;
     Ok(Installed {
-        release: pointer.release,
-        sequence: pointer.sequence,
+        release: index.release,
+        sequence,
         version,
         written: pending.len(),
         copied,

@@ -83,6 +83,7 @@ Everything below is in `%LOCALAPPDATA%\genonline\`:
 | `<game>\versions\<pack>@<version>\` | One data pack, such as the community patch |
 | `<game>\live\`, `<game>\test\` | Junctions to the version each channel uses |
 | `<game>\custom\` | Your own content. The launcher never touches it. |
+| `<game>\replays\` | Clients and community patches downloaded for old replays. The last 3 played of each are kept. |
 
 Both games keep their `Options.ini` in their Documents folder.
 
@@ -142,6 +143,7 @@ Please do not open a public issue for a vulnerability. See [`SECURITY.md`](SECUR
 - The self-update is required. On the home, the launcher installs a newer signed release before any game update, repair or Play. It never asks for administrator rights for this and never runs while a game is running.
 - Game content comes from a signed feed under `v1/` at `https://cdn.generals.online/`: `v1/channels/<live|test>/<game>.json` (pointer: `{format, release, manifest_sha256, sequence}`), `v1/releases/<game>/<release>/manifest.json` (every file with path, SHA-256 and size) and `v1/store/<sha256>` (one zstd-compressed file). Every JSON file has a `.minisig` made with a key listed in `delivery.content_keys` of `config/updater.settings.json`; with no key configured, nothing installs. A pointer with a lower `sequence` than the last one seen is refused, and one with a newer `format` asks for a newer launcher.
 - `cargo run --release --example publish -- --stage <client folder> --game zerohour --release <id> --out <bucket copy> --channel test --key <secret key file>` builds a release folder. The sequence goes up by one, and a release id is never published twice with different content. `publish keygen --out <name>` makes a content key (the key password comes from `GENONLINE_KEY_PASSWORD` or the terminal). `publish retail-media --retail <retail folder> --into <client folder>` copies retail media files in before the anti-cheat integrity tool runs; they are never published.
+- `cargo run --release --example publish -- replays --game zerohour --out <bucket copy> --retail <unmodified game folder> --key <secret key file>` writes the signed `v1/replays/<game>.json`, which lets the launcher download the client and the community patch an old replay needs. Run it after every client or community patch release, and upload it last. It needs the manifests, the client exe, the baseline pack and the patch archive of each release it lists; entries that are no longer in the bucket copy stay until `--remove <release>` takes them off. Never delete a listed release from the bucket.
 - Upload `<bucket copy>\v1` in this order: `store/`, `releases/`, then the channel pointers. Test always follows the feed. Live follows it once `v1/channels/live/<game>.json` exists, so publishing that pointer releases live and deleting it rolls back.
 
 ## License

@@ -14,13 +14,24 @@ use genonline_launcher::{
         imports,
         library::{self, Query, ReplayTarget, Row, Sort, Sources},
     },
-    game::{launch::SystemSpawner, layout},
+    delivery::{self, DeliveryError, packs, replays::ReplayIndex},
+    game::{
+        detect::Game,
+        launch::{self, SystemSpawner},
+        layout,
+    },
     platform::{log, shell},
     settings::client,
     text, tr,
+    updater::{Cancel, diskspace::SystemFreeSpace},
 };
 use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
-use std::cell::RefCell;
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    sync::{Arc, Mutex, PoisonError},
+    time::{Duration, Instant},
+};
 
 const REPLAYS: i32 = 0;
 const MAPS: i32 = 1;
@@ -35,6 +46,48 @@ thread_local! {
     static BATCH: RefCell<Option<Batch>> = const { RefCell::new(None) };
     /// The folder Delete moves to the Recycle Bin, by row of the shown Maps list.
     static MAPS_SHOWN: RefCell<Vec<Option<std::path::PathBuf>>> = const { RefCell::new(Vec::new()) };
+    /// The download a replay waits for.
+    static DOWNLOAD: RefCell<Option<Cancel>> = const { RefCell::new(None) };
+}
+
+/// When a game's replay list was asked for, and the list, `None` when no host had it.
+type KeptIndex = (Instant, Option<Arc<ReplayIndex>>);
+static REPLAY_INDEXES: Mutex<Option<HashMap<Game, KeptIndex>>> = Mutex::new(None);
+/// How long an answer holds, so a new release shows up while the launcher stays open.
+const REPLAY_INDEX_AGE: Duration = Duration::from_secs(10 * 60);
+
+/// The kept replay list of `game`, and whether it is recent enough not to ask again.
+fn kept_index(game: Game) -> (Option<Arc<ReplayIndex>>, bool) {
+    let kept = REPLAY_INDEXES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    match kept.as_ref().and_then(|kept| kept.get(&game)) {
+        Some((asked, index)) => (index.clone(), asked.elapsed() < REPLAY_INDEX_AGE),
+        None => (None, false),
+    }
+}
+
+/// Asks the content hosts for the replay list of `game`. Without an answer the last one stays.
+fn fetch_index(
+    config: &genonline_launcher::settings::config::Delivery,
+    game: Game,
+) -> Option<Arc<ReplayIndex>> {
+    let answer = packs::configured(config)
+        .and_then(|(bucket, keys)| delivery::replays::read_index(&bucket, &keys, game));
+    let index = match answer {
+        Ok(index) => Some(Arc::new(index)),
+        Err(DeliveryError::NotFound | DeliveryError::NoKey) => None,
+        Err(error) => {
+            log::warning(AREA, &format!("No replay list: {error}"));
+            kept_index(game).0
+        }
+    };
+    REPLAY_INDEXES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_or_insert_default()
+        .insert(game, (Instant::now(), index.clone()));
+    index
 }
 
 /// The search and the filters page `page` shows now.
@@ -128,6 +181,7 @@ fn sources(state: &State) -> Option<Sources> {
         game_folder,
         map_cache: s.paths.client_map_cache(game),
         map_records: s.paths.map_pack_records(game),
+        replay_index: kept_index(game).0,
     })
 }
 
@@ -151,6 +205,10 @@ fn to_ui(rows: &[Row]) -> Vec<LibraryRow> {
                 preview: preview.unwrap_or_default(),
                 is_replay: row.replay.is_some(),
                 can_play: row.playable,
+                needs_download: row
+                    .replay
+                    .as_ref()
+                    .is_some_and(|replay| !replay.needs.is_empty()),
                 can_delete: row.deletable.is_some(),
             }
         })
@@ -160,9 +218,10 @@ fn to_ui(rows: &[Row]) -> Vec<LibraryRow> {
 /// Loads a page (0 Replays, 1 Maps) on a worker thread and shows it when it is done.
 fn load(ui: &App, state: &State, page: i32) {
     let library = ui.global::<Library>();
-    let Some(sources) = sources(state) else {
+    let Some(mut sources) = sources(state) else {
         return;
     };
+    let config = state.borrow().updater.delivery.clone();
     let folder = sources
         .user_data
         .join(if page == REPLAYS { "Replays" } else { "Maps" });
@@ -175,24 +234,35 @@ fn load(ui: &App, state: &State, page: i32) {
     }
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let rows = if page == REPLAYS {
-            library::replay_rows(&sources)
-        } else {
-            library::map_rows(&sources)
-        };
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(ui) = weak.upgrade() else { return };
-            let library = ui.global::<Library>();
-            let ui_rows = to_ui(&rows);
-            LOADED
-                .with(|loaded| loaded.borrow_mut()[usize::from(page != REPLAYS)] = (rows, ui_rows));
-            apply_filter(&ui, page);
-            if page == REPLAYS {
-                library.set_replays_state(2);
-            } else {
-                library.set_maps_state(2);
+        if page != REPLAYS {
+            show(weak, page, library::map_rows(&sources));
+            return;
+        }
+        show(weak.clone(), page, library::replay_rows(&sources));
+        // The list is asked for after the page shows, so a slow or missing network delays nothing.
+        if !kept_index(sources.game).1 {
+            let index = fetch_index(&config, sources.game);
+            if index != sources.replay_index {
+                sources.replay_index = index;
+                show(weak, page, library::replay_rows(&sources));
             }
-        });
+        }
+    });
+}
+
+/// Shows the loaded rows of a page, from a worker thread.
+fn show(ui: slint::Weak<App>, page: i32, rows: Vec<Row>) {
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(ui) = ui.upgrade() else { return };
+        let library = ui.global::<Library>();
+        let ui_rows = to_ui(&rows);
+        LOADED.with(|loaded| loaded.borrow_mut()[usize::from(page != REPLAYS)] = (rows, ui_rows));
+        apply_filter(&ui, page);
+        if page == REPLAYS {
+            library.set_replays_state(2);
+        } else {
+            library.set_maps_state(2);
+        }
     });
 }
 
@@ -201,11 +271,126 @@ fn shown_replay(index: i32) -> Option<ReplayTarget> {
     REPLAYS_SHOWN.with(|shown| shown.borrow().get(index).cloned())
 }
 
-/// Starts a replay with the client that plays it, offline and without Easy Anti-Cheat.
+/// Plays the replay of a row, after downloading what it needs.
 fn play(ui: &App, state: &State, index: i32) {
     let Some(target) = shown_replay(index) else {
         return;
     };
+    if target.needs.is_empty() {
+        start(ui, state, &target);
+    } else {
+        download(ui, state, target);
+    }
+}
+
+/// Downloads what a replay needs beside the installed versions, then plays it.
+fn download(ui: &App, state: &State, target: ReplayTarget) {
+    if DOWNLOAD.with(|download| download.borrow().is_some()) || !launch_open(&state.borrow()) {
+        return;
+    }
+    let library = ui.global::<Library>();
+    let (language, game, retail, folder, config, runtime) = {
+        let s = state.borrow();
+        let Some(launcher) = s.launcher.as_ref() else {
+            return;
+        };
+        if launch::is_game_running(s.table.as_ref()) {
+            library.set_message(set_text(tr!(
+                s.session.language,
+                "Close the game and try again."
+            )));
+            return;
+        }
+        let (game, retail) = (launcher.game, launcher.retail_dir().to_path_buf());
+        (
+            s.session.language,
+            game,
+            retail.clone(),
+            layout::game_folder(&s.paths, game, layout::Location::AppData, &retail),
+            s.updater.delivery.clone(),
+            s.runtime.clone(),
+        )
+    };
+    let name = library::needed_releases(&target.needs);
+    let cancel = Cancel::new();
+    DOWNLOAD.with(|download| *download.borrow_mut() = Some(cancel.clone()));
+    library.set_downloading(true);
+    library.set_message(set_text(tr!(language, "Downloading {name}…", name)));
+    log::info(AREA, &format!("Downloading {name} for a replay"));
+    let (sender, mut receiver) = tokio::sync::watch::channel((0u64, 0u64));
+    let (needs, root) = (target.needs.clone(), folder.clone());
+    let task = runtime.spawn_blocking(move || {
+        let (bucket, keys) = packs::configured(&config)?;
+        delivery::replays::install(
+            &bucket,
+            &keys,
+            game,
+            &needs,
+            &delivery::Target {
+                root: &root,
+                floor: 0,
+                retail: Some(&retail),
+                inside_retail: false,
+                space: &SystemFreeSpace,
+            },
+            &cancel,
+            &|done, total| {
+                let _ = sender.send((done, total));
+            },
+        )
+    });
+    let (weak, shown) = (ui.as_weak(), name.clone());
+    let _ = slint::spawn_local(async move {
+        while receiver.changed().await.is_ok() {
+            let (done, total) = *receiver.borrow_and_update();
+            let Some(ui) = weak.upgrade() else { return };
+            let library = ui.global::<Library>();
+            if total > 0 && library.get_downloading() {
+                let percent = (done.min(total) * 100 / total).to_string();
+                library.set_message(set_text(tr!(
+                    language,
+                    "Downloading {name}… {percent}%",
+                    name = shown.clone(),
+                    percent
+                )));
+            }
+        }
+    });
+    let (weak, state) = (ui.as_weak(), state.clone());
+    let _ = slint::spawn_local(async move {
+        let outcome = task.await;
+        DOWNLOAD.with(|download| *download.borrow_mut() = None);
+        let Some(ui) = weak.upgrade() else { return };
+        let library = ui.global::<Library>();
+        library.set_downloading(false);
+        library.set_message("".into());
+        let failure = match outcome {
+            Ok(Ok(())) => {
+                log::info(AREA, &format!("Downloaded {name}"));
+                None
+            }
+            Ok(Err(DeliveryError::Cancelled)) => None,
+            Ok(Err(error)) => Some(text::delivery_error_text(&error, language)),
+            Err(error) => Some(error.to_string()),
+        };
+        if let Some(failure) = failure {
+            log::warning(AREA, &format!("Could not download {name}: {failure}"));
+            library.set_message(set_text(failure));
+            return;
+        }
+        load(&ui, &state, REPLAYS);
+        // What came in is there now. A cancelled download leaves the replay as it was, and a player
+        // who went to another page is not thrown into a game.
+        if let Some(target) = target.with_downloads(&folder, game)
+            && ui.get_launcher_view() == 2
+        {
+            start(&ui, &state, &target);
+        }
+    });
+}
+
+/// Starts a replay with the client that plays it, offline and without Easy Anti-Cheat.
+fn start(ui: &App, state: &State, target: &ReplayTarget) {
     if !launch_open(&state.borrow()) || !follow_folder_link(ui, state) {
         return;
     }
@@ -226,13 +411,14 @@ fn play(ui: &App, state: &State, index: i32) {
             layout::game_folder(&s.paths, launcher.game, layout::Location::AppData, retail);
         library::plan_replay(
             launcher.game,
-            &target,
+            target,
             &game_folder,
             retail,
             client::read_data_include(&s.paths.client_json()).as_deref(),
             launcher.options,
         )
         .and_then(|plan| s.monitor.launch(&plan, &SystemSpawner, launcher.game))
+        .inspect(|_| library::mark_played(&game_folder, target))
         .map_err(|error| {
             log::error(AREA, "The replay could not be started", &error);
             text::HomeError::launch(&error, s.session.language).body
@@ -651,6 +837,13 @@ pub fn wire(ui: &App, state: &State) {
         if let Some(ui) = weak.upgrade() {
             delete(&ui, &shared, index);
         }
+    });
+    library.on_cancel_download(|| {
+        DOWNLOAD.with(|download| {
+            if let Some(cancel) = download.borrow().as_ref() {
+                cancel.cancel();
+            }
+        });
     });
     let (weak, shared) = (ui.as_weak(), state.clone());
     library.on_answer(move |choice| {
