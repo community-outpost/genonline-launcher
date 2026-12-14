@@ -8,6 +8,7 @@
 pub mod analysis;
 pub mod big;
 pub mod check;
+pub mod client;
 pub mod crc;
 pub mod engine;
 pub mod fix;
