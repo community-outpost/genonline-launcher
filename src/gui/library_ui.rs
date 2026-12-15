@@ -6,6 +6,7 @@ use super::{
     folders::follow_folder_link,
     launcher::launch_open,
     shared::{State, set_text},
+    update::dispatch,
 };
 use crate::{App, Library, LibraryRow};
 use genonline_launcher::{
@@ -21,7 +22,11 @@ use genonline_launcher::{
         launch::{self, SystemSpawner},
         layout, legacy_player,
     },
-    platform::{log, shell},
+    launcher::main_page::{Event, RuntimeState},
+    platform::{
+        log, shell,
+        vcruntime::{self, RuntimeAction},
+    },
     settings::client,
     text, tr,
     updater::{Cancel, diskspace::SystemFreeSpace},
@@ -274,6 +279,58 @@ fn shown_replay(index: i32) -> Option<ReplayTarget> {
     REPLAYS_SHOWN.with(|shown| shown.borrow().get(index).cloned())
 }
 
+/// Whether the Visual C++ runtime (x86) is new enough for the legacy build of `target`, which can need
+/// a newer one than the current client. When it is not, the launcher's runtime install starts (it asks
+/// for administrator permission), and the page says to press Play again once it is done.
+fn legacy_runtime_ready(ui: &App, state: &State, target: &ReplayTarget) -> bool {
+    let (needed, language, package) = {
+        let s = state.borrow();
+        let minimum = &s.updater.game_runtime.minimum_version;
+        let Some(needed) = library::legacy_runtime(target, minimum) else {
+            return true;
+        };
+        let package = s.updater.game_runtime.for_this_system().package_version();
+        (needed, s.session.language, package)
+    };
+    if !vcruntime::detect_system(&needed.to_string()).needs_install() {
+        return true;
+    }
+    let build = target
+        .legacy
+        .as_ref()
+        .map(|(build, _)| build.clone())
+        .unwrap_or_default();
+    log::info(
+        legacy_player::AREA,
+        &format!("{build} needs the Visual C++ runtime (x86) {needed} or newer"),
+    );
+    if package >= needed {
+        dispatch(
+            ui,
+            state,
+            Event::RuntimeInstallRequested(RuntimeAction::Install),
+        );
+    }
+    let installing = matches!(state.borrow().page.runtime, RuntimeState::Installing { .. });
+    let message = if installing {
+        tr!(
+            language,
+            "The {build} client needs the Microsoft Visual C++ Redistributable (x86) {version} or newer. It is being installed; press Play again when it is done.",
+            build,
+            version = needed.to_string()
+        )
+    } else {
+        tr!(
+            language,
+            "The {build} client needs the Microsoft Visual C++ Redistributable (x86) {version} or newer. Install it, then press Play again.",
+            build,
+            version = needed.to_string()
+        )
+    };
+    ui.global::<Library>().set_message(set_text(message));
+    false
+}
+
 /// Starts a legacy build's replay through the legacy player. Fetching the build can take a
 /// while, so it runs on a worker thread and the page says so meanwhile.
 fn play_legacy(ui: &App, state: &State, target: ReplayTarget) {
@@ -481,7 +538,9 @@ fn start(ui: &App, state: &State, target: &ReplayTarget) {
         }
     }
     if target.legacy.is_some() {
-        play_legacy(ui, state, target.clone());
+        if legacy_runtime_ready(ui, state, target) {
+            play_legacy(ui, state, target.clone());
+        }
         return;
     }
     let result = {

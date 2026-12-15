@@ -367,6 +367,14 @@ msgid "The replay could not be started with the {build} client."
 msgstr "Das Replay konnte mit dem Client {build} nicht gestartet werden."
 
 #: src/gui/library_ui.rs
+msgid "The {build} client needs the Microsoft Visual C++ Redistributable (x86) {version} or newer. Install it, then press Play again."
+msgstr "Der {build}-Client braucht das Microsoft Visual C++ Redistributable (x86) {version} oder neuer. Installiere es und drücke dann erneut auf „Spielen“."
+
+#: src/gui/library_ui.rs
+msgid "The {build} client needs the Microsoft Visual C++ Redistributable (x86) {version} or newer. It is being installed; press Play again when it is done."
+msgstr "Der {build}-Client braucht das Microsoft Visual C++ Redistributable (x86) {version} oder neuer. Es wird gerade installiert; drücke danach erneut auf „Spielen“."
+
+#: src/gui/library_ui.rs
 msgid "“{name}” is the same map as “{other}”, which is already there."
 msgstr "„{name}“ ist dieselbe Karte wie „{other}“, die schon da ist."
 

@@ -404,6 +404,10 @@ pub struct LegacyClient {
     /// `GeneralsOnlineGameData`, `None` for a build that ships none.
     #[serde(with = "hex_option")]
     pub bundled_patch_ini_crc: Option<u32>,
+    /// The oldest Visual C++ runtime (x86) the build runs with: the minor version of the tools it
+    /// was built with (its Rich header), or the exact version the build itself asks for.
+    #[serde(default)]
+    pub runtime: Option<String>,
     pub built: BuildTime,
     /// The CRC was checked against a replay this build recorded.
     pub seen_in_replay: bool,
@@ -953,6 +957,20 @@ mod tests {
             legacy_data_for(build("081326_QFE3"), 0xCF56_8FE6),
             LegacyData::Bundled
         );
+    }
+
+    #[test]
+    fn every_legacy_build_names_the_runtime_its_tools_need() {
+        use crate::platform::vcruntime::RuntimeVersion;
+        let runtime = |build: &str| {
+            let client = legacy_clients().iter().find(|c| c.build == build).unwrap();
+            RuntimeVersion::parse(client.runtime.as_deref().unwrap()).unwrap()
+        };
+        assert!(legacy_clients().iter().all(|c| c.runtime.is_some()));
+        // Built with the 14.50 tools, then with the 14.51 ones; 100126_QFE6 asks for 14.51.36247.
+        assert_eq!(runtime("042826_QFE5_EAC"), RuntimeVersion::new(14, 50, 0));
+        assert_eq!(runtime("060526"), RuntimeVersion::new(14, 51, 36247));
+        assert_eq!(runtime("100126_QFE6"), RuntimeVersion::new(14, 51, 36247));
     }
 
     #[test]

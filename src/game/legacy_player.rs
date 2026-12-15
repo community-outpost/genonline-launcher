@@ -460,6 +460,7 @@ mod tests {
             exe_sha256: fsutil::sha256_hex_upper(b"MZ client"),
             exe_crc: 0x48D6_7663,
             bundled_patch_ini_crc: Some(0x81FB_5632),
+            runtime: None,
             built: crate::content::replays::legacy_clients()[0].built,
             seen_in_replay: true,
         }

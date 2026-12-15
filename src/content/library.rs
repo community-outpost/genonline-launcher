@@ -18,6 +18,7 @@ use crate::{
     },
     inicheck::{client::GameFiles, engine::Source, paths::walk_files},
     ntr,
+    platform::vcruntime::RuntimeVersion,
     text::i18n::Language,
     tr,
 };
@@ -777,6 +778,19 @@ pub struct LegacyInputs<'a> {
     pub options: LaunchOptions,
 }
 
+/// The Visual C++ runtime (x86) a replay of a legacy build needs: the newer of `minimum`, which
+/// every client needs, and the one its build names. `None` for any other replay.
+pub fn legacy_runtime(target: &ReplayTarget, minimum: &str) -> Option<RuntimeVersion> {
+    let (build, _) = target.legacy.as_ref()?;
+    let parse = |version: &str| RuntimeVersion::parse(version).unwrap_or_default();
+    let own = replays::legacy_clients()
+        .iter()
+        .find(|client| &client.build == build)
+        .and_then(|client| client.runtime.as_deref())
+        .map_or_else(RuntimeVersion::default, parse);
+    Some(parse(minimum).max(own))
+}
+
 /// The start of a legacy build's replay through the legacy player (`legacy_player`): the build
 /// is downloaded first when it is not there, and the sandbox gets the replay, its map, the
 /// community patch it plays with and its own `settings.json`. The patch is the one the build
@@ -1324,6 +1338,33 @@ mod tests {
         // The values are kept only while the files stay the same.
         patch("1.0.1", b"another old patch weapon");
         assert_eq!(data(recorded), None);
+    }
+
+    #[test]
+    fn a_legacy_replay_needs_the_runtime_of_its_build_or_the_newer_minimum() {
+        let target = |legacy: Option<&str>| ReplayTarget {
+            path: PathBuf::from("a.rep"),
+            client: None,
+            legacy: legacy.map(|build| (build.to_owned(), replays::LegacyData::Bundled)),
+            map_folder: None,
+            data: None,
+            needs: Needs::default(),
+        };
+        let version = RuntimeVersion::new;
+        assert_eq!(
+            legacy_runtime(&target(Some("100126_QFE6")), "14.44.35211"),
+            Some(version(14, 51, 36247))
+        );
+        assert_eq!(
+            legacy_runtime(&target(Some("021326_QFE2")), "14.44.35211"),
+            Some(version(14, 50, 0))
+        );
+        assert_eq!(
+            legacy_runtime(&target(Some("100126_QFE6")), "14.60.1"),
+            Some(version(14, 60, 1)),
+            "the minimum of every client still counts"
+        );
+        assert_eq!(legacy_runtime(&target(None), "14.44.35211"), None);
     }
 
     #[test]
