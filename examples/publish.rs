@@ -55,7 +55,8 @@ fn required(args: &[String], name: &str) -> Result<String, String> {
 fn keygen(args: &[String]) -> Result<(), Box<dyn Error>> {
     use base64::Engine;
     let name = required(args, "--out")?;
-    let pair = minisign::KeyPair::generate_encrypted_keypair(password())?;
+    let pair =
+        minisign::KeyPair::generate_encrypted_keypair(minisign::KeyAlgorithm::Ed25519, password())?;
     let public = pair.pk.to_box()?.into_string();
     fs::write(format!("{name}.key"), pair.sk.to_box(None)?.into_string())?;
     fs::write(format!("{name}.pub"), &public)?;
