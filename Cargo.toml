@@ -120,7 +120,7 @@ tokio = { version = "1", features = ["net", "io-util", "macros", "rt-multi-threa
 # Reads and writes the gettext catalogs (examples/i18n_extract.rs, tests/i18n_catalog.rs).
 rspolib = "0.1.2"
 # Self-update tests sign a throwaway release with a generated key pair.
-minisign = "0.10"
+minisign = "0.11"
 # The mod catalog tests build their 7z archives.
 sevenz-rust2 = { version = "0.27", default-features = false, features = ["compress"] }
 

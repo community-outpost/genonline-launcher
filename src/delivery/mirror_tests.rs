@@ -20,7 +20,8 @@ fn latest_on_loopback(bases: &[String], keys: &ContentKeys) -> Result<Latest, De
 }
 
 fn signed_pointer(sequence: u64) -> (ContentKeys, Vec<u8>, Vec<u8>) {
-    let pair = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let pair =
+        minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap();
     let public =
         base64::engine::general_purpose::STANDARD.encode(pair.pk.to_box().unwrap().to_string());
     let keys = ContentKeys::parse(&[public]).unwrap();

@@ -128,7 +128,8 @@ struct TestKey {
 
 impl TestKey {
     fn generate() -> Self {
-        let pair = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let pair = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519)
+            .unwrap();
         Self {
             public: b64(&pair.pk.to_box().unwrap().to_string()),
             secret: pair.sk,
