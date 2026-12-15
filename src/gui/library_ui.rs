@@ -21,6 +21,7 @@ use genonline_launcher::{
         detect::Game,
         launch::{self, SystemSpawner},
         layout, legacy_player,
+        retail_player::{self, RetailExe},
     },
     launcher::main_page::{Event, RuntimeState},
     platform::{
@@ -277,6 +278,77 @@ fn show(ui: slint::Weak<App>, page: i32, rows: Vec<Row>) {
 fn shown_replay(index: i32) -> Option<ReplayTarget> {
     let index = usize::try_from(index).ok()?;
     REPLAYS_SHOWN.with(|shown| shown.borrow().get(index).cloned())
+}
+
+/// Starts a retail replay in a TheSuperHackers build through the legacy player. Downloading the
+/// pinned release can take a while, so it runs on a worker thread and the page says so meanwhile.
+fn play_retail(ui: &App, state: &State, target: ReplayTarget) {
+    let Some(label) = target.retail.as_ref().map(RetailExe::label) else {
+        return;
+    };
+    let s = state.borrow();
+    let Some(launcher) = s.launcher.as_ref() else {
+        return;
+    };
+    let language = s.session.language;
+    let game = launcher.game;
+    let retail = launcher.retail_dir().to_path_buf();
+    let game_folder = layout::game_folder(&s.paths, game, layout::Location::AppData, &retail);
+    let user_data = library::user_data(s.paths.documents_data(), game);
+    let folders = legacy_player::Folders::new(s.paths.local_root());
+    let options = launcher.options;
+    let monitor = s.monitor.clone();
+    ui.global::<Library>().set_message(set_text(tr!(
+        language,
+        "Getting the {build} client ready…",
+        build = label.clone()
+    )));
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let result = library::plan_retail_replay(
+            &target,
+            &library::RetailInputs {
+                folders: &folders,
+                game,
+                game_folder: &game_folder,
+                retail: &retail,
+                user_data: &user_data,
+                options,
+                fetch: &retail_player::http_fetch,
+            },
+        )
+        .and_then(|plan| {
+            monitor
+                .launch(&plan, &SystemSpawner, game)
+                .map_err(|error| std::io::Error::other(error.to_string()))
+        });
+        let message = match result {
+            Ok(()) => {
+                log::info(
+                    retail_player::AREA,
+                    &format!("Playing {} with {label}", target.path.display()),
+                );
+                String::new()
+            }
+            Err(error) => {
+                log::error(
+                    retail_player::AREA,
+                    "The retail replay could not be started",
+                    &error,
+                );
+                tr!(
+                    language,
+                    "The replay could not be started with the {build} client.",
+                    build = label
+                )
+            }
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.global::<Library>().set_message(set_text(message));
+            }
+        });
+    });
 }
 
 /// Whether the Visual C++ runtime (x86) is new enough for the legacy build of `target`, which can need
@@ -541,6 +613,10 @@ fn start(ui: &App, state: &State, target: &ReplayTarget) {
         if legacy_runtime_ready(ui, state, target) {
             play_legacy(ui, state, target.clone());
         }
+        return;
+    }
+    if target.retail.is_some() {
+        play_retail(ui, state, target.clone());
         return;
     }
     let result = {

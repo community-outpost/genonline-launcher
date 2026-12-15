@@ -477,6 +477,33 @@ pub const VERSION_1_04: u32 = (1 << 16) | 4;
 /// `GlobalData::generateExeCRC` of a retail compatible build fakes.
 pub const RETAIL_EXE_CRCS: [u32; 3] = [0x3B6F_B2CF, 0xF6A4_221B, 0xC418_1EB9];
 
+/// The version number of Generals 1.08.
+pub const VERSION_1_08: u32 = (1 << 16) | 8;
+
+/// The CRCs of the bytes of the retail Generals 1.08 executables (CD, Steam, EA App).
+pub const GENERALS_RETAIL_EXE_CRCS: [u32; 3] = [0x93D1_EAB4, 0x8D6E_4DD7, 0xB07F_BD50];
+
+/// The exe CRCs the retail game of `game` (Zero Hour 1.04, Generals 1.08) writes into replays,
+/// from the retail scripts of `retail`.
+pub fn retail_replay_crcs_of(game: crate::game::detect::Game, retail: &Path) -> Option<[u32; 3]> {
+    use crate::game::detect::Game;
+    let (starts, version) = match game {
+        Game::ZeroHour => (RETAIL_EXE_CRCS, VERSION_1_04),
+        Game::Generals => (GENERALS_RETAIL_EXE_CRCS, VERSION_1_08),
+    };
+    let scripts = ["SkirmishScripts.scb", "MultiplayerScripts.scb"]
+        .map(|name| fs::read(retail.join("Data").join("Scripts").join(name)).ok());
+    let [Some(skirmish), Some(multiplayer)] = scripts else {
+        return None;
+    };
+    Some(starts.map(|start| {
+        crc_add(
+            crc_add(crc_add(start, &version.to_le_bytes()), &skirmish),
+            &multiplayer,
+        )
+    }))
+}
+
 /// The exe CRCs a retail 1.04 game (or a retail compatible build faking one) writes into
 /// replays: each retail start value, the version and the retail scripts of `retail`.
 pub fn retail_replay_crcs(retail: &Path) -> Option<[u32; 3]> {

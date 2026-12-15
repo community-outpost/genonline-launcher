@@ -14,6 +14,9 @@ const LEGACY_CLIENT: &str = "generalsonlinezh";
 /// The legacy player (`game::legacy_player`), which starts an old client as a bootstrapper starts
 /// the game.
 const LEGACY_PLAYER: &str = "legacy_player";
+/// The TheSuperHackers builds of Zero Hour and Generals (`game::retail_player`).
+const TSH_ZERO_HOUR: &str = "generalszh";
+const TSH_GENERALS: &str = "generalsv";
 
 /// Starts with `genonline_` or equals the bootstrapper name, case-insensitively, or is an old
 /// client or the legacy player. The launcher itself, `genonline_launcher`, is not a game.
@@ -23,17 +26,20 @@ pub fn is_game_process_name(name: &str) -> bool {
         || lower == "eac_launch_genonline"
         || lower.starts_with(LEGACY_CLIENT)
         || lower == LEGACY_PLAYER
+        || lower == TSH_ZERO_HOUR
+        || lower == TSH_GENERALS
 }
 
 /// The game a Generals Online process belongs to, by its name. `None` for a name either game
 /// runs, such as the shared Easy Anti-Cheat bootstrapper `eac_launch_genonline`.
 pub fn process_game(name: &str) -> Option<Game> {
     let lower = name.to_ascii_lowercase();
-    if lower.starts_with("genonline_generals") {
+    if lower.starts_with("genonline_generals") || lower == TSH_GENERALS {
         Some(Game::Generals)
     } else if lower.starts_with("genonline_zerohour")
         || lower.starts_with(LEGACY_CLIENT)
         || lower == LEGACY_PLAYER
+        || lower == TSH_ZERO_HOUR
     {
         // Every legacy build is a Zero Hour client.
         Some(Game::ZeroHour)
@@ -143,6 +149,11 @@ mod tests {
             assert!(!is_process_of(name, Game::Generals), "{name}");
         }
         assert!(is_bootstrapper_name("legacy_player"));
+        // The TheSuperHackers builds that play retail replays belong to their game.
+        assert!(is_process_of("generalszh", Game::ZeroHour));
+        assert!(is_process_of("GeneralsV", Game::Generals));
+        assert!(!is_process_of("generalsv", Game::ZeroHour));
+        assert!(!is_game_process_name("generals"), "retail stays retail");
         assert!(!is_bootstrapper_name("GeneralsOnlineZH_60"));
         assert!(is_game_image("GeneralsOnlineZH_60.exe"));
         assert_eq!(process_game("eac_launch_genonline"), None);

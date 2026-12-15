@@ -14,7 +14,10 @@
 use crate::{
     content::replays::LegacyClient,
     delivery::Bucket,
-    game::launch::{self, LaunchOptions, LaunchPlan},
+    game::{
+        detect::Game,
+        launch::{self, LaunchOptions, LaunchPlan},
+    },
     platform::{fsutil, log},
     settings::json::GameSettingsFile,
 };
@@ -33,6 +36,8 @@ pub const PLAYER_EXE: &str = "legacy_player.exe";
 pub const HOOK_DLL: &str = "legacy_hook.dll";
 /// The Zero Hour user data folder inside the sandbox Documents folder.
 const USER_DATA: &str = "Command and Conquer Generals Zero Hour Data";
+/// The Generals user data folder inside the sandbox Documents folder, for its retail replays.
+const GENERALS_USER_DATA: &str = "Command and Conquer Generals Data";
 /// The client's settings, relative to a user data folder. Its `credentials.json` beside it is
 /// never read.
 const SETTINGS: &str = r"GeneralsOnlineData\settings.json";
@@ -100,6 +105,14 @@ impl Folders {
     /// The client's user data folder inside the sandbox Documents folder.
     pub fn user_data(&self) -> PathBuf {
         self.documents().join(USER_DATA)
+    }
+
+    /// The user data folder of `game` inside the sandbox Documents folder.
+    pub fn user_data_of(&self, game: Game) -> PathBuf {
+        match game {
+            Game::ZeroHour => self.user_data(),
+            Game::Generals => self.documents().join(GENERALS_USER_DATA),
+        }
     }
 }
 
@@ -276,13 +289,15 @@ fn remove_folder(path: &Path) -> io::Result<()> {
 
 /// What the sandbox Documents folder holds for one replay.
 pub struct Sandbox<'a> {
+    /// The game whose user data folder the replay goes into.
+    pub game: Game,
     pub replay: &'a Path,
     /// The replay's map, when it is a map of the user data folder.
     pub map: Option<&'a Path>,
     /// The community patch archive the replay plays with, `None` for the retail data.
     pub patch: Option<&'a Path>,
     /// Where the legacy client reads the patch, relative to its user data folder
-    /// (`community_patch.file` of the updater settings).
+    /// (`community_patch.file` of the updater settings). Empty for a TheSuperHackers build.
     pub patch_file: &'a str,
     /// The player's real user data folder, of which only the display settings of
     /// `GeneralsOnlineData\settings.json` are read.
@@ -328,7 +343,7 @@ fn place_patch(patch: Option<&Path>, target: &Path) -> io::Result<()> {
 /// from there (its log names the sandbox file); the one its build ships stays in `bundled`.
 /// Returns the replay's file name, which `-replay` takes.
 pub fn prepare_documents(folders: &Folders, sandbox: &Sandbox<'_>) -> io::Result<OsString> {
-    let data = folders.user_data();
+    let data = folders.user_data_of(sandbox.game);
     let replays = data.join("Replays");
     remove_folder(&replays)?;
     remove_folder(&data.join("Maps"))?;
@@ -343,9 +358,12 @@ pub fn prepare_documents(folders: &Folders, sandbox: &Sandbox<'_>) -> io::Result
     {
         copy_folder(map, &data.join("Maps").join(map_name))?;
     }
-    let target = fsutil::resolve_below(&data, sandbox.patch_file)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))?;
-    place_patch(sandbox.patch, &target)?;
+    // A TheSuperHackers build reads no Generals Online patch file: it takes its patch as -mod.
+    if !sandbox.patch_file.is_empty() {
+        let target = fsutil::resolve_below(&data, sandbox.patch_file)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))?;
+        place_patch(sandbox.patch, &target)?;
+    }
     let settings = data.join(SETTINGS);
     if let Some(parent) = settings.parent() {
         fs::create_dir_all(parent)?;
@@ -365,6 +383,7 @@ pub fn plan(
     retail: &Path,
     folders: &Folders,
     replay_name: OsString,
+    extra: &[OsString],
     options: LaunchOptions,
 ) -> LaunchPlan {
     let mut args: Vec<OsString> = vec![
@@ -373,12 +392,11 @@ pub fn plan(
         retail.into(),
         folders.documents().into(),
     ];
-    args.extend(launch::build_args(
-        // A legacy client's -replay skips the logos and the shell map already; -quickstart skips
-        // the window animations too.
-        &["-replay".into(), replay_name, "-quickstart".into()],
-        &options,
-    ));
+    // A legacy client's -replay skips the logos and the shell map already; -quickstart skips
+    // the window animations too.
+    let mut start: Vec<OsString> = vec!["-replay".into(), replay_name, "-quickstart".into()];
+    start.extend(extra.iter().cloned());
+    args.extend(launch::build_args(&start, &options));
     LaunchPlan {
         exe_name: PLAYER_EXE.to_owned(),
         exe_path: player.join(PLAYER_EXE),
@@ -527,6 +545,7 @@ mod tests {
         let file = PATCH_FILE;
         let real = dir.path().join("real");
         let sandbox = |patch| Sandbox {
+            game: Game::ZeroHour,
             replay: &replay,
             map: Some(&map),
             patch,
@@ -579,6 +598,7 @@ mod tests {
         fs::write(&real_settings, settings_text).unwrap();
         fs::write(&credentials, b"secret").unwrap();
         let sandbox = |patch| Sandbox {
+            game: Game::ZeroHour,
             replay: &replay,
             map: None,
             patch,
@@ -638,6 +658,7 @@ mod tests {
             Path::new(r"D:\Games\ZH"),
             &folders,
             "Last Replay.rep".into(),
+            &[],
             LaunchOptions {
                 windowed: true,
                 width: 1280,

@@ -21,6 +21,7 @@ pub mod plugin_folder;
 pub mod profiles;
 pub mod resume;
 pub mod retail_media;
+pub mod retail_player;
 pub mod store;
 pub mod version;
 pub mod versions;
