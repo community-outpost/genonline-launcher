@@ -217,6 +217,10 @@ impl legacy_cleanup::Machine for CleanupMachine {
         legacy_cleanup::can_write_in(folder)
     }
 
+    fn old_client_running(&self) -> bool {
+        legacy_cleanup::old_client_running(self.table.as_ref())
+    }
+
     fn grant_folder_access(&self, game: detect::Game) -> Result<(), String> {
         use genonline_launcher::{launcher::install, updater::helper::RunasElevator};
         let exe = std::env::current_exe().map_err(|error| error.to_string())?;
@@ -229,13 +233,115 @@ impl legacy_cleanup::Machine for CleanupMachine {
     }
 }
 
+/// How long the launcher waits for an old client to close by itself: its in-game updater starts
+/// the new launcher's setup and then quits.
+const OLD_CLIENT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Starts the cleanup of the old client, which must not run while it does: its files are in use
+/// and it writes its settings folder again when it exits. An old client that is still running is
+/// given [`OLD_CLIENT_WAIT`] to quit, and then the player is asked to close it. Without that the
+/// cleanup waits for a later start. A `--data-dir` sandbox never asks: the old client is the real one.
+fn begin_legacy_cleanup(ui: &App, state: &State) {
+    let (table, runtime, sandbox) = {
+        let s = state.borrow();
+        (
+            s.table.clone(),
+            s.runtime.clone(),
+            s.paths.override_root().is_some(),
+        )
+    };
+    if sandbox || !legacy_cleanup::old_client_running(table.as_ref()) {
+        start_legacy_cleanup(&state.borrow());
+        return;
+    }
+    log::info(
+        legacy_cleanup::AREA,
+        "The old client runs: waiting for it to close before its files are removed",
+    );
+    let waiting = table.clone();
+    let task = runtime.spawn_blocking(move || {
+        let until = std::time::Instant::now() + OLD_CLIENT_WAIT;
+        while std::time::Instant::now() < until {
+            if !legacy_cleanup::old_client_running(waiting.as_ref()) {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        legacy_cleanup::old_client_running(waiting.as_ref())
+    });
+    let (weak, state) = (ui.as_weak(), state.clone());
+    let _ = slint::spawn_local(async move {
+        let still_running = task.await.unwrap_or(true);
+        if weak.upgrade().is_none() {
+            return;
+        }
+        if !still_running {
+            start_legacy_cleanup(&state.borrow());
+            return;
+        }
+        let language = state.borrow().session.language;
+        if !ask_to_close_old_client(language) {
+            log::info(
+                legacy_cleanup::AREA,
+                "The old client stays open: its files are removed at a later start",
+            );
+            return;
+        }
+        let closing = runtime.spawn_blocking(move || {
+            for process in table.processes().unwrap_or_default() {
+                if legacy_cleanup::is_old_client_process(&process.name)
+                    && let Err(error) =
+                        launch::terminate(process.pid, std::time::Duration::from_secs(5))
+                {
+                    log::error(
+                        legacy_cleanup::AREA,
+                        &format!("Could not close {}", process.name),
+                        &error,
+                    );
+                }
+            }
+            legacy_cleanup::old_client_running(table.as_ref())
+        });
+        if closing.await.unwrap_or(true) {
+            return;
+        }
+        log::info(legacy_cleanup::AREA, "Closed the old client");
+        start_legacy_cleanup(&state.borrow());
+    });
+}
+
+/// Asks whether to close the old client that is still open, and says what is lost.
+fn ask_to_close_old_client(language: genonline_launcher::Language) -> bool {
+    use genonline_launcher::tr;
+    let close = tr!(language, "Close it").to_owned();
+    let answer = rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Warning)
+        .set_title("Generals Online")
+        .set_description(tr!(
+            language,
+            "The old Generals Online is still open. Close it to finish the upgrade? A match or replay running in it ends."
+        ))
+        .set_buttons(rfd::MessageButtons::OkCancelCustom(
+            close.clone(),
+            tr!(language, "Not now").to_owned(),
+        ))
+        .show();
+    match answer {
+        rfd::MessageDialogResult::Custom(choice) => choice == close,
+        answer => answer == rfd::MessageDialogResult::Ok,
+    }
+}
+
 /// Starts the one-time removal of the old client's leftovers in the background, once per run.
 /// A `--data-dir` sandbox never starts it, because it would reach the real service. The settings
 /// part also runs in a sandbox, where it only touches the sandbox folders.
 fn start_legacy_cleanup(s: &Shared) {
     static STARTED: AtomicBool = AtomicBool::new(false);
     // The settings move before the home and the reconcile read them, and it is quick.
-    legacy_cleanup::run_settings(&s.paths, s.monitor.poll().running());
+    // The old client's settings stay while it runs: it writes them again when it exits.
+    let running =
+        s.monitor.poll().running() || legacy_cleanup::old_client_running(s.table.as_ref());
+    legacy_cleanup::run_settings(&s.paths, running);
     if s.paths.override_root().is_some() || STARTED.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -325,7 +431,7 @@ pub(crate) fn enter_launcher(ui: &App, state: &State) {
         }
     }
     adopt_old_install(&state.borrow());
-    start_legacy_cleanup(&state.borrow());
+    begin_legacy_cleanup(ui, state);
     remove_old_replay_player(&state.borrow());
     {
         let mut s = state.borrow_mut();

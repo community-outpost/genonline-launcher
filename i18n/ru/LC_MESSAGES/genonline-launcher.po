@@ -304,6 +304,18 @@ msgstr "Недоступно"
 msgid "Your mods change game data: online games need the same mods."
 msgstr "Ваши моды меняют данные игры: для сетевой игры нужны те же моды."
 
+#: src/gui/launcher.rs
+msgid "Close it"
+msgstr "Закрыть"
+
+#: src/gui/launcher.rs
+msgid "Not now"
+msgstr "Не сейчас"
+
+#: src/gui/launcher.rs
+msgid "The old Generals Online is still open. Close it to finish the upgrade? A match or replay running in it ends."
+msgstr "Старый Generals Online всё ещё открыт. Закрыть его, чтобы завершить обновление? Идущий в нём матч или повтор будет прерван."
+
 #: src/gui/library_ui.rs
 msgid "A map named “{name}” is already there, with other content."
 msgstr "Карта с именем «{name}» уже есть, но с другим содержимым."

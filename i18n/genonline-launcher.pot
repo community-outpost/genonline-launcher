@@ -301,6 +301,18 @@ msgstr ""
 msgid "Your mods change game data: online games need the same mods."
 msgstr ""
 
+#: src/gui/launcher.rs
+msgid "Close it"
+msgstr ""
+
+#: src/gui/launcher.rs
+msgid "Not now"
+msgstr ""
+
+#: src/gui/launcher.rs
+msgid "The old Generals Online is still open. Close it to finish the upgrade? A match or replay running in it ends."
+msgstr ""
+
 #: src/gui/library_ui.rs
 msgid "A map named “{name}” is already there, with other content."
 msgstr ""
