@@ -510,7 +510,7 @@ dependencies = [
  "regex",
  "rustc-hash 2.1.4",
  "shlex",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -5851,9 +5851,9 @@ checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
 
 [[package]]
 name = "unrar-rs"
-version = "0.16.11"
+version = "0.16.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e152293453b33823c73c2b2b1160bf9e86ae968d9352a4ada3e4c490f745c9f0"
+checksum = "deba75dffc031d405dbcf095ce593a6bbc305dd4f0414a67dcdc1fc152d70695"
 dependencies = [
  "aes",
  "blake2s_simd",
