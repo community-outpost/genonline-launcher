@@ -4,9 +4,8 @@
 //! Retail itself has no `-replay`. The VC6 builds of TheSuperHackers do, and they keep the retail
 //! game logic and write the retail CD exe CRC, so they play the replays of every retail edition in
 //! sync. The `-replay` start does not compare the exe CRC, so Steam and EA App replays play too.
-//! A build the player put in the game folder (`generalsv.exe`, `generalszh.exe`) is preferred;
-//! else the pinned release of `config/tsh-builds.json` is downloaded once from GitHub and checked
-//! by size and SHA-256.
+//! Only the pinned release of `config/tsh-builds.json` is used, never a build in the game folder:
+//! it is downloaded once from GitHub and checked by size and SHA-256.
 
 use crate::{
     game::{detect::Game, legacy_player::Folders},
@@ -73,52 +72,19 @@ pub fn exe_name(game: Game) -> &'static str {
     }
 }
 
-/// Whether `bytes` are a 32-bit exe linked by VC6, the retail compatible builds, that knows
-/// `-replay`. Other builds may compute the game differently and lose sync with retail replays.
-pub fn is_retail_compatible_build(bytes: &[u8]) -> bool {
-    let header = || -> Option<bool> {
-        let pe = u32::from_le_bytes(bytes.get(0x3C..0x40)?.try_into().ok()?) as usize;
-        let signature = bytes.get(pe..pe + 4)?;
-        let machine = u16::from_le_bytes(bytes.get(pe + 4..pe + 6)?.try_into().ok()?);
-        let linker = *bytes.get(pe + 24 + 2)?;
-        Some(signature == b"PE\0\0" && machine == 0x14C && linker == 6)
-    };
-    bytes.starts_with(b"MZ")
-        && header().unwrap_or(false)
-        && bytes.windows(8).any(|window| window == b"-replay\0")
-}
-
-/// The TheSuperHackers build in the retail folder of `game`, when there is a retail compatible one.
-pub fn local_exe(game: Game, retail: &Path) -> Option<PathBuf> {
-    let exe = retail.join(exe_name(game));
-    let bytes = fs::read(&exe).ok()?;
-    is_retail_compatible_build(&bytes).then_some(exe)
-}
-
-/// What plays a retail replay: the player's own build or the pinned release.
+/// What plays a retail replay: the pinned release of its game.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RetailExe {
-    Local(PathBuf),
-    Release(&'static TshBuild),
-}
+pub struct RetailExe(pub &'static TshBuild);
 
 impl RetailExe {
-    /// The local build when there is one, else the pinned release of `game`.
-    pub fn find(game: Game, retail: &Path) -> Option<Self> {
-        local_exe(game, retail)
-            .map(Self::Local)
-            .or_else(|| pinned(game).map(Self::Release))
+    /// The pinned release of `game`.
+    pub fn find(game: Game) -> Option<Self> {
+        pinned(game).map(Self)
     }
 
-    /// How the Replays page names it: the exe file, or `TheSuperHackers <release>`.
+    /// How the Replays page names it: `TheSuperHackers <release>`.
     pub fn label(&self) -> String {
-        match self {
-            Self::Local(exe) => exe
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-            Self::Release(build) => format!("TheSuperHackers {}", build.release),
-        }
+        format!("TheSuperHackers {}", self.0.release)
     }
 }
 
@@ -235,14 +201,10 @@ fn extract(build: &TshBuild, archive: &Path, into: &Path) -> io::Result<()> {
 mod tests {
     use super::*;
 
-    /// A minimal 32-bit PE header with the linker version `linker`.
+    /// Stands in for a game exe.
     fn exe(linker: u8, replay: bool) -> Vec<u8> {
-        let mut bytes = vec![0u8; 0x200];
-        bytes[..2].copy_from_slice(b"MZ");
-        bytes[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
-        bytes[0x80..0x84].copy_from_slice(b"PE\0\0");
-        bytes[0x84..0x86].copy_from_slice(&0x14Cu16.to_le_bytes());
-        bytes[0x80 + 24 + 2] = linker;
+        let mut bytes = b"MZ".to_vec();
+        bytes.push(linker);
         if replay {
             bytes.extend(b"-replay\0");
         }
@@ -250,32 +212,16 @@ mod tests {
     }
 
     #[test]
-    fn only_a_vc6_build_with_replay_plays_retail_replays() {
-        assert!(is_retail_compatible_build(&exe(6, true)));
-        assert!(
-            !is_retail_compatible_build(&exe(14, true)),
-            "a newer compiler"
-        );
-        assert!(
-            !is_retail_compatible_build(&exe(6, false)),
-            "retail has no -replay"
-        );
-        assert!(!is_retail_compatible_build(b"MZ"));
+    fn a_retail_replay_always_plays_in_the_pinned_release() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(local_exe(Game::ZeroHour, dir.path()), None);
+        // A build in the game folder is never used.
         fs::write(dir.path().join("generalszh.exe"), exe(6, true)).unwrap();
-        fs::write(dir.path().join("generalsv.exe"), exe(14, true)).unwrap();
         assert_eq!(
-            RetailExe::find(Game::ZeroHour, dir.path()),
-            Some(RetailExe::Local(dir.path().join("generalszh.exe")))
+            RetailExe::find(Game::ZeroHour),
+            Some(RetailExe(pinned(Game::ZeroHour).unwrap()))
         );
         assert_eq!(
-            RetailExe::find(Game::Generals, dir.path()),
-            Some(RetailExe::Release(pinned(Game::Generals).unwrap())),
-            "a build that is not retail compatible is passed over"
-        );
-        assert_eq!(
-            RetailExe::Release(pinned(Game::ZeroHour).unwrap()).label(),
+            RetailExe::find(Game::ZeroHour).unwrap().label(),
             "TheSuperHackers weekly-2026-12-11"
         );
     }

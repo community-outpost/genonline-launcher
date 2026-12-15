@@ -295,6 +295,7 @@ fn play_retail(ui: &App, state: &State, target: ReplayTarget) {
     let retail = launcher.retail_dir().to_path_buf();
     let game_folder = layout::game_folder(&s.paths, game, layout::Location::AppData, &retail);
     let user_data = library::user_data(s.paths.documents_data(), game);
+    let client_settings = s.paths.client_json();
     let folders = legacy_player::Folders::new(s.paths.local_root());
     let options = launcher.options;
     let monitor = s.monitor.clone();
@@ -313,6 +314,7 @@ fn play_retail(ui: &App, state: &State, target: ReplayTarget) {
                 game_folder: &game_folder,
                 retail: &retail,
                 user_data: &user_data,
+                client_settings: Some(&client_settings),
                 options,
                 fetch: &retail_player::http_fetch,
             },
@@ -418,6 +420,7 @@ fn play_legacy(ui: &App, state: &State, target: ReplayTarget) {
     let retail = launcher.retail_dir().to_path_buf();
     let game_folder = layout::game_folder(&s.paths, game, layout::Location::AppData, &retail);
     let user_data = library::user_data(s.paths.documents_data(), game);
+    let client_settings = s.paths.client_json();
     let folders = legacy_player::Folders::new(s.paths.local_root());
     let patch_file = s.updater.community_patch.file.clone();
     let options = launcher.options;
@@ -440,6 +443,7 @@ fn play_legacy(ui: &App, state: &State, target: ReplayTarget) {
                         game_folder: &game_folder,
                         retail: &retail,
                         user_data: &user_data,
+                        client_settings: Some(&client_settings),
                         patch_file: &patch_file,
                         options,
                     },

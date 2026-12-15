@@ -450,7 +450,7 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
         .then(|| replays::retail_replay_crcs_of(sources.game, &sources.retail))
         .flatten();
     let retail_exe = (!sources.retail.as_os_str().is_empty())
-        .then(|| RetailExe::find(sources.game, &sources.retail))
+        .then(|| RetailExe::find(sources.game))
         .flatten()
         .filter(|_| legacy_player::available());
     let mut thumbnails = HashMap::<String, Option<Thumbnail>>::new();
@@ -830,6 +830,8 @@ pub struct LegacyInputs<'a> {
     pub retail: &'a Path,
     /// The player's real user data folder, whose display settings the sandbox takes.
     pub user_data: &'a Path,
+    /// The new client's `settings.client.json`, for the player's current camera settings.
+    pub client_settings: Option<&'a Path>,
     /// `community_patch.file` of the updater settings.
     pub patch_file: &'a str,
     pub options: LaunchOptions,
@@ -895,6 +897,7 @@ pub fn plan_legacy_replay(
             patch: patch.as_deref(),
             patch_file: inputs.patch_file,
             real_user_data: inputs.user_data,
+            client_settings: inputs.client_settings,
         },
     )?;
     Ok(legacy_player::plan(
@@ -917,6 +920,8 @@ pub struct RetailInputs<'a> {
     pub retail: &'a Path,
     /// The player's real user data folder, whose display settings the sandbox takes.
     pub user_data: &'a Path,
+    /// The new client's `settings.client.json`, for the player's current camera settings.
+    pub client_settings: Option<&'a Path>,
     pub options: LaunchOptions,
     /// Opens the URL of the pinned TheSuperHackers release.
     pub fetch: retail_player::Fetch<'a>,
@@ -943,12 +948,7 @@ pub fn plan_retail_replay(
         _ => None,
     };
     let player = legacy_player::install_player(inputs.folders)?;
-    let exe = match player_exe {
-        RetailExe::Local(exe) => exe.clone(),
-        RetailExe::Release(build) => {
-            retail_player::prepare_release(build, inputs.folders, inputs.fetch)?
-        }
-    };
+    let exe = retail_player::prepare_release(player_exe.0, inputs.folders, inputs.fetch)?;
     let name = legacy_player::prepare_documents(
         inputs.folders,
         &Sandbox {
@@ -958,6 +958,7 @@ pub fn plan_retail_replay(
             patch: None,
             patch_file: "",
             real_user_data: inputs.user_data,
+            client_settings: inputs.client_settings,
         },
     )?;
     let extra: Vec<std::ffi::OsString> = patch
@@ -1468,7 +1469,7 @@ mod tests {
     }
 
     #[test]
-    fn a_retail_replay_plays_in_the_local_tsh_build_with_its_patch_as_mod() {
+    fn a_retail_replay_plays_in_the_pinned_tsh_release_with_its_patch_as_mod() {
         use crate::inicheck::big;
         let dir = tempfile::tempdir().unwrap();
         let (root, retail) = (dir.path().join("zerohour"), dir.path().join("retail"));
@@ -1483,15 +1484,6 @@ mod tests {
         for script in ["SkirmishScripts.scb", "MultiplayerScripts.scb"] {
             write(retail.join("Data").join("Scripts").join(script), b"script");
         }
-        // A VC6 build that knows -replay, as TheSuperHackers ship it.
-        let mut exe = vec![0u8; 0x200];
-        exe[..2].copy_from_slice(b"MZ");
-        exe[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
-        exe[0x80..0x84].copy_from_slice(b"PE\0\0");
-        exe[0x84..0x86].copy_from_slice(&0x14Cu16.to_le_bytes());
-        exe[0x80 + 26] = 6;
-        exe.extend(b"-replay\0");
-        write(retail.join("generalszh.exe"), &exe);
         let patch = root
             .join("versions")
             .join("community_patch@1.0.1")
@@ -1535,18 +1527,58 @@ mod tests {
             assert_eq!(row(patched).note, "Recorded with Zero Hour 1.04");
             return;
         }
-        let local = RetailExe::Local(retail.join("generalszh.exe"));
         let unknown = row(patched ^ 1);
         assert!(unknown.playable);
-        assert_eq!(unknown.note, "Plays with generalszh.exe and its own data");
+        assert_eq!(
+            unknown.note,
+            "Plays with TheSuperHackers weekly-2026-12-11 and its own data"
+        );
         let known = row(patched);
-        assert_eq!(known.note, "Plays with generalszh.exe");
-        let target = known.replay.unwrap();
-        assert_eq!(target.retail, Some(local));
+        assert_eq!(known.note, "Plays with TheSuperHackers weekly-2026-12-11");
+        let mut target = known.replay.unwrap();
+        assert_eq!(
+            target.retail,
+            Some(RetailExe(retail_player::pinned(Game::ZeroHour).unwrap()))
+        );
         assert_eq!(target.data, Some(DataSet::CommunityPatch("1.0.1".into())));
+        // A stand-in release, as GitHub serves the pinned one.
+        let game_exe = b"MZ game".to_vec();
+        let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+        for (name, bytes) in [
+            ("generalszh.exe", game_exe.as_slice()),
+            ("DebugWindow.dll", b"dll"),
+            ("ParticleEditor.dll", b"dll"),
+        ] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            io::Write::write_all(&mut zip, bytes).unwrap();
+        }
+        let archive = zip.finish().unwrap().into_inner();
+        let release: &'static retail_player::TshBuild =
+            Box::leak(Box::new(retail_player::TshBuild {
+                game: "zerohour".into(),
+                release: "weekly-test".into(),
+                archive: "weekly-test/generalszh.zip".into(),
+                archive_size: archive.len() as u64,
+                archive_sha256: crate::platform::fsutil::sha256_hex_upper(&archive),
+                exe: "generalszh.exe".into(),
+                exe_sha256: crate::platform::fsutil::sha256_hex_upper(&game_exe),
+            }));
+        target.retail = Some(RetailExe(release));
+        // The player's own options and current camera settings go into the sandbox.
+        write(
+            sources.user_data.join("Options.ini"),
+            b"Resolution = 800 600\n",
+        );
+        let client_settings = dir.path().join("settings.client.json");
+        write(
+            client_settings.clone(),
+            br#"{"camera":{"min_height":250},"render":{"fps_limit":144}}"#,
+        );
         let folders = Folders::new(&dir.path().join("local"));
-        let refuse = |_: &str| -> io::Result<Box<dyn io::Read>> {
-            panic!("a local build downloads nothing")
+        let refuse = |url: &str| -> io::Result<Box<dyn io::Read>> {
+            assert!(url.ends_with("weekly-test/generalszh.zip"), "{url}");
+            Ok(Box::new(io::Cursor::new(archive.clone())))
         };
         let plan = plan_retail_replay(
             &target,
@@ -1556,6 +1588,7 @@ mod tests {
                 game_folder: &root,
                 retail: &retail,
                 user_data: &sources.user_data,
+                client_settings: Some(&client_settings),
                 options: LaunchOptions {
                     windowed: true,
                     width: 1280,
@@ -1570,11 +1603,39 @@ mod tests {
             .iter()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect();
-        assert_eq!(args[1], retail.join("generalszh.exe").to_string_lossy());
+        let exe = folders
+            .client("tsh-zerohour@weekly-test")
+            .join("generalszh.exe");
+        assert_eq!(
+            args[1],
+            exe.to_string_lossy(),
+            "never the game folder's exe"
+        );
         let at = args.iter().position(|arg| arg == "-replay").unwrap();
         assert_eq!(args[at + 1], "a.rep");
         let at = args.iter().position(|arg| arg == "-mod").unwrap();
         assert_eq!(args[at + 1], patch.to_string_lossy());
+        for name in [
+            "Options.ini",
+            "Options_Instance02.ini",
+            "Options_Instance16.ini",
+        ] {
+            assert_eq!(
+                fs::read(folders.user_data().join(name)).unwrap(),
+                b"Resolution = 800 600\n",
+                "{name}"
+            );
+        }
+        let legacy: serde_json::Value = serde_json::from_slice(
+            &fs::read(
+                folders
+                    .user_data()
+                    .join(r"GeneralsOnlineData\settings.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(legacy["camera"]["min_height"], 250);
         assert!(folders.user_data().join("Replays").join("a.rep").is_file());
     }
 

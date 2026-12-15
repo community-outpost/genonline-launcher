@@ -302,6 +302,9 @@ pub struct Sandbox<'a> {
     /// The player's real user data folder, of which only the display settings of
     /// `GeneralsOnlineData\settings.json` are read.
     pub real_user_data: &'a Path,
+    /// The new client's `settings.client.json`, whose camera, frame rate and chat settings are the
+    /// player's current ones.
+    pub client_settings: Option<&'a Path>,
 }
 
 /// The `settings.json` of the sandbox: the camera, render and interface settings of the player's
@@ -368,10 +371,78 @@ pub fn prepare_documents(folders: &Folders, sandbox: &Sandbox<'_>) -> io::Result
     if let Some(parent) = settings.parent() {
         fs::create_dir_all(parent)?;
     }
-    sandbox_settings(sandbox.real_user_data, sandbox.patch.is_some())
-        .save(&settings)
-        .map_err(io::Error::other)?;
+    let mut legacy: serde_json::Value = serde_json::from_str(
+        &sandbox_settings(sandbox.real_user_data, sandbox.patch.is_some()).to_pretty_json(),
+    )
+    .map_err(io::Error::other)?;
+    if let Some(client) = sandbox
+        .client_settings
+        .and_then(|path| fs::read(path).ok())
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+    {
+        take_client_settings(&mut legacy, &client);
+    }
+    let text = serde_json::to_string_pretty(&legacy).map_err(io::Error::other)?;
+    fsutil::atomic_write(&settings, text.as_bytes())?;
+    copy_options(sandbox.real_user_data, &data)?;
     Ok(name.to_owned())
+}
+
+/// The settings of the new client that an old client reads under the same names.
+const CLIENT_SETTINGS: [&[&str]; 4] = [
+    &["camera", "min_height"],
+    &["camera", "max_height_only_when_lobby_host"],
+    &["render", "limit_framerate"],
+    &["chat", "duration_seconds_until_fade_out"],
+];
+
+/// Puts the player's current values of [`CLIENT_SETTINGS`] into an old client's settings.
+fn take_client_settings(legacy: &mut serde_json::Value, client: &serde_json::Value) {
+    for keys in CLIENT_SETTINGS {
+        let Some(value) = keys.iter().try_fold(client, |node, key| node.get(key)) else {
+            continue;
+        };
+        let (last, parents) = keys.split_last().expect("a key path is never empty");
+        let mut node = &mut *legacy;
+        for key in parents {
+            if !node.get(key).is_some_and(serde_json::Value::is_object) {
+                node[*key] = serde_json::json!({});
+            }
+            node = &mut node[*key];
+        }
+        node[*last] = value.clone();
+    }
+}
+
+/// The game options files a replay client may read: `Options.ini` for a first instance, and
+/// `Options_InstanceNN.ini` for later ones, which every `-replay` start is, since it skips the
+/// first instance so the player's own game can run beside it.
+const OPTIONS_FILES: std::ops::RangeInclusive<u32> = 1..=16;
+
+fn options_file(instance: u32) -> String {
+    if instance == 1 {
+        "Options.ini".to_owned()
+    } else {
+        format!("Options_Instance{instance:02}.ini")
+    }
+}
+
+/// Gives the sandbox the player's own game options (resolution, graphics, volumes, scrolling):
+/// their `Options.ini`, read only, under the name of every instance. Without one the client uses
+/// its defaults, so no options of an earlier replay stay.
+fn copy_options(real_user_data: &Path, data: &Path) -> io::Result<()> {
+    let options = fs::read(real_user_data.join("Options.ini")).ok();
+    for instance in OPTIONS_FILES {
+        let target = data.join(options_file(instance));
+        match &options {
+            Some(options) => fsutil::atomic_write(&target, options)?,
+            None => match fs::remove_file(&target) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => {}
+            },
+        }
+    }
+    Ok(())
 }
 
 /// The start of a legacy client through the player: the hook, the client, the retail folder and
@@ -551,6 +622,7 @@ mod tests {
             patch,
             patch_file: file,
             real_user_data: &real,
+            client_settings: None,
         };
         let name = prepare_documents(&folders, &sandbox(Some(&patch))).unwrap();
         assert_eq!(name, "Last Replay.rep");
@@ -604,6 +676,7 @@ mod tests {
             patch,
             patch_file: PATCH_FILE,
             real_user_data: &real,
+            client_settings: None,
         };
 
         prepare_documents(&folders, &sandbox(Some(&patch))).unwrap();
