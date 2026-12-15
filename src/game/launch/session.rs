@@ -379,6 +379,8 @@ mod tests {
         for (bootstrapper, game) in [
             ("eac_launch_genonline", "genonline_zerohour"),
             ("genonline_zerohour_protected", "genonline_zerohour"),
+            // The legacy player starts an old client, whose window is the game's.
+            ("legacy_player", "GeneralsOnlineZH_60"),
         ] {
             let windows = Arc::new(Mutex::new(Vec::new()));
             let table = WindowTable {
