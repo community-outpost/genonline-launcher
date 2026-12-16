@@ -130,3 +130,8 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# accesskit_windows 0.35.3 with one fix: an event UI Automation refuses is dropped instead of
+# panicking (third_party/accesskit_windows/PATCHED.md). Remove once a release handles it.
+[patch.crates-io]
+accesskit_windows = { path = "third_party/accesskit_windows" }
