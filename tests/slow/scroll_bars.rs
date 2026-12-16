@@ -103,10 +103,11 @@ fn check(
     } else {
         area.x + area.w - bar.x - bar.w
     };
-    // The bar sits 2 px from the outer edge of its strip (ui/components/scrollbar.slint).
-    if (gap - 2.).abs() > TOLERANCE || bar.y < area.y + 4. - TOLERANCE {
+    // The 10 px bar centres under the 18 px arrows at the outer edge of its strip, 4 px in
+    // (ui/components/scrollbar.slint).
+    if (gap - 4.).abs() > TOLERANCE || bar.y < area.y + 4. - TOLERANCE {
         problems.push(format!(
-            "{name}: the bar {bar:?} is not 2 px inside {area:?}"
+            "{name}: the bar {bar:?} is not 4 px inside {area:?}"
         ));
     }
     if bar.x < 0. || bar.x + bar.w > width {
@@ -221,7 +222,7 @@ fn every_scroll_bar_sits_inside_its_area_and_clear_of_its_content() {
             look(
                 "Library",
                 "LibraryView::list",
-                (32. - 24., 160. - 68.),
+                (32. - 26., 160. - 68.),
                 &|app| {
                     app.global::<About>().set_viewing(-1);
                     app.set_launcher_view(2);
