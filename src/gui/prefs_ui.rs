@@ -10,7 +10,11 @@ use super::{
 use crate::{App, PrefValues, Prefs};
 use genonline_launcher::{
     game::launch,
-    platform::{display, log},
+    platform::{
+        display::Display,
+        log,
+        profile::{Active, Profile},
+    },
     pref_values,
     settings::{
         json::LauncherSettingsFile,
@@ -143,10 +147,13 @@ fn load(s: &mut Shared) -> bool {
     let facts = s
         .prefs
         .display
-        .get_or_insert_with(|| DisplayFacts {
-            native: display::native_resolution(),
-            refresh_rate: display::refresh_rate(),
-            supported: display::supported_resolutions(),
+        .get_or_insert_with(|| {
+            let display = Active::display();
+            DisplayFacts {
+                native: display.native_resolution(),
+                refresh_rate: display.refresh_rate(),
+                supported: display.supported_resolutions(),
+            }
         })
         .clone();
     let (model, problems) = load_from_files(&files(s), launch, &facts);

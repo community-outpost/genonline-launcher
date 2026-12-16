@@ -66,10 +66,12 @@ fn resolve_options(
 /// The saved resolution made one the primary display offers.
 #[cfg(not(test))]
 fn fit_resolution(wanted: Option<(i32, i32)>) -> (i32, i32) {
+    use display::Display;
+    let screen = profile::Active::display();
     display::usable_resolution(
         wanted,
-        &display::supported_resolutions(),
-        display::native_resolution(),
+        &screen.supported_resolutions(),
+        screen.native_resolution(),
     )
 }
 

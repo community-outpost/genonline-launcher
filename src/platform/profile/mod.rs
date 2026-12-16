@@ -15,6 +15,7 @@ use crate::platform::{
     binary_translation::{BinaryTranslation, NullBinaryTranslation},
     client_feed::ClientFeed,
     client_runtime::{ClientRuntime, NullClientRuntime},
+    display::{Display, NullDisplay},
     execute_permission::{ExecutePermission, NullExecutePermission},
     exemeta::{ExeMeta, NullExeMeta},
     file_drop::{DropHandler, FileDrop, NullFileDrop},
@@ -59,6 +60,10 @@ pub trait Profile {
 
     fn client_runtime() -> impl ClientRuntime {
         NullClientRuntime
+    }
+
+    fn display() -> impl Display {
+        NullDisplay
     }
 
     fn execute_permission() -> impl ExecutePermission {

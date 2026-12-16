@@ -2,53 +2,21 @@
 //! (the fallback for `-xres`/`-yres` when nothing is saved) and the supported list of the
 //! Options > Display resolution select.
 
+mod null;
+
+pub use null::NullDisplay;
+
 pub const FALLBACK: (i32, i32) = (1920, 1080);
 
-/// Returns the current mode of the primary display, or `FALLBACK` when Windows reports none.
-#[cfg(windows)]
-pub fn native_resolution() -> (i32, i32) {
-    use windows_sys::Win32::Graphics::Gdi::{DEVMODEA, EnumDisplaySettingsA};
-    const ENUM_CURRENT_SETTINGS: u32 = u32::MAX;
-    // SAFETY: `mode` is zero-initialised plain data with `dmSize` set as the API requires, and
-    // a null device name selects the primary display.
-    unsafe {
-        let mut mode: DEVMODEA = std::mem::zeroed();
-        mode.dmSize = std::mem::size_of::<DEVMODEA>() as u16;
-        if EnumDisplaySettingsA(std::ptr::null(), ENUM_CURRENT_SETTINGS, &mut mode) != 0
-            && mode.dmPelsWidth > 0
-            && mode.dmPelsHeight > 0
-        {
-            return (mode.dmPelsWidth as i32, mode.dmPelsHeight as i32);
-        }
-    }
-    FALLBACK
-}
+pub trait Display {
+    /// Returns the current mode of the primary display, or `FALLBACK` when the system reports none.
+    fn native_resolution(&self) -> (i32, i32);
 
-#[cfg(not(windows))]
-pub fn native_resolution() -> (i32, i32) {
-    FALLBACK
-}
+    /// The primary display's refresh rate in Hz, or 0 when the system reports none.
+    fn refresh_rate(&self) -> u32;
 
-/// The primary display's refresh rate in Hz, or 0 when Windows reports none.
-#[cfg(windows)]
-pub fn refresh_rate() -> u32 {
-    use windows_sys::Win32::Graphics::Gdi::{DEVMODEA, EnumDisplaySettingsA};
-    const ENUM_CURRENT_SETTINGS: u32 = u32::MAX;
-    // SAFETY: `mode` is zero-initialised plain data with `dmSize` set as the API requires, and
-    // a null device name selects the primary display.
-    unsafe {
-        let mut mode: DEVMODEA = std::mem::zeroed();
-        mode.dmSize = std::mem::size_of::<DEVMODEA>() as u16;
-        if EnumDisplaySettingsA(std::ptr::null(), ENUM_CURRENT_SETTINGS, &mut mode) != 0 {
-            return mode.dmDisplayFrequency;
-        }
-    }
-    0
-}
-
-#[cfg(not(windows))]
-pub fn refresh_rate() -> u32 {
-    0
+    /// The modes of the primary display, through [`normalize_resolutions`].
+    fn supported_resolutions(&self) -> Vec<(i32, i32)>;
 }
 
 /// The smallest resolution the game offers in its options.
@@ -100,34 +68,14 @@ pub fn usable_resolution(
     }
 }
 
-#[cfg(windows)]
-pub fn supported_resolutions() -> Vec<(i32, i32)> {
-    use windows_sys::Win32::Graphics::Gdi::{DEVMODEA, EnumDisplaySettingsA};
-    let mut modes = Vec::new();
-    // SAFETY: `mode` is zero-initialised plain data with `dmSize` set as the API requires, and
-    // a null device name selects the primary display.
-    unsafe {
-        let mut mode: DEVMODEA = std::mem::zeroed();
-        mode.dmSize = std::mem::size_of::<DEVMODEA>() as u16;
-        let mut index = 0;
-        while EnumDisplaySettingsA(std::ptr::null(), index, &mut mode) != 0 {
-            modes.push((mode.dmPelsWidth as i32, mode.dmPelsHeight as i32));
-            index += 1;
-        }
-    }
-    normalize_resolutions(modes)
-}
-
-#[cfg(not(windows))]
-pub fn supported_resolutions() -> Vec<(i32, i32)> {
-    Vec::new()
-}
-
 #[cfg(test)]
 mod tests {
+    use super::Display;
+    use crate::platform::profile::{Active, Profile};
+
     #[test]
     fn native_resolution_is_positive() {
-        let (w, h) = super::native_resolution();
+        let (w, h) = Active::display().native_resolution();
         assert!(w > 0 && h > 0);
     }
 
@@ -205,7 +153,7 @@ mod tests {
 
     #[test]
     fn enumerating_the_display_never_panics_and_is_well_formed() {
-        let list = super::supported_resolutions();
+        let list = Active::display().supported_resolutions();
         assert!(list.windows(2).all(|pair| pair[0] > pair[1]));
         assert!(list.iter().all(|&(w, h)| w >= 800 && h >= 600));
     }

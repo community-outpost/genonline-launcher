@@ -119,13 +119,21 @@ windows-sys = { version = "0.101", features = [
 libc = "0.2"
 # FSEvents, the macOS backend of notify, is one of its default features.
 notify = { version = "9", default-features = false, features = ["macos_fsevent"] }
-# The Info.plist of a client program (src/platform/exemeta/bundle_info.rs).
+# The Info.plist of a client program (src/platform/exemeta/bundle_info.rs) and the list of the
+# display modes (src/platform/display/core_graphics.rs).
 objc2-core-foundation = { version = "0.3", default-features = false, features = [
     "std",
+    "CFArray",
     "CFBundle",
     "CFDictionary",
+    "CFNumber",
     "CFString",
     "CFURL",
+] }
+# The display modes (src/platform/display/core_graphics.rs).
+objc2-core-graphics = { version = "0.3", default-features = false, features = [
+    "std",
+    "CGDirectDisplay",
 ] }
 objc2-foundation = { version = "0.3", default-features = false, features = [
     "std",
