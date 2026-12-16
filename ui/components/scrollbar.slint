@@ -1,10 +1,10 @@
 import { Theme } from "../theme.slint";
 import { Locale } from "../locale.slint";
 
-// Scroll areas reserve this strip at their end edge. The 10 px bar sits at its outer side, 12 px
-// clear of the content.
+// Scroll areas reserve this strip at their end edge: the 10 px bar centres under the 18 px arrows
+// at its outer side, 4 px in, and stays 12 px clear of the content (4 + 10 + 12).
 export global Scrolling {
-    out property <length> strip: 24px;
+    out property <length> strip: 26px;
 }
 
 // An arrow at one end of the bar: a click scrolls a step, and holding it keeps scrolling. It is a

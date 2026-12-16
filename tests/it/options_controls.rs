@@ -178,15 +178,15 @@ fn options_controls_report_edits() {
     // Social: a check box reports the new value and does not flip itself.
     log.borrow_mut().clear();
     open(&app, 3, &model());
-    // "In game" column of "Friend comes online" (checked by default).
-    click(&app, 992., 327.);
+    // "In game" column of "Friend comes online" (checked by default), clicked at its centre.
+    click(&app, 982., 327.);
     assert_eq!(
         *log.borrow(),
         ["check FriendOnlineInGame=false"],
         "{:?}",
         log.borrow()
     );
-    click(&app, 992., 327.);
+    click(&app, 982., 327.);
     assert_eq!(
         log.borrow().last().map(String::as_str),
         Some("check FriendOnlineInGame=false"),

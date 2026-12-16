@@ -481,15 +481,16 @@ impl selfupdate::ReplaceSystem for NoSystem {
 }
 
 #[test]
-fn a_staged_copy_never_replaces_an_installed_launcher_of_its_own_version_or_newer() {
-    // A staged copy started by hand (or left over) must not downgrade the launcher: the built
-    // launcher stands in for an installed one of exactly the running version.
+fn a_staged_copy_never_replaces_the_very_same_launcher() {
+    // A staged copy started by hand (or left over) must not reinstall the launcher it already is:
+    // the built launcher stands in for an installed one of exactly the running version and bytes.
+    // A newer installed launcher is refused too (`refuses` in src/updater/selfupdate.rs).
     let dir = tempfile::tempdir().unwrap();
     let paths = AppPaths::with_data_dir(dir.path());
     std::fs::create_dir_all(paths.local_root()).unwrap();
     let installed = setup_bytes();
     std::fs::write(paths.installed_exe(), &installed).unwrap();
-    let staged = selfupdate::stage(&paths, selfupdate::running_version(), b"staged").unwrap();
+    let staged = selfupdate::stage(&paths, selfupdate::running_version(), &installed).unwrap();
     let args = selfupdate::ReplaceArgs {
         parent_pid: 1,
         data_dir: Some(dir.path().to_path_buf()),
@@ -499,4 +500,24 @@ fn a_staged_copy_never_replaces_an_installed_launcher_of_its_own_version_or_newe
     let result = selfupdate::take_last_result(&paths).unwrap();
     assert!(!result.ok);
     assert!(result.message.unwrap().contains("already version"));
+}
+
+#[test]
+fn a_staged_copy_replaces_another_build_of_its_own_version() {
+    // A rebuilt copy of the running version, which the player chose to install at start-up,
+    // replaces the installed launcher.
+    let dir = tempfile::tempdir().unwrap();
+    let paths = AppPaths::with_data_dir(dir.path());
+    std::fs::create_dir_all(paths.local_root()).unwrap();
+    let installed = setup_bytes();
+    std::fs::write(paths.installed_exe(), &installed).unwrap();
+    let mut rebuilt = installed.clone();
+    rebuilt.extend_from_slice(b"another build");
+    let staged = selfupdate::stage(&paths, selfupdate::running_version(), &rebuilt).unwrap();
+    let args = selfupdate::ReplaceArgs {
+        parent_pid: 1,
+        data_dir: Some(dir.path().to_path_buf()),
+    };
+    assert_eq!(selfupdate::replace(&args, &paths, &staged, &NoSystem), 0);
+    assert_eq!(std::fs::read(paths.installed_exe()).unwrap(), rebuilt);
 }
