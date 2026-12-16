@@ -70,6 +70,26 @@ const DATA_FOLDERS: [&str; 3] = [
     "GeneralsOnline",
 ];
 const OLD_SETTINGS_FILES: [&str; 3] = ["settings.json", "credentials.json", "GeneralsOnline.log"];
+/// What the old client's in-game updater downloaded into its settings folder (the setup of the new
+/// launcher), which keeps that folder from ever being empty.
+const OLD_SETTINGS_FOLDERS: [&str; 1] = ["Update"];
+
+/// Whether a running process (name without `.exe`) is the old client: its launcher
+/// `GeneralsOnline`, its game `GeneralsOnlineZH` or `GeneralsOnlineZH_60`, or its Easy
+/// Anti-Cheat bootstrapper. While one runs, its files are in use and it writes its log again on
+/// exit, so the cleanup waits for a later start.
+pub fn is_old_client_process(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with("generalsonline") || lower == "eac_launchgeneralsonline"
+}
+
+/// Whether an old client runs. A process list that cannot be read counts as running.
+pub fn old_client_running(table: &dyn crate::game::launch::ProcessTable) -> bool {
+    table.processes().map_or(true, |all| {
+        all.iter()
+            .any(|process| is_old_client_process(&process.name))
+    })
+}
 /// The settings.json keys that carry over to settings.client.json under the same name.
 const CARRIED_SETTINGS: [&[&str]; 5] = [
     &["camera", "min_height"],
@@ -127,6 +147,9 @@ enum Step {
     Link,
     /// The folder access prompt was shown, whatever the answer.
     Grant,
+    /// The settings folder once more, after [`Step::Settings`] ran: an old client that still ran
+    /// then wrote its log again, and the updater's download was not removed at all before.
+    Leftovers,
 }
 
 impl Step {
@@ -142,6 +165,7 @@ impl Step {
             Step::Screenshots => "screenshots",
             Step::Link => "link",
             Step::Grant => "grant",
+            Step::Leftovers => "leftovers",
         }
     }
 }
@@ -212,6 +236,8 @@ pub trait Machine {
     /// Runs the elevated helper's folder access job for `game`, which gives the Users group
     /// Modify on the game folder Windows recorded at install.
     fn grant_folder_access(&self, game: Game) -> Result<(), String>;
+    /// Whether the old client runs ([`old_client_running`]).
+    fn old_client_running(&self) -> bool;
 }
 
 /// The game folders the cleanup works in. A game without a folder is left for a later run.
@@ -223,6 +249,13 @@ pub struct Folders<'a> {
 
 /// Runs every step that is not recorded as done and records the ones that finish.
 pub fn run(paths: &AppPaths, folders: Folders<'_>, machine: &dyn Machine) {
+    if machine.old_client_running() {
+        log::info(
+            AREA,
+            "The old client runs, so its files stay until the next start",
+        );
+        return;
+    }
     let record_path = paths.cleanup_record();
     let mut record = Record::load(&record_path);
     let record = &mut record;
@@ -304,6 +337,13 @@ pub fn run_settings(paths: &AppPaths, game_running: bool) {
             }
             remove_old_settings(&folder)
         });
+        // Only after the settings step, so its moves and carry-over always come first.
+        if record.is_done(game, Step::Settings) {
+            let folder = game_paths.game_data_dir();
+            attempt(record, &record_path, game, Step::Leftovers, &mut || {
+                remove_old_settings(&folder)
+            });
+        }
         attempt(record, &record_path, game, Step::OptionsIni, &mut || {
             migrate_options_ini(&game_paths.options_ini(), &client)
         });
@@ -437,10 +477,11 @@ fn carry_settings(folder: &Path, client: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Removes the old client's settings files and the folder when nothing else is left in it.
+/// Removes the old client's settings files, its updater's downloads, and the folder when nothing
+/// else is left in it.
 fn remove_old_settings(folder: &Path) -> Result<(), String> {
     let mut failed = Vec::new();
-    for name in OLD_SETTINGS_FILES {
+    for name in OLD_SETTINGS_FILES.into_iter().chain(OLD_SETTINGS_FOLDERS) {
         if let Err(error) = remove_entry(&folder.join(name)) {
             failed.push(format!("{name}: {error}"));
         }
@@ -791,6 +832,7 @@ mod tests {
         writable: Mutex<bool>,
         grant_works: bool,
         grants: Mutex<Vec<Game>>,
+        old_client: Mutex<bool>,
     }
 
     impl Fake {
@@ -802,6 +844,7 @@ mod tests {
                 writable: Mutex::new(true),
                 grant_works: true,
                 grants: Mutex::default(),
+                old_client: Mutex::new(false),
             }
         }
 
@@ -836,6 +879,10 @@ mod tests {
 
         fn can_write(&self, _folder: &Path) -> bool {
             *self.writable.lock().unwrap()
+        }
+
+        fn old_client_running(&self) -> bool {
+            *self.old_client.lock().unwrap()
         }
 
         fn grant_folder_access(&self, game: Game) -> Result<(), String> {
@@ -1230,6 +1277,64 @@ mod tests {
             fs::read_to_string(&options).unwrap(),
             "; keep\r\nMusicVolume = 70\r\n"
         );
+    }
+
+    #[test]
+    fn the_updater_download_no_longer_keeps_the_settings_folder() {
+        let (_dir, paths, _game) = sandbox();
+        let data = paths.game_data_dir();
+        put(&data.join("Update").join("genonline_setup.exe"), "setup");
+        run_settings(&paths, false);
+        assert!(
+            !data.exists(),
+            "the updater's download no longer keeps the folder"
+        );
+        // Both steps ran in that start, so a log written later stays: every step runs once.
+        put(&data.join("GeneralsOnline.log"), "later");
+        run_settings(&paths, false);
+        assert!(data.exists());
+    }
+
+    #[test]
+    fn an_install_that_finished_the_settings_step_before_clears_its_leftovers() {
+        let (_dir, paths, _game) = sandbox();
+        let data = paths.game_data_dir();
+        put(
+            &paths.cleanup_record(),
+            r#"{"done":{"zero_hour":["preferences","settings","options_ini"]}}"#,
+        );
+        put(&data.join("GeneralsOnline.log"), "log");
+        put(&data.join("Update").join("genonline_setup.exe"), "setup");
+        run_settings(&paths, false);
+        assert!(!data.exists());
+    }
+
+    #[test]
+    fn nothing_is_cleaned_while_the_old_client_runs() {
+        let (_dir, paths, game) = sandbox();
+        put(&game.join("GeneralsOnline.exe"), "old launcher");
+        let fake = Fake::new(0);
+        *fake.old_client.lock().unwrap() = true;
+        run(
+            &paths,
+            Folders {
+                zero_hour: Some(&game),
+                generals: None,
+            },
+            &fake,
+        );
+        assert!(game.join("GeneralsOnline.exe").exists());
+        assert!(!paths.cleanup_record().exists(), "no step is recorded");
+        for (name, old) in [
+            ("GeneralsOnlineZH_60", true),
+            ("GeneralsOnlineZH", true),
+            ("GeneralsOnline", true),
+            ("EAC_LaunchGeneralsOnline", true),
+            ("genonline_zerohour", false),
+            ("generals", false),
+        ] {
+            assert_eq!(is_old_client_process(name), old, "{name}");
+        }
     }
 
     #[test]

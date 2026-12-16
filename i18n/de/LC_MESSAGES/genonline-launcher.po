@@ -302,6 +302,18 @@ msgstr "Nicht verfügbar"
 msgid "Your mods change game data: online games need the same mods."
 msgstr "Deine Mods ändern Spieldaten: Online-Spiele brauchen dieselben Mods."
 
+#: src/gui/launcher.rs
+msgid "Close it"
+msgstr "Schließen"
+
+#: src/gui/launcher.rs
+msgid "Not now"
+msgstr "Nicht jetzt"
+
+#: src/gui/launcher.rs
+msgid "The old Generals Online is still open. Close it to finish the upgrade? A match or replay running in it ends."
+msgstr "Das alte Generals Online ist noch geöffnet. Schließen, um das Upgrade abzuschließen? Ein laufendes Match oder Replay darin wird beendet."
+
 #: src/gui/library_ui.rs
 msgid "A map named “{name}” is already there, with other content."
 msgstr "Eine Karte namens „{name}“ ist schon da, mit anderem Inhalt."
