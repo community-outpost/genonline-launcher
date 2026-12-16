@@ -16,6 +16,7 @@ use genonline_launcher::{
     },
     game::{launch::SystemSpawner, layout},
     platform::{log, shell},
+    settings::client,
     text, tr,
 };
 use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
@@ -228,6 +229,7 @@ fn play(ui: &App, state: &State, index: i32) {
             &target,
             &game_folder,
             retail,
+            client::read_data_include(&s.paths.client_json()).as_deref(),
             launcher.options,
         )
         .and_then(|plan| s.monitor.launch(&plan, &SystemSpawner, launcher.game))

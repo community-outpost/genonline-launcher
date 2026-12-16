@@ -55,7 +55,12 @@ pub struct Scan {
     pub read_only: Vec<PathBuf>,
 }
 
-fn load_archive(game: Reference, kind: SourceKind, path: &Path, label: String) -> Source {
+pub(crate) fn load_archive(
+    game: Reference,
+    kind: SourceKind,
+    path: &Path,
+    label: String,
+) -> Source {
     let base_lower = base_name(&path.to_string_lossy()).to_ascii_lowercase();
     let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     let mut src = Source {

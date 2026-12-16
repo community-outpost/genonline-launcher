@@ -3,7 +3,7 @@
 //! [`legacy_clients`] lists the legacy builds that a replay can name, from `config/legacy-clients.json`.
 
 use serde::{Deserialize, Serialize};
-use std::{fs, io::Read, path::Path, sync::OnceLock};
+use std::{borrow::Cow, fs, io::Read, path::Path, sync::OnceLock};
 
 /// The first bytes of a retail-format replay file.
 const MAGIC: &[u8] = b"GENREP";
@@ -486,12 +486,18 @@ pub fn player_for<'a>(header: &ReplayHeader, published: &'a [PublishedClient]) -
 }
 
 /// The game data a replay ran with, named by its INI CRC.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DataSet {
     /// The retail INI files and no community patch.
     Retail,
     /// Zero Hour with the community patch of this version.
-    CommunityPatch(&'static str),
+    CommunityPatch(Cow<'static, str>),
+}
+
+impl DataSet {
+    const fn patch(version: &'static str) -> Self {
+        Self::CommunityPatch(Cow::Borrowed(version))
+    }
 }
 
 /// Which `XferCRC` wrote an INI CRC: the legacy client and retail swap its bytes, the new clients
@@ -503,38 +509,20 @@ pub enum CrcKind {
 }
 
 /// The INI CRC of each data set, recomputed from the files with `inicheck` (the
-/// `ini_crcs_of_the_replay_data_sets` test) and, where marked, matched by a recorded replay.
+/// `ini_crcs_of_the_replay_data_sets` test) and, where marked, matched by a recorded replay. A client whose
+/// baseline pack holds INI files the CRC reads (since 2026.12) records another value, which the launcher
+/// computes from the installed files (`library::InstalledData`).
 const DATA_SETS: [(crate::game::detect::Game, CrcKind, u32, DataSet); 8] = {
     use crate::game::detect::Game::{Generals, ZeroHour};
     use CrcKind::{GenOnline, Retail};
     [
         (ZeroHour, Retail, 0xFEAA_E3F3, DataSet::Retail), // Matched by a recorded replay.
-        (
-            ZeroHour,
-            Retail,
-            0xCF56_8FE6,
-            DataSet::CommunityPatch("1.0.0"),
-        ), // Matched by a recorded replay.
-        (
-            ZeroHour,
-            Retail,
-            0x81FB_5632,
-            DataSet::CommunityPatch("1.0.1"),
-        ), // Matched by a recorded replay.
+        (ZeroHour, Retail, 0xCF56_8FE6, DataSet::patch("1.0.0")), // Matched by a recorded replay.
+        (ZeroHour, Retail, 0x81FB_5632, DataSet::patch("1.0.1")), // Matched by a recorded replay.
         (Generals, Retail, 0x98FA_8CC7, DataSet::Retail),
         (ZeroHour, GenOnline, 0xDDF3_1B10, DataSet::Retail), // Matched by a recorded replay.
-        (
-            ZeroHour,
-            GenOnline,
-            0xE212_5B44,
-            DataSet::CommunityPatch("1.0.0"),
-        ),
-        (
-            ZeroHour,
-            GenOnline,
-            0x9769_B2B3,
-            DataSet::CommunityPatch("1.0.1"),
-        ),
+        (ZeroHour, GenOnline, 0xE212_5B44, DataSet::patch("1.0.0")),
+        (ZeroHour, GenOnline, 0x9769_B2B3, DataSet::patch("1.0.1")),
         (Generals, GenOnline, 0xB546_7F64, DataSet::Retail),
     ]
 };
@@ -548,7 +536,21 @@ pub fn data_set_for(
     DATA_SETS
         .iter()
         .find(|(g, k, crc, _)| *g == game && *k == kind && *crc == ini_crc)
-        .map(|(_, _, _, set)| *set)
+        .map(|(_, _, _, set)| set.clone())
+}
+
+/// [`data_set_for`] in the byte order of `kind` first, then in the other one: a client that also plays
+/// retail replays does not tell which of the two recorded this one.
+pub fn data_set_of_either_kind(
+    game: crate::game::detect::Game,
+    kind: CrcKind,
+    ini_crc: u32,
+) -> Option<DataSet> {
+    let other = match kind {
+        CrcKind::Retail => CrcKind::GenOnline,
+        CrcKind::GenOnline => CrcKind::Retail,
+    };
+    data_set_for(game, kind, ini_crc).or_else(|| data_set_for(game, other, ini_crc))
 }
 
 #[cfg(test)]
@@ -751,7 +753,7 @@ mod tests {
         use crate::game::detect::Game;
         assert_eq!(
             data_set_for(Game::ZeroHour, CrcKind::Retail, 0xCF56_8FE6),
-            Some(DataSet::CommunityPatch("1.0.0"))
+            Some(DataSet::patch("1.0.0"))
         );
         assert_eq!(
             data_set_for(Game::ZeroHour, CrcKind::GenOnline, 0xDDF3_1B10),
@@ -761,7 +763,19 @@ mod tests {
             data_set_for(Game::Generals, CrcKind::Retail, 0x98FA_8CC7),
             Some(DataSet::Retail)
         );
-        // A value of one kind means nothing in the other, and a mod is not in the table.
+        // Either byte order names the set when the client plays both, and a mod is not in the table.
+        assert_eq!(
+            data_set_of_either_kind(Game::ZeroHour, CrcKind::GenOnline, 0x81FB_5632),
+            Some(DataSet::patch("1.0.1"))
+        );
+        assert_eq!(
+            data_set_of_either_kind(Game::ZeroHour, CrcKind::Retail, 0x9769_B2B3),
+            Some(DataSet::patch("1.0.1"))
+        );
+        assert_eq!(
+            data_set_of_either_kind(Game::ZeroHour, CrcKind::GenOnline, 0xB859_D2F9),
+            None
+        );
         assert_eq!(
             data_set_for(Game::ZeroHour, CrcKind::Retail, 0xDDF3_1B10),
             None

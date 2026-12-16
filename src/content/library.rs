@@ -12,14 +12,17 @@ use crate::{
         launch::{self, LaunchError, LaunchOptions, LaunchPlan},
         layout, versions,
     },
+    inicheck::{client::GameFiles, engine::Source, known_good::Reference, paths::walk_files},
     ntr,
     text::i18n::Language,
     tr,
 };
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     fs,
     path::{Path, PathBuf},
+    sync::{Mutex, PoisonError},
+    time::SystemTime,
 };
 
 /// One row of a page, where the launcher turns the thumbnail into an image on the UI thread.
@@ -140,7 +143,7 @@ pub struct ReplayTarget {
     pub path: PathBuf,
     /// The client folder that plays it, when one installed client does.
     pub client: Option<PathBuf>,
-    /// The data the replay ran with, `None` when its INI CRC is in no known data set.
+    /// The data the replay ran with, `None` when its INI CRC is in no known data set and no installed client and community patch give it.
     pub data: Option<DataSet>,
 }
 
@@ -205,6 +208,130 @@ fn published_clients(sources: &Sources) -> Vec<PublishedClient> {
         .collect()
 }
 
+/// The data sets a client can load, each with the INI CRC it gives.
+type DataCrcs = Vec<(u32, DataSet)>;
+/// The path, size and time of every file an INI CRC is computed from.
+type Stamp = Vec<(PathBuf, u64, Option<SystemTime>)>;
+
+/// The INI CRCs of each client folder, kept until one of their files changes, because reading the
+/// archives takes seconds.
+static DATA_CRCS: Mutex<BTreeMap<PathBuf, (Stamp, DataCrcs)>> = Mutex::new(BTreeMap::new());
+
+/// Finds the data set of a replay that [`replays::data_set_of_either_kind`] does not name, among those
+/// the installed clients and community patches give. Files are read only when a replay needs them.
+struct InstalledData<'a> {
+    sources: &'a Sources,
+    packs: Option<Option<Packs>>,
+    stamps: HashMap<PathBuf, Stamp>,
+}
+
+/// The INI files of the game folder and of the installed community patches.
+struct Packs {
+    files: GameFiles,
+    patches: Vec<(DataSet, Source)>,
+    /// What retail and the legacy client compute, which no client folder changes.
+    retail: DataCrcs,
+}
+
+impl<'a> InstalledData<'a> {
+    fn new(sources: &'a Sources) -> Self {
+        Self {
+            sources,
+            packs: None,
+            stamps: HashMap::new(),
+        }
+    }
+
+    /// The data set with which `client` computes `ini_crc`, also in the byte order of retail.
+    fn find(&mut self, client: &Path, ini_crc: u32) -> Option<DataSet> {
+        let sources = self.sources;
+        let root = sources.game_folder.as_deref()?;
+        if sources.retail.as_os_str().is_empty() {
+            return None;
+        }
+        let baseline = baseline_archive(sources.game, client).ok()?;
+        let stamp = self
+            .stamps
+            .entry(client.to_path_buf())
+            .or_insert_with(|| stamp(&sources.retail, root, &baseline));
+        let mut cache = DATA_CRCS.lock().unwrap_or_else(PoisonError::into_inner);
+        if cache.get(client).is_none_or(|(cached, _)| cached != stamp) {
+            let packs = self
+                .packs
+                .get_or_insert_with(|| read_packs(sources.game, &sources.retail, root))
+                .as_ref()?;
+            let crcs = client_crcs(&baseline, packs);
+            cache.insert(client.to_path_buf(), (stamp.clone(), crcs));
+        }
+        let (_, crcs) = cache.get(client)?;
+        crcs.iter()
+            .find(|(crc, _)| *crc == ini_crc)
+            .map(|(_, set)| set.clone())
+    }
+}
+
+/// The installed community patches with their archives, newest first.
+fn patch_archives(root: &Path) -> impl Iterator<Item = (String, PathBuf)> {
+    datapacks::installed_versions(root, datapacks::COMMUNITY_PATCH)
+        .into_iter()
+        .map(move |version| {
+            let pack = PackName {
+                name: datapacks::COMMUNITY_PATCH.to_owned(),
+                version,
+            };
+            let archive = datapacks::pack_archive(root, &pack);
+            (pack.version, archive)
+        })
+}
+
+fn stamp(retail: &Path, root: &Path, baseline: &Path) -> Stamp {
+    walk_files(retail, "big")
+        .into_iter()
+        .chain(walk_files(&retail.join("Data").join("INI"), "ini"))
+        .chain(patch_archives(root).map(|(_, archive)| archive))
+        .chain([baseline.to_path_buf()])
+        .map(|path| {
+            let meta = fs::metadata(&path).ok();
+            let size = meta.as_ref().map_or(0, fs::Metadata::len);
+            (path, size, meta.and_then(|meta| meta.modified().ok()))
+        })
+        .collect()
+}
+
+fn read_packs(game: Game, retail: &Path, root: &Path) -> Option<Packs> {
+    let reference = match game {
+        Game::ZeroHour => Reference::ZeroHour,
+        Game::Generals => Reference::Generals,
+    };
+    let files = GameFiles::read(reference, retail)?;
+    let patches: Vec<(DataSet, Source)> = patch_archives(root)
+        .filter_map(|(version, archive)| {
+            let set = DataSet::CommunityPatch(version.into());
+            Some((set, files.pack(&archive)?))
+        })
+        .collect();
+    let mut retail = vec![(files.retail_crc(None), DataSet::Retail)];
+    for (set, patch) in &patches {
+        retail.push((files.retail_crc(Some(patch)), set.clone()));
+    }
+    Some(Packs {
+        files,
+        patches,
+        retail,
+    })
+}
+
+fn client_crcs(baseline: &Path, packs: &Packs) -> DataCrcs {
+    let mut crcs = packs.retail.clone();
+    if let Some(baseline) = packs.files.pack(baseline) {
+        crcs.push((packs.files.client_crc(&[&baseline]), DataSet::Retail));
+        for (set, patch) in &packs.patches {
+            crcs.push((packs.files.client_crc(&[&baseline, patch]), set.clone()));
+        }
+    }
+    crcs
+}
+
 /// A file's modification time as the rows show it, and in seconds since 1970.
 fn modified(path: &Path) -> (String, i64) {
     fs::metadata(path)
@@ -245,6 +372,7 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
     let maps = all_maps(sources);
     let by_key: HashMap<&str, &MapEntry> = maps.iter().map(|map| (map.key.as_str(), map)).collect();
     let published = published_clients(sources);
+    let mut installed = InstalledData::new(sources);
     // The exe CRCs a retail 1.04 game writes, so its replays can say what recorded them.
     let retail_crcs = (sources.game == Game::ZeroHour && !sources.retail.as_os_str().is_empty())
         .then(|| replays::retail_replay_crcs(&sources.retail))
@@ -299,7 +427,8 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
             } else {
                 CrcKind::GenOnline
             };
-            let data = replays::data_set_for(sources.game, kind, header.ini_crc);
+            let data = replays::data_set_of_either_kind(sources.game, kind, header.ini_crc)
+                .or_else(|| installed.find(client.as_deref()?, header.ini_crc));
             // Only a published client plays a replay here, and the others only say what recorded it.
             let (note, tone) = match player {
                 Player::Published(client) => (
@@ -427,25 +556,49 @@ pub fn map_rows(sources: &Sources) -> Vec<Row> {
         .collect()
 }
 
-/// The `-settings` overlay loads the data a replay ran with, which is the client's baseline plus the community patch of that version from `versions\community_patch@<version>`. It is `None` when the data set is not known, and then the player's own data is used.
+/// The baseline pack a client ships with.
+fn baseline_archive(game: Game, client: &Path) -> Result<PathBuf, LaunchError> {
+    let data = layout::data_dir(client);
+    fs::read_dir(&data)
+        .map_err(LaunchError::Spawn)?
+        .flatten()
+        .filter_map(|entry| datapacks::parse_file_name(&entry.file_name().to_string_lossy()))
+        .find(|pack| pack.name == datapacks::baseline(game, "").name)
+        .map(|pack| data.join(pack.file_name()))
+        .ok_or_else(|| LaunchError::ExecutableMissing(datapacks::baseline(game, "*").file_name()))
+}
+
+/// The `-settings` overlay loads the data a replay ran with, which is the client's baseline plus the community patch of that version from `versions\community_patch@<version>`.
+/// When the data set is not known, the player's own packs load (`player_include`, the `data.include` of settings.client.json), with the baseline of the client that plays the replay in place of the installed release's: an older client cannot read newer data.
+/// It is `None` when the player has no list either, and then the client loads its own baseline.
 fn data_overlay(
     game: Game,
     client: &Path,
     game_folder: &Path,
     data: Option<DataSet>,
+    player_include: Option<&[String]>,
 ) -> Result<Option<String>, LaunchError> {
-    let Some(data) = data else {
+    if data.is_none() && player_include.is_none() {
         return Ok(None);
+    }
+    let archive = baseline_archive(game, client)?;
+    let Some(data) = data else {
+        // Both games share settings.client.json, so the list may be the other game's.
+        let baselines = [Game::ZeroHour, Game::Generals].map(|g| datapacks::baseline(g, "").name);
+        let include: Vec<PathBuf> = player_include
+            .unwrap_or_default()
+            .iter()
+            .map(|entry| match datapacks::parse_entry(entry) {
+                Some(pack) if baselines.contains(&pack.name) => archive.clone(),
+                _ => PathBuf::from(entry),
+            })
+            .collect();
+        // The player's `data.exclude` stays in effect, as their own packs do.
+        return Ok(Some(
+            serde_json::json!({ "data": { "include": include } }).to_string(),
+        ));
     };
-    let baseline = fs::read_dir(layout::data_dir(client))
-        .map_err(LaunchError::Spawn)?
-        .flatten()
-        .filter_map(|entry| datapacks::parse_file_name(&entry.file_name().to_string_lossy()))
-        .find(|pack| pack.name == datapacks::baseline(game, "").name)
-        .ok_or_else(|| {
-            LaunchError::ExecutableMissing(datapacks::baseline(game, "*").file_name())
-        })?;
-    let mut include = vec![layout::data_dir(client).join(baseline.file_name())];
+    let mut include = vec![archive];
     include.extend(patch_archive(game_folder, Some(data))?);
     Ok(Some(
         serde_json::json!({ "data": { "include": include, "exclude": [] } }).to_string(),
@@ -464,7 +617,7 @@ fn patch_archive(
         game_folder,
         &PackName {
             name: datapacks::COMMUNITY_PATCH.to_owned(),
-            version: version.to_owned(),
+            version: version.into_owned(),
         },
     );
     if !patch.is_file() {
@@ -474,20 +627,27 @@ fn patch_archive(
 }
 
 /// The replay starts the plain exe of its client, never Easy Anti-Cheat, with `-replay`, `-setCwd`, the data the replay ran with as a `-settings` overlay that saves nothing, and the player's window options.
+/// `player_include` is the player's `data.include`, used when the replay's data set is not known.
 pub fn plan_replay(
     game: Game,
     target: &ReplayTarget,
     game_folder: &Path,
     retail: &Path,
+    player_include: Option<&[String]>,
     options: LaunchOptions,
 ) -> Result<LaunchPlan, LaunchError> {
     let client = target
         .client
         .as_deref()
         .ok_or_else(|| LaunchError::ExecutableMissing(game.client_exe()))?;
-    let overlays: Vec<String> = data_overlay(game, client, game_folder, target.data)?
-        .into_iter()
-        .collect();
+    let overlay = data_overlay(
+        game,
+        client,
+        game_folder,
+        target.data.clone(),
+        player_include,
+    )?;
+    let overlays = Vec::from_iter(overlay);
     launch::plan_game_launch(&launch::GameLaunchInputs {
         game,
         game_folder: client,
@@ -777,9 +937,10 @@ mod tests {
         };
         let plan = plan_replay(
             Game::ZeroHour,
-            &target(Some(DataSet::CommunityPatch("1.0.1"))),
+            &target(Some(DataSet::CommunityPatch("1.0.1".into()))),
             &root,
             &retail,
+            None,
             options,
         )
         .unwrap();
@@ -816,27 +977,31 @@ mod tests {
             "-yres".into(),
             "720".into()
         ]));
-        // Retail data uses the baseline alone, and an unknown data set uses the player's own data.
+        // Retail data uses the baseline alone, and an unknown data set without a list of the player
+        // leaves the client to its own baseline.
         let plan = plan_replay(
             Game::ZeroHour,
             &target(Some(DataSet::Retail)),
             &root,
             &retail,
+            None,
             options,
         )
         .unwrap();
         let overlay: serde_json::Value =
             serde_json::from_str(&plan.args[5].to_string_lossy()).unwrap();
         assert_eq!(overlay["data"]["include"].as_array().unwrap().len(), 1);
-        let plan = plan_replay(Game::ZeroHour, &target(None), &root, &retail, options).unwrap();
+        let plan =
+            plan_replay(Game::ZeroHour, &target(None), &root, &retail, None, options).unwrap();
         assert!(!plan.args.iter().any(|arg| arg == "-settings"));
         // A patch that is not installed, or no client, is an error and starts nothing.
         assert!(
             plan_replay(
                 Game::ZeroHour,
-                &target(Some(DataSet::CommunityPatch("1.0.0"))),
+                &target(Some(DataSet::CommunityPatch("1.0.0".into()))),
                 &root,
                 &retail,
+                None,
                 options
             )
             .is_err()
@@ -845,7 +1010,160 @@ mod tests {
             client: None,
             ..target(None)
         };
-        assert!(plan_replay(Game::ZeroHour, &none, &root, &retail, options).is_err());
+        assert!(plan_replay(Game::ZeroHour, &none, &root, &retail, None, options).is_err());
+    }
+
+    #[test]
+    fn a_replay_names_the_installed_patch_it_ran_with_in_either_byte_order() {
+        use crate::inicheck::big;
+        let dir = tempfile::tempdir().unwrap();
+        let (root, retail) = (dir.path().join("zerohour"), dir.path().join("retail"));
+        let client = client_folder(&root);
+        let build_time = replays::BuildTime::parse_iso("2026-12-06T20:12:02").unwrap();
+        versions::Index {
+            release: "2026.11.0".into(),
+            sequence: 1,
+            files: Vec::new(),
+            replay: Some(replays::ReplayIdentity {
+                exe_crc: 0x1234_5678,
+                compatible_exe_crcs: Vec::new(),
+                build_time,
+            }),
+        }
+        .write(&client)
+        .unwrap();
+        let archive = |path: PathBuf, file: &str, text: &[u8]| {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, big::build(&[(file, text)])).unwrap();
+            path
+        };
+        archive(
+            retail.join("INIZH.big"),
+            "Data\\INI\\Weapon.ini",
+            b"retail weapon",
+        );
+        let baseline = archive(
+            client.join("data").join("genonline_zerohour@2026.11.0.gpk"),
+            "Data\\INI\\Multiplayer\\Colors.ini",
+            b"colors",
+        );
+        let patch = |version: &str, text: &[u8]| {
+            let folder = root
+                .join("versions")
+                .join(format!("community_patch@{version}"));
+            archive(
+                folder.join("community_patch.gpk"),
+                "Data\\INI\\Weapon.ini",
+                text,
+            )
+        };
+        let old = patch("1.0.1", b"old patch weapon");
+        patch("1.1.0", b"new patch weapon");
+        let files = GameFiles::read(Reference::ZeroHour, &retail).unwrap();
+        let (base_pack, old_pack) = (files.pack(&baseline).unwrap(), files.pack(&old).unwrap());
+        let sources = Sources {
+            language: Language::English,
+            game: Game::ZeroHour,
+            user_data: dir.path().join("user"),
+            retail: retail.clone(),
+            game_folder: Some(root.clone()),
+            map_cache: PathBuf::new(),
+            map_records: PathBuf::new(),
+        };
+        fs::create_dir_all(sources.user_data.join("Replays")).unwrap();
+        let data = |ini_crc: u32| {
+            let mut replay = b"GENREP".to_vec();
+            replay.extend([0u8; 22]);
+            for text in ["Last Replay", "", "Version 1.04", "Dec  6 2026 20:12:02"] {
+                if text.is_empty() {
+                    replay.extend([0u8; 16]);
+                    continue;
+                }
+                replay.extend(text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+            }
+            replay.extend(((1u32 << 16) | 4).to_le_bytes());
+            replay.extend(0x1234_5678u32.to_le_bytes());
+            replay.extend(ini_crc.to_le_bytes());
+            replay.extend(b"US=1;M=00maps/x;S=HAlice,0:X:;\0");
+            fs::write(sources.user_data.join("Replays").join("a.rep"), replay).unwrap();
+            let rows = replay_rows(&sources);
+            let target = rows[0].replay.clone().unwrap();
+            assert_eq!(target.client.as_deref(), Some(client.as_path()));
+            target.data
+        };
+        let patched = Some(DataSet::CommunityPatch("1.0.1".into()));
+        let recorded = files.client_crc(&[&base_pack, &old_pack]);
+        assert_eq!(data(recorded), patched, "the new client");
+        assert_eq!(data(files.retail_crc(Some(&old_pack))), patched, "retail");
+        assert_eq!(
+            data(files.client_crc(&[&base_pack])),
+            Some(DataSet::Retail),
+            "no patch"
+        );
+        assert_eq!(data(recorded ^ 1), None, "a mod");
+        // The values are kept only while the files stay the same.
+        patch("1.0.1", b"another old patch weapon");
+        assert_eq!(data(recorded), None);
+    }
+
+    #[test]
+    fn a_replay_with_unknown_data_never_loads_the_baseline_of_another_release() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, retail) = (dir.path().join("zerohour"), dir.path().join("retail"));
+        let client = client_folder(&root);
+        let target = ReplayTarget {
+            path: dir.path().join("Last Replay.rep"),
+            client: Some(client.clone()),
+            data: None,
+        };
+        let options = LaunchOptions {
+            windowed: false,
+            width: 1280,
+            height: 720,
+        };
+        let path = |parts: &[&str]| {
+            parts
+                .iter()
+                .fold(root.clone(), |path, part| path.join(part))
+                .to_string_lossy()
+                .into_owned()
+        };
+        let own = r"C:\mods\my mod.big".to_owned();
+        let patch = path(&["versions", "community_patch@1.0.1", "community_patch.gpk"]);
+        // The list names the installed release through its channel's link, `live` or `test`, and
+        // the other game's baseline when that one was started last.
+        for (channel, baseline) in [
+            ("live", "genonline_zerohour@2026.12.3.gpk"),
+            ("test", "genonline_zerohour@2026.12.3.gpk"),
+            ("live", "genonline_generals@2026.12.3.gpk"),
+        ] {
+            let include = [
+                own.clone(),
+                path(&[channel, "data", baseline]),
+                patch.clone(),
+            ];
+            let plan = plan_replay(
+                Game::ZeroHour,
+                &target,
+                &root,
+                &retail,
+                Some(&include),
+                options,
+            )
+            .unwrap();
+            let at = plan.args.iter().position(|arg| arg == "-settings").unwrap();
+            let overlay: serde_json::Value =
+                serde_json::from_str(&plan.args[at + 1].to_string_lossy()).unwrap();
+            assert_eq!(
+                overlay,
+                serde_json::json!({ "data": { "include": [
+                    own,
+                    client.join("data").join("genonline_zerohour@2026.11.0.gpk"),
+                    patch
+                ] } }),
+                "the order and the player's other packs stay, and data.exclude is left alone"
+            );
+        }
     }
 
     /// The identity computed from the installed client of this machine (`GENONLINE_CLIENT_EXE`,
