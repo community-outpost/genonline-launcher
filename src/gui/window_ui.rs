@@ -257,13 +257,24 @@ fn apply(ui: &App, draw: Draw) {
 }
 
 fn follow(ui: &App, decide: impl FnOnce(&mut Follower) -> Option<Draw>) {
-    if PLAYER_SCALE.load(Ordering::Relaxed) {
+    if !follows_screens(
+        PLAYER_SCALE.load(Ordering::Relaxed),
+        ui.window().is_minimized(),
+    ) {
         return;
     }
     // The borrow ends before drawing, which sends window events of its own.
     if let Some(draw) = FOLLOWER.with(|f| decide(&mut f.borrow_mut())) {
         apply(ui, draw);
     }
+}
+
+/// Whether the window follows the screens' scaling now. A factor the player set stays. A minimised
+/// window does not follow either: Windows parks it at (-32000, -32000) in a placeholder size and
+/// ignores a resize, so a factor dispatched then drew that placeholder larger than its buffer and
+/// the software renderer panicked. The Moved and Resized events of the restore fit it again.
+fn follows_screens(player_scale: bool, minimized: bool) -> bool {
+    !player_scale && !minimized
 }
 
 /// The title bar drag ended (the button is up): fits the window to the screen it was dropped on.
@@ -389,6 +400,10 @@ fn follow_screen_scale(ui: &App, focused: impl Fn() + 'static) {
             winit::event::WindowEvent::Resized(_) => {
                 if !FOLLOWER.with(|f| f.borrow().dragging) {
                     remember_place(window);
+                }
+                // A restore from the taskbar: the screen may have changed while it was minimised.
+                if let Some((screen, _)) = current(window) {
+                    follow(&ui, |f| f.moved(screen));
                 }
             }
             winit::event::WindowEvent::Moved(_) => {
@@ -1110,6 +1125,22 @@ mod tests {
             .scale_changed(moved.factor, 1.5, Some(Screen { scale: 1.0, ..UHD }))
             .unwrap();
         assert_eq!((scaled.factor, scaled.into), (UHD.fit(), Some(UHD)));
+        assert_eq!(follower.moved(UHD), None);
+    }
+
+    #[test]
+    fn a_minimised_window_follows_no_screen_until_it_is_restored() {
+        // Minimised, Windows parks the window off every screen in a placeholder size: no factor
+        // is dispatched then, whatever screen the parked position falls on.
+        assert!(!follows_screens(false, true));
+        assert!(!follows_screens(true, false));
+        assert!(follows_screens(false, false));
+        // The Follower saw nothing while minimised, so the restore onto the 4K screen fits it.
+        let mut follower = Follower::default();
+        follower.opened(LANDSCAPE);
+        let restored = follower.moved(UHD).unwrap();
+        assert_eq!((restored.factor, restored.into), (UHD.fit(), Some(UHD)));
+        // A restore onto the screen it was fitted to draws nothing again.
         assert_eq!(follower.moved(UHD), None);
     }
 
