@@ -67,13 +67,15 @@ fn kept_index(game: Game) -> (Option<Arc<ReplayIndex>>, bool) {
     }
 }
 
-/// Asks the content hosts for the replay list of `game`. Without an answer the last one stays.
+/// Asks the content hosts for the replay list of `game` for this system. Without an answer the last
+/// one stays; a system without a target has no list.
 fn fetch_index(
     config: &genonline_launcher::settings::config::Delivery,
     game: Game,
 ) -> Option<Arc<ReplayIndex>> {
+    let target = delivery::replays::this_target()?;
     let answer = packs::configured(config)
-        .and_then(|(bucket, keys)| delivery::replays::read_index(&bucket, &keys, game));
+        .and_then(|(bucket, keys)| delivery::replays::read_index(&bucket, &keys, target, game));
     let index = match answer {
         Ok(index) => Some(Arc::new(index)),
         Err(DeliveryError::NotFound | DeliveryError::NoKey) => None,

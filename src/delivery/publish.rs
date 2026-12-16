@@ -389,7 +389,9 @@ pub fn publish_replays_for(
     let _ = fs::remove_dir_all(&work);
     let index = index?;
     let bytes = serde_json::to_vec_pretty(&index).map_err(io::Error::other)?;
-    let path = request.out.join(replays::index_key(request.game));
+    let path = request
+        .out
+        .join(replays::index_key(replays::WINDOWS_I686, request.game));
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
@@ -409,7 +411,7 @@ fn build_replays(
     if files.retail_crc(None) != retail_crc || files.has_mods() {
         return Err(invalid("the retail folder has changed or added INI files"));
     }
-    let mut index = match fs::read(out.join(replays::index_key(game))) {
+    let mut index = match fs::read(out.join(replays::index_key(replays::WINDOWS_I686, game))) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| {
             invalid(format!("the current replay list is not readable: {error}"))
         })?,

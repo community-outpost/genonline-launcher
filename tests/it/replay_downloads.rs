@@ -158,7 +158,12 @@ impl World {
     }
 
     fn index(&self) -> Result<ReplayIndex, DeliveryError> {
-        replays::read_index(&DirBucket(&self.bucket()), &self.keys(), GAME)
+        replays::read_index(
+            &DirBucket(&self.bucket()),
+            &self.keys(),
+            replays::WINDOWS_I686,
+            GAME,
+        )
     }
 
     fn install(&self, needs: &Needs, cancel: &Cancel) -> Result<(), DeliveryError> {
@@ -338,6 +343,33 @@ fn an_installed_client_only_downloads_the_patch_and_files_are_copied_from_instal
 }
 
 #[test]
+fn the_list_lives_in_the_folder_of_its_client_target() {
+    let world = World::new();
+    world.index().unwrap();
+    assert_eq!(
+        replays::index_key(replays::WINDOWS_I686, GAME),
+        "v1/replays/windows-i686/zerohour.json"
+    );
+    assert!(
+        world
+            .bucket()
+            .join(replays::index_key(replays::WINDOWS_I686, GAME))
+            .is_file()
+    );
+    // Another target has no list: its launcher downloads no Windows client.
+    assert!(matches!(
+        replays::read_index(
+            &DirBucket(&world.bucket()),
+            &world.keys(),
+            "darwin-aarch64",
+            GAME
+        ),
+        Err(DeliveryError::NotFound)
+    ));
+    assert_eq!(replays::this_target(), Some(replays::WINDOWS_I686));
+}
+
+#[test]
 fn a_list_or_a_manifest_that_was_changed_installs_nothing() {
     let world = World::new();
     let needs = world.row("2026.12.2", None, true).replay.unwrap().needs;
@@ -361,7 +393,9 @@ fn a_list_or_a_manifest_that_was_changed_installs_nothing() {
         Err(DeliveryError::Signature(_))
     ));
 
-    let list = world.bucket().join(replays::index_key(GAME));
+    let list = world
+        .bucket()
+        .join(replays::index_key(replays::WINDOWS_I686, GAME));
     let mut bytes = fs::read(&list).unwrap();
     bytes.push(b' ');
     fs::write(&list, bytes).unwrap();

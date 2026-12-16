@@ -1,6 +1,7 @@
 //! The signed list of what replays need, and the downloads it leads to.
 //!
-//! `v1/replays/<game>.json` names every client release whose replays can be played, with the exe CRC
+//! `v1/replays/<target>/<game>.json` names every client release of `target` whose replays can be
+//! played (only `windows-i686` has clients now), with the exe CRC
 //! it writes and the INI CRC of each data set it can run with, and the community patch releases of
 //! those data sets. It pins the hash of each manifest, as a channel pointer does, so an older release
 //! installs with the same checks as the current one.
@@ -126,17 +127,29 @@ impl ReplayIndex {
     }
 }
 
-pub fn index_key(game: Game) -> String {
-    format!("{PREFIX}/replays/{}.json", game.machine_name())
+/// The 32-bit Windows client's target, named as the self-update names the launcher's.
+pub const WINDOWS_I686: &str = "windows-i686";
+
+/// The target whose replay lists this launcher reads: none outside Windows, where no client of the
+/// lists runs.
+pub fn this_target() -> Option<&'static str> {
+    cfg!(windows).then_some(WINDOWS_I686)
 }
 
-/// The signed replay list of `game`.
+/// Where the replay list of `game` for `target` is: each target has its own folder, so a launcher
+/// never downloads a client of another system.
+pub fn index_key(target: &str, game: Game) -> String {
+    format!("{PREFIX}/replays/{target}/{}.json", game.machine_name())
+}
+
+/// The signed replay list of `game` for `target`.
 pub fn read_index(
     bucket: &dyn Bucket,
     keys: &ContentKeys,
+    target: &str,
     game: Game,
 ) -> Result<ReplayIndex, DeliveryError> {
-    ReplayIndex::parse(&bucket.read_signed(keys, &index_key(game))?)
+    ReplayIndex::parse(&bucket.read_signed(keys, &index_key(target, game))?)
 }
 
 /// What a replay still needs before it plays.
