@@ -2,7 +2,7 @@
 //! Lines end with CRLF.
 //! Numbers always use `.` as the decimal separator, whatever the machine's culture.
 
-use super::{CheckResult, DiagnosticsResult};
+use super::{CheckResult, DiagnosticsResult, stages};
 use regex::{NoExpand, RegexBuilder};
 use std::fmt::Write as _;
 use unicode_segmentation::UnicodeSegmentation;
@@ -290,12 +290,52 @@ pub fn build_report(result: &DiagnosticsResult, recent_log: &str, names: &[Strin
         r.nat_type, r.nat_type_detail
     );
     line(&mut out, "");
+    if !r.connection_stages.is_empty() {
+        connection_stages(&mut out, &r.connection_stages);
+        line(&mut out, "");
+    }
     line(
         &mut out,
         "--- Recent launcher logs (current session, up to 64 KB) ---",
     );
     line(&mut out, recent_log);
     scramble_user_names(&out, names)
+}
+
+/// One line per host and round: its first IPv4 address, then the time of each stage up to the
+/// first byte of the reply, or the stage that failed and how.
+fn connection_stages(out: &mut String, rounds: &[stages::Round]) {
+    line(
+        out,
+        "--- Connection stages (address, TCP connect, TLS handshake, first byte) ---",
+    );
+    for (index, round) in rounds.iter().enumerate() {
+        line(
+            out,
+            format!(
+                "Round {} at {}:",
+                index + 1,
+                round.started.format("%H:%M:%S")
+            ),
+        );
+        let neutral = format!("SNI {}", round.neutral.host);
+        let rows = round
+            .hosts
+            .iter()
+            .map(|probe| (probe.host.as_str(), probe))
+            .chain([(neutral.as_str(), &round.neutral)]);
+        for (label, probe) in rows {
+            line(
+                out,
+                format!(
+                    "  {label:<23} {:<27} {}",
+                    probe.address_text(),
+                    probe.stages_text()
+                ),
+            );
+        }
+    }
+    line(out, format!("Verdict:      {}", stages::verdict(rounds)));
 }
 
 /// Formats one decimal place, or "Failed" when nothing was measured.
@@ -453,6 +493,7 @@ mod tests {
             turn_endpoint: "turn.generals.online:3478".into(),
             nat_type: NatType::PortRestrictedCone,
             nat_type_detail: "P2P works with STUN hole-punching".into(),
+            connection_stages: Vec::new(),
         }
     }
 
@@ -487,6 +528,83 @@ mod tests {
         assert!(report.contains("203.0.113.XXX:54321"));
         assert!(!report.contains("203.0.113.77"));
         assert!(build_report(&fixture(), LOG, &[]).contains("Alice"));
+    }
+
+    /// The section comes after Connectivity and only when the probes ran.
+    #[test]
+    fn connection_stages_are_listed_per_round_with_a_verdict() {
+        use stages::{Failure, HostProbe, Round, Stage};
+        use std::net::Ipv4Addr;
+        let probe = |host: &str, address: [u8; 4], failure: Option<(Stage, Failure)>| {
+            // Whether the probe got past `stage`.
+            let past = |stage: Stage| match &failure {
+                Some((failed, _)) => (*failed as u8) > (stage as u8),
+                None => true,
+            };
+            HostProbe {
+                host: host.into(),
+                address: past(Stage::Dns).then(|| Ipv4Addr::from(address)),
+                tcp_ms: past(Stage::Tcp).then_some(73),
+                tls_ms: past(Stage::Tls).then_some(151),
+                first_byte_ms: failure.is_none().then_some(88),
+                status: failure.is_none().then_some(200),
+                failure,
+            }
+        };
+        let cf = [104, 21, 34, 221];
+        let ours = [93, 177, 67, 242];
+        let stall = || Some((Stage::Tls, Failure::TimedOut { after_ms: 10_000 }));
+        let neutral = HostProbe {
+            first_byte_ms: None,
+            status: None,
+            ..probe("www.cloudflare.com", cf, None)
+        };
+        let at = |second| {
+            chrono::Local
+                .with_ymd_and_hms(2026, 3, 14, 9, 27, second)
+                .unwrap()
+        };
+        let mut result = fixture();
+        result.connection_stages = vec![
+            Round {
+                started: at(0),
+                hosts: vec![
+                    probe("login.generals.online", cf, stall()),
+                    probe("api.go.oldanal.com", ours, None),
+                    probe(
+                        "cdn.go.oldanal.com",
+                        ours,
+                        Some((Stage::Dns, Failure::NoAddress)),
+                    ),
+                ],
+                neutral: neutral.clone(),
+            },
+            Round {
+                started: at(15),
+                hosts: vec![
+                    probe("login.generals.online", cf, None),
+                    probe(
+                        "api.go.oldanal.com",
+                        ours,
+                        Some((Stage::Tcp, Failure::Reset)),
+                    ),
+                    probe(
+                        "cdn.go.oldanal.com",
+                        ours,
+                        Some((Stage::Dns, Failure::NoAddress)),
+                    ),
+                ],
+                neutral,
+            },
+        ];
+        let report = build_report(&result, LOG, &[]);
+        let start = report.find("--- Connection stages").unwrap();
+        let end = report.find("--- Recent launcher logs").unwrap();
+        assert!(report[..start].ends_with("hole-punching\r\n\r\n"));
+        assert_eq!(
+            &report[start..end],
+            crlf(include_str!("testdata/report_stages.txt"))
+        );
     }
 
     #[test]

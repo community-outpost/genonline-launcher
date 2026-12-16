@@ -1,0 +1,13 @@
+--- Connection stages (address, TCP connect, TLS handshake, first byte) ---
+Round 1 at 09:27:00:
+  login.generals.online   104.21.34.221 (Cloudflare)  TCP 73ms, TLS timed out after 10s
+  api.go.oldanal.com      93.177.67.242               TCP 73ms, TLS 151ms, HTTP 200 in 88ms
+  cdn.go.oldanal.com                                  DNS found no IPv4 address
+  SNI www.cloudflare.com  104.21.34.221 (Cloudflare)  TCP 73ms, TLS 151ms
+Round 2 at 09:27:15:
+  login.generals.online   104.21.34.221 (Cloudflare)  TCP 73ms, TLS 151ms, HTTP 200 in 88ms
+  api.go.oldanal.com      93.177.67.242               TCP reset
+  cdn.go.oldanal.com                                  DNS found no IPv4 address
+  SNI www.cloudflare.com  104.21.34.221 (Cloudflare)  TCP 73ms, TLS 151ms
+Verdict:      Filtered by host name: login.generals.online stalls at TLS while www.cloudflare.com completes on the same address (round 1)
+
