@@ -24,6 +24,7 @@ use crate::platform::{
     anticheat_runtime::AntiCheatRuntime,
     binary_translation::BinaryTranslation,
     client_feed::ClientFeed,
+    default_window::DefaultWindow,
     display::Display,
     execute_permission::ExecutePermission,
     exemeta::ExeMeta,
@@ -39,6 +40,9 @@ pub struct Macos;
 impl Profile for Macos {
     const LIBRARY_SUFFIX: &'static str = ".dylib";
     const CLIENT_FEED: ClientFeed = ClientFeed::Platform("darwin");
+    /// macOS shrinks a window that does not fit beside the menu bar, and the client keeps the
+    /// larger game size.
+    const DEFAULT_WINDOW: DefaultWindow = DefaultWindow::DisplayShare(0.8);
     /// The games have no Steam client build for macOS, so SteamCMD downloads their Windows depots.
     const STEAM_CMD: Option<SteamCmd> = Some(SteamCmd {
         archive: "https://steamcdn-a.akamaihd.net/client/installer/steamcmd_osx.tar.gz",

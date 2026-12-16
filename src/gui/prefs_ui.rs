@@ -160,7 +160,7 @@ fn load(s: &mut Shared) -> bool {
     for problem in problems {
         log::warning("Settings", &problem);
     }
-    s.prefs.model = Some(model);
+    s.prefs.model = Some(model.with_default_window(Active::DEFAULT_WINDOW));
     true
 }
 

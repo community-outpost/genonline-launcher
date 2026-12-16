@@ -60,25 +60,32 @@ fn resolve_options(
             Default::default()
         }
     };
-    LaunchOptions::resolve(launcher, &ini, fit_resolution, args)
+    let windowed = launcher.windowed || args.iter().any(|arg| arg.eq_ignore_ascii_case("-win"));
+    let fit = |wanted| fit_resolution(wanted, windowed);
+    LaunchOptions::resolve(launcher, &ini, fit, args)
 }
 
-/// The saved resolution made one the primary display offers.
+/// The saved resolution made one the primary display offers, or the default size when none is saved.
+fn fit_resolution(wanted: Option<(i32, i32)>, windowed: bool) -> (i32, i32) {
+    let (supported, native) = display_facts();
+    match wanted {
+        Some(_) => display::usable_resolution(wanted, &supported, native),
+        None => profile::Active::DEFAULT_WINDOW.default_resolution(windowed, native),
+    }
+}
+
+/// The supported list and the native resolution of the primary display.
 #[cfg(not(test))]
-fn fit_resolution(wanted: Option<(i32, i32)>) -> (i32, i32) {
+fn display_facts() -> (Vec<(i32, i32)>, (i32, i32)) {
     use display::Display;
     let screen = profile::Active::display();
-    display::usable_resolution(
-        wanted,
-        &screen.supported_resolutions(),
-        screen.native_resolution(),
-    )
+    (screen.supported_resolutions(), screen.native_resolution())
 }
 
 /// Unit tests never depend on the display of the machine that runs them.
 #[cfg(test)]
-fn fit_resolution(wanted: Option<(i32, i32)>) -> (i32, i32) {
-    display::usable_resolution(wanted, &[], display::FALLBACK)
+fn display_facts() -> (Vec<(i32, i32)>, (i32, i32)) {
+    (Vec::new(), display::FALLBACK)
 }
 
 impl LauncherState {

@@ -429,6 +429,43 @@ fn a_saved_resolution_the_display_does_not_offer_becomes_the_closest_mode() {
 }
 
 #[test]
+fn the_window_mode_keeps_the_resolution_where_a_window_takes_the_whole_display() {
+    let mut model = load_empty();
+    let listed = model.resolutions().to_vec();
+
+    for windowed in [true, false] {
+        model.set_check(Id::Windowed, windowed);
+        assert_eq!(model.selected_resolution(), Some((1920, 1080)));
+        assert_eq!(model.resolutions(), listed);
+    }
+}
+
+#[test]
+fn the_window_mode_replaces_a_resolution_that_does_not_fit_and_gives_it_back() {
+    let mut model = load_empty().with_default_window(DefaultWindow::DisplayShare(0.8));
+    assert_eq!(model.selected_resolution(), Some((1920, 1080)));
+
+    model.set_check(Id::Windowed, true);
+    assert_eq!(model.selected_resolution(), Some((1536, 864)));
+    assert!(model.resolutions().contains(&(1536, 864)));
+
+    model.set_check(Id::Windowed, false);
+    assert_eq!(model.selected_resolution(), Some((1920, 1080)));
+    assert!(!model.has_unsaved_changes());
+}
+
+#[test]
+fn the_window_mode_keeps_a_resolution_that_fits() {
+    let mut model =
+        load_text("Resolution = 1600 900").with_default_window(DefaultWindow::DisplayShare(0.8));
+
+    model.set_check(Id::Windowed, true);
+    assert_eq!(model.selected_resolution(), Some((1600, 900)));
+    model.set_check(Id::Windowed, false);
+    assert_eq!(model.selected_resolution(), Some((1600, 900)));
+}
+
+#[test]
 fn launch_resolution_is_used_when_the_ini_has_none() {
     let model = OptionsModel::load(
         Some(&GameSettingsFile::default()),

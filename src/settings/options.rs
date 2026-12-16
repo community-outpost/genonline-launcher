@@ -15,7 +15,7 @@ use super::{
     ini::{self, IniDocument, IniValues},
     json::{GameSettingsFile, LauncherSettingsFile, SettingsError},
 };
-use crate::platform::display;
+use crate::platform::{default_window::DefaultWindow, display};
 use std::{collections::HashSet, fmt, io, path::PathBuf};
 
 /// The four pages this model covers, in the order of `GetChangedPageNames`.
@@ -390,6 +390,7 @@ pub struct OptionsModel {
     loaded: Vec<Value>,
     resolutions: Vec<(i32, i32)>,
     native: (i32, i32),
+    default_window: DefaultWindow,
     /// The FPS limit offered when settings.json has none and by the field's reset.
     fps_default: i32,
     /// `_beforeDefaultsControlValues`: the scope staged to defaults last, for "Undo".
@@ -448,6 +449,7 @@ impl OptionsModel {
             loaded: Vec::new(),
             resolutions: display.supported.clone(),
             native: display.native,
+            default_window: DefaultWindow::WholeDisplay,
             fps_default: fps_for_refresh(display.refresh_rate),
             before_defaults: None,
             edited_after_defaults: HashSet::new(),
@@ -462,6 +464,11 @@ impl OptionsModel {
         model.read_ini(settings, ini, launch);
         model.loaded = model.current.clone();
         model
+    }
+
+    pub fn with_default_window(mut self, default_window: DefaultWindow) -> Self {
+        self.default_window = default_window;
+        self
     }
 
     /// Adds `resolution` to the list (kept sorted, largest first) when it is missing.
@@ -783,9 +790,29 @@ impl OptionsModel {
         if !matches!(id.kind(), Kind::Check(_)) {
             return;
         }
-        if self.assign(id, Value::Check(value)) && id.is_graphics_option() {
+        if !self.assign(id, Value::Check(value)) {
+            return;
+        }
+        if id.is_graphics_option() {
             self.mark_custom();
         }
+        if id == Id::Windowed {
+            self.follow_window_mode(value);
+        }
+    }
+
+    fn follow_window_mode(&mut self, windowed: bool) {
+        let Some(selected) = self.selected_resolution() else {
+            return;
+        };
+        let replacement = self
+            .default_window
+            .replacement(windowed, selected, self.native);
+        let Some((width, height)) = replacement else {
+            return;
+        };
+        self.ensure_resolution((width, height));
+        self.assign(Id::Resolution, Value::Text(resolution_tag(width, height)));
     }
 
     pub fn set_choice(&mut self, id: Id, item: usize) {
