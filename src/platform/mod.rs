@@ -8,6 +8,7 @@ pub mod log;
 pub mod registry;
 pub mod shell;
 pub mod shortcut;
+pub mod state_file;
 pub mod system;
 pub mod tls;
 pub mod unelevated;

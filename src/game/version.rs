@@ -79,14 +79,14 @@ pub fn community_patch_repair_recommended(status: &PatchStatus, enabled: bool) -
 /// Remembers the hash of a patch release next to the configured ones. A failure only costs the
 /// name of the version in the detection.
 pub fn remember_patch_hash(cache: &Path, hash: &str, release: &str) {
-    let mut known: BTreeMap<String, String> = fsutil::read_limited(cache, 1024 * 1024)
+    let mut known: BTreeMap<String, String> = crate::platform::state_file::read(cache, 1024 * 1024)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default();
     known.insert(hash.to_ascii_uppercase(), release.to_owned());
     let written = serde_json::to_vec_pretty(&known)
         .map_err(std::io::Error::other)
-        .and_then(|json| fsutil::atomic_write(cache, &json));
+        .and_then(|json| crate::platform::state_file::write(cache, &json));
     if let Err(error) = written {
         crate::platform::log::warning(
             "Community patch",
@@ -105,7 +105,7 @@ pub fn known_patch_hashes(settings: &UpdaterSettings, cache: &Path) -> BTreeMap<
         .iter()
         .map(|(hash, version)| (hash.to_ascii_uppercase(), version.clone()))
         .collect();
-    if let Ok(bytes) = fsutil::read_limited(cache, 1024 * 1024)
+    if let Ok(bytes) = crate::platform::state_file::read(cache, 1024 * 1024)
         && let Ok(cached) = serde_json::from_slice::<BTreeMap<String, String>>(&bytes)
     {
         for (hash, version) in cached {

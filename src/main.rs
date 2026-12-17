@@ -186,6 +186,8 @@ fn run() -> Result<(), String> {
     // Nothing lands in LocalAppData before the player confirms Install: the log stays in memory
     // and the instance record waits until `confirm_local_data`.
     install_panic_hook(&paths);
+    // What an older launcher or its helper left at the top of the data root is read from `run\`.
+    paths.move_run_files();
     // One launcher at a time per data root: a second start brings the running launcher's window
     // to the front and exits (`single_instance`, which also explains the hand-offs).
     let running = std::env::current_exe().unwrap_or_default();
