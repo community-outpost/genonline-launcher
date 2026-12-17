@@ -463,10 +463,16 @@ fn change_mods(
     super::home::apply_mods_note(ui, &state.borrow());
 }
 
-/// The row `name` of the page or of the Maps page's map packs, when it is there.
+/// The row `name` of any list the pages show: the add-ons, the channel's community patch and
+/// plugins, and the Maps page's map packs. A switch whose row is not found does nothing.
 fn row(ui: &App, name: &str) -> Option<WorkbenchRow> {
     let page = ui.global::<Workbench>();
-    [page.get_rows(), page.get_map_packs(), page.get_map_offers()]
+    [
+        page.get_rows(),
+        page.get_channel_rows(),
+        page.get_map_packs(),
+        page.get_map_offers(),
+    ]
         .into_iter()
         .flat_map(|rows| {
             (0..slint::Model::row_count(&rows))
@@ -1701,6 +1707,35 @@ pub fn delete_catalog(ui: &App, state: &State, id: &str) {
 mod tests {
     use super::*;
     use genonline_launcher::game::profiles::EntryKind;
+
+    /// The Add-ons page lists the community patch and the plugins in `channel-rows`, apart from
+    /// the add-ons. A switch there must find its row, or Install and Remove do nothing.
+    #[test]
+    fn a_switch_of_any_list_finds_its_row() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = App::new().unwrap();
+        let item = |name: &str, kind: &str, installed: bool| WorkbenchRow {
+            name: name.into(),
+            kind: kind.into(),
+            installed,
+            ..Default::default()
+        };
+        let patch = item("community_patch", "data", true);
+        let plugin = item("genonline_eos", "plugin", false);
+        let addon = item("control_bar_pro", "addon", true);
+        let maps = item("ladder", "maps", true);
+        let offer = item("tournament", "maps", false);
+        let page = ui.global::<Workbench>();
+        let set = |rows: Vec<WorkbenchRow>| ModelRc::new(VecModel::from(rows));
+        page.set_channel_rows(set(vec![patch.clone(), plugin.clone()]));
+        page.set_rows(set(vec![addon.clone()]));
+        page.set_map_packs(set(vec![maps.clone()]));
+        page.set_map_offers(set(vec![offer.clone()]));
+        for expected in [patch, plugin, addon, maps, offer] {
+            assert_eq!(row(&ui, &expected.name), Some(expected));
+        }
+        assert_eq!(row(&ui, "missing"), None);
+    }
 
     fn listed(names: &[&str]) -> Vec<CustomEntry> {
         names
