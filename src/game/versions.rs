@@ -1,11 +1,14 @@
 //! Client versions, channel folders and the state of a game folder.
 //!
 //! A release installs into `versions\genonline_<game>@<release>\` as the full tree of its
-//! manifest. The folders `live\` and `test\` are junctions to one of those folders, so a switch or
-//! an update only points the junction somewhere else, and no exe file is ever one file in two
-//! folders a game starts from. A marker names the version a change is pointing at, so a change
-//! that stopped is finished from `versions\` with no network. The launcher keeps the versions the
-//! channels point at and the newest others, up to [`KEPT`] in all.
+//! manifest. The folders `live\` and `test\` are copies of one of those folders, made beside them
+//! and renamed into place, so the game always starts from the same path. Windows records the
+//! resolved path of a program, and its firewall keys a player's "Allow" on that path: through a
+//! junction to the version, every update was a new program to it and asked again. A copy is never
+//! a hard link either, so no exe file is one file in two folders a game starts from. A marker names
+//! the version a change is pointing at, so a change that stopped is finished from `versions\` with
+//! no network. The launcher keeps the versions the channels point at and the newest others, up to
+//! [`KEPT`] in all.
 
 use crate::{
     delivery::format::{FileEntry, Marker},
@@ -26,7 +29,7 @@ use std::{
 /// Written last into a version folder: the release, its pointer sequence and its files. A folder
 /// without it is not a whole version.
 pub const INDEX_FILE: &str = ".release.json";
-/// In a channel folder that is a copy: the version it shows.
+/// In a channel folder: the version it is a copy of.
 pub const VIEW_FILE: &str = ".view.json";
 /// How many client versions of a game are kept, counting the ones the channels point at.
 pub const KEPT: usize = 3;
@@ -212,8 +215,8 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
 
 /// `<game folder>\.channel-<live|test>.json`: present from the start of a change of the channel
 /// folder to its end. It names the version, so a stop in between is finished from `versions\`
-/// with no network. It is beside the channel folders, because a channel folder is a junction and
-/// its folder is a version.
+/// with no network. It is beside the channel folders, because a change replaces a channel folder
+/// whole.
 pub fn pending_file(root: &Path, channel: Channel) -> PathBuf {
     root.join(format!(
         ".channel-{}.json",
@@ -221,8 +224,8 @@ pub fn pending_file(root: &Path, channel: Channel) -> PathBuf {
     ))
 }
 
-/// The version folder name a channel folder shows, `None` when it shows none. A junction names
-/// its target, a copy says it in its marker.
+/// The version folder name a channel folder shows, `None` when it shows none. A copy says it in
+/// its marker; a junction an older launcher made names its target.
 pub fn shown_version(root: &Path, channel: Channel) -> Option<String> {
     let view = layout::channel_folder(root, channel);
     if let Some(target) = junction::target(&view) {
@@ -247,16 +250,8 @@ pub fn view_state(root: &Path, game: Game, channel: Channel) -> ViewState {
     }
 }
 
-/// How a channel folder shows its version.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    Junction,
-    /// A copy of the version, where the volume has no junctions (FAT32, exFAT, many network shares).
-    Copy,
-}
-
-/// Removes a channel folder or its temporary twin: a junction as the link it is, a plain folder
-/// (a copy the launcher made) with what is in it. Never what a junction points at.
+/// Removes a channel folder or its temporary twin: a copy the launcher made with what is in it, a
+/// junction an older launcher made as the link it is. Never what a junction points at.
 fn remove_view(path: &Path) -> io::Result<()> {
     match fs::symlink_metadata(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -289,32 +284,43 @@ fn copy_version(from: &Path, to: &Path, top: bool) -> io::Result<()> {
     Ok(())
 }
 
-/// Makes `<root>\<live or test>` show the version folder `target_name` of `versions\`: a
-/// junction to it, made under a temporary name and put in place of the old one, so a switch or an
-/// update leaves the old folder in `versions\` as it was. Where the volume has no junctions the
-/// version is copied instead, and that is logged. The version must be whole, and the exe path of
-/// the channel is the same before and after.
+/// Makes `<root>\<live or test>` a copy of the version folder `target_name` of `versions\`, made
+/// under a temporary name and put in place of the old one, so a switch or an update leaves the old
+/// folder in `versions\` as it was. The version must be whole, and the exe path of the channel is
+/// the same before and after. A change in the channel folder lasts until the next change of it:
+/// what belongs to the version (a plugin) goes into `versions\` and the channel is pointed again.
 pub fn point_channel(
     root: &Path,
     game: Game,
     channel: Channel,
     target_name: &str,
-) -> Result<Mode, ViewError> {
-    point_channel_with(root, game, channel, target_name, &junction::create, &|| {
-        Ok(())
-    })
+) -> Result<(), ViewError> {
+    point_channel_with(root, game, channel, target_name, &|| Ok(()))
 }
 
-/// [`point_channel`] with the junction maker and a step between the removal of the old folder and
-/// the rename of the new one, which a test can fail to stand for a crash.
+/// Replaces a channel folder that an older launcher made as a junction to its version with a copy
+/// of that version, so the game starts from the channel's own path. Returns whether there was one.
+/// A junction's removal never touches the version it points at, so a game started from the
+/// version keeps running.
+pub fn copy_linked_view(root: &Path, game: Game, channel: Channel) -> Result<bool, ViewError> {
+    if !junction::is_link(&layout::channel_folder(root, channel)) {
+        return Ok(false);
+    }
+    match shown_version(root, channel) {
+        Some(version) => point_channel(root, game, channel, &version).map(|()| true),
+        None => Err(ViewError::VersionMissing(String::new())),
+    }
+}
+
+/// [`point_channel`] with a step between the removal of the old folder and the rename of the new
+/// one, which a test can fail to stand for a crash.
 fn point_channel_with(
     root: &Path,
     _game: Game,
     channel: Channel,
     target_name: &str,
-    make_junction: &dyn Fn(&Path, &Path) -> io::Result<()>, // (link, target)
     after_removal: &dyn Fn() -> io::Result<()>,
-) -> Result<Mode, ViewError> {
+) -> Result<(), ViewError> {
     let target = layout::versions_dir(root).join(target_name);
     if Index::read(&target).is_none() {
         return Err(ViewError::VersionMissing(target_name.to_owned()));
@@ -331,37 +337,27 @@ fn point_channel_with(
         view.file_name().unwrap_or_default().to_string_lossy()
     ));
     remove_view(&staging)?;
-    let mode = match make_junction(&staging, &target) {
-        Ok(()) => Mode::Junction,
-        Err(error) => {
-            log::warning(
-                "Layout",
-                &format!(
-                    "{} cannot be a junction ({error}), so the version is copied there",
-                    view.display()
-                ),
-            );
-            remove_view(&staging)?;
-            let copied = copy_version(&target, &staging, true).and_then(|()| {
-                write_json(
-                    &staging.join(VIEW_FILE),
-                    &ViewMarker {
-                        version: target_name.to_owned(),
-                    },
-                )
-            });
-            if let Err(error) = copied {
-                let _ = remove_view(&staging);
-                return Err(error.into());
-            }
-            Mode::Copy
-        }
-    };
+    let copied = copy_version(&target, &staging, true).and_then(|()| {
+        write_json(
+            &staging.join(VIEW_FILE),
+            &ViewMarker {
+                version: target_name.to_owned(),
+            },
+        )
+    });
+    if let Err(error) = copied {
+        let _ = remove_view(&staging);
+        return Err(error.into());
+    }
     remove_view(&view)?;
     after_removal()?;
     fs::rename(&staging, &view)?;
     fs::remove_file(pending_file(root, channel))?;
-    Ok(mode)
+    log::info(
+        "Layout",
+        &format!("{} is a copy of {target_name}", view.display()),
+    );
+    Ok(())
 }
 
 /// Finishes the change a channel folder was left in, from `versions\` and with no network.
@@ -511,55 +507,48 @@ mod tests {
     }
 
     #[test]
-    fn a_channel_is_a_junction_to_its_version() {
+    fn a_channel_is_a_copy_of_its_version_at_its_own_path() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let folder = version(root, "1", 1, &[(EXE, "exe1"), ("sub/a.dll", "dll1")]);
         assert!(!root.join("live").exists());
-        assert_eq!(
-            point_channel(root, GAME, Channel::Live, &name("1")).unwrap(),
-            Mode::Junction
-        );
+        point_channel(root, GAME, Channel::Live, &name("1")).unwrap();
         let live = root.join("live");
-        assert!(junction::is_link(&live));
+        // A real folder: Windows records the game's path as live\, which the firewall keeps.
+        assert!(!junction::is_link(&live) && live.is_dir());
         assert_eq!(read(live.join(EXE)), "exe1");
         assert_eq!(read(live.join("sub").join("a.dll")), "dll1");
+        assert!(
+            !live.join(INDEX_FILE).exists(),
+            "the index stays in versions"
+        );
         assert_eq!(shown_version(root, Channel::Live), Some(name("1")));
         assert_eq!(view_state(root, GAME, Channel::Live), ViewState::Ready);
         assert!(!pending_file(root, Channel::Live).exists());
         assert!(!root.join("live.new").exists());
-        // The folder is the version: a write through one is a write in the other.
+        // A copy, not a link: a write in it does not reach the version.
         write_through(&live.join("sub").join("a.dll"), b"DLL1");
-        assert_eq!(read(folder.join("sub").join("a.dll")), "DLL1");
+        assert_eq!(read(folder.join("sub").join("a.dll")), "dll1");
         // The test folder is made when the test channel is first pointed.
         assert!(!root.join("test").exists());
         assert_eq!(view_state(root, GAME, Channel::Test), ViewState::Missing);
     }
 
     #[test]
-    fn two_channels_on_one_version_see_one_folder() {
+    fn two_channels_on_one_version_have_a_copy_each() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let folder = version(root, "1", 1, &[(EXE, "exe1")]);
         point_channel(root, GAME, Channel::Live, &name("1")).unwrap();
         point_channel(root, GAME, Channel::Test, &name("1")).unwrap();
-        // Both are junctions to the folder, so no exe file is shared by two folders: there is
-        // one folder, and Windows reports its real path for both.
-        for channel in ["live", "test"] {
-            assert_eq!(
-                junction::target(&root.join(channel))
-                    .unwrap()
-                    .canonicalize()
-                    .unwrap(),
-                folder.canonicalize().unwrap()
-            );
-        }
+        // No exe file is one file in two folders a game starts from.
         write_through(&root.join("live").join(EXE), b"EXE1");
-        assert_eq!(read(root.join("test").join(EXE)), "EXE1");
+        assert_eq!(read(root.join("test").join(EXE)), "exe1");
+        assert_eq!(read(folder.join(EXE)), "exe1");
     }
 
     #[test]
-    fn a_switch_retargets_the_junction_and_leaves_both_versions_whole() {
+    fn a_switch_replaces_the_copy_at_the_same_path_and_leaves_both_versions_whole() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let one = version(root, "1", 1, &[(EXE, "exe1"), ("old.dll", "o")]);
@@ -570,7 +559,7 @@ mod tests {
         assert_eq!(read(live.join(EXE)), "exe2");
         assert!(live.join("new.dll").is_file() && !live.join("old.dll").exists());
         assert_eq!(shown_version(root, Channel::Live), Some(name("2")));
-        // Replacing the junction removed the link and nothing of what it pointed at.
+        // Replacing the copy left the versions as they were.
         assert_eq!(read(one.join(EXE)), "exe1");
         assert_eq!(read(one.join("old.dll")), "o");
         assert!(Index::read(&one).is_some() && Index::read(&two).is_some());
@@ -587,19 +576,14 @@ mod tests {
         let one = version(root, "1", 1, &[(EXE, "exe1")]);
         version(root, "2", 2, &[(EXE, "exe2")]);
         point_channel(root, GAME, Channel::Live, &name("1")).unwrap();
-        let crashed = point_channel_with(
-            root,
-            GAME,
-            Channel::Live,
-            &name("2"),
-            &junction::create,
-            &|| Err(io::Error::other("the power went")),
-        );
+        let crashed = point_channel_with(root, GAME, Channel::Live, &name("2"), &|| {
+            Err(io::Error::other("the power went"))
+        });
         assert!(matches!(crashed, Err(ViewError::Io(_))));
-        // The old junction is gone, the new one waits under its temporary name, the marker names
-        // the version, and Play is not allowed.
+        // The old copy is gone, the new one waits under its temporary name, the marker names the
+        // version, and Play is not allowed.
         assert!(!root.join("live").exists());
-        assert!(junction::is_link(&root.join("live.new")));
+        assert!(root.join("live.new").join(EXE).is_file());
         assert_eq!(
             view_state(root, GAME, Channel::Live),
             ViewState::Interrupted
@@ -621,14 +605,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         version(root, "1", 1, &[(EXE, "exe1")]);
-        let crashed = point_channel_with(
-            root,
-            GAME,
-            Channel::Test,
-            &name("1"),
-            &junction::create,
-            &|| Err(io::Error::other("stop")),
-        );
+        let crashed = point_channel_with(root, GAME, Channel::Test, &name("1"), &|| {
+            Err(io::Error::other("stop"))
+        });
         assert!(crashed.is_err());
         assert_eq!(
             view_state(root, GAME, Channel::Test),
@@ -660,52 +639,36 @@ mod tests {
         assert_eq!(
             read(root.join("live").join(EXE)),
             "exe1",
-            "the old junction still stands"
+            "the old copy still stands"
         );
     }
 
     #[test]
-    fn where_junctions_fail_the_version_is_copied_and_a_later_switch_uses_a_junction() {
+    fn an_older_launchers_junction_becomes_a_copy_and_its_version_stays_whole() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let one = version(root, "1", 1, &[(EXE, "exe1"), ("sub/a.dll", "dll1")]);
-        version(root, "2", 2, &[(EXE, "exe2")]);
-        let no_junctions = |_: &Path, _: &Path| Err(io::Error::other("not an NTFS volume"));
-        let mode = point_channel_with(
-            root,
-            GAME,
-            Channel::Live,
-            &name("1"),
-            &no_junctions,
-            &|| Ok(()),
-        )
-        .unwrap();
-        assert_eq!(mode, Mode::Copy);
         let live = root.join("live");
+        if junction::create(&live, &one).is_err() {
+            eprintln!("skipped: cannot create a directory junction here");
+            return;
+        }
+        assert_eq!(shown_version(root, Channel::Live), Some(name("1")));
+        assert!(copy_linked_view(root, GAME, Channel::Live).unwrap());
         assert!(!junction::is_link(&live) && live.is_dir());
         assert_eq!(read(live.join(EXE)), "exe1");
         assert_eq!(read(live.join("sub").join("a.dll")), "dll1");
-        assert!(
-            !live.join(INDEX_FILE).exists(),
-            "the index stays in versions"
-        );
         assert_eq!(shown_version(root, Channel::Live), Some(name("1")));
-        assert_eq!(view_state(root, GAME, Channel::Live), ViewState::Ready);
-        // It is a copy: a write in it does not reach the version.
-        write_through(&live.join(EXE), b"EXEX");
-        assert_eq!(read(one.join(EXE)), "exe1");
-        // The next switch removes the copy and makes a junction.
-        assert_eq!(
-            point_channel(root, GAME, Channel::Live, &name("2")).unwrap(),
-            Mode::Junction
-        );
-        assert!(junction::is_link(&live));
-        assert_eq!(read(live.join(EXE)), "exe2");
-        assert_eq!(read(one.join(EXE)), "exe1");
+        // The removal of the link took nothing of the version.
+        assert!(Index::read(&one).is_some());
+        assert_eq!(read(one.join("sub").join("a.dll")), "dll1");
+        // A copy, or no channel folder, has nothing to convert.
+        assert!(!copy_linked_view(root, GAME, Channel::Live).unwrap());
+        assert!(!copy_linked_view(root, GAME, Channel::Test).unwrap());
     }
 
     #[test]
-    fn a_version_a_channel_points_at_is_never_pruned_and_keeps_what_was_dropped_in_it() {
+    fn a_version_a_channel_points_at_is_never_pruned() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         for n in 1..=6u64 {
@@ -718,10 +681,14 @@ mod tests {
         assert_eq!(removed, [name("r2"), name("r3"), name("r4")]);
         let left: Vec<String> = list(root, GAME).into_iter().map(|v| v.release).collect();
         assert_eq!(left, ["r6", "r5", "r1"]);
+        // A file dropped in the channel folder stays there until the next change of it.
         assert_eq!(read(root.join("live").join("dropped.txt")), "the player's");
-        assert_eq!(
-            read(root.join("versions").join(name("r1")).join("dropped.txt")),
-            "the player's"
+        assert!(
+            !root
+                .join("versions")
+                .join(name("r1"))
+                .join("dropped.txt")
+                .exists()
         );
         assert_eq!(read(root.join("live").join(EXE)), "exe1");
         // A version that a stopped change was pointing at stays too.

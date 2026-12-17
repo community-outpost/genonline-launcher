@@ -300,12 +300,10 @@ mod tests {
         assert_eq!(moved.client_root(Game::ZeroHour), to);
         let folder = to.join("zerohour");
         let live = folder.join("live");
-        assert!(junction::is_link(&live));
-        assert!(
-            junction::target(&live)
-                .unwrap()
-                .starts_with(folder.join("versions"))
-        );
+        // The channel folder is a copy at its own path, of a version that moved along.
+        assert!(!junction::is_link(&live) && live.is_dir());
+        let shown = versions::shown_version(&folder, Channel::Live).unwrap();
+        assert!(folder.join("versions").join(shown).is_dir());
         assert_eq!(
             fs::read(live.join("genonline_zerohour.exe")).unwrap(),
             b"exe"

@@ -375,7 +375,7 @@ mod tests {
         let state = dir.path().join("zerohour.install.json");
         adopt(&root, game, Channel::Test, &marker, &state).unwrap();
         let test = layout::channel_folder(&root, Channel::Test);
-        crate::platform::junction::remove(&test).unwrap();
+        fs::remove_dir_all(&test).unwrap();
         fs::remove_file(&state).unwrap();
         write(
             &marker,

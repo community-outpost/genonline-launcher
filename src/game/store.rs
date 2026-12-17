@@ -307,6 +307,7 @@ pub fn sync(
         Err(DeliveryError::NotFound) => return Ok(synced),
         Err(error) => return Err(error),
     };
+    let before = synced.installed.len() + synced.removed.len();
     for pack in index
         .packs
         .iter()
@@ -324,6 +325,18 @@ pub fn sync(
             packs::remove_plugin(&version_folder, &pack.name)?;
             synced.removed.push(pack.name.clone());
         }
+    }
+    // Plugins belong to the version: the channel folder is a copy of it, so it is copied again.
+    if synced.installed.len() + synced.removed.len() != before
+        && let Some(version) = version_folder.file_name()
+    {
+        versions::point_channel(
+            game_folder,
+            game,
+            targets.channel,
+            &version.to_string_lossy(),
+        )
+        .map_err(|error| DeliveryError::Io(std::io::Error::other(error.to_string())))?;
     }
     Ok(synced)
 }

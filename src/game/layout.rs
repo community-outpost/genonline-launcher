@@ -75,8 +75,8 @@ pub const VERSIONS_FOLDER: &str = "versions";
 pub const CUSTOM_FOLDER: &str = "custom";
 pub const VERSION_SEPARATOR: char = '@';
 
-/// The live or the test folder of the game folder: a junction to one client version of
-/// `versions`, the client folder and the Easy Anti-Cheat root of its channel.
+/// The live or the test folder of the game folder: a copy of one client version of `versions`
+/// (`versions::point_channel`), the client folder and the Easy Anti-Cheat root of its channel.
 pub fn channel_folder(game_folder: &Path, channel: Channel) -> PathBuf {
     game_folder.join(match channel {
         Channel::Live => LIVE_FOLDER,
@@ -121,7 +121,7 @@ pub fn split_version_folder(folder_name: &str) -> Option<(&str, &str)> {
     (!name.is_empty() && !version.is_empty()).then_some((name, version))
 }
 
-/// empty. A channel folder is a junction that appears when its channel is first installed.
+/// empty. A channel folder appears when its channel is first installed.
 pub fn prepare_game_folder(game_folder: &Path) -> io::Result<()> {
     fs::create_dir_all(versions_dir(game_folder))?;
     fs::create_dir_all(custom_dir(game_folder))
