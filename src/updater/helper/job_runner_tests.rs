@@ -620,13 +620,24 @@ fn the_easy_anticheat_setup_is_locked_while_it_runs() {
     );
 }
 
-/// The firewall job allows the client exes of the fixed channel folders: the default game folders
-/// of this account and `genonline\` inside the retail folders the machine's records name. Nothing
-/// it allows comes from setup.
+/// The firewall job allows the client exes of the fixed channel folders where a client is
+/// installed: here Zero Hour in a client folder the player chose and Generals, with no client yet,
+/// in its default folder. A retail folder without a client gets no rule.
 #[test]
-fn the_firewall_job_allows_the_fixed_client_paths_of_the_trusted_game_folders() {
+fn the_firewall_job_allows_the_installed_client_folders_a_custom_one_included() {
     let dir = tempfile::tempdir().unwrap();
     let staging = job_staging(dir.path(), &[Job::AllowFirewall]);
+    let profile = dir.path().join("profile");
+    let local = AppPaths::with_data_dir(&profile).local_root().to_path_buf();
+    let custom = dir.path().join("D").join("My Games");
+    std::fs::create_dir_all(custom.join(r"zerohour\versions")).unwrap();
+    std::fs::create_dir_all(&local).unwrap();
+    std::fs::write(
+        local.join("client-folder.zerohour.txt"),
+        custom.to_string_lossy().as_bytes(),
+    )
+    .unwrap();
+    let paths = AppPaths::with_data_dir(&profile);
     let zero_hour = game_folder(&dir.path().join("Zero Hour"), "W3DZH.big");
     let mut system = JobSystem::new(&staging);
     system.records.set(
@@ -637,8 +648,9 @@ fn the_firewall_job_allows_the_fixed_client_paths_of_the_trusted_game_folders() 
         &zero_hour,
     );
     let system = system.wired();
-    assert_eq!(run_jobs(&staging, None, &system), EXIT_OK);
-    let local = AppPaths::system().local_root().to_path_buf();
+    // Called with the profile's paths but no sandbox, as the helper is outside one.
+    let result = super::job_runner::run_job(Job::AllowFirewall, &staging, None, &paths, &system);
+    assert!(result.ok, "{:?}", result.message);
     let rules = system.firewall.rules.lock().unwrap().clone();
     let programs = |name: &str| {
         rules
@@ -651,16 +663,12 @@ fn the_firewall_job_allows_the_fixed_client_paths_of_the_trusted_game_folders() 
     assert_eq!(rules.len(), 4);
     assert_eq!(
         programs("Generals Online Zero Hour (live)"),
-        [
-            local.join(r"zerohour\live\genonline_zerohour.exe"),
-            zero_hour.join(r"genonline\live\genonline_zerohour.exe"),
-        ]
+        [custom.join(r"zerohour\live\genonline_zerohour.exe")]
     );
     assert_eq!(
         programs("Generals Online Generals (test)"),
         [local.join(r"generals\test\genonline_generals.exe")]
     );
-    assert!(read_jobs_report(&staging).unwrap().succeeded());
 }
 
 /// A `--data-dir` sandbox never changes the firewall, and a rule netsh refuses fails the job.

@@ -26,9 +26,9 @@ pub enum Job {
     RetireOldLauncherMachine,
     /// The harmful all-users compatibility settings of the launcher's exes, by exe name only.
     CleanAllUsersCompat,
-    /// Windows Firewall rules for the client exes of the fixed channel folders, of the default
-    /// game folders and the ones inside the retail folders the machine's records name: the job
-    /// names no path (`platform::firewall`).
+    /// Windows Firewall rules for the client exes of the fixed channel folders where a client is
+    /// installed: in the player's client folder and inside the retail folders the machine's
+    /// records name. The job names no path (`platform::firewall`).
     AllowFirewall,
 }
 

@@ -398,6 +398,7 @@ pub(super) fn move_client_folder(
     let _ = slint::spawn_local(async move {
         let result = handle.await;
         let Some(ui) = weak.upgrade() else { return };
+        let mut moved = false;
         {
             let mut s = shared.borrow_mut();
             s.client_move = None;
@@ -411,6 +412,7 @@ pub(super) fn move_client_folder(
                                 &format!("The {game:?} client folder is now {}", root.display()),
                             );
                             s.paths = s.paths.with_client_root(game, root);
+                            moved = true;
                         }
                     }
                     failure
@@ -432,9 +434,48 @@ pub(super) fn move_client_folder(
             apply_page(&ui, &s);
             options_ui::apply_content(&ui, &s);
         }
+        if moved {
+            follow_with_firewall_rules(&shared.borrow());
+        }
         // A plugin repair asked for during the move did not run.
         rerun_client_plugins(&ui, &shared, true);
         spawn_home_refresh(&ui, &shared);
+    });
+}
+
+/// The client folder moved: when the player allowed the client through Windows Firewall at setup,
+/// the rules are added again for the new place (one administrator prompt), since they name the exe
+/// paths. Without the rules, or when the prompt is declined, Windows asks once at the next Play.
+fn follow_with_firewall_rules(s: &Shared) {
+    use genonline_launcher::platform::firewall;
+    if s.paths.override_root().is_some() {
+        return;
+    }
+    let paths = s.paths.clone();
+    s.runtime.spawn_blocking(move || {
+        if !firewall::all_rules_exist(&firewall::Netsh) {
+            return;
+        }
+        let outcome = std::env::current_exe()
+            .map_err(|error| error.to_string())
+            .and_then(|exe| {
+                genonline_launcher::launcher::install::allow_firewall(
+                    &genonline_launcher::updater::helper::RunasElevator,
+                    &exe,
+                    &paths,
+                )
+                .map_err(|error| format!("{error:?}"))
+            });
+        match outcome {
+            Ok(()) => log::info(
+                "Layout",
+                "The firewall rules follow the moved client folder",
+            ),
+            Err(why) => log::warning(
+                "Layout",
+                &format!("The firewall rules were not added for the moved client folder: {why}"),
+            ),
+        }
     });
 }
 

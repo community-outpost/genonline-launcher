@@ -57,7 +57,7 @@ mod tests;
 
 pub(crate) use exe::install_exe;
 pub use exe::{Opening, open_installed};
-pub use machine::{SystemInstall, grant_folder_access, run_jobs_elevated};
+pub use machine::{SystemInstall, allow_firewall, grant_folder_access, run_jobs_elevated};
 pub use plan::{LineState, Plan};
 pub use progress::{Detail, Event, Finished, Outcome, Tracker};
 pub use run::run;

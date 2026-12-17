@@ -288,6 +288,26 @@ pub fn run_jobs_elevated(
     result
 }
 
+/// Adds the client's Windows Firewall rules for the game folders as they are now through the
+/// elevated helper (one administrator prompt), the job setup runs. A move of the client folder
+/// runs it so the rules follow the folder.
+pub fn allow_firewall(
+    elevator: &dyn Elevator,
+    current_exe: &Path,
+    paths: &AppPaths,
+) -> Result<(), Elevation> {
+    let report = run_jobs_elevated(elevator, current_exe, paths, &[Job::AllowFirewall])?;
+    if report.succeeded() {
+        return Ok(());
+    }
+    Err(Elevation::Failed(
+        report
+            .error
+            .or_else(|| report.jobs.iter().find_map(|job| job.message.clone()))
+            .unwrap_or_else(|| "the helper reported a failure".to_owned()),
+    ))
+}
+
 /// Opens the folder of `game` for the `Users` group through the elevated helper (one administrator prompt), the same job setup runs.
 pub fn grant_folder_access(
     elevator: &dyn Elevator,

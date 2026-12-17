@@ -4,8 +4,12 @@
 //! players, and Windows asks the player to allow that the first time a program does it. The game
 //! starts from the fixed channel folders (`live\` and `test\`, see `game::versions`), so one inbound
 //! allow rule per game and channel lasts across updates. Setup adds them through the elevated
-//! helper, for the launcher's own client folders only: the default one below the account's local
-//! data and the ones inside the retail folders the machine's administrator-only records name.
+//! helper, and a move of the client folder adds them again for the new place. The helper builds
+//! every path itself, as `<game folder>\<live|test>\genonline_<game>.exe`, for the game folders
+//! where a client is installed: the player's client folder (the default one or the one they
+//! chose) and `genonline\` inside the retail folders the machine's records name. Each of those is
+//! as writable by the player as the other, so none is trusted more: what the helper guarantees is
+//! that a rule only ever allows a client exe in a channel folder.
 
 use crate::{
     game::{detect::Game, layout},
@@ -58,18 +62,57 @@ pub fn client_rules(game_folders: &[(Game, PathBuf)]) -> Vec<Rule> {
         .collect()
 }
 
-/// The game folders the helper may allow: the default one of each game below `local_root` (never
-/// a moved one, whose record the player can write) and `genonline\` inside each of `retail`.
-pub fn trusted_game_folders(local_root: &Path, retail: &[(Game, PathBuf)]) -> Vec<(Game, PathBuf)> {
-    GAMES
-        .into_iter()
-        .map(|game| (game, local_root.join(game.machine_name())))
+/// The game folders that get rules: of `client_folders` (each game's folder in the player's
+/// client folder, the default one or the one they chose) and of `genonline\` inside each of
+/// `retail`, the ones where a client is installed (`versions\` exists). A game with none installed
+/// keeps its client folder, where an install goes.
+pub fn installed_game_folders(
+    client_folders: &[(Game, PathBuf)],
+    retail: &[(Game, PathBuf)],
+) -> Vec<(Game, PathBuf)> {
+    let candidates: Vec<(Game, PathBuf)> = client_folders
+        .iter()
+        .cloned()
         .chain(
             retail
                 .iter()
                 .map(|(game, folder)| (*game, folder.join(layout::INSIDE_RETAIL_NAME))),
         )
-        .collect()
+        .collect();
+    let mut chosen: Vec<(Game, PathBuf)> = Vec::new();
+    for game in GAMES {
+        let installed: Vec<&PathBuf> = candidates
+            .iter()
+            .filter(|(candidate, folder)| {
+                *candidate == game && layout::versions_dir(folder).is_dir()
+            })
+            .map(|(_, folder)| folder)
+            .collect();
+        let folders: Vec<&PathBuf> = if installed.is_empty() {
+            client_folders
+                .iter()
+                .filter(|(candidate, _)| *candidate == game)
+                .map(|(_, folder)| folder)
+                .collect()
+        } else {
+            installed
+        };
+        for folder in folders {
+            if !chosen.iter().any(|(_, known)| known == folder) {
+                chosen.push((game, folder.clone()));
+            }
+        }
+    }
+    chosen
+}
+
+/// Whether every game and channel has its rule. Setup adds them all at once, so one missing means
+/// the player has not allowed them (or removed them).
+pub fn all_rules_exist(firewall: &dyn Firewall) -> bool {
+    GAMES
+        .into_iter()
+        .flat_map(|game| CHANNELS.map(|channel| (game, channel)))
+        .all(|(game, channel)| firewall.has_rule(&rule_name(game, channel)))
 }
 
 /// The rules of the launcher in Windows Firewall.
@@ -154,13 +197,14 @@ mod tests {
 
     #[test]
     fn each_game_and_channel_gets_a_rule_for_its_fixed_client_paths() {
-        let folders = trusted_game_folders(
-            Path::new(r"C:\Users\p\AppData\Local\genonline"),
-            &[(
+        let folders = [
+            (Game::ZeroHour, PathBuf::from(r"D:\Clients\zerohour")),
+            (
                 Game::ZeroHour,
-                PathBuf::from(r"C:\Games\Command and Conquer Generals Zero Hour"),
-            )],
-        );
+                PathBuf::from(r"C:\Games\Zero Hour\genonline"),
+            ),
+            (Game::Generals, PathBuf::from(r"D:\Clients\generals")),
+        ];
         let rules = client_rules(&folders);
         assert_eq!(
             rules
@@ -177,19 +221,64 @@ mod tests {
         assert_eq!(
             rules[0].programs,
             [
-                PathBuf::from(
-                    r"C:\Users\p\AppData\Local\genonline\zerohour\live\genonline_zerohour.exe"
-                ),
-                PathBuf::from(
-                    r"C:\Games\Command and Conquer Generals Zero Hour\genonline\live\genonline_zerohour.exe"
-                ),
+                PathBuf::from(r"D:\Clients\zerohour\live\genonline_zerohour.exe"),
+                PathBuf::from(r"C:\Games\Zero Hour\genonline\live\genonline_zerohour.exe"),
             ]
         );
         assert_eq!(
             rules[3].programs,
             [PathBuf::from(
-                r"C:\Users\p\AppData\Local\genonline\generals\test\genonline_generals.exe"
+                r"D:\Clients\generals\test\genonline_generals.exe"
             )]
+        );
+    }
+
+    #[test]
+    fn only_the_game_folders_with_a_client_get_rules_and_a_custom_folder_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let custom = dir.path().join("My Games").join("zerohour");
+        let generals_client = dir.path().join("My Games").join("generals");
+        let zh_retail = dir.path().join("Zero Hour");
+        let gn_retail = dir.path().join("Generals");
+        std::fs::create_dir_all(layout::versions_dir(&custom)).unwrap();
+        std::fs::create_dir_all(layout::versions_dir(
+            &gn_retail.join(layout::INSIDE_RETAIL_NAME),
+        ))
+        .unwrap();
+        std::fs::create_dir_all(&zh_retail).unwrap();
+        let chosen = installed_game_folders(
+            &[
+                (Game::ZeroHour, custom.clone()),
+                (Game::Generals, generals_client.clone()),
+            ],
+            &[
+                (Game::ZeroHour, zh_retail.clone()),
+                (Game::Generals, gn_retail.clone()),
+            ],
+        );
+        // Zero Hour is installed in the custom folder only; Generals inside its retail folder only.
+        assert_eq!(
+            chosen,
+            [
+                (Game::ZeroHour, custom.clone()),
+                (Game::Generals, gn_retail.join(layout::INSIDE_RETAIL_NAME)),
+            ]
+        );
+        // Nothing installed yet: each game's client folder, where the install goes.
+        let empty = dir.path().join("empty");
+        let fresh = installed_game_folders(
+            &[
+                (Game::ZeroHour, empty.join("zerohour")),
+                (Game::Generals, empty.join("generals")),
+            ],
+            &[(Game::ZeroHour, zh_retail)],
+        );
+        assert_eq!(
+            fresh,
+            [
+                (Game::ZeroHour, empty.join("zerohour")),
+                (Game::Generals, empty.join("generals")),
+            ]
         );
     }
 
