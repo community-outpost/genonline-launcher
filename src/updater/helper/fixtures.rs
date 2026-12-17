@@ -60,6 +60,33 @@ pub(super) struct JobSystem {
     pub(super) access: JobAccess,
     /// The machine-wide compatibility settings: never the real registry.
     pub(super) compat: JobCompat,
+    /// Windows Firewall: never the real rules, and each rule set is recorded.
+    pub(super) firewall: JobFirewall,
+}
+
+#[derive(Default)]
+pub(super) struct JobFirewall {
+    pub(super) rules: Mutex<Vec<crate::platform::firewall::Rule>>,
+    pub(super) fail: bool,
+}
+
+impl crate::platform::firewall::Firewall for JobFirewall {
+    fn has_rule(&self, name: &str) -> bool {
+        self.rules
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|rule| rule.name == name)
+    }
+    fn replace(&self, rule: &crate::platform::firewall::Rule) -> io::Result<()> {
+        if self.fail {
+            return Err(io::Error::other("netsh failed"));
+        }
+        let mut rules = self.rules.lock().unwrap();
+        rules.retain(|known| known.name != rule.name);
+        rules.push(rule.clone());
+        Ok(())
+    }
 }
 
 #[derive(Default)]
@@ -261,6 +288,9 @@ impl HelperSystem for JobSystem {
     }
     fn compat_store(&self) -> &dyn crate::game::compat_flags::Store {
         &self.compat
+    }
+    fn firewall(&self) -> &dyn crate::platform::firewall::Firewall {
+        &self.firewall
     }
     fn serve_timeouts(&self) -> (std::time::Duration, std::time::Duration) {
         self.timeouts.unwrap_or((

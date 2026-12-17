@@ -619,3 +619,72 @@ fn the_easy_anticheat_setup_is_locked_while_it_runs() {
             .is_ok()
     );
 }
+
+/// The firewall job allows the client exes of the fixed channel folders: the default game folders
+/// of this account and `genonline\` inside the retail folders the machine's records name. Nothing
+/// it allows comes from setup.
+#[test]
+fn the_firewall_job_allows_the_fixed_client_paths_of_the_trusted_game_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    let staging = job_staging(dir.path(), &[Job::AllowFirewall]);
+    let zero_hour = game_folder(&dir.path().join("Zero Hour"), "W3DZH.big");
+    let mut system = JobSystem::new(&staging);
+    system.records.set(
+        Hive::LocalMachine,
+        View::Registry32,
+        ZH_RECORD,
+        "InstallPath",
+        &zero_hour,
+    );
+    let system = system.wired();
+    assert_eq!(run_jobs(&staging, None, &system), EXIT_OK);
+    let local = AppPaths::system().local_root().to_path_buf();
+    let rules = system.firewall.rules.lock().unwrap().clone();
+    let programs = |name: &str| {
+        rules
+            .iter()
+            .find(|rule| rule.name == name)
+            .unwrap()
+            .programs
+            .clone()
+    };
+    assert_eq!(rules.len(), 4);
+    assert_eq!(
+        programs("Generals Online Zero Hour (live)"),
+        [
+            local.join(r"zerohour\live\genonline_zerohour.exe"),
+            zero_hour.join(r"genonline\live\genonline_zerohour.exe"),
+        ]
+    );
+    assert_eq!(
+        programs("Generals Online Generals (test)"),
+        [local.join(r"generals\test\genonline_generals.exe")]
+    );
+    assert!(read_jobs_report(&staging).unwrap().succeeded());
+}
+
+/// A `--data-dir` sandbox never changes the firewall, and a rule netsh refuses fails the job.
+#[test]
+fn the_firewall_job_skips_a_sandbox_and_reports_a_refused_rule() {
+    let dir = tempfile::tempdir().unwrap();
+    let sandbox = dir.path().join("sandbox");
+    let staging = job_staging(&sandbox, &[Job::AllowFirewall]);
+    let system = JobSystem::new(&staging).wired();
+    assert_eq!(run_jobs(&staging, Some(&sandbox), &system), EXIT_OK);
+    assert!(system.firewall.rules.lock().unwrap().is_empty());
+
+    let staging = job_staging(dir.path(), &[Job::AllowFirewall]);
+    let mut failing = JobSystem::new(&staging);
+    failing.firewall.fail = true;
+    let failing = failing.wired();
+    assert_eq!(run_jobs(&staging, None, &failing), EXIT_FAILED);
+    let report = read_jobs_report(&staging).unwrap();
+    assert!(!report.jobs[0].ok);
+    assert!(
+        report.jobs[0]
+            .message
+            .as_deref()
+            .unwrap()
+            .contains("Generals Online Zero Hour (live)")
+    );
+}

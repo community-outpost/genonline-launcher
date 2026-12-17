@@ -1363,6 +1363,14 @@ msgid "Fix common problems"
 msgstr "Исправить частые проблемы"
 
 #: src/text/install.rs
+msgid "Lets the game accept connections without asking."
+msgstr "Разрешает игре принимать подключения без запроса."
+
+#: src/text/install.rs
+msgid "Adding the game to Windows Firewall…"
+msgstr "Игра добавляется в брандмауэр Windows…"
+
+#: src/text/install.rs
 msgid "Game folder access"
 msgstr "Доступ к папке игры"
 

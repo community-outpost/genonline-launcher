@@ -318,11 +318,23 @@ pub(super) fn read_setup_ui(ui: &App, session: &mut Session) {
     }
 }
 
-/// The Ready step: whether the Visual C++ runtime is already installed. It makes a few registry
-/// reads and is read-only.
+/// The Ready step: whether the Visual C++ runtime is already installed, and whether the client's
+/// Windows Firewall rules exist. It makes a few registry reads and `netsh` queries and is read-only.
+/// A `--data-dir` sandbox never changes the firewall, so it never lists the rules.
 pub(super) fn enter_ready_stage(shared: &mut Shared) {
     let status = vcruntime::detect_system(&shared.updater.game_runtime.minimum_version);
     shared.session.runtime_installed = !status.needs_install();
+    shared.session.firewall_ready = shared.paths.override_root().is_some()
+        || firewall_rules_exist(&genonline_launcher::platform::firewall::Netsh);
+}
+
+/// Every game and channel has its rule: setup adds all of them at once, so one missing lists the line.
+fn firewall_rules_exist(firewall: &dyn genonline_launcher::platform::firewall::Firewall) -> bool {
+    use genonline_launcher::{game::detect::Game, platform::firewall, settings::json::Channel};
+    [Game::ZeroHour, Game::Generals]
+        .into_iter()
+        .flat_map(|game| [Channel::Live, Channel::Test].map(|channel| (game, channel)))
+        .all(|(game, channel)| firewall.has_rule(&firewall::rule_name(game, channel)))
 }
 
 pub(crate) fn show_same_build_notice() {

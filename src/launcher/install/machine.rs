@@ -209,7 +209,8 @@ impl AdminSession for SystemSession<'_> {
             | Job::GrantZeroHourFolderAccess
             | Job::InstallEac
             | Job::RetireOldLauncherMachine
-            | Job::CleanAllUsersCompat => {}
+            | Job::CleanAllUsersCompat
+            | Job::AllowFirewall => {}
         }
         cancel.check()?;
         Ok(())

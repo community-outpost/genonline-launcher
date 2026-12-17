@@ -20,6 +20,10 @@ pub fn ready_line(
         ReadyItem::OldLauncher => (tr!(language, "Remove the old launcher"), String::new()),
         // The note comes from what setup found (`common_fixes_note`).
         ReadyItem::CommonFixes => (tr!(language, "Fix common problems"), String::new()),
+        ReadyItem::Firewall => (
+            "Windows Firewall",
+            tr!(language, "Lets the game accept connections without asking.").to_owned(),
+        ),
         ReadyItem::Game(game) => (
             match game {
                 Game::ZeroHour => tr!(language, "Generals Online for Zero Hour"),
@@ -240,6 +244,9 @@ pub fn install_detail(detail: Detail, language: Language) -> String {
         }
         Detail::CreatingShortcuts => tr!(language, "Creating shortcuts…").to_owned(),
         Detail::SavingSettings => tr!(language, "Saving your settings…").to_owned(),
+        Detail::AllowingFirewall => {
+            tr!(language, "Adding the game to Windows Firewall…").to_owned()
+        }
     }
 }
 

@@ -279,12 +279,16 @@ fn detail_of(job: Job) -> Detail {
         Job::GrantZeroHourFolderAccess => Detail::OpeningFolder(Game::ZeroHour),
         // Setup never schedules it, because Play and the repair run it on their own.
         Job::CleanAllUsersCompat => Detail::SavingSettings,
+        Job::AllowFirewall => Detail::AllowingFirewall,
     }
 }
 
-/// The runtime and Easy Anti-Cheat are installed after everything else, and their failure never fails the setup.
+/// The firewall rules, the runtime and Easy Anti-Cheat are installed after everything else, and their failure never fails the setup.
 fn optional(item: ReadyItem) -> bool {
-    matches!(item, ReadyItem::Runtime | ReadyItem::EasyAntiCheat)
+    matches!(
+        item,
+        ReadyItem::Runtime | ReadyItem::EasyAntiCheat | ReadyItem::Firewall
+    )
 }
 
 /// What the administrator jobs of one install run share.

@@ -34,6 +34,7 @@ pub enum Detail {
     Registering,
     CreatingShortcuts,
     SavingSettings,
+    AllowingFirewall,
 }
 
 /// Turns the received byte counts of one download into [`Detail::Downloading`], at most once per 64 KiB.

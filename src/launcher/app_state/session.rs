@@ -57,6 +57,9 @@ pub struct Session {
     pub runtime_installed: bool,
     /// The fixes found off the UI thread after the Games step ([`find_common_fixes`]), empty until then and on an upgrade.
     pub fixes: CommonFixes,
+    /// The client's Windows Firewall rules exist, read when the Ready step opens. Counted as there
+    /// until then, so only a check that found them missing lists the line.
+    pub firewall_ready: bool,
 }
 
 impl Default for Session {
@@ -76,6 +79,7 @@ impl Default for Session {
             retire_machine: false,
             runtime_installed: false,
             fixes: CommonFixes::default(),
+            firewall_ready: true,
         }
     }
 }
@@ -188,7 +192,14 @@ impl Session {
                     done: false,
                 }),
         );
-        // The runtime and Easy Anti-Cheat come last, so a failure of either never blocks the steps above. Nothing in setup needs the runtime.
+        // The firewall rules, the runtime and Easy Anti-Cheat come last, so a failure of any never blocks the steps above. Nothing in setup needs the runtime.
+        if !self.firewall_ready {
+            steps.push(ReadyStep {
+                item: ReadyItem::Firewall,
+                admin: true,
+                done: false,
+            });
+        }
         let runtime = self.runtime_installed;
         steps.push(ReadyStep {
             item: ReadyItem::Runtime,

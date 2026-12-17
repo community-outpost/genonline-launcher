@@ -670,3 +670,35 @@ fn a_fresh_install_keeps_its_four_steps_and_lines() {
     s.back();
     assert_eq!(s.stage, Stage::AntiCheat);
 }
+
+/// Missing firewall rules add an administrator line before the runtime; rules already there add
+/// none, so a setup with nothing else to elevate for never asks just for them being present.
+#[test]
+fn missing_firewall_rules_add_an_administrator_line() {
+    let zh = game();
+    let mut s = welcome_with(None);
+    s.advance().unwrap();
+    s.agreement_accepted = true;
+    s.advance().unwrap();
+    s.set_detected(
+        Game::ZeroHour,
+        &[candidate(zh.path(), Origin::Steam, Game::ZeroHour)],
+    );
+    s.advance().unwrap();
+    past_anticheat(&mut s);
+    s.set_anticheat(AntiCheat::GeneralsOnline);
+    s.runtime_installed = true;
+    assert!(s.firewall_ready, "counted as there until the check");
+    assert!(!s.needs_admin());
+    s.firewall_ready = false;
+    assert_eq!(
+        s.ready_steps(),
+        [
+            step(ReadyItem::Launcher, false, false),
+            step(ReadyItem::Game(Game::ZeroHour), false, false),
+            step(ReadyItem::Firewall, true, false),
+            step(ReadyItem::Runtime, false, true),
+        ]
+    );
+    assert!(s.needs_admin());
+}
