@@ -115,6 +115,7 @@ pub(super) fn run_job(
                 },
             }
         }
+        Job::AllowFirewall => allow_firewall_job(data_dir, paths, system),
         Job::RetireOldLauncherMachine => {
             // A `--data-dir` sandbox never touches the real machine.
             if data_dir.is_none() {
@@ -131,6 +132,63 @@ pub(super) fn run_job(
             JobResult::succeeded(job, false)
         }
     }
+}
+
+/// Adds the Windows Firewall rules of the client exes in the fixed channel folders of the game
+/// folders where a client is installed: in the player's client folder (the default one or the one
+/// they chose) and inside the retail folders the machine's records name. The job takes no path;
+/// each rule allows only `<game folder>\\<live|test>\\genonline_<game>.exe` (`platform::firewall`).
+fn allow_firewall_job(
+    data_dir: Option<&Path>,
+    paths: &AppPaths,
+    system: &dyn HelperSystem,
+) -> JobResult {
+    let mut result = JobResult::succeeded(Job::AllowFirewall, false);
+    if data_dir.is_some() {
+        log::info(AREA, "Sandbox (--data-dir): the firewall is not changed");
+        return result;
+    }
+    use crate::game::{detect::Game, layout};
+    let client_folders: Vec<(Game, PathBuf)> = [Game::ZeroHour, Game::Generals]
+        .into_iter()
+        .map(|game| {
+            (
+                game,
+                layout::game_folder(paths, game, layout::Location::AppData, Path::new("")),
+            )
+        })
+        .collect();
+    let retail: Vec<(Game, PathBuf)> =
+        crate::game::detect::machine_game_folders(system.machine_records())
+            .into_iter()
+            .map(|candidate| (candidate.game, candidate.path))
+            .collect();
+    let folders = crate::platform::firewall::installed_game_folders(&client_folders, &retail);
+    let failed: Vec<String> = crate::platform::firewall::client_rules(&folders)
+        .iter()
+        .filter_map(|rule| match system.firewall().replace(rule) {
+            Ok(()) => {
+                log::info(
+                    AREA,
+                    &format!(
+                        "Firewall rule {}: {} programs",
+                        rule.name,
+                        rule.programs.len()
+                    ),
+                );
+                None
+            }
+            Err(error) => Some(format!("{}: {error}", rule.name)),
+        })
+        .collect();
+    if !failed.is_empty() {
+        result.ok = false;
+        result.message = Some(format!(
+            "The firewall rules could not be added: {}",
+            failed.join("; ")
+        ));
+    }
+    result
 }
 
 /// Grants `Users` Modify on the folders of one game that the machine's administrator-only records name (`detect::machine_game_folders`, HKLM only), skipping folders that fail the `acl` rules.

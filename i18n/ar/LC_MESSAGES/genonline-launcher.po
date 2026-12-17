@@ -1378,6 +1378,14 @@ msgid "Fix common problems"
 msgstr "إصلاح المشكلات الشائعة"
 
 #: src/text/install.rs
+msgid "Lets the game accept connections without asking."
+msgstr "يسمح للعبة بقبول الاتصالات دون أن يسأل."
+
+#: src/text/install.rs
+msgid "Adding the game to Windows Firewall…"
+msgstr "جارٍ إضافة اللعبة إلى جدار حماية Windows…"
+
+#: src/text/install.rs
 msgid "Game folder access"
 msgstr "الوصول إلى مجلد اللعبة"
 

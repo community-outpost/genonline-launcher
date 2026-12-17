@@ -55,6 +55,10 @@ pub trait HelperSystem {
     fn folder_access(&self) -> &dyn crate::game::folder_access::FolderAccess {
         &crate::game::folder_access::SystemFolderAccess
     }
+    /// The Windows Firewall rules of the firewall job (`platform::firewall`).
+    fn firewall(&self) -> &dyn crate::platform::firewall::Firewall {
+        &crate::platform::firewall::Netsh
+    }
     /// The machine-wide compatibility settings the folder access jobs clean (`compat_flags`).
     fn compat_store(&self) -> &dyn crate::game::compat_flags::Store {
         &crate::game::compat_flags::SystemStore::LOCAL_MACHINE

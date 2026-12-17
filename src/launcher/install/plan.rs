@@ -118,6 +118,7 @@ pub(super) fn jobs_of(item: ReadyItem, access: &[Game]) -> Vec<Job> {
         ReadyItem::Runtime => vec![Job::InstallRuntime],
         ReadyItem::EasyAntiCheat => vec![Job::InstallEac],
         ReadyItem::OldLauncher => vec![Job::RetireOldLauncherMachine],
+        ReadyItem::Firewall => vec![Job::AllowFirewall],
         ReadyItem::CommonFixes => access
             .iter()
             .map(|&game| Job::folder_access(game))

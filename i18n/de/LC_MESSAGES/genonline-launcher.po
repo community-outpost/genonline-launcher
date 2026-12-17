@@ -1358,6 +1358,14 @@ msgid "Fix common problems"
 msgstr "Häufige Probleme beheben"
 
 #: src/text/install.rs
+msgid "Lets the game accept connections without asking."
+msgstr "Erlaubt dem Spiel Verbindungen, ohne nachzufragen."
+
+#: src/text/install.rs
+msgid "Adding the game to Windows Firewall…"
+msgstr "Das Spiel wird zur Windows-Firewall hinzugefügt…"
+
+#: src/text/install.rs
 msgid "Game folder access"
 msgstr "Zugriff auf den Spielordner"
 

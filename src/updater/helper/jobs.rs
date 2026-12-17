@@ -26,6 +26,10 @@ pub enum Job {
     RetireOldLauncherMachine,
     /// The harmful all-users compatibility settings of the launcher's exes, by exe name only.
     CleanAllUsersCompat,
+    /// Windows Firewall rules for the client exes of the fixed channel folders where a client is
+    /// installed: in the player's client folder and inside the retail folders the machine's
+    /// records name. The job names no path (`platform::firewall`).
+    AllowFirewall,
 }
 
 /// `jobs.json`: the job names as plain strings (no other shape of a job is accepted).
@@ -44,6 +48,7 @@ impl Job {
             Job::InstallEac => "install_eac",
             Job::RetireOldLauncherMachine => "retire_old_launcher_machine",
             Job::CleanAllUsersCompat => "clean_all_users_compat",
+            Job::AllowFirewall => "allow_firewall",
         }
     }
 
@@ -71,6 +76,7 @@ impl Job {
             Job::InstallEac,
             Job::RetireOldLauncherMachine,
             Job::CleanAllUsersCompat,
+            Job::AllowFirewall,
         ]
         .into_iter()
         .find(|job| job.as_str() == name)

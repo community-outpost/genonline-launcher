@@ -146,6 +146,8 @@ pub enum ReadyItem {
     /// The common fixes, as [`Session::fixes`] found them: folder write access (administrator) and the retail INI fix (unelevated).
     CommonFixes,
     Game(Game),
+    /// The Windows Firewall rules of the client (`platform::firewall`), listed only while missing.
+    Firewall,
 }
 
 /// A step that is `done` has nothing to install.
