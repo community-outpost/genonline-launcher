@@ -490,7 +490,7 @@ pub fn resolve_disabled(
 
 /// The games whose live channel followed the new feed at the last check.
 pub fn read_live_games(path: &Path) -> Vec<Game> {
-    fsutil::read_limited(path, 4096)
+    crate::platform::state_file::read(path, 4096)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
@@ -498,7 +498,7 @@ pub fn read_live_games(path: &Path) -> Vec<Game> {
 
 pub fn write_live_games(path: &Path, games: &[Game]) -> io::Result<()> {
     let json = serde_json::to_vec(games).map_err(io::Error::other)?;
-    fsutil::atomic_write(path, &json)
+    crate::platform::state_file::write(path, &json)
 }
 
 /// A newer release is published than the one the channel points at. A channel with no entry

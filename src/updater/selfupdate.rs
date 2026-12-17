@@ -71,7 +71,7 @@ pub const ARG_REPLACE: &str = "--replace-launcher";
 const ARG_PARENT_PID: &str = "--parent-pid";
 const ARG_DATA_DIR: &str = "--data-dir";
 /// What the replacing copy reports to the next start, next to the launcher settings.
-const RESULT_FILE: &str = "launcher-update-result.json";
+pub const RESULT_FILE: &str = "launcher-update-result.json";
 const STAGING_PREFIX: &str = "genonline-launcher-";
 /// How long the replacing copy waits for the old launcher to exit.
 const PARENT_TIMEOUT: Duration = Duration::from_secs(60);
@@ -552,7 +552,7 @@ pub struct ReplaceResult {
 }
 
 fn result_path(paths: &AppPaths) -> PathBuf {
-    paths.local_root().join(RESULT_FILE)
+    paths.run_dir().join(RESULT_FILE)
 }
 
 fn write_result(paths: &AppPaths, result: &ReplaceResult) {
@@ -602,6 +602,7 @@ pub fn clean_up(paths: &AppPaths) {
     // to the settings first and is still read once.
     let old = crate::updater::prepare::old_updates_dir(paths.local_root()).join(RESULT_FILE);
     if old.is_file() && !result_path(paths).exists() {
+        let _ = fs::create_dir_all(paths.run_dir());
         let _ = fs::rename(&old, result_path(paths));
     }
     let (installed, replaced) = (paths.installed_exe(), paths.replaced_exe());
@@ -942,7 +943,10 @@ mod tests {
     fn a_copy_replaces_an_older_launcher_or_another_build_of_its_version() {
         let own = Version([2026, 12, 5, 0]);
         assert!(!refuses(Version([2026, 12, 4, 0]), own, false), "older");
-        assert!(!refuses(own, own, false), "another build of the same version");
+        assert!(
+            !refuses(own, own, false),
+            "another build of the same version"
+        );
         assert!(refuses(own, own, true), "the very same bytes");
         assert!(refuses(Version([2026, 12, 6, 0]), own, false), "newer");
     }
@@ -1318,12 +1322,12 @@ mod tests {
     }
 
     #[test]
-    fn the_result_sits_next_to_the_settings_and_an_old_one_is_read_once() {
+    fn the_result_sits_in_run_and_an_old_one_is_read_once() {
         let sandbox = staged_sandbox(running_version());
         record_attempt(&sandbox.paths, running_version());
         assert_eq!(
             result_path(&sandbox.paths),
-            sandbox.paths.launcher_json().with_file_name(RESULT_FILE)
+            sandbox.paths.run_dir().join(RESULT_FILE)
         );
         assert!(take_last_result(&sandbox.paths).is_some());
         let old = crate::updater::prepare::old_updates_dir(sandbox.paths.local_root());
@@ -1337,6 +1341,7 @@ mod tests {
     #[test]
     fn an_unreadable_result_is_dropped() {
         let sandbox = staged_sandbox(running_version());
+        fs::create_dir_all(sandbox.paths.run_dir()).unwrap();
         fs::write(result_path(&sandbox.paths), b"not json").unwrap();
         assert_eq!(take_last_result(&sandbox.paths), None);
         assert!(!result_path(&sandbox.paths).exists());

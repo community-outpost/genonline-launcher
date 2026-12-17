@@ -57,7 +57,7 @@ fn pick_record(cache: &Path) -> PathBuf {
 }
 
 fn read_record(path: &Path) -> BTreeMap<String, String> {
-    fsutil::read_limited(path, 64 * 1024)
+    crate::platform::state_file::read(path, 64 * 1024)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
@@ -85,7 +85,7 @@ pub fn pick_release(cache: &Path, channel: Channel, release: Option<&str>) -> st
         None => all.remove(channel_key(channel)),
     };
     let json = serde_json::to_vec_pretty(&all).map_err(std::io::Error::other)?;
-    fsutil::atomic_write(&pick_record(cache), &json)
+    crate::platform::state_file::write(&pick_record(cache), &json)
 }
 
 /// Every release a channel loads, by its feed or by a pick, so a launch of one channel never
@@ -111,7 +111,7 @@ fn remember_channel_release(cache: &Path, channel: Channel, release: &str) {
     all.insert(channel_key(channel).to_owned(), release.to_owned());
     let written = serde_json::to_vec_pretty(&all)
         .map_err(std::io::Error::other)
-        .and_then(|json| fsutil::atomic_write(&channel_record(cache), &json));
+        .and_then(|json| crate::platform::state_file::write(&channel_record(cache), &json));
     if let Err(error) = written {
         log::warning(
             AREA,

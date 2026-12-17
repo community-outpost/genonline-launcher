@@ -8,7 +8,7 @@
 use crate::settings::ini::IniDocument;
 use crate::{
     game::{detect::Game, paths::AppPaths},
-    platform::{fsutil, log},
+    platform::log,
 };
 use std::{
     collections::BTreeMap,
@@ -64,7 +64,7 @@ pub fn reconcile_options_ini(
     let modified = files.map(|file| fs::metadata(file).and_then(|m| m.modified()).ok());
     // Equal times give Zero Hour the win, so a tie still ends with one value.
     let newest = usize::from(modified[1] > modified[0]);
-    let before: BTreeMap<String, String> = fs::read(snapshot)
+    let before: BTreeMap<String, String> = crate::platform::state_file::read(snapshot, 1 << 20)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default();
@@ -104,7 +104,7 @@ pub fn reconcile_options_ini(
             fs::create_dir_all(parent)?;
         }
         let text = serde_json::to_vec_pretty(&after).map_err(io::Error::other)?;
-        fsutil::atomic_write(snapshot, &text)?;
+        crate::platform::state_file::write(snapshot, &text)?;
     }
     Ok(carried)
 }

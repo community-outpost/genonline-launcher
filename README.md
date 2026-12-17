@@ -77,7 +77,10 @@ Everything below is in `%LOCALAPPDATA%\genonline\`:
 | `genonline_launcher.exe` | The installed launcher |
 | `settings.launcher.json` | Launcher state, profiles and the UI language |
 | `settings.client.json` | The game's settings, read by the game at this fixed path |
-| `<game>.install.json`, `live-feed.json` | Installed releases per channel and the last live feed check |
+| `<game>.install.json` | Installed releases per channel (beside the client folder, so it moves with it) |
+| `state.json` | The launcher's small records, one key each under the name of the file it once was: the last feed check (`live-feed.json`, `test-off.json`), the community patch hashes, channels and picks, the legacy cleanup steps and the last reconciled `Options.ini` values. Only records the launcher process alone writes go here. An older record file is moved in when it is first read. |
+| `run\` | Files handed from one process or start to the next: the single instance, a second start's options, a self-update's journal and result, a restart the helper asked for. Other processes write them, so each stays its own file. |
+| `control-bar-pro.json`, `client-folder.<game>.txt` | Written by the elevated helper, and read by older launchers after a rollback, so they stay their own files |
 | `logs\` | The launcher's log files, shared with the game |
 | `<game>\versions\genonline_<game>@<release>\` | One complete client. Complete only once `.release.json` exists. |
 | `<game>\versions\<pack>@<version>\` | One data pack, such as the community patch |

@@ -199,7 +199,7 @@ struct Record {
 impl Record {
     /// A missing or malformed record is an empty one, so every step runs again.
     fn load(path: &Path) -> Self {
-        fsutil::read_limited(path, 64 * 1024)
+        crate::platform::state_file::read(path, 64 * 1024)
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default()
@@ -220,7 +220,7 @@ impl Record {
 
     fn save(&self, path: &Path) -> io::Result<()> {
         let json = serde_json::to_vec_pretty(self).map_err(io::Error::other)?;
-        fsutil::atomic_write(path, &json)
+        crate::platform::state_file::write(path, &json)
     }
 }
 
@@ -1324,7 +1324,10 @@ mod tests {
             &fake,
         );
         assert!(game.join("GeneralsOnline.exe").exists());
-        assert!(!paths.cleanup_record().exists(), "no step is recorded");
+        assert!(
+            !crate::platform::state_file::exists(&paths.cleanup_record()),
+            "no step is recorded"
+        );
         for (name, old) in [
             ("GeneralsOnlineZH_60", true),
             ("GeneralsOnlineZH", true),

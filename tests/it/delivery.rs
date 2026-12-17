@@ -921,8 +921,16 @@ fn the_games_on_the_new_feed_are_kept_between_starts() {
     assert!(delivery::read_live_games(&path).is_empty());
     delivery::write_live_games(&path, &[Game::ZeroHour]).unwrap();
     assert_eq!(delivery::read_live_games(&path), [Game::ZeroHour]);
-    std::fs::write(&path, "garbage").unwrap();
+    // The record lives in state.json, not a file of its own.
+    assert!(!path.exists());
+    let state = dir.path().join("state.json");
+    std::fs::write(&state, "garbage").unwrap();
     assert!(delivery::read_live_games(&path).is_empty());
+    // An older launcher's file is still read, and moves in.
+    std::fs::remove_file(&state).unwrap();
+    std::fs::write(&path, serde_json::to_vec(&[Game::ZeroHour]).unwrap()).unwrap();
+    assert_eq!(delivery::read_live_games(&path), [Game::ZeroHour]);
+    assert!(!path.exists() && state.is_file());
 }
 
 /// What the launcher does after a download: the state, the channel folder and the pruning.

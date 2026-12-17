@@ -234,16 +234,50 @@ impl AppPaths {
         self.local_root.join(format!("{INSTALLED_EXE}.old"))
     }
 
-    /// `launcher-instance.txt`: the process id and creation time of the launcher that owns this
-    /// data root (`single_instance`), so a second start can bring its window forward.
-    pub fn instance_record(&self) -> PathBuf {
-        self.local_root.join("launcher-instance.txt")
+    /// `run\`: the files that hand something from one process or start to the next (the single
+    /// instance, a second start's options, a self-update's journal and result, a pending restart).
+    /// Each stays its own file because other processes write them, unlike `state.json`.
+    pub fn run_dir(&self) -> PathBuf {
+        self.local_root.join("run")
     }
 
-    /// `launcher-request.json`: the options of a second start, left for the launcher that runs
+    /// Moves the run files an older launcher or its helper left at the top of the data root into
+    /// `run\`, so they are still read once. Called at every start before any of them is read; it
+    /// creates `run\` only when there is something to move.
+    pub fn move_run_files(&self) {
+        for name in RUN_FILES {
+            let old = self.local_root.join(name);
+            if !old.is_file() {
+                continue;
+            }
+            let new = self.run_dir().join(name);
+            let moved = fs::create_dir_all(self.run_dir()).and_then(|()| {
+                if new.exists() {
+                    // The one in `run\` is the newer: the old one is left over.
+                    fs::remove_file(&old)
+                } else {
+                    fs::rename(&old, &new)
+                }
+            });
+            if let Err(error) = moved {
+                crate::platform::log::warning(
+                    "Startup",
+                    &format!("Could not move {} into run: {error}", old.display()),
+                );
+            }
+        }
+    }
+
+    /// `run\launcher-instance.txt`: the process id and creation time of the launcher that owns this
+    /// data root (`single_instance`), so a second start can bring its window forward.
+    pub fn instance_record(&self) -> PathBuf {
+        self.run_dir().join("launcher-instance.txt")
+    }
+
+    /// `run\launcher-request.json`: the options of a second start, left for the launcher that runs
     /// (`gui::start_request`).
     pub fn start_request(&self) -> PathBuf {
-        self.local_root.join("launcher-request.json")
+        self.run_dir().join("launcher-request.json")
     }
 
     pub fn logs_dir(&self) -> PathBuf {
@@ -280,8 +314,10 @@ impl AppPaths {
         self.local_root.join("community-patch-versions.json")
     }
 
+    /// `run\pending-system-restart.json`: a component the elevated helper installed that needs a
+    /// restart of Windows.
     pub fn pending_restart(&self) -> PathBuf {
-        self.local_root.join("pending-system-restart.json")
+        self.run_dir().join("pending-system-restart.json")
     }
 
     /// `profiles\`: one `<id>.json` per profile (`crate::game::profiles`).
@@ -324,9 +360,9 @@ impl AppPaths {
         self.local_root.join("settings.launcher.json")
     }
 
-    /// `%LOCALAPPDATA%\genonline\tasks.resume.json`: the tasks a launcher self-update stopped.
+    /// `run\tasks.resume.json`: the tasks a launcher self-update stopped.
     pub fn resume_journal(&self) -> PathBuf {
-        self.local_root.join("tasks.resume.json")
+        self.run_dir().join("tasks.resume.json")
     }
 
     /// `%LOCALAPPDATA%\genonline\options.reconciled.json`: the Options.ini values both games held
@@ -366,6 +402,15 @@ impl AppPaths {
 /// The client folder of each game: the one its own record names, else the one `client-folder.txt`
 /// names (the record of launchers that moved both games together), else the local root. A record
 /// that is not a full local folder path is ignored.
+/// The files of [`AppPaths::run_dir`], which older launchers kept at the top of the data root.
+const RUN_FILES: [&str; 5] = [
+    "launcher-instance.txt",
+    "launcher-request.json",
+    "tasks.resume.json",
+    "pending-system-restart.json",
+    crate::updater::selfupdate::RESULT_FILE,
+];
+
 fn recorded_client_roots(local_root: &Path) -> [PathBuf; 2] {
     let read = |name: String| {
         fs::read_to_string(local_root.join(name))
@@ -646,5 +691,30 @@ mod tests {
         let docs = SystemFolders.documents().unwrap();
         assert!(docs.is_absolute());
         assert!(SystemFolders.local_app_data().unwrap().is_absolute());
+    }
+
+    #[test]
+    fn run_files_an_older_launcher_left_move_into_run_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(dir.path());
+        let local = paths.local_root().to_path_buf();
+        // Nothing to move: no folder is made before the player confirms Install.
+        paths.move_run_files();
+        assert!(!paths.run_dir().exists());
+        fs::create_dir_all(&local).unwrap();
+        fs::write(local.join("tasks.resume.json"), "[]").unwrap();
+        fs::write(local.join("pending-system-restart.json"), "old").unwrap();
+        fs::create_dir_all(paths.run_dir()).unwrap();
+        fs::write(paths.pending_restart(), "new").unwrap();
+        paths.move_run_files();
+        assert_eq!(fs::read_to_string(paths.resume_journal()).unwrap(), "[]");
+        assert!(!local.join("tasks.resume.json").exists());
+        // The one already in run\ is kept, and the leftover goes.
+        assert_eq!(fs::read_to_string(paths.pending_restart()).unwrap(), "new");
+        assert!(!local.join("pending-system-restart.json").exists());
+        assert_eq!(
+            paths.instance_record(),
+            paths.run_dir().join("launcher-instance.txt")
+        );
     }
 }
