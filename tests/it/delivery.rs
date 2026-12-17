@@ -1198,14 +1198,14 @@ fn an_update_that_stopped_is_finished_from_the_kept_version_with_no_network() {
         &|_, _| {},
     )
     .unwrap();
-    // The power goes after the old junction is removed and before the new one is in place.
+    // The power goes after the old copy is removed and before the new one is in place.
     let test = root.join("test");
     std::fs::write(
         versions::pending_file(&root, Channel::Test),
         format!("{{\"target\":\"{}\"}}", installed.version),
     )
     .unwrap();
-    genonline_launcher::platform::junction::remove(&test).unwrap();
+    std::fs::remove_dir_all(&test).unwrap();
     assert!(!test.exists());
     assert_eq!(
         versions::view_state(&root, Game::ZeroHour, Channel::Test),

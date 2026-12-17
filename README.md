@@ -81,7 +81,7 @@ Everything below is in `%LOCALAPPDATA%\genonline\`:
 | `logs\` | The launcher's log files, shared with the game |
 | `<game>\versions\genonline_<game>@<release>\` | One complete client. Complete only once `.release.json` exists. |
 | `<game>\versions\<pack>@<version>\` | One data pack, such as the community patch |
-| `<game>\live\`, `<game>\test\` | Junctions to the version each channel uses |
+| `<game>\live\`, `<game>\test\` | A copy of the version each channel uses, at a path that never changes |
 | `<game>\custom\` | Your own content. The launcher never touches it. |
 
 Both games keep their `Options.ini` in their Documents folder.
@@ -124,7 +124,8 @@ Rules the code must keep:
 - Never write, move or delete anything in `custom\`. Deleting never follows a junction or link.
 - Nothing is written while any game is running: settings, installs, updates, repair and folder changes all wait.
 - Pruning keeps 3 client versions per game and never removes a version a channel points at.
-- No executable may be the same file in two folders the game starts from, because Easy Anti-Cheat refuses that. Channels are junctions, unchanged files between versions are hard links, and the client exe is always a copy.
+- The game always starts from `live\` or `test\`, never from `versions\`. Windows records a program's resolved path, and the firewall keys a player's "Allow" on it, so an update must not change that path. A switch or update copies the version to `live.new\` and renames it into place; a junction would resolve to the version's own folder. Older launchers' junctions become copies at the next start or Play. A Workbench plugin goes into the version and the channel is copied again.
+- No executable may be the same file in two folders the game starts from, because Easy Anti-Cheat refuses that. Channel folders are copies, unchanged files between versions are hard links, and the client exe is always a copy.
 - Downloads go to `<file>.gdl` on the same volume, are checked there, then moved into place in one step. `.release.json` is written last, and a channel is repointed only after its version is complete.
 - Only a verified copy of the launcher in a fresh staging folder ever runs elevated. It takes paths and hashes from its own built-in configuration, never from its command line, and nothing elevated runs a file from a game folder. The folder write grant gives only `Users` Modify, only on the two game folders, and only on folders found through administrator-only registry records.
 - `settings.client.json` is written through a temporary file and a rename. A damaged file is kept as `.bak`, a newer `schema_version` is never overwritten, and unknown keys are preserved.
