@@ -71,7 +71,7 @@ features = [
 ]
 
 [dependencies.windows-core]
-version = "0.62.0"
+version = "0.101.0"
 
 [dev-dependencies.parking_lot]
 version = "0.13.0"
