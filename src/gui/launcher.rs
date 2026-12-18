@@ -112,7 +112,8 @@ pub(super) fn spawn_notes_feed(ui: &App, state: &State) {
     }
 }
 
-/// Shows the note of the release the selected game and channel installed, else the newest note.
+/// Shows the newest note of the client or community patch release the selected game and channel
+/// installed, else the newest note.
 /// Nothing changes before the feed loads, so the card keeps what it shows.
 pub(super) fn apply_feed_note(ui: &App, s: &Shared) {
     if s.feed_notes.is_empty() {
@@ -129,7 +130,12 @@ pub(super) fn apply_feed_note(ui: &App, s: &Shared) {
         })
         .flatten()
         .collect();
-    let note = patch_notes_feed::pick(&s.feed_notes, &releases);
+    let patch = s
+        .launcher
+        .as_ref()
+        .filter(|launcher| launcher.community_patch_wanted())
+        .and_then(|launcher| launcher.community_patch_recorded(&s.paths));
+    let note = patch_notes_feed::pick(&s.feed_notes, &releases, patch.as_deref());
     patch_notes_feed::apply(ui, note, s.feed_language);
 }
 

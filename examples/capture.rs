@@ -2754,7 +2754,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         if shot.feed_note {
             let notes = patch_notes_feed::parse_notes(SAMPLE_NOTE.as_bytes());
-            patch_notes_feed::apply(&app, patch_notes_feed::pick(&notes, &[]), language);
+            patch_notes_feed::apply(&app, patch_notes_feed::pick(&notes, &[], None), language);
         }
         let (detail, status, tone) = text::network_row(&page, language);
         app.set_net_detail(detail.into());

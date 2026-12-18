@@ -68,6 +68,10 @@ pub struct Note {
     /// Live and Test shows the same note on both channels.
     #[serde(default)]
     pub release: Option<String>,
+    /// The community patch release the note describes, matched against the release the selected
+    /// channel's pack feed installed.
+    #[serde(default)]
+    pub community_patch: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -87,17 +91,27 @@ pub fn parse_notes(body: &[u8]) -> Vec<Note> {
     serde_json::from_slice::<Feed>(body).map_or_else(|_| Vec::new(), |feed| feed.notes)
 }
 
-/// The note of the first of `releases` that has one, else the newest note.
-pub fn pick<'a>(notes: &'a [Note], releases: &[&str]) -> Option<&'a Note> {
-    releases
+/// The newest note of one of `releases` or of the community patch release `patch`, else the
+/// newest note. A date that does not parse counts as the oldest, and a tie keeps the feed order.
+pub fn pick<'a>(notes: &'a [Note], releases: &[&str], patch: Option<&str>) -> Option<&'a Note> {
+    let same = |own: &Option<String>, wanted: &str| {
+        own.as_deref()
+            .is_some_and(|own| own.trim().eq_ignore_ascii_case(wanted.trim()))
+    };
+    notes
         .iter()
-        .find_map(|release| {
-            notes.iter().find(|note| {
-                note.release
-                    .as_deref()
-                    .is_some_and(|own| own.trim().eq_ignore_ascii_case(release.trim()))
-            })
+        .enumerate()
+        .filter(|(_, note)| {
+            releases.iter().any(|release| same(&note.release, release))
+                || patch.is_some_and(|patch| same(&note.community_patch, patch))
         })
+        .min_by_key(|(at, note)| {
+            (
+                std::cmp::Reverse(DateTime::parse_from_rfc3339(&note.date).ok()),
+                *at,
+            )
+        })
+        .map(|(_, note)| note)
         .or_else(|| notes.first())
 }
 
@@ -239,7 +253,7 @@ mod tests {
           {"date":"x","title":"Both","url":"https://x/2","release":"2026.12.1"},
           {"date":"x","title":"Untagged","url":"https://x/1"}]}"#;
         let notes = parse_notes(body.as_bytes());
-        let title = |releases: &[&str]| pick(&notes, releases).map(|n| n.title.as_str());
+        let title = |releases: &[&str]| pick(&notes, releases, None).map(|n| n.title.as_str());
         assert_eq!(title(&["2026.12.1"]), Some("Both"));
         assert_eq!(title(&["r7", " 2026.12.2 "]), Some("Test only"));
         assert_eq!(
@@ -248,7 +262,36 @@ mod tests {
             "no match: the newest"
         );
         assert_eq!(title(&[]), Some("Test only"));
-        assert_eq!(pick(&[], &["2026.12.1"]), None);
+        assert_eq!(pick(&[], &["2026.12.1"], Some("1.1.0")), None);
+    }
+
+    #[test]
+    fn the_newest_of_the_client_and_community_patch_notes_wins() {
+        let body = r#"{"notes":[
+          {"date":"2026-12-20T00:00:00.000Z","title":"Newest","url":"https://x/4"},
+          {"date":"2026-12-16T00:00:00.000Z","title":"Client","url":"https://x/3","release":"2026.12.5"},
+          {"date":"2026-12-18T00:00:00.000Z","title":"Patch","url":"https://x/2","community_patch":"1.1.0"},
+          {"date":"2026-08-24T00:00:00.000Z","title":"Old patch","url":"https://x/1","community_patch":"1.0.1"}]}"#;
+        let notes = parse_notes(body.as_bytes());
+        let title =
+            |releases: &[&str], patch| pick(&notes, releases, patch).map(|n| n.title.as_str());
+        assert_eq!(
+            title(&["2026.12.5"], Some(" 1.1.0 ")),
+            Some("Patch"),
+            "the newer match, not the feed order"
+        );
+        assert_eq!(title(&["2026.12.5"], Some("1.0.1")), Some("Client"));
+        assert_eq!(title(&[], Some("1.0.1")), Some("Old patch"));
+        assert_eq!(
+            title(&["2026.12.5"], None),
+            Some("Client"),
+            "no patch: the client note"
+        );
+        assert_eq!(
+            title(&["2025.1.1"], Some("0.9")),
+            Some("Newest"),
+            "no match: the newest"
+        );
     }
 
     #[test]
@@ -258,12 +301,15 @@ mod tests {
           {"heading":"B","changes":[{"type":"new","text":"3"}]},
           {"heading":"C","changes":[{"type":"new","text":"4"}]}]}]}"#;
         let note = parse_newest(body.as_bytes()).unwrap();
-        let texts = |count| -> Vec<String> {
-            note.highlights(count).into_iter().map(|r| r.text).collect()
-        };
+        let texts =
+            |count| -> Vec<String> { note.highlights(count).into_iter().map(|r| r.text).collect() };
         assert_eq!(texts(2), ["A", "1", "2"], "no heading without its changes");
         assert_eq!(texts(3), ["A", "1", "2", "B", "3"]);
-        assert_eq!(texts(9).len(), 7, "a short note shows whole, without its code");
+        assert_eq!(
+            texts(9).len(),
+            7,
+            "a short note shows whole, without its code"
+        );
     }
 
     #[test]
