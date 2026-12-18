@@ -67,7 +67,7 @@ hmac = "0.13"
 # LZMA and LZMA2, what 7-Zip writes by default; no encryption.
 sevenz-rust2 = { version = "0.28", default-features = false }
 # Pure Rust. It does not build without a crypto backend: the pure-Rust one, not aws-lc. Encrypted members are refused.
-unrar-rs = { version = "=0.16.12", default-features = false, features = ["crypto-rust"] }
+unrar-rs = { version = "=0.16.13", default-features = false, features = ["crypto-rust"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
