@@ -329,7 +329,8 @@ pub fn pick_patch(ui: &App, state: &State, index: i32) {
     crate::gui::options_ui::patch_file_changed(ui, state);
 }
 
-/// Lists the store items again, which the page shows once they arrive.
+/// Lists the store items again, which the page shows once they arrive. A listing that fails
+/// empties the page, so no row of the game shown before stays there to be changed.
 pub fn refresh(ui: &App, state: &State) {
     let Some((setup, runtime)) = setup(state) else {
         return;
@@ -380,6 +381,10 @@ pub fn refresh(ui: &App, state: &State) {
                     "The add-on store could not be reached ({why}).",
                     why
                 )));
+                page.set_rows(ModelRc::default());
+                page.set_channel_rows(ModelRc::default());
+                page.set_map_packs(ModelRc::default());
+                page.set_map_offers(ModelRc::default());
             }
         }
     });
