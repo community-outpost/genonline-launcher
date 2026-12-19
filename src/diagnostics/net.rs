@@ -1,6 +1,6 @@
 //! Every client here ignores system proxies.
 
-use super::{CLOUDFLARE_IP, GAME_API_HOST, stun::StunConfig};
+use super::{CLOUDFLARE_IP, GAME_API_HOST, stages::StageConfig, stun::StunConfig};
 use crate::{
     online::api::{StatsClient, USER_AGENT},
     platform::log,
@@ -56,6 +56,7 @@ pub struct Endpoints {
     pub turn_host: String,
     pub turn_ports: Vec<u16>,
     pub speed: SpeedEndpoints,
+    pub stages: StageConfig,
 }
 
 impl Default for Endpoints {
@@ -68,6 +69,7 @@ impl Default for Endpoints {
             turn_host: TURN_HOST.to_owned(),
             turn_ports: TURN_PORTS.to_vec(),
             speed: SpeedEndpoints::default(),
+            stages: StageConfig::default(),
         }
     }
 }

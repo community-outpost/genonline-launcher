@@ -5,6 +5,7 @@ pub mod bundle;
 pub mod icmp;
 pub mod net;
 pub mod report;
+pub mod stages;
 pub mod stun;
 pub mod system_logs;
 pub mod view;
@@ -41,6 +42,8 @@ pub const CDN_TIMEOUT: Duration = Duration::from_secs(40);
 pub const STUN_TIMEOUT: Duration = Duration::from_secs(15);
 pub const TURN_TIMEOUT: Duration = Duration::from_secs(10);
 pub const SPEED_TIMEOUT: Duration = Duration::from_secs(30);
+/// Two rounds of at most four 10 s stages each, and the gap between them.
+pub const STAGES_TIMEOUT: Duration = Duration::from_secs(90);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckStatus {
@@ -174,6 +177,8 @@ pub struct DiagnosticsResult {
     pub turn_endpoint: String,
     pub nat_type: NatType,
     pub nat_type_detail: String,
+    /// Each round of the per-stage connection probes, empty when they did not run.
+    pub connection_stages: Vec<stages::Round>,
 }
 
 impl Default for DiagnosticsResult {
@@ -234,6 +239,7 @@ impl Default for DiagnosticsResult {
             turn_endpoint: String::new(),
             nat_type: NatType::Unknown,
             nat_type_detail: String::new(),
+            connection_stages: Vec::new(),
         }
     }
 }
@@ -330,7 +336,8 @@ pub async fn run(context: Arc<Context>) -> DiagnosticsResult {
     }
     let endpoints = &context.endpoints;
 
-    let (dns, cloudflare, geo, patch) = tokio::join!(
+    // The stage probes run before the speed test, which would slow every handshake down.
+    let (dns, cloudflare, geo, patch, connection_stages) = tokio::join!(
         bounded(
             DNS_TIMEOUT,
             "DNS",
@@ -366,8 +373,15 @@ pub async fn run(context: Arc<Context>) -> DiagnosticsResult {
             },
             CheckResult::warning("Release verification unavailable")
         ),
+        bounded(
+            STAGES_TIMEOUT,
+            "Connection stages",
+            stages::run(endpoints.stages.clone()),
+            Vec::new()
+        ),
     );
     result.community_patch = patch;
+    result.connection_stages = connection_stages;
     result.dns_success = dns.success;
     result.dns_addresses = dns.addresses;
     result.cloudflare_success = cloudflare.success;
