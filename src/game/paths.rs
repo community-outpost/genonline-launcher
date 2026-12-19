@@ -21,8 +21,14 @@ const DOCUMENTS_DATA_NAME: &str = "Command and Conquer Generals Zero Hour Data";
 const GENERALS_DOCUMENTS_DATA_NAME: &str = "Command and Conquer Generals Data";
 const REGISTRY_KEY: &str = r"Software\GeneralsOnline";
 const REGISTRY_VALUE: &str = "InstallPath";
-/// The file name of the installed launcher (`updater::helper::HELPER_EXE` names the same file).
-pub const INSTALLED_EXE: &str = "genonline_launcher.exe";
+/// The stem of the launcher's program name, which the game checks never take for a game.
+const LAUNCHER_STEM: &str = "genonline_launcher";
+
+/// The file name of the installed launcher, which the update helper also runs as: its stem and
+/// the program suffix of the platform profile, `genonline_launcher.exe` on Windows.
+pub fn installed_exe_name() -> String {
+    format!("{LAUNCHER_STEM}{}", profile::Active::PROGRAM_SUFFIX)
+}
 
 /// The folder in Documents that the game uses for its user data: the registry value when it is a
 /// plain folder name, otherwise the retail name. The game skips a value with a path separator,
@@ -179,12 +185,13 @@ impl AppPaths {
     /// `%LOCALAPPDATA%\genonline\genonline_launcher.exe`: the installed launcher, in the same
     /// folder as its data. Below the sandbox with `--data-dir`.
     pub fn installed_exe(&self) -> PathBuf {
-        self.local_root.join(INSTALLED_EXE)
+        self.local_root.join(installed_exe_name())
     }
 
     /// `genonline_launcher.exe.old`: the replaced copy, kept until the next start.
     pub fn replaced_exe(&self) -> PathBuf {
-        self.local_root.join(format!("{INSTALLED_EXE}.old"))
+        self.local_root
+            .join(format!("{}.old", installed_exe_name()))
     }
 
     /// `run\`: the files that hand something from one process or start to the next (the single

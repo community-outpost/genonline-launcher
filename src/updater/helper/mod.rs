@@ -65,7 +65,7 @@ pub use command::{
     recover_arguments, serve_jobs_arguments, set_aside_journal_arguments,
 };
 pub use elevate::{ElevatedProcess, Elevator, RunasElevator};
-pub use execute::{EXIT_FAILED, EXIT_OK, EXIT_RESTART_REQUIRED, HELPER_EXE, execute};
+pub use execute::{EXIT_FAILED, EXIT_OK, EXIT_RESTART_REQUIRED, execute};
 pub use jobs::{
     EAC_DIR, EAC_SETUP, Job, JobResult, JobsReport, read_jobs_report, validate_jobs, write_jobs,
 };

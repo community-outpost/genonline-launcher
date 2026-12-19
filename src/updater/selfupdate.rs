@@ -31,7 +31,7 @@
 use crate::{
     game::{
         launch,
-        paths::{AppPaths, INSTALLED_EXE},
+        paths::{AppPaths, installed_exe_name},
     },
     launcher::{
         install,
@@ -454,7 +454,7 @@ pub fn staged_exe(paths: &AppPaths, version: Version) -> PathBuf {
     paths
         .temp_root()
         .join(format!("{STAGING_PREFIX}{}", version.short()))
-        .join(INSTALLED_EXE)
+        .join(installed_exe_name())
 }
 
 pub fn stage(paths: &AppPaths, version: Version, bytes: &[u8]) -> io::Result<PathBuf> {
@@ -713,7 +713,7 @@ fn check_replacement(paths: &AppPaths, running: &Path, version: Version) -> Resu
     // Launchers up to 2026.11.7 stage the copy in `Updates\launcher-<version>\` of the data root.
     let older_staging = crate::updater::prepare::old_updates_dir(paths.local_root())
         .join(format!("launcher-{}", version.short()))
-        .join(INSTALLED_EXE);
+        .join(installed_exe_name());
     let same = |staged: &Path| match (fs::canonicalize(running), fs::canonicalize(staged)) {
         (Ok(a), Ok(b)) => a == b,
         _ => false,
@@ -1256,7 +1256,7 @@ mod tests {
             .local_root()
             .join("Updates")
             .join(format!("launcher-{}", running_version().short()))
-            .join(INSTALLED_EXE);
+            .join(installed_exe_name());
         fs::create_dir_all(legacy.parent().unwrap()).unwrap();
         fs::copy(&sandbox.staged, &legacy).unwrap();
         let system = FakeSystem::default();

@@ -1,8 +1,9 @@
 use super::{
-    EAC_DIR, EAC_SETUP, HELPER_EXE, HelperSystem, Job, command::apply_jobs_arguments, execute,
+    EAC_DIR, EAC_SETUP, HelperSystem, Job, command::apply_jobs_arguments, execute,
     jobs::write_jobs, parse,
 };
 use crate::{
+    game::paths::installed_exe_name,
     platform::registry::{Hive, View},
     settings::config::GameRuntime,
     updater::{
@@ -214,7 +215,7 @@ impl EacInstaller for JobEac {
 impl JobSystem {
     pub(super) fn new(staging: &Path) -> Self {
         Self {
-            exe: Some(staging.join("helper").join(HELPER_EXE)),
+            exe: Some(staging.join("helper").join(installed_exe_name())),
             ..Self::default()
         }
         .wired()
@@ -303,7 +304,7 @@ impl HelperSystem for JobSystem {
 pub(super) fn job_staging(dir: &Path, jobs: &[Job]) -> PathBuf {
     let staging = dir.join("Updates").join("setup-test");
     std::fs::create_dir_all(staging.join("helper")).unwrap();
-    std::fs::write(staging.join("helper").join(HELPER_EXE), "exe").unwrap();
+    std::fs::write(staging.join("helper").join(installed_exe_name()), "exe").unwrap();
     let runtime = vc::staged_path(&staging, "VC_redist.x86.exe");
     std::fs::create_dir_all(runtime.parent().unwrap()).unwrap();
     std::fs::write(runtime, RUNTIME_BYTES).unwrap();

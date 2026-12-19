@@ -7,6 +7,7 @@ use super::{
     update::{ApplyRun, execute_apply, execute_install_runtime},
 };
 use crate::{
+    game::paths::installed_exe_name,
     platform::{fsutil, log},
     updater::{
         AREA, UpdateError,
@@ -15,22 +16,20 @@ use crate::{
 };
 use std::path::Path;
 
-/// The helper copy must have exactly this name (`ValidateTrackedSetupPaths`).
-pub const HELPER_EXE: &str = "genonline_launcher.exe";
 /// Exit codes: success, failure, restart required (tracked), tracked failure (`ERROR_INSTALL_FAILURE`).
 pub const EXIT_OK: i32 = 0;
 pub const EXIT_FAILED: i32 = 1;
 pub const EXIT_RESTART_REQUIRED: i32 = 3010;
 pub(super) const EXIT_TRACKED_FAILED: i32 = 1603;
 
-/// Mirrors `ValidateTrackedSetupPaths`: the helper must run as `<staging>\helper\genonline_launcher.exe` with no link on the staging path, the helper folder or the payload.
+/// Mirrors `ValidateTrackedSetupPaths`: the helper must run as `<staging>\helper\genonline_launcher.exe`, the name of the installed launcher, with no link on the staging path, the helper folder or the payload.
 pub(super) fn validate_helper_location(
     staging: &Path,
     current: Option<&Path>,
     payload: bool,
 ) -> Result<(), UpdateError> {
     let staging = std::path::absolute(staging)?;
-    let expected = staging.join("helper").join(HELPER_EXE);
+    let expected = staging.join("helper").join(installed_exe_name());
     let current = current.ok_or_else(|| invalid("The update helper path is unavailable."))?;
     if !fsutil::same_path(current, &expected) {
         return Err(invalid(
@@ -142,14 +141,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let staging = dir.path().join("Updates").join("runtime-x");
         std::fs::create_dir_all(staging.join("helper")).unwrap();
-        std::fs::write(staging.join("helper").join(HELPER_EXE), "exe").unwrap();
-        let exe = staging.join("helper").join(HELPER_EXE);
+        std::fs::write(staging.join("helper").join(installed_exe_name()), "exe").unwrap();
+        let exe = staging.join("helper").join(installed_exe_name());
         assert!(validate_helper_location(&staging, Some(&exe), false).is_ok());
         // An update helper without a payload folder is still refused.
         assert!(validate_helper_location(&staging, Some(&exe), true).is_err());
-        assert!(
-            validate_helper_location(&staging, Some(&dir.path().join(HELPER_EXE)), false).is_err()
-        );
+        let outside = dir.path().join(installed_exe_name());
+        assert!(validate_helper_location(&staging, Some(&outside), false).is_err());
     }
 
     #[test]
@@ -158,7 +156,7 @@ mod tests {
         let staging = dir.path().join("Updates").join("x");
         std::fs::create_dir_all(staging.join("helper")).unwrap();
         std::fs::create_dir_all(staging.join("payload")).unwrap();
-        std::fs::write(staging.join("helper").join(HELPER_EXE), "exe").unwrap();
+        std::fs::write(staging.join("helper").join(installed_exe_name()), "exe").unwrap();
         let exe = staging.join("helper").join("genonline_launcher.EXE");
         assert!(validate_helper_location(&staging, Some(&exe), true).is_ok());
         assert!(

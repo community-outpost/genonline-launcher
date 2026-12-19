@@ -7,7 +7,7 @@ use crate::{
     game::{
         detect::Game,
         layout::{self, Location},
-        paths::{AppPaths, INSTALLED_EXE},
+        paths::{AppPaths, installed_exe_name},
     },
     platform::{
         log,
@@ -155,7 +155,7 @@ pub fn launcher_exe_names() -> Vec<String> {
         .flat_map(|game| retail_exes(game, Path::new(r"C:\")))
         .filter_map(|exe| Some(exe.file_name()?.to_string_lossy().to_lowercase()))
         .collect();
-    names.push(INSTALLED_EXE.to_owned());
+    names.push(installed_exe_name());
     names.sort();
     names.dedup();
     names
@@ -539,7 +539,7 @@ mod tests {
         let exes = user_exes(&paths, Game::Generals, Path::new(r"C:\G"));
         assert!(exes.contains(&paths.installed_exe()));
         assert!(exes.contains(&std::env::current_exe().unwrap()));
-        assert!(launcher_exe_names().contains(&INSTALLED_EXE.to_owned()));
+        assert!(launcher_exe_names().contains(&installed_exe_name()));
     }
 
     #[test]

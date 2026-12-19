@@ -1,6 +1,6 @@
 use super::fakes::*;
 use crate::{
-    game::paths::AppPaths,
+    game::paths::{AppPaths, installed_exe_name},
     launcher::{app_state::AntiCheat, install::*, uninstall as uninstall_entry},
     platform::{registry::Value, shortcut::Place},
     updater::selfupdate::Version,
@@ -38,7 +38,7 @@ fn install_copies_the_launcher_and_the_shortcuts_start_the_installed_copy() {
     assert_eq!(
         data_root_files(&fx),
         [
-            "genonline_launcher.exe",
+            installed_exe_name().as_str(),
             "settings.client.json",
             "settings.launcher.json"
         ]
@@ -238,7 +238,7 @@ fn a_failing_shortcut_restores_the_previous_copy_and_entry() {
     assert_eq!(system.entry_values(), Some(before));
     assert_eq!(fs::read(fx.paths.installed_exe()).unwrap(), b"old launcher");
     assert!(!fx.paths.replaced_exe().exists());
-    assert_eq!(data_root_files(&fx), ["genonline_launcher.exe"]);
+    assert_eq!(data_root_files(&fx), [installed_exe_name()]);
 }
 
 /// Records what would be started instead of starting it.
