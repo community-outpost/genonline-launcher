@@ -2,7 +2,7 @@
 name = "genonline-launcher"
 # This is the single source of the launcher version, which build.rs stamps into the PE version resource.
 # The Burn contract requires a launcher worker version of at least 1.0.13.
-version = "2026.12.7"
+version = "2026.12.8"
 edition = "2024"
 license = "GPL-3.0-only"
 description = "Windows launcher for the Generals Online community client of Command & Conquer Generals and Zero Hour"
