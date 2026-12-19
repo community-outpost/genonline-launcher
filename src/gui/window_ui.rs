@@ -3,7 +3,11 @@
 //! winit window. The window resizes down to its design size and has no maximise button.
 
 use crate::{App, Autoscroll, Chrome, Prefs, Theme};
-use genonline_launcher::platform::log;
+use genonline_launcher::platform::{
+    file_drop::{DropEvent, FileDrop},
+    log,
+    profile::{self, Profile},
+};
 use slint::{
     CloseRequestResponse, ComponentHandle,
     winit_030::{EventResult, WinitWindowAccessor, winit},
@@ -317,43 +321,25 @@ fn autoscroll(ui: &App, pressed: bool) {
         });
 }
 
-/// Keeps `files` until the window exists: it gets the drags and answers whether the files are
-/// welcome. [`register_drop_target`] makes the window a drop target at its first event. The
-/// registration ends with the window (`WindowEvent::Destroyed`) or, at the latest, with the UI
-/// thread.
-fn accept_dropped_files(
-    ui: &App,
-    files: impl Fn(crate::gui::drop_target::DropEvent) -> bool + 'static,
-) {
+/// Gives `files` the drags onto the window through the platform's file drop adapter: it answers
+/// whether the files are welcome. The adapter gets every event of the window
+/// ([`forward_to_file_drop`]) and lives until the window is gone (`WindowEvent::Destroyed`) or, at
+/// the latest, with the UI thread.
+fn accept_dropped_files(ui: &App, files: impl Fn(DropEvent) -> bool + 'static) {
     let _ = ui;
-    PENDING_DROP_HANDLER.with(|pending| *pending.borrow_mut() = Some(Box::new(files)));
+    let file_drop = profile::Active::file_drop(Box::new(files));
+    FILE_DROP.with(|slot| *slot.borrow_mut() = Some(Box::new(file_drop)));
 }
 
-/// Registers the drop target kept by [`accept_dropped_files`], once: called with each event of
-/// the window, when its native window is sure to exist.
-fn register_drop_target(window: &slint::Window) {
-    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    let Some(files) = PENDING_DROP_HANDLER.with(|pending| pending.borrow_mut().take()) else {
-        return;
-    };
-    let native = window
-        .with_winit_window(|w| match w.window_handle().map(|h| h.as_raw()) {
-            Ok(RawWindowHandle::Win32(handle)) => Some(handle.hwnd.get() as _),
-            _ => None,
+/// Hands an event of the window to the file drop adapter kept by [`accept_dropped_files`].
+fn forward_to_file_drop(window: &slint::Window, event: &winit::event::WindowEvent) {
+    window.with_winit_window(|native| {
+        FILE_DROP.with(|slot| {
+            if let Some(file_drop) = slot.borrow().as_ref() {
+                file_drop.window_event(native, event);
+            }
         })
-        .flatten();
-    let Some(native) = native else {
-        log::warning(
-            "Window",
-            "Files cannot be dropped on the window: no native window",
-        );
-        return;
-    };
-    let registration = crate::gui::drop_target::register(native, files);
-    if registration.is_some() {
-        log::info("Window", "Files can be dropped on the window");
-    }
-    DROP_TARGET.with(|target| *target.borrow_mut() = registration);
+    });
 }
 
 /// Keeps the window right when it opens on, or moves to, a screen with another scaling or size:
@@ -365,7 +351,7 @@ fn follow_screen_scale(ui: &App, focused: impl Fn() + 'static) {
         let Some(ui) = weak.upgrade() else {
             return EventResult::Propagate;
         };
-        register_drop_target(window);
+        forward_to_file_drop(window, event);
         match event {
             winit::event::WindowEvent::Focused(true) => {
                 FOCUSED.with(|f| f.set(true));
@@ -392,9 +378,8 @@ fn follow_screen_scale(ui: &App, focused: impl Fn() + 'static) {
                     autoscroll.set_step(autoscroll_step(cursor.y - autoscroll.get_origin_y()));
                 }
             }
-            #[cfg(windows)]
             winit::event::WindowEvent::Destroyed => {
-                DROP_TARGET.with(|target| target.borrow_mut().take());
+                FILE_DROP.with(|slot| slot.borrow_mut().take());
             }
             // An edge drag saves once on the release, and a resize by Snap or by keys saves here.
             winit::event::WindowEvent::Resized(_) => {
@@ -676,11 +661,8 @@ thread_local! {
     static CLOCK_TIMER: slint::Timer = slint::Timer::default();
     /// The window has the keyboard focus (winit's `Focused`).
     static FOCUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
-    /// The drop handler waiting for the window to exist.
-    static PENDING_DROP_HANDLER: std::cell::RefCell<Option<crate::gui::drop_target::DropHandler>> =
-        const { std::cell::RefCell::new(None) };
-    /// The window's drop target while it is registered.
-    static DROP_TARGET: std::cell::RefCell<Option<crate::gui::drop_target::Registration>> =
+    /// The file drop adapter of the window while the window exists.
+    static FILE_DROP: std::cell::RefCell<Option<Box<dyn FileDrop>>> =
         const { std::cell::RefCell::new(None) };
     /// The pointer in the window, in logical px: where a middle button press starts autoscroll.
     static CURSOR: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0.0, 0.0)) };
@@ -783,7 +765,7 @@ fn follow_animation_setting(ui: &App) {
 pub fn wire(
     ui: &App,
     focused: impl Fn() + 'static,
-    files: impl Fn(crate::gui::drop_target::DropEvent) -> bool + 'static,
+    files: impl Fn(DropEvent) -> bool + 'static,
     tasks: impl Fn() -> Vec<genonline_launcher::game::resume::Task> + 'static,
     stopping_task: impl Fn() -> bool + 'static,
     stop_tasks: impl Fn() + 'static,

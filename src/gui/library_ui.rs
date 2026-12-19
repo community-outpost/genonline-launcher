@@ -25,6 +25,7 @@ use genonline_launcher::{
     },
     launcher::main_page::{Event, RuntimeState},
     platform::{
+        file_drop::DropEvent,
         log, shell,
         vcruntime::{self, RuntimeAction},
     },
@@ -947,8 +948,7 @@ fn finish_batch(ui: &App, state: &State, language: Language) {
 /// a map folder or a zip file, and the open Replays or Maps page then shows where they go. A drop
 /// adds them as one batch right after the drop call returns. Dropped elsewhere in the launcher
 /// (Play), they open the page of the first one.
-pub fn file_drop(ui: &App, state: &State, drop: crate::gui::drop_target::DropEvent) -> bool {
-    use crate::gui::drop_target::DropEvent;
+pub fn file_drop(ui: &App, state: &State, drop: DropEvent) -> bool {
     let library = ui.global::<Library>();
     match drop {
         DropEvent::Hovered(paths) => {
