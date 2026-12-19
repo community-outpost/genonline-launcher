@@ -4,7 +4,11 @@
 
 use crate::{
     game::detect::Game,
-    platform::{registry, shortcut::known_folder},
+    platform::{
+        folder_provider::FolderProvider,
+        profile::{self, Profile},
+        registry,
+    },
 };
 use std::{
     fs, io,
@@ -15,25 +19,10 @@ const DOCUMENTS_DATA_NAME: &str = "Command and Conquer Generals Zero Hour Data";
 /// The user data folder of Generals. Its `GameData.ini` names it, and the INI wins over the registry
 /// there, so the registry value does not matter for this game.
 const GENERALS_DOCUMENTS_DATA_NAME: &str = "Command and Conquer Generals Data";
-/// Where the game reads the name of its user data folder from: the current user's value first,
-/// then the machine's (`GetStringFromRegistry` of the client).
-const GAME_REGISTRY_KEY: &str =
-    r"SOFTWARE\Electronic Arts\EA Games\Command and Conquer Generals Zero Hour";
-const USER_DATA_LEAF_VALUE: &str = "UserDataLeafName";
 const REGISTRY_KEY: &str = r"Software\GeneralsOnline";
 const REGISTRY_VALUE: &str = "InstallPath";
 /// The file name of the installed launcher (`updater::helper::HELPER_EXE` names the same file).
 pub const INSTALLED_EXE: &str = "genonline_launcher.exe";
-
-/// Source of the redirected Documents and Local AppData folders.
-pub trait FolderProvider {
-    fn documents(&self) -> Option<PathBuf>;
-    fn local_app_data(&self) -> Option<PathBuf>;
-    /// The `UserDataLeafName` the game's registry key holds, the name of its folder in Documents.
-    fn user_data_leaf(&self) -> Option<String> {
-        None
-    }
-}
 
 /// The folder in Documents that the game uses for its user data: the registry value when it is a
 /// plain folder name, otherwise the retail name. The game skips a value with a path separator,
@@ -42,42 +31,6 @@ fn user_data_folder_name(configured: Option<String>) -> String {
     configured
         .filter(|name| !name.is_empty() && !name.contains(['\\', '/', ':']) && !name.contains(".."))
         .unwrap_or_else(|| DOCUMENTS_DATA_NAME.to_owned())
-}
-
-/// The real known folders: `SHGetKnownFolderPath` honours OneDrive-redirected and non-ASCII
-/// Documents paths, unlike `%USERPROFILE%\Documents`.
-pub struct SystemFolders;
-
-impl FolderProvider for SystemFolders {
-    fn documents(&self) -> Option<PathBuf> {
-        #[cfg(windows)]
-        if let Some(path) = known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_Documents) {
-            return Some(path);
-        }
-        std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("Documents"))
-    }
-
-    fn local_app_data(&self) -> Option<PathBuf> {
-        #[cfg(windows)]
-        if let Some(path) = known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_LocalAppData) {
-            return Some(path);
-        }
-        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
-    }
-
-    fn user_data_leaf(&self) -> Option<String> {
-        use crate::platform::registry::{Hive, View, read_string};
-        [Hive::CurrentUser, Hive::LocalMachine]
-            .into_iter()
-            .find_map(|hive| {
-                read_string(
-                    hive,
-                    View::Registry32,
-                    GAME_REGISTRY_KEY,
-                    USER_DATA_LEAF_VALUE,
-                )
-            })
-    }
 }
 
 /// Persists the game directory (`HKCU\Software\GeneralsOnline\InstallPath` in real mode).
@@ -162,7 +115,7 @@ impl AppPaths {
     }
 
     pub fn system() -> Self {
-        Self::from_folders(&SystemFolders)
+        Self::from_folders(&profile::Active::folder_provider())
     }
 
     /// Everything the launcher owns lives below `root`, mirroring the real layout, and the
@@ -682,15 +635,6 @@ mod tests {
         assert_eq!(store.get().as_deref(), Some(r"D:\Games\Zero Hour"));
         std::fs::write(dir.path().join("install-path.txt"), "  \r\n").unwrap();
         assert_eq!(store.get(), None);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    #[ignore = "reads the real machine's known folders"]
-    fn system_known_folders_resolve() {
-        let docs = SystemFolders.documents().unwrap();
-        assert!(docs.is_absolute());
-        assert!(SystemFolders.local_app_data().unwrap().is_absolute());
     }
 
     #[test]

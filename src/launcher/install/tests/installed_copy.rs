@@ -123,7 +123,7 @@ fn the_uninstall_entry_names_the_installed_copy() {
 #[test]
 fn a_sandbox_writes_no_uninstall_entry() {
     struct Folders(PathBuf);
-    impl crate::game::paths::FolderProvider for Folders {
+    impl crate::platform::folder_provider::FolderProvider for Folders {
         fn documents(&self) -> Option<PathBuf> {
             Some(self.0.join("Documents"))
         }

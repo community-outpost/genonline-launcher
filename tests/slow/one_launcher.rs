@@ -6,7 +6,7 @@
 //! `%LOCALAPPDATA%`, registry, shortcuts or game folder.
 
 use genonline_launcher::{
-    game::paths::{AppPaths, FolderProvider},
+    game::paths::AppPaths,
     launcher::{
         install,
         role::{self, Facts, Next, Role},
@@ -14,6 +14,7 @@ use genonline_launcher::{
         uninstall::EntryStore,
     },
     platform::{
+        folder_provider::FolderProvider,
         registry::Value,
         unelevated::{self, ShellError},
     },
