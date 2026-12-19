@@ -642,31 +642,44 @@ impl QueuedEvents {
     /// it's strongly recommended.
     pub fn raise(self) {
         for event in self.0 {
-            // Generals Online patch: an event that UI Automation refuses is dropped. Windows
-            // versions that do not know a property return E_INVALIDARG ("propertyId unknown"),
-            // and unwrapping that panicked the application. A missed event only leaves an
-            // assistive technology a little behind.
-            let _ = match event {
-                QueuedEvent::Simple { element, event_id } => unsafe {
-                    UiaRaiseAutomationEvent(&element, event_id)
-                },
+            // Generals Online patch: a property changed event that UI Automation refuses with
+            // E_INVALIDARG names a property this Windows version does not know (FullDescription
+            // on older systems). That property is never raised again, and any other failure still panics.
+            match event {
+                QueuedEvent::Simple { element, event_id } => {
+                    unsafe { UiaRaiseAutomationEvent(&element, event_id) }.unwrap()
+                }
                 QueuedEvent::PropertyChanged {
                     element,
                     property_id,
                     old_value,
                     new_value,
-                } => unsafe {
-                    UiaRaiseAutomationPropertyChangedEvent(
-                        &element,
-                        property_id,
-                        &old_value,
-                        &new_value,
-                    )
-                },
-            };
+                } => {
+                    if UNKNOWN_PROPERTIES.lock().unwrap().contains(&property_id.0) {
+                        continue;
+                    }
+                    let result = unsafe {
+                        UiaRaiseAutomationPropertyChangedEvent(
+                            &element,
+                            property_id,
+                            &old_value,
+                            &new_value,
+                        )
+                    };
+                    match result {
+                        Err(error) if error.code() == E_INVALIDARG => {
+                            UNKNOWN_PROPERTIES.lock().unwrap().push(property_id.0);
+                        }
+                        other => other.unwrap(),
+                    }
+                }
+            }
         }
     }
 }
+
+// Generals Online patch: the property ids this Windows version refused, for the whole process.
+static UNKNOWN_PROPERTIES: std::sync::Mutex<Vec<i32>> = std::sync::Mutex::new(Vec::new());
 
 // We explicitly want to allow the queued events to be sent to the UI thread,
 // so implement Send even though windows-rs doesn't implement it for all
