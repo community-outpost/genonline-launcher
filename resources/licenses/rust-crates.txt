@@ -2,7 +2,7 @@ Open-source packages in the Generals Online launcher
 
 The launcher is built with these Rust packages. Their license and copyright notices follow; packages that share the same text are listed together above it.
 
-Packages (318):
+Packages (328):
   accesskit 0.25.2 (MIT OR Apache-2.0)
   accesskit_consumer 0.39.3 (MIT OR Apache-2.0)
   accesskit_windows 0.35.3 (MIT OR Apache-2.0)
@@ -288,20 +288,30 @@ Packages (318):
   webbrowser 1.2.8 (MIT OR Apache-2.0)
   weezl 0.1.12 (MIT OR Apache-2.0)
   winapi-util 0.1.11 (Unlicense OR MIT)
+  windows 0.101.0 (MIT OR Apache-2.0)
   windows 0.62.2 (MIT OR Apache-2.0)
+  windows-collections 0.101.0 (MIT OR Apache-2.0)
   windows-collections 0.3.2 (MIT OR Apache-2.0)
+  windows-core 0.101.0 (MIT OR Apache-2.0)
   windows-core 0.62.2 (MIT OR Apache-2.0)
+  windows-future 0.101.0 (MIT OR Apache-2.0)
   windows-future 0.3.2 (MIT OR Apache-2.0)
   windows-link 0.101.0 (MIT OR Apache-2.0)
   windows-link 0.2.1 (MIT OR Apache-2.0)
+  windows-numerics 0.101.0 (MIT OR Apache-2.0)
   windows-numerics 0.3.1 (MIT OR Apache-2.0)
+  windows-reference 0.101.0 (MIT OR Apache-2.0)
+  windows-result 0.101.0 (MIT OR Apache-2.0)
   windows-result 0.4.1 (MIT OR Apache-2.0)
+  windows-strings 0.101.0 (MIT OR Apache-2.0)
   windows-strings 0.5.1 (MIT OR Apache-2.0)
   windows-sys 0.101.0 (MIT OR Apache-2.0)
   windows-sys 0.52.0 (MIT OR Apache-2.0)
   windows-sys 0.61.2 (MIT OR Apache-2.0)
   windows-targets 0.52.6 (MIT OR Apache-2.0)
+  windows-threading 0.101.0 (MIT OR Apache-2.0)
   windows-threading 0.2.1 (MIT OR Apache-2.0)
+  windows-time 0.101.0 (MIT OR Apache-2.0)
   windows_i686_msvc 0.52.6 (MIT OR Apache-2.0)
   winit 0.30.13 (Apache-2.0)
   winreg 0.56.0 (MIT)
@@ -14356,7 +14366,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Used by: windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.3.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.52.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows_i686_msvc 0.52.6
+Used by: windows 0.101.0, windows 0.62.2, windows-collections 0.101.0, windows-collections 0.3.2, windows-core 0.101.0, windows-core 0.62.2, windows-future 0.101.0, windows-future 0.3.2, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.101.0, windows-numerics 0.3.1, windows-reference 0.101.0, windows-result 0.101.0, windows-result 0.4.1, windows-strings 0.101.0, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.52.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.101.0, windows-threading 0.2.1, windows-time 0.101.0, windows_i686_msvc 0.52.6
 ================================================================================
 
                                  Apache License
@@ -14562,7 +14572,7 @@ Used by: windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows
    limitations under the License.
 
 ================================================================================
-Used by: windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.3.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.52.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows_i686_msvc 0.52.6
+Used by: windows 0.101.0, windows 0.62.2, windows-collections 0.101.0, windows-collections 0.3.2, windows-core 0.101.0, windows-core 0.62.2, windows-future 0.101.0, windows-future 0.3.2, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.101.0, windows-numerics 0.3.1, windows-reference 0.101.0, windows-result 0.101.0, windows-result 0.4.1, windows-strings 0.101.0, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.52.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.101.0, windows-threading 0.2.1, windows-time 0.101.0, windows_i686_msvc 0.52.6
 ================================================================================
 
     MIT License
