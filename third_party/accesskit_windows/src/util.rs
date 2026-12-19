@@ -353,7 +353,7 @@ pub(crate) fn invalid_arg() -> Error {
     E_INVALIDARG.into()
 }
 
-pub(crate) fn required_param<'a, T: Interface>(param: &'a Ref<T>) -> Result<&'a T> {
+pub(crate) fn required_param<'a, T: Interface>(param: &'a InRef<'_, T>) -> Result<&'a T> {
     param.ok().map_err(|_| invalid_arg())
 }
 
