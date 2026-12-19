@@ -168,12 +168,39 @@ pub fn save_data_lists(
 }
 
 const GAME_FOLDERS_PATH: [&str; 2] = ["data", "game_folders"];
+const USER_DATA_FOLDER_PATH: [&str; 2] = ["data", "user_data_folder"];
+
+/// A retail folder in `data.game_folders`: the path ending in one separator of the system,
+/// because the 2026.11 rc.4 client appends `*.big` without a separator.
+fn game_folder_value(folder: &Path) -> String {
+    fsutil::normalize_lexical(folder)
+        .join("")
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// The `-settings` overlay that gives the client its service folder. The folder holds
+/// settings.client.json, so it cannot be written there.
+pub fn service_folder_overlay(folder: &Path) -> String {
+    serde_json::json!({ "data": { "service_folder": folder.to_string_lossy() } }).to_string()
+}
+
+/// Writes `data.user_data_folder`, the folder that holds the user data folder of each game, so
+/// the client keeps its maps, replays and options where the launcher looks for them. An
+/// unchanged value is not written again. Never while the game runs.
+pub fn save_user_data_folder(path: &Path, folder: &Path, game_running: bool) -> io::Result<()> {
+    let wanted = Value::from(folder.to_string_lossy());
+    if read_at(path, &USER_DATA_FOLDER_PATH).as_ref() == Some(&wanted) {
+        return Ok(());
+    }
+    save_value(path, &USER_DATA_FOLDER_PATH, wanted, game_running)
+}
 
 /// Writes `data.game_folders`, the retail folder per game that the client falls back to after
 /// `-setCwd` and its own folder. A game without a folder has no key. Other keys stay, and an
 /// unchanged value is not written again. Never while the game runs.
-/// Each folder ends in exactly one backslash, because the 2026.11 rc.4 client appends `*.big`
-/// without a separator, and a value an older launcher wrote without one is rewritten.
+/// Each folder is a [`game_folder_value`], and a value an older launcher wrote without the
+/// separator is rewritten.
 pub fn save_game_folders(
     path: &Path,
     zero_hour: Option<&Path>,
@@ -188,9 +215,7 @@ pub fn save_game_folders(
     for (key, folder) in [("zerohour", zero_hour), ("generals", generals)] {
         match folder {
             Some(folder) => {
-                let folder = folder.to_string_lossy();
-                let folder = format!("{}\\", folder.trim_end_matches(['\\', '/']));
-                map.insert(key.to_owned(), Value::from(folder));
+                map.insert(key.to_owned(), Value::from(game_folder_value(folder)));
             }
             None => {
                 map.remove(key);
@@ -559,58 +584,101 @@ mod tests {
             &dir,
             r#"{"schema_version":1,"data":{"include":["a"],"game_folders":{"future":1}}}"#,
         );
-        let zh = Path::new(r"C:\Games\Zero Hour");
-        let generals = Path::new(r"C:\Games\Zero Hour\ZH_Generals");
-        assert!(save_game_folders(&path, Some(zh), Some(generals), true).is_err());
-        save_game_folders(&path, Some(zh), Some(generals), false).unwrap();
-        assert_eq!(
-            compact(&path),
-            r#"{"schema_version":1,"data":{"include":["a"],"game_folders":{"future":1,"zerohour":"C:\\Games\\Zero Hour\\","generals":"C:\\Games\\Zero Hour\\ZH_Generals\\"}}}"#
-        );
+        let zh = dir.path().join("Zero Hour");
+        let generals = zh.join("ZH_Generals");
+        assert!(save_game_folders(&path, Some(&zh), Some(&generals), true).is_err());
+        save_game_folders(&path, Some(&zh), Some(&generals), false).unwrap();
+        let both = serde_json::json!({
+            "future": 1,
+            "zerohour": game_folder_value(&zh),
+            "generals": game_folder_value(&generals),
+        });
+        assert_eq!(read_at(&path, &GAME_FOLDERS_PATH), Some(both));
         // Unchanged folders are not written, so a running game does not refuse them.
-        save_game_folders(&path, Some(zh), Some(generals), true).unwrap();
-        save_game_folders(&path, Some(zh), None, false).unwrap();
+        save_game_folders(&path, Some(&zh), Some(&generals), true).unwrap();
+        save_game_folders(&path, Some(&zh), None, false).unwrap();
+        let only_zero_hour = serde_json::json!({"future": 1, "zerohour": game_folder_value(&zh)});
+        assert_eq!(read_at(&path, &GAME_FOLDERS_PATH), Some(only_zero_hour));
         assert_eq!(
-            compact(&path),
-            r#"{"schema_version":1,"data":{"include":["a"],"game_folders":{"future":1,"zerohour":"C:\\Games\\Zero Hour\\"}}}"#
+            read_at(&path, &["data", "include"]),
+            Some(serde_json::json!(["a"]))
         );
         let missing = dir.path().join("new.json");
-        save_game_folders(&missing, None, Some(generals), false).unwrap();
+        save_game_folders(&missing, None, Some(&generals), false).unwrap();
         assert_eq!(
             read_at(&missing, &GAME_FOLDERS_PATH),
-            Some(serde_json::json!({"generals": r"C:\Games\Zero Hour\ZH_Generals\"}))
+            Some(serde_json::json!({"generals": game_folder_value(&generals)}))
         );
         let odd = file(&dir, r#"{"data":{"game_folders":"x"}}"#);
-        assert!(save_game_folders(&odd, Some(zh), None, false).is_err());
+        assert!(save_game_folders(&odd, Some(&zh), None, false).is_err());
     }
 
-    /// Each folder ends in exactly one backslash: one is added when missing, never doubled, and
-    /// the old form an earlier launcher wrote is rewritten at the next save.
+    /// A retail folder ends in one separator of the system: one is added when missing, never
+    /// doubled, and a root keeps its own.
     #[test]
-    fn game_folders_end_in_one_backslash() {
+    fn a_game_folder_ends_in_one_separator_of_the_system() {
+        #[cfg(windows)]
+        let cases = [
+            (r"C:\Games\Zero Hour", r"C:\Games\Zero Hour\"),
+            (r"C:\Games\Zero Hour\\", r"C:\Games\Zero Hour\"),
+            (r"C:\", r"C:\"),
+        ];
+        #[cfg(not(windows))]
+        let cases = [
+            ("/Games/Zero Hour", "/Games/Zero Hour/"),
+            ("/Games/Zero Hour//", "/Games/Zero Hour/"),
+            ("/", "/"),
+        ];
+        for (folder, value) in cases {
+            assert_eq!(game_folder_value(Path::new(folder)), value);
+        }
+    }
+
+    /// A value an earlier launcher wrote without the separator is rewritten at the next save, and
+    /// the new value is not written again.
+    #[test]
+    fn game_folders_rewrite_an_old_value_once() {
         let dir = tempfile::tempdir().unwrap();
-        let old = file(
-            &dir,
-            r#"{"schema_version":1,"data":{"game_folders":{"zerohour":"C:\\Games\\Zero Hour","generals":"C:\\Games\\Command and Conquer Generals"}}}"#,
-        );
-        let zh = Path::new(r"C:\Games\Zero Hour");
-        let generals = Path::new(r"C:\Games\Command and Conquer Generals\");
-        save_game_folders(&old, Some(zh), Some(generals), false).unwrap();
-        let written = serde_json::json!({
-            "zerohour": r"C:\Games\Zero Hour\",
-            "generals": r"C:\Games\Command and Conquer Generals\",
+        let zh = dir.path().join("Zero Hour");
+        let old = serde_json::json!({
+            "schema_version": 1,
+            "data": {"game_folders": {"zerohour": zh.to_string_lossy()}},
         });
-        assert_eq!(read_at(&old, &GAME_FOLDERS_PATH), Some(written.clone()));
-        // The new form is unchanged, so a running game does not refuse the save.
-        save_game_folders(&old, Some(zh), Some(generals), true).unwrap();
-        save_game_folders(
-            &old,
-            Some(Path::new(r"C:\Games\Zero Hour\\")),
-            Some(generals),
-            true,
-        )
-        .unwrap();
-        assert_eq!(read_at(&old, &GAME_FOLDERS_PATH), Some(written));
+        let path = file(&dir, &old.to_string());
+        save_game_folders(&path, Some(&zh), None, false).unwrap();
+        let written = serde_json::json!({"zerohour": game_folder_value(&zh)});
+        assert_eq!(read_at(&path, &GAME_FOLDERS_PATH), Some(written.clone()));
+        save_game_folders(&path, Some(&zh.join("")), None, true).unwrap();
+        assert_eq!(read_at(&path, &GAME_FOLDERS_PATH), Some(written));
+    }
+
+    #[test]
+    fn the_user_data_folder_is_written_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = file(&dir, r#"{"schema_version":1,"data":{"include":["a"]}}"#);
+        let documents = dir.path().join("Documents");
+        save_user_data_folder(&path, &documents, false).unwrap();
+        assert_eq!(
+            read_at(&path, &USER_DATA_FOLDER_PATH),
+            Some(Value::from(documents.to_string_lossy()))
+        );
+        assert_eq!(
+            read_at(&path, &["data", "include"]),
+            Some(serde_json::json!(["a"]))
+        );
+        // An unchanged folder is not written, so a running game does not refuse the save.
+        save_user_data_folder(&path, &documents, true).unwrap();
+        assert!(save_user_data_folder(&path, &dir.path().join("Elsewhere"), true).is_err());
+    }
+
+    #[test]
+    fn the_service_folder_travels_in_an_overlay() {
+        let folder = Path::new("genonline");
+        let overlay: Value = serde_json::from_str(&service_folder_overlay(folder)).unwrap();
+        assert_eq!(
+            overlay,
+            serde_json::json!({"data": {"service_folder": "genonline"}})
+        );
     }
 
     #[test]

@@ -533,6 +533,7 @@ impl LauncherState {
             anticheat: &anticheat,
             protected_start: profile::Active::anticheat_runtime().protected_start(game),
             eac_installed,
+            service_folder: paths.local_root(),
             overlays: &[],
             incoming_args: game_args,
             options: self.options,

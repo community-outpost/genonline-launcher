@@ -301,6 +301,11 @@ impl AppPaths {
         &self.documents_data
     }
 
+    /// `Documents`, which holds the user data folder of each game.
+    pub fn documents_root(&self) -> &Path {
+        &self.documents_root
+    }
+
     /// `...\GeneralsOnlineData`.
     pub fn game_data_dir(&self) -> PathBuf {
         self.documents_data.join("GeneralsOnlineData")

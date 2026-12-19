@@ -10,7 +10,7 @@ use super::{
         CLIENT_RECHECK, after_client_check, recheck_client_update, spawn_client_update_check,
         spawn_feed_check,
     },
-    folders::{fill_missing_generals, save_game_folders},
+    folders::{fill_missing_generals, save_game_folders, save_user_data_folder},
     home::{apply_home, apply_home_view, apply_page, home_view, refresh},
     options_ui,
     play::{home_action, launch_game, maybe_auto_launch, press_button},
@@ -468,6 +468,7 @@ pub(crate) fn enter_launcher(ui: &App, state: &State) {
     if reconcile_client_plugins(&state.borrow()) {
         dispatch(ui, state, Event::PluginRepairNeeded);
     }
+    save_user_data_folder(&state.borrow());
     if !fill_missing_generals(ui, state) {
         save_game_folders(&state.borrow());
         spawn_home_refresh(ui, state);

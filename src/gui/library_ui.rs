@@ -641,6 +641,7 @@ fn start(ui: &App, state: &State, target: &ReplayTarget) {
             target,
             &game_folder,
             retail,
+            s.paths.local_root(),
             client::read_data_include(&s.paths.client_json()).as_deref(),
             launcher.options,
         )
