@@ -6,6 +6,7 @@ use crate::{
     game::detect::Game,
     platform::{
         folder_provider::FolderProvider,
+        install_path_record::InstallPathRecord,
         profile::{self, Profile},
         registry,
     },
@@ -21,6 +22,8 @@ const DOCUMENTS_DATA_NAME: &str = "Command and Conquer Generals Zero Hour Data";
 const GENERALS_DOCUMENTS_DATA_NAME: &str = "Command and Conquer Generals Data";
 const REGISTRY_KEY: &str = r"Software\GeneralsOnline";
 const REGISTRY_VALUE: &str = "InstallPath";
+/// The file that records the Zero Hour folder where the registry value does not.
+const INSTALL_PATH_FILE: &str = "install-path.txt";
 /// The stem of the launcher's program name, which the game checks never take for a game.
 const LAUNCHER_STEM: &str = "genonline_launcher";
 
@@ -84,6 +87,16 @@ enum Store {
     File(PathBuf),
 }
 
+impl Store {
+    /// The record that the platform profile names, with its file in `local_root`.
+    fn of_profile(local_root: &Path) -> Self {
+        match profile::Active::INSTALL_PATH_RECORD {
+            InstallPathRecord::RegistryValue => Self::Registry,
+            InstallPathRecord::DataRootFile => Self::File(local_root.join(INSTALL_PATH_FILE)),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct AppPaths {
     local_root: PathBuf,
@@ -99,8 +112,8 @@ pub struct AppPaths {
 }
 
 impl AppPaths {
-    /// Real locations: `%LOCALAPPDATA%\genonline`, the Documents data directory and the
-    /// HKCU registry value.
+    /// Real locations: `%LOCALAPPDATA%\genonline`, the Documents data directory and the record
+    /// of the Zero Hour folder that the platform profile names (the HKCU registry value on Windows).
     pub fn from_folders(folders: &dyn FolderProvider) -> Self {
         let local = folders
             .local_app_data()
@@ -112,10 +125,10 @@ impl AppPaths {
         let documents = documents_root.join(user_data_folder_name(folders.user_data_leaf()));
         Self {
             client_roots: recorded_client_roots(&local),
+            store: Store::of_profile(&local),
             local_root: local,
             documents_data: documents,
             documents_root,
-            store: Store::Registry,
             override_root: None,
         }
     }
@@ -133,7 +146,7 @@ impl AppPaths {
             local_root,
             documents_data: root.join("Documents").join(DOCUMENTS_DATA_NAME),
             documents_root: root.join("Documents"),
-            store: Store::File(root.join("install-path.txt")),
+            store: Store::File(root.join(INSTALL_PATH_FILE)),
             override_root: Some(root.to_path_buf()),
         }
     }
@@ -694,6 +707,35 @@ mod tests {
         assert_eq!(
             paths.instance_record(),
             paths.run_dir().join("launcher-instance.txt")
+        );
+    }
+
+    /// Without the registry value, the real layout records the Zero Hour folder in its data root.
+    #[test]
+    fn the_real_layout_records_the_zero_hour_folder_where_the_profile_names() {
+        struct Local(PathBuf);
+        impl FolderProvider for Local {
+            fn documents(&self) -> Option<PathBuf> {
+                Some(self.0.join("Documents"))
+            }
+            fn local_app_data(&self) -> Option<PathBuf> {
+                Some(self.0.join("Local"))
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::from_folders(&Local(dir.path().to_path_buf()));
+        if profile::Active::INSTALL_PATH_RECORD == InstallPathRecord::RegistryValue {
+            assert!(matches!(paths.store, Store::Registry));
+            return;
+        }
+        paths.install_store().set("/Games/Zero Hour").unwrap();
+        assert_eq!(
+            fs::read_to_string(paths.local_root().join("install-path.txt")).unwrap(),
+            "/Games/Zero Hour"
+        );
+        assert_eq!(
+            paths.install_store().get().as_deref(),
+            Some("/Games/Zero Hour")
         );
     }
 }

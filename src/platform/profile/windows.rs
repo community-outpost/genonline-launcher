@@ -25,6 +25,7 @@ use crate::platform::{
     exemeta::ExeMeta,
     file_drop::{DropHandler, FileDrop},
     folder_provider::FolderProvider,
+    install_path_record::InstallPathRecord,
     launcher_install::LauncherInstall,
     processes::Processes,
     recycle_bin::RecycleBin,
@@ -39,6 +40,7 @@ impl Profile for Windows {
     const CLIENT_FEED: ClientFeed = ClientFeed::Original;
     const LAUNCHER_RELEASE: Option<&'static str> = Some("windows-i686");
     const LAUNCHER_INSTALL: LauncherInstall = LauncherInstall::DataRootCopy;
+    const INSTALL_PATH_RECORD: InstallPathRecord = InstallPathRecord::RegistryValue;
 
     fn anticheat_runtime() -> impl AntiCheatRuntime {
         service::ServiceAntiCheatRuntime
