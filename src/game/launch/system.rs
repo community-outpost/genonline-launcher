@@ -106,6 +106,7 @@ mod tests {
         let in_table = named.iter().any(|process| process.pid == me);
         let in_system = listed.iter().any(|image| image.pid == me);
 
-        assert_eq!(in_table, in_system);
+        assert!(in_system, "the platform lists this process");
+        assert!(in_table, "the table lists what the platform lists");
     }
 }

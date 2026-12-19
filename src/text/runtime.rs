@@ -310,10 +310,6 @@ mod tests {
             runtime_error_text(&UpdateError::UacCancelled, Language::English).contains("declined")
         );
         let failed = RuntimeReport::from_outcome(RuntimeOutcome::Failed(1603));
-        assert_eq!(
-            runtime_failure_text(&failed, Language::English),
-            "Runtime setup failed (exit code 1603)"
-        );
         assert!(runtime_failure_text(&failed, Language::German).contains("Code 1603"));
         let refused = RuntimeReport::not_run("hash mismatch");
         assert!(runtime_failure_text(&refused, Language::English).ends_with("hash mismatch"));

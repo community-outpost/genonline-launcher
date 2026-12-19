@@ -586,9 +586,6 @@ mod tests {
     #[test]
     fn summary_text() {
         let mut r = healthy();
-        r.timestamp = chrono::Local::now();
-        // The healthy fixture still has the speed test flag unset.
-        r.speed_test_success = true;
         assert_eq!(
             summary(&r, Language::English),
             "Checks complete. No issues detected."

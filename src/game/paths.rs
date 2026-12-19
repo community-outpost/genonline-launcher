@@ -559,13 +559,6 @@ mod tests {
     }
 
     #[test]
-    fn the_data_dir_override_ignores_the_registry_leaf() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = AppPaths::with_data_dir(dir.path());
-        assert!(p.documents_data().ends_with(DOCUMENTS_DATA_NAME));
-    }
-
-    #[test]
     fn each_game_has_its_own_documents_data_folder() {
         let p = AppPaths::from_folders(&Leaf(Some("Custom ZH Data")));
         assert_eq!(
@@ -601,7 +594,7 @@ mod tests {
     }
 
     #[test]
-    fn the_data_dir_override_keeps_both_games_inside_the_root() {
+    fn data_dir_override_keeps_everything_inside_the_root() {
         let dir = tempfile::tempdir().unwrap();
         let p = AppPaths::with_data_dir(dir.path());
         for game in [Game::ZeroHour, Game::Generals] {
@@ -619,12 +612,6 @@ mod tests {
             p.for_game(Game::Generals).documents_data(),
             p.for_game(Game::ZeroHour).documents_data()
         );
-    }
-
-    #[test]
-    fn data_dir_override_keeps_everything_inside_the_root() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = AppPaths::with_data_dir(dir.path());
         for path in [
             p.launcher_json(),
             p.client_json(),

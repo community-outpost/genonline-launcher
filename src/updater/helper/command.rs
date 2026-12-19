@@ -749,6 +749,7 @@ mod tests {
                 data_dir: None,
             }
         );
+        assert!(parse(&os(&["--apply-everything"])).is_err());
         assert!(!is_helper_invocation(&os(&["-win"])));
         assert!(!is_helper_invocation(&[]));
     }
@@ -784,33 +785,6 @@ mod tests {
                 data_dir: None,
             }
         );
-    }
-
-    #[test]
-    fn the_existing_modes_parse_as_before() {
-        // --install-runtime keeps its shape (used by the home and Troubleshooting).
-        let args = install_runtime_arguments(
-            Path::new(r"C:\U\runtime-1"),
-            RuntimeAction::Install,
-            Path::new(r"C:\L\genonline_launcher.exe"),
-            5,
-            None,
-        );
-        assert!(matches!(
-            parse(&args).unwrap(),
-            HelperCommand::InstallRuntime { parent_pid: 5, .. }
-        ));
-        assert!(matches!(
-            parse(&recover_arguments(
-                Path::new(r"C:\G"),
-                Path::new(r"C:\D"),
-                None,
-                None
-            ))
-            .unwrap(),
-            HelperCommand::Recover { .. }
-        ));
-        assert!(parse(&os(&["--apply-everything"])).is_err());
     }
 
     const PIPE: &str = r"\\.\pipe\GeneralsOnline-setup-0123456789abcdef0123456789abcdef";

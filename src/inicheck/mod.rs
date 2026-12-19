@@ -42,8 +42,8 @@ mod tests {
     /// The public API gives the same verdict and checksums as calling the engine directly.
     #[test]
     fn run_check_matches_the_engine_on_a_synthetic_install() {
-        let root = std::env::temp_dir().join(format!("gic-api-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
         let game = root.join("game");
         let user_data = root.join("userdata");
         fixtures::zh_go(&game);
@@ -78,6 +78,5 @@ mod tests {
         assert_eq!(movable_files(report), movable_files(&direct));
         assert_eq!(outcome.game_dir, game);
         assert_eq!(outcome.extra_roots, vec![user_data]);
-        std::fs::remove_dir_all(&root).ok();
     }
 }

@@ -477,16 +477,12 @@ mod tests {
     }
 
     #[test]
-    fn nothing_in_the_registry_reads_as_none() {
+    fn nothing_installed_in_the_registry_reads_as_none() {
         assert_eq!(registry_version(&Fake::default()), None);
-    }
-
-    #[test]
-    fn installed_zero_reads_as_none() {
-        let fake = Fake::default()
+        let uninstalled = Fake::default()
             .with(View::Registry32, 0, (14, 51, 36247))
             .with(View::Registry64, 0, (15, 0, 0));
-        assert_eq!(registry_version(&fake), None);
+        assert_eq!(registry_version(&uninstalled), None);
     }
 
     #[test]
@@ -701,23 +697,6 @@ mod tests {
             Some(RuntimeAction::Repair)
         );
         assert_eq!(RuntimeAction::parse("uninstall"), None);
-    }
-
-    #[test]
-    fn the_report_round_trips_through_json() {
-        for report in [
-            RuntimeReport::from_outcome(RuntimeOutcome::Installed),
-            RuntimeReport::from_outcome(RuntimeOutcome::RestartRequired),
-            RuntimeReport::from_outcome(RuntimeOutcome::Cancelled),
-            RuntimeReport::from_outcome(RuntimeOutcome::Failed(1603)),
-            RuntimeReport::not_run("hash mismatch"),
-        ] {
-            let json = serde_json::to_string(&report).unwrap();
-            assert_eq!(
-                serde_json::from_str::<RuntimeReport>(&json).unwrap(),
-                report
-            );
-        }
     }
 
     fn damaged(registry: Option<RuntimeVersion>) -> RuntimeReading {

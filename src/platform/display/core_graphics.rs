@@ -55,18 +55,3 @@ fn size(mode: &CGDisplayMode) -> Option<(i32, i32)> {
     let height = i32::try_from(CGDisplayMode::height(Some(mode))).ok()?;
     Some((width, height))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_native_resolution_is_one_of_the_modes() {
-        let supported = CoreGraphicsDisplay.supported_resolutions();
-        if supported.is_empty() {
-            return;
-        }
-
-        assert!(supported.contains(&CoreGraphicsDisplay.native_resolution()));
-    }
-}

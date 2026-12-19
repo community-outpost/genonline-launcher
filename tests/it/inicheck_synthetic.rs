@@ -525,10 +525,7 @@ fn nothing_behind_a_junction_is_listed_or_moved() {
             .arg(target)
             .output()
             .is_ok_and(|o| o.status.success());
-        if !made {
-            eprintln!("skipped: cannot create a directory junction here");
-            return;
-        }
+        assert!(made, "cannot create a directory junction");
     }
     let Health::Fixable { files } = health_with(&go_request(&g)) else {
         panic!("expected a fixable mismatch");

@@ -911,7 +911,7 @@ mod tests {
             let read = server.read(&mut request).await.unwrap();
             let request = String::from_utf8_lossy(&request[..read]).into_owned();
             server.write_all(b"HTTP/1.1 ").await.unwrap();
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            tokio::task::yield_now().await;
             server.write_all(b"204 No Content\r\n\r\n").await.unwrap();
             request
         });

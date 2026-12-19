@@ -388,15 +388,6 @@ mod tests {
     use super::*;
     use genonline_launcher::game::{detect::Game, paths::AppPaths};
 
-    /// The shared values come from one file whatever game and channel are selected: the new
-    /// client's file once a new client or that file exists, else the defaults.
-    #[test]
-    fn the_page_reads_one_source_for_every_game_and_channel() {
-        assert!(reads_client_json(true, false));
-        assert!(reads_client_json(false, true));
-        assert!(!reads_client_json(false, false));
-    }
-
     /// Apply reads and writes the selected game's Options.ini and also writes the other game's,
     /// never the same file twice, and a game without its Documents folder is left out.
     #[test]

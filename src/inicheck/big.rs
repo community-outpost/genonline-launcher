@@ -188,15 +188,13 @@ mod tests {
 
     #[test]
     fn reads_directory_from_disk_with_underreported_header() {
-        let dir = std::env::temp_dir().join(format!("gic-big-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = tempfile::tempdir().unwrap();
         let mut data = build(&[("Data\\INI\\A.ini", b"hello")]);
         data[12..16].copy_from_slice(&16u32.to_be_bytes());
-        let p = dir.join("t.big");
+        let p = dir.path().join("t.big");
         std::fs::write(&p, &data).unwrap();
         let (d, total) = read_directory(&p).unwrap();
         assert_eq!(total, data.len() as u64);
         assert_eq!(read_entry(&p, &d["data\\ini\\a.ini"]).unwrap(), b"hello");
-        std::fs::remove_dir_all(&dir).ok();
     }
 }

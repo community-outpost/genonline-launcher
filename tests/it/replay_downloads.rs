@@ -484,8 +484,14 @@ fn the_versions_played_last_are_kept() {
             let folder = versions.join(format!("{name}@{n}"));
             fs::create_dir_all(&folder).unwrap();
             replays::mark_played(&folder).unwrap();
+            // Explicit times keep the order of the folders without waiting for the clock.
+            fs::File::options()
+                .write(true)
+                .open(folder.join(".last-played"))
+                .unwrap()
+                .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1000 + n))
+                .unwrap();
         }
-        std::thread::sleep(std::time::Duration::from_millis(20));
     }
     replays::mark_played(&versions.join("genonline_zerohour@0")).unwrap();
     let mut removed = replays::prune(dir.path()).unwrap();

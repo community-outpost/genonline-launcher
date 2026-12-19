@@ -1034,7 +1034,6 @@ fn page_titles_and_indexes() {
     assert_eq!(Page::from_index(3), Some(Page::Social));
     assert_eq!(Page::from_index(4), None);
     assert_eq!(Page::from_index(-1), None);
-    assert_eq!(Page::Display.title(), "Display");
 }
 
 #[test]

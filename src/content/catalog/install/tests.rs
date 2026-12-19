@@ -593,6 +593,7 @@ fn too_many_entries_are_refused_up_front() {
         member("a.big", b"1"),
         member("b.big", b"2"),
     ]);
+    // A RAR is read as a stream, so its first member may be written before the limit trips.
     unpack_with_two(&rar, Format::Rar);
 }
 
@@ -600,12 +601,7 @@ fn too_many_entries_are_refused_up_front() {
 #[test]
 fn a_listing_whose_sizes_overflow_is_too_large() {
     let dir = tempfile::tempdir().unwrap();
-    let location = super::super::S3Location {
-        host: "example.test".into(),
-        bucket: "b".into(),
-        folder: "f".into(),
-        credentials: None,
-    };
+    let location = test_location();
     let objects: Vec<S3Object> = [u64::MAX, 2]
         .into_iter()
         .enumerate()

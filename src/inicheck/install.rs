@@ -383,9 +383,9 @@ mod tests {
 
     #[test]
     fn go_settings_patch_flag() {
-        let dir = std::env::temp_dir().join(format!("gic-go-{}", std::process::id()));
-        let game = dir.join("game");
-        let ud = dir.join("ud");
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("game");
+        let ud = dir.path().join("ud");
         std::fs::create_dir_all(ud.join("GeneralsOnlineData")).unwrap();
         std::fs::create_dir_all(&game).unwrap();
         let info = generals_online_info(&game, &ud, None);
@@ -403,6 +403,5 @@ mod tests {
         )
         .unwrap();
         assert!(generals_online_info(&game, &ud, None).patch_enabled);
-        std::fs::remove_dir_all(&dir).ok();
     }
 }

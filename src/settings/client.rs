@@ -742,10 +742,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         for text in [
             "{not json",
+            "[]",
             "[1,2]",
             "null",
             r#"{"plugins":"x"}"#,
             r#"{"plugins":5}"#,
+            r#"{"schema_version":2}"#,
             r#"{"schema_version":2,"plugins":[]}"#,
             r#"{"schema_version":2.0,"plugins":{}}"#,
             r#"{"schema_version":"2"}"#,
@@ -753,20 +755,6 @@ mod tests {
             let path = file(&dir, text);
             assert!(save_eos_p2p(&path, false).is_err(), "{text}");
             assert!(save_eos_p2p(&path, true).is_err(), "{text}");
-            assert_eq!(fs::read_to_string(&path).unwrap(), text);
-        }
-    }
-
-    #[test]
-    fn save_client_anticheat_refuses_a_file_it_cannot_safely_edit() {
-        let dir = tempfile::tempdir().unwrap();
-        for text in [
-            "{not json",
-            "[]",
-            r#"{"plugins":"x"}"#,
-            r#"{"schema_version":2}"#,
-        ] {
-            let path = file(&dir, text);
             assert!(
                 save_client_anticheat(&path, "goanticheat").is_err(),
                 "{text}"

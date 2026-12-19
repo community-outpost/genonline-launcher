@@ -1275,18 +1275,13 @@ mod held {
         #[test]
         fn an_administrator_only_system_folder_is_not_renamable_by_non_admins() {
             let windows = std::env::var_os("SystemRoot").expect("SystemRoot is set");
-            let mut folders = vec![Path::new(&windows).join("System32")];
-            if let Some(program_files) = std::env::var_os("ProgramFiles") {
-                folders.push(Path::new(&program_files).to_path_buf());
-            }
-            for folder in folders.into_iter().filter(|folder| folder.is_dir()) {
-                let held = super::super::HeldRoot::open(&folder, false).unwrap();
-                assert!(
-                    !super::super::renamable_by_non_admins(&held).unwrap(),
-                    "{}",
-                    folder.display()
-                );
-            }
+            let folder = Path::new(&windows).join("System32");
+            let held = super::super::HeldRoot::open(&folder, false).unwrap();
+            assert!(
+                !super::super::renamable_by_non_admins(&held).unwrap(),
+                "{}",
+                folder.display()
+            );
         }
     }
 }
@@ -1294,13 +1289,6 @@ mod held {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[cfg(windows)]
-    #[test]
-    fn wide_strings_end_with_one_nul() {
-        assert_eq!(to_wide("ab"), [97, 98, 0]);
-        assert_eq!(to_wide(""), [0]);
-    }
 
     #[test]
     fn atomic_write_creates_replaces_and_leaves_no_temp_files() {

@@ -328,39 +328,32 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
+    /// `None` means the value is harmless and stays as it is.
     #[test]
-    fn only_run_as_administrator_deletes_the_value() {
-        assert_eq!(clean_layer("~ RUNASADMIN").as_deref(), Some(""));
-        assert_eq!(clean_layer("RUNASADMIN").as_deref(), Some(""));
-    }
-
-    #[test]
-    fn a_compatibility_mode_goes_and_the_marker_and_other_tokens_stay() {
-        assert_eq!(
-            clean_layer("~ WINXPSP3 HIGHDPIAWARE").as_deref(),
-            Some("~ HIGHDPIAWARE")
-        );
-        assert_eq!(
-            clean_layer("$ RUNASADMIN DPIUNAWARE WIN7RTM DISABLEDXMAXIMIZEDWINDOWEDMODE")
-                .as_deref(),
-            Some("$ DPIUNAWARE DISABLEDXMAXIMIZEDWINDOWEDMODE")
-        );
-    }
-
-    #[test]
-    fn harmless_settings_are_left_alone() {
-        assert_eq!(clean_layer("~ HIGHDPIAWARE"), None);
-        assert_eq!(clean_layer("~ DPIUNAWARE WINXPLIKE"), None);
-        assert_eq!(clean_layer(""), None);
-    }
-
-    #[test]
-    fn tokens_match_in_any_case_and_extra_spaces_collapse() {
-        assert_eq!(
-            clean_layer("~   runasadmin   HighDpiAware  winxpsp3 ").as_deref(),
-            Some("~ HighDpiAware")
-        );
-        assert_eq!(clean_layer("~ WinXP").as_deref(), Some(""));
+    fn clean_layer_drops_harmful_tokens_and_keeps_the_marker_and_the_rest() {
+        for (value, want) in [
+            // Only run as administrator: the value goes away.
+            ("~ RUNASADMIN", Some("")),
+            ("RUNASADMIN", Some("")),
+            // A compatibility mode goes, the marker and other tokens stay.
+            ("~ WINXPSP3 HIGHDPIAWARE", Some("~ HIGHDPIAWARE")),
+            (
+                "$ RUNASADMIN DPIUNAWARE WIN7RTM DISABLEDXMAXIMIZEDWINDOWEDMODE",
+                Some("$ DPIUNAWARE DISABLEDXMAXIMIZEDWINDOWEDMODE"),
+            ),
+            // Harmless settings are left alone.
+            ("~ HIGHDPIAWARE", None),
+            ("~ DPIUNAWARE WINXPLIKE", None),
+            ("", None),
+            // Tokens match in any case and extra spaces collapse.
+            (
+                "~   runasadmin   HighDpiAware  winxpsp3 ",
+                Some("~ HighDpiAware"),
+            ),
+            ("~ WinXP", Some("")),
+        ] {
+            assert_eq!(clean_layer(value).as_deref(), want, "{value:?}");
+        }
     }
 
     #[derive(Default)]
@@ -440,27 +433,18 @@ mod tests {
     }
 
     #[test]
-    fn exe_paths_match_case_insensitively() {
-        let client = format!(
-            r"c:\GAMES\zero hour\genonline\live\{}",
-            Game::ZeroHour.client_exe().to_uppercase()
-        );
-        let store = Memory::with(&[(client.as_str(), "~ WIN98")]);
-        assert_eq!(clean(&store, "test", &zero_hour_exes()).len(), 1);
-        assert!(store.all().is_empty());
-    }
-
-    #[test]
     fn forward_slashes_and_case_name_the_same_exe() {
         let exe = Game::ZeroHour.client_exe();
         let forward = format!("c:/games/ZERO HOUR/genonline/live/{exe}");
         let mixed = format!(r"C:\Games\Zero Hour\genonline/live\{}", exe.to_uppercase());
+        let upper = format!(r"c:\GAMES\zero hour\genonline\live\{}", exe.to_uppercase());
         let store = Memory::with(&[
             (forward.as_str(), "~ RUNASADMIN"),
             (mixed.as_str(), "~ WIN7RTM"),
+            (upper.as_str(), "~ WIN98"),
         ]);
-        assert_eq!(find(&store, &zero_hour_exes()).unwrap().len(), 2);
-        assert_eq!(clean(&store, "test", &zero_hour_exes()).len(), 2);
+        assert_eq!(find(&store, &zero_hour_exes()).unwrap().len(), 3);
+        assert_eq!(clean(&store, "test", &zero_hour_exes()).len(), 3);
         assert!(store.all().is_empty());
     }
 

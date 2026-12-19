@@ -1013,10 +1013,10 @@ mod tests {
             r"plugins\goanticheat",
             "EasyAntiCheat_EOS_Setup.exe",
         ] {
-            assert!(!game.join(name).exists(), "{name} stays");
+            assert!(!game.join(name).exists(), "{name} is gone");
         }
         for name in kept {
-            assert!(game.join(name).exists(), "{name} is gone");
+            assert!(game.join(name).exists(), "{name} stays");
         }
     }
 
@@ -1183,7 +1183,7 @@ mod tests {
             // The file that was not moved and an unrelated one keep the folder alive.
             assert!(data.join("QMPref1.ini").exists() && data.join("Other.ini").exists());
             for name in OLD_SETTINGS_FILES {
-                assert!(!data.join(name).exists(), "{name} stays");
+                assert!(!data.join(name).exists(), "{name} is gone");
             }
         }
     }

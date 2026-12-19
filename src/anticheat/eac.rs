@@ -1162,7 +1162,7 @@ mod tests {
     }
 
     #[test]
-    fn setup_installs_the_new_clients_product_and_not_the_old_one() {
+    fn the_configured_product_is_the_new_clients_and_not_the_old_one() {
         let configured = crate::settings::config::UpdaterSettings::load_validated().unwrap();
         assert_eq!(configured.easy_anticheat.product_id, NEW_PRODUCT);
         assert_ne!(configured.easy_anticheat.product_id, LEGACY_PRODUCT);

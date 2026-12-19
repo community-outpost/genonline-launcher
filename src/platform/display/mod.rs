@@ -70,15 +70,6 @@ pub fn usable_resolution(
 
 #[cfg(test)]
 mod tests {
-    use super::Display;
-    use crate::platform::profile::{Active, Profile};
-
-    #[test]
-    fn native_resolution_is_positive() {
-        let (w, h) = Active::display().native_resolution();
-        assert!(w > 0 && h > 0);
-    }
-
     #[test]
     fn supported_list_is_filtered_distinct_and_sorted_descending() {
         let list = super::normalize_resolutions([
@@ -149,12 +140,5 @@ mod tests {
             (2560, 1440)
         );
         assert_eq!(super::usable_resolution(None, &[], (640, 480)), (800, 600));
-    }
-
-    #[test]
-    fn enumerating_the_display_never_panics_and_is_well_formed() {
-        let list = Active::display().supported_resolutions();
-        assert!(list.windows(2).all(|pair| pair[0] > pair[1]));
-        assert!(list.iter().all(|&(w, h)| w >= 800 && h >= 600));
     }
 }

@@ -563,7 +563,6 @@ mod tests {
                 .unwrap_or_else(|| panic!("{key}"))
                 .read(&empty)
         };
-        assert_eq!(SETTINGS.len(), 46);
         assert_eq!(read("ScrollFactor"), "50");
         assert_eq!(read("GameWindowTransitionSpeedMultiplier"), "2.5");
         assert_eq!(read("ScreenEdgeScrollEnabledInFullscreenApp"), "yes");

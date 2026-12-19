@@ -156,7 +156,7 @@ mod tests {
     }
 
     #[test]
-    fn a_leading_space_in_the_hash_is_trimmed() {
+    fn manifest_fields_are_trimmed_and_the_hash_is_uppercased() {
         let manifest = UpdateManifest::parse(
             json(
                 " 1.2 ",

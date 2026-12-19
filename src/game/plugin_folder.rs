@@ -156,8 +156,14 @@ mod tests {
     }
 
     #[test]
-    fn a_plugin_folder_without_a_readable_manifest_is_left_alone() {
+    fn a_client_without_a_readable_manifest_or_without_plugins_is_left_alone() {
         let dir = tempfile::tempdir().unwrap();
+        assert!(prune_unlisted(dir.path()).unwrap().is_empty());
+        assert!(
+            prune_unlisted(&dir.path().join("missing"))
+                .unwrap()
+                .is_empty()
+        );
         write(&eos(dir.path()).join("genonline_eos.dll"), "dll");
         write(
             &dir.path().join(r"plugins\other\plugin.manifest"),
@@ -168,16 +174,5 @@ mod tests {
         assert!(prune_unlisted(dir.path()).unwrap().is_empty());
         assert!(eos(dir.path()).join("genonline_eos.dll").is_file());
         assert!(dir.path().join(r"plugins\other\other.dll").is_file());
-    }
-
-    #[test]
-    fn a_client_without_plugins_has_nothing_to_remove() {
-        let dir = tempfile::tempdir().unwrap();
-        assert!(prune_unlisted(dir.path()).unwrap().is_empty());
-        assert!(
-            prune_unlisted(&dir.path().join("missing"))
-                .unwrap()
-                .is_empty()
-        );
     }
 }

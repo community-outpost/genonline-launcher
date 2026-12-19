@@ -549,7 +549,38 @@ fn an_installed_exe_in_use_is_set_aside() {
         .stdout(std::process::Stdio::null())
         .spawn()
         .unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    // A mapped image refuses a write open, which shows that the process runs.
+    let mapped = || {
+        fs::OpenOptions::new()
+            .write(true)
+            .open(sandbox.paths.installed_exe())
+            .is_err()
+    };
+    for _ in 0..500 {
+        if mapped() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(mapped(), "the copied exe never started");
+    // The loader and a virus scanner may still hold the new image without delete sharing, so the
+    // test waits until the file opens for deletion as the set aside needs.
+    let movable = || {
+        use std::os::windows::fs::OpenOptionsExt;
+        const DELETE: u32 = 0x0001_0000;
+        fs::OpenOptions::new()
+            .access_mode(DELETE)
+            .share_mode(0x7)
+            .open(sandbox.paths.installed_exe())
+            .is_ok()
+    };
+    for _ in 0..500 {
+        if movable() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(movable(), "the running exe stayed locked");
     let entry = FakeEntry::present();
     let machine = FakeMachine::idle(sandbox.aside.path());
     let outcome = perform(

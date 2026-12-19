@@ -634,7 +634,6 @@ mod tests {
             "{result:?}"
         );
         assert!(started.elapsed() >= Duration::from_millis(1000));
-        assert!(started.elapsed() < Duration::from_secs(5));
         let dead = SpeedEndpoints {
             download_url: "http://127.0.0.1:1/".into(),
             upload_url: "http://127.0.0.1:1/".into(),

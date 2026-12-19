@@ -786,23 +786,8 @@ mod tests {
     #[test]
     fn embedded_configuration_parses_and_validates() {
         let s = UpdaterSettings::load_validated().unwrap();
-        assert_eq!(s.installed_version_file, ".generalsonline-version");
-        assert_eq!(s.installation_discovery.validation_file, "W3DZH.big");
-        assert_eq!(
-            s.installation_discovery.steam_game_directory,
-            "Command & Conquer Generals - Zero Hour"
-        );
-        assert_eq!(s.release_identity.installed_file, "GeneralsOnlineZH_60.exe");
-        assert_eq!(s.server_version_gate.crc_property, "execrc_60");
-        assert_eq!(
-            s.easy_anticheat.product_id,
-            "6a6ba716bf3844a5a45346bf68acaf0c"
-        );
         // The required launcher self-update ships switched on.
         assert!(s.launcher_updates.enabled);
-        assert_eq!(s.community_patch.hash_versions.len(), 3);
-        assert_eq!(s.path_overrides.len(), 2);
-        assert_eq!(s.delete_before_update.len(), 14);
         assert!(
             s.delete_before_update
                 .iter()

@@ -234,8 +234,8 @@ mod tests {
     fn backups_are_generals_online_and_old_backups_still_undo() {
         assert_eq!(BACKUP_DIR, "_GeneralsOnline-INI-backup");
         assert_eq!(SUFFIX, ".gobak");
-        let root = std::env::temp_dir().join(format!("gic-legacy-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
         let game = root.join("game");
         let file = game.join("990_Old.big");
         let backup = game
@@ -269,14 +269,13 @@ mod tests {
         let log = move_out(&game, &[], std::slice::from_ref(&file)).unwrap();
         assert!(log.moves[0].to.starts_with(game.join(BACKUP_DIR)));
         assert!(log.moves[0].to.to_string_lossy().ends_with(".gobak"));
-        std::fs::remove_dir_all(&root).ok();
     }
 
     /// Undo refuses entries that move a backup outside the game folders or from outside the backup folder, since other users can write `moves.json`.
     #[test]
     fn undo_refuses_a_tampered_log() {
-        let root = std::env::temp_dir().join(format!("gic-tamper-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
         let game = root.join("game");
         let outside = root.join("outside");
         std::fs::create_dir_all(&outside).unwrap();
@@ -311,13 +310,12 @@ mod tests {
         assert!(!outside.join("evil.dll").exists());
         assert!(backup.exists() && elsewhere.exists());
         assert!(!game.join("stolen.txt").exists());
-        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]
     fn move_out_refuses_files_outside_or_through_a_junction() {
-        let root = std::env::temp_dir().join(format!("gic-junction-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
         let game = root.join("game");
         let outside = root.join("outside");
         std::fs::create_dir_all(&game).unwrap();
@@ -343,12 +341,12 @@ mod tests {
         if made {
             std::fs::remove_dir(&link).unwrap();
         }
-        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]
     fn move_and_undo_roundtrip_with_suffix() {
-        let root = std::env::temp_dir().join(format!("gic-fix-{}", std::process::id()));
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
         let game = root.join("game");
         let other = root.join("generals");
         std::fs::create_dir_all(game.join("Data\\INI\\Object")).unwrap();
@@ -385,6 +383,5 @@ mod tests {
             assert!(p.exists());
         }
         assert!(undo(&game).is_err());
-        std::fs::remove_dir_all(&root).ok();
     }
 }

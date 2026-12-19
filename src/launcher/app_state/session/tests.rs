@@ -20,7 +20,7 @@ use std::{
 };
 
 #[test]
-fn first_frame_is_setup() {
+fn first_frame_is_the_welcome() {
     assert_eq!(Session::default().stage, Stage::Welcome);
 }
 
@@ -766,16 +766,18 @@ fn a_steam_download_sets_up_both_games_as_found_on_steam() {
 
     s.use_steam_download(download.path()).unwrap();
 
+    // The temp folder may be an 8.3 short path, so both sides compare in their long form.
     let real = dunce::canonicalize(download.path()).unwrap();
-    assert_eq!(s.game_directory, real.to_string_lossy());
+    assert_eq!(dunce::canonicalize(&s.game_directory).unwrap(), real);
     assert_eq!(
         s.setup(Game::ZeroHour).source(),
         Some(FolderSource::Detected(Origin::Steam))
     );
     let generals = real.join(crate::game::detect::ZERO_HOUR_GENERALS_FOLDER);
     assert_eq!(
-        s.folder(Game::Generals).as_deref(),
-        Some(generals.as_path())
+        s.folder(Game::Generals)
+            .map(|f| dunce::canonicalize(f).unwrap()),
+        Some(generals)
     );
     assert!(s.is_on(Game::Generals), "the download switches Generals on");
 }
@@ -790,7 +792,11 @@ fn a_steam_download_replaces_a_folder_picked_by_hand() {
     s.use_steam_download(download.path()).unwrap();
 
     let real = dunce::canonicalize(download.path()).unwrap();
-    assert_eq!(s.folder(Game::ZeroHour), Some(real));
+    assert_eq!(
+        s.folder(Game::ZeroHour)
+            .map(|f| dunce::canonicalize(f).unwrap()),
+        Some(real)
+    );
     assert!(!s.setup(Game::ZeroHour).can_use_found());
 }
 

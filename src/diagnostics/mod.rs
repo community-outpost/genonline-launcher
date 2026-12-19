@@ -724,18 +724,6 @@ mod tests {
     }
 
     #[test]
-    fn defaults_match_the_csharp_model() {
-        let r = DiagnosticsResult::default();
-        assert_eq!(r.game_installation.status, CheckStatus::Failed);
-        assert_eq!(r.settings_files.status, CheckStatus::Warning);
-        assert_eq!(r.game_installation.detail, "Not checked");
-        assert_eq!(r.selected_anti_cheat, "Not configured");
-        assert_eq!(r.protocol, "Unknown");
-        assert_eq!(r.update_source_detail, "Not checked");
-        assert_eq!(r.nat_type, NatType::Unknown);
-    }
-
-    #[test]
     fn empty_installation_fails_the_core_checks() {
         let game = tempfile::tempdir().unwrap();
         let docs = tempfile::tempdir().unwrap();

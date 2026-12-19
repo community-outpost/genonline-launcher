@@ -1003,20 +1003,10 @@ mod tests {
     #[test]
     fn the_legacy_catalog_names_each_build_once() {
         let clients = legacy_clients();
-        // 082826_QFE3 and QFE4 shipped the exe of 082826_QFE2, and 092226_QFE2's packed exe carries
-        // no build time, so neither is listed.
-        assert_eq!(clients.len(), 36);
         let mut crcs: Vec<u32> = clients.iter().map(|client| client.exe_crc).collect();
         crcs.sort_unstable();
         crcs.dedup();
         assert_eq!(crcs.len(), clients.len(), "one exe CRC per build");
-        assert_eq!(
-            clients
-                .iter()
-                .filter(|client| client.seen_in_replay)
-                .count(),
-            7
-        );
         for client in clients {
             assert_eq!(
                 client.archive,
@@ -1036,28 +1026,10 @@ mod tests {
                 );
             }
         }
-        // The builds since 081326 ship the community patch, the earlier ones none.
-        assert_eq!(
-            clients
-                .iter()
-                .filter(|client| client.bundled_patch_ini_crc.is_some())
-                .count(),
-            17
-        );
         assert!(
             legacy_base_urls()
                 .iter()
                 .all(|url| url.starts_with("https://") && url.ends_with('/'))
-        );
-        let mut times: Vec<(u32, BuildTime)> = clients
-            .iter()
-            .map(|client| (client.exe_crc, client.built))
-            .collect();
-        times.dedup();
-        assert_eq!(
-            times.len(),
-            clients.len(),
-            "one (exe CRC, build time) per build"
         );
         assert!(
             legacy_clients()

@@ -581,6 +581,7 @@ mod tests {
         );
 
         assert!(foreign.join("notes.txt").exists());
+        assert!(!find_old_install(&m.folders, &FakeRegistry::default(), &[]).found());
     }
 
     #[cfg(windows)]
@@ -860,14 +861,6 @@ mod tests {
                 ..OldInstall::default()
             }
         );
-    }
-
-    #[test]
-    fn a_folder_without_velopacks_updater_is_no_old_install() {
-        let m = machine();
-        let foreign = m.folders.local_app_data.as_ref().unwrap().join(VELOPACK_ID);
-        write(&foreign.join("notes.txt"), b"keep");
-        assert!(!find_old_install(&m.folders, &FakeRegistry::default(), &[]).found());
     }
 
     #[test]

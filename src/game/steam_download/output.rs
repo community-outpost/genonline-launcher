@@ -242,23 +242,23 @@ mod tests {
     }
 
     #[test]
-    fn the_steam_guard_prompt_follows_the_mail_notice() {
-        let mut reader = OutputReader::default();
-
-        let signals = reader.read(
-            b"This computer has not been authenticated for your account using Steam Guard.\n\
-              Please check your email for the message from Steam, and enter the Steam Guard\n\
-              code from that message.\nSteam Guard code:",
-        );
-
-        assert_eq!(signals, [Signal::GuardCodeAsked]);
-    }
-
-    #[test]
-    fn a_two_factor_prompt_asks_for_a_guard_code() {
-        let mut reader = OutputReader::default();
-
-        assert_eq!(reader.read(b"Two-factor code:"), [Signal::GuardCodeAsked]);
+    fn the_guard_code_prompts_ask_for_a_guard_code() {
+        for (what, output) in [
+            (
+                "the Steam Guard prompt after the mail notice",
+                b"This computer has not been authenticated for your account using Steam Guard.\n\
+                  Please check your email for the message from Steam, and enter the Steam Guard\n\
+                  code from that message.\nSteam Guard code:"
+                    .as_slice(),
+            ),
+            ("the two-factor prompt", b"Two-factor code:"),
+        ] {
+            assert_eq!(
+                OutputReader::default().read(output),
+                [Signal::GuardCodeAsked],
+                "{what}"
+            );
+        }
     }
 
     #[test]

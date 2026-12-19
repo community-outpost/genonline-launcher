@@ -1131,18 +1131,6 @@ mod tests {
     }
 
     #[test]
-    fn zero_hour_candidates_say_they_are_zero_hour() {
-        let tmp = tempfile::tempdir().unwrap();
-        let good = game_dir(tmp.path(), "good");
-        let fake = Fake {
-            saved: Some(good.to_string_lossy().into_owned()),
-            ..Default::default()
-        };
-        let found = find_candidates(&fake, "W3DZH.big", STEAM_DIR);
-        assert_eq!(found[0].game, Game::ZeroHour);
-    }
-
-    #[test]
     fn the_first_decade_and_the_steam_only_key_name_their_source() {
         let tmp = tempfile::tempdir().unwrap();
         let decade = game_dir(tmp.path(), "decade");
@@ -1407,9 +1395,9 @@ mod tests {
         );
         let found = find_candidates(&fake, "W3DZH.big", STEAM_DIR);
         assert_eq!(paths(&found), [app, saved, ea, cwd, steam_game]);
-        let origins: Vec<_> = found.iter().map(|c| c.origin).collect();
+        assert!(found.iter().all(|c| c.game == Game::ZeroHour));
         assert_eq!(
-            origins,
+            origins(&found),
             [
                 Origin::AppFolder,
                 Origin::Saved,

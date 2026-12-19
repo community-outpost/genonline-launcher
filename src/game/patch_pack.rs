@@ -318,14 +318,8 @@ mod tests {
             self.dir.path().join("zerohour")
         }
 
-        /// The install result and whether the download ran.
-        fn run(
-            &self,
-            game: Game,
-            enabled: bool,
-            documents: &Path,
-            download: Option<&[u8]>,
-        ) -> (Option<String>, bool) {
+        /// The version the copy from Documents installed.
+        fn run(&self, game: Game, enabled: bool, documents: &Path) -> Option<String> {
             let request = Request {
                 game,
                 enabled,
@@ -334,9 +328,7 @@ mod tests {
                 known: self.known.clone(),
                 channel_release: None,
             };
-            // Nothing but the feed downloads, so the copy from Documents is all that runs.
-            let _ = download;
-            (install_local(&request), false)
+            install_local(&request)
         }
 
         fn archive(&self, version: &str) -> PathBuf {
@@ -348,7 +340,7 @@ mod tests {
     fn a_known_documents_file_is_copied_and_found_by_newest() {
         let fx = Fixture::new();
         let docs = fx.documents(NEW);
-        let (done, _) = fx.run(Game::ZeroHour, true, &docs, None);
+        let done = fx.run(Game::ZeroHour, true, &docs);
         assert_eq!(done.as_deref(), Some("1.0.1"));
         assert_eq!(fs::read(fx.archive("1.0.1")).unwrap(), NEW);
         assert_eq!(fs::read(&docs).unwrap(), NEW);
@@ -359,28 +351,11 @@ mod tests {
     }
 
     #[test]
-    fn the_copy_only_install_never_downloads() {
-        let fx = Fixture::new();
-        let mut request = Request {
-            game: Game::ZeroHour,
-            enabled: true,
-            game_folder: fx.game_folder(),
-            documents_file: fx.no_documents(),
-            known: fx.known.clone(),
-            channel_release: None,
-        };
-        assert_eq!(install_local(&request), None);
-        assert!(!fx.game_folder().exists());
-        request.documents_file = fx.documents(NEW);
-        assert_eq!(install_local(&request).as_deref(), Some("1.0.1"));
-    }
-
-    #[test]
-    fn an_unknown_hash_installs_nothing() {
+    fn an_unknown_or_missing_documents_file_installs_nothing() {
         let fx = Fixture::new();
         let docs = fx.documents(b"modded");
-        let (done, _) = fx.run(Game::ZeroHour, true, &docs, Some(b"also modded"));
-        assert_eq!(done, None);
+        assert_eq!(fx.run(Game::ZeroHour, true, &docs), None);
+        assert_eq!(fx.run(Game::ZeroHour, true, &fx.no_documents()), None);
         assert!(!fx.game_folder().exists());
     }
 
@@ -388,10 +363,7 @@ mod tests {
     fn disabled_installs_nothing() {
         let fx = Fixture::new();
         let docs = fx.documents(NEW);
-        assert_eq!(
-            fx.run(Game::ZeroHour, false, &docs, Some(NEW)),
-            (None, false)
-        );
+        assert_eq!(fx.run(Game::ZeroHour, false, &docs), None);
         assert!(!fx.game_folder().exists());
     }
 
@@ -399,10 +371,7 @@ mod tests {
     fn generals_does_nothing() {
         let fx = Fixture::new();
         let docs = fx.documents(NEW);
-        assert_eq!(
-            fx.run(Game::Generals, true, &docs, Some(NEW)),
-            (None, false)
-        );
+        assert_eq!(fx.run(Game::Generals, true, &docs), None);
         assert!(!fx.game_folder().exists());
     }
 
@@ -410,7 +379,7 @@ mod tests {
     fn an_existing_correct_folder_is_not_rewritten() {
         let fx = Fixture::new();
         let docs = fx.documents(NEW);
-        fx.run(Game::ZeroHour, true, &docs, None);
+        fx.run(Game::ZeroHour, true, &docs);
         let modified = || {
             fs::metadata(fx.archive("1.0.1"))
                 .unwrap()
@@ -418,15 +387,8 @@ mod tests {
                 .unwrap()
         };
         let before = modified();
-        assert_eq!(
-            fx.run(Game::ZeroHour, true, &docs, Some(NEW)),
-            (None, false)
-        );
-        let missing = fx.no_documents();
-        assert_eq!(
-            fx.run(Game::ZeroHour, true, &missing, Some(NEW)),
-            (None, false)
-        );
+        assert_eq!(fx.run(Game::ZeroHour, true, &docs), None);
+        assert_eq!(fx.run(Game::ZeroHour, true, &fx.no_documents()), None);
         assert_eq!(before, modified());
     }
 

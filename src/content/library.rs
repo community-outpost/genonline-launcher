@@ -1030,6 +1030,24 @@ mod tests {
         assert_eq!(joined(["a".into(), String::new(), "b".into()]), "a · b");
     }
 
+    /// A replay header with its build date, CRC pair and game info.
+    fn replay_bytes(built: &str, exe_crc: u32, ini_crc: u32, info: &[u8]) -> Vec<u8> {
+        let mut replay = b"GENREP".to_vec();
+        replay.extend([0u8; 22]);
+        for text in ["Last Replay", "", "Version 1.04", built] {
+            if text.is_empty() {
+                replay.extend([0u8; 16]);
+                continue;
+            }
+            replay.extend(text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+        }
+        replay.extend(((1u32 << 16) | 4).to_le_bytes());
+        replay.extend(exe_crc.to_le_bytes());
+        replay.extend(ini_crc.to_le_bytes());
+        replay.extend(info);
+        replay
+    }
+
     fn row(
         title: &str,
         search: &str,
@@ -1200,20 +1218,12 @@ mod tests {
         fs::write(map.join("Tansooo.tga"), tga).unwrap();
         fs::create_dir_all(user_data.join("Replays")).unwrap();
         // A replay of the 062026 legacy build on that map.
-        let mut replay = b"GENREP".to_vec();
-        replay.extend([0u8; 14]);
-        replay.extend([0u8; 8]);
-        for text in ["Last Replay", "", "Version 1.04", "Jun 20 2026 23:29:03"] {
-            if text.is_empty() {
-                replay.extend([0u8; 16]);
-                continue;
-            }
-            replay.extend(text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
-        }
-        replay.extend(((1u32 << 16) | 4).to_le_bytes());
-        replay.extend(0x48D6_7663u32.to_le_bytes());
-        replay.extend(0xFEAA_E3F3u32.to_le_bytes());
-        replay.extend(b"US=1;M=00userdata/maps/tansooo;S=HAlice,0:HBob,1:X:;\0");
+        let replay = replay_bytes(
+            "Jun 20 2026 23:29:03",
+            0x48D6_7663,
+            0xFEAA_E3F3,
+            b"US=1;M=00userdata/maps/tansooo;S=HAlice,0:HBob,1:X:;\0",
+        );
         fs::write(user_data.join("Replays").join("Last Replay.rep"), replay).unwrap();
         fs::write(user_data.join("Replays").join("notes.txt"), b"not a replay").unwrap();
         let sources = Sources {
@@ -1470,19 +1480,12 @@ mod tests {
         };
         fs::create_dir_all(sources.user_data.join("Replays")).unwrap();
         let data = |ini_crc: u32| {
-            let mut replay = b"GENREP".to_vec();
-            replay.extend([0u8; 22]);
-            for text in ["Last Replay", "", "Version 1.04", "Dec  6 2026 20:12:02"] {
-                if text.is_empty() {
-                    replay.extend([0u8; 16]);
-                    continue;
-                }
-                replay.extend(text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
-            }
-            replay.extend(((1u32 << 16) | 4).to_le_bytes());
-            replay.extend(0x1234_5678u32.to_le_bytes());
-            replay.extend(ini_crc.to_le_bytes());
-            replay.extend(b"US=1;M=00maps/x;S=HAlice,0:X:;\0");
+            let replay = replay_bytes(
+                "Dec  6 2026 20:12:02",
+                0x1234_5678,
+                ini_crc,
+                b"US=1;M=00maps/x;S=HAlice,0:X:;\0",
+            );
             fs::write(sources.user_data.join("Replays").join("a.rep"), replay).unwrap();
             let rows = replay_rows(&sources);
             let target = rows[0].replay.clone().unwrap();
@@ -1543,19 +1546,12 @@ mod tests {
             replay_index: None,
         };
         let row = |ini_crc: u32| {
-            let mut replay = b"GENREP".to_vec();
-            replay.extend([0u8; 22]);
-            for text in ["Last Replay", "", "Version 1.04", "Mar 11 2005 13:12:11"] {
-                if text.is_empty() {
-                    replay.extend([0u8; 16]);
-                    continue;
-                }
-                replay.extend(text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
-            }
-            replay.extend(((1u32 << 16) | 4).to_le_bytes());
-            replay.extend(exe_crc.to_le_bytes());
-            replay.extend(ini_crc.to_le_bytes());
-            replay.extend(b"US=1;M=00maps/x;S=HAlice,0:X:;\0");
+            let replay = replay_bytes(
+                "Mar 11 2005 13:12:11",
+                exe_crc,
+                ini_crc,
+                b"US=1;M=00maps/x;S=HAlice,0:X:;\0",
+            );
             write(sources.user_data.join("Replays").join("a.rep"), &replay);
             replay_rows(&sources).remove(0)
         };

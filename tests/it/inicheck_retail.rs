@@ -1,25 +1,22 @@
 //! These tests compare the retail baseline against prepared retail snapshots. Set `GENONLINE_RETAIL_DIR`
-//! to a folder holding them; the tests pass without checking anything when it is unset.
+//! to a folder holding them; the tests are ignored by default and fail when it is unset.
 
 use std::path::PathBuf;
 
 use genonline_launcher::inicheck::engine::{Exclusions, RETAIL_CHECKPOINT_CRC, RETAIL_CRC};
 use genonline_launcher::inicheck::scan::{Fallback, ScanOptions, scan};
 
-fn snapshot(dir: &str) -> Option<PathBuf> {
-    let Ok(base) = std::env::var("GENONLINE_RETAIL_DIR") else {
-        eprintln!("skipped: set GENONLINE_RETAIL_DIR to run the retail snapshot checks");
-        return None;
-    };
+fn snapshot(dir: &str) -> PathBuf {
+    let base = std::env::var("GENONLINE_RETAIL_DIR").expect("set GENONLINE_RETAIL_DIR");
     let p = PathBuf::from(base).join(dir);
-    p.is_dir().then_some(p)
+    assert!(p.is_dir(), "{} is not a folder", p.display());
+    p
 }
 
 #[test]
+#[ignore = "needs the retail snapshots named by GENONLINE_RETAIL_DIR"]
 fn zero_hour_retail_crc_and_engine_checkpoint() {
-    let Some(root) = snapshot("generalsmd") else {
-        return;
-    };
+    let root = snapshot("generalsmd");
     let empty = std::env::temp_dir().join(format!("gic-empty-ud-{}", std::process::id()));
     std::fs::create_dir_all(&empty).ok();
     let s = scan(ScanOptions {
@@ -59,15 +56,14 @@ fn crc_through_step(
 
 /// Generals' twin checks the retail CRC and both engine checkpoints in Generals' GameEngine.cpp load order.
 #[test]
+#[ignore = "needs the retail snapshots named by GENONLINE_RETAIL_DIR"]
 fn generals_retail_crc_and_engine_checkpoints() {
     use genonline_launcher::inicheck::engine::{
         GENERALS_RETAIL_CHECKPOINT_CRC, GENERALS_RETAIL_CRC,
     };
     use genonline_launcher::inicheck::known_good::Reference;
     use genonline_launcher::inicheck::scan::scan_retail_for;
-    let Some(root) = snapshot("generals") else {
-        return;
-    };
+    let root = snapshot("generals");
     let s = scan_retail_for(Reference::Generals, &root, Fallback::None);
     let c = s.setup.compute(&Exclusions::default());
     assert!(c.empty_steps.is_empty(), "{:?}", c.empty_steps);
@@ -106,6 +102,7 @@ fn real_generals_install_is_retail() {
 
 /// The real retail snapshots pass the retail check against `data/known_good.json`, with no Generals Online files and no Generals fallback.
 #[test]
+#[ignore = "needs the retail snapshots named by GENONLINE_RETAIL_DIR"]
 fn retail_snapshots_pass_the_retail_check() {
     use genonline_launcher::inicheck::known_good::Reference;
     use genonline_launcher::inicheck::retail::{
@@ -115,9 +112,7 @@ fn retail_snapshots_pass_the_retail_check() {
         ("generalsmd", Reference::ZeroHour),
         ("generals", Reference::Generals),
     ] {
-        let Some(root) = snapshot(dir) else {
-            continue;
-        };
+        let root = snapshot(dir);
         let req = RetailRequest {
             game,
             game_dir: root,

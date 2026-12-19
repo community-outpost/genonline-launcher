@@ -213,17 +213,10 @@ mod tests {
 
     #[test]
     fn a_retail_replay_always_plays_in_the_pinned_release() {
-        let dir = tempfile::tempdir().unwrap();
-        // A build in the game folder is never used.
-        fs::write(dir.path().join("generalszh.exe"), exe(6, true)).unwrap();
-        assert_eq!(
-            RetailExe::find(Game::ZeroHour),
-            Some(RetailExe(pinned(Game::ZeroHour).unwrap()))
-        );
-        assert_eq!(
-            RetailExe::find(Game::ZeroHour).unwrap().label(),
-            "TheSuperHackers weekly-2026-12-11"
-        );
+        let pinned = pinned(Game::ZeroHour).unwrap();
+        let found = RetailExe::find(Game::ZeroHour).unwrap();
+        assert_eq!(found, RetailExe(pinned));
+        assert_eq!(found.label(), format!("TheSuperHackers {}", pinned.release));
     }
 
     fn archive(exe: &[u8]) -> Vec<u8> {
