@@ -15,6 +15,7 @@ use super::{
     ini::{self, IniDocument, IniValues},
     json::{GameSettingsFile, LauncherSettingsFile, SettingsError},
 };
+use crate::platform::display;
 use std::{collections::HashSet, fmt, io, path::PathBuf};
 
 /// The four pages this model covers, in the order of `GetChangedPageNames`.
@@ -132,7 +133,7 @@ controls! {
     DetailProfile, Display, Kind::Choice("Custom");
     AntiAliasing, Display, Kind::Choice("0");
     TextureResolution, Display, Kind::Choice("0");
-    MaxParticleCount, Display, digits("1500");
+    MaxParticleCount, Display, digits("3000");
     ShadowVolumes, Display, Kind::Check(false);
     ShadowDecals, Display, Kind::Check(true);
     CloudShadows, Display, Kind::Check(true);
@@ -539,11 +540,12 @@ impl OptionsModel {
     }
 
     fn read_ini(&mut self, settings: &GameSettingsFile, ini: &IniValues, launch: Launch) {
-        // Options.ini overrides the launch resolution, and nothing saved falls back to native.
-        let (mut width, mut height) = ini.resolution().unwrap_or((launch.width, launch.height));
-        if width <= 0 || height <= 0 {
-            (width, height) = self.native;
-        }
+        // Options.ini overrides the launch resolution, and a size the display does not offer becomes a usable one.
+        let (width, height) = display::usable_resolution(
+            ini.resolution().or(Some((launch.width, launch.height))),
+            &self.resolutions,
+            self.native,
+        );
         self.ensure_resolution((width, height));
         self.put_text(Id::Resolution, resolution_tag(width, height));
 
@@ -641,7 +643,7 @@ impl OptionsModel {
         );
         self.put_text(
             Id::MaxParticleCount,
-            ini.get_int("MaxParticleCount", 1500, 100, INT_MAX)
+            ini.get_int("MaxParticleCount", ini::DEFAULT_PARTICLE_CAP, 100, INT_MAX)
                 .to_string(),
         );
         // A named preset overwrites the individual graphics values that were just read.
@@ -1017,7 +1019,12 @@ impl OptionsModel {
             ),
             (
                 "MaxParticleCount",
-                int(Id::MaxParticleCount, 1500, 100, INT_MAX),
+                int(
+                    Id::MaxParticleCount,
+                    ini::DEFAULT_PARTICLE_CAP as i32,
+                    100,
+                    INT_MAX,
+                ),
             ),
             ("UseShadowVolumes", yes(Id::ShadowVolumes)),
             ("UseShadowDecals", yes(Id::ShadowDecals)),
@@ -1198,10 +1205,20 @@ impl OptionsModel {
         self.restore_required_defaults();
         let (width, height) = self.selected_resolution().unwrap_or(self.native);
         let windowed = self.check(Id::Windowed);
+        // Only the values the user changed are written, so a page default never replaces a value of either game's file.
+        std::mem::swap(&mut self.current, &mut self.loaded);
+        let unchanged = self.ini_updates(self.selected_resolution().unwrap_or(self.native));
+        std::mem::swap(&mut self.current, &mut self.loaded);
         let ini_updates: Vec<_> = self
             .ini_updates((width, height))
             .into_iter()
-            .filter(|(key, value)| self.ini_at_load.get(key) != Some(value.as_str()))
+            .zip(unchanged)
+            // The resolution is always written, because the page replaces one the display does not offer.
+            .filter(|((key, value), (_, before))| {
+                (*key == "Resolution" || value != before)
+                    && self.ini_at_load.get(key) != Some(value.as_str())
+            })
+            .map(|(update, _)| update)
             .collect();
         let mut options_ini = IniDocument::read(&files.options_ini).map_err(ApplyError::Ini)?;
         // Each file is compared with its own copy from the load, the other games' files included.

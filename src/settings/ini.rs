@@ -278,6 +278,9 @@ pub const SCROLL_FACTOR_MAX: i64 = 1000;
 /// The `camera.move_speed_ratio` the launcher writes, which matches the legacy scroll speed to the new client at the same `ScrollFactor`.
 pub const LEGACY_MOVE_SPEED_RATIO: f32 = 1.6;
 
+/// The particle cap of the game's High detail level, read when Options.ini has no value.
+pub const DEFAULT_PARTICLE_CAP: i64 = 3000;
+
 /// The Options.ini settings table: read defaults and ranges.
 pub const SETTINGS: &[Setting] = &[
     Setting {
@@ -308,7 +311,7 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Text("Custom"),
     },
     i("TextureReduction", 0, 0, 2),
-    i("MaxParticleCount", 1500, 100, INT_MAX),
+    i("MaxParticleCount", DEFAULT_PARTICLE_CAP, 100, INT_MAX),
     b("UseShadowVolumes", false),
     b("UseShadowDecals", true),
     b("UseCloudMap", true),
@@ -566,7 +569,7 @@ mod tests {
         assert_eq!(read("ScreenEdgeScrollEnabledInFullscreenApp"), "yes");
         assert_eq!(read("ScreenEdgeScrollEnabledInWindowedApp"), "no");
         assert_eq!(read("StaticGameLOD"), "Custom");
-        assert_eq!(read("MaxParticleCount"), "1500");
+        assert_eq!(read("MaxParticleCount"), "3000");
         assert_eq!(read("MusicVolume"), "55");
         assert_eq!(read("SFXVolume"), "72");
         assert_eq!(read("SFX3DVolume"), "80");

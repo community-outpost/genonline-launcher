@@ -56,7 +56,23 @@ fn resolve_options(
             Default::default()
         }
     };
-    LaunchOptions::resolve(launcher, &ini, display::native_resolution, args)
+    LaunchOptions::resolve(launcher, &ini, fit_resolution, args)
+}
+
+/// The saved resolution made one the primary display offers.
+#[cfg(not(test))]
+fn fit_resolution(wanted: Option<(i32, i32)>) -> (i32, i32) {
+    display::usable_resolution(
+        wanted,
+        &display::supported_resolutions(),
+        display::native_resolution(),
+    )
+}
+
+/// Unit tests never depend on the display of the machine that runs them.
+#[cfg(test)]
+fn fit_resolution(wanted: Option<(i32, i32)>) -> (i32, i32) {
+    display::usable_resolution(wanted, &[], display::FALLBACK)
 }
 
 impl LauncherState {

@@ -15,23 +15,19 @@ pub(super) fn eq_ci(arg: &OsStr, flag: &str) -> bool {
 }
 
 impl LaunchOptions {
-    /// `Resolution`, then the `-win`, `-xres` and `-yres` command-line overrides.
+    /// The Options.ini `Resolution`, else the one of launcher.json, made usable by `fit`, then the `-win`, `-xres` and `-yres` command-line overrides.
     pub fn resolve(
         launcher: &LauncherSettingsFile,
         ini: &IniValues,
-        native: impl FnOnce() -> (i32, i32),
+        fit: impl FnOnce(Option<(i32, i32)>) -> (i32, i32),
         args: &[OsString],
     ) -> Self {
-        let (width, height) = launcher.saved_resolution().unwrap_or_else(native);
+        let (width, height) = fit(ini.resolution().or_else(|| launcher.saved_resolution()));
         let mut options = Self {
             windowed: launcher.windowed,
             width,
             height,
         };
-        if let Some((w, h)) = ini.resolution() {
-            options.width = w;
-            options.height = h;
-        }
         options.apply_args(args);
         options
     }
@@ -109,28 +105,28 @@ mod tests {
         let mut launcher = LauncherSettingsFile::default();
         let ini = crate::settings::ini::IniDocument::parse("Resolution = 1600 900\n").values();
         let none = IniValues::default();
-        let o = LaunchOptions::resolve(&launcher, &none, || (2560, 1440), &[]);
+        let o = LaunchOptions::resolve(&launcher, &none, |w| w.unwrap_or((2560, 1440)), &[]);
         assert_eq!((o.width, o.height, o.windowed), (2560, 1440, false));
         // launcher.json beats native, and Options.ini beats launcher.json.
         launcher.windowed = true;
         launcher.resolution_width = 1280;
         launcher.resolution_height = 720;
-        let o = LaunchOptions::resolve(&launcher, &none, || unreachable!(), &[]);
+        let o = LaunchOptions::resolve(&launcher, &none, |w| w.unwrap(), &[]);
         assert_eq!((o.width, o.height, o.windowed), (1280, 720, true));
-        let o = LaunchOptions::resolve(&launcher, &ini, || unreachable!(), &[]);
+        let o = LaunchOptions::resolve(&launcher, &ini, |w| w.unwrap(), &[]);
         assert_eq!((o.width, o.height), (1600, 900));
         // Command-line args beat everything.
         let o = LaunchOptions::resolve(
             &launcher,
             &ini,
-            || unreachable!(),
+            |w| w.unwrap(),
             &os(&["-xres", "640", "-YRES", "480"]),
         );
         assert_eq!((o.width, o.height), (640, 480));
         let o = LaunchOptions::resolve(
             &LauncherSettingsFile::default(),
             &none,
-            || (1, 1),
+            |w| w.unwrap_or((1, 1)),
             &os(&["-win", "-xres", "x"]),
         );
         assert!(o.windowed);
@@ -138,9 +134,35 @@ mod tests {
         let o = LaunchOptions::resolve(
             &LauncherSettingsFile::default(),
             &none,
-            || (1, 1),
+            |w| w.unwrap_or((1, 1)),
             &os(&["-xres"]),
         );
         assert_eq!(o.width, 1, "a trailing flag without a value is ignored");
+    }
+
+    #[test]
+    fn the_saved_resolution_is_made_usable_before_the_command_line_overrides() {
+        let launcher = LauncherSettingsFile::default();
+        let ini = crate::settings::ini::IniDocument::parse("Resolution = 640 480\n").values();
+        let fit = |wanted| {
+            crate::platform::display::usable_resolution(
+                wanted,
+                &[(1920, 1080), (1280, 720)],
+                (1920, 1080),
+            )
+        };
+        let o = LaunchOptions::resolve(&launcher, &ini, fit, &[]);
+        assert_eq!((o.width, o.height), (1920, 1080));
+        let o = LaunchOptions::resolve(
+            &launcher,
+            &ini,
+            fit,
+            &os(&["-xres", "1024", "-yres", "768"]),
+        );
+        assert_eq!(
+            (o.width, o.height),
+            (1024, 768),
+            "an explicit override stays"
+        );
     }
 }

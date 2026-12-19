@@ -123,7 +123,7 @@ fn empty_files_give_the_read_defaults() {
     assert!(!model.check(Id::ArchiveReplays));
     assert_eq!(model.text(Id::DetailProfile), "Custom");
     assert_eq!(model.text(Id::AntiAliasing), "0");
-    assert_eq!(model.text(Id::MaxParticleCount), "1500");
+    assert_eq!(model.text(Id::MaxParticleCount), "3000");
     assert_eq!(model.text(Id::MusicVolume), "55");
     assert_eq!(
         model.text(Id::SfxVolume),
@@ -366,7 +366,7 @@ fn text_boxes_filter_keystrokes_and_restore_defaults_when_left_empty() {
     );
     model.set_text(Id::MaxParticleCount, "");
     model.commit(Id::MaxParticleCount);
-    assert_eq!(model.text(Id::MaxParticleCount), "1500");
+    assert_eq!(model.text(Id::MaxParticleCount), "3000");
     model.set_text(Id::MusicVolume, " ");
     model.set_text(Id::VoiceVolume, "");
     assert!(model.has_blank_text());
@@ -388,7 +388,7 @@ fn input_rules_match_the_wpf_handlers() {
 }
 
 #[test]
-fn resolution_list_gets_the_saved_value_and_stays_sorted() {
+fn a_saved_resolution_the_display_does_not_offer_becomes_the_closest_mode() {
     let model = OptionsModel::load(
         Some(&GameSettingsFile::default()),
         &IniDocument::parse("Resolution = 1366 768").values(),
@@ -397,10 +397,17 @@ fn resolution_list_gets_the_saved_value_and_stays_sorted() {
     );
     assert_eq!(
         model.resolutions(),
-        [(1920, 1080), (1600, 900), (1366, 768), (1280, 720)]
+        [(1920, 1080), (1600, 900), (1280, 720)]
     );
-    assert_eq!(model.selected_resolution(), Some((1366, 768)));
+    assert_eq!(model.selected_resolution(), Some((1280, 720)));
     assert_eq!(model.choice_index(Id::Resolution), 2);
+    let too_small = OptionsModel::load(
+        Some(&GameSettingsFile::default()),
+        &IniDocument::parse("Resolution = 640 480").values(),
+        launch(),
+        &facts(),
+    );
+    assert_eq!(too_small.selected_resolution(), Some((1920, 1080)));
     // Nothing saved anywhere: the native resolution.
     let none = OptionsModel::load(
         None,
@@ -580,10 +587,9 @@ fn apply_round_trips_through_crlf_and_lf_files() {
         assert!(lines.contains(&"StaticGameLOD = Custom".to_owned()));
         assert!(lines.contains(&"TextureReduction = 2".to_owned()));
         assert!(lines.contains(&"MaxParticleCount = 2500".to_owned()));
-        // Keys the file did not have are appended as "Key = value".
-        assert!(lines.contains(&"Gamma = 50".to_owned()));
-        assert!(lines.contains(&"ObserverNotificationMilestone = yes".to_owned()));
-        assert!(lines.contains(&"PlayerObserverEnabled = yes".to_owned()));
+        // Keys the file did not have and the user did not change are not added.
+        assert!(!ini.contains("Gamma"), "{lines:?}");
+        assert!(!ini.contains("ObserverNotificationMilestone"));
 
         let launcher = fs::read_to_string(&sandbox.files.launcher_json).unwrap();
         let launcher: serde_json::Value = serde_json::from_str(&launcher).unwrap();
@@ -717,7 +723,7 @@ fn apply_asks_before_overwriting_a_key_the_other_game_changed() {
 }
 
 #[test]
-fn apply_writes_every_key_of_the_table_into_a_new_file() {
+fn apply_writes_only_the_changed_keys_and_the_resolution_into_a_new_file() {
     let sandbox = sandbox(None);
     let mut model = load_files(&sandbox);
     model.set_text(Id::Gamma, "60");
@@ -725,21 +731,107 @@ fn apply_writes_every_key_of_the_table_into_a_new_file() {
     let values = IniDocument::read(&sandbox.files.options_ini)
         .unwrap()
         .values();
-    for setting in ini::SETTINGS {
-        assert!(
-            values.get(setting.key).is_some(),
-            "{} was not written",
-            setting.key
+    let written: Vec<_> = values.iter().collect();
+    assert_eq!(written, [("Resolution", "1920 1080"), ("Gamma", "60")]);
+}
+
+/// The user's own Zero Hour file, as a tester had it.
+const USER_INI: &str = "StaticGameLOD = Custom\r\nMaxParticleCount = 5000\r\nAntiAliasing = 8\r\nResolution = 1920 1080\r\n";
+
+fn particle_cap(path: &std::path::Path) -> Option<String> {
+    IniDocument::read(path)
+        .unwrap()
+        .values()
+        .get("MaxParticleCount")
+        .map(str::to_owned)
+}
+
+/// With Generals selected and its Options.ini missing or without the graphics keys, Apply used to write the page defaults, `MaxParticleCount = 1500` among them, into the Zero Hour file as well.
+#[test]
+fn apply_keeps_the_particle_cap_of_the_other_game() {
+    for generals in [None, Some("Gamma = 50\r\n")] {
+        let mut sandbox = sandbox(generals);
+        let zero_hour = sandbox.dir.path().join("Zero Hour Options.ini");
+        fs::write(&zero_hour, USER_INI).unwrap();
+        sandbox.files.other_options_ini = vec![zero_hour.clone()];
+        let mut model = load_files(&sandbox);
+        model.set_text(Id::MusicVolume, "30");
+        model.apply(&sandbox.files).unwrap();
+        let values = IniDocument::read(&zero_hour).unwrap().values();
+        assert_eq!(values.get("MaxParticleCount"), Some("5000"), "{generals:?}");
+        assert_eq!(values.get("StaticGameLOD"), Some("Custom"));
+        assert_eq!(values.get("AntiAliasing"), Some("8"));
+        assert_eq!(
+            values.get("MusicVolume"),
+            Some("30"),
+            "the change reaches both games"
+        );
+        assert_eq!(particle_cap(&sandbox.files.options_ini), None);
+    }
+}
+
+/// A detail level the page does not know, a preset whose cap differs from the file and a file that could not be read at load all show other values on the page, and none of them is written unless the user changes it.
+#[test]
+fn apply_keeps_a_particle_cap_the_page_shows_differently() {
+    for (text, cap) in [
+        (
+            "StaticGameLOD = Ultra\r\nMaxParticleCount = 5000\r\n",
+            "5000",
+        ),
+        (
+            "StaticGameLOD = High\r\nMaxParticleCount = 5000\r\n",
+            "5000",
+        ),
+        (
+            "StaticGameLOD = Medium\r\nMaxParticleCount = 4000\r\n",
+            "4000",
+        ),
+    ] {
+        let sandbox = sandbox(Some(text));
+        let mut model = load_files(&sandbox);
+        model.set_text(Id::Gamma, "60");
+        model.set_check(Id::ShowTrees, false);
+        model.apply(&sandbox.files).unwrap();
+        assert_eq!(
+            particle_cap(&sandbox.files.options_ini).as_deref(),
+            Some(cap),
+            "{text}"
         );
     }
-    assert_eq!(values.get("Gamma"), Some("60"));
-    assert_eq!(values.get("SFXVolume"), Some("72"));
-    assert_eq!(values.get("SFX3DVolume"), Some("80"));
+    let sandbox = sandbox(None);
+    let mut model = load_files(&sandbox);
+    fs::write(&sandbox.files.options_ini, USER_INI).unwrap();
+    model.set_text(Id::Gamma, "60");
+    model.apply(&sandbox.files).unwrap();
     assert_eq!(
-        values.get("GameWindowTransitionSpeedMultiplier"),
-        Some("2.5")
+        particle_cap(&sandbox.files.options_ini).as_deref(),
+        Some("5000")
     );
-    assert_eq!(values.get("Resolution"), Some("1920 1080"));
+}
+
+/// A cap the user picks, by typing it or by a preset, is still written.
+#[test]
+fn apply_writes_a_particle_cap_the_user_changed() {
+    let sandbox = sandbox(Some(USER_INI));
+    let mut model = load_files(&sandbox);
+    model.set_text(Id::MaxParticleCount, "2000");
+    model.apply(&sandbox.files).unwrap();
+    assert_eq!(
+        particle_cap(&sandbox.files.options_ini).as_deref(),
+        Some("2000")
+    );
+    model.set_choice(Id::DetailProfile, 1);
+    model.apply(&sandbox.files).unwrap();
+    assert_eq!(
+        particle_cap(&sandbox.files.options_ini).as_deref(),
+        Some("1500")
+    );
+    model.stage_defaults(Scope::Page(Page::Display));
+    model.apply(&sandbox.files).unwrap();
+    assert_eq!(
+        particle_cap(&sandbox.files.options_ini).as_deref(),
+        Some("3000")
+    );
 }
 
 #[test]
@@ -763,11 +855,15 @@ fn apply_clamps_values_and_restores_blank_text() {
     assert_eq!(values.get("JpegQuality"), Some("50"));
     assert_eq!(
         values.get("MusicVolume"),
-        Some("55"),
-        "blank takes its default"
+        None,
+        "blank takes its default, which is the unchanged value"
     );
     assert_eq!(values.get("MaxParticleCount"), Some("100"));
-    assert_eq!(values.get("ResolutionFontAdjustment"), Some("-100"));
+    assert_eq!(
+        values.get("ResolutionFontAdjustment"),
+        None,
+        "an unparsable value saves the unchanged default"
+    );
     assert_eq!(values.get("GameWindowTransitionSpeedMultiplier"), Some("1"));
     assert_eq!(values.get("ScrollFactor"), Some("10"));
     assert_eq!(values.get("SFX3DVolume"), Some("100"));
