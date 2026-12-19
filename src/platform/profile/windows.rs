@@ -14,12 +14,15 @@ mod shell_link;
 mod toolhelp;
 #[path = "../client_runtime/vc_registry.rs"]
 mod vc_registry;
+#[path = "../exemeta/version_resource.rs"]
+mod version_resource;
 
 use super::Profile;
 use crate::platform::{
     anticheat_runtime::AntiCheatRuntime,
     client_feed::ClientFeed,
     client_runtime::ClientRuntime,
+    exemeta::ExeMeta,
     file_drop::{DropHandler, FileDrop},
     folder_provider::FolderProvider,
     processes::Processes,
@@ -40,6 +43,10 @@ impl Profile for Windows {
 
     fn client_runtime() -> impl ClientRuntime {
         vc_registry::VcRegistryClientRuntime
+    }
+
+    fn exe_meta() -> impl ExeMeta {
+        version_resource::VersionResourceExeMeta
     }
 
     fn folder_provider() -> impl FolderProvider {

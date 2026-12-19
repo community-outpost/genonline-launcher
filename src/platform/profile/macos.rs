@@ -4,6 +4,8 @@
 mod app_support;
 #[path = "../anticheat_runtime/app_bootstrapper.rs"]
 mod app_bootstrapper;
+#[path = "../exemeta/bundle_info.rs"]
+mod bundle_info;
 #[path = "../recycle_bin/file_manager.rs"]
 mod file_manager;
 #[path = "../processes/libproc.rs"]
@@ -18,6 +20,7 @@ use crate::platform::{
     anticheat_runtime::AntiCheatRuntime,
     client_feed::ClientFeed,
     execute_permission::ExecutePermission,
+    exemeta::ExeMeta,
     file_drop::{DropHandler, FileDrop},
     folder_provider::FolderProvider,
     processes::Processes,
@@ -36,6 +39,10 @@ impl Profile for Macos {
 
     fn execute_permission() -> impl ExecutePermission {
         mode_bits::ModeBitsExecutePermission
+    }
+
+    fn exe_meta() -> impl ExeMeta {
+        bundle_info::BundleInfoExeMeta
     }
 
     fn folder_provider() -> impl FolderProvider {
