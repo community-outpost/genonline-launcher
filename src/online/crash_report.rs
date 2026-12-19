@@ -2,7 +2,8 @@
 //!
 //! The crash report switch (`send_crash_reports` of launcher.json) decides: off, or no
 //! launcher.json yet, sends nothing. A report holds the panic message, its source location,
-//! the stack of the launcher's own code, the launcher version and the environment `live`. The
+//! the stack of the launcher's own code, the launcher version, the Windows edition, version and
+//! build, and the environment `live`. The
 //! user name, folder names, the host name and the IP address are left out. The event id of a
 //! sent report goes to the launcher log so staff can find the report from a player's log.
 
@@ -13,10 +14,11 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use regex::Regex;
-use sentry::protocol::{Event, Uuid};
+use sentry::protocol::{Context, Event, OsContext, Uuid};
 use sentry::{Client, ClientOptions, TransportFactory};
 
 use crate::platform::log;
+use crate::platform::registry::{self, Hive, View};
 use crate::settings::json::LauncherSettingsFile;
 
 /// A public client key: it only allows sending events to this project.
@@ -66,6 +68,23 @@ pub fn report_panic(info: &PanicHookInfo<'_>) {
             format!("{}:{}", location.file(), location.line()),
         );
     }
+    let read = |value| {
+        registry::read_string(
+            Hive::LocalMachine,
+            View::Registry64,
+            r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+            value,
+        )
+    };
+    if let Some(os) = os_context(
+        read("ProductName"),
+        read("DisplayVersion"),
+        read("CurrentBuild"),
+    ) {
+        event
+            .contexts
+            .insert("os".into(), Context::Os(Box::new(os)));
+    }
     let client = || {
         static CLIENT: OnceLock<Client> = OnceLock::new();
         CLIENT
@@ -83,6 +102,23 @@ pub fn report_panic(info: &PanicHookInfo<'_>) {
             None,
         );
     }
+}
+
+/// The Windows edition, feature update and build, as `CurrentVersion` of the registry names them.
+fn os_context(
+    product: Option<String>,
+    display: Option<String>,
+    build: Option<String>,
+) -> Option<OsContext> {
+    if product.is_none() && display.is_none() && build.is_none() {
+        return None;
+    }
+    Some(OsContext {
+        name: Some(product.unwrap_or_else(|| "Windows".into())),
+        version: display,
+        build,
+        ..Default::default()
+    })
 }
 
 /// Sends nothing and builds no client while the switch is off.
@@ -144,6 +180,27 @@ fn strip_paths(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_os_context_names_the_windows_version_and_build() {
+        let os = super::os_context(
+            Some("Windows 10 Pro".into()),
+            Some("22H2".into()),
+            Some("19045".into()),
+        )
+        .unwrap();
+        assert_eq!(os.name.as_deref(), Some("Windows 10 Pro"));
+        assert_eq!(os.version.as_deref(), Some("22H2"));
+        assert_eq!(os.build.as_deref(), Some("19045"));
+        assert!(super::os_context(None, None, None).is_none());
+        assert_eq!(
+            super::os_context(None, None, Some("7601".into()))
+                .unwrap()
+                .name
+                .as_deref(),
+            Some("Windows")
+        );
+    }
+
     use super::*;
     use sentry::protocol::{Exception, Frame, Stacktrace};
     use sentry::{Envelope, Transport};
