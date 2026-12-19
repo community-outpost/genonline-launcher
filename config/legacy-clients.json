@@ -1,7 +1,7 @@
 {
   "base_urls": [
-    "https://cdn.playgenerals.online/",
-    "https://cdn.go.community-outpost.com/"
+    "https://cdn.generals.online/legacy/",
+    "https://cdn.playgenerals.online/"
   ],
   "clients": [
     {

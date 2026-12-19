@@ -873,7 +873,10 @@ mod tests {
 
     #[test]
     fn asset_urls_use_only_the_file_name_and_prefer_the_serving_source() {
-        let s = settings();
+        let s = mutated(|v| {
+            v["content_sources"]["base_urls"] =
+                serde_json::json!(["https://a.example/", "https://b.example/"]);
+        });
         let bases = s.content_base_uris();
         let uris = s.asset_uris(
             "https://elsewhere.example/some/dir/GeneralsOnline_portable_240101.zip?x=1",
@@ -882,12 +885,12 @@ mod tests {
         assert_eq!(
             uris.iter().map(Url::to_string).collect::<Vec<_>>(),
             [
-                "https://cdn.go.community-outpost.com/GeneralsOnline_portable_240101.zip",
-                "https://cdn.playgenerals.online/GeneralsOnline_portable_240101.zip"
+                "https://b.example/GeneralsOnline_portable_240101.zip",
+                "https://a.example/GeneralsOnline_portable_240101.zip"
             ]
         );
         let default_order = s.asset_uris("https://h/a/b.zip", None);
-        assert_eq!(default_order[0].host_str(), Some("cdn.playgenerals.online"));
+        assert_eq!(default_order[0].host_str(), Some("a.example"));
     }
 
     #[test]
@@ -920,10 +923,7 @@ mod tests {
         assert_eq!(s.delivery.content_keys.len(), 2);
         assert_eq!(
             s.content_sources.base_urls,
-            [
-                "https://cdn.playgenerals.online/",
-                "https://cdn.go.community-outpost.com/"
-            ]
+            ["https://cdn.playgenerals.online/"]
         );
         let s = mutated(|v| {
             v["delivery"]["base_urls"] = serde_json::json!(["http://cdn.example.com/"]);

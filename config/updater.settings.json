@@ -1,8 +1,7 @@
 {
   "content_sources": {
     "base_urls": [
-      "https://cdn.playgenerals.online/",
-      "https://cdn.go.community-outpost.com/"
+      "https://cdn.playgenerals.online/"
     ],
     "patch_notes_url_templates": [
       "https://www.generals.online/updates/{version}",
