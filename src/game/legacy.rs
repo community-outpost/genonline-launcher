@@ -903,10 +903,6 @@ mod tests {
         ] {
             assert!(folder.as_ref().unwrap().starts_with(root), "{folder:?}");
         }
-        // The same stand-ins setup writes its shortcuts to.
-        let shortcuts = crate::platform::shortcut::SystemShortcuts::sandbox(root);
-        assert_eq!(shortcuts.desktop, folders.desktop);
-        assert_eq!(shortcuts.programs, folders.programs);
         assert!(!NoRegistry.exists(Hive::CurrentUser, View::Registry64, &velopack_key()));
     }
 

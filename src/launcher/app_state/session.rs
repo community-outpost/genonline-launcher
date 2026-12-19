@@ -50,6 +50,9 @@ pub struct Session {
     pub ready: ReadyChoices,
     /// An upgrade replaces only the launcher, so the shortcuts are kept and the game folder and anti-cheat choice carry over.
     pub upgrade: bool,
+    /// This machine has a place for the launcher's shortcuts
+    /// ([`crate::platform::shortcut::ShortcutWriter::has_places`]), so a fresh install offers them.
+    pub shortcut_places: bool,
     /// The upgrade also removes the old Inno install's all-users pieces, which needs
     /// administrator rights (one prompt).
     pub retire_machine: bool,
@@ -76,6 +79,7 @@ impl Default for Session {
             eos_p2p: true,
             ready: ReadyChoices::default(),
             upgrade: false,
+            shortcut_places: true,
             retire_machine: false,
             runtime_installed: false,
             fixes: CommonFixes::default(),
@@ -96,7 +100,7 @@ impl Session {
     }
 
     pub fn offers_shortcuts(&self) -> bool {
-        !self.upgrade
+        !self.upgrade && self.shortcut_places
     }
 
     /// The changed retail archives the Ready step reports, none of them on an upgrade, which does nothing with the games.

@@ -36,8 +36,8 @@ use gui::{
     renderer::{install_fps_probe, select_software_renderer},
     selfupdate_ui,
     setup::{
-        ask_other_build, check_old_install, clock_seed, confirm_local_data, pick_backgrounds,
-        show_same_build_notice, wire_setup,
+        ask_other_build, check_old_install, clock_seed, confirm_local_data, has_shortcut_places,
+        pick_backgrounds, show_same_build_notice, wire_setup,
     },
     shared::{Shared, State, set_text},
     start_request,
@@ -277,6 +277,7 @@ fn run() -> Result<(), String> {
     }
     let updater = UpdaterSettings::load_validated().map_err(|e| e.to_string())?;
     let mut session = app_state::initial_session(&paths, &updater, installed);
+    session.shortcut_places = has_shortcut_places(&paths);
     if session.stage == Stage::Welcome && !app_state::setup_completed(&paths) {
         check_old_install(&mut session, &paths, &updater);
     }

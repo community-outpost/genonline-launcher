@@ -256,10 +256,12 @@ export component App inherits Window {
     in-out property <bool> agreement-accepted;
     // Easy Anti-Cheat keeps the EOS P2P switch on.
     in-out property <bool> setup-eos-p2p: true;
-    // The shortcut switches are on only for a fresh install.
+    // The shortcut switches are on only for a fresh install on a machine with a place for them.
     in property <[ReadyRow]> ready-steps;
     in property <bool> needs-admin;
     in property <bool> offer-shortcuts: true;
+    // Setup upgrades an old launcher instead of installing.
+    in property <bool> setup-upgrade;
     in-out property <bool> desktop-shortcut: true;
     in-out property <bool> start-menu-shortcut: true;
     in-out property <bool> send-crash-reports: true;
@@ -424,6 +426,7 @@ export component App inherits Window {
         ready-steps: root.ready-steps;
         needs-admin: root.needs-admin;
         offer-shortcuts: root.offer-shortcuts;
+        upgrade: root.setup-upgrade;
         desktop-shortcut <=> root.desktop-shortcut;
         start-menu-shortcut <=> root.start-menu-shortcut;
         send-crash-reports <=> root.send-crash-reports;

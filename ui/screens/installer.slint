@@ -973,11 +973,13 @@ export component InstallerScreen inherits Rectangle {
     in-out property <int> setup-anticheat: -1;
     // The EOS P2P switch is only for Generals Online Anti-Cheat.
     in-out property <bool> setup-eos-p2p: true;
-    // The shortcut switches are offered only on a fresh install, since an upgrade keeps the old launcher's shortcuts.
-    // The `offer-shortcuts` property set to false marks an upgrade.
+    // The shortcut switches are offered only on a fresh install, since an upgrade keeps the old launcher's shortcuts,
+    // and only where the machine has a place for them.
     in property <[ReadyRow]> ready-steps;
     in property <bool> needs-admin;
     in property <bool> offer-shortcuts: true;
+    // An upgrade from an old launcher replaces only the launcher.
+    in property <bool> upgrade;
     in-out property <bool> desktop-shortcut: true;
     in-out property <bool> start-menu-shortcut: true;
     in-out property <bool> send-crash-reports: true;
@@ -1006,8 +1008,6 @@ export component InstallerScreen inherits Rectangle {
     private property <bool> on-ready: root.stage == 3;
     // Stage 8 (Agreement) comes right after Welcome in the step order.
     private property <int> step: root.stage == 8 ? 1 : root.stage == 1 ? 2 : root.stage == 2 ? 3 : root.stage >= 3 ? 4 : 0;
-    // An upgrade from an old launcher replaces only the launcher.
-    private property <bool> upgrade: !root.offer-shortcuts;
     private property <bool> installing: root.stage == 5;
     private property <bool> finished: root.stage == 6;
     private property <bool> failed: root.stage == 7;

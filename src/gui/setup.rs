@@ -21,7 +21,12 @@ use genonline_launcher::{
         versions,
     },
     launcher::{app_state, install, role, single_instance},
-    platform::{log, shortcut, unelevated, vcruntime},
+    platform::{
+        log,
+        profile::{self, Profile},
+        shortcut::{self, ShortcutWriter},
+        unelevated, vcruntime,
+    },
     settings::{config::UpdaterSettings, json::Channel},
     text,
     ui::*,
@@ -250,6 +255,13 @@ pub(super) fn spawn_client_install(
             cancelled,
         );
     });
+}
+
+/// Whether setup has a place for the launcher's shortcuts: on this machine, or in the sandbox
+/// under `--data-dir`.
+pub(crate) fn has_shortcut_places(paths: &AppPaths) -> bool {
+    let (folders, _) = legacy_machine(paths);
+    profile::Active::shortcuts(&folders).has_places()
 }
 
 /// The old launchers' folders and uninstall entries: the sandbox's stand-ins (and no registry)
@@ -642,10 +654,8 @@ pub(super) fn start_install(ui: &App, state: &State) {
         };
         // A `--data-dir` sandbox never writes the real desktop or Start menu.
         let (legacy_folders, legacy_registry) = legacy_machine(&s.paths);
-        let shortcuts: Box<dyn shortcut::ShortcutWriter> = match s.paths.override_root() {
-            Some(root) => Box::new(shortcut::SystemShortcuts::sandbox(root)),
-            None => Box::new(shortcut::SystemShortcuts::user()),
-        };
+        let shortcuts: Box<dyn ShortcutWriter> =
+            Box::new(profile::Active::shortcuts(&legacy_folders));
         let system = install::SystemInstall {
             paths: s.paths.clone(),
             settings: s.updater.clone(),

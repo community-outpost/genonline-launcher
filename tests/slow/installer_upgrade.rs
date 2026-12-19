@@ -1,6 +1,6 @@
 //! These tests drive the upgrade framing of setup on the headless software renderer.
 //! When an old Generals Online launcher is found, setup runs Welcome › Upgrade. The launcher marks
-//! the upgrade by not offering the shortcut switches (`offer-shortcuts`).
+//! the upgrade with `setup-upgrade` and offers no shortcut switches (`offer-shortcuts`).
 
 use genonline_launcher::Language;
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
@@ -69,6 +69,7 @@ fn upgrade_at(stage: i32, steps: Vec<ReadyRow>) -> App {
     app.window()
         .set_size(slint::LogicalSize::new(WIDTH, HEIGHT));
     app.set_stage(stage);
+    app.set_setup_upgrade(true);
     app.set_offer_shortcuts(false);
     app.set_launcher_version("2026.11.0".into());
     app.set_game_path(r"C:\Demo\Zero Hour".into());
@@ -158,6 +159,7 @@ fn an_upgrade_without_the_inno_pieces_never_asks() {
 #[test]
 fn a_fresh_install_keeps_its_framing() {
     let app = upgrade_at(0, upgrade_lines());
+    app.set_setup_upgrade(false);
     app.set_offer_shortcuts(true);
     slint::platform::update_timers_and_animations();
     for step in ["Welcome", "Games", "Anti-cheat", "Install"] {
@@ -171,6 +173,23 @@ fn a_fresh_install_keeps_its_framing() {
     assert!(!has_text(&app, READY));
     one(&app, AccessibleRole::Button, "Install");
     one(&app, AccessibleRole::Switch, "Desktop shortcut");
+}
+
+/// A fresh install on a machine without a place for shortcuts keeps its framing and offers no
+/// shortcut switches.
+#[test]
+fn a_fresh_install_without_shortcut_places_is_not_an_upgrade() {
+    let app = upgrade_at(0, upgrade_lines());
+    app.set_setup_upgrade(false);
+    slint::platform::update_timers_and_animations();
+    for step in ["Welcome", "Games", "Anti-cheat", "Install"] {
+        assert!(has_text(&app, step), "{step}");
+    }
+    assert!(!has_text(&app, TITLE));
+    app.set_stage(3);
+    slint::platform::update_timers_and_animations();
+    one(&app, AccessibleRole::Button, "Install");
+    assert!(labelled(&app, AccessibleRole::Switch, "Desktop shortcut").is_empty());
 }
 
 fn texts(app: &App) -> Vec<(String, (f32, f32, f32, f32))> {
