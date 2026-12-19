@@ -1686,6 +1686,7 @@ dependencies = [
  "minisign",
  "minisign-verify",
  "notify",
+ "objc2-foundation 0.3.2",
  "pelite",
  "percent-encoding",
  "regex",
