@@ -6,10 +6,7 @@ use super::names::{
 };
 use super::spawn::GameChild;
 use crate::game::{detect::Game, paths::AppPaths};
-use std::{
-    io,
-    path::{Path, PathBuf},
-};
+use std::{io, path::Path};
 
 /// Enumerates every process as `(name without extension, pid)`.
 pub trait ProcessTable: Send + Sync {
@@ -117,14 +114,7 @@ pub fn describe_running_processes(table: &dyn ProcessTable) -> String {
     }
 }
 
-/// A running process with its file name (`generals.exe`) and, when this process may query it,
-/// the full path of its image (the uninstall closes a launcher by its path, not its name).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RunningImage {
-    pub pid: u32,
-    pub file_name: String,
-    pub path: Option<PathBuf>,
-}
+pub use crate::platform::processes::RunningImage;
 
 /// A running retail game, named by the archives of its folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -191,7 +181,10 @@ pub fn game_client_running(images: &[RunningImage], paths: &AppPaths, game: Game
 mod tests {
     use super::*;
     use crate::game::launch::testing::{FailingTable, FakeTable};
-    use std::sync::{Arc, Mutex};
+    use std::{
+        path::PathBuf,
+        sync::{Arc, Mutex},
+    };
 
     #[test]
     fn a_process_runs_from_a_client_folder_by_its_image_path() {

@@ -1689,6 +1689,7 @@ dependencies = [
  "hmac",
  "i-slint-backend-testing",
  "image",
+ "libc",
  "md-5",
  "minisign",
  "minisign-verify",
