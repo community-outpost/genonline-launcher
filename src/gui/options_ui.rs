@@ -62,6 +62,8 @@ struct RepairRun {
     pending: VecDeque<(app_state::Game, Channel)>,
     current: Option<(app_state::Game, Channel)>,
     failure: Option<String>,
+    /// Easy Anti-Cheat is set up once the client files are whole.
+    eac: bool,
 }
 
 struct DiagRun {
@@ -813,9 +815,9 @@ fn repair_blocked(shared: &Shared) -> bool {
 
 /// The one Repair of the home and of Options > Troubleshooting, for the game and channel of the
 /// rail: moves stray mod files out of that game's folder, cleans the compatibility settings,
-/// installs the Visual C++ runtime and the anti-cheat when they are missing, verifies the client
-/// files and the community patch the profile loads, and downloads only what is missing or
-/// damaged. The legacy client is left as it is.
+/// installs the Visual C++ runtime when it is missing, verifies the client files and the community
+/// patch the profile loads, downloads only what is missing or damaged, and then sets up the
+/// anti-cheat when it is missing or chosen. The legacy client is left as it is.
 pub(super) fn repair_all(ui: &App, state: &State) {
     // Stray files in the rail game's folder are moved aside first, while nothing else is busy.
     let rail_folder = {
@@ -829,7 +831,7 @@ pub(super) fn repair_all(ui: &App, state: &State) {
     if let Some(index) = rail_folder {
         run_game_files(ui, state, i32::try_from(index).unwrap_or(0), Busy::Fixing);
     }
-    let (runtime_install, eac_missing) = {
+    let runtime_install = {
         let mut s = state.borrow_mut();
         let language = s.session.language;
         if repair_blocked(&s) {
@@ -848,25 +850,35 @@ pub(super) fn repair_all(ui: &App, state: &State) {
             .as_ref()
             .and_then(|status| vcruntime::offered_action(status, package))
             == Some(RuntimeAction::Install);
-        // A check that could not answer is repaired too: the setup's own verify settles it.
-        let eac_missing = matches!(
-            s.eac_status,
+        // A check that could not answer is repaired too: the setup's own verify settles it. An
+        // installed one is repaired when it is the chosen anti-cheat, since a verify passes for a
+        // service that still fails the game.
+        let eac = match s.eac_status {
             Some(
                 EacStatus::NotInstalled
-                    | EacStatus::NotInstalledNoSetup
-                    | EacStatus::CheckFailed
-                    | EacStatus::CheckTimedOut
-            )
-        );
+                | EacStatus::NotInstalledNoSetup
+                | EacStatus::CheckFailed
+                | EacStatus::CheckTimedOut,
+            ) => true,
+            Some(EacStatus::Installed) => {
+                genonline_launcher::settings::json::is_easy_anticheat_value(
+                    &genonline_launcher::settings::client::read_client_anticheat(
+                        &s.paths.client_json(),
+                    ),
+                )
+            }
+            _ => false,
+        };
         s.options.repair_busy = true;
         s.options.repair_message = None;
         s.options.repair_run = Some(RepairRun {
             pending,
             current: None,
             failure: None,
+            eac,
         });
         apply_repair(ui, &s);
-        (runtime_install, eac_missing)
+        runtime_install
     };
     log::info("Repair", "Repair started");
     compat::offer_all_users_repair(ui, state, false);
@@ -876,9 +888,6 @@ pub(super) fn repair_all(ui: &App, state: &State) {
             state,
             Event::RuntimeInstallRequested(RuntimeAction::Install),
         );
-    }
-    if eac_missing {
-        spawn_eac_install(ui, state);
     }
     start_next_client(ui, state);
 }
@@ -967,6 +976,11 @@ fn finish_repair(ui: &App, state: &State) {
     s.options.repair_message = Some((clients, failed.is_some()));
     s.options.repair_busy = false;
     apply_repair(ui, &s);
+    drop(s);
+    // After the clients, so the setup reads the product from whole EasyAntiCheat files.
+    if run.eac {
+        spawn_eac_install(ui, state);
+    }
 }
 
 fn client_name(game: app_state::Game, channel: Channel, language: Language) -> String {

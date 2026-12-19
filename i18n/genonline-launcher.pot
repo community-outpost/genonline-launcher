@@ -732,6 +732,10 @@ msgid "Windows is set to run these programs with compatibility settings for all 
 msgstr ""
 
 #: src/text/diagnostics.rs
+msgid "An Easy Anti-Cheat file of the game is in use. Close the game and try again."
+msgstr ""
+
+#: src/text/diagnostics.rs
 msgid "Cancelled. Administrator permission is needed to change Easy Anti-Cheat."
 msgstr ""
 
@@ -813,6 +817,10 @@ msgstr ""
 
 #: src/text/diagnostics.rs
 msgid "The Easy Anti-Cheat setup is not available."
+msgstr ""
+
+#: src/text/diagnostics.rs
+msgid "The game's Easy Anti-Cheat files are missing or damaged. Use Repair in Troubleshooting to download them again."
 msgstr ""
 
 #: src/text/diagnostics.rs

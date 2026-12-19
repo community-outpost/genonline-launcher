@@ -352,6 +352,12 @@ pub enum EacError {
     /// The setup was not run elevated: it could not be staged, is a link, or failed the
     /// signature check (the reason).
     SetupRefused(String),
+    /// A file of the client's EasyAntiCheat folder is open, so it could not be put back.
+    FilesInUse,
+    /// The installed version's EasyAntiCheat files are missing or damaged, so Repair downloads them.
+    FilesMissing,
+    /// The client's EasyAntiCheat folder could not be put back.
+    Files(io::Error),
 }
 
 impl std::fmt::Display for EacError {
@@ -379,6 +385,12 @@ impl std::fmt::Display for EacError {
                 "Setup finished, but the requested service state could not be verified."
             ),
             Self::SetupRefused(detail) => write!(f, "{SETUP_NOT_VERIFIED} {detail}"),
+            Self::FilesInUse => write!(f, "An Easy Anti-Cheat file of the game is in use."),
+            Self::FilesMissing => write!(
+                f,
+                "The game's Easy Anti-Cheat files are missing or damaged."
+            ),
+            Self::Files(e) => write!(f, "Could not restore the game's Easy Anti-Cheat files: {e}"),
         }
     }
 }

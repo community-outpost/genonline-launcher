@@ -738,6 +738,10 @@ msgid "Windows is set to run these programs with compatibility settings for all 
 msgstr "Windows запускает эти программы с параметрами совместимости для всех пользователей, из-за чего Easy Anti-Cheat не может запустить игру:"
 
 #: src/text/diagnostics.rs
+msgid "An Easy Anti-Cheat file of the game is in use. Close the game and try again."
+msgstr "Файл Easy Anti-Cheat игры используется. Закройте игру и попробуйте снова."
+
+#: src/text/diagnostics.rs
 msgid "Cancelled. Administrator permission is needed to change Easy Anti-Cheat."
 msgstr "Отменено. Для изменения Easy Anti-Cheat нужны права администратора."
 
@@ -820,6 +824,10 @@ msgstr "Не удалось загрузить установщик Easy Anti-Ch
 #: src/text/diagnostics.rs
 msgid "The Easy Anti-Cheat setup is not available."
 msgstr "Установщик Easy Anti-Cheat недоступен."
+
+#: src/text/diagnostics.rs
+msgid "The game's Easy Anti-Cheat files are missing or damaged. Use Repair in Troubleshooting to download them again."
+msgstr "Файлы Easy Anti-Cheat игры отсутствуют или повреждены. Нажмите «Восстановить» в разделе «Диагностика», чтобы скачать их заново."
 
 #: src/text/diagnostics.rs
 msgid "The service check timed out. Reopen Options to retry."

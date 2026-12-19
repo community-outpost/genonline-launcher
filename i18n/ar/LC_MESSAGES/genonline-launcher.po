@@ -753,6 +753,10 @@ msgid "Windows is set to run these programs with compatibility settings for all 
 msgstr "يشغّل Windows هذه البرامج بإعدادات توافق لجميع المستخدمين، مما يمنع Easy Anti-Cheat من تشغيل اللعبة:"
 
 #: src/text/diagnostics.rs
+msgid "An Easy Anti-Cheat file of the game is in use. Close the game and try again."
+msgstr "أحد ملفات Easy Anti-Cheat الخاصة باللعبة قيد الاستخدام. أغلق اللعبة وحاول مرة أخرى."
+
+#: src/text/diagnostics.rs
 msgid "Cancelled. Administrator permission is needed to change Easy Anti-Cheat."
 msgstr "أُلغي. تغيير Easy Anti-Cheat يتطلب إذن المسؤول."
 
@@ -835,6 +839,10 @@ msgstr "تعذّر تنزيل برنامج إعداد Easy Anti-Cheat. تحقق 
 #: src/text/diagnostics.rs
 msgid "The Easy Anti-Cheat setup is not available."
 msgstr "برنامج إعداد Easy Anti-Cheat غير متاح."
+
+#: src/text/diagnostics.rs
+msgid "The game's Easy Anti-Cheat files are missing or damaged. Use Repair in Troubleshooting to download them again."
+msgstr "ملفات Easy Anti-Cheat الخاصة باللعبة مفقودة أو تالفة. استخدم «إصلاح» في «استكشاف الأخطاء» لتنزيلها مرة أخرى."
 
 #: src/text/diagnostics.rs
 msgid "The service check timed out. Reopen Options to retry."

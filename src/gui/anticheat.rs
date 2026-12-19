@@ -10,7 +10,11 @@ use genonline_launcher::{
         self,
         eac::{EacError, EacStatus},
     },
-    game::{launch, paths::AppPaths},
+    game::{
+        launch,
+        paths::AppPaths,
+        versions::{self, ViewError},
+    },
     launcher::app_state::Home,
     platform::log,
     settings::{self},
@@ -96,10 +100,11 @@ pub(super) fn spawn_eac_inspect(ui: &App, state: &State) {
     });
 }
 
-/// The Install / Repair button: asks Windows for administrator permission (UAC), runs the vendor
-/// setup and verifies the result. Only reachable from a user click.
+/// The Install / Repair button: puts the client's EasyAntiCheat folder back from its version, asks
+/// Windows for administrator permission (UAC), runs the vendor setup and verifies the result. Only
+/// reachable from a user click.
 pub(super) fn spawn_eac_install(ui: &App, state: &State) {
-    let (eac, folder, runtime, table) = {
+    let (eac, folder, runtime, table, client) = {
         let mut s = state.borrow_mut();
         let clickable = text::eac_action(s.eac_status.as_ref(), s.eac_busy, s.session.language).1;
         let Some(launcher) = &s.launcher else { return };
@@ -123,14 +128,32 @@ pub(super) fn spawn_eac_install(ui: &App, state: &State) {
             return;
         }
         let folder = launcher.anticheat_folder(&s.paths);
+        // The channel folder of the client and its channel: `<game folder>\<channel>`.
+        let client = launcher
+            .new_client_folder(&s.paths)
+            .and_then(|view| Some((view.parent()?.to_path_buf(), launcher.delivery_channel())));
         s.eac_busy = true;
         s.eac_message = None;
         apply_eac(ui, &s);
-        (s.eac.clone(), folder, s.runtime.clone(), s.table.clone())
+        (
+            s.eac.clone(),
+            folder,
+            s.runtime.clone(),
+            s.table.clone(),
+            client,
+        )
     };
     let changed = folder.clone();
     let handle = runtime.spawn_blocking(move || {
-        eac.change(&changed, true, &|| launch::is_game_running(table.as_ref()))
+        let running = || launch::is_game_running(table.as_ref());
+        // Stale files in the client's EasyAntiCheat folder survive a setup run, so they go first.
+        if let Some((root, channel)) = client {
+            if running() {
+                return Err(EacError::GameRunning);
+            }
+            versions::restore_anticheat(&root, channel).map_err(files_error)?;
+        }
+        eac.change(&changed, true, &running)
     });
     let (weak, state) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
@@ -162,6 +185,21 @@ pub(super) fn spawn_eac_install(ui: &App, state: &State) {
             spawn_eac_inspect(&ui, &state);
         }
     });
+}
+
+/// A restore of the client's EasyAntiCheat folder that failed, for the player.
+fn files_error(error: ViewError) -> EacError {
+    match error {
+        ViewError::VersionMissing(_) => EacError::FilesMissing,
+        // Windows refuses to rename a folder or replace a file that a running program holds.
+        ViewError::Io(error)
+            if error.kind() == std::io::ErrorKind::PermissionDenied
+                || matches!(error.raw_os_error(), Some(32 | 33)) =>
+        {
+            EacError::FilesInUse
+        }
+        ViewError::Io(error) => EacError::Files(error),
+    }
 }
 
 /// The anti-cheat folder of the client the window shows now.

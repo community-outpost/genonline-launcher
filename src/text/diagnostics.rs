@@ -124,6 +124,10 @@ pub fn eac_error_text(error: &EacError, language: Language) -> String {
         .to_owned(),
         EacError::NotVerified => tr!(language, "Setup finished, but the service state could not be verified. Reopen Options to check again.")
         .to_owned(),
+        EacError::FilesInUse => tr!(language, "An Easy Anti-Cheat file of the game is in use. Close the game and try again.")
+        .to_owned(),
+        EacError::FilesMissing => tr!(language, "The game's Easy Anti-Cheat files are missing or damaged. Use Repair in Troubleshooting to download them again.")
+        .to_owned(),
         other => format!(
             "{}: {other}",
             tr!(language, "Easy Anti-Cheat change failed")

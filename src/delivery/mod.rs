@@ -611,7 +611,7 @@ impl Manifest {
 }
 
 /// The file is in place with the right size and hash.
-fn is_current(target: &Path, entry: &FileEntry) -> bool {
+pub(crate) fn is_current(target: &Path, entry: &FileEntry) -> bool {
     fs::metadata(target).is_ok_and(|meta| meta.len() == entry.size)
         && fsutil::sha256_file_hex_upper(target)
             .is_ok_and(|hash| hash.eq_ignore_ascii_case(&entry.sha256))

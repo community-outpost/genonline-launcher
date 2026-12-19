@@ -377,6 +377,73 @@ pub fn repair_view(root: &Path, game: Game, channel: Channel) -> Result<bool, Vi
     }
 }
 
+/// The Easy Anti-Cheat folder of a client, beside its protected exe.
+pub const ANTICHEAT_FOLDER: &str = "EasyAntiCheat";
+
+/// Replaces the `EasyAntiCheat` folder of a channel folder with fresh copies of the files its
+/// version lists there, as a player deleting the folder before a repair did. Only
+/// `<root>\<channel>\EasyAntiCheat` is touched, and only when no link lies on the way to it. The old
+/// folder is renamed aside first, so a file in use fails before anything changes, and it comes back
+/// when a copy fails. Copies, never links: Easy Anti-Cheat refuses a DLL that is one file with
+/// another version's. A version file that does not match its index is `VersionMissing`, which
+/// needs the network.
+pub fn restore_anticheat(root: &Path, channel: Channel) -> Result<(), ViewError> {
+    let view = layout::channel_folder(root, channel);
+    let folder = view.join(ANTICHEAT_FOLDER);
+    if junction::is_link(&view) || fsutil::ensure_no_reparse_below(root, &folder).is_err() {
+        return Err(io::Error::other(format!("{} holds a link", folder.display())).into());
+    }
+    let version =
+        shown_version(root, channel).ok_or_else(|| ViewError::VersionMissing(String::new()))?;
+    let source = layout::versions_dir(root).join(&version);
+    let index = Index::read(&source).ok_or_else(|| ViewError::VersionMissing(version.clone()))?;
+    let prefix = format!("{}/", ANTICHEAT_FOLDER.to_ascii_lowercase());
+    let mut files = Vec::new();
+    for entry in index.files.iter().filter(|entry| {
+        entry
+            .path
+            .replace('\\', "/")
+            .to_ascii_lowercase()
+            .starts_with(&prefix)
+    }) {
+        let from = fsutil::resolve_below(&source, &entry.path)
+            .map_err(|error| io::Error::other(format!("{}: {error}", entry.path)))?;
+        let to = fsutil::resolve_below(&view, &entry.path)
+            .map_err(|error| io::Error::other(format!("{}: {error}", entry.path)))?;
+        if !crate::delivery::is_current(&from, entry) {
+            return Err(ViewError::VersionMissing(version));
+        }
+        files.push((from, to));
+    }
+    if files.is_empty() {
+        return Ok(());
+    }
+    let aside = view.join(format!("{ANTICHEAT_FOLDER}.old"));
+    remove_view(&aside)?;
+    let had = folder.exists();
+    if had {
+        fs::rename(&folder, &aside)?;
+    }
+    if let Err(error) = files.iter().try_for_each(|(from, to)| place(from, to)) {
+        let _ = fs::remove_dir_all(&folder);
+        if had {
+            let _ = fs::rename(&aside, &folder);
+        }
+        return Err(error.into());
+    }
+    if let Err(error) = remove_view(&aside) {
+        log::warning(
+            "Anti-cheat",
+            &format!("Could not remove {}: {error}", aside.display()),
+        );
+    }
+    log::info(
+        "Anti-cheat",
+        &format!("Restored {} from {version}", folder.display()),
+    );
+    Ok(())
+}
+
 /// The files of the whole versions in `versions\` other than `except`, by hash, for an install
 /// that links what it does not have to download. Each is `(path, size)`.
 pub fn reusable_files(root: &Path, game: Game, except: &Path) -> HashMap<String, (PathBuf, u64)> {
@@ -641,6 +708,86 @@ mod tests {
             "exe1",
             "the old copy still stands"
         );
+    }
+
+    /// The anti-cheat repair puts the version's EasyAntiCheat files back as copies, drops stale
+    /// ones, touches nothing else and refuses a damaged version.
+    #[test]
+    fn the_anticheat_folder_is_restored_from_its_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let one = version(
+            root,
+            "1",
+            1,
+            &[
+                (EXE, "exe1"),
+                ("EasyAntiCheat/Settings.json", "settings1"),
+                ("EasyAntiCheat/Certificates/base.cer", "cert1"),
+            ],
+        );
+        point_channel(root, GAME, Channel::Live, &name("1")).unwrap();
+        let live = root.join("live");
+        let eac = live.join(ANTICHEAT_FOLDER);
+        fs::write(eac.join("Settings.json"), "stale").unwrap();
+        fs::write(eac.join("stray.dll"), "stray").unwrap();
+        fs::write(live.join("user.ini"), "mine").unwrap();
+        // A link a version shares with the channel would carry the stale bytes back.
+        fs::remove_file(eac.join("Certificates").join("base.cer")).unwrap();
+        fs::hard_link(
+            one.join("EasyAntiCheat")
+                .join("Certificates")
+                .join("base.cer"),
+            eac.join("Certificates").join("base.cer"),
+        )
+        .unwrap();
+
+        restore_anticheat(root, Channel::Live).unwrap();
+        assert_eq!(read(eac.join("Settings.json")), "settings1");
+        assert!(!eac.join("stray.dll").exists());
+        assert!(!live.join("EasyAntiCheat.old").exists());
+        assert_eq!(read(live.join("user.ini")), "mine");
+        write_through(&eac.join("Certificates").join("base.cer"), b"X");
+        assert_eq!(
+            read(
+                one.join("EasyAntiCheat")
+                    .join("Certificates")
+                    .join("base.cer")
+            ),
+            "cert1",
+            "a copy, not a link"
+        );
+
+        // A deleted folder comes back.
+        fs::remove_dir_all(&eac).unwrap();
+        restore_anticheat(root, Channel::Live).unwrap();
+        assert_eq!(read(eac.join("Settings.json")), "settings1");
+
+        // A damaged version file needs the network, and the folder stays as it was.
+        fs::write(one.join("EasyAntiCheat").join("Settings.json"), "bad").unwrap();
+        fs::write(eac.join("Settings.json"), "kept").unwrap();
+        assert!(matches!(
+            restore_anticheat(root, Channel::Live),
+            Err(ViewError::VersionMissing(missing)) if missing == name("1")
+        ));
+        assert_eq!(read(eac.join("Settings.json")), "kept");
+
+        // A linked folder is refused, and what it points at is never touched.
+        fs::write(one.join("EasyAntiCheat").join("Settings.json"), "settings1").unwrap();
+        let outside = root.join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("Settings.json"), "theirs").unwrap();
+        fs::remove_dir_all(&eac).unwrap();
+        junction::create(&eac, &outside).unwrap();
+        assert!(restore_anticheat(root, Channel::Live).is_err());
+        assert_eq!(read(outside.join("Settings.json")), "theirs");
+        junction::remove(&eac).unwrap();
+
+        // No version shown: nothing to restore from.
+        assert!(matches!(
+            restore_anticheat(root, Channel::Test),
+            Err(ViewError::VersionMissing(_))
+        ));
     }
 
     #[test]
