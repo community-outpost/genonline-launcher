@@ -39,7 +39,11 @@ use crate::{
             EntryStore, {self as uninstall_entry},
         },
     },
-    platform::{fsutil, log},
+    platform::{
+        execute_permission::ExecutePermission,
+        fsutil, log,
+        profile::{self, Profile},
+    },
     settings::config::LauncherUpdates,
 };
 use reqwest::{blocking::Client, redirect};
@@ -454,6 +458,21 @@ pub fn staged_exe(paths: &AppPaths, version: Version) -> PathBuf {
 }
 
 pub fn stage(paths: &AppPaths, version: Version, bytes: &[u8]) -> io::Result<PathBuf> {
+    stage_program(
+        &profile::Active::execute_permission(),
+        paths,
+        version,
+        bytes,
+    )
+}
+
+/// The staged exe is started as the replacing copy, so it must be allowed to run.
+fn stage_program(
+    permission: &impl ExecutePermission,
+    paths: &AppPaths,
+    version: Version,
+    bytes: &[u8],
+) -> io::Result<PathBuf> {
     let exe = staged_exe(paths, version);
     let folder = exe.parent().expect("the staged exe has a folder");
     match fs::remove_dir_all(folder) {
@@ -462,6 +481,7 @@ pub fn stage(paths: &AppPaths, version: Version, bytes: &[u8]) -> io::Result<Pat
     }
     fs::create_dir_all(folder)?;
     fsutil::atomic_write(&exe, bytes)?;
+    permission.allow_execute(&exe)?;
     Ok(exe)
 }
 
@@ -1041,6 +1061,34 @@ mod tests {
         _dir: tempfile::TempDir,
         paths: AppPaths,
         staged: PathBuf,
+    }
+
+    #[derive(Default)]
+    struct RecordedPermission {
+        allowed: RefCell<Vec<PathBuf>>,
+    }
+
+    impl ExecutePermission for RecordedPermission {
+        fn is_executable(&self, path: &Path) -> io::Result<bool> {
+            Ok(self.allowed.borrow().iter().any(|allowed| allowed == path))
+        }
+
+        fn allow_execute(&self, path: &Path) -> io::Result<()> {
+            self.allowed.borrow_mut().push(path.to_path_buf());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_staged_copy_is_allowed_to_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(dir.path());
+        let permission = RecordedPermission::default();
+
+        let staged =
+            stage_program(&permission, &paths, running_version(), b"new launcher").unwrap();
+
+        assert_eq!(*permission.allowed.borrow(), [staged]);
     }
 
     fn staged_sandbox(version: Version) -> Sandbox {
