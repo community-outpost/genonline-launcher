@@ -1976,6 +1976,10 @@ msgid "Epic's anti-cheat service. Installs a small Windows service."
 msgstr "خدمة مكافحة الغش من Epic. تثبّت خدمة Windows صغيرة."
 
 #: ui/screens/installer.slint
+msgid "Epic's anti-cheat. Starts with the game, no service to install."
+msgstr "مكافحة الغش من Epic. تعمل مع اللعبة دون تثبيت أي خدمة."
+
+#: ui/screens/installer.slint
 msgid "Exit"
 msgstr "خروج"
 
@@ -2094,6 +2098,10 @@ msgstr "يرجى قراءتها. يجب قبولها للتثبيت."
 #: ui/screens/installer.slint
 msgid "Privacy Policy"
 msgstr "سياسة الخصوصية"
+
+#: ui/screens/installer.slint
+msgid "Proprietary license"
+msgstr "ترخيص احتكاري"
 
 #: ui/screens/installer.slint
 msgid "Proprietary license · needs administrator"

@@ -1088,7 +1088,7 @@ export component OptionsView inherits Rectangle {
                     }
                     Section {
                         title: @tr("Live status");
-                        DiagLine {
+                        if Diagnostics.eac-service-shown: DiagLine {
                             title: @tr("Anti-cheat service");
                             detail: root.eac-detail;
                             status: root.eac-status;

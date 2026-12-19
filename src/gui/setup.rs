@@ -22,6 +22,7 @@ use genonline_launcher::{
     },
     launcher::{app_state, install, role, single_instance},
     platform::{
+        anticheat_runtime::AntiCheatRuntime,
         log,
         profile::{self, Profile},
         shortcut::{self, ShortcutWriter},
@@ -257,6 +258,12 @@ pub(super) fn spawn_client_install(
 pub(crate) fn has_shortcut_places(paths: &AppPaths) -> bool {
     let (folders, _) = legacy_machine(paths);
     profile::Active::shortcuts(&folders).has_places()
+}
+
+/// Whether Easy Anti-Cheat runs through a system service here, which setup installs and Options
+/// checks.
+pub(crate) fn has_eac_service() -> bool {
+    profile::Active::anticheat_runtime().needs_service()
 }
 
 /// The old launchers' folders and uninstall entries: the sandbox's stand-ins (and no registry)

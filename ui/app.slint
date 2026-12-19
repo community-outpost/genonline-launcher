@@ -252,6 +252,8 @@ export component App inherits Window {
     in-out property <int> game-menu: -1;
     // The card picked is 0 for Easy Anti-Cheat and 1 for Generals Online Anti-Cheat.
     in-out property <int> setup-anticheat: -1;
+    // Easy Anti-Cheat runs through a system service here, which setup installs.
+    in property <bool> setup-eac-service: true;
     in property <string> agreement-text;
     in-out property <bool> agreement-accepted;
     // Easy Anti-Cheat keeps the EOS P2P switch on.
@@ -420,6 +422,7 @@ export component App inherits Window {
         generals-offered: root.generals-offered;
         game-menu <=> root.game-menu;
         setup-anticheat <=> root.setup-anticheat;
+        setup-eac-service: root.setup-eac-service;
         agreement-text: root.agreement-text;
         agreement-accepted <=> root.agreement-accepted;
         setup-eos-p2p <=> root.setup-eos-p2p;

@@ -64,7 +64,11 @@ pub(super) fn apply_eac(ui: &App, shared: &Shared) {
 }
 
 /// Anti-cheat service check, run when Options opens (blocks up to 10 s, so off the UI thread).
+/// A system whose Easy Anti-Cheat needs no service has nothing to check.
 pub(super) fn spawn_eac_inspect(ui: &App, state: &State) {
+    if !state.borrow().session.eac_service {
+        return;
+    }
     let (eac, folder, runtime) = {
         let mut s = state.borrow_mut();
         if s.eac_busy {
@@ -102,8 +106,12 @@ pub(super) fn spawn_eac_inspect(ui: &App, state: &State) {
 
 /// The Install / Repair button: puts the client's EasyAntiCheat folder back from its version, asks
 /// Windows for administrator permission (UAC), runs the vendor setup and verifies the result. Runs
-/// only after the player confirmed it in `options_ui::ask_repair`, or to report why it cannot run.
+/// only after the player confirmed it in `options_ui::ask_repair`, or to report why it cannot run, and
+/// only where Easy Anti-Cheat needs a service.
 pub(super) fn spawn_eac_install(ui: &App, state: &State) {
+    if !state.borrow().session.eac_service {
+        return;
+    }
     let (eac, folder, runtime, table, client) = {
         let mut s = state.borrow_mut();
         let clickable = text::eac_action(s.eac_status.as_ref(), s.eac_busy, s.session.language).1;

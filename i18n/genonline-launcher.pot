@@ -1943,6 +1943,10 @@ msgid "Epic's anti-cheat service. Installs a small Windows service."
 msgstr ""
 
 #: ui/screens/installer.slint
+msgid "Epic's anti-cheat. Starts with the game, no service to install."
+msgstr ""
+
+#: ui/screens/installer.slint
 msgid "Exit"
 msgstr ""
 
@@ -2060,6 +2064,10 @@ msgstr ""
 
 #: ui/screens/installer.slint
 msgid "Privacy Policy"
+msgstr ""
+
+#: ui/screens/installer.slint
+msgid "Proprietary license"
 msgstr ""
 
 #: ui/screens/installer.slint

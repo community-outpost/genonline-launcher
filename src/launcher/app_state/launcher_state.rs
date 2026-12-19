@@ -12,7 +12,11 @@ use crate::{
         paths::AppPaths,
         profiles, version,
     },
-    platform::{display, exemeta, fsutil, log},
+    platform::{
+        anticheat_runtime::AntiCheatRuntime,
+        display, exemeta, fsutil, log,
+        profile::{self, Profile},
+    },
     settings::{
         client::{self, read_client_anticheat},
         config::UpdaterSettings,
@@ -527,6 +531,7 @@ impl LauncherState {
             game_folder: &folder,
             retail_dir: self.retail_dir(),
             anticheat: &anticheat,
+            protected_start: profile::Active::anticheat_runtime().protected_start(game),
             eac_installed,
             overlays: &[],
             incoming_args: game_args,
