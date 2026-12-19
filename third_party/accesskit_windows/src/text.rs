@@ -319,11 +319,11 @@ impl Clone for PlatformRange {
 #[allow(non_snake_case)]
 impl ITextRangeProvider_Impl for PlatformRange_Impl {
     fn Clone(&self) -> Result<ITextRangeProvider> {
-        Ok(self.this.clone().into())
+        Ok(PlatformRange::clone(self).into())
     }
 
     fn Compare(&self, other: Ref<ITextRangeProvider>) -> Result<BOOL> {
-        let other = unsafe { required_param(&other)?.as_impl() };
+        let other: &PlatformRange = unsafe { required_param(&other)?.as_impl() };
         Ok((self.context.ptr_eq(&other.context)
             && *self.state.read().unwrap() == *other.state.read().unwrap())
         .into())
@@ -335,8 +335,8 @@ impl ITextRangeProvider_Impl for PlatformRange_Impl {
         other: Ref<ITextRangeProvider>,
         other_endpoint: TextPatternRangeEndpoint,
     ) -> Result<i32> {
-        let other = unsafe { required_param(&other)?.as_impl() };
-        if std::ptr::eq(other as *const _, &self.this as *const _) {
+        let other: &PlatformRange = unsafe { required_param(&other)?.as_impl() };
+        if std::ptr::eq(other as *const _, &**self as *const PlatformRange) {
             // Comparing endpoints within the same range can be done
             // safely without upgrading the range. This allows ATs
             // to determine whether an old range is degenerate even if
@@ -572,7 +572,7 @@ impl ITextRangeProvider_Impl for PlatformRange_Impl {
         other: Ref<ITextRangeProvider>,
         other_endpoint: TextPatternRangeEndpoint,
     ) -> Result<()> {
-        let other = unsafe { required_param(&other)?.as_impl() };
+        let other: &PlatformRange = unsafe { required_param(&other)?.as_impl() };
         self.require_same_context(other)?;
         // We have to obtain the tree state and ranges manually to avoid
         // lifetime issues, and work with the two locks in a specific order
