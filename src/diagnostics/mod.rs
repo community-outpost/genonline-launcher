@@ -651,11 +651,7 @@ mod tests {
             client_release: None,
             documents_data: paths.documents_data().to_path_buf(),
             launcher_dir: PathBuf::from(r"C:\Launcher"),
-            patch: Arc::new(PatchDetector::new(
-                &updater,
-                paths.documents_data(),
-                paths.community_patch_cache(),
-            )),
+            patch: Arc::new(PatchDetector::new(&updater, paths.community_patch_cache())),
             patch_folder: None,
             patch_release: None,
             patch_wanted: true,
@@ -898,23 +894,23 @@ mod tests {
         let docs = tempfile::tempdir().unwrap();
         let updater = UpdaterSettings::load_validated().unwrap();
         let paths = AppPaths::with_data_dir(docs.path());
-        let detector = PatchDetector::new(
-            &updater,
-            paths.documents_data(),
-            paths.community_patch_cache(),
-        );
+        let detector = PatchDetector::new(&updater, paths.community_patch_cache());
         assert_eq!(
             check_community_patch(&detector, None, None).await,
             CheckResult::failed("Missing; repair required")
         );
-        let file = paths
-            .documents_data()
-            .join("GeneralsOnlineGameData")
-            .join("500_900_CommunityPatch_CoreINI.big");
+        let game = docs.path().join("game");
+        let file = crate::game::datapacks::pack_archive(
+            &game,
+            &crate::game::datapacks::PackName {
+                name: crate::game::datapacks::COMMUNITY_PATCH.to_owned(),
+                version: "1.0.1".to_owned(),
+            },
+        );
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(&file, b"unknown").unwrap();
         assert_eq!(
-            check_community_patch(&detector, None, None).await,
+            check_community_patch(&detector, Some(&game), None).await,
             CheckResult::failed("Does not match a published release (B23A6A84)")
         );
     }

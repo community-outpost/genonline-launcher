@@ -118,46 +118,6 @@ pub fn known_patch_hashes(settings: &UpdaterSettings, cache: &Path) -> BTreeMap<
     known
 }
 
-/// The Community Patch status without network resolution. `documents_data` is the Documents data directory.
-pub fn community_patch_status(
-    documents_data: &Path,
-    settings: &UpdaterSettings,
-    cache: &Path,
-) -> PatchStatus {
-    let Ok(path) = fsutil::resolve_below(documents_data, &settings.community_patch.file) else {
-        return PatchStatus::VerificationUnavailable;
-    };
-    if !path.is_file() {
-        return PatchStatus::Missing;
-    }
-    let Ok(hash) = fsutil::sha256_file_hex_upper(&path) else {
-        return PatchStatus::VerificationUnavailable;
-    };
-    match known_patch_hashes(settings, cache).get(&hash) {
-        Some(version) => PatchStatus::Recognized(version.clone()),
-        None => PatchStatus::VerificationUnavailable,
-    }
-}
-
-/// Everything the launcher home shows about the installation.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InstalledFacts {
-    pub release: Option<String>,
-    pub patch: PatchStatus,
-}
-
-pub fn gather_facts(
-    game_dir: &Path,
-    documents_data: &Path,
-    settings: &UpdaterSettings,
-    patch_cache: &Path,
-) -> InstalledFacts {
-    InstalledFacts {
-        release: installed_release_identity(game_dir, settings),
-        patch: community_patch_status(documents_data, settings, patch_cache),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,37 +201,6 @@ mod tests {
         assert_eq!(marker_identity(dir.path(), &s), None);
     }
 
-    fn patch_file(docs: &Path, contents: &[u8]) {
-        let path = docs
-            .join("GeneralsOnlineGameData")
-            .join("500_900_CommunityPatch_CoreINI.big");
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, contents).unwrap();
-    }
-
-    #[test]
-    fn community_patch_statuses() {
-        let s = settings();
-        let dir = tempfile::tempdir().unwrap();
-        let cache = dir.path().join("cache.json");
-        assert_eq!(
-            community_patch_status(dir.path(), &s, &cache),
-            PatchStatus::Missing
-        );
-        assert!(PatchStatus::Missing.requires_repair());
-        patch_file(dir.path(), b"some unknown build");
-        let unknown = community_patch_status(dir.path(), &s, &cache);
-        assert_eq!(unknown, PatchStatus::VerificationUnavailable);
-        assert!(!unknown.requires_repair());
-        // A hash from the local cache is recognised.
-        let hash = fsutil::sha256_hex_upper(b"some unknown build");
-        fs::write(&cache, format!("{{\"{}\":\"2.5.0\"}}", hash.to_lowercase())).unwrap();
-        assert_eq!(
-            community_patch_status(dir.path(), &s, &cache),
-            PatchStatus::Recognized("2.5.0".into())
-        );
-    }
-
     #[test]
     fn embedded_hashes_are_recognised_and_bad_cache_entries_ignored() {
         let s = settings();
@@ -312,20 +241,5 @@ mod tests {
                 "{status:?} enabled={enabled}"
             );
         }
-    }
-
-    #[test]
-    fn facts_combine_both_sources() {
-        let s = settings();
-        let game = tempfile::tempdir().unwrap();
-        let docs = tempfile::tempdir().unwrap();
-        let facts = gather_facts(game.path(), docs.path(), &s, &docs.path().join("c.json"));
-        assert_eq!(
-            facts,
-            InstalledFacts {
-                release: None,
-                patch: PatchStatus::Missing
-            }
-        );
     }
 }

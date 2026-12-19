@@ -138,11 +138,6 @@ impl OptionsState {
         }
     }
 
-    /// The patch service (the watcher invalidates its cache and reads the patch file path).
-    pub fn patch_detector(&self) -> Arc<PatchDetector> {
-        self.patch.clone()
-    }
-
     /// The patch is Missing or Unrecognized and turned on (`RequiresRepair`).
     pub fn patch_repair_recommended(&self) -> bool {
         self.patch_status.as_ref().is_some_and(|status| {
@@ -381,55 +376,16 @@ pub fn sync_game_state(ui: &App, shared: &mut Shared) {
     crate::gui::prefs_ui::sync_game_state(ui, shared);
 }
 
-fn apply_patch(ui: &App, shared: &mut Shared, status: &PatchStatus, enabled: bool) {
-    let checked = shared
-        .launcher
-        .as_ref()
-        .is_some_and(|launcher| launcher.documents_patch_checked(enabled));
+fn apply_patch(ui: &App, shared: &mut Shared, status: &PatchStatus) {
     if let Some(home) = &mut shared.home {
         home.patch = status.clone();
-        home.patch_enabled = checked;
     }
     apply_page(ui, shared);
 }
 
-/// The home refresh found the patch by local hash only. An unknown hash is resolved against the
-/// GitHub releases (and retried on the next refresh while that fails). The home reads the
-/// Documents copy, which only the old client loads, so with a new client the data pack it loads
-/// is checked instead.
-pub fn home_loaded(ui: &App, state: &State, status: PatchStatus, enabled: bool) {
-    let new_client = {
-        let s = state.borrow();
-        s.launcher
-            .as_ref()
-            .is_some_and(|launcher| launcher.patch_pack_folder(&s.paths).is_some())
-    };
-    if new_client {
-        spawn_patch_detection(ui, state, false);
-        return;
-    }
-    let unresolved = status == PatchStatus::VerificationUnavailable;
-    {
-        let mut s = state.borrow_mut();
-        s.options.patch_page = s.options.patch.release_page(&status);
-        s.options.patch_status = Some(status);
-        s.options.patch_enabled = enabled;
-        apply_content(ui, &s);
-    }
-    if unresolved {
-        spawn_patch_detection(ui, state, false);
-    }
-}
-
-fn install_patch_pack_local(state: &State) {
-    let s = state.borrow();
-    if let Some(request) = s
-        .launcher
-        .as_ref()
-        .and_then(|launcher| launcher.community_patch_request(&s.paths, &s.updater))
-    {
-        patch_pack::install_local(&request);
-    }
+/// The home refresh read the data pack the new client loads, which the Content tab shows too.
+pub fn home_loaded(ui: &App, state: &State) {
+    spawn_patch_detection(ui, state, false);
 }
 
 /// Installs the community patch release of the pack feed as a data pack of the new client off the
@@ -497,20 +453,15 @@ fn feed_patch_release(
     )
 }
 
-/// The patch file changed on disk (the watcher settled): runs the detection again off the UI
-/// thread and updates the home fact and the Content tab.
-pub fn patch_file_changed(ui: &App, state: &State) {
-    log::info(
-        "Community patch",
-        "The patch file changed; checking it again",
-    );
-    install_patch_pack_local(state);
+/// The release the Test channel loads changed: runs the detection again off the UI thread and
+/// updates the home fact and the Content tab.
+pub fn patch_selection_changed(ui: &App, state: &State) {
     spawn_patch_detection(ui, state, false);
 }
 
 /// `with_latest` also looks up the newest release.
 fn spawn_patch_detection(ui: &App, state: &State, with_latest: bool) {
-    let (detector, runtime, enabled, pack_folder, recorded) = {
+    let (detector, runtime, pack_folder, recorded) = {
         let mut s = state.borrow_mut();
         if with_latest {
             s.options.patch_latest = Latest::Checking;
@@ -521,20 +472,25 @@ fn spawn_patch_detection(ui: &App, state: &State, with_latest: bool) {
             s.runtime.clone(),
             s.launcher
                 .as_ref()
-                .is_some_and(|launcher| launcher.community_patch_wanted()),
-            s.launcher
-                .as_ref()
                 .and_then(|launcher| launcher.patch_pack_folder(&s.paths)),
             s.launcher
                 .as_ref()
                 .and_then(|launcher| launcher.community_patch_recorded(&s.paths)),
         )
     };
+    // Without a new client there is no pack to repair.
+    let wanted = {
+        let s = state.borrow();
+        pack_folder.is_some()
+            && s.launcher
+                .as_ref()
+                .is_some_and(|launcher| launcher.community_patch_wanted())
+    };
     let detect = {
         let detector = detector.clone();
         runtime.spawn(async move {
             let result = detector.detect(pack_folder.as_deref(), recorded).await;
-            (result, enabled)
+            (result, wanted)
         })
     };
     let (weak, shared) = (ui.as_weak(), state.clone());
@@ -547,7 +503,7 @@ fn spawn_patch_detection(ui: &App, state: &State, with_latest: bool) {
         s.options.patch_page = s.options.patch.release_page(&result.status);
         s.options.patch_status = Some(result.status.clone());
         s.options.patch_enabled = enabled;
-        apply_patch(&ui, &mut s, &result.status, enabled);
+        apply_patch(&ui, &mut s, &result.status);
         apply_content(&ui, &s);
         drop(s);
         spawn_patch_pack_install(&shared);

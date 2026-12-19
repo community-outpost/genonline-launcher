@@ -33,7 +33,6 @@ use genonline_launcher::{
     game::{
         detect::{self, SystemSources},
         launch, layout, legacy_cleanup, patch_pack,
-        patch_watch::PatchWatcher,
         paths::AppPaths,
     },
     launcher::{
@@ -177,9 +176,8 @@ pub(super) fn spawn_home_refresh(ui: &App, state: &State) {
     let _ = slint::spawn_local(async move {
         let Ok(home) = handle.await else { return };
         let Some(ui) = weak.upgrade() else { return };
-        let (patch, enabled) = (home.patch.clone(), home.patch_enabled);
         apply_home(&ui, &mut state.borrow_mut(), home);
-        options_ui::home_loaded(&ui, &state, patch, enabled);
+        options_ui::home_loaded(&ui, &state);
         spawn_client_update_check(&ui, &state);
     });
 }
@@ -476,7 +474,6 @@ pub(crate) fn enter_launcher(ui: &App, state: &State) {
     spawn_feed_check(ui, state);
     // The home's anti-cheat row needs the service state too (the same check Options runs).
     spawn_eac_inspect(ui, state);
-    restart_patch_watcher(ui, state);
     options_ui::spawn_patch_pack_install(state);
     super::workbench_ui::show_playset(ui, state);
     super::workbench_ui::spawn_sync(ui, state, false);
@@ -601,42 +598,6 @@ pub(crate) fn enter_launcher(ui: &App, state: &State) {
             }
         }
     });
-}
-
-/// Stops the running Community Patch watcher (if any) and starts one for the current patch
-/// location. Every file event invalidates the detector's cache at once. 650 ms after the last
-/// event the detection runs again off the UI thread and the home fact and the Content tab are
-/// updated.
-pub(super) fn restart_patch_watcher(ui: &App, state: &State) {
-    // Drop the old watcher first: its thread and the UI task below end with it.
-    state.borrow_mut().patch_watcher = None;
-    let detector = state.borrow().options.patch_detector();
-    let (events, mut settled) = tokio::sync::mpsc::unbounded_channel::<()>();
-    let invalidate = detector.clone();
-    let started = PatchWatcher::start(
-        detector.patch_file(),
-        move || invalidate.invalidate(),
-        move || {
-            let _ = events.send(());
-        },
-    );
-    match started {
-        Ok(watcher) => {
-            state.borrow_mut().patch_watcher = Some(watcher);
-            let (weak, shared) = (ui.as_weak(), state.clone());
-            let _ = slint::spawn_local(async move {
-                // Ends when the watcher (and with it the sender) is dropped.
-                while settled.recv().await.is_some() {
-                    let Some(ui) = weak.upgrade() else { return };
-                    options_ui::patch_file_changed(&ui, &shared);
-                }
-            });
-        }
-        Err(error) => log::warning(
-            "Community patch",
-            &format!("The patch file cannot be watched: {error}"),
-        ),
-    }
 }
 
 pub(super) fn enter_game_stage(shared: &mut Shared) {

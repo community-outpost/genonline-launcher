@@ -77,6 +77,11 @@ pub fn picked_release(cache: &Path, channel: Channel) -> Option<String> {
     read_record(&pick_record(cache)).remove(channel_key(channel))
 }
 
+/// The release `channel` loads: the player's pick, else the one its feed installed last.
+pub fn recorded_release(cache: &Path, channel: Channel) -> Option<String> {
+    picked_release(cache, channel).or_else(|| channel_release(cache, channel))
+}
+
 /// Picks `release` for `channel`, or goes back to the feed's release with `None`.
 pub fn pick_release(cache: &Path, channel: Channel, release: Option<&str>) -> std::io::Result<()> {
     let mut all = read_record(&pick_record(cache));

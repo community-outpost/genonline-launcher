@@ -392,11 +392,7 @@ fn run() -> Result<(), String> {
     });
     let self_update = selfupdate_ui::SelfUpdateState::new(&paths, &updater);
     let table: Arc<dyn ProcessTable> = Arc::new(SystemProcessTable);
-    let patch = Arc::new(PatchDetector::new(
-        &updater,
-        paths.documents_data(),
-        paths.community_patch_cache(),
-    ));
+    let patch = Arc::new(PatchDetector::new(&updater, paths.community_patch_cache()));
     let start_in_launcher = session.stage == Stage::Launcher;
     let state: State = Rc::new(RefCell::new(Shared {
         paths,
@@ -433,7 +429,6 @@ fn run() -> Result<(), String> {
         ask_offline: cli.play,
         compat_then_play: false,
         patch_fetching: false,
-        patch_watcher: None,
         open_watch: launch::OpenStateWatch::default(),
         starting: None,
         stop_asked: None,

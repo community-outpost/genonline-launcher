@@ -2,10 +2,8 @@ use super::client_folder::{installed_client, repair_view};
 use crate::{
     anticheat,
     game::{
-        detect::Game,
-        launch,
-        paths::AppPaths,
-        version::{self, PatchStatus},
+        detect::Game, launch, patch::PatchDetector, patch_pack, paths::AppPaths,
+        version::PatchStatus,
     },
     platform::{
         anticheat_runtime::{AntiCheatRuntime, ProtectedStart},
@@ -23,8 +21,7 @@ pub struct Home {
     /// The release the channel's install record names, the pointer's name for the release.
     pub channel_release: Option<String>,
     pub patch: PatchStatus,
-    /// Whether the Documents patch file counts, which only the old client loads: a patch that does
-    /// not count never recommends a repair.
+    /// Whether a missing patch asks for a repair, which the data pack check of `patch_pack_repair` does for the new client.
     pub patch_enabled: bool,
     /// The community patch data pack the active profile loads was installed before and is
     /// missing or damaged now (`patch_pack::needs_repair`), which the home refresh fills in.
@@ -70,12 +67,6 @@ pub fn gather_home(
     use_test_client: bool,
     new_client: bool,
 ) -> Home {
-    let facts = version::gather_facts(
-        game_dir,
-        paths.documents_data(),
-        updater,
-        &paths.community_patch_cache(),
-    );
     // Only client.json records a choice: Options saves it there for every game and channel, also
     // while the channel has no client installed yet.
     let configured: Option<String> = paths
@@ -96,6 +87,13 @@ pub fn gather_home(
     let client = new_client
         .then(|| installed_client(paths, game, game_dir, channel))
         .flatten();
+    let cache = paths.community_patch_cache();
+    let patch = PatchDetector::new(updater, cache.clone()).detect_blocking(
+        client
+            .as_deref()
+            .map(|folder| folder.parent().unwrap_or(folder)),
+        patch_pack::recorded_release(&cache, channel),
+    );
     let anticheat_dir = client.clone().unwrap_or_else(|| game_dir.to_path_buf());
     // The new client shows the provider of client.json because Play picks its exe from it.
     let provider = if client.is_some() {
@@ -147,11 +145,9 @@ pub fn gather_home(
     Home {
         client_release,
         channel_release,
-        patch: facts.patch,
-        // The new client loads the patch from its own data packs (`data.include`), never the
-        // file in Documents, so that file's state asks for no repair there.
-        // Matches `LauncherState::documents_patch_checked`, which `new_client` already decided.
-        patch_enabled: !new_client,
+        patch: patch.status,
+        // The patch is a data pack of the new client, so `patch_pack_repair` asks for the repair.
+        patch_enabled: false,
         patch_pack_repair: false,
         anticheat_provider: provider,
         anticheat_available: available,
@@ -205,7 +201,7 @@ mod tests {
         let home = gather_home(&paths, &updater(), Game::ZeroHour, game.path(), false, true);
         assert_eq!(home.client_release, None);
         assert_eq!(home.patch, PatchStatus::Missing);
-        // The new client does not read the legacy patch file: its absence asks for no repair.
+        // A missing pack asks for no repair here, `patch_pack_repair` does that.
         assert!(!home.patch_enabled);
         assert!(!version::community_patch_repair_recommended(
             &home.patch,

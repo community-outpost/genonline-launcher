@@ -15,7 +15,6 @@ pub mod legacy_cleanup;
 pub mod legacy_player;
 pub mod patch;
 pub mod patch_pack;
-pub mod patch_watch;
 pub mod paths;
 pub mod plugin_folder;
 pub mod profiles;

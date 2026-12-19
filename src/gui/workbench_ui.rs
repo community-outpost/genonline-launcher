@@ -326,7 +326,7 @@ pub fn pick_patch(ui: &App, state: &State, index: i32) {
         Err(error) => log::warning(AREA, &format!("Could not save the patch release: {error}")),
     }
     show_patch_releases(ui, state);
-    crate::gui::options_ui::patch_file_changed(ui, state);
+    crate::gui::options_ui::patch_selection_changed(ui, state);
 }
 
 /// Lists the store items again, which the page shows once they arrive. A listing that fails

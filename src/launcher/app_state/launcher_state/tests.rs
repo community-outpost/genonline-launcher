@@ -28,25 +28,6 @@ fn loading_the_launcher_leaves_no_generalsonlinedata_folder() {
 }
 
 #[test]
-fn the_documents_patch_asks_for_a_repair_only_without_a_new_client() {
-    let game = game();
-    let scratch = tempfile::tempdir().unwrap();
-    let paths = AppPaths::with_data_dir(scratch.path());
-    let mut state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
-    state.delivery = true;
-    state.game = Game::ZeroHour;
-    // Live without a new client: the switch decides.
-    assert!(state.documents_patch_checked(true));
-    assert!(!state.documents_patch_checked(false));
-    // The new client loads the patch from its own data packs, so the Documents file never counts.
-    state.set_use_test_client(&paths, true).unwrap();
-    assert!(!state.documents_patch_checked(true));
-    state.set_use_test_client(&paths, false).unwrap();
-    state.new_on_live = vec![Game::ZeroHour];
-    assert!(!state.documents_patch_checked(true));
-}
-
-#[test]
 fn launcher_state_creates_files_and_resolves_options() {
     let game = game();
     let scratch = tempfile::tempdir().unwrap();

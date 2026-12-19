@@ -54,8 +54,6 @@ flate2 = "1"
 tar = { version = "0.4", default-features = false }
 arboard = { version = "3.7.0", default-features = false }
 unicode-segmentation = "1.13.3"
-# The Community Patch file watcher uses a closure handler, so it needs no extra channel crate.
-notify = { version = "9", default-features = false }
 # canonicalize without the verbatim `\\?\` prefix of Windows wherever the plain path means the same.
 dunce = "1"
 minisign-verify = "0.3"
@@ -117,8 +115,6 @@ windows-sys = { version = "0.101", features = [
 [target.'cfg(target_os = "macos")'.dependencies]
 # libproc lists the processes and kqueue waits for one (src/platform/processes/libproc.rs).
 libc = "0.2"
-# FSEvents, the macOS backend of notify, is one of its default features.
-notify = { version = "9", default-features = false, features = ["macos_fsevent"] }
 # The Info.plist of a client program (src/platform/exemeta/bundle_info.rs) and the list of the
 # display modes (src/platform/display/core_graphics.rs).
 objc2-core-foundation = { version = "0.3", default-features = false, features = [

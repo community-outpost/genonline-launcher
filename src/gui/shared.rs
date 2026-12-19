@@ -10,7 +10,6 @@ use genonline_launcher::{
     delivery,
     game::{
         launch::{self, ProcessTable},
-        patch_watch::PatchWatcher,
         paths::AppPaths,
     },
     launcher::{
@@ -100,9 +99,6 @@ pub(crate) struct Shared {
     pub(crate) compat_then_play: bool,
     /// Live Play is fetching the community patch, and starts the game when it is in place.
     pub(crate) patch_fetching: bool,
-    /// Watches the Community Patch file and is restarted whenever the launcher is entered
-    /// for a (possibly different) game folder and documents path.
-    pub(crate) patch_watcher: Option<PatchWatcher>,
     /// How long the game-running state has lasted (for the 10 s warning).
     pub(crate) open_watch: launch::OpenStateWatch,
     /// Launcher self-update: the release check and the update notice on the home.

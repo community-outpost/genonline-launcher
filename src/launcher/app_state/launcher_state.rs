@@ -184,9 +184,7 @@ impl LauncherState {
 
     /// The community patch release the channel's pack feed installed last.
     pub fn community_patch_recorded(&self, paths: &AppPaths) -> Option<String> {
-        let cache = paths.community_patch_cache();
-        patch_pack::picked_release(&cache, self.delivery_channel())
-            .or_else(|| patch_pack::channel_release(&cache, self.delivery_channel()))
+        patch_pack::recorded_release(&paths.community_patch_cache(), self.delivery_channel())
     }
 
     /// The executable of the client Play runs, which without a client is the new client's name in the retail folder, so a check reports it missing.
@@ -215,12 +213,6 @@ impl LauncherState {
     /// while the channel follows the new feed.
     pub fn new_client_allowed(&self) -> bool {
         !self.delivery || self.follows_new_client()
-    }
-
-    /// The Community Patch file in Documents asks for a repair only when the switch is on and no
-    /// new client plays, because the new client loads the patch from its own data packs.
-    pub fn documents_patch_checked(&self, switch: bool) -> bool {
-        switch && !self.new_client_allowed()
     }
 
     /// The folder of the client Play runs, so each client's Easy Anti-Cheat is looked at and repaired in its own folder.
