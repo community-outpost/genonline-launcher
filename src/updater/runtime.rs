@@ -328,7 +328,32 @@ pub fn install_staged(
         Ok(package) => package,
         Err(error) => return RuntimeReport::not_run(error.to_string()),
     };
-    let installer = staged_path(staging, &package.file_name);
+    run_installer(
+        staging,
+        &staged_path(staging, &package.file_name),
+        action,
+        runner,
+        |locked| {
+            locked.seek(SeekFrom::Start(0))?;
+            verify_reader(&package, locked)
+        },
+    )
+}
+
+/// The setup that follows a repair that failed because it found nothing to repair.
+fn fallback(action: RuntimeAction) -> Option<RuntimeAction> {
+    (action == RuntimeAction::Repair).then_some(RuntimeAction::Install)
+}
+
+/// Opens the staged `installer` locked, runs `check` on it and starts it. A repair that fails is followed by an install, unless another setup is running.
+fn run_installer(
+    staging: &Path,
+    installer: &Path,
+    action: RuntimeAction,
+    runner: &dyn RuntimeRunner,
+    check: impl FnOnce(&mut File) -> Result<(), UpdateError>,
+) -> RuntimeReport {
+    let installer = installer.to_path_buf();
     if let Err(error) = validate_location(staging, &installer) {
         log::warning(AREA, &format!("Runtime installer refused: {error}"));
         return RuntimeReport::not_run(error.to_string());
@@ -343,20 +368,37 @@ pub fn install_staged(
             ));
         }
     };
-    let verified = locked
-        .seek(SeekFrom::Start(0))
-        .map_err(UpdateError::Io)
-        .and_then(|_| verify_reader(&package, &mut locked));
-    if let Err(error) = verified {
+    if let Err(error) = check(&mut locked) {
         log::warning(AREA, &format!("Runtime installer refused: {error}"));
         return RuntimeReport::not_run(error.to_string());
     }
     let working_dir = installer.parent().unwrap_or(staging);
+    let mut report = run_once(&installer, action, working_dir, runner);
+    if let (Some(next), RuntimeOutcome::Failed(code)) = (fallback(action), report.outcome)
+        && !report.did_not_run()
+        && code != crate::platform::vcruntime::ANOTHER_INSTALL_RUNNING
+    {
+        log::info(
+            AREA,
+            "The repair failed, so the runtime is installed instead",
+        );
+        report = run_once(&installer, next, working_dir, runner);
+    }
+    drop(locked);
+    report
+}
+
+fn run_once(
+    installer: &Path,
+    action: RuntimeAction,
+    working_dir: &Path,
+    runner: &dyn RuntimeRunner,
+) -> RuntimeReport {
     log::info(
         AREA,
         &format!("Running the runtime installer ({})", action.as_str()),
     );
-    let report = match runner.run(&installer, &action.arguments(), working_dir) {
+    match runner.run(installer, &action.arguments(), working_dir) {
         Ok(code) => {
             log::info(AREA, &format!("The runtime installer exited with {code}"));
             RuntimeReport::from_outcome(RuntimeOutcome::from_exit_code(code))
@@ -367,9 +409,7 @@ pub fn install_staged(
                 "The runtime installer could not be started: {error}"
             ))
         }
-    };
-    drop(locked);
-    report
+    }
 }
 
 #[cfg(test)]
@@ -760,5 +800,92 @@ mod tests {
         let staging = dir.path().join("Updates").join("x");
         fs::create_dir_all(&staging).unwrap();
         assert!(validate_location(&staging, &outside).is_err());
+    }
+
+    /// Answers each run with the next scripted exit code.
+    struct Sequence(Mutex<Vec<i32>>, Mutex<Vec<Vec<String>>>);
+
+    impl Sequence {
+        fn of(codes: &[i32]) -> Self {
+            Self(
+                Mutex::new(codes.iter().rev().copied().collect()),
+                Mutex::default(),
+            )
+        }
+
+        fn arguments(&self) -> Vec<Vec<String>> {
+            self.1.lock().unwrap().clone()
+        }
+    }
+
+    impl RuntimeRunner for Sequence {
+        fn run(&self, _installer: &Path, args: &[&str], _working_dir: &Path) -> io::Result<i32> {
+            self.1
+                .lock()
+                .unwrap()
+                .push(args.iter().map(|a| (*a).to_owned()).collect());
+            Ok(self.0.lock().unwrap().pop().unwrap())
+        }
+    }
+
+    #[test]
+    fn a_repair_reports_each_exit_code_of_the_installer() {
+        for (code, outcome) in [
+            (0, RuntimeOutcome::Installed),
+            (1638, RuntimeOutcome::Installed),
+            (3010, RuntimeOutcome::RestartRequired),
+            (1641, RuntimeOutcome::RestartRequired),
+        ] {
+            let (_dir, staging) = staged(CONTENT);
+            let runner = Sequence::of(&[code]);
+            let report = install_staged(
+                &staging,
+                &runtime_for(CONTENT),
+                RuntimeAction::Repair,
+                &runner,
+            );
+            assert_eq!(report, RuntimeReport::from_outcome(outcome), "{code}");
+            assert_eq!(runner.arguments(), [["/repair", "/quiet", "/norestart"]]);
+        }
+    }
+
+    #[test]
+    fn a_failed_repair_is_followed_by_an_install_unless_another_setup_runs() {
+        let (_dir, staging) = staged(CONTENT);
+        let runner = Sequence::of(&[1605, 0]);
+        let report = install_staged(
+            &staging,
+            &runtime_for(CONTENT),
+            RuntimeAction::Repair,
+            &runner,
+        );
+        assert_eq!(
+            report,
+            RuntimeReport::from_outcome(RuntimeOutcome::Installed)
+        );
+        assert_eq!(
+            runner.arguments(),
+            [
+                ["/repair", "/quiet", "/norestart"],
+                ["/install", "/quiet", "/norestart"]
+            ]
+        );
+        let busy = Sequence::of(&[1618]);
+        let report = install_staged(
+            &staging,
+            &runtime_for(CONTENT),
+            RuntimeAction::Repair,
+            &busy,
+        );
+        assert_eq!(report.outcome, RuntimeOutcome::Failed(1618));
+        assert_eq!(busy.arguments().len(), 1);
+        let install = Sequence::of(&[1603]);
+        install_staged(
+            &staging,
+            &runtime_for(CONTENT),
+            RuntimeAction::Install,
+            &install,
+        );
+        assert_eq!(install.arguments().len(), 1);
     }
 }

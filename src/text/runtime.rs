@@ -42,6 +42,12 @@ pub fn runtime_error_text(error: &UpdateError, language: Language) -> String {
             "The game runtime download was damaged (size or checksum mismatch). Try again."
         )
         .to_owned(),
+        UpdateError::RuntimeNewerThanPackage { installed, package } => tr!(
+            language,
+            "The Visual C++ runtime files are damaged, and the installed version {installed} is newer than the one the launcher carries ({package}). Repair \"Microsoft Visual C++ v14 Redistributable (x86)\" in Windows Settings > Apps, or reinstall it from Microsoft.",
+            installed,
+            package
+        ),
         UpdateError::UacCancelled => tr!(
             language,
             "Administrator permission was declined. The game runtime was not installed."
@@ -332,6 +338,23 @@ mod tests {
             )
             .0
             .contains("Restart Windows")
+        );
+    }
+
+    #[test]
+    fn a_runtime_newer_than_the_package_names_both_versions() {
+        let text = runtime_error_text(
+            &UpdateError::RuntimeNewerThanPackage {
+                installed: "14.51.36247".into(),
+                package: "14.44.35211".into(),
+            },
+            Language::English,
+        );
+        assert!(
+            text.contains("14.51.36247")
+                && text.contains("14.44.35211")
+                && text.contains("Windows Settings"),
+            "{text}"
         );
     }
 }

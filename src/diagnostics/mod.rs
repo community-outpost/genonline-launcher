@@ -16,7 +16,7 @@ use crate::{
     platform::{
         fsutil, log,
         system::{self, GraphicsAdapter},
-        vcruntime::{RuntimeStatus, RuntimeVersion},
+        vcruntime::{RuntimeReading, RuntimeStatus, RuntimeVersion},
     },
     settings::config::UpdaterSettings,
 };
@@ -545,20 +545,72 @@ pub fn run_local_checks(context: &Context, result: &mut DiagnosticsResult) {
         RuntimeVersion::parse(&context.updater.game_runtime.minimum_version).unwrap_or_default();
     result.visual_cpp_runtime = context
         .system
-        .client_runtime(minimum)
-        .map(|status| visual_cpp_check(status, minimum));
+        .client_runtime(minimum, Some(&context.game_dir))
+        .map(|reading| visual_cpp_check(&reading, minimum));
 }
 
-fn visual_cpp_check(status: RuntimeStatus, minimum: RuntimeVersion) -> CheckResult {
-    match status {
+/// Every runtime file with its version, and the registry version as extra information.
+fn runtime_files_text(reading: &RuntimeReading) -> String {
+    let mut parts: Vec<String> = reading
+        .files
+        .iter()
+        .map(|file| {
+            let origin = if file.app_local { " (game folder)" } else { "" };
+            match file.version {
+                Some(version) => format!("{} {version}{origin}", file.name),
+                None => format!("{} missing", file.name),
+            }
+        })
+        .collect();
+    if let Some(version) = reading.registry {
+        parts.push(format!("registry {version}"));
+    }
+    parts.join(", ")
+}
+
+/// The files that are missing or below `minimum`.
+fn stale_files_text(reading: &RuntimeReading, minimum: RuntimeVersion) -> String {
+    reading
+        .files
+        .iter()
+        .filter(|file| file.version.is_none_or(|version| version < minimum))
+        .map(|file| match file.version {
+            Some(version) => format!("{} {version}", file.name),
+            None => format!("{} missing", file.name),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn visual_cpp_check(reading: &RuntimeReading, minimum: RuntimeVersion) -> CheckResult {
+    let details = runtime_files_text(reading);
+    let suffix = if details.is_empty() {
+        String::new()
+    } else {
+        format!(" [{details}]")
+    };
+    let registry_ok = reading.registry.is_some_and(|version| version >= minimum);
+    match reading.status {
         RuntimeStatus::Present { version } => CheckResult::passed(format!(
-            "Visual C++ 2015\u{2013}2022 x86 installed ({version})"
+            "Visual C++ 2015\u{2013}2022 x86 installed ({version}){suffix}"
+        )),
+        RuntimeStatus::Outdated { .. } if registry_ok => CheckResult::failed(format!(
+            "The Visual C++ runtime files are older than the registry says: {} (required {minimum}){suffix}. \
+             Repair or reinstall the Visual C++ 2015\u{2013}2022 x86 redistributable.",
+            stale_files_text(reading, minimum)
         )),
         RuntimeStatus::Outdated { version } => CheckResult::warning(format!(
             "Visual C++ 2015\u{2013}2022 x86 {version} is older than the required {minimum}; \
-             install it in Options > Troubleshooting"
+             install it in Options > Troubleshooting{suffix}"
         )),
-        RuntimeStatus::Missing => CheckResult::failed("Visual C++ 2015\u{2013}2022 x86 is missing"),
+        RuntimeStatus::Missing if registry_ok => CheckResult::failed(format!(
+            "The Visual C++ runtime files are missing although the registry lists the runtime: {}{suffix}. \
+             Repair or reinstall the Visual C++ 2015\u{2013}2022 x86 redistributable.",
+            stale_files_text(reading, minimum)
+        )),
+        RuntimeStatus::Missing => CheckResult::failed(format!(
+            "Visual C++ 2015\u{2013}2022 x86 is missing{suffix}"
+        )),
     }
 }
 
@@ -867,6 +919,89 @@ mod tests {
         assert!(
             detail.contains("14.30.30704") && detail.contains("14.44.35211"),
             "{detail}"
+        );
+    }
+
+    type FileVersions<'a> = &'a [(&'static str, Option<(u32, u32, u32)>)];
+
+    fn reading(status: RuntimeStatus, files: FileVersions) -> RuntimeReading {
+        RuntimeReading {
+            status,
+            files: files
+                .iter()
+                .map(|(name, version)| crate::platform::vcruntime::RuntimeFile {
+                    name,
+                    version: version.map(|(a, b, c)| RuntimeVersion::new(a, b, c)),
+                    app_local: false,
+                })
+                .collect(),
+            registry: Some(RuntimeVersion::new(14, 51, 36247)),
+        }
+    }
+
+    #[test]
+    fn old_runtime_files_fail_even_when_the_registry_is_newer() {
+        let minimum = RuntimeVersion::new(14, 44, 35211);
+        let old = RuntimeVersion::new(14, 0, 24215);
+        let check = visual_cpp_check(
+            &reading(
+                RuntimeStatus::Outdated { version: old },
+                &[
+                    ("msvcp140.dll", Some((14, 0, 24215))),
+                    ("vcruntime140.dll", Some((14, 51, 36247))),
+                ],
+            ),
+            minimum,
+        );
+        assert_eq!(check.status, CheckStatus::Failed);
+        let detail = &check.detail;
+        assert!(
+            detail.contains("older than the registry says: msvcp140.dll 14.0.24215")
+                && detail.contains("vcruntime140.dll 14.51.36247")
+                && detail.contains("registry 14.51.36247")
+                && detail.contains("Repair or reinstall"),
+            "{detail}"
+        );
+    }
+
+    #[test]
+    fn a_missing_runtime_file_fails_with_its_name() {
+        let check = visual_cpp_check(
+            &reading(
+                RuntimeStatus::Missing,
+                &[
+                    ("msvcp140.dll", Some((14, 51, 36247))),
+                    ("vcruntime140.dll", None),
+                ],
+            ),
+            RuntimeVersion::new(14, 44, 35211),
+        );
+        assert_eq!(check.status, CheckStatus::Failed);
+        assert!(
+            check.detail.contains("vcruntime140.dll missing"),
+            "{}",
+            check.detail
+        );
+    }
+
+    #[test]
+    fn current_runtime_files_pass_and_are_listed() {
+        let version = RuntimeVersion::new(14, 51, 36247);
+        let check = visual_cpp_check(
+            &reading(
+                RuntimeStatus::Present { version },
+                &[
+                    ("msvcp140.dll", Some((14, 51, 36247))),
+                    ("vcruntime140.dll", Some((14, 51, 36247))),
+                ],
+            ),
+            RuntimeVersion::new(14, 44, 35211),
+        );
+        assert_eq!(check.status, CheckStatus::Passed);
+        assert!(
+            check.detail.contains("msvcp140.dll 14.51.36247"),
+            "{}",
+            check.detail
         );
     }
 

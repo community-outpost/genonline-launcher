@@ -4,8 +4,9 @@ use crate::platform::{
     client_runtime::ClientRuntime,
     profile::{self, Profile},
     registry::{self, Hive, View},
-    vcruntime::{RuntimeStatus, RuntimeVersion},
+    vcruntime::{RuntimeReading, RuntimeVersion},
 };
+use std::path::Path;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GraphicsAdapter {
@@ -41,7 +42,11 @@ pub trait SystemInfo: Send + Sync {
     fn ram_amount(&self) -> String;
     fn graphics_adapters(&self) -> Vec<GraphicsAdapter>;
     /// The runtime the client needs, through the profile's `ClientRuntime`. `None`: the client needs none here.
-    fn client_runtime(&self, minimum: RuntimeVersion) -> Option<RuntimeStatus>;
+    fn client_runtime(
+        &self,
+        minimum: RuntimeVersion,
+        game_dir: Option<&Path>,
+    ) -> Option<RuntimeReading>;
     fn os_version(&self) -> OsVersion;
 }
 
@@ -96,8 +101,12 @@ impl SystemInfo for SystemMachine {
         adapters
     }
 
-    fn client_runtime(&self, minimum: RuntimeVersion) -> Option<RuntimeStatus> {
-        profile::Active::client_runtime().status(minimum)
+    fn client_runtime(
+        &self,
+        minimum: RuntimeVersion,
+        game_dir: Option<&Path>,
+    ) -> Option<RuntimeReading> {
+        profile::Active::client_runtime().reading(minimum, game_dir)
     }
 
     fn os_version(&self) -> OsVersion {
@@ -375,16 +384,26 @@ impl SystemInfo for FakeSystem {
         }]
     }
 
-    fn client_runtime(&self, minimum: RuntimeVersion) -> Option<RuntimeStatus> {
+    fn client_runtime(
+        &self,
+        minimum: RuntimeVersion,
+        _game_dir: Option<&Path>,
+    ) -> Option<RuntimeReading> {
         if !self.runtime_needed {
             return None;
         }
-        Some(match (self.vc, self.vc_version) {
+        use crate::platform::vcruntime::RuntimeStatus;
+        let status = match (self.vc, self.vc_version) {
             (false, _) => RuntimeStatus::Missing,
             (true, Some(version)) if version < minimum => RuntimeStatus::Outdated { version },
             (true, version) => RuntimeStatus::Present {
                 version: version.unwrap_or(minimum),
             },
+        };
+        Some(RuntimeReading {
+            status,
+            files: Vec::new(),
+            registry: None,
         })
     }
 
@@ -417,7 +436,7 @@ mod tests {
         println!("GPU: {:?}", system.graphics_adapters());
         println!(
             "Client runtime: {:?}",
-            system.client_runtime(RuntimeVersion::new(14, 51, 36247))
+            system.client_runtime(RuntimeVersion::new(14, 51, 36247), None)
         );
         println!("OS: {}", system.os_version().version_string());
         assert!(system.os_version().at_least_windows_10());

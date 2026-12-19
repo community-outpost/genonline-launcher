@@ -1726,6 +1726,10 @@ msgid "The game runtime download was damaged (size or checksum mismatch). Try ag
 msgstr "تنزيل بيئة تشغيل اللعبة تالف (عدم تطابق الحجم أو المجموع الاختباري). حاول مجددًا."
 
 #: src/text/runtime.rs
+msgid "The Visual C++ runtime files are damaged, and the installed version {installed} is newer than the one the launcher carries ({package}). Repair \"Microsoft Visual C++ v14 Redistributable (x86)\" in Windows Settings > Apps, or reinstall it from Microsoft."
+msgstr "ملفات بيئة تشغيل Visual C++ تالفة، والإصدار المثبّت {installed} أحدث من الذي يحمله المشغّل ({package}). أصلح \"Microsoft Visual C++ v14 Redistributable (x86)\" من إعدادات Windows > التطبيقات، أو أعد تثبيته من Microsoft."
+
+#: src/text/runtime.rs
 msgid "The launcher is still getting ready. Try again in a moment."
 msgstr "لا يزال المشغّل قيد التجهيز. حاول مجددًا بعد لحظة."
 

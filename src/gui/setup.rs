@@ -334,7 +334,7 @@ pub(super) fn read_setup_ui(ui: &App, session: &mut Session) {
 /// Windows Firewall rules exist. It makes a few registry reads and `netsh` queries and is read-only.
 /// A `--data-dir` sandbox never changes the firewall, so it never lists the rules.
 pub(super) fn enter_ready_stage(shared: &mut Shared) {
-    let status = vcruntime::detect_system(&shared.updater.game_runtime.minimum_version);
+    let status = vcruntime::detect_system(&shared.updater.game_runtime.minimum_version, None);
     shared.session.runtime_installed = status.map(|status| !status.needs_install());
     shared.session.firewall_ready = shared.paths.override_root().is_some()
         || genonline_launcher::platform::firewall::all_rules_exist(

@@ -127,6 +127,12 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
+    /// The folder of the client exe Play runs, where the system looks for its own runtime files first.
+    pub(crate) fn client_dir(&self) -> Option<std::path::PathBuf> {
+        let exe = self.launcher.as_ref()?.play_client_exe(&self.paths);
+        exe.parent().map(std::path::Path::to_path_buf)
+    }
+
     /// The statistics of the channel the launcher plays: Test's own when the configuration has
     /// them, else Live's.
     pub(crate) fn channel_stats(&self) -> Option<Arc<StatsClient>> {

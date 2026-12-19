@@ -65,6 +65,11 @@ pub enum UpdateError {
     Download(String),
     /// Length or SHA-256 of the downloaded package does not match the manifest.
     Verification(String),
+    /// The Visual C++ runtime files are damaged and the registry lists a newer runtime than the pinned package, which cannot repair them.
+    RuntimeNewerThanPackage {
+        installed: String,
+        package: String,
+    },
     /// The archive contains an entry that would leave its folder, a link, or a duplicate.
     UnsafeArchive(String),
     /// A destination is outside its root or passes through a file-system link.
@@ -122,6 +127,10 @@ impl std::fmt::Display for UpdateError {
                 "The update package could not be downloaded from any configured asset source ({detail})"
             ),
             Self::Verification(detail) => write!(f, "{detail}"),
+            Self::RuntimeNewerThanPackage { installed, package } => write!(
+                f,
+                "The installed Visual C++ runtime {installed} is newer than the package {package} and its files are damaged"
+            ),
             Self::UnsafeArchive(detail) => {
                 write!(f, "The update archive contains an unsafe path: {detail}")
             }

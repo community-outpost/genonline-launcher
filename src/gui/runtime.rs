@@ -49,14 +49,16 @@ pub(super) fn show_troubleshooting(ui: &App) {
 }
 
 pub(super) fn spawn_runtime_check(ui: &App, state: &State) {
-    let (minimum, runtime) = {
+    let (minimum, runtime, client_dir) = {
         let s = state.borrow();
         (
             s.updater.game_runtime.minimum_version.clone(),
             s.runtime.clone(),
+            s.client_dir(),
         )
     };
-    let handle = runtime.spawn_blocking(move || vcruntime::detect_system(&minimum));
+    let handle =
+        runtime.spawn_blocking(move || vcruntime::detect_system(&minimum, client_dir.as_deref()));
     let (weak, state) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
         let Ok(status) = handle.await else { return };
@@ -91,7 +93,7 @@ fn apply_runtime_status(ui: &App, state: &State, status: RuntimeStatus) {
 /// permission once for the helper that runs it. Only reachable from a user click.
 pub(super) fn spawn_runtime_install(ui: &App, state: &State, action: RuntimeAction) {
     let cancel = Cancel::new();
-    let (settings, temp_root, data_dir, table, runtime) = {
+    let (settings, temp_root, data_dir, table, runtime, client_dir) = {
         let mut s = state.borrow_mut();
         s.update_cancel = Some(cancel.clone());
         s.runtime_message = None;
@@ -101,6 +103,7 @@ pub(super) fn spawn_runtime_install(ui: &App, state: &State, action: RuntimeActi
             s.paths.override_root().map(PathBuf::from),
             s.table.clone(),
             s.runtime.clone(),
+            s.client_dir(),
         )
     };
     let (sender, mut receiver) = tokio::sync::watch::channel(None::<Progress>);
@@ -108,7 +111,23 @@ pub(super) fn spawn_runtime_install(ui: &App, state: &State, action: RuntimeActi
         if launch::is_game_running(table.as_ref()) {
             return Err(UpdateError::GameRunning);
         }
-        let package = RuntimePackage::from_settings(&settings.game_runtime.for_this_system())?;
+        let pin = settings.game_runtime.for_this_system();
+        let package = RuntimePackage::from_settings(&pin)?;
+        let minimum = settings.game_runtime.minimum_version.clone();
+        let reading = tokio::task::spawn_blocking(move || {
+            vcruntime::read_system(&minimum, client_dir.as_deref())
+        })
+        .await
+        .map_err(|e| UpdateError::Io(std::io::Error::other(e)))?;
+        let action = match vcruntime::plan_fix(action, reading.as_ref(), pin.package_version()) {
+            vcruntime::RuntimeFix::Run(planned) => planned,
+            vcruntime::RuntimeFix::NewerThanPackage { installed, package } => {
+                return Err(UpdateError::RuntimeNewerThanPackage {
+                    installed: installed.to_string(),
+                    package: package.to_string(),
+                });
+            }
+        };
         let http = vcdownload::http_client().map_err(|e| UpdateError::Download(e.to_string()))?;
         let current_exe = std::env::current_exe()?;
         let updates_root = temp_root;

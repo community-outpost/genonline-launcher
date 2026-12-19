@@ -1706,6 +1706,10 @@ msgid "The game runtime download was damaged (size or checksum mismatch). Try ag
 msgstr "Der Download der Spiel-Laufzeit war beschädigt (Größe oder Prüfsumme falsch). Versuche es erneut."
 
 #: src/text/runtime.rs
+msgid "The Visual C++ runtime files are damaged, and the installed version {installed} is newer than the one the launcher carries ({package}). Repair \"Microsoft Visual C++ v14 Redistributable (x86)\" in Windows Settings > Apps, or reinstall it from Microsoft."
+msgstr "Die Dateien der Visual-C++-Laufzeit sind beschädigt, und die installierte Version {installed} ist neuer als die des Launchers ({package}). Repariere „Microsoft Visual C++ v14 Redistributable (x86)“ unter Windows-Einstellungen > Apps oder installiere es erneut von Microsoft."
+
+#: src/text/runtime.rs
 msgid "The launcher is still getting ready. Try again in a moment."
 msgstr "Der Launcher ist noch nicht bereit. Versuche es gleich erneut."
 

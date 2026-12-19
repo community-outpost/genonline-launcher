@@ -1,12 +1,17 @@
 //! The client runs on what the system already has.
 
 use super::ClientRuntime;
-use crate::platform::vcruntime::{RuntimeStatus, RuntimeVersion};
+use crate::platform::vcruntime::{RuntimeReading, RuntimeVersion};
+use std::path::Path;
 
 pub struct NullClientRuntime;
 
 impl ClientRuntime for NullClientRuntime {
-    fn status(&self, _minimum: RuntimeVersion) -> Option<RuntimeStatus> {
+    fn reading(
+        &self,
+        _minimum: RuntimeVersion,
+        _game_dir: Option<&Path>,
+    ) -> Option<RuntimeReading> {
         None
     }
 }
@@ -18,7 +23,7 @@ mod tests {
     #[test]
     fn a_system_without_a_runtime_has_nothing_to_check() {
         assert_eq!(
-            NullClientRuntime.status(RuntimeVersion::new(14, 44, 35211)),
+            NullClientRuntime.reading(RuntimeVersion::new(14, 44, 35211), None),
             None
         );
     }

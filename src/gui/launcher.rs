@@ -518,20 +518,24 @@ pub(crate) fn enter_launcher(ui: &App, state: &State) {
     reconcile_now(ui, state, reconcile::Trigger::LauncherStart);
     spawn_notes_feed(ui, state);
     // First process check, then the page starts: it loads the stats unless the game runs.
-    let (monitor, runtime, minimum, page_game) = {
+    let (monitor, runtime, minimum, page_game, client_dir) = {
         let s = state.borrow();
         (
             s.monitor.clone(),
             s.runtime.clone(),
             s.updater.game_runtime.minimum_version.clone(),
             s.launcher.as_ref().map(|launcher| launcher.game),
+            s.client_dir(),
         )
     };
     // The runtime is read with the first process check, so the home knows it from the start
     // (and the previous helper's report below can attach to it).
     let handle = runtime.spawn_blocking(move || {
         let running = monitor.poll_for(page_game).1.running();
-        (running, vcruntime::detect_system(&minimum))
+        (
+            running,
+            vcruntime::detect_system(&minimum, client_dir.as_deref()),
+        )
     });
     let (weak, shared) = (ui.as_weak(), state.clone());
     let _ = slint::spawn_local(async move {
