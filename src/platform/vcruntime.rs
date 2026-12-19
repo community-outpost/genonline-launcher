@@ -8,7 +8,11 @@
 //! the 64-bit registry view. `Installed = 1` with `Major.Minor.Bld` at least the configured
 //! minimum counts as present. A newer runtime is never replaced.
 
-use crate::platform::registry::{self, Hive, View};
+use crate::platform::{
+    client_runtime::ClientRuntime,
+    profile::{self, Profile},
+    registry::{self, Hive, View},
+};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -125,11 +129,10 @@ pub fn detect(registry: &dyn RuntimeRegistry, minimum: RuntimeVersion) -> Runtim
 }
 
 /// An unusable minimum counts as anything installed, so a bad configuration never offers an endless install.
-pub fn detect_system(minimum_version: &str) -> RuntimeStatus {
-    detect(
-        &SystemRegistry,
-        RuntimeVersion::parse(minimum_version).unwrap_or_default(),
-    )
+/// `None`: the client needs no runtime on this system.
+pub fn detect_system(minimum_version: &str) -> Option<RuntimeStatus> {
+    profile::Active::client_runtime()
+        .status(RuntimeVersion::parse(minimum_version).unwrap_or_default())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

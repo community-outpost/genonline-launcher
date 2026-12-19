@@ -57,7 +57,8 @@ pub struct Session {
     /// administrator rights (one prompt).
     pub retire_machine: bool,
     /// The Visual C++ runtime is installed, read when the Ready step opens and counted as missing until then.
-    pub runtime_installed: bool,
+    /// `None`: the client needs no runtime on this system, so the list has no runtime line.
+    pub runtime_installed: Option<bool>,
     /// The fixes found off the UI thread after the Games step ([`find_common_fixes`]), empty until then and on an upgrade.
     pub fixes: CommonFixes,
     /// The client's Windows Firewall rules exist, read when the Ready step opens. Counted as there
@@ -81,7 +82,7 @@ impl Default for Session {
             upgrade: false,
             shortcut_places: true,
             retire_machine: false,
-            runtime_installed: false,
+            runtime_installed: Some(false),
             fixes: CommonFixes::default(),
             firewall_ready: true,
         }
@@ -204,12 +205,13 @@ impl Session {
                 done: false,
             });
         }
-        let runtime = self.runtime_installed;
-        steps.push(ReadyStep {
-            item: ReadyItem::Runtime,
-            admin: !runtime,
-            done: runtime,
-        });
+        if let Some(runtime) = self.runtime_installed {
+            steps.push(ReadyStep {
+                item: ReadyItem::Runtime,
+                admin: !runtime,
+                done: runtime,
+            });
+        }
         if self.anticheat() == AntiCheat::Easy {
             steps.push(ReadyStep {
                 item: ReadyItem::EasyAntiCheat,

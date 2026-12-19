@@ -370,7 +370,8 @@ fn legacy_runtime_ready(ui: &App, state: &State, target: &ReplayTarget) -> bool 
         let package = s.updater.game_runtime.for_this_system().package_version();
         (needed, s.session.language, package)
     };
-    if !vcruntime::detect_system(&needed.to_string()).needs_install() {
+    let runtime = vcruntime::detect_system(&needed.to_string());
+    if !runtime.is_some_and(|status| status.needs_install()) {
         return true;
     }
     let build = target

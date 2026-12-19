@@ -238,7 +238,7 @@ mod tests {
         s.advance().unwrap();
         s.set_anticheat(AntiCheat::GeneralsOnline);
         s.advance().unwrap();
-        s.runtime_installed = true;
+        s.runtime_installed = Some(true);
         let choice = s.choice().unwrap();
         s.fixes = find_common_fixes(
             choice.generals_directory.as_deref(),

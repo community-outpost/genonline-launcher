@@ -1108,7 +1108,7 @@ export component OptionsView inherits Rectangle {
                                 clicked => { root.eac-action(); }
                             }
                         }
-                        DiagLine {
+                        if Diagnostics.runtime-shown: DiagLine {
                             title: @tr("Visual C++ runtime (x86)");
                             detail: Diagnostics.runtime-detail;
                             status: Diagnostics.runtime-status;

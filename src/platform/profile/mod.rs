@@ -11,6 +11,7 @@ mod windows;
 pub use root::Root;
 
 use crate::platform::{
+    client_runtime::{ClientRuntime, NullClientRuntime},
     execute_permission::{ExecutePermission, NullExecutePermission},
     file_drop::{DropHandler, FileDrop, NullFileDrop},
     folder_provider::{FolderProvider, NullFolderProvider},
@@ -21,6 +22,10 @@ use crate::platform::{
 pub trait Profile {
     /// The end of a program's file name after its stem.
     const PROGRAM_SUFFIX: &'static str = "";
+
+    fn client_runtime() -> impl ClientRuntime {
+        NullClientRuntime
+    }
 
     fn execute_permission() -> impl ExecutePermission {
         NullExecutePermission

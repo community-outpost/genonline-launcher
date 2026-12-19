@@ -192,10 +192,9 @@ pub fn build_report(result: &DiagnosticsResult, recent_log: &str, names: &[Strin
         &mut out,
         format!("Compatibility: {}", format_check(&r.compatibility_settings)),
     );
-    line(
-        &mut out,
-        format!("Visual C++:   {}", format_check(&r.visual_cpp_runtime)),
-    );
+    if let Some(runtime) = &r.visual_cpp_runtime {
+        line(&mut out, format!("Visual C++:   {}", format_check(runtime)));
+    }
     if r.geo_success {
         line(
             &mut out,
@@ -455,7 +454,9 @@ mod tests {
             operating_system: ok("Microsoft Windows NT 10.0.26200.0"),
             path_compatibility: ok("Compatible path"),
             compatibility_settings: ok("No harmful settings"),
-            visual_cpp_runtime: CheckResult::failed("Visual C++ 2015\u{2013}2022 x86 is missing"),
+            visual_cpp_runtime: Some(CheckResult::failed(
+                "Visual C++ 2015\u{2013}2022 x86 is missing",
+            )),
             dns_success: true,
             dns_addresses: "104.21.4.5, 172.67.1.2, 2606:4700::6815:405".into(),
             cloudflare_success: true,

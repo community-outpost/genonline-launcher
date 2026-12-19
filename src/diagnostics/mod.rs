@@ -138,7 +138,8 @@ pub struct DiagnosticsResult {
     pub operating_system: CheckResult,
     pub path_compatibility: CheckResult,
     pub compatibility_settings: CheckResult,
-    pub visual_cpp_runtime: CheckResult,
+    /// `None` where the client needs no runtime.
+    pub visual_cpp_runtime: Option<CheckResult>,
 
     pub dns_success: bool,
     pub dns_addresses: String,
@@ -201,7 +202,7 @@ impl Default for DiagnosticsResult {
             operating_system: CheckResult::not_checked(CheckStatus::Failed),
             path_compatibility: CheckResult::not_checked(CheckStatus::Warning),
             compatibility_settings: CheckResult::not_checked(CheckStatus::Warning),
-            visual_cpp_runtime: CheckResult::not_checked(CheckStatus::Failed),
+            visual_cpp_runtime: Some(CheckResult::not_checked(CheckStatus::Failed)),
             dns_success: false,
             dns_addresses: String::new(),
             cloudflare_success: false,
@@ -256,10 +257,10 @@ impl DiagnosticsResult {
             &self.operating_system,
             &self.path_compatibility,
             &self.compatibility_settings,
-            &self.visual_cpp_runtime,
             &self.community_patch,
         ]
-        .iter()
+        .into_iter()
+        .chain(&self.visual_cpp_runtime)
         .filter(|check| check.status != CheckStatus::Passed)
         .count();
         let network = [
@@ -542,7 +543,14 @@ pub fn run_local_checks(context: &Context, result: &mut DiagnosticsResult) {
     };
     let minimum =
         RuntimeVersion::parse(&context.updater.game_runtime.minimum_version).unwrap_or_default();
-    result.visual_cpp_runtime = match context.system.visual_cpp_x86(minimum) {
+    result.visual_cpp_runtime = context
+        .system
+        .client_runtime(minimum)
+        .map(|status| visual_cpp_check(status, minimum));
+}
+
+fn visual_cpp_check(status: RuntimeStatus, minimum: RuntimeVersion) -> CheckResult {
+    match status {
         RuntimeStatus::Present { version } => CheckResult::passed(format!(
             "Visual C++ 2015\u{2013}2022 x86 installed ({version})"
         )),
@@ -551,7 +559,7 @@ pub fn run_local_checks(context: &Context, result: &mut DiagnosticsResult) {
              install it in Options > Troubleshooting"
         )),
         RuntimeStatus::Missing => CheckResult::failed("Visual C++ 2015\u{2013}2022 x86 is missing"),
-    };
+    }
 }
 
 fn check_compatibility_settings(exes: &[PathBuf]) -> CheckResult {
@@ -727,7 +735,9 @@ mod tests {
         );
         assert_eq!(
             r.visual_cpp_runtime,
-            CheckResult::passed("Visual C++ 2015\u{2013}2022 x86 installed (14.44.35211)")
+            Some(CheckResult::passed(
+                "Visual C++ 2015\u{2013}2022 x86 installed (14.44.35211)"
+            ))
         );
         assert_eq!(r.cpu_name, "Test CPU");
         assert_eq!(r.graphics_adapters.len(), 1);
@@ -808,6 +818,7 @@ mod tests {
                 minor: 3,
                 build: 9600,
             },
+            runtime_needed: true,
             vc: false,
             vc_version: None,
         });
@@ -820,8 +831,26 @@ mod tests {
         );
         assert_eq!(
             r.visual_cpp_runtime,
-            CheckResult::failed("Visual C++ 2015\u{2013}2022 x86 is missing")
+            Some(CheckResult::failed(
+                "Visual C++ 2015\u{2013}2022 x86 is missing"
+            ))
         );
+    }
+
+    #[test]
+    fn a_system_without_a_client_runtime_has_no_runtime_check() {
+        let game = tempfile::tempdir().unwrap();
+        let docs = tempfile::tempdir().unwrap();
+        let mut context = context(game.path(), docs.path());
+        context.system = Arc::new(FakeSystem {
+            runtime_needed: false,
+            ..FakeSystem::default()
+        });
+        let mut r = DiagnosticsResult::default();
+
+        run_local_checks(&context, &mut r);
+
+        assert_eq!(r.visual_cpp_runtime, None);
     }
 
     #[test]
@@ -836,8 +865,9 @@ mod tests {
         });
         let mut r = DiagnosticsResult::default();
         run_local_checks(&context, &mut r);
-        assert_eq!(r.visual_cpp_runtime.status, CheckStatus::Warning);
-        let detail = &r.visual_cpp_runtime.detail;
+        let check = r.visual_cpp_runtime.unwrap();
+        assert_eq!(check.status, CheckStatus::Warning);
+        let detail = &check.detail;
         assert!(
             detail.contains("14.30.30704") && detail.contains("14.44.35211"),
             "{detail}"

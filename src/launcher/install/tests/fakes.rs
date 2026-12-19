@@ -434,7 +434,7 @@ pub(super) fn ready(fx: &Fixture, anticheat: AntiCheat, runtime_installed: bool)
         zero_hour: found(&fx.zero_hour, Game::ZeroHour),
         anticheat: Some(anticheat),
         ready: ReadyChoices::default(),
-        runtime_installed,
+        runtime_installed: Some(runtime_installed),
         ..Session::default()
     }
 }
