@@ -31,6 +31,10 @@ pub trait Profile {
     const LIBRARY_SUFFIX: &'static str = "";
     /// The documents of the delivery feed that carry the client of this system.
     const CLIENT_FEED: ClientFeed = ClientFeed::Absent;
+    /// The entry of this system in the launcher release manifest, such as `windows-i686`. `None`
+    /// when the launcher releases carry no launcher for this system, and the launcher does not
+    /// update itself.
+    const LAUNCHER_RELEASE: Option<&'static str> = None;
 
     fn anticheat_runtime() -> impl AntiCheatRuntime {
         NullAntiCheatRuntime

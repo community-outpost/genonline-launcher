@@ -12,6 +12,7 @@
 
 use genonline_launcher::{
     game::paths::AppPaths,
+    platform::profile::{self, Profile},
     settings::config::LauncherUpdates,
     updater::selfupdate::{self, SelfUpdateClient, SelfUpdateConfig},
 };
@@ -31,7 +32,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         enabled: true,
         source_url: "https://invalid.example/".into(),
     };
-    let config = SelfUpdateConfig::new(&settings, Some(&source)).ok_or("invalid source URL")?;
+    let platform = profile::Active::LAUNCHER_RELEASE
+        .ok_or("the launcher releases carry no launcher for this system")?;
+    let config =
+        SelfUpdateConfig::new(&settings, Some(&source), platform).ok_or("invalid source URL")?;
     let client = SelfUpdateClient::new(config);
     let running = selfupdate::running_version();
     let release = client.check(running)?.ok_or("no newer release")?;

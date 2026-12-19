@@ -7,7 +7,10 @@ use crate::App;
 use genonline_launcher::{
     game::{launch, paths::AppPaths},
     launcher::main_page::Event,
-    platform::log,
+    platform::{
+        log,
+        profile::{self, Profile},
+    },
     settings::config::UpdaterSettings,
     updater::{
         Progress,
@@ -25,7 +28,8 @@ use std::sync::Arc;
 const SOURCE_OVERRIDE: &str = "GENONLINE_LAUNCHER_SELF_UPDATE_URL";
 
 pub struct SelfUpdateState {
-    /// `None` while launcher updates are switched off in the build configuration.
+    /// `None` while launcher updates are switched off in the build configuration, or the launcher
+    /// releases carry no launcher for this system.
     client: Option<Arc<SelfUpdateClient>>,
     /// The release the last check found, for `StartLauncherUpdate`.
     release: Option<Release>,
@@ -33,6 +37,16 @@ pub struct SelfUpdateState {
 
 impl SelfUpdateState {
     pub fn new(paths: &AppPaths, settings: &UpdaterSettings) -> Self {
+        let Some(platform) = profile::Active::LAUNCHER_RELEASE else {
+            log::info(
+                AREA,
+                "The launcher releases carry no launcher for this system; launcher updates are off",
+            );
+            return Self {
+                client: None,
+                release: None,
+            };
+        };
         let sandbox = paths
             .override_root()
             .and_then(|_| std::env::var(SOURCE_OVERRIDE).ok());
@@ -42,7 +56,8 @@ impl SelfUpdateState {
                 &format!("Sandbox launcher release source in use: {url}"),
             );
         }
-        let config = SelfUpdateConfig::new(&settings.launcher_updates, sandbox.as_deref());
+        let config =
+            SelfUpdateConfig::new(&settings.launcher_updates, sandbox.as_deref(), platform);
         let client = match config {
             Some(config) if config.enabled => Some(Arc::new(SelfUpdateClient::new(config))),
             Some(_) => {

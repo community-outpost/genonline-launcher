@@ -5,7 +5,8 @@
 //!
 //! 1. `SelfUpdateClient::check` reads the release manifest at `launcher_updates.source_url`
 //!    (`installer-release.json`, cargo-packager-updater's static layout: `version`, `notes`,
-//!    `pub_date` and `platforms.windows-i686.{url, signature, format}`). Only `format: "exe"` is
+//!    `pub_date` and `platforms.<entry>.{url, signature, format}`, where the entry of this system
+//!    is `Profile::LAUNCHER_RELEASE`, `windows-i686` on Windows). Only `format: "exe"` is
 //!    accepted, and anything else (such as `nsis`) is an invalid manifest, which the home treats like
 //!    an unreachable one. The request has no redirects, a 64 KiB cap and the source's origin
 //!    rules, and the exe URL must share that origin.
@@ -66,8 +67,6 @@ pub const PUBLIC_KEY: &str = include_str!("../../installer/updater.key.pub");
 pub const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 /// A launcher exe larger than this is refused, because the whole exe is held in memory until its signature is verified.
 pub const MAX_EXE_BYTES: u64 = 200 * 1024 * 1024;
-/// The manifest entry this 32-bit launcher reads.
-pub const PLATFORM: &str = "windows-i686";
 /// The only payload format the launcher installs: the signed exe itself.
 pub const FORMAT: &str = "exe";
 /// The first argument of the replacing copy.
@@ -199,6 +198,8 @@ pub struct SelfUpdateConfig {
     pub enabled: bool,
     /// The manifest URL, and the exe URL must share its origin.
     pub source: Url,
+    /// The manifest entry of this system, `Profile::LAUNCHER_RELEASE`.
+    pub platform: &'static str,
     /// Minisign public key (base64) the exe signature must verify against.
     pub public_key: String,
     /// Sandbox override only: plain http is accepted.
@@ -208,13 +209,18 @@ pub struct SelfUpdateConfig {
 }
 
 impl SelfUpdateConfig {
-    /// Builds the config from `launcher_updates`, or from the sandbox override that the caller honours only with `--data-dir`, and returns `None` when the source URL does not parse.
-    pub fn new(settings: &LauncherUpdates, sandbox_source: Option<&str>) -> Option<Self> {
+    /// Builds the config of the manifest entry `platform` from `launcher_updates`, or from the sandbox override that the caller honours only with `--data-dir`, and returns `None` when the source URL does not parse.
+    pub fn new(
+        settings: &LauncherUpdates,
+        sandbox_source: Option<&str>,
+        platform: &'static str,
+    ) -> Option<Self> {
         let public_key = PUBLIC_KEY.trim().to_owned();
         if let Some(source) = sandbox_source {
             return Url::parse(source).ok().map(|source| Self {
                 enabled: true,
                 source,
+                platform,
                 public_key,
                 allow_http: true,
                 max_exe_bytes: MAX_EXE_BYTES,
@@ -223,6 +229,7 @@ impl SelfUpdateConfig {
         Url::parse(&settings.source_url).ok().map(|source| Self {
             enabled: settings.enabled,
             source,
+            platform,
             public_key,
             allow_http: false,
             max_exe_bytes: MAX_EXE_BYTES,
@@ -389,10 +396,11 @@ impl SelfUpdateClient {
         let body = Self::read_capped(response, MAX_MANIFEST_BYTES, &|_, _| {}).map_err(fail)?;
         let manifest: Manifest =
             serde_json::from_slice(&body).map_err(|e| fail(format!("invalid manifest: {e}")))?;
+        let platform = self.config.platform;
         let entry = manifest
             .platforms
-            .get(PLATFORM)
-            .ok_or_else(|| fail(format!("the release has no {PLATFORM} entry")))?;
+            .get(platform)
+            .ok_or_else(|| fail(format!("the release has no {platform} entry")))?;
         if entry.format != FORMAT {
             return Err(fail(format!(
                 "the release format is {:?}, this launcher installs only {FORMAT:?}",
@@ -921,14 +929,18 @@ mod tests {
             enabled: false,
             source_url: "https://cdn.example.com/launcher/r.json".into(),
         };
-        let config = SelfUpdateConfig::new(&settings, None).unwrap();
+        let config = SelfUpdateConfig::new(&settings, None, "test-entry").unwrap();
         assert!(!config.enabled && !config.allow_http);
+        assert_eq!(config.platform, "test-entry");
         assert_eq!(config.public_key, PUBLIC_KEY.trim());
         assert_eq!(config.max_exe_bytes, MAX_EXE_BYTES);
-        let sandbox = SelfUpdateConfig::new(&settings, Some("http://127.0.0.1:1/r.json")).unwrap();
+        let sandbox =
+            SelfUpdateConfig::new(&settings, Some("http://127.0.0.1:1/r.json"), "test-entry")
+                .unwrap();
         assert!(sandbox.enabled && sandbox.allow_http);
+        assert_eq!(sandbox.platform, "test-entry");
         assert_eq!(sandbox.source.as_str(), "http://127.0.0.1:1/r.json");
-        assert!(SelfUpdateConfig::new(&settings, Some("not a url")).is_none());
+        assert!(SelfUpdateConfig::new(&settings, Some("not a url"), "test-entry").is_none());
     }
 
     #[test]
