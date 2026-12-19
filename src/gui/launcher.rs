@@ -433,7 +433,9 @@ pub(crate) fn enter_launcher(ui: &App, state: &State) {
             .session
             .folder(app_state::Game::Generals)
             .unwrap_or_default();
-        launcher.delivery = !s.updater.delivery.content_keys.is_empty();
+        launcher.delivery = !delivery::client_source(&s.updater.delivery)
+            .content_keys
+            .is_empty();
         if launcher.delivery {
             launcher.new_on_live = delivery::read_live_games(&layout::live_feed_file(&s.paths));
             launcher.test_off = delivery::read_live_games(&layout::test_off_file(&s.paths));

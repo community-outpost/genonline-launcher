@@ -2,9 +2,14 @@
 
 use super::{CLOUDFLARE_IP, GAME_API_HOST, stages::StageConfig, stun::StunConfig};
 use crate::{
+    delivery,
+    game::detect::Game,
     online::api::{StatsClient, USER_AGENT},
-    platform::log,
-    settings::config::UpdaterSettings,
+    platform::{
+        log,
+        profile::{self, Profile},
+    },
+    settings::{config::UpdaterSettings, json::Channel},
 };
 use reqwest::{Client, header};
 use serde::Deserialize;
@@ -248,16 +253,21 @@ impl UpdateSourceAvailability {
     }
 }
 
-/// The release pointers of Zero Hour, which a delivery host serves once the channel has a release.
-const POINTERS: [&str; 2] = [
-    "v1/channels/live/zerohour.json",
-    "v1/channels/test/zerohour.json",
-];
+/// The release pointers of this system's Zero Hour client, which a delivery host serves once the
+/// channel has a release.
+fn release_pointers() -> Vec<String> {
+    [Channel::Live, Channel::Test]
+        .into_iter()
+        .filter_map(|channel| {
+            delivery::pointer_key(profile::Active::CLIENT_FEED, Game::ZeroHour, channel)
+        })
+        .collect()
+}
 
 async fn probe_source(client: &Client, source: &Url) -> Result<(), String> {
     let mut last = "No release pointer".to_owned();
-    for pointer in POINTERS {
-        let url = source.join(pointer).map_err(|e| e.to_string())?;
+    for pointer in release_pointers() {
+        let url = source.join(&pointer).map_err(|e| e.to_string())?;
         match client
             .get(url)
             .send()
@@ -319,7 +329,8 @@ pub async fn check_cdn(settings: &UpdaterSettings) -> UpdateSourceAvailability {
     let Some(client) = client(Duration::from_secs(5), Duration::from_secs(10)) else {
         return UpdateSourceAvailability::failed("Update source could not be checked");
     };
-    check_sources(&client, &settings.delivery_base_uris()).await
+    let source = delivery::client_source(&settings.delivery);
+    check_sources(&client, &source.base_uris()).await
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -520,11 +531,17 @@ mod tests {
         Url::parse(&server.url(path)).unwrap()
     }
 
+    /// The request for the release pointer of `channel` below the host folder `host`.
+    fn pointer_request(host: &str, channel: Channel) -> String {
+        let key = delivery::pointer_key(profile::Active::CLIENT_FEED, Game::ZeroHour, channel);
+        format!("GET /{host}/{}", key.unwrap())
+    }
+
     #[tokio::test]
     async fn the_first_host_with_a_release_pointer_wins() {
         let server = Server::start().await;
         server.route(
-            "GET /two/v1/channels/test/zerohour.json",
+            &pointer_request("two", Channel::Test),
             Reply::ok(r#"{"format":1}"#),
         );
         let result = check_sources(
@@ -540,7 +557,7 @@ mod tests {
     #[tokio::test]
     async fn a_host_without_a_valid_pointer_fails() {
         let server = Server::start().await;
-        server.route("GET /a/v1/channels/live/zerohour.json", Reply::ok("<html>"));
+        server.route(&pointer_request("a", Channel::Live), Reply::ok("<html>"));
         let result = check_sources(
             &http_client(),
             &[base(&server, "/a/"), base(&server, "/b/")],

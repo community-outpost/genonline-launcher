@@ -13,6 +13,7 @@ mod vc_registry;
 
 use super::Profile;
 use crate::platform::{
+    client_feed::ClientFeed,
     client_runtime::ClientRuntime,
     file_drop::{DropHandler, FileDrop},
     folder_provider::FolderProvider,
@@ -24,6 +25,7 @@ pub struct Windows;
 
 impl Profile for Windows {
     const PROGRAM_SUFFIX: &'static str = ".exe";
+    const CLIENT_FEED: ClientFeed = ClientFeed::Original;
 
     fn client_runtime() -> impl ClientRuntime {
         vc_registry::VcRegistryClientRuntime

@@ -28,7 +28,7 @@ pub(super) const CLIENT_RECHECK: Duration = Duration::from_secs(20);
 /// rail, off the UI thread, and shows an Update notice when it is newer than the installed one. A
 /// failed check shows nothing, the next home refresh asks again.
 pub(super) fn spawn_client_update_check(ui: &App, state: &State) {
-    let (game, channel, keys, bases, state_path, runtime, generation) = {
+    let (game, channel, source, state_path, runtime, generation) = {
         let mut guard = state.borrow_mut();
         let s = &mut *guard;
         let Some(launcher) = s.launcher.as_ref() else {
@@ -44,16 +44,15 @@ pub(super) fn spawn_client_update_check(ui: &App, state: &State) {
         (
             launcher.game,
             launcher.delivery_channel(),
-            s.updater.delivery.content_keys.clone(),
-            s.updater.delivery.base_urls.clone(),
+            delivery::client_source(&s.updater.delivery),
             layout::install_state_file(&s.paths, launcher.game),
             s.runtime.clone(),
             s.client_update.start(),
         )
     };
     let task = runtime.spawn_blocking(move || {
-        let keys = ContentKeys::parse(&keys)?;
-        let bucket = HttpBucket::new(&bases)?;
+        let keys = ContentKeys::parse(&source.content_keys)?;
+        let bucket = HttpBucket::new(&source.base_urls)?;
         let latest = delivery::latest(&bucket, &keys, game, channel)?;
         let state = versions::State::read(&state_path);
         Ok::<_, DeliveryError>(
@@ -140,22 +139,21 @@ pub(super) fn after_client_check(ui: &App, state: &State) {
 /// game without one stays on the legacy client. The answer is kept in `live-feed.json`, so an
 /// offline start decides as the last one did.
 pub(super) fn spawn_feed_check(ui: &App, state: &State) {
-    let (keys, bases, known, known_off, runtime) = {
+    let (source, known, known_off, runtime) = {
         let s = state.borrow();
         let Some(launcher) = s.launcher.as_ref().filter(|launcher| launcher.delivery) else {
             return;
         };
         (
-            s.updater.delivery.content_keys.clone(),
-            s.updater.delivery.base_urls.clone(),
+            delivery::client_source(&s.updater.delivery),
             launcher.new_on_live.clone(),
             launcher.test_off.clone(),
             s.runtime.clone(),
         )
     };
     let task = runtime.spawn_blocking(move || {
-        let keys = ContentKeys::parse(&keys).ok()?;
-        let bucket = HttpBucket::new(&bases).ok()?;
+        let keys = ContentKeys::parse(&source.content_keys).ok()?;
+        let bucket = HttpBucket::new(&source.base_urls).ok()?;
         let all = [app_state::Game::ZeroHour, app_state::Game::Generals];
         let games: Vec<_> = all
             .into_iter()

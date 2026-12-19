@@ -11,6 +11,7 @@ mod windows;
 pub use root::Root;
 
 use crate::platform::{
+    client_feed::ClientFeed,
     client_runtime::{ClientRuntime, NullClientRuntime},
     execute_permission::{ExecutePermission, NullExecutePermission},
     file_drop::{DropHandler, FileDrop, NullFileDrop},
@@ -22,6 +23,8 @@ use crate::platform::{
 pub trait Profile {
     /// The end of a program's file name after its stem.
     const PROGRAM_SUFFIX: &'static str = "";
+    /// The documents of the delivery feed that carry the client of this system.
+    const CLIENT_FEED: ClientFeed = ClientFeed::Absent;
 
     fn client_runtime() -> impl ClientRuntime {
         NullClientRuntime

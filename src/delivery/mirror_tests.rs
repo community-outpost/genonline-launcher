@@ -6,7 +6,11 @@ use tokio::{
     sync::oneshot,
 };
 
-const POINTER: &str = "/v1/channels/test/zerohour.json";
+/// The request for the Test pointer of this system's Zero Hour client, with `suffix` after its key.
+fn pointer_request(suffix: &str) -> String {
+    let key = pointer_key(profile::Active::CLIENT_FEED, Game::ZeroHour, Channel::Test).unwrap();
+    format!("GET /{key}{suffix}")
+}
 
 fn loopback_bucket(bases: &[String]) -> HttpBucket {
     // Keep the production client and timeout. Only the test origins use plain HTTP.
@@ -46,8 +50,8 @@ fn signed_pointer(sequence: u64) -> (ContentKeys, Vec<u8>, Vec<u8>) {
 }
 
 fn serve_pointer(server: &Server, bytes: Vec<u8>, signature: Vec<u8>) {
-    server.route(&format!("GET {POINTER}"), Reply::ok(bytes));
-    server.route(&format!("GET {POINTER}.minisig"), Reply::ok(signature));
+    server.route(&pointer_request(""), Reply::ok(bytes));
+    server.route(&pointer_request(".minisig"), Reply::ok(signature));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -56,7 +60,7 @@ async fn an_incomplete_primary_pair_falls_back_to_a_verified_mirror_pair() {
     let mirror = Server::start().await;
     let (keys, bytes, signature) = signed_pointer(12);
     let (_, newer, _) = signed_pointer(13);
-    primary.route(&format!("GET {POINTER}"), Reply::ok(newer));
+    primary.route(&pointer_request(""), Reply::ok(newer));
     serve_pointer(&mirror, bytes, signature);
     let bases = [primary.url("/"), mirror.url("/")];
 
@@ -68,7 +72,7 @@ async fn an_incomplete_primary_pair_falls_back_to_a_verified_mirror_pair() {
     assert_eq!(found.sequence, 12);
     assert_eq!(
         primary.requests(),
-        [format!("GET {POINTER}"), format!("GET {POINTER}.minisig")]
+        [pointer_request(""), pointer_request(".minisig")]
     );
     assert_eq!(mirror.requests(), primary.requests());
 }
@@ -90,7 +94,7 @@ async fn a_stalled_pointer_body_times_out_while_the_primary_is_still_connected()
         while !request.ends_with(b"\r\n\r\n") {
             request.push(socket.read_u8().await.unwrap());
         }
-        assert!(request.starts_with(format!("GET {POINTER} ").as_bytes()));
+        assert!(request.starts_with(pointer_request(" ").as_bytes()));
         socket
             .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\nConnection: close\r\n\r\n")
             .await
@@ -112,7 +116,7 @@ async fn a_stalled_pointer_body_times_out_while_the_primary_is_still_connected()
     assert_eq!(found.sequence, 12);
     assert_eq!(
         mirror.requests(),
-        [format!("GET {POINTER}"), format!("GET {POINTER}.minisig")]
+        [pointer_request(""), pointer_request(".minisig")]
     );
 }
 
@@ -143,7 +147,7 @@ async fn all_document_404s_mark_a_previously_known_channel_unpublished() {
     let error = terminal_failure([primary.url("/"), mirror.url("/")], keys, false).await;
 
     assert!(matches!(error, DeliveryError::NotFound), "{error:?}");
-    assert_eq!(primary.requests(), vec![format!("GET {POINTER}"); 2]);
+    assert_eq!(primary.requests(), vec![pointer_request(""); 2]);
     assert_eq!(mirror.requests(), primary.requests());
 }
 
@@ -154,7 +158,7 @@ async fn a_document_404_does_not_hide_an_earlier_fetch_failure() {
     let (keys, pointer, _) = signed_pointer(12);
     let bases = [primary.url("/"), mirror.url("/")];
 
-    primary.route(&format!("GET {POINTER}"), Reply::status(503));
+    primary.route(&pointer_request(""), Reply::status(503));
     let error = terminal_failure(bases.clone(), keys, true).await;
     assert!(
         matches!(error, DeliveryError::Fetch(ref detail) if detail.contains("HTTP 503")),
@@ -162,13 +166,13 @@ async fn a_document_404_does_not_hide_an_earlier_fetch_failure() {
     );
 
     let (keys, _, _) = signed_pointer(12);
-    primary.route(&format!("GET {POINTER}"), Reply::ok(pointer));
+    primary.route(&pointer_request(""), Reply::ok(pointer));
     let error = terminal_failure(bases, keys, true).await;
     assert!(
         matches!(error, DeliveryError::Fetch(ref detail) if detail.contains(".minisig: HTTP 404")),
         "{error:?}"
     );
-    assert_eq!(mirror.requests(), vec![format!("GET {POINTER}"); 4]);
+    assert_eq!(mirror.requests(), vec![pointer_request(""); 4]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -177,10 +181,10 @@ async fn a_later_503_does_not_hide_a_signature_failure() {
     let mirror = Server::start().await;
     let (keys, pointer, _) = signed_pointer(12);
     serve_pointer(&primary, pointer, b"not a signature".to_vec());
-    mirror.route(&format!("GET {POINTER}"), Reply::status(503));
+    mirror.route(&pointer_request(""), Reply::status(503));
 
     let error = terminal_failure([primary.url("/"), mirror.url("/")], keys, true).await;
 
     assert!(matches!(error, DeliveryError::Signature(_)), "{error:?}");
-    assert_eq!(mirror.requests(), vec![format!("GET {POINTER}"); 2]);
+    assert_eq!(mirror.requests(), vec![pointer_request(""); 2]);
 }

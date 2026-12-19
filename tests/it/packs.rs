@@ -3,6 +3,7 @@
 //! pack placed.
 
 use super::publish::{DirBucket, Key, stage};
+use crate::common::feed::manifest_key;
 use genonline_launcher::{
     delivery::publish::{self, PackRequest, Request},
     delivery::{
@@ -460,8 +461,7 @@ fn a_store_plugin_installs_beside_its_client_release() {
         Some(&sign),
     )
     .unwrap();
-    let release =
-        fs::read_to_string(out.join("v1/releases/zerohour/2026.12.0/manifest.json")).unwrap();
+    let release = fs::read_to_string(out.join(manifest_key("2026.12.0"))).unwrap();
     assert!(
         !release.contains("plugins/genonline_eos"),
         "the release leaves the plugin out"

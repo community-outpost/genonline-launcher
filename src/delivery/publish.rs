@@ -195,10 +195,10 @@ pub fn disable(
     sequence: Option<u64>,
     sign: Option<Sign>,
 ) -> Result<u64, PublishError> {
-    let path = out_dir(out)
-        .join("channels")
-        .join(delivery::format::channel_name(channel))
-        .join(format!("{}.json", game.machine_name()));
+    let path = client_document(
+        out,
+        delivery::pointer_key(profile::Active::CLIENT_FEED, game, channel),
+    )?;
     let sequence = next_sequence(&path, sequence)?;
     let pointer = serde_json::to_vec_pretty(&DisabledPointer {
         format: DISABLED_FORMAT,
@@ -278,11 +278,11 @@ pub fn publish(request: &Request, sign: Option<Sign>) -> Result<Published, Publi
         return Err(invalid(format!("the stage folder has no {exe}")));
     }
 
-    let version = out_dir(request.out);
-    let channel = version
-        .join("channels")
-        .join(delivery::format::channel_name(request.channel));
-    let pointer_path = channel.join(format!("{machine}.json"));
+    let feed = profile::Active::CLIENT_FEED;
+    let pointer_path = client_document(
+        request.out,
+        delivery::pointer_key(feed, request.game, request.channel),
+    )?;
     let sequence = next_sequence(&pointer_path, request.sequence)?;
 
     let manifest = serde_json::to_vec_pretty(&Manifest {
@@ -293,11 +293,10 @@ pub fn publish(request: &Request, sign: Option<Sign>) -> Result<Published, Publi
         replay: request.replay.clone(),
     })
     .map_err(io::Error::other)?;
-    let manifest_path = version
-        .join("releases")
-        .join(machine)
-        .join(request.release)
-        .join("manifest.json");
+    let manifest_path = client_document(
+        request.out,
+        delivery::manifest_key(feed, request.game, request.release),
+    )?;
     if fs::read(&manifest_path).is_ok_and(|existing| existing != manifest) {
         return Err(invalid(format!(
             "release {} is already published with different content",
@@ -576,6 +575,15 @@ fn read_object(out: &Path, entry: &FileEntry, target: &Path) -> Result<PathBuf, 
 /// `<out>\v1`.
 fn out_dir(out: &Path) -> PathBuf {
     out.join(PREFIX)
+}
+
+/// The file of a client document `key` in the bucket copy `out`. The publisher writes the client of
+/// the system it runs on, so a system without a client in the feed has nothing to publish.
+fn client_document(out: &Path, key: Option<String>) -> Result<PathBuf, PublishError> {
+    let key = key.ok_or_else(|| invalid("the feed carries no client for this system"))?;
+    Ok(key
+        .split('/')
+        .fold(out.to_path_buf(), |path, part| path.join(part)))
 }
 
 pub struct PackRequest<'a> {

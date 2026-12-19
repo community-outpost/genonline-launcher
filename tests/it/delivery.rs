@@ -1,6 +1,7 @@
 //! The delivery of the new clients: a signed release in an in-memory bucket installs into a game
 //! folder, and anything that is not signed, not whole or not safe installs nothing.
 
+use crate::common::feed::{manifest_key, pointer_key};
 use base64::Engine;
 use genonline_launcher::{
     delivery::{self, Bucket, ContentKeys, DeliveryError, Target, format::Marker},
@@ -133,21 +134,12 @@ fn publish_release(
         "format": 1, "game": "zerohour", "release": release, "files": entries
     })
     .to_string();
-    bucket.put_signed(
-        &format!("v1/releases/zerohour/{release}/manifest.json"),
-        manifest.as_bytes(),
-        signer,
-    );
+    bucket.put_signed(&manifest_key(release), manifest.as_bytes(), signer);
     let pointer = serde_json::json!({
         "format": 1, "release": release, "manifest_sha256": sha(manifest.as_bytes()), "sequence": sequence
     })
     .to_string();
-    let channel = delivery::format::channel_name(channel);
-    bucket.put_signed(
-        &format!("v1/channels/{channel}/zerohour.json"),
-        pointer.as_bytes(),
-        signer,
-    );
+    bucket.put_signed(&pointer_key(channel), pointer.as_bytes(), signer);
 }
 
 /// The folder of a release of Zero Hour in `versions\` of the game folder `root`.
@@ -180,14 +172,14 @@ impl FreeSpace for Volume {
 
 /// The test pointer with `extra` fields added, signed again.
 fn add_pointer_fields(bucket: &FakeBucket, key: &Key, extra: serde_json::Value) {
-    let path = "v1/channels/test/zerohour.json";
+    let path = pointer_key(Channel::Test);
     let mut pointer: serde_json::Value =
-        serde_json::from_slice(&bucket.objects.borrow()[path]).unwrap();
+        serde_json::from_slice(&bucket.objects.borrow()[&path]).unwrap();
     pointer
         .as_object_mut()
         .unwrap()
         .extend(extra.as_object().unwrap().clone());
-    bucket.put_signed(path, pointer.to_string().as_bytes(), key);
+    bucket.put_signed(&path, pointer.to_string().as_bytes(), key);
 }
 
 fn run(
@@ -363,11 +355,7 @@ fn a_manifest_that_is_not_the_one_the_pointer_names_is_refused() {
         "files": [{ "path": *CLIENT_EXE, "sha256": sha(b"x"), "size": 1 }]
     })
     .to_string();
-    bucket.put_signed(
-        &format!("v1/releases/zerohour/{RELEASE}/manifest.json"),
-        other.as_bytes(),
-        &key,
-    );
+    bucket.put_signed(&manifest_key(RELEASE), other.as_bytes(), &key);
     let result = run(&bucket, &key, &dir.path().join("zerohour"));
     assert!(
         matches!(result, Err(DeliveryError::Invalid(_))),
@@ -744,9 +732,9 @@ fn a_pointer_of_a_newer_format_needs_a_newer_launcher() {
         tempfile::tempdir().unwrap(),
     );
     let keys = ContentKeys::parse(&[key.public()]).unwrap();
-    let pointer = "v1/channels/test/zerohour.json";
+    let pointer = pointer_key(Channel::Test);
     // A newer format may change every other field, so only its number is read.
-    bucket.put_signed(pointer, br#"{"format":3,"releases":[]}"#, &key);
+    bucket.put_signed(&pointer, br#"{"format":3,"releases":[]}"#, &key);
     assert!(matches!(
         delivery::latest(&bucket, &keys, Game::ZeroHour, Channel::Test),
         Err(DeliveryError::Unsupported(3))
@@ -770,7 +758,7 @@ fn a_pointer_of_a_newer_format_needs_a_newer_launcher() {
         delivery::latest(&bucket, &other, Game::ZeroHour, Channel::Test),
         Err(DeliveryError::Signature(_))
     ));
-    bucket.put_signed(pointer, br#"{"format":0}"#, &key);
+    bucket.put_signed(&pointer, br#"{"format":0}"#, &key);
     assert!(matches!(
         delivery::latest(&bucket, &keys, Game::ZeroHour, Channel::Test),
         Err(DeliveryError::Invalid(_))
@@ -873,10 +861,10 @@ fn the_live_channel_follows_the_new_feed_only_while_its_pointer_is_published() {
     let live = bucket
         .objects
         .borrow()
-        .get("v1/channels/test/zerohour.json")
+        .get(&pointer_key(Channel::Test))
         .cloned()
         .unwrap();
-    bucket.put_signed("v1/channels/live/zerohour.json", &live, &key);
+    bucket.put_signed(&pointer_key(Channel::Live), &live, &key);
     assert!(delivery::resolve_live(
         &bucket,
         &keys,

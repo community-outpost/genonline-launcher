@@ -63,6 +63,41 @@ pub struct Delivery {
     /// The hosts of the bucket that holds `v1/`, tried in order, kept apart from the legacy content hosts so each list names only its own hosts.
     #[serde(default)]
     pub base_urls: Vec<String>,
+    /// The hosts and keys of one platform's client, by its feed folder such as `darwin-aarch64`.
+    /// They come before the common ones, and their keys sign no other document.
+    #[serde(default)]
+    pub platforms: BTreeMap<String, DeliverySource>,
+}
+
+/// Content keys and bucket hosts that serve a set of documents.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct DeliverySource {
+    #[serde(default)]
+    pub content_keys: Vec<String>,
+    #[serde(default)]
+    pub base_urls: Vec<String>,
+}
+
+impl DeliverySource {
+    /// The hosts in order: non-blank, trailing `/` appended, deduplicated case-insensitively.
+    pub fn base_uris(&self) -> Vec<Url> {
+        base_uris(&self.base_urls)
+    }
+}
+
+impl Delivery {
+    /// What the client of `platform` is read with: the keys and hosts of its section first, then
+    /// the common ones. `None` reads the original documents with the common ones only.
+    pub fn client_source(&self, platform: Option<&str>) -> DeliverySource {
+        let none = DeliverySource::default();
+        let section = platform
+            .and_then(|platform| self.platforms.get(platform))
+            .unwrap_or(&none);
+        DeliverySource {
+            content_keys: [section.content_keys.as_slice(), &self.content_keys].concat(),
+            base_urls: [section.base_urls.as_slice(), &self.base_urls].concat(),
+        }
+    }
 }
 
 /// The Agreement step of setup links to the website's Rules and Privacy Policy, while the account service also serves `/legal/terms` and `/legal/privacy`.
@@ -335,7 +370,12 @@ impl UpdaterSettings {
         for url in &self.content_sources.base_urls {
             validate_https_url(url, "content base URL")?;
         }
-        for url in &self.delivery.base_urls {
+        let platform_urls = self
+            .delivery
+            .platforms
+            .values()
+            .flat_map(|section| &section.base_urls);
+        for url in self.delivery.base_urls.iter().chain(platform_urls) {
             validate_https_url(url, "delivery base URL")?;
         }
         if self.service_endpoints.stats_urls.is_empty() {
@@ -485,11 +525,6 @@ impl UpdaterSettings {
     /// case-insensitively.
     pub fn content_base_uris(&self) -> Vec<Url> {
         base_uris(&self.content_sources.base_urls)
-    }
-
-    /// The hosts of the bucket that holds `v1/`, in the configured order.
-    pub fn delivery_base_uris(&self) -> Vec<Url> {
-        base_uris(&self.delivery.base_urls)
     }
 
     pub fn manifest_urls(&self) -> Vec<String> {
@@ -908,6 +943,55 @@ mod tests {
         let s = mutated(|v| {
             v["delivery"]["base_urls"] = serde_json::json!(["http://cdn.example.com/"]);
         });
+        assert!(s.validate().unwrap_err().0.contains("HTTPS"));
+    }
+
+    fn with_platform_section() -> UpdaterSettings {
+        mutated(|v| {
+            v["delivery"]["base_urls"] = serde_json::json!(["https://common.example/"]);
+            v["delivery"]["content_keys"] = serde_json::json!(["common"]);
+            v["delivery"]["platforms"] = serde_json::json!({
+                "darwin-aarch64": {
+                    "base_urls": ["https://platform.example/"],
+                    "content_keys": ["platform"]
+                }
+            });
+        })
+    }
+
+    #[test]
+    fn a_platform_client_is_read_from_its_section_first_and_then_from_the_common_hosts() {
+        let s = with_platform_section();
+
+        let source = s.delivery.client_source(Some("darwin-aarch64"));
+
+        assert_eq!(source.content_keys, ["platform", "common"]);
+        assert_eq!(
+            source.base_urls,
+            ["https://platform.example/", "https://common.example/"]
+        );
+    }
+
+    #[test]
+    fn the_keys_of_a_platform_section_serve_no_other_client() {
+        let s = with_platform_section();
+
+        for platform in [None, Some("windows-x86_64")] {
+            let source = s.delivery.client_source(platform);
+
+            assert_eq!(source.content_keys, ["common"]);
+            assert_eq!(source.base_urls, ["https://common.example/"]);
+        }
+    }
+
+    #[test]
+    fn a_platform_section_needs_https_hosts() {
+        let s = mutated(|v| {
+            v["delivery"]["platforms"] = serde_json::json!({
+                "darwin-aarch64": { "base_urls": ["http://platform.example/"] }
+            });
+        });
+
         assert!(s.validate().unwrap_err().0.contains("HTTPS"));
     }
 

@@ -2,6 +2,7 @@
 //! checked against pinned hashes, and written into the client folder. A release never contains
 //! them.
 
+use crate::common::feed::manifest_key;
 use genonline_launcher::{
     delivery::publish::{self, Request},
     game::detect::Game,
@@ -247,7 +248,7 @@ fn the_publisher_leaves_the_retail_files_out_and_says_which() {
     let mut excluded = published.excluded.clone();
     excluded.sort();
     assert_eq!(excluded, ["BINKW32.DLL", "MSS/mssds3d.m3d", "mss32.dll"]);
-    let manifest = fs::read_to_string(out.join("v1/releases/zerohour/r1/manifest.json")).unwrap();
+    let manifest = fs::read_to_string(out.join(manifest_key("r1"))).unwrap();
     for name in ["mss32", "BINKW32", "MSS/", "binkw32"] {
         assert!(!manifest.contains(name), "{name} is in the manifest");
     }

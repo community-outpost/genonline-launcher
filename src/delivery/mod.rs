@@ -2,10 +2,12 @@
 //!
 //! A channel pointer names a release, the release manifest lists its files, and each file is a
 //! zstd object named by its SHA-256. The pointer and the manifest carry a minisign signature of
-//! the content key. A release installs into its own folder of `versions\`. A file whose hash a kept
-//! version has is copied from it and not downloaded, every other file is written as `<file>.gdl`,
-//! checked there and then renamed into place, the client exe last. The folder gets its index when
-//! it is whole, and `versions::point_channel` then points the channel folder at it.
+//! the content key. The client of each platform has its own pointers and manifests, in the platform
+//! folder its profile names, and shares the objects. A release installs into its own folder of
+//! `versions\`. A file whose hash a kept version has is copied from it and not downloaded, every
+//! other file is written as `<file>.gdl`, checked there and then renamed into place, the client exe
+//! last. The folder gets its index when it is whole, and `versions::point_channel` then points the
+//! channel folder at it.
 
 pub mod format;
 pub mod packs;
@@ -18,11 +20,15 @@ use crate::{
     game::retail_media,
     game::versions,
     platform::{
+        client_feed::ClientFeed,
         execute_permission::ExecutePermission,
         fsutil,
         profile::{self, Profile},
     },
-    settings::json::Channel,
+    settings::{
+        config::{Delivery, DeliverySource},
+        json::Channel,
+    },
     updater::{
         Cancel, UpdateError,
         client::{CONNECT_TIMEOUT, IDLE_TIMEOUT, REQUEST_TIMEOUT},
@@ -831,17 +837,54 @@ fn write_partial(
     Ok(())
 }
 
+/// What comes before the game in the key of a client document: the platform folder, or nothing for
+/// the original documents. `None` when the feed carries no client for this system.
+fn platform_folder(feed: ClientFeed) -> Option<String> {
+    match feed {
+        ClientFeed::Absent => None,
+        ClientFeed::Original => Some(String::new()),
+        ClientFeed::Platform(_) => feed.platform().map(|platform| format!("{platform}/")),
+    }
+}
+
+/// The key of the channel pointer of `game` in `feed`, such as
+/// `v1/channels/live/darwin-aarch64/zerohour.json`.
+pub fn pointer_key(feed: ClientFeed, game: Game, channel: Channel) -> Option<String> {
+    let platform = platform_folder(feed)?;
+    Some(format!(
+        "{PREFIX}/channels/{}/{platform}{}.json",
+        channel_name(channel),
+        game.machine_name()
+    ))
+}
+
+/// The key of the manifest of `release` of `game` in `feed`, such as
+/// `v1/releases/darwin-aarch64/zerohour/<release>/manifest.json`.
+pub fn manifest_key(feed: ClientFeed, game: Game, release: &str) -> Option<String> {
+    let platform = platform_folder(feed)?;
+    Some(format!(
+        "{PREFIX}/releases/{platform}{}/{release}/manifest.json",
+        game.machine_name()
+    ))
+}
+
+/// The keys and hosts the client of this system is read with. A system without a client has none.
+pub fn client_source(delivery: &Delivery) -> DeliverySource {
+    let feed = profile::Active::CLIENT_FEED;
+    if feed == ClientFeed::Absent {
+        return DeliverySource::default();
+    }
+    delivery.client_source(feed.platform().as_deref())
+}
+
 fn read_pointer(
     bucket: &dyn Bucket,
     keys: &ContentKeys,
     game: Game,
     channel: Channel,
 ) -> Result<Pointer, DeliveryError> {
-    let pointer_key = format!(
-        "{PREFIX}/channels/{}/{}.json",
-        channel_name(channel),
-        game.machine_name()
-    );
+    let pointer_key =
+        pointer_key(profile::Active::CLIENT_FEED, game, channel).ok_or(DeliveryError::NotFound)?;
     let bytes = bucket.read_signed(keys, &pointer_key)?;
     #[derive(Deserialize)]
     struct Format {
@@ -952,7 +995,8 @@ pub fn install(
             "the channel points at an older release than the installed one".to_owned(),
         ));
     }
-    let manifest_key = replays::manifest_key(game, &pointer.release);
+    let manifest_key = manifest_key(profile::Active::CLIENT_FEED, game, &pointer.release)
+        .ok_or(DeliveryError::NotFound)?;
     let manifest_bytes = bucket.read_signed(keys, &manifest_key)?;
     if !fsutil::sha256_hex_upper(&manifest_bytes).eq_ignore_ascii_case(&pointer.manifest_sha256) {
         return Err(DeliveryError::Invalid(
@@ -1157,6 +1201,44 @@ mod tests {
 
         assert!(matches!(refused, Err(DeliveryError::Invalid(_))));
         assert!(permission.0.into_inner().is_empty());
+    }
+
+    #[test]
+    fn the_original_documents_keep_the_paths_the_feed_began_with() {
+        let feed = ClientFeed::Original;
+
+        assert_eq!(
+            pointer_key(feed, Game::ZeroHour, Channel::Live).unwrap(),
+            "v1/channels/live/zerohour.json"
+        );
+        assert_eq!(
+            manifest_key(feed, Game::Generals, "r1").unwrap(),
+            "v1/releases/generals/r1/manifest.json"
+        );
+    }
+
+    #[test]
+    fn a_platform_client_has_its_documents_in_its_platform_folder() {
+        let feed = ClientFeed::Platform("darwin");
+        let platform = feed.platform().unwrap();
+
+        assert_eq!(
+            pointer_key(feed, Game::ZeroHour, Channel::Test).unwrap(),
+            format!("v1/channels/test/{platform}/zerohour.json")
+        );
+        assert_eq!(
+            manifest_key(feed, Game::ZeroHour, "r1").unwrap(),
+            format!("v1/releases/{platform}/zerohour/r1/manifest.json")
+        );
+    }
+
+    #[test]
+    fn a_system_without_a_client_has_no_client_documents() {
+        assert_eq!(
+            pointer_key(ClientFeed::Absent, Game::ZeroHour, Channel::Live),
+            None
+        );
+        assert_eq!(manifest_key(ClientFeed::Absent, Game::ZeroHour, "r1"), None);
     }
 
     #[tokio::test(flavor = "multi_thread")]
