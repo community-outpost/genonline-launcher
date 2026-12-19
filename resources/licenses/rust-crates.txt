@@ -319,7 +319,7 @@ Packages (322):
   zeroize 1.9.2 (Apache-2.0 OR MIT)
   zerotrie 0.2.5 (Unicode-3.0)
   zerovec 0.11.9 (Unicode-3.0)
-  zip 9.9.0 (MIT)
+  zip 9.10.0 (MIT)
   zlib-rs 0.6.9 (Zlib)
   zmij 1.0.23 (MIT)
   zopfli 0.8.4 (Apache-2.0)
@@ -12411,7 +12411,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Used by: spin 0.10.1, zip 9.9.0
+Used by: spin 0.10.1, zip 9.10.0
 ================================================================================
 
 The MIT License (MIT)
