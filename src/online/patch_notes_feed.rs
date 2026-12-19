@@ -92,7 +92,8 @@ pub fn parse_notes(body: &[u8]) -> Vec<Note> {
 }
 
 /// The newest note of one of `releases` or of the community patch release `patch`, else the
-/// newest note. A date that does not parse counts as the oldest, and a tie keeps the feed order.
+/// newest client note, as a community patch note only concerns players who use that patch.
+/// A date that does not parse counts as the oldest, and a tie keeps the feed order.
 pub fn pick<'a>(notes: &'a [Note], releases: &[&str], patch: Option<&str>) -> Option<&'a Note> {
     let same = |own: &Option<String>, wanted: &str| {
         own.as_deref()
@@ -112,7 +113,7 @@ pub fn pick<'a>(notes: &'a [Note], releases: &[&str], patch: Option<&str>) -> Op
             )
         })
         .map(|(_, note)| note)
-        .or_else(|| notes.first())
+        .or_else(|| notes.iter().find(|note| note.community_patch.is_none()))
 }
 
 impl Note {
@@ -291,6 +292,11 @@ mod tests {
             title(&["2025.1.1"], Some("0.9")),
             Some("Newest"),
             "no match: the newest"
+        );
+        assert_eq!(
+            pick(&notes[1..], &[], None).map(|n| n.title.as_str()),
+            Some("Client"),
+            "no match: the newest client note, never a community patch note"
         );
     }
 

@@ -115,7 +115,7 @@ pub(super) fn spawn_notes_feed(ui: &App, state: &State) {
 }
 
 /// Shows the newest note of the client or community patch release the selected game and channel
-/// installed, else the newest note.
+/// installed, else the newest client note.
 /// Nothing changes before the feed loads, so the card keeps what it shows.
 pub(super) fn apply_feed_note(ui: &App, s: &Shared) {
     if s.feed_notes.is_empty() {
