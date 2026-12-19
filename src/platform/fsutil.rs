@@ -272,12 +272,20 @@ pub fn is_strictly_within(root: &Path, candidate: &Path) -> bool {
 /// Joins a validated relative path below `root` without looking at the disk, so call [`ensure_no_reparse_below`] before writing or deleting.
 pub fn resolve_below(root: &Path, relative: &str) -> Result<PathBuf, PathError> {
     validate_relative(relative, false)?;
-    let joined = normalize_lexical(&root.join(relative.replace('/', "\\")));
+    let joined = normalize_lexical(&join_segments(root, relative));
     if is_strictly_within(root, &joined) {
         Ok(joined)
     } else {
         Err(PathError::Escapes)
     }
+}
+
+/// Joins an archive or config relative path, where `/` and `\` both separate segments, below `root`.
+pub fn join_segments(root: &Path, relative: &str) -> PathBuf {
+    relative
+        .split(['/', '\\'])
+        .filter(|segment| !segment.is_empty())
+        .fold(root.to_path_buf(), |path, segment| path.join(segment))
 }
 
 /// Rejects the path when any existing component between `root` (exclusive) and `target` (inclusive) is a reparse point, and missing components are fine because they are created as plain directories.
@@ -1368,7 +1376,11 @@ mod tests {
         let root = Path::new("C:\\Games\\ZH");
         assert_eq!(
             resolve_below(root, "a/b.exe").unwrap(),
-            PathBuf::from("C:\\Games\\ZH\\a\\b.exe")
+            root.join("a").join("b.exe")
+        );
+        assert_eq!(
+            resolve_below(root, "a\\b.exe").unwrap(),
+            root.join("a").join("b.exe")
         );
         assert_eq!(
             resolve_below(root, "../x").unwrap_err(),
