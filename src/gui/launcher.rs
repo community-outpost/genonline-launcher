@@ -181,24 +181,6 @@ pub(super) fn spawn_home_refresh(ui: &App, state: &State) {
     });
 }
 
-/// Removes what the replay player of earlier launchers left (`layout::old_replay_player_dir`), on
-/// a worker thread, because it can hold the downloaded old clients.
-pub(super) fn remove_old_replay_player(s: &Shared) {
-    let paths = s.paths.clone();
-    if !layout::old_replay_player_dir(&paths).exists() {
-        return;
-    }
-    std::thread::spawn(move || match layout::remove_old_replay_player(&paths) {
-        Ok(true) => log::info("Layout", "Removed the folder of the old replay player"),
-        Ok(false) => {}
-        Err(error) => log::error(
-            "Layout",
-            "Could not remove the old replay player folder",
-            &error,
-        ),
-    });
-}
-
 /// The machine the one-time cleanup works with: shell links and the shared Easy Anti-Cheat service.
 struct CleanupMachine {
     eac: std::sync::Arc<anticheat::eac::EacService>,
@@ -438,7 +420,6 @@ pub(crate) fn enter_launcher(ui: &App, state: &State) {
     }
     adopt_old_install(&state.borrow());
     begin_legacy_cleanup(ui, state);
-    remove_old_replay_player(&state.borrow());
     {
         let mut s = state.borrow_mut();
         let game_dir = PathBuf::from(&s.session.game_directory);

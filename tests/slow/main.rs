@@ -3,6 +3,7 @@
 mod home_layout;
 mod installer_flow;
 mod installer_upgrade;
+mod legacy_player;
 mod network_robustness;
 mod one_launcher;
 mod scroll_bars;

@@ -153,6 +153,19 @@ impl GameFiles {
         crc(&self.client, merged, CrcFlavor::GenOnline)
     }
 
+    /// What a TheSuperHackers build computes with `patch` as its `-mod`, which retail byte swaps
+    /// and puts ahead of every archive after GameData.
+    pub fn retail_mod_crc(&self, patch: Option<&Source>) -> u32 {
+        let mut setup = self.retail.clone();
+        if let Some(patch) = patch {
+            setup.mods.push(setup.sources.len());
+            setup.sources.push(patch.clone());
+        }
+        setup
+            .compute_with(&Exclusions::default(), CrcFlavor::Retail)
+            .crc
+    }
+
     /// What retail and the legacy client compute, which swap the bytes and know no baseline pack.
     pub fn retail_crc(&self, patch: Option<&Source>) -> u32 {
         let patch = patch.map(|patch| Source {

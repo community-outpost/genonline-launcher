@@ -17,6 +17,8 @@ pub enum Notice {
     EpicOnlineServices,
     /// Valve's GameNetworkingSockets in the game client: BSD 3-Clause.
     GameNetworkingSockets,
+    /// Microsoft Detours in the legacy replay player (`game::legacy_player`): MIT.
+    Detours,
     /// IBM Plex Sans and IBM Plex Sans Arabic, the typeface of the interface and of the game: SIL
     /// Open Font License 1.1, one license for the whole IBM Plex family.
     IbmPlexSans,
@@ -26,10 +28,11 @@ pub enum Notice {
 }
 
 impl Notice {
-    pub const ALL: [Notice; 6] = [
+    pub const ALL: [Notice; 7] = [
         Notice::Launcher,
         Notice::EpicOnlineServices,
         Notice::GameNetworkingSockets,
+        Notice::Detours,
         Notice::IbmPlexSans,
         Notice::LucideIcons,
         Notice::RustPackages,
@@ -51,6 +54,7 @@ impl Notice {
             Notice::GameNetworkingSockets => Cow::Borrowed(include_str!(
                 "../../resources/licenses/GameNetworkingSockets.txt"
             )),
+            Notice::Detours => Cow::Borrowed(include_str!("../../third_party/detours/LICENSE.md")),
             Notice::IbmPlexSans => {
                 Cow::Borrowed(include_str!("../../ui/fonts/IBMPlex-LICENSE.txt"))
             }
@@ -129,6 +133,7 @@ mod tests {
             Notice::GameNetworkingSockets,
             "Copyright (c) 2018, Valve Corporation",
         );
+        starts(Notice::Detours, "# Copyright (c) Microsoft Corporation");
         starts(Notice::IbmPlexSans, "Copyright \u{a9} 2017 IBM Corp.");
         starts(Notice::LucideIcons, "ISC License");
         starts(

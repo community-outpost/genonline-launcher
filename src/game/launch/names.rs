@@ -9,21 +9,39 @@ pub struct GameProcess {
     pub pid: u32,
 }
 
-/// Starts with `genonline_` or equals the bootstrapper name, case-insensitively.
-/// The launcher itself, `genonline_launcher`, is not a game.
+/// The old Zero Hour clients that the legacy player starts (`GeneralsOnlineZH_60`), and their stub.
+const LEGACY_CLIENT: &str = "generalsonlinezh";
+/// The legacy player (`game::legacy_player`), which starts an old client as a bootstrapper starts
+/// the game.
+const LEGACY_PLAYER: &str = "legacy_player";
+/// The TheSuperHackers builds of Zero Hour and Generals (`game::retail_player`).
+const TSH_ZERO_HOUR: &str = "generalszh";
+const TSH_GENERALS: &str = "generalsv";
+
+/// Starts with `genonline_` or equals the bootstrapper name, case-insensitively, or is an old
+/// client or the legacy player. The launcher itself, `genonline_launcher`, is not a game.
 pub fn is_game_process_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     (lower.starts_with("genonline_") && lower != "genonline_launcher")
         || lower == "eac_launch_genonline"
+        || lower.starts_with(LEGACY_CLIENT)
+        || lower == LEGACY_PLAYER
+        || lower == TSH_ZERO_HOUR
+        || lower == TSH_GENERALS
 }
 
 /// The game a Generals Online process belongs to, by its name. `None` for a name either game
 /// runs, such as the shared Easy Anti-Cheat bootstrapper `eac_launch_genonline`.
 pub fn process_game(name: &str) -> Option<Game> {
     let lower = name.to_ascii_lowercase();
-    if lower.starts_with("genonline_generals") {
+    if lower.starts_with("genonline_generals") || lower == TSH_GENERALS {
         Some(Game::Generals)
-    } else if lower.starts_with("genonline_zerohour") {
+    } else if lower.starts_with("genonline_zerohour")
+        || lower.starts_with(LEGACY_CLIENT)
+        || lower == LEGACY_PLAYER
+        || lower == TSH_ZERO_HOUR
+    {
+        // Every legacy build is a Zero Hour client.
         Some(Game::ZeroHour)
     } else {
         None
@@ -36,12 +54,13 @@ pub fn is_process_of(name: &str, game: Game) -> bool {
     is_game_process_name(name) && process_game(name).is_none_or(|of| of == game)
 }
 
-/// The Easy Anti-Cheat bootstrappers: they start the game but are not the game, so their own
-/// window (a splash) does not end a start.
+/// The Easy Anti-Cheat bootstrappers and the legacy player: they start the game but are not the
+/// game, so their own window (a splash) does not end a start.
 pub fn is_bootstrapper_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     lower == "eac_launch_genonline"
         || (lower.starts_with("genonline_") && lower.ends_with("_protected"))
+        || lower == LEGACY_PLAYER
 }
 
 /// Whether a process file name is a game: `generals.exe` or `game.dat` of either game, or a
@@ -123,6 +142,20 @@ mod tests {
             assert!(is_process_of(name, Game::Generals), "{name}");
             assert!(!is_process_of(name, Game::ZeroHour), "{name}");
         }
+        // The legacy player and the old clients it starts are Zero Hour's.
+        for name in ["GeneralsOnlineZH_60", "generalsonlinezh", "legacy_player"] {
+            assert!(is_game_process_name(name), "{name}");
+            assert!(is_process_of(name, Game::ZeroHour), "{name}");
+            assert!(!is_process_of(name, Game::Generals), "{name}");
+        }
+        assert!(is_bootstrapper_name("legacy_player"));
+        // The TheSuperHackers builds that play retail replays belong to their game.
+        assert!(is_process_of("generalszh", Game::ZeroHour));
+        assert!(is_process_of("GeneralsV", Game::Generals));
+        assert!(!is_process_of("generalsv", Game::ZeroHour));
+        assert!(!is_game_process_name("generals"), "retail stays retail");
+        assert!(!is_bootstrapper_name("GeneralsOnlineZH_60"));
+        assert!(is_game_image("GeneralsOnlineZH_60.exe"));
         assert_eq!(process_game("eac_launch_genonline"), None);
         for game in [Game::ZeroHour, Game::Generals] {
             assert!(is_process_of("eac_launch_genonline", game));

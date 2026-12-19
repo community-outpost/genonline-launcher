@@ -1,0 +1,23 @@
+{
+  "release_base": "https://github.com/TheSuperHackers/GeneralsGameCode/releases/download/",
+  "builds": [
+    {
+      "game": "generals",
+      "release": "weekly-2026-12-11",
+      "archive": "weekly-2026-12-11/generals-weekly-2026-12-11.zip",
+      "archive_size": 31490096,
+      "archive_sha256": "436fb80855a6d61185b816bc3450c2101df3f4b87026c216f73d74a0e532edb2",
+      "exe": "generalsv.exe",
+      "exe_sha256": "8297ac41769952b8916b0c10dd9a3b09a41151155734640757141cbf1061e692"
+    },
+    {
+      "game": "zerohour",
+      "release": "weekly-2026-12-11",
+      "archive": "weekly-2026-12-11/generalszh-weekly-2026-12-11.zip",
+      "archive_size": 33276202,
+      "archive_sha256": "d2488989f11203c2e708ac427c4516f7eb62edd1ff730a932106adb09cb7c85b",
+      "exe": "generalszh.exe",
+      "exe_sha256": "a13da4a4dc63320ea6fa4757610fdffbddf02de11d6f4b8f87defdbf1ea9ae3f"
+    }
+  ]
+}

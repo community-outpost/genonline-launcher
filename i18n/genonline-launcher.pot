@@ -41,6 +41,10 @@ msgid "Plays with {release}"
 msgstr ""
 
 #: src/content/library.rs
+msgid "Plays with {release} and its own data"
+msgstr ""
+
+#: src/content/library.rs
 msgid "Quick match map"
 msgstr ""
 
@@ -342,6 +346,10 @@ msgid "Downloading {name}… {percent}%"
 msgstr ""
 
 #: src/gui/library_ui.rs
+msgid "Getting the {build} client ready…"
+msgstr ""
+
+#: src/gui/library_ui.rs
 msgid "Not a replay or a map the game can use: {names}"
 msgstr ""
 
@@ -351,6 +359,18 @@ msgstr ""
 
 #: src/gui/library_ui.rs
 msgid "The replay could not be moved to the Recycle Bin."
+msgstr ""
+
+#: src/gui/library_ui.rs
+msgid "The replay could not be started with the {build} client."
+msgstr ""
+
+#: src/gui/library_ui.rs
+msgid "The {build} client needs the Microsoft Visual C++ Redistributable (x86) {version} or newer. Install it, then press Play again."
+msgstr ""
+
+#: src/gui/library_ui.rs
+msgid "The {build} client needs the Microsoft Visual C++ Redistributable (x86) {version} or newer. It is being installed; press Play again when it is done."
 msgstr ""
 
 #: src/gui/library_ui.rs
@@ -2489,6 +2509,10 @@ msgstr ""
 
 #: ui/screens/options.slint
 msgid "Lucide Icons and Contributors · ISC License"
+msgstr ""
+
+#: ui/screens/options.slint
+msgid "Microsoft Corporation · in the legacy replay player · MIT License"
 msgstr ""
 
 #: ui/screens/options.slint

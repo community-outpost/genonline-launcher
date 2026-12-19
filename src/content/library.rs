@@ -4,23 +4,28 @@
 use crate::{
     content::{
         maps::{self, MapEntry, Thumbnail},
-        replays::{self, CrcKind, DataSet, Player, PublishedClient},
+        replays::{self, CrcKind, DataSet, LegacyData, Player, PublishedClient},
     },
+    delivery::Bucket,
     delivery::replays::{self as replay_list, Needs, ReplayIndex},
     game::{
         datapacks::{self, PackName},
         detect::Game,
         launch::{self, LaunchError, LaunchOptions, LaunchPlan},
-        layout, versions,
+        layout,
+        legacy_player::{self, Folders, Sandbox},
+        retail_player::{self, RetailExe},
+        versions,
     },
     inicheck::{client::GameFiles, engine::Source, paths::walk_files},
     ntr,
+    platform::vcruntime::RuntimeVersion,
     text::i18n::Language,
     tr,
 };
 use std::{
     collections::{BTreeMap, HashMap},
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
     time::SystemTime,
@@ -144,6 +149,13 @@ pub struct ReplayTarget {
     pub path: PathBuf,
     /// The client folder that plays it, when one installed client does.
     pub client: Option<PathBuf>,
+    /// The legacy build that recorded it and plays it through the legacy player, and the data it
+    /// plays with.
+    pub legacy: Option<(String, LegacyData)>,
+    /// The TheSuperHackers build that plays a retail replay through the legacy player.
+    pub retail: Option<RetailExe>,
+    /// The replay's map folder, when it is a map of the user data folder.
+    pub map_folder: Option<PathBuf>,
     /// The data the replay ran with, `None` when its INI CRC is in no known data set and no installed client and community patch give it.
     pub data: Option<DataSet>,
     /// What has to be downloaded before it plays.
@@ -267,6 +279,26 @@ impl<'a> InstalledData<'a> {
             packs: None,
             stamps: HashMap::new(),
         }
+    }
+
+    /// The data set of a retail replay: the retail data, or an installed community patch that a
+    /// TheSuperHackers build computes `ini_crc` with as its `-mod`. The files are read only for a
+    /// replay whose INI CRC is not the retail one.
+    fn find_retail(&mut self, ini_crc: u32) -> Option<DataSet> {
+        let sources = self.sources;
+        if replays::data_set_for(sources.game, CrcKind::Retail, ini_crc) == Some(DataSet::Retail) {
+            return Some(DataSet::Retail);
+        }
+        let root = sources.game_folder.as_deref()?;
+        let packs = self
+            .packs
+            .get_or_insert_with(|| read_packs(sources.game, &sources.retail, root))
+            .as_ref()?;
+        packs
+            .patches
+            .iter()
+            .find(|(_, patch)| packs.files.retail_mod_crc(Some(patch)) == ini_crc)
+            .map(|(set, _)| set.clone())
     }
 
     /// The data set with which `client` computes `ini_crc`, also in the byte order of retail.
@@ -399,7 +431,12 @@ fn game_length(language: Language, start_time: u32, end_time: u32) -> String {
 }
 
 /// The name the replay rows give the retail game.
-const RETAIL_RELEASE: &str = "Zero Hour 1.04";
+fn retail_release(game: Game) -> &'static str {
+    match game {
+        Game::ZeroHour => "Zero Hour 1.04",
+        Game::Generals => "Generals 1.08",
+    }
+}
 
 /// The replays of the user data folder, newest first, each with the thumbnail of its map.
 pub fn replay_rows(sources: &Sources) -> Vec<Row> {
@@ -408,10 +445,14 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
     let by_key: HashMap<&str, &MapEntry> = maps.iter().map(|map| (map.key.as_str(), map)).collect();
     let published = published_clients(sources);
     let mut installed = InstalledData::new(sources);
-    // The exe CRCs a retail 1.04 game writes, so its replays can say what recorded them.
-    let retail_crcs = (sources.game == Game::ZeroHour && !sources.retail.as_os_str().is_empty())
-        .then(|| replays::retail_replay_crcs(&sources.retail))
+    // The exe CRCs the retail game writes, so its replays can say what recorded them.
+    let retail_crcs = (!sources.retail.as_os_str().is_empty())
+        .then(|| replays::retail_replay_crcs_of(sources.game, &sources.retail))
         .flatten();
+    let retail_exe = (!sources.retail.as_os_str().is_empty())
+        .then(|| RetailExe::find(sources.game))
+        .flatten()
+        .filter(|_| legacy_player::available());
     let mut thumbnails = HashMap::<String, Option<Thumbnail>>::new();
     let mut files: Vec<PathBuf> = fs::read_dir(sources.user_data.join("Replays"))
         .into_iter()
@@ -451,7 +492,13 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
             let player = replays::player_for(&header, &published);
             let (client, legacy) = match &player {
                 Player::Published(client) => (Some(client.folder.clone()), None),
-                Player::Legacy(client) => (None, Some(client.build.clone())),
+                Player::Legacy(client) => (
+                    None,
+                    Some((
+                        client.build.clone(),
+                        replays::legacy_data_for(client, header.ini_crc),
+                    )),
+                ),
                 Player::Unknown => (None, None),
             };
             let retail = matches!(player, Player::Unknown)
@@ -465,7 +512,16 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
             let data = replays::data_set_of_either_kind(sources.game, kind, header.ini_crc)
                 .or_else(|| installed.find(client.as_deref()?, header.ini_crc));
             let (data, needs) = needs(sources, &header, client.is_some(), data);
-            // Only a published client plays a replay here, and the others only say what recorded it.
+            // A retail replay's data is the retail data or a community patch as -mod.
+            let data = if retail {
+                installed.find_retail(header.ini_crc)
+            } else {
+                data
+            };
+            let retail = retail.then(|| retail_exe.clone()).flatten().ok_or(retail);
+            let map_folder = map.and_then(|map| map.folder.clone());
+            // A published client or, through the legacy player, the legacy build plays a replay;
+            // a retail one only says what recorded it.
             let (note, tone) = match player {
                 _ if !needs.is_empty() => (
                     tr!(
@@ -483,19 +539,43 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
                     ),
                     "green",
                 ),
+                Player::Legacy(client) if matches!(&legacy, Some((_, LegacyData::Unknown))) => (
+                    tr!(
+                        language,
+                        "Plays with {release} and its own data",
+                        release = client.build.clone()
+                    ),
+                    "green",
+                ),
                 Player::Legacy(client) => (
                     tr!(
                         language,
-                        "Recorded with {release}",
+                        "Plays with {release}",
                         release = client.build.clone()
                     ),
-                    "muted",
+                    "green",
                 ),
-                Player::Unknown if retail => (
+                Player::Unknown if retail.is_ok() && data.is_none() => (
+                    tr!(
+                        language,
+                        "Plays with {release} and its own data",
+                        release = retail.as_ref().map(RetailExe::label).unwrap_or_default()
+                    ),
+                    "green",
+                ),
+                Player::Unknown if retail.is_ok() => (
+                    tr!(
+                        language,
+                        "Plays with {release}",
+                        release = retail.as_ref().map(RetailExe::label).unwrap_or_default()
+                    ),
+                    "green",
+                ),
+                Player::Unknown if retail == Err(true) => (
                     tr!(
                         language,
                         "Recorded with {release}",
-                        release = RETAIL_RELEASE.to_owned()
+                        release = retail_release(sources.game).to_owned()
                     ),
                     "muted",
                 ),
@@ -517,7 +597,10 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
                     String::new()
                 },
             ]);
-            let playable = client.is_some() || needs.client.is_some();
+            let playable = client.is_some()
+                || needs.client.is_some()
+                || retail.is_ok()
+                || (legacy.is_some() && legacy_player::available());
             Some(Row {
                 title,
                 detail,
@@ -534,6 +617,9 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
                 replay: Some(ReplayTarget {
                     path: path.clone(),
                     client,
+                    legacy,
+                    retail: retail.ok(),
+                    map_folder,
                     data,
                     needs,
                 }),
@@ -733,6 +819,161 @@ fn patch_archive(
                 .to_string(),
         )
     })
+}
+
+/// What the start of a legacy build's replay needs besides the replay.
+pub struct LegacyInputs<'a> {
+    pub folders: &'a Folders,
+    pub bucket: &'a dyn Bucket,
+    /// The launcher's game folder, for the community patch versions.
+    pub game_folder: &'a Path,
+    pub retail: &'a Path,
+    /// The player's real user data folder, whose display settings the sandbox takes.
+    pub user_data: &'a Path,
+    /// The new client's `settings.client.json`, for the player's current camera settings.
+    pub client_settings: Option<&'a Path>,
+    /// `community_patch.file` of the updater settings.
+    pub patch_file: &'a str,
+    pub options: LaunchOptions,
+}
+
+/// The Visual C++ runtime (x86) a replay of a legacy build needs: the newer of `minimum`, which
+/// every client needs, and the one its build names. `None` for any other replay.
+pub fn legacy_runtime(target: &ReplayTarget, minimum: &str) -> Option<RuntimeVersion> {
+    let (build, _) = target.legacy.as_ref()?;
+    let parse = |version: &str| RuntimeVersion::parse(version).unwrap_or_default();
+    let own = replays::legacy_clients()
+        .iter()
+        .find(|client| &client.build == build)
+        .and_then(|client| client.runtime.as_deref())
+        .map_or_else(RuntimeVersion::default, parse);
+    Some(parse(minimum).max(own))
+}
+
+/// The start of a legacy build's replay through the legacy player (`legacy_player`): the build
+/// is downloaded first when it is not there, and the sandbox gets the replay, its map, the
+/// community patch it plays with and its own `settings.json`. The patch is the one the build
+/// ships when the replay's INI CRC is that patch's, else the installed patch version of its data
+/// set, none for retail data, and for data in no known set the one the build ships (if any).
+/// Runs off the UI thread.
+pub fn plan_legacy_replay(
+    target: &ReplayTarget,
+    inputs: &LegacyInputs<'_>,
+) -> io::Result<LaunchPlan> {
+    let missing = |what: String| io::Error::new(io::ErrorKind::NotFound, what);
+    let (build, data) = target
+        .legacy
+        .as_ref()
+        .ok_or_else(|| missing("The replay has no legacy build".to_owned()))?;
+    let client = replays::legacy_clients()
+        .iter()
+        .find(|client| &client.build == build)
+        .ok_or_else(|| missing(format!("{build} is not in the catalog")))?;
+    let bundled = inputs.folders.bundled_patch(build, inputs.patch_file);
+    // A patch version that is not installed stops the start before anything is downloaded.
+    let installed = match data {
+        LegacyData::Patch(version) => patch_archive(
+            inputs.game_folder,
+            Some(DataSet::CommunityPatch((*version).into())),
+        )
+        .map_err(|error| missing(error.to_string()))?,
+        _ => None,
+    };
+    let player = legacy_player::install_player(inputs.folders)?;
+    let exe =
+        legacy_player::prepare_client(client, inputs.folders, inputs.bucket, inputs.patch_file)?;
+    let patch = match data {
+        LegacyData::Patch(_) => installed,
+        LegacyData::Retail => None,
+        LegacyData::Bundled => Some(bundled),
+        LegacyData::Unknown => Some(bundled).filter(|bundled| bundled.is_file()),
+    };
+    let name = legacy_player::prepare_documents(
+        inputs.folders,
+        &Sandbox {
+            game: Game::ZeroHour,
+            replay: &target.path,
+            map: target.map_folder.as_deref(),
+            patch: patch.as_deref(),
+            patch_file: inputs.patch_file,
+            real_user_data: inputs.user_data,
+            client_settings: inputs.client_settings,
+        },
+    )?;
+    Ok(legacy_player::plan(
+        &player,
+        &exe,
+        inputs.retail,
+        inputs.folders,
+        name,
+        &[],
+        inputs.options,
+    ))
+}
+
+/// What a retail replay's start needs besides the replay.
+pub struct RetailInputs<'a> {
+    pub folders: &'a Folders,
+    pub game: Game,
+    /// The launcher's game folder, for the community patch versions.
+    pub game_folder: &'a Path,
+    pub retail: &'a Path,
+    /// The player's real user data folder, whose display settings the sandbox takes.
+    pub user_data: &'a Path,
+    /// The new client's `settings.client.json`, for the player's current camera settings.
+    pub client_settings: Option<&'a Path>,
+    pub options: LaunchOptions,
+    /// Opens the URL of the pinned TheSuperHackers release.
+    pub fetch: retail_player::Fetch<'a>,
+}
+
+/// The start of a retail replay through the legacy player: the TheSuperHackers build of
+/// [`ReplayTarget::retail`] (the pinned release is downloaded first when it is not there), the
+/// sandbox with the replay and its map, and the community patch of its data set as `-mod`.
+pub fn plan_retail_replay(
+    target: &ReplayTarget,
+    inputs: &RetailInputs<'_>,
+) -> io::Result<LaunchPlan> {
+    let missing = |what: String| io::Error::new(io::ErrorKind::NotFound, what);
+    let player_exe = target
+        .retail
+        .as_ref()
+        .ok_or_else(|| missing("The replay is no retail replay".to_owned()))?;
+    // A patch version that is not installed stops the start before anything is downloaded.
+    let patch = match &target.data {
+        Some(DataSet::CommunityPatch(version)) => Some(
+            patch_path(inputs.game_folder, version)
+                .ok_or_else(|| missing(format!("Community patch {version} is not installed")))?,
+        ),
+        _ => None,
+    };
+    let player = legacy_player::install_player(inputs.folders)?;
+    let exe = retail_player::prepare_release(player_exe.0, inputs.folders, inputs.fetch)?;
+    let name = legacy_player::prepare_documents(
+        inputs.folders,
+        &Sandbox {
+            game: inputs.game,
+            replay: &target.path,
+            map: target.map_folder.as_deref(),
+            patch: None,
+            patch_file: "",
+            real_user_data: inputs.user_data,
+            client_settings: inputs.client_settings,
+        },
+    )?;
+    let extra: Vec<std::ffi::OsString> = patch
+        .into_iter()
+        .flat_map(|patch| ["-mod".into(), patch.into_os_string()])
+        .collect();
+    Ok(legacy_player::plan(
+        &player,
+        &exe,
+        inputs.retail,
+        inputs.folders,
+        name,
+        &extra,
+        inputs.options,
+    ))
 }
 
 /// The replay starts the plain exe of its client, never Easy Anti-Cheat, with `-replay`, `-setCwd`, the data the replay ran with as a `-settings` overlay that saves nothing, and the player's window options.
@@ -990,12 +1231,17 @@ mod tests {
         assert!(row.facts.starts_with("20"), "the date leads: {}", row.facts);
         assert_eq!(
             (row.note.as_str(), row.tone),
-            ("Recorded with 062026", "muted"),
-            "a legacy build's replay says what recorded it and offers no Play"
+            ("Plays with 062026", "green"),
+            "a legacy build's replay plays through the legacy player"
         );
-        assert!(!row.playable);
+        assert_eq!(row.playable, legacy_player::available());
         let target = row.replay.as_ref().unwrap();
+        assert_eq!(
+            target.legacy,
+            Some(("062026".to_owned(), LegacyData::Retail))
+        );
         assert_eq!(target.client, None);
+        assert_eq!(target.map_folder.as_deref(), Some(map.as_path()));
         assert_eq!(
             target.data,
             Some(DataSet::Retail),
@@ -1044,6 +1290,9 @@ mod tests {
         let target = |data| ReplayTarget {
             path: replay.clone(),
             client: Some(client.clone()),
+            legacy: None,
+            retail: None,
+            map_folder: None,
             data,
             needs: Needs::default(),
         };
@@ -1220,6 +1469,205 @@ mod tests {
     }
 
     #[test]
+    fn a_retail_replay_plays_in_the_pinned_tsh_release_with_its_patch_as_mod() {
+        use crate::inicheck::big;
+        let dir = tempfile::tempdir().unwrap();
+        let (root, retail) = (dir.path().join("zerohour"), dir.path().join("retail"));
+        let write = |path: PathBuf, bytes: &[u8]| {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, bytes).unwrap();
+        };
+        write(
+            retail.join("INIZH.big"),
+            &big::build(&[("Data\\INI\\Weapon.ini", b"retail weapon")]),
+        );
+        for script in ["SkirmishScripts.scb", "MultiplayerScripts.scb"] {
+            write(retail.join("Data").join("Scripts").join(script), b"script");
+        }
+        let patch = root
+            .join("versions")
+            .join("community_patch@1.0.1")
+            .join("community_patch.gpk");
+        write(
+            patch.clone(),
+            &big::build(&[("Data\\INI\\Weapon.ini", b"patched weapon")]),
+        );
+        let files = GameFiles::read(Game::ZeroHour.into(), &retail).unwrap();
+        let patched = files.retail_mod_crc(Some(&files.pack(&patch).unwrap()));
+        // The Steam game.dat recorded it.
+        let exe_crc = replays::retail_replay_crcs_of(Game::ZeroHour, &retail).unwrap()[1];
+        let sources = Sources {
+            language: Language::English,
+            game: Game::ZeroHour,
+            user_data: dir.path().join("user"),
+            retail: retail.clone(),
+            game_folder: Some(root.clone()),
+            map_cache: PathBuf::new(),
+            map_records: PathBuf::new(),
+            replay_index: None,
+        };
+        let row = |ini_crc: u32| {
+            let mut replay = b"GENREP".to_vec();
+            replay.extend([0u8; 22]);
+            for text in ["Last Replay", "", "Version 1.04", "Mar 11 2005 13:12:11"] {
+                if text.is_empty() {
+                    replay.extend([0u8; 16]);
+                    continue;
+                }
+                replay.extend(text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+            }
+            replay.extend(((1u32 << 16) | 4).to_le_bytes());
+            replay.extend(exe_crc.to_le_bytes());
+            replay.extend(ini_crc.to_le_bytes());
+            replay.extend(b"US=1;M=00maps/x;S=HAlice,0:X:;\0");
+            write(sources.user_data.join("Replays").join("a.rep"), &replay);
+            replay_rows(&sources).remove(0)
+        };
+        if !legacy_player::available() {
+            assert_eq!(row(patched).note, "Recorded with Zero Hour 1.04");
+            return;
+        }
+        let unknown = row(patched ^ 1);
+        assert!(unknown.playable);
+        assert_eq!(
+            unknown.note,
+            "Plays with TheSuperHackers weekly-2026-12-11 and its own data"
+        );
+        let known = row(patched);
+        assert_eq!(known.note, "Plays with TheSuperHackers weekly-2026-12-11");
+        let mut target = known.replay.unwrap();
+        assert_eq!(
+            target.retail,
+            Some(RetailExe(retail_player::pinned(Game::ZeroHour).unwrap()))
+        );
+        assert_eq!(target.data, Some(DataSet::CommunityPatch("1.0.1".into())));
+        // A stand-in release, as GitHub serves the pinned one.
+        let game_exe = b"MZ game".to_vec();
+        let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+        for (name, bytes) in [
+            ("generalszh.exe", game_exe.as_slice()),
+            ("DebugWindow.dll", b"dll"),
+            ("ParticleEditor.dll", b"dll"),
+        ] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            io::Write::write_all(&mut zip, bytes).unwrap();
+        }
+        let archive = zip.finish().unwrap().into_inner();
+        let release: &'static retail_player::TshBuild =
+            Box::leak(Box::new(retail_player::TshBuild {
+                game: "zerohour".into(),
+                release: "weekly-test".into(),
+                archive: "weekly-test/generalszh.zip".into(),
+                archive_size: archive.len() as u64,
+                archive_sha256: crate::platform::fsutil::sha256_hex_upper(&archive),
+                exe: "generalszh.exe".into(),
+                exe_sha256: crate::platform::fsutil::sha256_hex_upper(&game_exe),
+            }));
+        target.retail = Some(RetailExe(release));
+        // The player's own options and current camera settings go into the sandbox.
+        write(
+            sources.user_data.join("Options.ini"),
+            b"Resolution = 800 600\n",
+        );
+        let client_settings = dir.path().join("settings.client.json");
+        write(
+            client_settings.clone(),
+            br#"{"camera":{"min_height":250},"render":{"fps_limit":144}}"#,
+        );
+        let folders = Folders::new(&dir.path().join("local"));
+        let refuse = |url: &str| -> io::Result<Box<dyn io::Read>> {
+            assert!(url.ends_with("weekly-test/generalszh.zip"), "{url}");
+            Ok(Box::new(io::Cursor::new(archive.clone())))
+        };
+        let plan = plan_retail_replay(
+            &target,
+            &RetailInputs {
+                folders: &folders,
+                game: Game::ZeroHour,
+                game_folder: &root,
+                retail: &retail,
+                user_data: &sources.user_data,
+                client_settings: Some(&client_settings),
+                options: LaunchOptions {
+                    windowed: true,
+                    width: 1280,
+                    height: 720,
+                },
+                fetch: &refuse,
+            },
+        )
+        .unwrap();
+        let args: Vec<String> = plan
+            .args
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        let exe = folders
+            .client("tsh-zerohour@weekly-test")
+            .join("generalszh.exe");
+        assert_eq!(
+            args[1],
+            exe.to_string_lossy(),
+            "never the game folder's exe"
+        );
+        let at = args.iter().position(|arg| arg == "-replay").unwrap();
+        assert_eq!(args[at + 1], "a.rep");
+        let at = args.iter().position(|arg| arg == "-mod").unwrap();
+        assert_eq!(args[at + 1], patch.to_string_lossy());
+        for name in [
+            "Options.ini",
+            "Options_Instance02.ini",
+            "Options_Instance16.ini",
+        ] {
+            assert_eq!(
+                fs::read(folders.user_data().join(name)).unwrap(),
+                b"Resolution = 800 600\n",
+                "{name}"
+            );
+        }
+        let legacy: serde_json::Value = serde_json::from_slice(
+            &fs::read(
+                folders
+                    .user_data()
+                    .join(r"GeneralsOnlineData\settings.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(legacy["camera"]["min_height"], 250);
+        assert!(folders.user_data().join("Replays").join("a.rep").is_file());
+    }
+
+    #[test]
+    fn a_legacy_replay_needs_the_runtime_of_its_build_or_the_newer_minimum() {
+        let target = |legacy: Option<&str>| ReplayTarget {
+            path: PathBuf::from("a.rep"),
+            client: None,
+            legacy: legacy.map(|build| (build.to_owned(), replays::LegacyData::Bundled)),
+            retail: None,
+            map_folder: None,
+            data: None,
+            needs: Needs::default(),
+        };
+        let version = RuntimeVersion::new;
+        assert_eq!(
+            legacy_runtime(&target(Some("100126_QFE6")), "14.44.35211"),
+            Some(version(14, 51, 36247))
+        );
+        assert_eq!(
+            legacy_runtime(&target(Some("021326_QFE2")), "14.44.35211"),
+            Some(version(14, 50, 0))
+        );
+        assert_eq!(
+            legacy_runtime(&target(Some("100126_QFE6")), "14.60.1"),
+            Some(version(14, 60, 1)),
+            "the minimum of every client still counts"
+        );
+        assert_eq!(legacy_runtime(&target(None), "14.44.35211"), None);
+    }
+
+    #[test]
     fn a_replay_with_unknown_data_never_loads_the_baseline_of_another_release() {
         let dir = tempfile::tempdir().unwrap();
         let (root, retail) = (dir.path().join("zerohour"), dir.path().join("retail"));
@@ -1227,6 +1675,9 @@ mod tests {
         let target = ReplayTarget {
             path: dir.path().join("Last Replay.rep"),
             client: Some(client.clone()),
+            legacy: None,
+            retail: None,
+            map_folder: None,
             data: None,
             needs: Needs::default(),
         };

@@ -184,28 +184,6 @@ pub fn test_off_file(paths: &AppPaths) -> PathBuf {
     paths.local_root().join("test-off.json")
 }
 
-/// `%LOCALAPPDATA%\genonline\legacy\`: what the replay player of earlier launchers kept (its
-/// player, the downloaded legacy clients and their sandbox Documents folder).
-pub fn old_replay_player_dir(paths: &AppPaths) -> PathBuf {
-    paths.local_root().join("legacy")
-}
-
-/// Removes [`old_replay_player_dir`] with everything in it, never following a link out of it.
-/// Nothing else in the local root is touched.
-pub fn remove_old_replay_player(paths: &AppPaths) -> io::Result<bool> {
-    let folder = old_replay_player_dir(paths);
-    match fs::symlink_metadata(&folder) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(error),
-        // A link in its place is removed as the link it is.
-        Ok(_) if crate::platform::junction::is_link(&folder) => {
-            crate::platform::junction::remove(&folder).map(|()| true)
-        }
-        Ok(meta) if meta.is_dir() => fs::remove_dir_all(&folder).map(|()| true),
-        Ok(_) => Ok(false),
-    }
-}
-
 /// `<client folder>\data\`, where the baseline data pack of a client lives.
 pub fn data_dir(game_folder: &Path) -> PathBuf {
     game_folder.join("data")
@@ -359,36 +337,6 @@ fn is_leftover(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_old_replay_player_folder_goes_and_nothing_beside_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = AppPaths::with_data_dir(dir.path());
-        let old = old_replay_player_dir(&paths);
-        for file in [
-            r"player\legacy_player.exe",
-            r"clients2026\GeneralsOnlineZH_60.exe",
-            r"documents\legacy_player.log",
-        ] {
-            fs::create_dir_all(old.join(file).parent().unwrap()).unwrap();
-            fs::write(old.join(file), b"x").unwrap();
-        }
-        let kept = paths.local_root().join("zerohour").join("live");
-        fs::create_dir_all(&kept).unwrap();
-        // A folder elsewhere linked from inside is not followed.
-        let outside = dir.path().join("outside");
-        fs::create_dir_all(&outside).unwrap();
-        fs::write(outside.join("keep.txt"), b"keep").unwrap();
-        crate::platform::junction::create(&old.join("link"), &outside).unwrap();
-        assert!(remove_old_replay_player(&paths).unwrap());
-        assert!(!old.exists());
-        assert!(kept.is_dir());
-        assert!(outside.join("keep.txt").is_file());
-        assert!(
-            !remove_old_replay_player(&paths).unwrap(),
-            "a second start finds nothing"
-        );
-    }
 
     fn paths(dir: &Path) -> AppPaths {
         AppPaths::with_data_dir(dir)
