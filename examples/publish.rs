@@ -13,6 +13,8 @@
 //!     [--title <text>] [--summary <text>] [--required true|false] [--sequence N] [--key <secret key file>]
 //! cargo run --release --example publish -- disable --game zerohour|generals --channel test|live \
 //!     --out <bucket copy> [--sequence N] [--key <secret key file>]
+//! cargo run --release --example publish -- replays --game zerohour|generals --out <bucket copy> \
+//!     --retail <unmodified game folder> [--release <id> ...] [--remove <id> ...] [--key <secret key file>]
 //! cargo run --release --example publish -- keygen --out <name>
 //! cargo run --release --example publish -- retail-media --retail <retail game folder> --into <stage folder>
 //! ```
@@ -23,7 +25,7 @@
 
 use genonline_launcher::{
     delivery::packs::PackKind,
-    delivery::publish::{self, PackRequest, Request},
+    delivery::publish::{self, PackRequest, ReplaysRequest, Request},
     game::detect::Game,
     game::retail_media,
     settings::json::Channel,
@@ -330,6 +332,48 @@ fn run_disable(args: &[String]) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// `replays`: the signed list that lets the launcher download what an old replay needs. It is made
+/// from the releases and community patches in the bucket copy.
+fn run_replays(args: &[String]) -> Result<(), Box<dyn Error>> {
+    // `replays` takes no stage folder, and any number of releases.
+    let mut common_args = args.to_vec();
+    common_args.extend(["--stage", "-", "--release", "-"].map(str::to_owned));
+    let common = Common::parse(&common_args)?;
+    let retail = PathBuf::from(required(args, "--retail")?);
+    let sign = |data: &[u8]| common.sign(data);
+    let index = publish::publish_replays(
+        &ReplaysRequest {
+            game: common.game,
+            out: &common.out,
+            retail: &retail,
+            releases: &options(args, "--release"),
+            remove: &options(args, "--remove"),
+        },
+        common.secret.is_some().then_some(&sign),
+    )?;
+    for client in &index.clients {
+        println!(
+            "{}: exe CRC {:08X}, built {}",
+            client.release, client.replay.exe_crc, client.replay.build_time
+        );
+        for data in &client.data {
+            println!(
+                "    INI CRC {:08X}: {}",
+                data.ini_crc,
+                data.patch.as_deref().unwrap_or("no community patch")
+            );
+        }
+    }
+    println!(
+        "replay list of {}: {} clients, {} patches, {}",
+        common.game.machine_name(),
+        index.clients.len(),
+        index.patches.len(),
+        common.signed()
+    );
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let result = if args.first().is_some_and(|arg| arg == "keygen") {
@@ -340,6 +384,8 @@ fn main() -> ExitCode {
         run_pack(&args)
     } else if args.first().is_some_and(|arg| arg == "disable") {
         run_disable(&args)
+    } else if args.first().is_some_and(|arg| arg == "replays") {
+        run_replays(&args)
     } else {
         run(&args)
     };

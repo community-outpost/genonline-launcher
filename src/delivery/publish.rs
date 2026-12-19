@@ -5,13 +5,20 @@
 //! key never enters this module.
 
 use crate::{
+    content::replays::local_identity,
     delivery::{
         self, DISABLED_FORMAT, DisabledPointer, FORMAT, Manifest, PREFIX, Pointer,
         format::FileEntry,
         packs::{self, PackIndex, PackKind, PackManifest, PackRef},
+        replays::{self, ReplayClient, ReplayData, ReplayIndex, ReplayPatch},
     },
+    game::datapacks::COMMUNITY_PATCH,
     game::detect::Game,
     game::retail_media,
+    inicheck::{
+        client::GameFiles,
+        engine::{GENERALS_RETAIL_CRC, RETAIL_CRC, Source},
+    },
     platform::fsutil,
     settings::json::Channel,
 };
@@ -340,6 +347,224 @@ fn write_signed(path: &Path, bytes: &[u8], sign: Option<Sign>) -> Result<(), Pub
         },
     }
     Ok(())
+}
+
+pub struct ReplaysRequest<'a> {
+    pub game: Game,
+    /// The local copy of the bucket, with the releases and the community patches to list.
+    pub out: &'a Path,
+    /// An unmodified game folder, whose files are part of both CRCs.
+    pub retail: &'a Path,
+    /// The client releases to list. Empty lists every release in the bucket copy.
+    pub releases: &'a [String],
+    /// Client and community patch releases to take off the list.
+    pub remove: &'a [String],
+}
+
+/// Writes the signed list of what replays need ([`ReplayIndex`]) into `request.out`. A release that is
+/// on the list and not in the bucket copy stays as it is.
+pub fn publish_replays(
+    request: &ReplaysRequest,
+    sign: Option<Sign>,
+) -> Result<ReplayIndex, PublishError> {
+    let retail_crc = match request.game {
+        Game::ZeroHour => RETAIL_CRC,
+        Game::Generals => GENERALS_RETAIL_CRC,
+    };
+    publish_replays_for(request, retail_crc, sign)
+}
+
+/// [`publish_replays`] with the INI CRC the retail folder must have, which the tests make up.
+#[doc(hidden)]
+pub fn publish_replays_for(
+    request: &ReplaysRequest,
+    retail_crc: u32,
+    sign: Option<Sign>,
+) -> Result<ReplayIndex, PublishError> {
+    let work = request
+        .out
+        .join(format!(".replays-{}.tmp", std::process::id()));
+    fs::create_dir_all(&work)?;
+    let index = build_replays(request, retail_crc, &work);
+    let _ = fs::remove_dir_all(&work);
+    let index = index?;
+    let bytes = serde_json::to_vec_pretty(&index).map_err(io::Error::other)?;
+    let path = request
+        .out
+        .join(replays::index_key(replays::WINDOWS_I686, request.game));
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    write_signed(&path, &bytes, sign)?;
+    Ok(index)
+}
+
+fn build_replays(
+    request: &ReplaysRequest,
+    retail_crc: u32,
+    work: &Path,
+) -> Result<ReplayIndex, PublishError> {
+    let (game, out) = (request.game, request.out);
+    let files = GameFiles::read(game.into(), request.retail)
+        .ok_or_else(|| invalid("the retail folder has no INI files"))?;
+    // A mod in this folder would put CRCs on the list that no player's replay holds.
+    if files.retail_crc(None) != retail_crc || files.has_mods() {
+        return Err(invalid("the retail folder has changed or added INI files"));
+    }
+    let mut index = match fs::read(out.join(replays::index_key(replays::WINDOWS_I686, game))) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| {
+            invalid(format!("the current replay list is not readable: {error}"))
+        })?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => ReplayIndex::empty(),
+        Err(error) => return Err(error.into()),
+    };
+    let removed = |release: &str| request.remove.iter().any(|gone| gone == release);
+
+    let packs_dir = out_dir(out)
+        .join("packs")
+        .join(game.machine_name())
+        .join(COMMUNITY_PATCH);
+    let mut patches: Vec<(String, Source)> = Vec::new();
+    for release in release_folders(&packs_dir)? {
+        if removed(&release) {
+            continue;
+        }
+        let bytes = fs::read(packs_dir.join(&release).join("manifest.json"))?;
+        let manifest: PackManifest = serde_json::from_slice(&bytes)
+            .map_err(|error| invalid(format!("patch {release}: {error}")))?;
+        manifest
+            .validate(game, COMMUNITY_PATCH, &release, PackKind::Data)
+            .map_err(invalid)?;
+        let archive = read_object(out, &manifest.files[0], &work.join("patch.gpk"))?;
+        let source = files
+            .pack(&archive)
+            .ok_or_else(|| invalid(format!("the archive of patch {release} is not readable")))?;
+        let listed = ReplayPatch {
+            release: release.clone(),
+            manifest_sha256: fsutil::sha256_hex_upper(&bytes).to_ascii_lowercase(),
+        };
+        index.patches.retain(|patch| patch.release != release);
+        index.patches.push(listed);
+        patches.push((release, source));
+    }
+
+    let releases_dir = out_dir(out).join("releases").join(game.machine_name());
+    let releases = if request.releases.is_empty() {
+        release_folders(&releases_dir)?
+    } else {
+        request.releases.to_vec()
+    };
+    for release in releases {
+        if removed(&release) {
+            continue;
+        }
+        let bytes = fs::read(out.join(replays::manifest_key(game, &release)))
+            .map_err(|error| invalid(format!("release {release}: {error}")))?;
+        let manifest = Manifest::parse(&bytes, game, &release)
+            .map_err(|error| invalid(format!("release {release}: {error}")))?;
+        let identity = match &manifest.replay {
+            Some(identity) => identity.clone(),
+            None => {
+                let exe = manifest
+                    .files
+                    .iter()
+                    .find(|file| file.path.eq_ignore_ascii_case(&game.client_exe()))
+                    .ok_or_else(|| invalid(format!("release {release} has no client exe")))?;
+                let exe = read_object(out, exe, &work.join("client.exe"))?;
+                local_identity(&exe, request.retail).ok_or_else(|| {
+                    invalid(format!(
+                        "the replay identity of {release} could not be computed"
+                    ))
+                })?
+            }
+        };
+        let baseline = replays::baseline_entry(game, &manifest.files)
+            .ok_or_else(|| invalid(format!("release {release} has no baseline pack")))?;
+        let baseline = read_object(out, baseline, &work.join("baseline.gpk"))?;
+        let baseline = files
+            .pack(&baseline)
+            .ok_or_else(|| invalid(format!("the baseline pack of {release} is not readable")))?;
+        let mut data = vec![ReplayData {
+            ini_crc: files.client_crc(&[&baseline]),
+            patch: None,
+        }];
+        data.extend(patches.iter().map(|(patch, source)| ReplayData {
+            ini_crc: files.client_crc(&[&baseline, source]),
+            patch: Some(patch.clone()),
+        }));
+        // The data sets of patches that are not in the bucket copy stay.
+        if let Some(old) = index.client(&release) {
+            let kept: Vec<ReplayData> = old
+                .data
+                .iter()
+                .filter(|old| !data.iter().any(|new| new.patch == old.patch))
+                .cloned()
+                .collect();
+            data.extend(kept);
+        }
+        index.clients.retain(|client| client.release != release);
+        index.clients.push(ReplayClient {
+            release,
+            manifest_sha256: fsutil::sha256_hex_upper(&bytes).to_ascii_lowercase(),
+            replay: identity,
+            data,
+        });
+    }
+    index.clients.retain(|client| !removed(&client.release));
+    index.patches.retain(|patch| !removed(&patch.release));
+    for client in &mut index.clients {
+        client
+            .data
+            .retain(|data| data.patch.as_deref().is_none_or(|patch| !removed(patch)));
+    }
+    index.clients.sort_by_key(|client| client.replay.build_time);
+    index
+        .patches
+        .sort_by(|a, b| crate::game::datapacks::cmp_versions(&a.release, &b.release));
+    Ok(index)
+}
+
+/// The releases with a manifest below `folder`, in name order.
+fn release_folders(folder: &Path) -> Result<Vec<String>, PublishError> {
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    };
+    let mut found: Vec<String> = entries
+        .flatten()
+        .filter(|entry| entry.path().join("manifest.json").is_file())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    found.sort();
+    Ok(found)
+}
+
+/// Unpacks the object of `entry` to `target` and checks it against its size and hash.
+fn read_object(out: &Path, entry: &FileEntry, target: &Path) -> Result<PathBuf, PublishError> {
+    let object = out_dir(out)
+        .join("store")
+        .join(entry.sha256.to_ascii_lowercase());
+    let source = fs::File::open(&object).map_err(|error| {
+        invalid(format!(
+            "the object of {} is not in the bucket copy: {error}",
+            entry.path
+        ))
+    })?;
+    let mut decoder = ruzstd::decoding::StreamingDecoder::new(io::BufReader::new(source))
+        .map_err(|error| invalid(format!("{} does not unpack: {error}", entry.path)))?;
+    let mut unpacked = fs::File::create(target)?;
+    let size = io::copy(
+        &mut io::Read::take(&mut decoder, entry.size + 1),
+        &mut unpacked,
+    )?;
+    drop(unpacked);
+    if size != entry.size
+        || !fsutil::sha256_file_hex_upper(target)?.eq_ignore_ascii_case(&entry.sha256)
+    {
+        return Err(invalid(format!("{} does not match its hash", entry.path)));
+    }
+    Ok(target.to_path_buf())
 }
 
 /// `<out>\v1`.

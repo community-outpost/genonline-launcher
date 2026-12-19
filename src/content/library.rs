@@ -6,13 +6,14 @@ use crate::{
         maps::{self, MapEntry, Thumbnail},
         replays::{self, CrcKind, DataSet, Player, PublishedClient},
     },
+    delivery::replays::{self as replay_list, Needs, ReplayIndex},
     game::{
         datapacks::{self, PackName},
         detect::Game,
         launch::{self, LaunchError, LaunchOptions, LaunchPlan},
         layout, versions,
     },
-    inicheck::{client::GameFiles, engine::Source, known_good::Reference, paths::walk_files},
+    inicheck::{client::GameFiles, engine::Source, paths::walk_files},
     ntr,
     text::i18n::Language,
     tr,
@@ -21,7 +22,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     fs,
     path::{Path, PathBuf},
-    sync::{Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError},
     time::SystemTime,
 };
 
@@ -145,6 +146,24 @@ pub struct ReplayTarget {
     pub client: Option<PathBuf>,
     /// The data the replay ran with, `None` when its INI CRC is in no known data set and no installed client and community patch give it.
     pub data: Option<DataSet>,
+    /// What has to be downloaded before it plays.
+    pub needs: Needs,
+}
+
+impl ReplayTarget {
+    /// The replay with what was downloaded for it in place, or `None` when some of it is missing.
+    pub fn with_downloads(mut self, game_folder: &Path, game: Game) -> Option<Self> {
+        if let Some(patch) = self.needs.patch.take() {
+            patch_path(game_folder, &patch.release)?;
+        }
+        if let Some(client) = self.needs.client.take() {
+            let version = replay_list::clients(game_folder, game)
+                .into_iter()
+                .find(|version| version.release == client.release)?;
+            self.client = Some(version.folder);
+        }
+        Some(self)
+    }
 }
 
 /// What a page reads.
@@ -161,6 +180,8 @@ pub struct Sources {
     pub game_folder: Option<PathBuf>,
     /// The records of the map packs of the game (`AppPaths::map_pack_records`).
     pub map_records: PathBuf,
+    /// The signed list of what old replays need, once it was fetched.
+    pub replay_index: Option<Arc<ReplayIndex>>,
 }
 
 /// The user data folder of a game: Zero Hour's is the launcher's Documents data folder, Generals'
@@ -190,7 +211,13 @@ fn published_clients(sources: &Sources) -> Vec<PublishedClient> {
     let Some(root) = &sources.game_folder else {
         return Vec::new();
     };
-    versions::list(root, sources.game)
+    let mut installed = versions::list(root, sources.game);
+    for version in replay_list::clients(root, sources.game) {
+        if !installed.iter().any(|v| v.release == version.release) {
+            installed.push(version);
+        }
+    }
+    installed
         .into_iter()
         .filter_map(|version| {
             let identity = versions::Index::read(&version.folder)?.replay.or_else(|| {
@@ -270,18 +297,30 @@ impl<'a> InstalledData<'a> {
     }
 }
 
-/// The installed community patches with their archives, newest first.
+/// The installed community patches with their archives: those of the game folder, then those only
+/// replays use.
 fn patch_archives(root: &Path) -> impl Iterator<Item = (String, PathBuf)> {
-    datapacks::installed_versions(root, datapacks::COMMUNITY_PATCH)
+    [root.to_path_buf(), layout::replays_dir(root)]
         .into_iter()
-        .map(move |version| {
-            let pack = PackName {
-                name: datapacks::COMMUNITY_PATCH.to_owned(),
-                version,
-            };
-            let archive = datapacks::pack_archive(root, &pack);
-            (pack.version, archive)
+        .flat_map(|root| {
+            datapacks::installed_versions(&root, datapacks::COMMUNITY_PATCH)
+                .into_iter()
+                .map(move |version| {
+                    let pack = PackName {
+                        name: datapacks::COMMUNITY_PATCH.to_owned(),
+                        version,
+                    };
+                    let archive = datapacks::pack_archive(&root, &pack);
+                    (pack.version, archive)
+                })
         })
+}
+
+/// The archive of an installed community patch release.
+fn patch_path(root: &Path, release: &str) -> Option<PathBuf> {
+    patch_archives(root)
+        .find(|(version, _)| version == release)
+        .map(|(_, archive)| archive)
 }
 
 fn stamp(retail: &Path, root: &Path, baseline: &Path) -> Stamp {
@@ -299,11 +338,7 @@ fn stamp(retail: &Path, root: &Path, baseline: &Path) -> Stamp {
 }
 
 fn read_packs(game: Game, retail: &Path, root: &Path) -> Option<Packs> {
-    let reference = match game {
-        Game::ZeroHour => Reference::ZeroHour,
-        Game::Generals => Reference::Generals,
-    };
-    let files = GameFiles::read(reference, retail)?;
+    let files = GameFiles::read(game.into(), retail)?;
     let patches: Vec<(DataSet, Source)> = patch_archives(root)
         .filter_map(|(version, archive)| {
             let set = DataSet::CommunityPatch(version.into());
@@ -429,8 +464,17 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
             };
             let data = replays::data_set_of_either_kind(sources.game, kind, header.ini_crc)
                 .or_else(|| installed.find(client.as_deref()?, header.ini_crc));
+            let (data, needs) = needs(sources, &header, client.is_some(), data);
             // Only a published client plays a replay here, and the others only say what recorded it.
             let (note, tone) = match player {
+                _ if !needs.is_empty() => (
+                    tr!(
+                        language,
+                        "Needs {release}",
+                        release = needed_releases(&needs)
+                    ),
+                    "tan",
+                ),
                 Player::Published(client) => (
                     tr!(
                         language,
@@ -473,7 +517,7 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
                     String::new()
                 },
             ]);
-            let playable = client.is_some();
+            let playable = client.is_some() || needs.client.is_some();
             Some(Row {
                 title,
                 detail,
@@ -491,10 +535,75 @@ pub fn replay_rows(sources: &Sources) -> Vec<Row> {
                     path: path.clone(),
                     client,
                     data,
+                    needs,
                 }),
             })
         })
         .collect()
+}
+
+/// What the signed list adds for a replay: its data set when nothing here names it, and the downloads
+/// it needs. A replay whose data stays unknown only needs its client.
+fn needs(
+    sources: &Sources,
+    header: &replays::ReplayHeader,
+    has_client: bool,
+    data: Option<DataSet>,
+) -> (Option<DataSet>, Needs) {
+    let (Some(index), Some(root)) = (&sources.replay_index, &sources.game_folder) else {
+        return (data, Needs::default());
+    };
+    let Some(client) = index.client_for(header.exe_crc) else {
+        return (data, Needs::default());
+    };
+    let data = data.or_else(|| {
+        let listed = client.data.iter().find(|d| d.ini_crc == header.ini_crc)?;
+        Some(match &listed.patch {
+            Some(release) => DataSet::CommunityPatch(release.clone().into()),
+            None => DataSet::Retail,
+        })
+    });
+    let patch = match &data {
+        Some(DataSet::CommunityPatch(release)) if patch_path(root, release).is_none() => {
+            index.patch(release).cloned()
+        }
+        _ => None,
+    };
+    let needs = Needs {
+        client: (!has_client).then(|| client.clone()),
+        patch,
+    };
+    (data, needs)
+}
+
+/// The releases a download brings, such as `2026.12.2, Community Patch 1.0.1`.
+pub fn needed_releases(needs: &Needs) -> String {
+    let client = needs.client.as_ref().map(|client| client.release.clone());
+    let patch = needs
+        .patch
+        .as_ref()
+        .map(|patch| format!("Community Patch {}", patch.release));
+    client
+        .into_iter()
+        .chain(patch)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Notes the versions a replay plays with that only replays use, so they are kept over older ones.
+pub fn mark_played(game_folder: &Path, target: &ReplayTarget) {
+    let own = layout::replays_dir(game_folder);
+    let patch = match &target.data {
+        Some(DataSet::CommunityPatch(release)) => patch_path(game_folder, release)
+            .and_then(|archive| archive.parent().map(Path::to_path_buf)),
+        _ => None,
+    };
+    for folder in target.client.iter().chain(&patch) {
+        if folder.starts_with(&own) {
+            // Only the order of removal depends on it.
+            let _ = replay_list::mark_played(folder);
+        }
+    }
 }
 
 /// The maps the game offers in its skirmish and multiplayer lists ([`MapEntry::selectable`]), the
@@ -613,17 +722,17 @@ fn patch_archive(
     let Some(DataSet::CommunityPatch(version)) = data else {
         return Ok(None);
     };
-    let patch = datapacks::pack_archive(
-        game_folder,
-        &PackName {
+    patch_path(game_folder, &version).map(Some).ok_or_else(|| {
+        let pack = PackName {
             name: datapacks::COMMUNITY_PATCH.to_owned(),
             version: version.into_owned(),
-        },
-    );
-    if !patch.is_file() {
-        return Err(LaunchError::ExecutableMissing(patch.display().to_string()));
-    }
-    Ok(Some(patch))
+        };
+        LaunchError::ExecutableMissing(
+            datapacks::pack_archive(game_folder, &pack)
+                .display()
+                .to_string(),
+        )
+    })
 }
 
 /// The replay starts the plain exe of its client, never Easy Anti-Cheat, with `-replay`, `-setCwd`, the data the replay ran with as a `-settings` overlay that saves nothing, and the player's window options.
@@ -725,6 +834,7 @@ mod tests {
             game_folder: None,
             map_cache: PathBuf::new(),
             map_records: PathBuf::new(),
+            replay_index: None,
         };
         let rows = map_rows(&sources);
         let of = |title: &str| rows.iter().find(|row| row.title == title).unwrap();
@@ -870,6 +980,7 @@ mod tests {
             game_folder: None,
             map_cache: PathBuf::new(),
             map_records: PathBuf::new(),
+            replay_index: None,
         };
         let rows = replay_rows(&sources);
         assert_eq!(rows.len(), 1);
@@ -934,6 +1045,7 @@ mod tests {
             path: replay.clone(),
             client: Some(client.clone()),
             data,
+            needs: Needs::default(),
         };
         let plan = plan_replay(
             Game::ZeroHour,
@@ -1059,7 +1171,7 @@ mod tests {
         };
         let old = patch("1.0.1", b"old patch weapon");
         patch("1.1.0", b"new patch weapon");
-        let files = GameFiles::read(Reference::ZeroHour, &retail).unwrap();
+        let files = GameFiles::read(Game::ZeroHour.into(), &retail).unwrap();
         let (base_pack, old_pack) = (files.pack(&baseline).unwrap(), files.pack(&old).unwrap());
         let sources = Sources {
             language: Language::English,
@@ -1069,6 +1181,7 @@ mod tests {
             game_folder: Some(root.clone()),
             map_cache: PathBuf::new(),
             map_records: PathBuf::new(),
+            replay_index: None,
         };
         fs::create_dir_all(sources.user_data.join("Replays")).unwrap();
         let data = |ini_crc: u32| {
@@ -1115,6 +1228,7 @@ mod tests {
             path: dir.path().join("Last Replay.rep"),
             client: Some(client.clone()),
             data: None,
+            needs: Needs::default(),
         };
         let options = LaunchOptions {
             windowed: false,

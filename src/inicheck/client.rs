@@ -6,6 +6,7 @@
 
 use std::{collections::BTreeMap, path::Path};
 
+use crate::game::detect::Game;
 use crate::inicheck::{
     crc::CrcFlavor,
     engine::{Exclusions, Setup, Source, SourceKind},
@@ -52,6 +53,15 @@ const GENERALS_RETAIL: &[&str] = &[
     "maps",
     "shaders",
 ];
+
+impl From<Game> for Reference {
+    fn from(game: Game) -> Self {
+        match game {
+            Game::ZeroHour => Self::ZeroHour,
+            Game::Generals => Self::Generals,
+        }
+    }
+}
 
 /// The engine slots the packs before the first archive whose name is greater, so the tiers are named
 /// in the client's order.
@@ -108,6 +118,18 @@ impl GameFiles {
         } = &mut client;
         phase_a.sort_by(|a, b| sources[*a].base_lower.cmp(&sources[*b].base_lower));
         Some(Self { retail, client })
+    }
+
+    /// Whether the folder holds INI files that are not in its retail archives.
+    pub fn has_mods(&self) -> bool {
+        self.client
+            .contributing_sources()
+            .into_iter()
+            .map(|id| &self.client.sources[id])
+            .any(|source| {
+                source.kind == SourceKind::LooseFiles
+                    || ![RETAIL, RETAIL_GENERALS].contains(&source.base_lower.as_str())
+            })
     }
 
     /// The INI files of a data pack archive, or `None` when it cannot be read.

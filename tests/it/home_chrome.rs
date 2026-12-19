@@ -906,6 +906,7 @@ fn replay_play_is_disabled_while_the_launch_gate_is_closed() {
         title: "Last Replay".into(),
         is_replay: true,
         can_play: true,
+        needs_download: false,
         ..Default::default()
     }])));
     library.set_replays_state(2);
@@ -1048,6 +1049,7 @@ fn the_replays_page_lists_its_rows_with_the_map_thumbnail() {
         has_preview: preview.is_some(),
         // The first row has a client, the second has none.
         can_play: preview.is_some(),
+        needs_download: false,
         preview: preview.unwrap_or_default(),
         is_replay: true,
         can_delete: true,
@@ -1132,6 +1134,7 @@ fn capture_the_replays_and_maps_pages_with_real_data() {
         game_folder: None,
         map_cache: std::path::PathBuf::new(),
         map_records: std::path::PathBuf::new(),
+        replay_index: None,
     };
     let to_ui = |rows: Vec<library::Row>| -> ModelRc<LibraryRow> {
         ModelRc::new(VecModel::from(
@@ -1154,6 +1157,7 @@ fn capture_the_replays_and_maps_pages_with_real_data() {
                         preview: preview.unwrap_or_default(),
                         is_replay: row.replay.is_some(),
                         can_play: row.replay.as_ref().is_some_and(|r| r.client.is_some()),
+                        needs_download: false,
                         can_delete: row.deletable.is_some(),
                     }
                 })
@@ -1293,7 +1297,8 @@ fn a_new_filter_starts_a_list_scrolled_far_down_at_the_top() {
 
     // Scrolled to the end of the long list.
     let position = LogicalPosition::new(500., 400.);
-    app.window().dispatch_event(WindowEvent::PointerMoved { position });
+    app.window()
+        .dispatch_event(WindowEvent::PointerMoved { position });
     app.window().dispatch_event(WindowEvent::PointerScrolled {
         position,
         delta_x: 0.,

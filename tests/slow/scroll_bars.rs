@@ -156,6 +156,7 @@ fn rows(count: usize) -> ModelRc<LibraryRow> {
             detail: "Alice, Bob".into(),
             is_replay: true,
             can_play: true,
+            needs_download: false,
             ..Default::default()
         })
         .collect();

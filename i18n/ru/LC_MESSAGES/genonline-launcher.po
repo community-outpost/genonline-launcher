@@ -26,6 +26,10 @@ msgid "Left early"
 msgstr "Вышел раньше"
 
 #: src/content/library.rs
+msgid "Needs {release}"
+msgstr "Требуется {release}"
+
+#: src/content/library.rs
 msgid "No known version"
 msgstr "Нет известной версии"
 
@@ -328,6 +332,18 @@ msgstr "Повтор с именем «{name}» уже есть, но с дру�
 msgid "Added {added}, replaced {replaced}, skipped {skipped}."
 msgstr "Добавлено: {added}, заменено: {replaced}, пропущено: {skipped}."
 
+#: src/gui/library_ui.rs src/text/launcher_banner.rs
+msgid "Close the game and try again."
+msgstr "Закройте игру и попробуйте снова."
+
+#: src/gui/library_ui.rs src/gui/workbench_ui.rs
+msgid "Downloading {name}…"
+msgstr "Загрузка {name}…"
+
+#: src/gui/library_ui.rs src/gui/workbench_ui.rs
+msgid "Downloading {name}… {percent}%"
+msgstr "Загрузка {name}… {percent}%"
+
 #: src/gui/library_ui.rs
 msgid "Not a replay or a map the game can use: {names}"
 msgstr "Это не повтор и не карта, которую может использовать игра: {names}"
@@ -415,14 +431,6 @@ msgstr "Пакет данных"
 #: src/gui/workbench_ui.rs
 msgid "Deprecated"
 msgstr "Устарело"
-
-#: src/gui/workbench_ui.rs
-msgid "Downloading {name}…"
-msgstr "Загрузка {name}…"
-
-#: src/gui/workbench_ui.rs
-msgid "Downloading {name}… {percent}%"
-msgstr "Загрузка {name}… {percent}%"
 
 #: src/gui/workbench_ui.rs
 msgid "Give a path after game: or user:."
@@ -1126,7 +1134,7 @@ msgstr "Файлы античита отсутствуют"
 msgid "Anti-cheat · needs administrator"
 msgstr "Античит · нужны права администратора"
 
-#: src/text/home_view/mod.rs ui/app.slint ui/screens/installer.slint ui/screens/launcher.slint ui/screens/options.slint ui/screens/workbench.slint
+#: src/text/home_view/mod.rs ui/app.slint ui/screens/installer.slint ui/screens/launcher.slint ui/screens/library.slint ui/screens/options.slint ui/screens/workbench.slint
 msgid "Cancel"
 msgstr "Отмена"
 
@@ -1497,10 +1505,6 @@ msgstr "Не распознан"
 #: src/text/launcher_banner.rs
 msgid "Checking launcher version {version}…"
 msgstr "Проверка версии лаунчера {version}…"
-
-#: src/text/launcher_banner.rs
-msgid "Close the game and try again."
-msgstr "Закройте игру и попробуйте снова."
 
 #: src/text/launcher_banner.rs
 msgid "Downloading launcher version {version} · {percent}%"
@@ -2241,6 +2245,10 @@ msgstr "По названию"
 #: ui/screens/library.slint ui/screens/settings-tabs.slint
 msgid "Custom"
 msgstr "Своё"
+
+#: ui/screens/library.slint
+msgid "Download and play"
+msgstr "Загрузить и воспроизвести"
 
 #: ui/screens/library.slint
 msgid "Drop replays or maps to add them"
