@@ -1772,6 +1772,52 @@ msgstr ""
 msgid "Keep open"
 msgstr ""
 
+#: src/text/repair.rs
+msgid "Repair makes these changes. Nothing changes until you choose Continue."
+msgstr ""
+
+#: src/text/repair.rs
+msgid "Leaves these files in {folder} as they are, because mods are your choice. They change the INI checksum, so an online game can report a mismatch: {files}"
+msgstr ""
+
+#: src/text/repair.rs
+msgid "Downloads the client and installs it into {folder}."
+msgstr ""
+
+#: src/text/repair.rs
+msgid "Checks the client files in {folder}. None needs replacing now."
+msgstr ""
+
+#: src/text/repair.rs
+msgid "Replaces {count} missing or changed client file in {folder}."
+msgid_plural "Replaces {count} missing or changed client files in {folder}."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/text/repair.rs
+msgid "Removes {count} file from {folder} that the client does not include."
+msgid_plural "Removes {count} files from {folder} that the client does not include."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/text/repair.rs
+msgid "Replaces the Easy Anti-Cheat folder {folder} with its {count} original file."
+msgid_plural "Replaces the Easy Anti-Cheat folder {folder} with its {count} original files."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/text/repair.rs
+msgid "Runs the Easy Anti-Cheat setup with administrator rights. Windows asks for permission."
+msgstr ""
+
+#: src/text/repair.rs
+msgid "Installs the Microsoft Visual C++ runtime with administrator rights. Windows asks for permission."
+msgstr ""
+
+#: ui/app.slint
+msgid "Repair Generals Online?"
+msgstr ""
+
 #: ui/app.slint
 msgid "Repair (requires administrator)"
 msgstr ""
@@ -1880,7 +1926,7 @@ msgstr ""
 msgid "Connects you through Epic's relay when a direct connection to another player fails."
 msgstr ""
 
-#: ui/screens/installer.slint
+#: ui/app.slint ui/screens/installer.slint
 msgid "Continue"
 msgstr ""
 
@@ -2408,7 +2454,7 @@ msgid "Back to About"
 msgstr ""
 
 #: ui/screens/options.slint
-msgid "Checks this game's files, the community patch, the anti-cheat and Visual C++, fixes what is missing or damaged, and moves stray mod files out of the game folder."
+msgid "Checks this game's files, the community patch, the anti-cheat and Visual C++ and fixes what is missing or damaged. Your mods, data packs and community patch choice stay as they are."
 msgstr ""
 
 #: ui/screens/options.slint

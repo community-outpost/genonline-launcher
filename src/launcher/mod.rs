@@ -3,6 +3,7 @@ pub mod game_files;
 pub mod install;
 pub mod main_page;
 pub mod reconcile;
+pub mod repair_plan;
 pub mod role;
 pub mod single_instance;
 pub mod uninstall;

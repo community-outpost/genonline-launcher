@@ -101,8 +101,8 @@ pub(super) fn spawn_eac_inspect(ui: &App, state: &State) {
 }
 
 /// The Install / Repair button: puts the client's EasyAntiCheat folder back from its version, asks
-/// Windows for administrator permission (UAC), runs the vendor setup and verifies the result. Only
-/// reachable from a user click.
+/// Windows for administrator permission (UAC), runs the vendor setup and verifies the result. Runs
+/// only after the player confirmed it in `options_ui::ask_repair`, or to report why it cannot run.
 pub(super) fn spawn_eac_install(ui: &App, state: &State) {
     let (eac, folder, runtime, table, client) = {
         let mut s = state.borrow_mut();

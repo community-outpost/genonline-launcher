@@ -178,6 +178,45 @@ component CompatRepairDialog inherits Dialog {
     }
 }
 
+// Lists what a Repair changes before it starts. Cancel is the primary button, so Enter changes nothing.
+component RepairConfirmDialog inherits Dialog {
+    in property <string> detail;
+    callback confirm();
+
+    title: @tr("Repair Generals Online?");
+    description: root.detail;
+    stops: 2;
+    focused: go.has-focus ? 0 : cancel.has-focus ? 1 : -1;
+    focus-stop(index) => {
+        if (index == 0) {
+            go.focus();
+        } else {
+            cancel.focus();
+        }
+    }
+
+    Text {
+        text: root.detail;
+        horizontal-alignment: Locale.start;
+        color: Theme.muted;
+        font-size: 15px;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: Locale.pack-end;
+        spacing: 10px;
+        go := DialogButton {
+            text: @tr("Continue");
+            clicked => { root.confirm(); }
+        }
+        cancel := DialogButton {
+            primary: true;
+            text: @tr("Cancel");
+            clicked => { root.close(); }
+        }
+    }
+}
+
 export { Theme, Locale, Chrome, GameRow, ReadyRow, DiagItem, GameFilesItem, PrefValues, TaskRow, LibraryRow, WorkbenchRow, CatalogRow, RailMod, ActiveMod, NoteRow, FeedNote, Diagnostics, GameFiles, ContentInfo, Folders, Prefs, About, Library, Reconcile, Components, Autoscroll, Workbench, Views, DeleteAsk, UpdateBanner, RadarArt }
 
 export component App inherits Window {
@@ -313,6 +352,11 @@ export component App inherits Window {
     in property <string> compat-error;
     in property <bool> compat-busy;
     callback repair-compat();
+    // A Repair waits for the player to confirm the changes in `repair-detail`.
+    in-out property <bool> repair-prompt: false;
+    in property <string> repair-detail;
+    callback confirm-repair();
+    callback cancel-repair();
     callback play-offline();
     in-out property <int> channel: 0;
     // The rail game is 0 for Zero Hour and 1 for Generals, which is coming soon.
@@ -495,6 +539,21 @@ export component App inherits Window {
             }
         }
         repair => { root.repair-compat(); }
+    }
+
+    if root.repair-prompt: RepairConfirmDialog {
+        width: root.width;
+        height: root.height;
+        panel-width: 600px;
+        detail: root.repair-detail;
+        close => {
+            root.repair-prompt = false;
+            root.cancel-repair();
+        }
+        confirm => {
+            root.repair-prompt = false;
+            root.confirm-repair();
+        }
     }
 
     if DeleteAsk.kind != "": DeleteDialog {

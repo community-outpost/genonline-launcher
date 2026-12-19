@@ -838,6 +838,56 @@ fn the_community_patch_is_on_by_default_and_can_be_turned_off() {
     assert!(state.patch_request(&paths, &updater).is_none());
 }
 
+/// A Repair reinstalls the client without the community patch the player turned off, and leaves
+/// the playset's choice and its `data.include` as they were.
+#[test]
+fn a_repair_with_the_patch_turned_off_leaves_it_off() {
+    let (_scratch, paths, mut state, client, _custom) = profile_fixture();
+    let updater = UpdaterSettings::load_validated().unwrap();
+    let folder = client.parent().unwrap().to_path_buf();
+    let (game, channel) = (state.game, state.delivery_channel());
+    assert!(
+        state
+            .install_patch_request(&paths, &updater, game, channel, folder.clone())
+            .is_some()
+    );
+    state
+        .update_profiles(&paths, |all| {
+            all.create_from_active("Vanilla");
+            Ok(())
+        })
+        .unwrap();
+    state
+        .update_profiles(&paths, |all| {
+            all.edit_active(|profile| profile.set_community_patch(false))
+        })
+        .unwrap();
+    state.apply_profile(&paths, &client, "2026.11.0").unwrap();
+    let include = json_list(&paths, &["data", "include"]);
+    assert!(
+        state
+            .install_patch_request(&paths, &updater, game, channel, folder.clone())
+            .is_none()
+    );
+    assert!(!state.community_patch_wanted());
+    assert_eq!(json_list(&paths, &["data", "include"]), include);
+    // Another channel's install never brings the rail's patch.
+    let other = match channel {
+        Channel::Live => Channel::Test,
+        Channel::Test => Channel::Live,
+    };
+    state
+        .update_profiles(&paths, |all| {
+            all.edit_active(|profile| profile.set_community_patch(true))
+        })
+        .unwrap();
+    assert!(
+        state
+            .install_patch_request(&paths, &updater, game, other, folder)
+            .is_none()
+    );
+}
+
 #[test]
 fn a_test_channel_without_a_pointer_offers_and_plays_nothing() {
     let zero_hour = game();

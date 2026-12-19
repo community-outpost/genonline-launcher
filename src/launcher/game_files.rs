@@ -2,7 +2,7 @@
 //! Zero Hour is checked as Generals Online loads it ([`health`]) and Generals against retail ([`retail`]), because only Zero Hour has the community patch.
 //! A folder the player cannot write to is opened first by the elevated helper job that setup runs, so the fix itself never needs administrator rights.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::{
     game::{
@@ -219,17 +219,23 @@ pub fn outcome_message(
 pub struct Checked {
     pub finding: Finding,
     pub can_undo: bool,
+    /// The extra and loose files that change the INI checksum, when the finding is `Fixable`.
+    pub files: Vec<PathBuf>,
 }
 
 /// Blocks, so run it off the UI thread. `folder` is the retail folder, and the community patch is in the new client's game folder.
 pub fn check_with(paths: &AppPaths, game: Game, folder: &Path) -> Checked {
+    let mut extra = Vec::new();
     let finding = match game {
         Game::ZeroHour => match health::health_with(&CheckRequest {
             pack_folder: layout::installed_folder(paths, game, folder),
             ..health::request(folder)
         }) {
             health::Health::Ok => Finding::Healthy,
-            health::Health::Fixable { files } => Finding::Fixable(files.len()),
+            health::Health::Fixable { files } => {
+                extra = files;
+                Finding::Fixable(extra.len())
+            }
             health::Health::Unfixable => Finding::Unfixable,
             health::Health::PatchMissing => Finding::PatchMissing,
             health::Health::Unknown(reason) => Finding::Unknown(reason),
@@ -237,7 +243,10 @@ pub fn check_with(paths: &AppPaths, game: Game, folder: &Path) -> Checked {
         Game::Generals => {
             match inicheck::retail::check(folder, inicheck::known_good::Reference::Generals) {
                 RetailHealth::Retail => Finding::Healthy,
-                RetailHealth::Movable { files } => Finding::Fixable(files.len()),
+                RetailHealth::Movable { files } => {
+                    extra = files;
+                    Finding::Fixable(extra.len())
+                }
                 RetailHealth::ArchiveChanged { archive } => Finding::Changed(
                     archive
                         .file_name()
@@ -256,6 +265,7 @@ pub fn check_with(paths: &AppPaths, game: Game, folder: &Path) -> Checked {
     Checked {
         finding,
         can_undo: health::can_undo(folder),
+        files: extra,
     }
 }
 

@@ -20,7 +20,7 @@ use genonline_launcher::{
         self, Context, DiagnosticsResult, bundle, net::Endpoints, report, system_logs, view,
     },
     game::{
-        compat_flags,
+        compat_flags, layout,
         patch::PatchDetector,
         patch_pack,
         version::{self, PatchStatus},
@@ -29,6 +29,7 @@ use genonline_launcher::{
         app_state,
         game_files::{self, Busy},
         main_page::Event,
+        repair_plan::{self, RepairScope},
     },
     platform::{
         log, shell,
@@ -55,6 +56,13 @@ use std::{
 enum Notice {
     Cancelled,
     Failed,
+}
+
+/// What a confirmation asks for: the whole Repair, or the Easy Anti-Cheat row's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RepairAsk {
+    All,
+    Anticheat,
 }
 
 /// One Repair under way: the games still to repair and why the repair stopped.
@@ -86,6 +94,8 @@ pub struct OptionsState {
     repair_busy: bool,
     repair_message: Option<(String, bool)>,
     repair_run: Option<RepairRun>,
+    /// A confirmation that is being prepared or waits for the player.
+    repair_ask: Option<RepairAsk>,
     /// Troubleshooting > Game files, Zero Hour first and then Generals.
     game_files: [game_files::Entry; 2],
     /// Generate support bundle: the checks run first, and the zip is written when they end.
@@ -118,6 +128,7 @@ impl OptionsState {
             repair_busy: false,
             repair_message: None,
             repair_run: None,
+            repair_ask: None,
             game_files: Default::default(),
             bundle_busy: false,
             bundle_message: None,
@@ -814,23 +825,13 @@ fn repair_blocked(shared: &Shared) -> bool {
 }
 
 /// The one Repair of the home and of Options > Troubleshooting, for the game and channel of the
-/// rail: moves stray mod files out of that game's folder, cleans the compatibility settings,
+/// rail, once the player confirmed it in [`ask_repair`]: cleans the compatibility settings,
 /// installs the Visual C++ runtime when it is missing, verifies the client files and the community
 /// patch the profile loads, downloads only what is missing or damaged, and then sets up the
 /// anti-cheat when it is missing or chosen. The legacy client is left as it is.
 pub(super) fn repair_all(ui: &App, state: &State) {
-    // Stray files in the rail game's folder are moved aside first, while nothing else is busy.
-    let rail_folder = {
-        let s = state.borrow();
-        s.launcher.as_ref().and_then(|launcher| {
-            game_files_folders(&s)
-                .iter()
-                .position(|(game, _)| *game == launcher.game)
-        })
-    };
-    if let Some(index) = rail_folder {
-        run_game_files(ui, state, i32::try_from(index).unwrap_or(0), Busy::Fixing);
-    }
+    // Mods, data packs and the patch choice are the player's, so Repair restores only the
+    // launcher's own files and leaves extra files in the game folder where they are.
     let runtime_install = {
         let mut s = state.borrow_mut();
         let language = s.session.language;
@@ -844,31 +845,8 @@ pub(super) fn repair_all(ui: &App, state: &State) {
             return;
         };
         let pending = launcher.repair_target().into_iter().collect();
-        let package = s.updater.game_runtime.for_this_system().package_version();
-        let runtime_install = s
-            .runtime_status
-            .as_ref()
-            .and_then(|status| vcruntime::offered_action(status, package))
-            == Some(RuntimeAction::Install);
-        // A check that could not answer is repaired too: the setup's own verify settles it. An
-        // installed one is repaired when it is the chosen anti-cheat, since a verify passes for a
-        // service that still fails the game.
-        let eac = match s.eac_status {
-            Some(
-                EacStatus::NotInstalled
-                | EacStatus::NotInstalledNoSetup
-                | EacStatus::CheckFailed
-                | EacStatus::CheckTimedOut,
-            ) => true,
-            Some(EacStatus::Installed) => {
-                genonline_launcher::settings::json::is_easy_anticheat_value(
-                    &genonline_launcher::settings::client::read_client_anticheat(
-                        &s.paths.client_json(),
-                    ),
-                )
-            }
-            _ => false,
-        };
+        let runtime_install = repair_installs_runtime(&s);
+        let eac = repair_sets_up_eac(&s);
         s.options.repair_busy = true;
         s.options.repair_message = None;
         s.options.repair_run = Some(RepairRun {
@@ -890,6 +868,142 @@ pub(super) fn repair_all(ui: &App, state: &State) {
         );
     }
     start_next_client(ui, state);
+}
+
+/// The Visual C++ runtime is missing, so the repair installs it.
+fn repair_installs_runtime(shared: &Shared) -> bool {
+    let package = shared
+        .updater
+        .game_runtime
+        .for_this_system()
+        .package_version();
+    shared
+        .runtime_status
+        .as_ref()
+        .and_then(|status| vcruntime::offered_action(status, package))
+        == Some(RuntimeAction::Install)
+}
+
+/// A check that could not answer is repaired too: the setup's own verify settles it. An installed
+/// one is repaired when it is the chosen anti-cheat, since a verify passes for a service that
+/// still fails the game.
+fn repair_sets_up_eac(shared: &Shared) -> bool {
+    match shared.eac_status {
+        Some(
+            EacStatus::NotInstalled
+            | EacStatus::NotInstalledNoSetup
+            | EacStatus::CheckFailed
+            | EacStatus::CheckTimedOut,
+        ) => true,
+        Some(EacStatus::Installed) => genonline_launcher::settings::json::is_easy_anticheat_value(
+            &genonline_launcher::settings::client::read_client_anticheat(
+                &shared.paths.client_json(),
+            ),
+        ),
+        _ => false,
+    }
+}
+
+/// Every Repair asks first: the player sees which folders change, how many files are replaced or
+/// removed and what runs with administrator rights, and nothing changes before Continue. The
+/// counts are read off the UI thread.
+pub(super) fn ask_repair(ui: &App, state: &State, ask: RepairAsk) {
+    let (scope, paths, runtime) = {
+        let mut s = state.borrow_mut();
+        let language = s.session.language;
+        if s.options.repair_ask.is_some() {
+            return;
+        }
+        let Some(launcher) = s.launcher.as_ref() else {
+            return;
+        };
+        // The row reports why it cannot run itself, and that changes nothing.
+        let eac_blocked = ask == RepairAsk::Anticheat
+            && (s.page.game_running
+                || launcher.new_client_folder(&s.paths).is_none()
+                || !text::eac_action(s.eac_status.as_ref(), s.eac_busy, language).1);
+        if eac_blocked {
+            drop(s);
+            spawn_eac_install(ui, state);
+            return;
+        }
+        if ask == RepairAsk::All && repair_blocked(&s) {
+            s.options.repair_message =
+                Some((text::repair_unavailable_text(language).to_owned(), true));
+            apply_repair(ui, &s);
+            return;
+        }
+        let game = launcher.game;
+        let installed = launcher
+            .new_client_folder(&s.paths)
+            .and_then(|view| view.parent().map(Path::to_path_buf));
+        let client = match ask {
+            RepairAsk::All => launcher.repair_target().map(|(game, channel)| {
+                let root = installed.clone().unwrap_or_else(|| {
+                    layout::game_folder(
+                        &s.paths,
+                        game,
+                        layout::Location::AppData,
+                        launcher.retail_dir(),
+                    )
+                });
+                (root, channel)
+            }),
+            RepairAsk::Anticheat => installed.map(|root| (root, launcher.delivery_channel())),
+        };
+        let scope = RepairScope {
+            game,
+            game_files: (ask == RepairAsk::All)
+                .then(|| {
+                    game_files_folders(&s)
+                        .into_iter()
+                        .find(|(folder_game, _)| *folder_game == game)
+                        .map(|(_, folder)| folder)
+                })
+                .flatten(),
+            reinstall: ask == RepairAsk::All && client.is_some(),
+            client,
+            eac_setup: ask == RepairAsk::Anticheat || repair_sets_up_eac(&s),
+            runtime_install: ask == RepairAsk::All && repair_installs_runtime(&s),
+        };
+        s.options.repair_ask = Some(ask);
+        (scope, s.paths.clone(), s.runtime.clone())
+    };
+    let handle = runtime.spawn_blocking(move || repair_plan::gather(&paths, &scope));
+    let (weak, state) = (ui.as_weak(), state.clone());
+    let _ = slint::spawn_local(async move {
+        let plan = handle.await;
+        let Some(ui) = weak.upgrade() else { return };
+        let language = state.borrow().session.language;
+        match plan {
+            Ok(plan) => {
+                ui.set_repair_detail(text::repair_confirm_text(&plan, language).into());
+                ui.set_repair_prompt(true);
+            }
+            Err(error) => {
+                log::warning("Repair", &format!("Could not list the changes: {error}"));
+                state.borrow_mut().options.repair_ask = None;
+            }
+        }
+    });
+}
+
+/// Continue in the confirmation: the asked Repair starts.
+pub(super) fn confirm_repair(ui: &App, state: &State) {
+    let ask = state.borrow_mut().options.repair_ask.take();
+    log::info("Repair", &format!("The player confirmed {ask:?}"));
+    match ask {
+        Some(RepairAsk::All) => repair_all(ui, state),
+        Some(RepairAsk::Anticheat) => spawn_eac_install(ui, state),
+        None => {}
+    }
+}
+
+/// Cancel in the confirmation: nothing changes.
+pub(super) fn cancel_repair(state: &State) {
+    if let Some(ask) = state.borrow_mut().options.repair_ask.take() {
+        log::info("Repair", &format!("The player cancelled {ask:?}"));
+    }
 }
 
 /// Starts the install of the next client of the repair, or finishes the repair when none is left.
@@ -1075,7 +1189,7 @@ pub fn wire(ui: &App, state: &State) {
     let (weak, shared) = (ui.as_weak(), state.clone());
     d.on_repair(move || {
         if let Some(ui) = weak.upgrade() {
-            repair_all(&ui, &shared);
+            ask_repair(&ui, &shared, RepairAsk::All);
         }
     });
 

@@ -57,7 +57,7 @@ pub(super) fn dispatch(ui: &App, state: &State, event: Event) {
                 spawn_runtime_check(ui, state);
                 spawn_eac_inspect(ui, state);
             }
-            Effect::RepairClient => options_ui::repair_all(ui, state),
+            Effect::RepairClient => options_ui::ask_repair(ui, state, options_ui::RepairAsk::All),
             Effect::CancelUpdate => {
                 if let Some(cancel) = &state.borrow().update_cancel {
                     cancel.cancel();

@@ -85,7 +85,7 @@ component DiagLine inherits Rectangle {
 }
 
 // The actions of one game under Game files. Check is always there, and Fix and Undo only when the row offers them.
-// Repair moves stray files out of a game folder; this puts the last ones back.
+// An earlier fix moved stray files out of a game folder; this puts the last ones back.
 component GameFilesButtons inherits Rectangle {
     in property <int> index;
     in property <bool> busy;
@@ -1094,6 +1094,20 @@ export component OptionsView inherits Rectangle {
                             status: root.eac-status;
                             tone: root.eac-tone;
                         }
+                        // Install / Repair asks before it changes the Easy Anti-Cheat folder or runs the setup.
+                        if root.eac-action-text != "": HorizontalLayout {
+                            alignment: Locale.pack-start;
+                            padding-left: 24px;
+                            padding-right: 24px;
+                            padding-bottom: 6px;
+                            GoButton {
+                                compact: true;
+                                kind: "outline";
+                                text: root.eac-action-text;
+                                enabled: root.eac-action-enabled;
+                                clicked => { root.eac-action(); }
+                            }
+                        }
                         DiagLine {
                             title: @tr("Visual C++ runtime (x86)");
                             detail: Diagnostics.runtime-detail;
@@ -1110,7 +1124,7 @@ export component OptionsView inherits Rectangle {
                     Section {
                         title: @tr("Repair");
                         Note {
-                            text: @tr("Checks this game's files, the community patch, the anti-cheat and Visual C++, fixes what is missing or damaged, and moves stray mod files out of the game folder.");
+                            text: @tr("Checks this game's files, the community patch, the anti-cheat and Visual C++ and fixes what is missing or damaged. Your mods, data packs and community patch choice stay as they are.");
                         }
                         if !Locale.rtl: HorizontalLayout {
                             alignment: start;

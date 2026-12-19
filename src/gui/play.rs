@@ -1,11 +1,11 @@
 //! Starting the game and the Play button.
 
 use super::{
-    anticheat::spawn_eac_install,
     compat,
     folders::{change_folder, follow_folder_link},
     home::{apply_home_view, home_view},
     launcher::{eac_ready, launch_open},
+    options_ui::{RepairAsk, ask_repair},
     setup::spawn_game_install,
     shared::State,
     update::dispatch,
@@ -236,7 +236,7 @@ pub(super) fn home_action(ui: &App, shared: &State, action: text::HomeAction) {
         HomeAction::Primary => press_primary(ui, shared),
         HomeAction::Play => launch_game(ui, shared),
         HomeAction::Repair => dispatch(ui, shared, Event::RepairRequested),
-        HomeAction::InstallAnticheat => spawn_eac_install(ui, shared),
+        HomeAction::InstallAnticheat => ask_repair(ui, shared, RepairAsk::Anticheat),
         HomeAction::UpdateClient => spawn_game_install(ui, shared),
         HomeAction::Secondary => ui.invoke_secondary_action(),
         HomeAction::RetryNetwork => dispatch(ui, shared, Event::RefreshTick),

@@ -12,6 +12,7 @@ mod labels;
 mod launcher_banner;
 pub mod licenses;
 pub mod options_text;
+mod repair;
 mod runtime;
 #[cfg(test)]
 mod test_support;
@@ -45,6 +46,7 @@ pub use labels::{
     storage_note, test_release_label,
 };
 pub use launcher_banner::{LauncherBanner, launcher_banner};
+pub use repair::{RepairPlan, repair_confirm_text};
 pub use runtime::{
     RuntimeRow, runtime_action, runtime_error_text, runtime_failure_text, runtime_not_ready_text,
     runtime_result_line, runtime_row, runtime_unavailable_text,

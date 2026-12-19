@@ -3,7 +3,7 @@
 use super::{
     anticheat::{
         ClientSave, apply_eac, client_save_message, pick_anticheat, save_client_json,
-        spawn_eac_inspect, spawn_eac_install,
+        spawn_eac_inspect,
     },
     cli::parse_cli,
     client_update::{
@@ -804,9 +804,18 @@ pub(crate) fn wire_launcher(ui: &App, state: &State) {
     let (weak, shared) = (ui.as_weak(), state.clone());
     ui.on_eac_action(move || {
         if let Some(ui) = weak.upgrade() {
-            spawn_eac_install(&ui, &shared);
+            options_ui::ask_repair(&ui, &shared, options_ui::RepairAsk::Anticheat);
         }
     });
+
+    let (weak, shared) = (ui.as_weak(), state.clone());
+    ui.on_confirm_repair(move || {
+        if let Some(ui) = weak.upgrade() {
+            options_ui::confirm_repair(&ui, &shared);
+        }
+    });
+    let shared = state.clone();
+    ui.on_cancel_repair(move || options_ui::cancel_repair(&shared));
 
     ui.global::<Workbench>()
         .set_mods_offered(cfg!(feature = "mod-store"));

@@ -1778,6 +1778,55 @@ msgstr "Его файлы будут удалены с этого компьют
 msgid "Keep open"
 msgstr "Не закрывать"
 
+#: src/text/repair.rs
+msgid "Repair makes these changes. Nothing changes until you choose Continue."
+msgstr "Восстановление внесёт эти изменения. Ничего не изменится, пока вы не нажмёте «Продолжить»."
+
+#: src/text/repair.rs
+msgid "Leaves these files in {folder} as they are, because mods are your choice. They change the INI checksum, so an online game can report a mismatch: {files}"
+msgstr "Оставляет эти файлы в {folder} как есть, потому что моды — ваш выбор. Они меняют контрольную сумму INI, поэтому онлайн-игра может сообщить о несовпадении: {files}"
+
+#: src/text/repair.rs
+msgid "Downloads the client and installs it into {folder}."
+msgstr "Скачивает клиент и устанавливает его в {folder}."
+
+#: src/text/repair.rs
+msgid "Checks the client files in {folder}. None needs replacing now."
+msgstr "Проверяет файлы клиента в {folder}. Сейчас ничего заменять не нужно."
+
+#: src/text/repair.rs
+msgid "Replaces {count} missing or changed client file in {folder}."
+msgid_plural "Replaces {count} missing or changed client files in {folder}."
+msgstr[0] "Заменяются отсутствующие или изменённые файлы клиента в {folder}: {count}."
+msgstr[1] "Заменяются отсутствующие или изменённые файлы клиента в {folder}: {count}."
+msgstr[2] "Заменяются отсутствующие или изменённые файлы клиента в {folder}: {count}."
+
+#: src/text/repair.rs
+msgid "Removes {count} file from {folder} that the client does not include."
+msgid_plural "Removes {count} files from {folder} that the client does not include."
+msgstr[0] "Удаляются файлы из {folder}, которых нет в клиенте: {count}."
+msgstr[1] "Удаляются файлы из {folder}, которых нет в клиенте: {count}."
+msgstr[2] "Удаляются файлы из {folder}, которых нет в клиенте: {count}."
+
+#: src/text/repair.rs
+msgid "Replaces the Easy Anti-Cheat folder {folder} with its {count} original file."
+msgid_plural "Replaces the Easy Anti-Cheat folder {folder} with its {count} original files."
+msgstr[0] "Папка Easy Anti-Cheat {folder} заменяется исходными файлами: {count}."
+msgstr[1] "Папка Easy Anti-Cheat {folder} заменяется исходными файлами: {count}."
+msgstr[2] "Папка Easy Anti-Cheat {folder} заменяется исходными файлами: {count}."
+
+#: src/text/repair.rs
+msgid "Runs the Easy Anti-Cheat setup with administrator rights. Windows asks for permission."
+msgstr "Запускает установку Easy Anti-Cheat с правами администратора. Windows запросит разрешение."
+
+#: src/text/repair.rs
+msgid "Installs the Microsoft Visual C++ runtime with administrator rights. Windows asks for permission."
+msgstr "Устанавливает среду выполнения Microsoft Visual C++ с правами администратора. Windows запросит разрешение."
+
+#: ui/app.slint
+msgid "Repair Generals Online?"
+msgstr "Восстановить Generals Online?"
+
 #: ui/app.slint
 msgid "Repair (requires administrator)"
 msgstr "Исправить (нужны права администратора)"
@@ -1886,7 +1935,7 @@ msgstr "Изменить…"
 msgid "Connects you through Epic's relay when a direct connection to another player fails."
 msgstr "Соединяет через ретранслятор Epic, если не удаётся напрямую подключиться к другому игроку."
 
-#: ui/screens/installer.slint
+#: ui/app.slint ui/screens/installer.slint
 msgid "Continue"
 msgstr "Продолжить"
 
@@ -2417,8 +2466,8 @@ msgid "Back to About"
 msgstr "Назад к разделу «О программе»"
 
 #: ui/screens/options.slint
-msgid "Checks this game's files, the community patch, the anti-cheat and Visual C++, fixes what is missing or damaged, and moves stray mod files out of the game folder."
-msgstr "Проверяет файлы этой игры, патч сообщества, античит и Visual C++, исправляет недостающее или повреждённое и убирает из папки игры лишние файлы модов."
+msgid "Checks this game's files, the community patch, the anti-cheat and Visual C++ and fixes what is missing or damaged. Your mods, data packs and community patch choice stay as they are."
+msgstr "Проверяет файлы этой игры, патч сообщества, античит и Visual C++ и исправляет недостающее или повреждённое. Ваши моды, пакеты данных и выбор патча сообщества остаются как есть."
 
 #: ui/screens/options.slint
 msgid "Close the game to change the folders."

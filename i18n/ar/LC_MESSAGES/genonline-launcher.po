@@ -1793,6 +1793,64 @@ msgstr "ستُزال ملفاته من هذا الكمبيوتر."
 msgid "Keep open"
 msgstr "إبقاء مفتوحًا"
 
+#: src/text/repair.rs
+msgid "Repair makes these changes. Nothing changes until you choose Continue."
+msgstr "يُجري الإصلاح هذه التغييرات. لن يتغير شيء حتى تختار «متابعة»."
+
+#: src/text/repair.rs
+msgid "Leaves these files in {folder} as they are, because mods are your choice. They change the INI checksum, so an online game can report a mismatch: {files}"
+msgstr "يترك هذه الملفات في {folder} كما هي، لأن التعديلات اختيارك. إنها تغيّر المجموع الاختباري لملفات INI، لذا قد تُبلغ اللعبة عبر الإنترنت عن عدم تطابق: {files}"
+
+#: src/text/repair.rs
+msgid "Downloads the client and installs it into {folder}."
+msgstr "ينزّل العميل ويثبّته في {folder}."
+
+#: src/text/repair.rs
+msgid "Checks the client files in {folder}. None needs replacing now."
+msgstr "يفحص ملفات العميل في {folder}. لا يحتاج أي ملف إلى الاستبدال الآن."
+
+#: src/text/repair.rs
+msgid "Replaces {count} missing or changed client file in {folder}."
+msgid_plural "Replaces {count} missing or changed client files in {folder}."
+msgstr[0] "تُستبدل ملفات العميل المفقودة أو المعدّلة في {folder}: {count}."
+msgstr[1] "تُستبدل ملفات العميل المفقودة أو المعدّلة في {folder}: {count}."
+msgstr[2] "تُستبدل ملفات العميل المفقودة أو المعدّلة في {folder}: {count}."
+msgstr[3] "تُستبدل ملفات العميل المفقودة أو المعدّلة في {folder}: {count}."
+msgstr[4] "تُستبدل ملفات العميل المفقودة أو المعدّلة في {folder}: {count}."
+msgstr[5] "تُستبدل ملفات العميل المفقودة أو المعدّلة في {folder}: {count}."
+
+#: src/text/repair.rs
+msgid "Removes {count} file from {folder} that the client does not include."
+msgid_plural "Removes {count} files from {folder} that the client does not include."
+msgstr[0] "تُحذف من {folder} ملفات لا يتضمنها العميل: {count}."
+msgstr[1] "تُحذف من {folder} ملفات لا يتضمنها العميل: {count}."
+msgstr[2] "تُحذف من {folder} ملفات لا يتضمنها العميل: {count}."
+msgstr[3] "تُحذف من {folder} ملفات لا يتضمنها العميل: {count}."
+msgstr[4] "تُحذف من {folder} ملفات لا يتضمنها العميل: {count}."
+msgstr[5] "تُحذف من {folder} ملفات لا يتضمنها العميل: {count}."
+
+#: src/text/repair.rs
+msgid "Replaces the Easy Anti-Cheat folder {folder} with its {count} original file."
+msgid_plural "Replaces the Easy Anti-Cheat folder {folder} with its {count} original files."
+msgstr[0] "يُستبدل مجلد {folder} الخاص بـ Easy Anti-Cheat بملفاته الأصلية: {count}."
+msgstr[1] "يُستبدل مجلد {folder} الخاص بـ Easy Anti-Cheat بملفاته الأصلية: {count}."
+msgstr[2] "يُستبدل مجلد {folder} الخاص بـ Easy Anti-Cheat بملفاته الأصلية: {count}."
+msgstr[3] "يُستبدل مجلد {folder} الخاص بـ Easy Anti-Cheat بملفاته الأصلية: {count}."
+msgstr[4] "يُستبدل مجلد {folder} الخاص بـ Easy Anti-Cheat بملفاته الأصلية: {count}."
+msgstr[5] "يُستبدل مجلد {folder} الخاص بـ Easy Anti-Cheat بملفاته الأصلية: {count}."
+
+#: src/text/repair.rs
+msgid "Runs the Easy Anti-Cheat setup with administrator rights. Windows asks for permission."
+msgstr "يشغّل إعداد Easy Anti-Cheat بصلاحيات المسؤول. سيطلب Windows الإذن."
+
+#: src/text/repair.rs
+msgid "Installs the Microsoft Visual C++ runtime with administrator rights. Windows asks for permission."
+msgstr "يثبّت بيئة تشغيل Microsoft Visual C++ بصلاحيات المسؤول. سيطلب Windows الإذن."
+
+#: ui/app.slint
+msgid "Repair Generals Online?"
+msgstr "إصلاح Generals Online؟"
+
 #: ui/app.slint
 msgid "Repair (requires administrator)"
 msgstr "إصلاح (يتطلب صلاحيات المسؤول)"
@@ -1901,7 +1959,7 @@ msgstr "تغيير…"
 msgid "Connects you through Epic's relay when a direct connection to another player fails."
 msgstr "يوصلك عبر خادم الترحيل من Epic عندما يتعذّر الاتصال المباشر بلاعب آخر."
 
-#: ui/screens/installer.slint
+#: ui/app.slint ui/screens/installer.slint
 msgid "Continue"
 msgstr "متابعة"
 
@@ -2441,8 +2499,8 @@ msgid "Back to About"
 msgstr "العودة إلى «حول»"
 
 #: ui/screens/options.slint
-msgid "Checks this game's files, the community patch, the anti-cheat and Visual C++, fixes what is missing or damaged, and moves stray mod files out of the game folder."
-msgstr "يفحص ملفات هذه اللعبة وتصحيح المجتمع ومكافحة الغش وVisual C++، ويصلح ما هو مفقود أو تالف، وينقل ملفات التعديلات الزائدة خارج مجلد اللعبة."
+msgid "Checks this game's files, the community patch, the anti-cheat and Visual C++ and fixes what is missing or damaged. Your mods, data packs and community patch choice stay as they are."
+msgstr "يفحص ملفات هذه اللعبة وتصحيح المجتمع ومكافحة الغش وVisual C++ ويصلح ما هو مفقود أو تالف. تبقى تعديلاتك وحزم البيانات واختيارك لتصحيح المجتمع كما هي."
 
 #: ui/screens/options.slint
 msgid "Close the game to change the folders."

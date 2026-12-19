@@ -444,6 +444,66 @@ pub fn restore_anticheat(root: &Path, channel: Channel) -> Result<(), ViewError>
     Ok(())
 }
 
+/// What a Repair would change in a channel folder, counted without changing anything.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ViewChanges {
+    /// Files of the version that are missing from the channel folder or differ there.
+    pub replaced: usize,
+    /// Files in the channel folder that its version does not hold, which a rebuild drops.
+    pub removed: usize,
+    /// Files of the version's `EasyAntiCheat` folder, which the anti-cheat repair copies again.
+    pub anticheat: usize,
+}
+
+/// Compares a channel folder with the version it shows. `None` when it shows none.
+pub fn view_changes(root: &Path, channel: Channel) -> Option<ViewChanges> {
+    let view = layout::channel_folder(root, channel);
+    let source = layout::versions_dir(root).join(shown_version(root, channel)?);
+    let index = Index::read(&source)?;
+    let prefix = format!("{}/", ANTICHEAT_FOLDER.to_ascii_lowercase());
+    let mut changes = ViewChanges::default();
+    for entry in &index.files {
+        if entry
+            .path
+            .replace('\\', "/")
+            .to_ascii_lowercase()
+            .starts_with(&prefix)
+        {
+            changes.anticheat += 1;
+        }
+        let current = fsutil::resolve_below(&view, &entry.path)
+            .is_ok_and(|to| crate::delivery::is_current(&to, entry));
+        if !current {
+            changes.replaced += 1;
+        }
+    }
+    if !junction::is_link(&view) {
+        changes.removed = count_extra(&view, &source, true);
+    }
+    Some(changes)
+}
+
+/// Files below `view` with no file of the same path below `source`, links neither followed nor counted.
+fn count_extra(view: &Path, source: &Path, top: bool) -> usize {
+    let Ok(entries) = fs::read_dir(view) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|entry| {
+            let name = entry.file_name();
+            match entry.file_type() {
+                Ok(kind) if kind.is_symlink() || (top && name == VIEW_FILE) => 0,
+                Ok(kind) if kind.is_dir() && !junction::is_link(&entry.path()) => {
+                    count_extra(&entry.path(), &source.join(&name), false)
+                }
+                Ok(kind) if kind.is_file() => usize::from(!source.join(&name).is_file()),
+                _ => 0,
+            }
+        })
+        .sum()
+}
+
 /// The files of the whole versions in `versions\` other than `except`, by hash, for an install
 /// that links what it does not have to download. Each is `(path, size)`.
 pub fn reusable_files(root: &Path, game: Game, except: &Path) -> HashMap<String, (PathBuf, u64)> {
@@ -708,6 +768,50 @@ mod tests {
             "exe1",
             "the old copy still stands"
         );
+    }
+
+    /// The count a Repair shows matches what the rebuild of the channel folder changes.
+    #[test]
+    fn view_changes_count_what_a_rebuild_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        assert_eq!(view_changes(root, Channel::Live), None);
+        version(
+            root,
+            "1",
+            1,
+            &[
+                (EXE, "exe1"),
+                ("EasyAntiCheat/Settings.json", "settings1"),
+                ("EasyAntiCheat/Certificates/base.cer", "cert1"),
+            ],
+        );
+        point_channel(root, GAME, Channel::Live, &name("1")).unwrap();
+        let live = root.join("live");
+        assert_eq!(
+            view_changes(root, Channel::Live),
+            Some(ViewChanges {
+                replaced: 0,
+                removed: 0,
+                anticheat: 2,
+            })
+        );
+        fs::write(live.join(EXE), "patched").unwrap();
+        fs::remove_file(live.join("EasyAntiCheat").join("Settings.json")).unwrap();
+        fs::write(live.join("user.ini"), "mine").unwrap();
+        fs::create_dir_all(live.join("extra")).unwrap();
+        fs::write(live.join("extra").join("a.dll"), "a").unwrap();
+        assert_eq!(
+            view_changes(root, Channel::Live),
+            Some(ViewChanges {
+                replaced: 2,
+                removed: 2,
+                anticheat: 2,
+            })
+        );
+        // Counting changes nothing.
+        assert_eq!(read(live.join("user.ini")), "mine");
+        assert_eq!(read(live.join(EXE)), "patched");
     }
 
     /// The anti-cheat repair puts the version's EasyAntiCheat files back as copies, drops stale

@@ -311,6 +311,22 @@ impl LauncherState {
 
     /// [`Self::community_patch_request`] for the game folder `game_folder`, which an install
     /// names before its client is in place.
+    /// The community patch an install or Repair of `game` and `channel` brings along: only for the
+    /// rail's game and channel and only while the active playset loads it, so a patch the player
+    /// turned off stays off.
+    pub fn install_patch_request(
+        &self,
+        paths: &AppPaths,
+        updater: &UpdaterSettings,
+        game: Game,
+        channel: Channel,
+        game_folder: PathBuf,
+    ) -> Option<patch_pack::Request> {
+        (self.community_patch_wanted() && (self.game, self.delivery_channel()) == (game, channel))
+            .then(|| self.community_patch_request_at(paths, updater, game_folder))
+            .flatten()
+    }
+
     pub fn community_patch_request_at(
         &self,
         paths: &AppPaths,

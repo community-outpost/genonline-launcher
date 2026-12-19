@@ -1773,6 +1773,52 @@ msgstr "Seine Dateien werden von diesem PC entfernt."
 msgid "Keep open"
 msgstr "Geöffnet lassen"
 
+#: src/text/repair.rs
+msgid "Repair makes these changes. Nothing changes until you choose Continue."
+msgstr "Die Reparatur nimmt diese Änderungen vor. Erst mit „Weiter“ wird etwas geändert."
+
+#: src/text/repair.rs
+msgid "Leaves these files in {folder} as they are, because mods are your choice. They change the INI checksum, so an online game can report a mismatch: {files}"
+msgstr "Lässt diese Dateien in {folder} unverändert, denn Mods sind deine Entscheidung. Sie ändern die INI-Prüfsumme, daher kann ein Online-Spiel eine Abweichung melden: {files}"
+
+#: src/text/repair.rs
+msgid "Downloads the client and installs it into {folder}."
+msgstr "Lädt den Client herunter und installiert ihn in {folder}."
+
+#: src/text/repair.rs
+msgid "Checks the client files in {folder}. None needs replacing now."
+msgstr "Prüft die Client-Dateien in {folder}. Derzeit muss keine ersetzt werden."
+
+#: src/text/repair.rs
+msgid "Replaces {count} missing or changed client file in {folder}."
+msgid_plural "Replaces {count} missing or changed client files in {folder}."
+msgstr[0] "Ersetzt {count} fehlende oder veränderte Client-Datei in {folder}."
+msgstr[1] "Ersetzt {count} fehlende oder veränderte Client-Dateien in {folder}."
+
+#: src/text/repair.rs
+msgid "Removes {count} file from {folder} that the client does not include."
+msgid_plural "Removes {count} files from {folder} that the client does not include."
+msgstr[0] "Entfernt {count} Datei aus {folder}, die nicht zum Client gehört."
+msgstr[1] "Entfernt {count} Dateien aus {folder}, die nicht zum Client gehören."
+
+#: src/text/repair.rs
+msgid "Replaces the Easy Anti-Cheat folder {folder} with its {count} original file."
+msgid_plural "Replaces the Easy Anti-Cheat folder {folder} with its {count} original files."
+msgstr[0] "Ersetzt den Easy-Anti-Cheat-Ordner {folder} durch seine {count} Originaldatei."
+msgstr[1] "Ersetzt den Easy-Anti-Cheat-Ordner {folder} durch seine {count} Originaldateien."
+
+#: src/text/repair.rs
+msgid "Runs the Easy Anti-Cheat setup with administrator rights. Windows asks for permission."
+msgstr "Führt die Easy-Anti-Cheat-Einrichtung mit Administratorrechten aus. Windows fragt nach der Erlaubnis."
+
+#: src/text/repair.rs
+msgid "Installs the Microsoft Visual C++ runtime with administrator rights. Windows asks for permission."
+msgstr "Installiert die Microsoft-Visual-C++-Laufzeit mit Administratorrechten. Windows fragt nach der Erlaubnis."
+
+#: ui/app.slint
+msgid "Repair Generals Online?"
+msgstr "Generals Online reparieren?"
+
 #: ui/app.slint
 msgid "Repair (requires administrator)"
 msgstr "Reparieren (Administrator nötig)"
@@ -1881,7 +1927,7 @@ msgstr "Ändern…"
 msgid "Connects you through Epic's relay when a direct connection to another player fails."
 msgstr "Verbindet dich über das Relay von Epic, wenn eine direkte Verbindung zu einem anderen Spieler fehlschlägt."
 
-#: ui/screens/installer.slint
+#: ui/app.slint ui/screens/installer.slint
 msgid "Continue"
 msgstr "Weiter"
 
@@ -2409,8 +2455,8 @@ msgid "Back to About"
 msgstr "Zurück zu Info"
 
 #: ui/screens/options.slint
-msgid "Checks this game's files, the community patch, the anti-cheat and Visual C++, fixes what is missing or damaged, and moves stray mod files out of the game folder."
-msgstr "Prüft die Dateien dieses Spiels, den Community-Patch, den Anti-Cheat und Visual C++, repariert, was fehlt oder beschädigt ist, und verschiebt übrig gebliebene Mod-Dateien aus dem Spielordner."
+msgid "Checks this game's files, the community patch, the anti-cheat and Visual C++ and fixes what is missing or damaged. Your mods, data packs and community patch choice stay as they are."
+msgstr "Prüft die Dateien dieses Spiels, den Community-Patch, den Anti-Cheat und Visual C++ und repariert, was fehlt oder beschädigt ist. Deine Mods, Datenpakete und deine Wahl zum Community-Patch bleiben unverändert."
 
 #: ui/screens/options.slint
 msgid "Close the game to change the folders."

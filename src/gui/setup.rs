@@ -78,10 +78,8 @@ pub(super) fn spawn_client_install(
         let runtime = s.runtime.clone();
         // The patch pack goes into the game folder this install writes, which may not hold a
         // client yet.
-        let patch = (launcher.community_patch_wanted()
-            && (launcher.game, launcher.delivery_channel()) == (game, channel))
-            .then(|| launcher.community_patch_request_at(&s.paths, &s.updater, folder.clone()))
-            .flatten();
+        let patch =
+            launcher.install_patch_request(&s.paths, &s.updater, game, channel, folder.clone());
         let cache = s.paths.community_patch_cache();
         s.game_install = Some(GameInstall {
             game,
