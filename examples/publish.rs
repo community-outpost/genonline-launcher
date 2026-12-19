@@ -4,7 +4,7 @@
 //! cargo run --release --example publish -- --stage <stage folder> --game zerohour|generals \
 //!     --release <id> --out <bucket copy> [--channel test|live] [--sequence N] [--key <secret key file>]
 //!     [--replay-exe-crc <crc> --replay-build-time <time> [--replay-compatible-crcs <crc,...>]]
-//!     [--store-plugin <name> ...] [--expires-in-days N] [--min-launcher X.Y.Z]
+//!     [--store-plugin <name> ...] [--expires-in-days N] [--min-launcher X.Y.Z] [--allow-no-crash-dsn]
 //! cargo run --release --example publish -- pack --kind data|plugin --name <pack> --stage <folder> \
 //!     --game zerohour|generals --release <id> --out <bucket copy> --channel test|live
 //!     [--client-release <id>] [--title <text>] [--summary <text>] [--sequence N] [--key <secret key file>]
@@ -36,6 +36,9 @@ use genonline_launcher::{
 use std::{env, error::Error, fs, path::PathBuf, process::ExitCode};
 
 const PASSWORD_VARIABLE: &str = "GENONLINE_KEY_PASSWORD";
+
+/// The crash report host that every client build with a DSN carries in its exe.
+const CRASH_DSN_MARKER: &[u8] = b"errors.generals.online";
 
 fn password() -> Option<String> {
     env::var(PASSWORD_VARIABLE)
@@ -266,8 +269,31 @@ fn run_pack(args: &[String]) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// Refuses a client exe without the crash report DSN, unless `--allow-no-crash-dsn` is given.
+fn check_crash_dsn(common: &Common, args: &[String]) -> Result<(), Box<dyn Error>> {
+    if args.iter().any(|arg| arg == "--allow-no-crash-dsn") {
+        return Ok(());
+    }
+    let exe = common.game.client_exe();
+    let bytes = fs::read(common.stage.join(&exe))?;
+    if !has_crash_dsn(&bytes) {
+        return Err(format!(
+            "{exe} has no crash report DSN; rebuild with GENONLINE_SENTRY_DSN set or a fresh build folder"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn has_crash_dsn(bytes: &[u8]) -> bool {
+    bytes
+        .windows(CRASH_DSN_MARKER.len())
+        .any(|window| window == CRASH_DSN_MARKER)
+}
+
 fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let common = Common::parse(args)?;
+    check_crash_dsn(&common, args)?;
     let (game, channel, release) = (common.game, common.channel, &common.release);
     let replay = replay_identity(args)?;
     let store_plugins = options(args, "--store-plugin");
@@ -398,5 +424,38 @@ fn main() -> ExitCode {
             eprintln!("error: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_crash_dsn_marker() {
+        assert!(has_crash_dsn(b"MZ\0https://k@errors.generals.online/1\0"));
+        assert!(!has_crash_dsn(b"MZ\0no dsn in this build\0"));
+        assert!(!has_crash_dsn(b""));
+    }
+
+    #[test]
+    fn opt_out_flag_skips_the_check() {
+        let stage = env::temp_dir().join("publish_dsn_guard_test");
+        fs::create_dir_all(&stage).unwrap();
+        let common = Common {
+            game: Game::ZeroHour,
+            channel: Channel::Test,
+            sequence: None,
+            stage: stage.clone(),
+            out: PathBuf::new(),
+            release: String::new(),
+            secret: None,
+        };
+        fs::write(stage.join(common.game.client_exe()), b"MZ").unwrap();
+        let none = Vec::<String>::new();
+        let error = check_crash_dsn(&common, &none).unwrap_err().to_string();
+        assert!(error.contains("has no crash report DSN"));
+        assert!(check_crash_dsn(&common, &["--allow-no-crash-dsn".into()]).is_ok());
+        fs::remove_dir_all(&stage).unwrap();
     }
 }

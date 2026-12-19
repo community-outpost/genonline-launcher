@@ -12,7 +12,8 @@
 #    The updater (minisign) signature of the final bytes and installer-release.json (windows-i686,
 #    format "exe") come last.
 # 4. Uploads the exe (immutable, launcher/GenOnlineLauncher-<version>.exe), the same exe under the stable
-#    download name (no-cache, genonline_setup.exe at the bucket root) and then the manifest (no-cache) to
+#    download name (no-cache, genonline_setup.exe at the bucket root), genonline_setup.json (version and SHA-256
+#    for the website) and then the manifest (no-cache) to
 #    Cloudflare R2, and checks that the public manifest and both public exes match what was built.
 #    Nothing is uploaded with --no-upload.
 set -euo pipefail
@@ -345,7 +346,7 @@ $head"
     assert_pe_version "$payload" "$version"
 
     # The stable download sits at the origin root (https://cdn.generals.online/genonline_setup.exe), outside the prefix.
-    local stable_name=genonline_setup.exe host_path=${base_url#*://}
+    local stable_name=genonline_setup.exe host_path=${base_url#*://} info_name=genonline_setup.json
     local stable_url=${base_url%"$host_path"}${host_path%%/*}/$stable_name
     local signature sha256 payload_url=$base_url$payload_name
     signature=$(updater_signature "$payload")
@@ -356,6 +357,11 @@ $head"
         --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg url "$payload_url" --arg signature "$signature" \
         '{version: $version, notes: $notes, pub_date: $date,
           platforms: {"windows-i686": {url: $url, signature: $signature, format: "exe"}}}' >"$manifest_path"
+    # The website reads the installer version and SHA-256 from this small public file.
+    local info_path=$output_dir/$info_name size
+    size=$(stat -c %s -- "$payload")
+    jq -nc --arg version "$version" --arg sha256 "$sha256" --argjson size "$size" --arg published "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        '{version: $version, sha256: $sha256, size: $size, published: $published}' >"$info_path"
     info ''
     info "Launcher:  $payload ($(stat -c %s -- "$payload") bytes)"
     info "SHA-256:   $sha256"
@@ -375,6 +381,10 @@ $head"
     aws s3 cp "$payload" "s3://$bucket/$stable_name" "${aws_common[@]}"         --cache-control no-cache         --content-type application/vnd.microsoft.portable-executable --only-show-errors ||
         die "Upload of $stable_name failed."
     info "Uploaded $stable_name"
+    aws s3 cp "$info_path" "s3://$bucket/$bucket_prefix/$info_name" "${aws_common[@]}" \
+        --cache-control no-cache --content-type application/json --only-show-errors ||
+        die "Upload of $info_name failed."
+    info "Uploaded $bucket_prefix/$info_name"
     aws s3 cp "$manifest_path" "s3://$bucket/$bucket_prefix/$manifest_name" "${aws_common[@]}" \
         --cache-control 'no-cache, no-store, must-revalidate, no-transform' \
         --content-type application/json --only-show-errors ||
@@ -389,6 +399,10 @@ $head"
         [[ $(jq -r "$field" "$live") == "$(jq -r "$field" "$manifest_path")" ]] ||
             die "The public manifest $manifest_url differs from the uploaded one ($field; a cache in front of R2?)."
     done
+    local info_url=$base_url$info_name
+    [[ $(http_status "$info_url" "$live") == 200 ]] || die "The public $info_url cannot be read back."
+    [[ $(jq -r '[.version, .sha256, .size] | @tsv' "$live") == "$(jq -r '[.version, .sha256, .size] | @tsv' "$info_path")" ]] ||
+        die "The public $info_url differs from the uploaded one (a cache in front of R2?)."
     local public_sha url
     for url in "$payload_url" "$stable_url"; do
         [[ $(http_status "$url" "$download") == 200 ]] || die "The public $url cannot be downloaded."

@@ -250,9 +250,10 @@ function Assert-PeVersion([string]$File) {
     }
 }
 Assert-PeVersion $exe
-$crt = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
-if ($crt -match '(?i)(vcruntime140(_1)?|msvcp140)\.dll') {
-    throw "genonline_launcher.exe imports $($Matches[0]): the static CRT (.cargo/config.toml) is not in effect."
+# The import table decides, because the launcher names these DLLs in its own texts.
+$crt = @(Get-PeStaticImportDlls $exe | Where-Object { $_ -match '(?i)^(vcruntime140(_1)?|msvcp140)\.dll$' })
+if ($crt) {
+    throw "genonline_launcher.exe imports $($crt -join ', '): the static CRT (.cargo/config.toml) is not in effect."
 }
 $blocking = @(Get-PeStaticImportDlls $exe | Where-Object { $win7MissingDlls -contains $_.ToLowerInvariant() })
 if ($blocking) {

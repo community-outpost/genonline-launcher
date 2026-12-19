@@ -11,7 +11,7 @@ Builds, signs and publishes a Generals Online launcher release (Windows). releas
    ssign signs GenOnlineLauncher-<version>.exe. The updater (minisign) signature of those final bytes
    and installer-release.json (windows-i686, format "exe") come last.
 4. Uploads the exe (immutable, launcher/GenOnlineLauncher-<version>.exe), the same exe under the stable
-   download name (no-cache, genonline_setup.exe at the bucket root) and then the manifest (no-cache) to
+   download name (no-cache, genonline_setup.exe at the bucket root), genonline_setup.json (version and SHA-256 for the website) and then the manifest (no-cache) to
    Cloudflare R2, and checks that the public manifest and both public exes match what was built.
 
 Nothing is uploaded with -NoUpload. See installer/README.md, "Release".
@@ -117,6 +117,9 @@ $baseUrl = [uri]::new($manifestUrl, '.')
 # The stable download sits at the origin root (https://cdn.generals.online/genonline_setup.exe), outside the prefix.
 $stableName = 'genonline_setup.exe'
 $stableUrl = [uri]::new($baseUrl, "/$stableName").AbsoluteUri
+# The website reads the installer version and SHA-256 from this small public file.
+$infoName = 'genonline_setup.json'
+$infoUrl = [uri]::new($baseUrl, $infoName).AbsoluteUri
 Write-Host "Releasing launcher $version to $baseUrl"
 
 # The published manifest must be older: installed launchers only take a newer version.
@@ -183,6 +186,9 @@ if ($manifest.version -ne $version -or $null -eq $entry -or $entry.url -cne $exp
     throw "installer-release.json does not describe the signed $expectedUrl $version (format exe)."
 }
 $sha256 = (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash
+$infoPath = Join-Path $outputDir $infoName
+$info = [ordered]@{ version = $version; sha256 = $sha256; size = (Get-Item -LiteralPath $payload).Length; published = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }
+[IO.File]::WriteAllText($infoPath, ($info | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
 
 if ($NoUpload) {
     Write-Host ''
@@ -193,6 +199,7 @@ if ($NoUpload) {
 foreach ($item in @(
         @{ Path = $payload; Key = "$BucketPrefix/$payloadName"; Cache = 'public, max-age=31536000, immutable'; Type = 'application/vnd.microsoft.portable-executable' },
         @{ Path = $payload; Key = $stableName; Cache = 'no-cache'; Type = 'application/vnd.microsoft.portable-executable' },
+        @{ Path = $infoPath; Key = "$BucketPrefix/$infoName"; Cache = 'no-cache'; Type = 'application/json' },
         @{ Path = $manifestPath; Key = "$BucketPrefix/$manifestName"; Cache = 'no-cache, no-store, must-revalidate, no-transform'; Type = 'application/json' }
     )) {
     Invoke-Native "Upload of $($item.Key)" {
@@ -206,6 +213,10 @@ $liveEntry = $live.platforms.'windows-i686'
 if ($live.version -ne $manifest.version -or $null -eq $liveEntry -or $liveEntry.url -cne $entry.url -or
     $liveEntry.signature -cne $entry.signature -or $liveEntry.format -cne $entry.format) {
     throw "The public manifest $manifestUrl differs from the uploaded one (a cache in front of R2?)."
+}
+$liveInfo = Invoke-RestMethod -Uri $infoUrl -Headers @{ 'Cache-Control' = 'no-cache' }
+if ($liveInfo.version -cne $info.version -or $liveInfo.sha256 -cne $sha256 -or $liveInfo.size -ne $info.size) {
+    throw "The public $infoUrl differs from the uploaded one (a cache in front of R2?)."
 }
 foreach ($publicUrl in $expectedUrl, $stableUrl) {
     $download = Join-Path $outputDir 'public-download.exe'
