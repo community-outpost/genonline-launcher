@@ -446,7 +446,11 @@ fn dragging_a_row_moves_it_in_the_load_order() {
         i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(16));
         slint::platform::update_timers_and_animations();
     }
-    assert_eq!(title_y("first.big"), first_before + size.height, "the first row made room");
+    assert_eq!(
+        title_y("first.big"),
+        first_before + size.height,
+        "the first row made room"
+    );
     window.dispatch_event(WindowEvent::PointerReleased {
         position: held,
         button: PointerEventButton::Left,

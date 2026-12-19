@@ -365,8 +365,7 @@ pub fn refresh(ui: &App, state: &State) {
                 let (map_packs, addons): (Vec<_>, Vec<_>) = rows(&items, language)
                     .into_iter()
                     .partition(|row| row.kind == kind_code(PackKind::Maps));
-                let (channel, addons): (Vec<_>, Vec<_>) =
-                    addons.into_iter().partition(on_channel);
+                let (channel, addons): (Vec<_>, Vec<_>) = addons.into_iter().partition(on_channel);
                 page.set_channel_rows(ModelRc::new(VecModel::from(channel)));
                 let (on, offered): (Vec<_>, Vec<_>) =
                     map_packs.into_iter().partition(|row| row.installed);
@@ -484,12 +483,11 @@ fn row(ui: &App, name: &str) -> Option<WorkbenchRow> {
         page.get_map_packs(),
         page.get_map_offers(),
     ]
-        .into_iter()
-        .flat_map(|rows| {
-            (0..slint::Model::row_count(&rows))
-                .filter_map(move |i| slint::Model::row_data(&rows, i))
-        })
-        .find(|row| row.name == name)
+    .into_iter()
+    .flat_map(|rows| {
+        (0..slint::Model::row_count(&rows)).filter_map(move |i| slint::Model::row_data(&rows, i))
+    })
+    .find(|row| row.name == name)
 }
 
 /// Turns the row's item on or off in `profile`, which add-ons, map packs and the community patch
@@ -895,7 +893,9 @@ pub fn delete_mod(ui: &App, state: &State, name: &str) {
     let page = ui.global::<Workbench>();
     if let Err(error) = recycled {
         log::warning(AREA, &format!("Could not delete {name}: {error}"));
-        page.set_mods_message(tr!(language, "Could not delete {name}: {error}", name, error).into());
+        page.set_mods_message(
+            tr!(language, "Could not delete {name}: {error}", name, error).into(),
+        );
         return;
     }
     log::info(AREA, &format!("Moved {name} to the Recycle Bin"));

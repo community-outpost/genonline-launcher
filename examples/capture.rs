@@ -696,21 +696,19 @@ fn apply_playsets(app: &App, standard: bool, mods: bool, language: Language) {
         }
     };
     // The community patch is the channel's, shown apart from the add-ons as the app does.
-    let channel_rows = vec![
-        WorkbenchRow {
-            installed: true,
-            ..row(
-                "community_patch",
-                "data",
-                tr!(language, "Community patch"),
-                tr!(
-                    language,
-                    "Community-maintained bug fixes and multiplayer balance updates."
-                ),
-                format!("{} · 2026.12.5", tr!(language, "Data pack")),
-            )
-        },
-    ];
+    let channel_rows = vec![WorkbenchRow {
+        installed: true,
+        ..row(
+            "community_patch",
+            "data",
+            tr!(language, "Community patch"),
+            tr!(
+                language,
+                "Community-maintained bug fixes and multiplayer balance updates."
+            ),
+            format!("{} · 2026.12.5", tr!(language, "Data pack")),
+        )
+    }];
     let rows = vec![
         WorkbenchRow {
             installed: !standard,
@@ -892,7 +890,8 @@ fn apply_catalog(app: &App, community: bool, browsing: bool, view: i32, language
     let page = app.global::<Workbench>();
     let installing = community || browsing;
     page.set_addons_browse(browsing);
-    app.global::<DeleteAsk>().set_kind(slint::SharedString::default());
+    app.global::<DeleteAsk>()
+        .set_kind(slint::SharedString::default());
     page.set_catalog_message(slint::SharedString::default());
     page.set_progress_text(if installing {
         tr!(

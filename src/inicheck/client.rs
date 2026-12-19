@@ -243,14 +243,26 @@ mod tests {
             &game.join("Maps").join("Mine").join("map.big"),
             &[(WEAPON, b"map weapon")],
         );
-        assert!(!GameFiles::read(Reference::ZeroHour, &game).unwrap().has_mods());
+        assert!(
+            !GameFiles::read(Reference::ZeroHour, &game)
+                .unwrap()
+                .has_mods()
+        );
         write(&game.join("zMod.big"), &[(WEAPON, b"mod weapon")]);
-        assert!(GameFiles::read(Reference::ZeroHour, &game).unwrap().has_mods());
+        assert!(
+            GameFiles::read(Reference::ZeroHour, &game)
+                .unwrap()
+                .has_mods()
+        );
         std::fs::remove_file(game.join("zMod.big")).unwrap();
         let loose = game.join("Data").join("INI").join("Armor.ini");
         std::fs::create_dir_all(loose.parent().unwrap()).unwrap();
         std::fs::write(&loose, b"loose armor").unwrap();
-        assert!(GameFiles::read(Reference::ZeroHour, &game).unwrap().has_mods());
+        assert!(
+            GameFiles::read(Reference::ZeroHour, &game)
+                .unwrap()
+                .has_mods()
+        );
     }
 
     #[test]

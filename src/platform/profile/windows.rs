@@ -6,10 +6,10 @@ mod gdi;
 mod known_folders;
 #[path = "../file_drop/ole.rs"]
 mod ole;
-#[path = "../recycle_bin/sh_file_operation.rs"]
-mod sh_file_operation;
 #[path = "../anticheat_runtime/service.rs"]
 mod service;
+#[path = "../recycle_bin/sh_file_operation.rs"]
+mod sh_file_operation;
 #[path = "../shortcut/shell_link.rs"]
 mod shell_link;
 #[path = "../processes/toolhelp.rs"]

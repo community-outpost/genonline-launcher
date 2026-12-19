@@ -301,12 +301,15 @@ mod tests {
           {"heading":"B","changes":[{"type":"new","text":"3"}]},
           {"heading":"C","changes":[{"type":"new","text":"4"}]}]}]}"#;
         let note = parse_newest(body.as_bytes()).unwrap();
-        let texts = |count| -> Vec<String> {
-            note.highlights(count).into_iter().map(|r| r.text).collect()
-        };
+        let texts =
+            |count| -> Vec<String> { note.highlights(count).into_iter().map(|r| r.text).collect() };
         assert_eq!(texts(2), ["A", "1", "2"], "no heading without its changes");
         assert_eq!(texts(3), ["A", "1", "2", "B", "3"]);
-        assert_eq!(texts(9).len(), 7, "a short note shows whole, without its code");
+        assert_eq!(
+            texts(9).len(),
+            7,
+            "a short note shows whole, without its code"
+        );
     }
 
     #[test]

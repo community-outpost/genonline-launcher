@@ -1397,7 +1397,16 @@ mod tests {
             ..target(None)
         };
         assert!(
-            plan_replay(Game::ZeroHour, &none, &root, &retail, &service, None, options).is_err()
+            plan_replay(
+                Game::ZeroHour,
+                &none,
+                &root,
+                &retail,
+                &service,
+                None,
+                options
+            )
+            .is_err()
         );
     }
 
@@ -1745,7 +1754,11 @@ mod tests {
                 options,
             )
             .unwrap();
-            let at = plan.args.iter().rposition(|arg| arg == "-settings").unwrap();
+            let at = plan
+                .args
+                .iter()
+                .rposition(|arg| arg == "-settings")
+                .unwrap();
             let overlay: serde_json::Value =
                 serde_json::from_str(&plan.args[at + 1].to_string_lossy()).unwrap();
             assert_eq!(

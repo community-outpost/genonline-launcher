@@ -194,7 +194,11 @@ mod tests {
         assert_eq!(resolve(dir.path(), Some("easyanticheat")), "goanticheat");
         assert_eq!(resolve(dir.path(), None), "goanticheat");
         fs::write(dir.path().join(Game::ZeroHour.client_exe()), "x").unwrap();
-        provider(dir.path(), "genonline_eos", &[&library("b"), "plugin.manifest"]);
+        provider(
+            dir.path(),
+            "genonline_eos",
+            &[&library("b"), "plugin.manifest"],
+        );
         assert_eq!(resolve(dir.path(), Some("goanticheat")), "goanticheat");
         assert_eq!(resolve(dir.path(), Some("missing")), "easyanticheat");
         assert_eq!(resolve(dir.path(), None), "easyanticheat");

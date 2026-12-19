@@ -450,7 +450,11 @@ fn easy_anticheat_without_a_service_lists_no_service_line() {
 
     let lines = s.ready_steps();
 
-    assert!(lines.iter().all(|line| line.item != ReadyItem::EasyAntiCheat));
+    assert!(
+        lines
+            .iter()
+            .all(|line| line.item != ReadyItem::EasyAntiCheat)
+    );
     assert!(!s.needs_admin());
 }
 

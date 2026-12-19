@@ -1,9 +1,9 @@
 //! macOS.
 
-#[path = "../folder_provider/app_support.rs"]
-mod app_support;
 #[path = "../anticheat_runtime/app_bootstrapper.rs"]
 mod app_bootstrapper;
+#[path = "../folder_provider/app_support.rs"]
+mod app_support;
 #[path = "../exemeta/bundle_info.rs"]
 mod bundle_info;
 #[path = "../display/core_graphics.rs"]
