@@ -103,6 +103,10 @@ mod tests {
             validate_game(&empty.path().to_string_lossy()),
             Err(Validation::MissingGameFiles)
         );
-        assert_eq!(validate_game("C:\\\\"), Err(Validation::DriveRoot));
+        let root = crate::testutil::drive_root();
+        assert_eq!(
+            validate_game(&format!("{}{}", root.display(), std::path::MAIN_SEPARATOR)),
+            Err(Validation::DriveRoot)
+        );
     }
 }

@@ -546,6 +546,21 @@ mod tests {
     }
 
     #[test]
+    fn the_drive_root_of_this_platform_is_told_apart_from_a_value_that_is_not_local() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::with_data_dir(dir.path());
+        let check = |value: &str| validate(&paths, Game::ZeroHour, value, &[]);
+        let root = crate::testutil::drive_root().display().to_string();
+        assert!(matches!(check(&root), Err(MoveError::DriveRoot)), "{root}");
+        let parent = crate::testutil::on_drive_root("a/../b");
+        assert!(
+            matches!(check(&parent), Err(MoveError::NotLocalAbsolute)),
+            "{parent}"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn drive_roots_and_non_local_values_are_told_apart() {
         let dir = tempfile::tempdir().unwrap();
         let paths = AppPaths::with_data_dir(dir.path());

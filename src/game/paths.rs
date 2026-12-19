@@ -613,13 +613,23 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let local = dir.path().join("LocalAppData").join("genonline");
         fs::create_dir_all(&local).unwrap();
-        fs::write(local.join("client-folder.txt"), r"D:\Both").unwrap();
-        fs::write(local.join("client-folder.generals.txt"), r"E:\Generals").unwrap();
+        let both = dir.path().join("Both");
+        let generals = dir.path().join("Generals");
+        fs::write(
+            local.join("client-folder.txt"),
+            both.to_string_lossy().as_ref(),
+        )
+        .unwrap();
+        fs::write(
+            local.join("client-folder.generals.txt"),
+            generals.to_string_lossy().as_ref(),
+        )
+        .unwrap();
 
         let paths = AppPaths::with_data_dir(dir.path());
 
-        assert_eq!(paths.client_root(Game::ZeroHour), Path::new(r"D:\Both"));
-        assert_eq!(paths.client_root(Game::Generals), Path::new(r"E:\Generals"));
+        assert_eq!(paths.client_root(Game::ZeroHour), both);
+        assert_eq!(paths.client_root(Game::Generals), generals);
         assert_eq!(
             paths.client_root_record(Game::Generals),
             local.join("client-folder.generals.txt")
