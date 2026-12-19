@@ -19,6 +19,7 @@ pub mod selfupdate_ui;
 pub mod setup;
 pub mod shared;
 pub mod start_request;
+pub mod steam_ui;
 pub mod tasks;
 pub mod update;
 pub mod window_ui;

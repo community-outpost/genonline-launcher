@@ -1341,7 +1341,7 @@ msgstr "{game} läuft · Beenden fragt vorher nach"
 msgid "{game} stopped"
 msgstr "{game} wurde beendet"
 
-#: src/text/home_view/mod.rs
+#: src/text/home_view/mod.rs src/text/steam_download.rs
 msgid "{received} of {total} MB"
 msgstr "{received} von {total} MB"
 
@@ -1729,6 +1729,94 @@ msgstr "Warte auf Freigabe"
 msgid "Zero Hour needs the Microsoft Visual C++ runtime (x86)."
 msgstr "Zero Hour benötigt die Microsoft-Visual-C++-Laufzeit (x86)."
 
+#: src/text/steam_download.rs
+msgid "Confirm the sign-in in the Steam app on your phone."
+msgstr "Bestätige die Anmeldung in der Steam-App auf deinem Handy."
+
+#: src/text/steam_download.rs
+msgid "Downloading SteamCMD…"
+msgstr "SteamCMD wird heruntergeladen…"
+
+#: src/text/steam_download.rs
+msgid "Downloading the games from Steam…"
+msgstr "Die Spiele werden von Steam heruntergeladen…"
+
+#: src/text/steam_download.rs
+msgid "Enter the Steam Guard code from the Steam email or the Steam app."
+msgstr "Gib den Steam-Guard-Code aus der E-Mail von Steam oder aus der Steam-App ein."
+
+#: src/text/steam_download.rs
+msgid "Enter the Steam password of {account}."
+msgstr "Gib das Steam-Passwort von {account} ein."
+
+#: src/text/steam_download.rs
+msgid "Installing {translation}…"
+msgstr "{translation} wird installiert…"
+
+#: src/text/steam_download.rs
+msgid "Preparing the download…"
+msgstr "Der Download wird vorbereitet…"
+
+#: src/text/steam_download.rs
+msgid "Signing in to Steam…"
+msgstr "Anmeldung bei Steam…"
+
+#: src/text/steam_download.rs
+msgid "Steam did not accept the Steam Guard code."
+msgstr "Steam hat den Steam-Guard-Code nicht akzeptiert."
+
+#: src/text/steam_download.rs
+msgid "Steam did not accept the password."
+msgstr "Steam hat das Passwort nicht akzeptiert."
+
+#: src/text/steam_download.rs
+msgid "Steam paused sign-ins from this computer after too many tries. Try again later."
+msgstr "Steam hat Anmeldungen von diesem Computer nach zu vielen Versuchen pausiert. Versuche es später erneut."
+
+#: src/text/steam_download.rs
+msgid "Steam refused the sign-in: {line}"
+msgstr "Steam hat die Anmeldung abgelehnt: {line}"
+
+#: src/text/steam_download.rs
+msgid "SteamCMD could not run: {error}"
+msgstr "SteamCMD konnte nicht ausgeführt werden: {error}"
+
+#: src/text/steam_download.rs
+msgid "SteamCMD ended without the games (exit code {code})."
+msgstr "SteamCMD wurde ohne die Spiele beendet (Exitcode {code})."
+
+#: src/text/steam_download.rs
+msgid "SteamCMD needs {translation} to run on this computer. The system asks for an administrator password to install it."
+msgstr "SteamCMD braucht {translation}, um auf diesem Computer zu laufen. Zur Installation fragt das System nach einem Administratorpasswort."
+
+#: src/text/steam_download.rs
+msgid "SteamCMD stopped the download: {line}"
+msgstr "SteamCMD hat den Download abgebrochen: {line}"
+
+#: src/text/steam_download.rs
+msgid "The Steam download stopped."
+msgstr "Der Steam-Download wurde abgebrochen."
+
+#: src/text/steam_download.rs
+msgid "The games are downloaded and set up on the Games step."
+msgstr "Die Spiele sind heruntergeladen und im Schritt „Spiele“ eingetragen."
+
+#: src/text/steam_download.rs
+msgid "This Steam account does not own Command & Conquer: Generals – Zero Hour."
+msgstr "Dieses Steam-Konto besitzt Command & Conquer: Generals – Zero Hour nicht."
+
+#: src/text/steam_download.rs
+msgid "Updating SteamCMD…"
+msgstr "SteamCMD wird aktualisiert…"
+
+#: src/text/steam_download.rs
+msgid "Verifying the game files…"
+msgstr "Die Spieldateien werden geprüft…"
+
+#: src/text/steam_download.rs
+msgid "{translation} could not be installed: {error}"
+msgstr "{translation} konnte nicht installiert werden: {error}"
+
 #: ui/app.slint
 msgid "A download is running."
 msgstr "Ein Download läuft."
@@ -1737,7 +1825,7 @@ msgstr "Ein Download läuft."
 msgid "A game folder move is running."
 msgstr "Der Spielordner wird gerade verschoben."
 
-#: ui/app.slint ui/components/window.slint ui/screens/launcher.slint
+#: ui/app.slint ui/components/window.slint ui/screens/installer.slint ui/screens/launcher.slint
 msgid "Close"
 msgstr "Schließen"
 
@@ -1900,6 +1988,10 @@ msgid "Back"
 msgstr "Zurück"
 
 #: ui/screens/installer.slint
+msgid "Both games at once"
+msgstr "Beide Spiele auf einmal"
+
+#: ui/screens/installer.slint
 msgid "Both games will be set up."
 msgstr "Beide Spiele werden eingerichtet."
 
@@ -1940,6 +2032,18 @@ msgid "Detected"
 msgstr "Erkannt"
 
 #: ui/screens/installer.slint
+msgid "Download"
+msgstr "Herunterladen"
+
+#: ui/screens/installer.slint
+msgid "Download from Steam"
+msgstr "Von Steam herunterladen"
+
+#: ui/screens/installer.slint
+msgid "Download from Steam…"
+msgstr "Von Steam herunterladen…"
+
+#: ui/screens/installer.slint
 msgid "Epic's anti-cheat service. Installs a small Windows service."
 msgstr "Der Anti-Cheat-Dienst von Epic. Installiert einen kleinen Windows-Dienst."
 
@@ -1954,6 +2058,10 @@ msgstr "Beenden"
 #: ui/screens/installer.slint
 msgid "FIND YOUR GAMES"
 msgstr "FINDE DEINE SPIELE"
+
+#: ui/screens/installer.slint
+msgid "Folder: {}"
+msgstr "Ordner: {}"
 
 #: ui/screens/installer.slint
 msgid "Game settings"
@@ -2047,9 +2155,17 @@ msgstr "Generals Online öffnen"
 msgid "Open source · GPL v3"
 msgstr "Open Source · GPL v3"
 
+#: ui/screens/installer.slint
+msgid "Open the Steam store"
+msgstr "Steam-Shop öffnen"
+
 #: ui/screens/installer.slint ui/screens/launcher.slint
 msgid "Options"
 msgstr "Optionen"
+
+#: ui/screens/installer.slint
+msgid "Password"
+msgstr "Passwort"
 
 #: ui/screens/installer.slint
 msgid "Pick at least one game folder to continue."
@@ -2058,6 +2174,10 @@ msgstr "Wähle mindestens einen Spielordner, um fortzufahren."
 #: ui/screens/installer.slint
 msgid "Pick the folder that contains generals.exe."
 msgstr "Wähle den Ordner mit generals.exe."
+
+#: ui/screens/installer.slint
+msgid "Pick the game folder"
+msgstr "Wähle den Spielordner"
 
 #: ui/screens/installer.slint
 msgid "Please read it. You need to accept it to install."
@@ -2136,8 +2256,28 @@ msgid "Start menu shortcut"
 msgstr "Startmenü-Verknüpfung"
 
 #: ui/screens/installer.slint
+msgid "Steam Guard code"
+msgstr "Steam-Guard-Code"
+
+#: ui/screens/installer.slint
+msgid "Steam account name"
+msgstr "Steam-Kontoname"
+
+#: ui/screens/installer.slint
+msgid "SteamCMD, Valve's download tool, downloads the Windows edition of the games your Steam account owns. Zero Hour comes with Generals."
+msgstr "SteamCMD, das Download-Tool von Valve, lädt die Windows-Version der Spiele herunter, die dein Steam-Konto besitzt. Zero Hour bringt Generals mit."
+
+#: ui/screens/installer.slint
+msgid "The account name, not the email. Steam may then ask for the password and a Steam Guard code."
+msgstr "Der Kontoname, nicht die E-Mail-Adresse. Steam fragt danach eventuell nach dem Passwort und einem Steam-Guard-Code."
+
+#: ui/screens/installer.slint
 msgid "The new launcher replaces the old one. Your games, settings and anti-cheat choice stay as they are."
 msgstr "Der neue Launcher ersetzt den alten. Deine Spiele, Einstellungen und deine Anti-Cheat-Wahl bleiben, wie sie sind."
+
+#: ui/screens/installer.slint
+msgid "The password goes to SteamCMD only. Generals Online does not keep it."
+msgstr "Das Passwort geht nur an SteamCMD. Generals Online speichert es nicht."
 
 #: ui/screens/installer.slint
 msgid "Try again"

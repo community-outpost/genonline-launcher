@@ -6,6 +6,7 @@ use super::{
     launcher::launch_open,
     runtime::apply_runtime,
     shared::{Shared, set_text},
+    steam_ui::apply_steam,
     tasks::apply_tasks,
 };
 use genonline_launcher::{
@@ -63,6 +64,7 @@ pub(crate) fn refresh(ui: &App, shared: &Shared) {
         .collect();
     ui.set_games(ModelRc::new(VecModel::from(rows)));
     ui.set_generals_offered(app_state::GENERALS_ENABLED);
+    apply_steam(ui, shared);
     // The Installing screen shows the plan's lines with their states, and the Ready step shows the list.
     let steps: Vec<ReadyRow> = match (&shared.install_plan, &shared.install) {
         (Some(plan), Some(tracker)) if session.stage == Stage::Installing => plan

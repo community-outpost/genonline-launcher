@@ -8,6 +8,8 @@ export component Field inherits Rectangle {
     in-out property <string> text;
     in property <string> placeholder;
     in property <bool> invalid: false;
+    // A secret, such as a password, shows as dots.
+    in property <bool> secret: false;
     callback accepted();
 
     public function focus-input() {
@@ -28,6 +30,7 @@ export component Field inherits Rectangle {
         vertical-alignment: center;
         horizontal-alignment: Locale.start;
         text <=> root.text;
+        input-type: root.secret ? InputType.password : InputType.text;
         color: Theme.text;
         font-size: 15px;
         single-line: true;

@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     game::detect::{self, Game},
-    game::legacy,
+    game::{legacy, steam_download},
     platform::{log, shortcut},
     text::i18n::Language,
 };
@@ -339,6 +339,30 @@ impl Session {
     pub fn use_found_folder(&mut self, game: Game) {
         self.setup_mut(game).picked = None;
         self.sync_zero_hour();
+    }
+
+    /// Takes the games of a finished Steam download, as detection finds a Steam install: Zero
+    /// Hour in `folder` and Generals in its `ZH_Generals`, both switched on.
+    pub fn use_steam_download(&mut self, folder: &Path) -> Result<(), Validation> {
+        let zero_hour = validate_setup_game(Game::ZeroHour, &folder.to_string_lossy())?;
+        self.take_steam_folder(Game::ZeroHour, zero_hour);
+        let generals = steam_download::generals_folder(folder);
+        if let Ok(generals) = validate_setup_game(Game::Generals, &generals.to_string_lossy()) {
+            self.take_steam_folder(Game::Generals, generals);
+        }
+        self.sync_zero_hour();
+        Ok(())
+    }
+
+    fn take_steam_folder(&mut self, game: Game, path: PathBuf) {
+        let setup = self.setup_mut(game);
+        setup.found = Some(detect::Candidate {
+            path,
+            origin: detect::Origin::Steam,
+            game,
+        });
+        setup.picked = None;
+        setup.skipped = false;
     }
 
     pub fn set_game_on(&mut self, game: Game, on: bool) {

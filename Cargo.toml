@@ -49,6 +49,9 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 tokio-rustls = { version = "0.26", default-features = false, features = ["tls12"] }
 rustls-platform-verifier = "0.7"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+# Valve's SteamCMD comes as a gzip tar archive (src/game/steam_download/tool.rs); flate2 is already in the tree through zip.
+flate2 = "1"
+tar = { version = "0.4", default-features = false }
 arboard = { version = "3.7.0", default-features = false }
 unicode-segmentation = "1.13.3"
 # The Community Patch file watcher uses a closure handler, so it needs no extra channel crate.

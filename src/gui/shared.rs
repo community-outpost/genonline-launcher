@@ -1,6 +1,6 @@
 //! The state shared by every window handler and background job.
 
-use super::{options_ui, prefs_ui, selfupdate_ui};
+use super::{options_ui, prefs_ui, selfupdate_ui, steam_ui};
 use genonline_launcher::{
     Session,
     anticheat::{
@@ -126,6 +126,8 @@ pub(crate) struct Shared {
     /// The folder the Generals Online client folder is being moved to and the game it moves, both
     /// games without one: Play and folder changes wait.
     pub(crate) client_move: Option<(String, Option<app_state::Game>)>,
+    /// The Games step's download from Steam, `None` until its dialog first opens.
+    pub(crate) steam: Option<steam_ui::SteamSession>,
 }
 
 impl Shared {

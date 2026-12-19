@@ -40,7 +40,7 @@ use gui::{
         has_shortcut_places, pick_backgrounds, show_same_build_notice, wire_setup,
     },
     shared::{Shared, State, set_text},
-    start_request,
+    start_request, steam_ui,
     tasks::{record_running_tasks, running_tasks},
     update::create_update_client,
     window_ui, workbench_ui,
@@ -438,6 +438,7 @@ fn run() -> Result<(), String> {
         play_after_install: false,
         auto_skip: None,
         client_move: None,
+        steam: None,
     }));
     refresh(&ui, &state.borrow());
     if start_in_launcher {
@@ -475,6 +476,7 @@ fn run() -> Result<(), String> {
         move || record_running_tasks(&stop_shared.borrow()),
     );
     wire_setup(&ui, &state);
+    steam_ui::wire_steam(&ui, &state);
     wire_launcher(&ui, &state);
     options_ui::wire(&ui, &state);
     options_ui::wire_components(&ui, &state);

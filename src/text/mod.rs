@@ -14,6 +14,7 @@ pub mod licenses;
 pub mod options_text;
 mod repair;
 mod runtime;
+mod steam_download;
 #[cfg(test)]
 mod test_support;
 
@@ -51,3 +52,4 @@ pub use runtime::{
     RuntimeRow, runtime_action, runtime_error_text, runtime_failure_text, runtime_not_ready_text,
     runtime_result_line, runtime_row, runtime_unavailable_text,
 };
+pub use steam_download::{steam_failure_text, steam_status};

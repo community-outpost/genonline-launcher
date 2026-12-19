@@ -3,14 +3,14 @@ import { Locale, StartBox } from "../locale.slint";
 import { Icon } from "../components/icon.slint";
 import { GoButton } from "../components/button.slint";
 import { KeyFocus } from "../components/focus.slint";
-import { Checkbox } from "../components/field.slint";
+import { Checkbox, Field } from "../components/field.slint";
 import { Autoscroller } from "../components/autoscroll.slint";
 import { ScrollBar, Scrolling } from "../components/scrollbar.slint";
 import { Switch } from "../components/switch.slint";
 import { IconLabel } from "../components/iconlabel.slint";
 import { ProgressBar } from "../components/surface.slint";
 import { Section, SettingRow } from "../components/settings.slint";
-import { GameRow, ReadyRow } from "../types.slint";
+import { GameRow, ReadyRow, SteamView } from "../types.slint";
 import { Folders } from "../state.slint";
 import { TitleBar, Chrome } from "../components/window.slint";
 import { Dialog, DialogButton, DialogSwitch } from "../components/dialog.slint";
@@ -146,6 +146,63 @@ component DashedBox inherits Rectangle {
     @children
 }
 
+// One way to get a missing game: the whole tile is the button. The child is its 24 px icon.
+component ActionTile inherits Rectangle {
+    in property <string> title;
+    in property <string> note;
+    // Dashed for a folder to pick, solid for a download.
+    in property <bool> dashed;
+    // The game the tile is for, read out after the title.
+    in property <string> describes;
+    callback clicked();
+
+    border-radius: root.dashed ? 0px : 6px;
+    border-width: root.dashed ? 0px : 1px;
+    border-color: touch.has-hover ? Theme.tan : Theme.tan-ring;
+    background: touch.has-hover ? Theme.tan-08 : Theme.tan-04;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-description: root.describes;
+    accessible-action-default => { root.clicked(); }
+
+    if root.dashed: DashedBox {
+        width: parent.width;
+        height: parent.height;
+        dash: touch.has-hover ? Theme.tan : Theme.tan-ring;
+    }
+    Rectangle {
+        x: Locale.start-x(12px, self.width, parent.width);
+        y: (parent.height - self.height) / 2;
+        width: 24px;
+        height: 24px;
+        @children
+    }
+    VerticalLayout {
+        x: Locale.start-x(44px, self.width, parent.width);
+        width: parent.width - 44px - 10px;
+        height: parent.height;
+        alignment: center;
+        spacing: 1px;
+        Text {
+            text: root.title;
+            horizontal-alignment: Locale.start;
+            color: touch.has-hover ? Theme.sand : Theme.tan;
+            font-size: 13px;
+            font-weight: 700;
+        }
+        Text {
+            text: root.note;
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 12px;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 component GameCard inherits Rectangle {
     in property <GameRow> data;
     in property <string> title;
@@ -155,7 +212,10 @@ component GameCard inherits Rectangle {
     in property <image> banner;
     in property <image> banner-grey;
     in property <bool> menu-open;
+    // The game can also be downloaded from Steam, offered beside Browse.
+    in property <bool> steam-offered;
     callback browse();
+    callback download();
     callback menu();
 
     private property <bool> skipped: root.data.found && !root.data.enabled;
@@ -218,7 +278,7 @@ component GameCard inherits Rectangle {
     Text {
         x: Locale.start-x(root.side, self.width, parent.width);
         y: 24px;
-        width: parent.width - root.side - 60px - (root.skipped ? chip.width + 8px : 0px);
+        width: parent.width - root.side - 60px - (chip.visible ? chip.width + 8px : 0px);
         text: root.title;
         horizontal-alignment: Locale.start;
         color: root.skipped ? Theme.muted : Theme.text;
@@ -266,7 +326,7 @@ component GameCard inherits Rectangle {
         }
     }
     // Missing: the dashed box is the Browse button.
-    if !root.data.found: DashedBox {
+    if !root.data.found && !root.steam-offered: DashedBox {
         x: Locale.start-x(root.side, self.width, parent.width);
         y: 52px;
         width: parent.width - root.side - 14px;
@@ -324,9 +384,50 @@ component GameCard inherits Rectangle {
             clicked => { root.browse(); }
         }
     }
+    // Missing where Steam is offered: Browse and Download from Steam are two tiles side by side, each a whole button,
+    // and the status moves to the chip by the title.
+    if !root.data.found && root.steam-offered: Rectangle {
+        private property <length> gap: 8px;
+        private property <length> tile: (self.width - self.gap) / 2;
+        x: Locale.start-x(root.side, self.width, parent.width);
+        y: 52px;
+        width: parent.width - root.side - 14px;
+        height: 52px;
+        ActionTile {
+            x: Locale.start-x(0px, self.width, parent.width);
+            width: parent.tile;
+            height: parent.height;
+            dashed: true;
+            title: @tr("Browse…");
+            note: @tr("Pick the game folder");
+            describes: root.name;
+            clicked => { root.browse(); }
+            Image {
+                x: 2px;
+                y: 2px;
+                width: 20px;
+                height: 20px;
+                source: @image-url("../assets/icons/folder-plus.svg");
+                image-fit: contain;
+                colorize: Theme.tan;
+            }
+        }
+        ActionTile {
+            x: Locale.end-x(0px, self.width, parent.width);
+            width: parent.tile;
+            height: parent.height;
+            title: @tr("Download from Steam…");
+            note: @tr("Both games at once");
+            describes: root.name;
+            clicked => { root.download(); }
+            SourceIcon {
+                name: "steam";
+            }
+        }
+    }
     chip := Rectangle {
-        visible: root.skipped;
-        x: Locale.end-x(48px, self.width, parent.width);
+        visible: root.skipped || (!root.data.found && root.steam-offered);
+        x: Locale.end-x(root.data.found ? 48px : 14px, self.width, parent.width);
         y: 14px;
         width: chip-text.preferred-width + 16px;
         height: 20px;
@@ -335,7 +436,7 @@ component GameCard inherits Rectangle {
         chip-text := Text {
             width: parent.width;
             height: parent.height;
-            text: @tr("Skipped");
+            text: root.skipped ? @tr("Skipped") : @tr("Not found");
             horizontal-alignment: center;
             vertical-alignment: center;
             color: Theme.text;
@@ -949,6 +1050,146 @@ component Footer inherits Rectangle {
     @children
 }
 
+// The Steam download of the Games step. The field is the account name first, then the password or the
+// Steam Guard code whenever SteamCMD asks for one; the typed text goes to `answer` and is cleared.
+component SteamDialog inherits Dialog {
+    in property <SteamView> view;
+    callback start(string);
+    callback answer(string);
+    callback install-translation();
+    callback cancel();
+    callback retry();
+    callback open-store();
+
+    private property <string> typed;
+    private property <bool> asking: root.view.input == "password" || root.view.input == "code";
+    private property <bool> failed: root.view.error != "" && !root.view.running && root.view.input == "";
+
+    function submit() {
+        if (root.view.input == "account") {
+            root.start(root.typed);
+            return;
+        }
+        root.answer(root.typed);
+        root.typed = "";
+    }
+
+    title: @tr("Download from Steam");
+    description: @tr("SteamCMD, Valve's download tool, downloads the Windows edition of the games your Steam account owns. Zero Hour comes with Generals.");
+    panel-width: 520px;
+
+    Text {
+        text: root.description;
+        horizontal-alignment: Locale.start;
+        color: Theme.muted;
+        font-size: 13px;
+        wrap: word-wrap;
+    }
+    Text {
+        text: @tr("Folder: {}", root.view.folder);
+        horizontal-alignment: Locale.start;
+        color: Theme.muted;
+        font-size: 12px;
+        // value: a folder path, in full
+        wrap: word-wrap;
+    }
+    if root.view.input != "": VerticalLayout {
+        spacing: 6px;
+        Text {
+            text: root.view.input == "account" ? @tr("Steam account name")
+                : root.view.input == "password" ? @tr("Password")
+                : @tr("Steam Guard code");
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 12px;
+            font-weight: 700;
+        }
+        Field {
+            text <=> root.typed;
+            secret: root.view.input == "password";
+            init => {
+                root.typed = root.view.input == "account" ? root.view.account : "";
+                self.focus-input();
+            }
+            accepted => { root.submit(); }
+        }
+        Text {
+            text: root.view.input == "account" ? @tr("The account name, not the email. Steam may then ask for the password and a Steam Guard code.")
+                : root.view.input == "password" ? @tr("The password goes to SteamCMD only. Generals Online does not keep it.")
+                : "";
+            horizontal-alignment: Locale.start;
+            color: Theme.muted;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+    if root.view.status != "": Text {
+        text: root.view.status;
+        horizontal-alignment: Locale.start;
+        color: root.view.installed ? Theme.green : Theme.text;
+        font-size: 14px;
+        wrap: word-wrap;
+    }
+    if root.view.fraction >= 0: ProgressBar {
+        value: root.view.fraction;
+    }
+    if root.view.detail != "": Text {
+        text: root.view.detail;
+        horizontal-alignment: Locale.start;
+        color: Theme.muted;
+        font-size: 12px;
+    }
+    if root.view.error != "": Text {
+        text: root.view.error;
+        horizontal-alignment: Locale.start;
+        color: Theme.danger-text;
+        font-size: 13px;
+        font-weight: 600;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: Locale.pack-end;
+        spacing: 8px;
+        if root.view.not-owned && root.failed: DialogButton {
+            text: @tr("Open the Steam store");
+            clicked => { root.open-store(); }
+        }
+        if root.view.running || root.asking: DialogButton {
+            text: @tr("Cancel");
+            clicked => { root.cancel(); }
+        }
+        if !root.view.running && !root.asking && !root.view.installed: DialogButton {
+            text: @tr("Close");
+            clicked => { root.close(); }
+        }
+        if root.view.input == "account": DialogButton {
+            primary: true;
+            text: @tr("Download");
+            clicked => { root.submit(); }
+        }
+        if root.asking: DialogButton {
+            primary: true;
+            text: @tr("Continue");
+            clicked => { root.submit(); }
+        }
+        if root.view.translation: DialogButton {
+            primary: true;
+            text: @tr("Install");
+            clicked => { root.install-translation(); }
+        }
+        if root.failed: DialogButton {
+            primary: true;
+            text: @tr("Try again");
+            clicked => { root.retry(); }
+        }
+        if root.view.installed: DialogButton {
+            primary: true;
+            text: @tr("Done");
+            clicked => { root.close(); }
+        }
+    }
+}
+
 export component InstallerScreen inherits Rectangle {
     in-out property <int> stage;
     in-out property <int> language;
@@ -965,10 +1206,21 @@ export component InstallerScreen inherits Rectangle {
     in property <[GameRow]> games;
     // The Generals offer comes from `app_state::GENERALS_ENABLED`.
     in property <bool> generals-offered: true;
+    // The platform profile names a SteamCMD, so a game not found can be downloaded from Steam.
+    in property <bool> steam-offered: false;
+    in property <SteamView> steam;
     in-out property <int> game-menu: -1;
     callback browse-game(int);
     callback game-toggled(int, bool);
     callback use-found-game(int);
+    callback steam-open();
+    callback steam-start(string);
+    callback steam-answer(string);
+    callback steam-install-translation();
+    callback steam-cancel();
+    callback steam-retry();
+    callback steam-close();
+    callback steam-open-store();
     // The card picked is 0 for Easy Anti-Cheat and 1 for Generals Online Anti-Cheat, and -1 means nothing is preselected.
     in-out property <int> setup-anticheat: -1;
     // Easy Anti-Cheat runs through a system service here, which setup installs with administrator rights.
@@ -1254,9 +1506,14 @@ export component InstallerScreen inherits Rectangle {
                                         banner: @image-url("../assets/games/generals-banner-colour.jpg");
                                         banner-grey: @image-url("../assets/games/generals-banner-grey.jpg");
                                         menu-open: root.game-menu == 0;
+                                        steam-offered: root.steam-offered;
                                         browse => {
                                             root.game-menu = -1;
                                             root.browse-game(0);
+                                        }
+                                        download => {
+                                            root.game-menu = -1;
+                                            root.steam-open();
                                         }
                                         menu => { root.game-menu = root.game-menu == 0 ? -1 : 0; }
                                     }
@@ -1268,9 +1525,14 @@ export component InstallerScreen inherits Rectangle {
                                         banner: @image-url("../assets/games/zero-hour-banner-colour.jpg");
                                         banner-grey: @image-url("../assets/games/zero-hour-banner-grey.jpg");
                                         menu-open: root.game-menu == 1;
+                                        steam-offered: root.steam-offered;
                                         browse => {
                                             root.game-menu = -1;
                                             root.browse-game(1);
+                                        }
+                                        download => {
+                                            root.game-menu = -1;
+                                            root.steam-open();
                                         }
                                         menu => { root.game-menu = root.game-menu == 1 ? -1 : 1; }
                                     }
@@ -1745,5 +2007,17 @@ export component InstallerScreen inherits Rectangle {
             root.game-menu = -1;
             root.use-found-game(index);
         }
+    }
+    if root.stage == 1 && root.steam.open: SteamDialog {
+        width: root.width;
+        height: root.height;
+        view: root.steam;
+        close => { root.steam-close(); }
+        start(account) => { root.steam-start(account); }
+        answer(text) => { root.steam-answer(text); }
+        install-translation => { root.steam-install-translation(); }
+        cancel => { root.steam-cancel(); }
+        retry => { root.steam-retry(); }
+        open-store => { root.steam-open-store(); }
     }
 }

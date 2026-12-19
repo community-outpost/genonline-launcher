@@ -741,3 +741,64 @@ fn missing_firewall_rules_add_an_administrator_line() {
     );
     assert!(s.needs_admin());
 }
+
+/// Steam's Zero Hour with Generals in `ZH_Generals`, as SteamCMD downloads it.
+fn steam_download() -> tempfile::TempDir {
+    let zh = game();
+    let generals = zh
+        .path()
+        .join(crate::game::detect::ZERO_HOUR_GENERALS_FOLDER);
+    for name in crate::game::detect::GENERALS_DATA_FILES {
+        put(&generals.join(name), "inert test fixture");
+    }
+    zh
+}
+
+#[test]
+fn a_steam_download_sets_up_both_games_as_found_on_steam() {
+    let download = steam_download();
+    let mut s = at_games();
+    s.set_game_on(Game::Generals, false);
+
+    s.use_steam_download(download.path()).unwrap();
+
+    let real = dunce::canonicalize(download.path()).unwrap();
+    assert_eq!(s.game_directory, real.to_string_lossy());
+    assert_eq!(
+        s.setup(Game::ZeroHour).source(),
+        Some(FolderSource::Detected(Origin::Steam))
+    );
+    let generals = real.join(crate::game::detect::ZERO_HOUR_GENERALS_FOLDER);
+    assert_eq!(
+        s.folder(Game::Generals).as_deref(),
+        Some(generals.as_path())
+    );
+    assert!(s.is_on(Game::Generals), "the download switches Generals on");
+}
+
+#[test]
+fn a_steam_download_replaces_a_folder_picked_by_hand() {
+    let (download, picked) = (steam_download(), game());
+    let mut s = at_games();
+    s.pick_folder(Game::ZeroHour, &picked.path().to_string_lossy())
+        .unwrap();
+
+    s.use_steam_download(download.path()).unwrap();
+
+    let real = dunce::canonicalize(download.path()).unwrap();
+    assert_eq!(s.folder(Game::ZeroHour), Some(real));
+    assert!(!s.setup(Game::ZeroHour).can_use_found());
+}
+
+#[test]
+fn a_steam_download_without_the_game_changes_nothing() {
+    let empty = tempfile::tempdir().unwrap();
+    let mut s = at_games();
+
+    assert_eq!(
+        s.use_steam_download(empty.path()),
+        Err(Validation::MissingGameFiles)
+    );
+    assert_eq!(s.game_directory, "");
+    assert_eq!(s.folder(Game::Generals), None);
+}

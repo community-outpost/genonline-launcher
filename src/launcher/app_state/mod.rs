@@ -13,6 +13,7 @@ mod launcher_state;
 mod monitor;
 mod session;
 mod startup;
+mod steam_download;
 mod ui_state;
 mod validation;
 
@@ -38,6 +39,7 @@ pub use startup::{
     initial_session, initial_session_for, move_launcher_json, setup_completed, startup_retirement,
     without_install,
 };
+pub use steam_download::{SteamDownload, SteamFailure, SteamStep};
 pub use ui_state::{FolderLinks, UiState, load_ui_state, save_setup_ui_state, save_ui_state};
 pub use validation::{
     Validation, folder_missing, generals_folder_problem, validate_game, validate_setup_game,
