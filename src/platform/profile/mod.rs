@@ -11,6 +11,7 @@ mod windows;
 pub use root::Root;
 
 use crate::platform::{
+    execute_permission::{ExecutePermission, NullExecutePermission},
     file_drop::{DropHandler, FileDrop, NullFileDrop},
     folder_provider::{FolderProvider, NullFolderProvider},
     recycle_bin::{NullRecycleBin, RecycleBin},
@@ -18,6 +19,10 @@ use crate::platform::{
 };
 
 pub trait Profile {
+    fn execute_permission() -> impl ExecutePermission {
+        NullExecutePermission
+    }
+
     fn folder_provider() -> impl FolderProvider {
         NullFolderProvider
     }

@@ -89,6 +89,7 @@ mod tests {
                     path: (*path).to_owned(),
                     sha256: fsutil::sha256_hex_upper(content.as_bytes()),
                     size: content.len() as u64,
+                    executable: false,
                 })
                 .collect(),
             replay: None,
@@ -161,6 +162,7 @@ mod tests {
                     path: (*path).to_owned(),
                     sha256: fsutil::sha256_hex_upper(content.as_bytes()),
                     size: content.len() as u64,
+                    executable: false,
                 })
                 .collect(),
             replay: None,

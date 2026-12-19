@@ -17,7 +17,11 @@ use crate::{
     game::layout,
     game::retail_media,
     game::versions,
-    platform::fsutil,
+    platform::{
+        execute_permission::ExecutePermission,
+        fsutil,
+        profile::{self, Profile},
+    },
     settings::json::Channel,
     updater::{
         Cancel, UpdateError,
@@ -915,6 +919,21 @@ pub struct Target<'a> {
     pub space: &'a dyn FreeSpace,
 }
 
+/// Lets the files the manifest marks as programs run, whether they were downloaded, copied from a
+/// kept version or already in place.
+fn allow_programs(
+    permission: &impl ExecutePermission,
+    folder: &Path,
+    files: &[FileEntry],
+) -> Result<(), DeliveryError> {
+    for entry in files.iter().filter(|entry| entry.executable) {
+        let target = fsutil::resolve_below(folder, &entry.path)
+            .map_err(|error| DeliveryError::Invalid(format!("{}: {error}", entry.path)))?;
+        permission.allow_execute(&target)?;
+    }
+    Ok(())
+}
+
 /// Installs the release the channel pointer of `game` names into its folder of `versions\`. It does
 /// not touch the channel folders. `progress` gets the bytes written and the bytes to write. The
 /// game must not run.
@@ -1063,6 +1082,8 @@ fn install_files(
             progress(done, total);
         })?;
     }
+    let execute_permission = profile::Active::execute_permission();
+    allow_programs(&execute_permission, &folder, &index.files)?;
     remove_unlisted_plugin_files(&folder, &index.files)?;
     index.write(&folder)?;
     Ok(Installed {
@@ -1081,6 +1102,62 @@ mod mirror_tests;
 mod tests {
     use super::*;
     use crate::testutil::{Reply, Server};
+
+    /// Records the files it is asked to let run.
+    #[derive(Default)]
+    struct RecordedPermission(std::cell::RefCell<Vec<std::path::PathBuf>>);
+
+    impl ExecutePermission for RecordedPermission {
+        fn is_executable(&self, path: &Path) -> io::Result<bool> {
+            Ok(self.0.borrow().iter().any(|allowed| allowed == path))
+        }
+
+        fn allow_execute(&self, path: &Path) -> io::Result<()> {
+            self.0.borrow_mut().push(path.to_path_buf());
+            Ok(())
+        }
+    }
+
+    fn file(path: &str, executable: bool) -> FileEntry {
+        FileEntry {
+            path: path.to_owned(),
+            sha256: "a".repeat(64),
+            size: 1,
+            executable,
+        }
+    }
+
+    #[test]
+    fn only_the_marked_programs_are_let_run() {
+        let folder = Path::new("versions").join("genonline_zerohour@1");
+        let permission = RecordedPermission::default();
+        let files = [
+            file("genonline_zerohour", true),
+            file("libSDL3.0.dylib", false),
+            file("data/genonline_zerohour@1.gpk", false),
+            file("tools/helper", true),
+        ];
+
+        allow_programs(&permission, &folder, &files).unwrap();
+
+        assert_eq!(
+            permission.0.into_inner(),
+            [
+                folder.join("genonline_zerohour"),
+                folder.join("tools").join("helper"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_marked_program_outside_the_version_folder_is_refused() {
+        let permission = RecordedPermission::default();
+
+        let refused = allow_programs(&permission, Path::new("versions"), &[file("../x", true)]);
+
+        assert!(matches!(refused, Err(DeliveryError::Invalid(_))));
+        assert!(permission.0.into_inner().is_empty());
+    }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn an_unchanged_channel_document_is_asked_for_conditionally() {

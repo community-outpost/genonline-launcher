@@ -1,5 +1,6 @@
 pub mod display;
 pub mod dll_search;
+pub mod execute_permission;
 pub mod exemeta;
 pub mod firewall;
 pub mod file_drop;
