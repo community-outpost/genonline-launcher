@@ -1,7 +1,10 @@
 use crate::{
     game::{legacy, paths::AppPaths},
     launcher::{app_state::Game, uninstall::EntryStore},
-    platform::shortcut::{self, ShortcutWriter},
+    platform::{
+        launcher_install::LauncherInstall,
+        shortcut::{self, ShortcutWriter},
+    },
     updater::{
         Cancel, Progress, UpdateError,
         helper::{Job, JobResult},
@@ -29,8 +32,10 @@ pub trait InstallSystem: Send + Sync {
     fn elevate(&self, jobs: &[Job]) -> Result<Box<dyn AdminSession + '_>, Elevation>;
     fn shortcuts(&self) -> &dyn ShortcutWriter;
     /// The running launcher: the launcher line copies it to `AppPaths::installed_exe`, which the
-    /// shortcuts and the uninstall entry name.
+    /// shortcuts and the uninstall entry name, unless the launcher runs in place.
     fn running_exe(&self) -> PathBuf;
+    /// Whether the launcher line copies the running launcher into the data root or leaves it in place.
+    fn launcher_install(&self) -> LauncherInstall;
     /// The Apps & features entry, which is `None` for a `--data-dir` sandbox (`uninstall::entry_store`).
     fn uninstall_entry(&self) -> Option<&dyn EntryStore>;
     /// Where the old launchers' pieces are looked for (`shortcut::Folders::sandbox` under

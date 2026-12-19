@@ -19,7 +19,11 @@ use genonline_launcher::{
         reconcile, role, single_instance, uninstall,
     },
     online::{api::StatsClient, crash_report},
-    platform::{dll_search, log, unelevated},
+    platform::{
+        dll_search, log,
+        profile::{self, Profile},
+        unelevated,
+    },
     settings::config::UpdaterSettings,
     text,
     ui::*,
@@ -49,6 +53,7 @@ use slint::ComponentHandle;
 use std::{
     cell::RefCell,
     ffi::OsString,
+    path::Path,
     rc::Rc,
     sync::{Arc, atomic::AtomicBool},
     time::SystemTime,
@@ -176,6 +181,16 @@ fn run_helper(args: &[OsString], dll_search: std::io::Result<bool>) -> i32 {
     }
 }
 
+/// What the start-up role is decided from, for the way this system installs the launcher.
+fn start_facts(paths: &AppPaths, running: &Path) -> role::Facts {
+    role::facts(
+        paths,
+        running,
+        &uninstall::RegistryEntry,
+        profile::Active::LAUNCHER_INSTALL,
+    )
+}
+
 fn run() -> Result<(), String> {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let cli = parse_cli(args.clone())?;
@@ -206,9 +221,7 @@ fn run() -> Result<(), String> {
                 ),
             }
         }
-        if role::decide(&role::facts(&paths, &running, &uninstall::RegistryEntry))
-            == role::Role::SameBuild
-        {
+        if role::decide(&start_facts(&paths, &running)) == role::Role::SameBuild {
             show_same_build_notice();
         }
         return Ok(());
@@ -218,7 +231,7 @@ fn run() -> Result<(), String> {
     selfupdate::clean_up(&paths);
     // Every start ends in the one installed copy (`role`). A
     // `--data-dir` sandbox never reads the real uninstall entry.
-    let facts = role::facts(&paths, &running, &uninstall::RegistryEntry);
+    let facts = start_facts(&paths, &running);
     // An installed launcher logs to its file at once, also when this copy hands over and exits.
     if facts.installed {
         log::init(&paths.logs_dir());

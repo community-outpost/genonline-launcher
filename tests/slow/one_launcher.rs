@@ -6,8 +6,10 @@
 //! `%LOCALAPPDATA%`, registry, shortcuts or game folder.
 
 use genonline_launcher::{
+    Language,
     game::paths::AppPaths,
     launcher::{
+        app_state::{self, Game},
         install,
         role::{self, Facts, Next, Role},
         single_instance::{self, Instances, Owner, Start},
@@ -15,6 +17,7 @@ use genonline_launcher::{
     },
     platform::{
         folder_provider::FolderProvider,
+        launcher_install::LauncherInstall,
         registry::Value,
         unelevated::{self, ShellError},
     },
@@ -241,7 +244,14 @@ fn a_sandbox_counts_its_installed_exe_alone() {
             panic!("a sandbox never deletes the uninstall entry")
         }
     }
-    let decide = || role::decide(&role::facts(&sb.paths, &sb.download, &Untouchable));
+    let decide = || {
+        role::decide(&role::facts(
+            &sb.paths,
+            &sb.download,
+            &Untouchable,
+            LauncherInstall::DataRootCopy,
+        ))
+    };
     assert_eq!(decide(), Role::Setup);
     // launcher-ui.json alone is not an installed launcher.
     fs::create_dir_all(sb.paths.local_root()).unwrap();
@@ -264,7 +274,12 @@ fn a_sandbox_counts_its_installed_exe_alone() {
         .join(".")
         .join(sb.paths.installed_exe().file_name().unwrap());
     assert_eq!(
-        role::decide(&role::facts(&sb.paths, &other_spelling, &Untouchable)),
+        role::decide(&role::facts(
+            &sb.paths,
+            &other_spelling,
+            &Untouchable,
+            LauncherInstall::DataRootCopy,
+        )),
         Role::Continue
     );
 }
@@ -276,23 +291,45 @@ fn on_the_real_layout_installed_needs_the_uninstall_entry_too() {
     let download = dir.path().join("genonline_launcher.exe");
     fs::write(&download, built_exe()).unwrap();
     install_exe(&paths, &exe_of_version(running()));
+    let decide = |entry: &FakeEntry| {
+        role::decide(&role::facts(
+            &paths,
+            &download,
+            entry,
+            LauncherInstall::DataRootCopy,
+        ))
+    };
     // The exe without the entry (an uninstall that left it, or a copy by hand): setup.
-    let none = FakeEntry::default();
-    assert_eq!(
-        role::decide(&role::facts(&paths, &download, &none)),
-        Role::Setup
-    );
+    assert_eq!(decide(&FakeEntry::default()), Role::Setup);
     let entry = FakeEntry::present();
-    assert_eq!(
-        role::decide(&role::facts(&paths, &download, &entry)),
-        Role::SameBuild
-    );
+    assert_eq!(decide(&entry), Role::SameBuild);
     // The entry without the exe: setup.
     fs::remove_file(paths.installed_exe()).unwrap();
-    assert_eq!(
-        role::decide(&role::facts(&paths, &download, &entry)),
-        Role::Setup
-    );
+    assert_eq!(decide(&entry), Role::Setup);
+}
+
+/// A launcher that runs in place is the installed one wherever it runs: neither a copy in the data
+/// root nor the uninstall entry counts, only completed setup.
+#[test]
+fn a_launcher_that_runs_in_place_never_hands_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = AppPaths::from_folders(&TempFolders(dir.path().to_path_buf()));
+    let download = dir.path().join("genonline_launcher");
+    fs::write(&download, built_exe()).unwrap();
+    let entry = FakeEntry::present();
+    let decide = || {
+        role::decide(&role::facts(
+            &paths,
+            &download,
+            &entry,
+            LauncherInstall::InPlace,
+        ))
+    };
+    assert_eq!(decide(), Role::Setup);
+    install_exe(&paths, &built_exe());
+    assert_eq!(decide(), Role::Setup);
+    app_state::save_ui_state(&paths.ui_state(), Language::English, Game::ZeroHour).unwrap();
+    assert_eq!(decide(), Role::Continue);
 }
 
 fn args_with_data_dir(sb: &Sandbox) -> Vec<OsString> {
@@ -378,7 +415,12 @@ fn an_unknown_running_path_never_hands_off() {
     }
     for unknown in [PathBuf::new(), sb.paths.local_root().join("gone.exe")] {
         assert_eq!(
-            role::decide(&role::facts(&sb.paths, &unknown, &NeverRead)),
+            role::decide(&role::facts(
+                &sb.paths,
+                &unknown,
+                &NeverRead,
+                LauncherInstall::DataRootCopy,
+            )),
             Role::Continue,
             "{}",
             unknown.display()
@@ -695,12 +737,17 @@ fn an_identical_download_notices_then_hands_off_without_replacing() {
     fs::write(&download, built_exe()).unwrap();
     install_exe(&paths, &built_exe());
     let entry = FakeEntry::present();
-    let selected = role::decide(&role::facts(&paths, &download, &entry));
+    let decide = |running: &Path| {
+        role::decide(&role::facts(
+            &paths,
+            running,
+            &entry,
+            LauncherInstall::DataRootCopy,
+        ))
+    };
+    let selected = decide(&download);
     assert_eq!(selected, Role::SameBuild);
-    assert_eq!(
-        role::decide(&role::facts(&paths, &paths.installed_exe(), &entry)),
-        Role::Continue
-    );
+    assert_eq!(decide(&paths.installed_exe()), Role::Continue);
     let platform = FakePlatform::default();
     let args = [OsString::from("--game"), OsString::from("zerohour")];
     assert_eq!(

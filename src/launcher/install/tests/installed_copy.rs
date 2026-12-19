@@ -45,6 +45,26 @@ fn install_copies_the_launcher_and_the_shortcuts_start_the_installed_copy() {
     );
 }
 
+/// A launcher that runs in place stays where it is: nothing is copied into the data root, no entry
+/// is written, and the shortcuts start the running launcher.
+#[test]
+fn a_launcher_in_place_copies_nothing_and_writes_no_uninstall_entry() {
+    let fx = fixture();
+    let kept_by_player = tempfile::tempdir().unwrap();
+    let running = kept_by_player.path().join(installed_exe_name());
+    fs::write(&running, b"new launcher").unwrap();
+    let system = FakeSystem::accepting().in_place().running_from(&running);
+    let (outcome, _) = install(&fx, &ready(&fx, AntiCheat::Easy, true), &system);
+    assert!(matches!(outcome, Outcome::Finished(_)), "{outcome:?}");
+    assert!(!fx.paths.installed_exe().exists());
+    assert_eq!(system.entry_values(), None);
+    assert_eq!(system.shortcut_targets(), [running.clone(), running]);
+    assert_eq!(
+        data_root_files(&fx),
+        ["settings.client.json", "settings.launcher.json"]
+    );
+}
+
 /// An older installed copy is renamed to `.old`, which is removed once the line succeeded.
 #[test]
 fn an_older_installed_copy_is_replaced() {
