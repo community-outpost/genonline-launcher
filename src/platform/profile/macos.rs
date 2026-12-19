@@ -6,6 +6,8 @@ mod app_support;
 mod app_bootstrapper;
 #[path = "../exemeta/bundle_info.rs"]
 mod bundle_info;
+#[path = "../display/core_graphics.rs"]
+mod core_graphics;
 #[path = "../recycle_bin/file_manager.rs"]
 mod file_manager;
 #[path = "../processes/libproc.rs"]
@@ -22,6 +24,8 @@ use crate::platform::{
     anticheat_runtime::AntiCheatRuntime,
     binary_translation::BinaryTranslation,
     client_feed::ClientFeed,
+    default_window::DefaultWindow,
+    display::Display,
     execute_permission::ExecutePermission,
     exemeta::ExeMeta,
     file_drop::{DropHandler, FileDrop},
@@ -36,6 +40,9 @@ pub struct Macos;
 impl Profile for Macos {
     const LIBRARY_SUFFIX: &'static str = ".dylib";
     const CLIENT_FEED: ClientFeed = ClientFeed::Platform("darwin");
+    /// macOS shrinks a window that does not fit beside the menu bar, and the client keeps the
+    /// larger game size.
+    const DEFAULT_WINDOW: DefaultWindow = DefaultWindow::DisplayShare(0.8);
     /// The games have no Steam client build for macOS, so SteamCMD downloads their Windows depots.
     const STEAM_CMD: Option<SteamCmd> = Some(SteamCmd {
         archive: "https://steamcdn-a.akamaihd.net/client/installer/steamcmd_osx.tar.gz",
@@ -49,6 +56,10 @@ impl Profile for Macos {
     /// The SteamCMD of the archive is an Intel program until its first run updates it.
     fn binary_translation() -> impl BinaryTranslation {
         rosetta::RosettaBinaryTranslation
+    }
+
+    fn display() -> impl Display {
+        core_graphics::CoreGraphicsDisplay
     }
 
     fn execute_permission() -> impl ExecutePermission {

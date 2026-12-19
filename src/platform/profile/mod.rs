@@ -15,6 +15,8 @@ use crate::platform::{
     binary_translation::{BinaryTranslation, NullBinaryTranslation},
     client_feed::ClientFeed,
     client_runtime::{ClientRuntime, NullClientRuntime},
+    default_window::DefaultWindow,
+    display::{Display, NullDisplay},
     execute_permission::{ExecutePermission, NullExecutePermission},
     exemeta::{ExeMeta, NullExeMeta},
     file_drop::{DropHandler, FileDrop, NullFileDrop},
@@ -44,6 +46,8 @@ pub trait Profile {
     const LAUNCHER_INSTALL: LauncherInstall = LauncherInstall::InPlace;
     /// Where the launcher records the Zero Hour folder that setup chose.
     const INSTALL_PATH_RECORD: InstallPathRecord = InstallPathRecord::DataRootFile;
+    /// How much of the display a windowed game takes while the player has chosen no resolution.
+    const DEFAULT_WINDOW: DefaultWindow = DefaultWindow::WholeDisplay;
     /// The SteamCMD that downloads the games from Steam on this system, which the Games step of
     /// setup then offers beside Browse. `None` where the player installs the games with a Steam
     /// client or another store.
@@ -59,6 +63,10 @@ pub trait Profile {
 
     fn client_runtime() -> impl ClientRuntime {
         NullClientRuntime
+    }
+
+    fn display() -> impl Display {
+        NullDisplay
     }
 
     fn execute_permission() -> impl ExecutePermission {

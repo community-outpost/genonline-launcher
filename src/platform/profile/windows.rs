@@ -1,5 +1,7 @@
 //! Windows.
 
+#[path = "../display/gdi.rs"]
+mod gdi;
 #[path = "../folder_provider/known_folders.rs"]
 mod known_folders;
 #[path = "../file_drop/ole.rs"]
@@ -22,6 +24,7 @@ use crate::platform::{
     anticheat_runtime::AntiCheatRuntime,
     client_feed::ClientFeed,
     client_runtime::ClientRuntime,
+    display::Display,
     exemeta::ExeMeta,
     file_drop::{DropHandler, FileDrop},
     folder_provider::FolderProvider,
@@ -48,6 +51,10 @@ impl Profile for Windows {
 
     fn client_runtime() -> impl ClientRuntime {
         vc_registry::VcRegistryClientRuntime
+    }
+
+    fn display() -> impl Display {
+        gdi::GdiDisplay
     }
 
     fn exe_meta() -> impl ExeMeta {
