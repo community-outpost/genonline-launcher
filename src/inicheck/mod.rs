@@ -11,6 +11,7 @@ pub mod check;
 pub mod client;
 pub mod crc;
 pub mod engine;
+pub mod exclude;
 pub mod fix;
 /// Synthetic installs for the tests (public so the integration tests can build them).
 #[doc(hidden)]
@@ -61,6 +62,7 @@ mod tests {
             pack_folder: None,
             mod_path: None,
             disable_patch_arg: false,
+            client_json: None,
         }));
 
         let report = &outcome.report;

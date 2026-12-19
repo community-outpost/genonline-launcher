@@ -5,7 +5,10 @@ use std::sync::Arc;
 use serde::Serialize;
 
 use crate::inicheck::big;
-use crate::inicheck::engine::{FileData, Setup, Source, SourceKind, is_crc_relevant_for};
+use crate::inicheck::engine::{
+    DataExclude, FileData, Setup, Source, SourceKind, is_crc_relevant_for,
+};
+use crate::inicheck::exclude::ExcludeList;
 use crate::inicheck::install::{self, GeneralsOnlineInfo};
 use crate::inicheck::known_good::Reference;
 use crate::inicheck::paths::{base_name, ends_with_nocase, normalize_key, relative, walk_files};
@@ -31,6 +34,8 @@ pub struct ScanOptions {
     pub mod_path: Option<PathBuf>,
     /// Simulated `-disableCommunityDataPatch` argument.
     pub disable_patch_arg: bool,
+    /// The `settings.client.json` whose `data.exclude` and `data.game_folders.generals` the new client reads.
+    pub client_json: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -113,6 +118,51 @@ fn sorted_bigs(dir: &Path) -> Vec<PathBuf> {
     v
 }
 
+/// The archive of a map, which the new clients mount only with their map, where it adds files and
+/// never replaces one (`BIGFileSystem::loadArchiveFilesFromDirectory`).
+fn is_map_archive(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.ends_with("\\map.big") || lower.ends_with("/map.big")
+}
+
+/// A path the new Zero Hour client leaves to the Generals folder rule, as `isGeneralsArchivePath`.
+fn in_zh_generals(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.contains("zh_generals\\") || lower.contains("zh_generals/")
+}
+
+/// Why the new Zero Hour client refuses `folder` as its Generals data, `None` when it takes it
+/// (`GenOnlineGameFolder::GeneralsFolderRejection`).
+pub(crate) fn generals_folder_rejection(folder: &Path, zero_hour: &Path) -> Option<&'static str> {
+    let key = |p: &Path| {
+        p.to_string_lossy()
+            .replace('/', "\\")
+            .trim_end_matches('\\')
+            .to_ascii_lowercase()
+    };
+    let (candidate, zh) = (key(folder), key(zero_hour));
+    if candidate == zh {
+        return Some("same as the Zero Hour folder");
+    }
+    if zh.starts_with(&format!("{candidate}\\")) {
+        return Some("contains the Zero Hour folder");
+    }
+    let has = |name: &str| install::find_file_nocase(folder, name).is_some_and(|p| p.is_file());
+    if has("INIZH.big") || has("W3DZH.big") {
+        return Some("contains Zero Hour archives");
+    }
+    [
+        "INI.big",
+        "Textures.big",
+        "W3D.big",
+        "Terrain.big",
+        "Maps.big",
+    ]
+    .into_iter()
+    .any(|name| !has(name))
+    .then_some("misses a Generals archive")
+}
+
 fn skip_in_go(path: &Path) -> bool {
     // The TheSuperHackers fix in Win32BIGFileSystem.cpp:252-258 applies to Zero Hour builds only.
     ends_with_nocase(&path.to_string_lossy(), "Data\\INI\\INIZH.big")
@@ -174,9 +224,53 @@ fn loose_source(
     )
 }
 
+/// `data.exclude` and `data.game_folders.generals`, which the client reads from the file as they are.
+fn client_data(path: &Path) -> (ExcludeList, Option<PathBuf>) {
+    let excludes = crate::settings::client::read_value(path, &["data", "exclude"])
+        .and_then(|value| {
+            value.as_array().map(|entries| {
+                entries
+                    .iter()
+                    .filter_map(|entry| entry.as_str().map(str::to_owned))
+                    .collect::<Vec<_>>()
+            })
+        })
+        .unwrap_or_default();
+    let generals = crate::settings::client::read_value(path, &["data", "game_folders", "generals"])
+        .and_then(|value| value.as_str().map(PathBuf::from))
+        .filter(|folder| !folder.as_os_str().is_empty());
+    (ExcludeList::new(&excludes), generals)
+}
+
+/// `applyDataExcludes` unmounts the archives of the game folders that are not retail, and loose
+/// files are hidden, both from `loadMods` on.
+fn hide_excluded(setup: &mut Setup, game_dir: &Path, excludes: &ExcludeList) {
+    if excludes.is_empty() {
+        return;
+    }
+    for &id in &setup.phase_a {
+        let source = &setup.sources[id];
+        // The client names a game folder archive by its path in the game folder, any other by its full path.
+        let path = match source.kind {
+            SourceKind::GameArchive => relative(game_dir, &source.location),
+            _ => source.location.to_string_lossy().into_owned(),
+        };
+        if !crate::inicheck::client::is_retail(setup.game, source) && excludes.matches_path(&path) {
+            setup.data_exclude.sources.insert(id);
+        }
+    }
+    if let Some(loose) = setup.loose {
+        for (key, file) in &setup.sources[loose].files {
+            if excludes.matches_path(&file.path) {
+                setup.data_exclude.loose.insert(key.clone());
+            }
+        }
+    }
+}
+
 pub fn scan(options: ScanOptions) -> Scan {
     let user_data = options.user_data.clone().or_else(install::user_data_dir);
-    scan_with_user_data(options, user_data, Reference::ZeroHour)
+    scan_with_user_data(options, user_data, Reference::ZeroHour, true)
 }
 
 pub fn scan_retail(game_dir: &Path, fallback: Fallback) -> Scan {
@@ -185,6 +279,32 @@ pub fn scan_retail(game_dir: &Path, fallback: Fallback) -> Scan {
 
 /// No user data folder is read, so no GeneralsOnline community patch and no `-mod` archive are loaded.
 pub fn scan_retail_for(game: Reference, game_dir: &Path, fallback: Fallback) -> Scan {
+    scan_retail_with(game, game_dir, fallback, true, None)
+}
+
+/// [`scan_retail_for`] with the data settings of `client_json`.
+pub fn scan_client_for(
+    game: Reference,
+    game_dir: &Path,
+    fallback: Fallback,
+    client_json: Option<PathBuf>,
+) -> Scan {
+    scan_retail_with(game, game_dir, fallback, true, client_json)
+}
+
+/// [`scan_retail_for`] in the order of retail and the legacy client, where the first archive by name
+/// wins, `ZH_Generals` is one more folder of the game and a map archive is an archive.
+pub(crate) fn scan_retail_legacy(game: Reference, game_dir: &Path) -> Scan {
+    scan_retail_with(game, game_dir, Fallback::None, false, None)
+}
+
+fn scan_retail_with(
+    game: Reference,
+    game_dir: &Path,
+    fallback: Fallback,
+    client: bool,
+    client_json: Option<PathBuf>,
+) -> Scan {
     let options = ScanOptions {
         game_dir: game_dir.to_path_buf(),
         user_data: None,
@@ -192,20 +312,36 @@ pub fn scan_retail_for(game: Reference, game_dir: &Path, fallback: Fallback) -> 
         pack_folder: None,
         mod_path: None,
         disable_patch_arg: false,
+        client_json,
     };
-    scan_with_user_data(options, None, game)
+    scan_with_user_data(options, None, game, client)
 }
 
-fn scan_with_user_data(options: ScanOptions, user_data: Option<PathBuf>, game: Reference) -> Scan {
+/// `client` follows the new clients: archive tiers, the Generals folder rule and no map archives.
+fn scan_with_user_data(
+    options: ScanOptions,
+    user_data: Option<PathBuf>,
+    game: Reference,
+    client: bool,
+) -> Scan {
     // The skip is a Zero Hour rule, because retail Generals loads such a copy.
     let skip = |p: &Path| game == Reference::ZeroHour && skip_in_go(p);
     let game_dir = options.game_dir.clone();
+    let (excludes, configured_generals) = match (&options.client_json, client) {
+        (Some(path), true) => client_data(path),
+        _ => (ExcludeList::default(), None),
+    };
     let mut sources: Vec<Source> = Vec::new();
     let mut phase_a = Vec::new();
     let mut skipped = Vec::new();
     let mut read_only = Vec::new();
 
     for p in sorted_bigs(&game_dir) {
+        let rel = relative(&game_dir, &p);
+        if client && (is_map_archive(&rel) || (game == Reference::ZeroHour && in_zh_generals(&rel)))
+        {
+            continue;
+        }
         if skip(&p) {
             skipped.push(SkippedArchive {
                 path: p,
@@ -227,10 +363,38 @@ fn scan_with_user_data(options: ScanOptions, user_data: Option<PathBuf>, game: R
     }
 
     // Only Zero Hour loads a second folder, as `RTS_ZEROHOUR` in `Win32BIGFileSystem.cpp` shows.
-    let generals_root = match (&options.fallback, game) {
+    let fallback = match (&options.fallback, game) {
         (_, Reference::Generals) | (Fallback::None, _) => None,
         (Fallback::Dir(d), Reference::ZeroHour) => Some(d.clone()),
         (Fallback::Auto, Reference::ZeroHour) => install::generals_install_path_for_zh(),
+    };
+    // The new client takes the first folder that holds the whole Generals data: its own
+    // `ZH_Generals`, the one in settings, the registry's, then Steam's (`GeneralsFolderOrder`).
+    let generals_root = if client && game == Reference::ZeroHour {
+        let own = install::find_file_nocase(&game_dir, "ZH_Generals")
+            .unwrap_or_else(|| game_dir.join("ZH_Generals"));
+        let steam = matches!(options.fallback, Fallback::Auto)
+            .then(install::generals_steam_folder_for_zh)
+            .flatten();
+        let chosen = [Some(own.clone()), configured_generals, fallback, steam]
+            .into_iter()
+            .flatten()
+            .find(|folder| generals_folder_rejection(folder, &game_dir).is_none());
+        if chosen.as_ref() == Some(&own) {
+            for p in sorted_bigs(&own) {
+                let rel = relative(&game_dir, &p);
+                if is_map_archive(&rel) {
+                    continue;
+                }
+                phase_a.push(sources.len());
+                sources.push(load_archive(game, SourceKind::GameArchive, &p, rel));
+            }
+            None
+        } else {
+            chosen
+        }
+    } else {
+        fallback
     };
     if let Some(root) = &generals_root {
         let same = root
@@ -239,6 +403,9 @@ fn scan_with_user_data(options: ScanOptions, user_data: Option<PathBuf>, game: R
             .eq_ignore_ascii_case(game_dir.to_string_lossy().trim_end_matches('\\'));
         if root.is_dir() && !same {
             for p in sorted_bigs(root) {
+                if client && is_map_archive(&p.to_string_lossy()) {
+                    continue;
+                }
                 if skip(&p) {
                     skipped.push(SkippedArchive {
                         path: p,
@@ -314,15 +481,21 @@ fn scan_with_user_data(options: ScanOptions, user_data: Option<PathBuf>, game: R
     let loose_id = sources.len();
     sources.push(loose);
 
+    let mut setup = Setup {
+        sources,
+        phase_a,
+        patch,
+        mods,
+        loose: Some(loose_id),
+        game,
+        data_exclude: DataExclude::default(),
+    };
+    if client {
+        crate::inicheck::client::client_order(&mut setup);
+        hide_excluded(&mut setup, &game_dir, &excludes);
+    }
     Scan {
-        setup: Setup {
-            sources,
-            phase_a,
-            patch,
-            mods,
-            loose: Some(loose_id),
-            game,
-        },
+        setup,
         options,
         user_data,
         generals_root,

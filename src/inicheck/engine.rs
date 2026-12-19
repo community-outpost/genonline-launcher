@@ -90,6 +90,16 @@ pub struct Setup {
     pub mods: Vec<usize>,
     pub loose: Option<usize>,
     pub game: Reference,
+    pub data_exclude: DataExclude,
+}
+
+/// What `data.exclude` hides from `loadMods` on, so GameData still reads it.
+#[derive(Debug, Clone, Default)]
+pub struct DataExclude {
+    /// Archives of the game folders that are not retail, which `applyDataExcludes` unmounts.
+    pub sources: BTreeSet<usize>,
+    /// Keys of loose files, which `isLooseFileExcluded` hides.
+    pub loose: BTreeSet<String>,
 }
 
 /// Things to leave out when recomputing (differential analysis).
@@ -224,6 +234,13 @@ impl Setup {
         s.error.is_none() && s.files.contains_key(key)
     }
 
+    fn hidden(&self, id: usize, key: &str, phase: Phase) -> bool {
+        phase == Phase::AfterMods
+            && (self.data_exclude.sources.contains(&id)
+                || (self.sources[id].kind == SourceKind::LooseFiles
+                    && self.data_exclude.loose.contains(key)))
+    }
+
     fn patch_id(&self, ex: &Exclusions) -> Option<usize> {
         ex.extra_patch.or(self.patch)
     }
@@ -234,7 +251,7 @@ impl Setup {
             .phase_a
             .iter()
             .copied()
-            .filter(|&id| self.has(id, key, ex))
+            .filter(|&id| self.has(id, key, ex) && !self.hidden(id, key, phase))
             .collect();
         if phase == Phase::AfterMods {
             if let Some(p) = self.patch_id(ex)
@@ -262,6 +279,7 @@ impl Setup {
         let mut c = Vec::new();
         if let Some(l) = self.loose
             && self.has(l, key, ex)
+            && !self.hidden(l, key, phase)
         {
             c.push(l);
         }
@@ -283,7 +301,9 @@ impl Setup {
                 continue;
             }
             for k in s.files.keys() {
-                if s.kind == SourceKind::LooseFiles && ex.loose_files.contains(k) {
+                if (s.kind == SourceKind::LooseFiles && ex.loose_files.contains(k))
+                    || self.hidden(id, k, phase)
+                {
                     continue;
                 }
                 keys.insert(k.as_str());
@@ -422,6 +442,7 @@ mod tests {
             mods: vec![],
             loose: None,
             game: Reference::ZeroHour,
+            data_exclude: DataExclude::default(),
         }
     }
 
@@ -529,6 +550,7 @@ mod tests {
             mods: vec![3],
             loose: Some(4),
             game: Reference::ZeroHour,
+            data_exclude: DataExclude::default(),
         };
         let ex = Exclusions::default();
         assert_eq!(
@@ -579,6 +601,7 @@ mod tests {
             mods: vec![],
             loose: None,
             game: Reference::ZeroHour,
+            data_exclude: DataExclude::default(),
         };
         assert_eq!(s.compute(&Exclusions::default()).crc, without);
     }

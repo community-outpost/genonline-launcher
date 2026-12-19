@@ -29,6 +29,7 @@ fn zero_hour_retail_crc_and_engine_checkpoint() {
         pack_folder: None,
         mod_path: None,
         disable_patch_arg: false,
+        client_json: None,
     });
     let c = s.setup.compute(&Exclusions::default());
     assert!(c.empty_steps.is_empty(), "{:?}", c.empty_steps);
@@ -122,6 +123,7 @@ fn retail_snapshots_pass_the_retail_check() {
             game_dir: root,
             fallback: Fallback::None,
             reference: RetailReference::known_good(),
+            client_json: None,
         };
         assert_eq!(retail::check_with(&req), RetailHealth::Retail, "{dir}");
     }
@@ -166,6 +168,7 @@ fn ini_crcs_of_the_replay_data_sets() {
             pack_folder: None,
             mod_path: None,
             disable_patch_arg: false,
+            client_json: None,
         });
         let retail = s.setup.compute(&Exclusions::default()).crc;
         let genonline = s

@@ -229,6 +229,7 @@ pub fn check_with(paths: &AppPaths, game: Game, folder: &Path) -> Checked {
     let finding = match game {
         Game::ZeroHour => match health::health_with(&CheckRequest {
             pack_folder: layout::installed_folder(paths, game, folder),
+            client_json: Some(paths.client_json()),
             ..health::request(folder)
         }) {
             health::Health::Ok => Finding::Healthy,
@@ -241,7 +242,10 @@ pub fn check_with(paths: &AppPaths, game: Game, folder: &Path) -> Checked {
             health::Health::Unknown(reason) => Finding::Unknown(reason),
         },
         Game::Generals => {
-            match inicheck::retail::check(folder, inicheck::known_good::Reference::Generals) {
+            match inicheck::retail::check_with(&inicheck::RetailRequest {
+                client_json: Some(paths.client_json()),
+                ..inicheck::retail::request(folder, inicheck::known_good::Reference::Generals)
+            }) {
                 RetailHealth::Retail => Finding::Healthy,
                 RetailHealth::Movable { files } => {
                     extra = files;

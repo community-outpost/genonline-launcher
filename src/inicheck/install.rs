@@ -58,6 +58,20 @@ pub fn generals_install_path_for_zh() -> Option<PathBuf> {
     None
 }
 
+/// The Generals folder of the default Steam library, the client's last choice in `SteamFolder("generals")`.
+pub fn generals_steam_folder_for_zh() -> Option<PathBuf> {
+    let steam = win::reg_string(
+        Hive::CurrentUser,
+        View::Bits64,
+        "Software\\Valve\\Steam",
+        "SteamPath",
+    )?;
+    Some(
+        PathBuf::from(steam.replace('/', "\\"))
+            .join("steamapps\\common\\Command & Conquer Generals - Zero Hour\\ZH_Generals"),
+    )
+}
+
 fn steam_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
     if let Some(v) = win::reg_string(

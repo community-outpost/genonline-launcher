@@ -13,7 +13,7 @@ use crate::inicheck::{
     install,
     known_good::Reference,
     paths::base_name,
-    scan::{Fallback, load_archive, scan_retail_for},
+    scan::{Fallback, load_archive, scan_retail_for, scan_retail_legacy},
 };
 
 /// The archives of a retail install that can hold INI files. The client also counts the archives of
@@ -93,6 +93,29 @@ fn tier(game: Reference, source: &Source) -> &'static str {
     }
 }
 
+/// A retail archive, which `data.exclude` never unmounts.
+pub(crate) fn is_retail(game: Reference, source: &Source) -> bool {
+    matches!(tier(game, source), RETAIL | RETAIL_GENERALS)
+}
+
+/// Ranks the sources as the new clients do, so the name slotting of [`Setup::archive_chain`]
+/// follows their tiers: the archives of the game folder that are not retail, then the data packs,
+/// then retail. The sort is stable, so the name order stays inside a tier.
+pub(crate) fn client_order(setup: &mut Setup) {
+    let game = setup.game;
+    for source in &mut setup.sources {
+        source.base_lower = match source.kind {
+            SourceKind::CommunityPatch => DATA_PACKS,
+            _ => tier(game, source),
+        }
+        .to_owned();
+    }
+    let Setup {
+        sources, phase_a, ..
+    } = setup;
+    phase_a.sort_by(|a, b| sources[*a].base_lower.cmp(&sources[*b].base_lower));
+}
+
 /// The INI files of a game folder, read once for the CRCs of any number of pack sets.
 pub struct GameFiles {
     /// In the order of retail and the legacy client.
@@ -104,19 +127,12 @@ pub struct GameFiles {
 impl GameFiles {
     /// `None` when the folder holds no INI files of the game.
     pub fn read(game: Reference, game_dir: &Path) -> Option<Self> {
-        let retail = scan_retail_for(game, game_dir, Fallback::None).setup;
+        let retail = scan_retail_legacy(game, game_dir).setup;
         if retail.contributing_sources().is_empty() {
             return None;
         }
-        let mut client = retail.clone();
-        for source in &mut client.sources {
-            source.base_lower = tier(game, source).to_owned();
-        }
-        // The sort is stable, so the name order stays inside a tier.
-        let Setup {
-            sources, phase_a, ..
-        } = &mut client;
-        phase_a.sort_by(|a, b| sources[*a].base_lower.cmp(&sources[*b].base_lower));
+        // The new clients skip map archives and take ZH_Generals only when it holds the whole Generals data.
+        let client = scan_retail_for(game, game_dir, Fallback::None).setup;
         Some(Self { retail, client })
     }
 
@@ -212,6 +228,30 @@ mod tests {
     const COLORS: &str = "Data\\INI\\Multiplayer\\Colors.ini";
     const WEAPON: &str = "Data\\INI\\Weapon.ini";
     const ARMOR: &str = "Data\\INI\\Armor.ini";
+
+    /// A publish refuses a folder with mods: retail archives alone are none, an extra archive or a
+    /// loose INI file is one, and a map archive is left to its map.
+    #[test]
+    fn has_mods_counts_only_what_the_client_tiers_rank_above_retail() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("game");
+        write(
+            &game.join("INIZH.big"),
+            &[(GAME_DATA, b"retail game data"), (WEAPON, b"retail weapon")],
+        );
+        write(
+            &game.join("Maps").join("Mine").join("map.big"),
+            &[(WEAPON, b"map weapon")],
+        );
+        assert!(!GameFiles::read(Reference::ZeroHour, &game).unwrap().has_mods());
+        write(&game.join("zMod.big"), &[(WEAPON, b"mod weapon")]);
+        assert!(GameFiles::read(Reference::ZeroHour, &game).unwrap().has_mods());
+        std::fs::remove_file(game.join("zMod.big")).unwrap();
+        let loose = game.join("Data").join("INI").join("Armor.ini");
+        std::fs::create_dir_all(loose.parent().unwrap()).unwrap();
+        std::fs::write(&loose, b"loose armor").unwrap();
+        assert!(GameFiles::read(Reference::ZeroHour, &game).unwrap().has_mods());
+    }
 
     #[test]
     fn packs_rank_between_the_mods_of_the_game_folder_and_retail_and_miss_gamedata() {

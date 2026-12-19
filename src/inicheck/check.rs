@@ -15,6 +15,8 @@ pub struct CheckRequest {
     pub fallback: Fallback,
     /// The new client's game folder (the one with `versions`), for the community patch the launcher installed.
     pub pack_folder: Option<PathBuf>,
+    /// The `settings.client.json` whose data settings the client applies.
+    pub client_json: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -87,6 +89,7 @@ pub fn run_check(req: &CheckRequest) -> Result<CheckOutcome, CheckError> {
         pack_folder: req.pack_folder.clone(),
         mod_path: req.mod_path.clone(),
         disable_patch_arg: req.disable_patch_arg,
+        client_json: req.client_json.clone(),
     });
     let report = analyze(&s);
     let mut extra_roots: Vec<PathBuf> = s.generals_root.iter().cloned().collect();

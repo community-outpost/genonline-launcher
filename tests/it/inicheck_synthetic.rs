@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use genonline_launcher::inicheck::analysis::{CulpritKind, Verdict, analyze, analyze_against};
+use genonline_launcher::inicheck::crc::{BlockCrc, add_ini_file};
 use genonline_launcher::inicheck::engine::Exclusions;
 use genonline_launcher::inicheck::fixtures;
 use genonline_launcher::inicheck::known_good::{ArchiveFingerprint, Reference};
@@ -26,11 +27,35 @@ fn do_scan(game_dir: &Path, mod_path: Option<PathBuf>, disable_patch: bool) -> S
         pack_folder: None,
         mod_path,
         disable_patch_arg: disable_patch,
+        client_json: None,
     })
 }
 
 fn crc(s: &Scan) -> String {
     format!("{:08X}", s.setup.compute(&Exclusions::default()).crc)
+}
+
+/// The retail checksum of these files read in this order.
+fn crc_of(files: &[&[u8]]) -> String {
+    let mut crc = BlockCrc::new();
+    for file in files {
+        add_ini_file(&mut crc, file);
+    }
+    format!("{:08X}", crc.value())
+}
+
+/// `fixtures::base_files` in the checksum order, with `Weapon.ini`, `Armor.ini`,
+/// `Object\AmericaInfantry.ini` and `Upgrade.ini` replaced.
+fn base_order<'a>(
+    weapon: &'a [u8],
+    armor: &'a [u8],
+    infantry: &'a [u8],
+    upgrade: &'a [u8],
+) -> Vec<&'a [u8]> {
+    let base = fixtures::base_files();
+    vec![
+        base[0].1, base[1].1, base[2].1, weapon, armor, infantry, base[6].1, upgrade,
+    ]
 }
 
 /// The expected values come from an independent checksum tool run on the same fixtures made by `cargo run --example make_fixtures`.
@@ -43,9 +68,22 @@ fn reference_parity_vectors() {
 
     let f2 = root.join("f2").join("game");
     fixtures::zh_layers(&f2);
-    assert_eq!(crc(&do_scan(&f2, None, false)), "CA2401DF");
+    // The client ranks a.big and z.big above the retail INIZH.big, and a.big wins by name.
+    let layers = |upgrade| {
+        base_order(
+            b"Weapon Gun\n  Damage = 99\nEnd\n",
+            b"Armor Plate\n  Armor = 10%\nEnd\n",
+            b"Object Ranger\n  BuildCost = 1\nEnd\n",
+            upgrade,
+        )
+    };
+    let upgrade = fixtures::base_files()[7].1;
+    assert_eq!(crc(&do_scan(&f2, None, false)), crc_of(&layers(upgrade)));
     let m = Some(root.join("f2").join("mod.big"));
-    assert_eq!(crc(&do_scan(&f2, m, false)), "CA24F9DE");
+    assert_eq!(
+        crc(&do_scan(&f2, m, false)),
+        crc_of(&layers(b"Upgrade Up\n  BuildTime = 1\nEnd\n"))
+    );
 
     let f3 = root.join("f3").join("game");
     fixtures::zh_go(&f3);
@@ -73,12 +111,12 @@ fn extra_archive_and_loose_file_are_found() {
         titles.iter().any(|t| t.contains("AmericaInfantry.ini")),
         "{titles:?}"
     );
-    // z.big sorts after INIZH.big, so all its files are hidden: not a culprit.
-    assert!(!titles.iter().any(|t| t.contains("z.big")), "{titles:?}");
+    // z.big sorts after INIZH.big, but the client ranks every archive that is not retail above it.
+    assert!(titles.iter().any(|t| t.contains("z.big")), "{titles:?}");
     assert!(
         r.differential
             .iter()
-            .any(|d| d.item == "z.big" && !d.changes_crc)
+            .any(|d| d.item == "z.big" && d.changes_crc)
     );
     // Neither culprit fixes the checksum alone.
     assert!(r.culprits.iter().all(|c| !c.fixes_alone));
@@ -171,7 +209,8 @@ fn community_patch_disabled_missing_and_overridden() {
         "{}",
         c.why
     );
-    // An archive that sorts after the patch does not beat it.
+    // An archive that sorts after the patch beats it too: the client ranks the archives of the
+    // game folder that are not retail above the data packs.
     std::fs::remove_file(g.join("!Early.big")).unwrap();
     std::fs::write(
         g.join("zzz.big"),
@@ -179,7 +218,12 @@ fn community_patch_disabled_missing_and_overridden() {
     )
     .unwrap();
     let r = analyze(&do_scan(&g, None, false));
-    assert_eq!(r.verdict, Verdict::Match);
+    assert_eq!(r.verdict, Verdict::Mismatch);
+    assert!(
+        r.culprits
+            .iter()
+            .any(|c| c.title.contains("zzz.big") && c.fixes_alone)
+    );
     std::fs::remove_file(g.join("zzz.big")).unwrap();
 
     std::fs::remove_dir_all(root.join("userdata").join("GeneralsOnlineGameData")).unwrap();
@@ -189,15 +233,29 @@ fn community_patch_disabled_missing_and_overridden() {
     std::fs::remove_dir_all(&root).ok();
 }
 
+/// A Generals folder the client takes holds its five retail archives and no Zero Hour ones.
+fn generals_data(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    for name in [
+        "INI.big",
+        "Textures.big",
+        "W3D.big",
+        "Terrain.big",
+        "Maps.big",
+    ] {
+        std::fs::write(dir.join(name), big::build(&[("Art\\readme.txt", b"x")])).unwrap();
+    }
+}
+
 #[test]
-fn generals_folder_archive_adds_unique_files_only() {
+fn generals_folder_archive_beats_retail_zero_hour() {
     let root = tmp("fallback");
     let g = root.join("game");
     let gdir = root.join("generals");
     std::fs::create_dir_all(&g).unwrap();
-    std::fs::create_dir_all(&gdir).unwrap();
+    generals_data(&gdir);
     std::fs::write(g.join("INIZH.big"), big::build(&fixtures::base_files())).unwrap();
-    // The Weapon.ini copy is hidden by INIZH.big, and the new unit is added.
+    // The client ranks a Generals archive that is not retail above the retail INIZH.big.
     std::fs::write(
         gdir.join("!Hotkeys.big"),
         big::build(&[
@@ -215,6 +273,7 @@ fn generals_folder_archive_adds_unique_files_only() {
         pack_folder: None,
         mod_path: None,
         disable_patch_arg: false,
+        client_json: None,
     };
     let clean = scan(opts(Fallback::None))
         .setup
@@ -231,7 +290,33 @@ fn generals_folder_archive_adds_unique_files_only() {
         .iter()
         .find(|f| f.key == "data\\ini\\weapon.ini")
         .unwrap();
-    assert_eq!(s.setup.sources[w.winner].label, "INIZH.big");
+    assert_eq!(
+        s.setup.sources[w.winner].label,
+        "Generals folder: !Hotkeys.big"
+    );
+
+    // A folder without the whole Generals data is never read.
+    std::fs::remove_file(gdir.join("Maps.big")).unwrap();
+    let s = scan(opts(Fallback::Dir(gdir.clone())));
+    assert!(s.generals_root.is_none());
+    assert_eq!(s.setup.compute(&Exclusions::default()).crc, clean);
+
+    // ZH_Generals is taken before the registry's folder, and its map archives are left to the map.
+    std::fs::write(
+        gdir.join("Maps.big"),
+        big::build(&[("Art\\readme.txt", b"x")]),
+    )
+    .unwrap();
+    let own = g.join("ZH_Generals");
+    generals_data(&own);
+    let map = big::build(&[("Data\\INI\\Weapon.ini", b"map weapon\n")]);
+    std::fs::create_dir_all(own.join("Maps").join("Mine")).unwrap();
+    std::fs::write(own.join("Maps").join("Mine").join("map.big"), &map).unwrap();
+    std::fs::create_dir_all(g.join("Maps").join("Mine")).unwrap();
+    std::fs::write(g.join("Maps").join("Mine").join("map.big"), &map).unwrap();
+    let s = scan(opts(Fallback::Dir(gdir.clone())));
+    assert!(s.generals_root.is_none());
+    assert_eq!(s.setup.compute(&Exclusions::default()).crc, clean);
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -480,6 +565,7 @@ fn retail_request<'a>(
             zero_hour: fingerprint,
             generals: fingerprint,
         },
+        client_json: None,
     }
 }
 
@@ -655,9 +741,10 @@ fn the_retail_fix_moves_only_freshly_found_files_and_undo_restores_them() {
     std::fs::remove_dir_all(&root).ok();
 }
 
-/// Generals is judged by its checksum, so an extra archive that sorts after `INI.big` changes nothing and is Retail.
+/// The client ranks an archive that is not retail above `INI.big`, so one that sorts after it still
+/// changes the checksum and is moved aside.
 #[test]
-fn generals_extra_archive_sorting_after_ini_big_is_retail() {
+fn generals_extra_archive_sorting_after_ini_big_is_movable() {
     let root = tmp("generals-after");
     let fp = fixtures::fingerprint(&fixtures::base_files());
     let dir = root.join("game");
@@ -669,7 +756,9 @@ fn generals_extra_archive_sorting_after_ini_big_is_retail() {
     .unwrap();
     assert_eq!(
         retail::check_with(&retail_request(Reference::Generals, &dir, &fp)),
-        RetailHealth::Retail
+        RetailHealth::Movable {
+            files: vec![dir.join("zz_Late.big")]
+        }
     );
     std::fs::remove_dir_all(&root).ok();
 }
@@ -828,5 +917,165 @@ fn a_missing_patch_is_its_own_health_result() {
     fixtures::zh_go(&g);
     let _ = move_patch_into_pack(&root, &g, "1.0.0");
     assert_eq!(health_with(&go_request(&g)), Health::PatchMissing);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// A `settings.client.json` with these data settings, next to `root`'s game folder.
+fn client_json(root: &Path, exclude: &[&str], generals: Option<&Path>) -> PathBuf {
+    let mut data = serde_json::json!({ "exclude": exclude });
+    if let Some(folder) = generals {
+        data["game_folders"] = serde_json::json!({ "generals": folder.to_string_lossy() });
+    }
+    let path = root.join("settings.client.json");
+    std::fs::write(&path, serde_json::json!({ "data": data }).to_string()).unwrap();
+    path
+}
+
+fn client_scan(game_dir: &Path, fallback: Fallback, client_json: Option<PathBuf>) -> Scan {
+    let ud = game_dir.parent().unwrap().join("userdata");
+    std::fs::create_dir_all(&ud).unwrap();
+    scan(ScanOptions {
+        game_dir: game_dir.into(),
+        user_data: Some(ud),
+        fallback,
+        pack_folder: None,
+        mod_path: None,
+        disable_patch_arg: false,
+        client_json,
+    })
+}
+
+#[test]
+fn data_exclude_hides_extra_archives_and_loose_files_but_never_retail() {
+    let root = tmp("exclude");
+    let g = root.join("game");
+    fixtures::zh_layers(&g);
+    let layered = crc(&client_scan(&g, Fallback::None, None));
+    assert_ne!(layered, "185DEF05");
+
+    // A bare entry is in the game folder, and a trailing slash takes the folder.
+    let json = client_json(&root, &["a.big", "game:Z.BIG", "Data/INI/Object/"], None);
+    assert_eq!(
+        crc(&client_scan(&g, Fallback::None, Some(json))),
+        "185DEF05"
+    );
+
+    // `*` takes every archive and loose file that is not retail, and INIZH.big stays.
+    let json = client_json(&root, &["*"], None);
+    let s = client_scan(&g, Fallback::None, Some(json));
+    assert_eq!(crc(&s), "185DEF05");
+    let r = analyze_against(&s, 0x185D_EF05);
+    // Nothing excluded is named as a file to move aside.
+    assert!(
+        r.culprits.iter().all(|c| c.movable.is_empty()),
+        "{:?}",
+        r.culprits
+    );
+
+    // Excluding the retail archive changes nothing, as do entries the client rejects.
+    for entry in ["INIZH.big", "user:*", "game:..\\*", "relative\\..\\a.big"] {
+        let json = client_json(&root, &[entry], None);
+        assert_eq!(
+            crc(&client_scan(&g, Fallback::None, Some(json))),
+            layered,
+            "{entry}"
+        );
+    }
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn data_exclude_leaves_game_data_to_the_reads_before_load_mods() {
+    let root = tmp("exclude-gamedata");
+    let g = root.join("game");
+    fixtures::zh_plain(&g);
+    std::fs::write(
+        g.join("Extra.big"),
+        big::build(&[("Data\\INI\\GameData.ini", b"GameData\n  Extra = 3\nEnd\n")]),
+    )
+    .unwrap();
+    let loose = g.join("Data").join("INI").join("Default");
+    std::fs::create_dir_all(&loose).unwrap();
+    std::fs::write(loose.join("GameData.ini"), b"GameData\n  Value = 2\nEnd\n").unwrap();
+    let with_extras = crc(&client_scan(&g, Fallback::None, None));
+    assert_ne!(with_extras, "185DEF05");
+    let json = client_json(&root, &["*"], None);
+    assert_eq!(
+        crc(&client_scan(&g, Fallback::None, Some(json))),
+        with_extras
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn the_generals_folder_in_settings_comes_before_the_registry() {
+    let root = tmp("settings-generals");
+    let g = root.join("game");
+    std::fs::create_dir_all(&g).unwrap();
+    std::fs::write(g.join("INIZH.big"), big::build(&fixtures::base_files())).unwrap();
+    let chosen = root.join("chosen");
+    let registry = root.join("registry");
+    generals_data(&chosen);
+    generals_data(&registry);
+    let hotkeys = chosen.join("!Hotkeys.big");
+    std::fs::write(&hotkeys, big::build(&[("Data\\INI\\Weapon.ini", b"x\n")])).unwrap();
+    let clean = crc(&client_scan(&g, Fallback::None, None));
+
+    let json = client_json(&root, &[], Some(&chosen));
+    let s = client_scan(&g, Fallback::Dir(registry.clone()), Some(json));
+    assert_eq!(s.generals_root.as_deref(), Some(chosen.as_path()));
+    assert_ne!(crc(&s), clean);
+
+    // An absolute entry unmounts an archive of the Generals folder.
+    let entry = hotkeys.to_string_lossy().into_owned();
+    let json = client_json(&root, &[&entry], Some(&chosen));
+    assert_eq!(crc(&client_scan(&g, Fallback::None, Some(json))), clean);
+
+    // A folder without the whole Generals data is skipped for the registry's.
+    std::fs::remove_file(chosen.join("Terrain.big")).unwrap();
+    let json = client_json(&root, &[], Some(&chosen));
+    let s = client_scan(&g, Fallback::Dir(registry.clone()), Some(json));
+    assert_eq!(s.generals_root.as_deref(), Some(registry.as_path()));
+
+    // The game's own ZH_Generals comes first.
+    generals_data(&chosen);
+    generals_data(&g.join("ZH_Generals"));
+    let json = client_json(&root, &[], Some(&chosen));
+    assert!(
+        client_scan(&g, Fallback::None, Some(json))
+            .generals_root
+            .is_none()
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn the_retail_check_applies_data_exclude_in_both_games() {
+    let root = tmp("retail-exclude");
+    let fp = fixtures::fingerprint(&fixtures::base_files());
+    for (game, plain) in RETAIL_GAMES {
+        let dir = root.join(format!("{game:?}")).join("game");
+        plain(&dir);
+        std::fs::write(
+            dir.join("!Early.big"),
+            big::build(&[("Data\\INI\\Armor.ini", b"Armor Plate\n  Armor = 1%\nEnd\n")]),
+        )
+        .unwrap();
+        let request = retail_request(game, &dir, &fp);
+        assert!(
+            matches!(retail::check_with(&request), RetailHealth::Movable { .. }),
+            "{game:?}"
+        );
+        let json = client_json(&dir, &["!Early.big"], None);
+        let request = RetailRequest {
+            client_json: Some(json),
+            ..request
+        };
+        assert_eq!(
+            retail::check_with(&request),
+            RetailHealth::Retail,
+            "{game:?}"
+        );
+    }
     std::fs::remove_dir_all(&root).ok();
 }

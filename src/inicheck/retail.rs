@@ -13,7 +13,7 @@ use crate::inicheck::install;
 use crate::inicheck::known_good::{
     ArchiveFingerprint, Reference, Verification, reference_for, verify_against_for,
 };
-use crate::inicheck::scan::{Fallback, Scan, scan_retail_for};
+use crate::inicheck::scan::{Fallback, Scan, scan_client_for};
 
 /// Generals' own INI archive, in the game folder itself.
 pub const GENERALS_INI_ARCHIVE: &str = "INI.big";
@@ -62,6 +62,8 @@ pub struct RetailRequest<'a> {
     /// The Generals folder comes from the registry, like the game does, and only Zero Hour uses it.
     pub fallback: Fallback,
     pub reference: RetailReference<'a>,
+    /// The `settings.client.json` whose data settings the client applies, `None` for the game as shipped.
+    pub client_json: Option<PathBuf>,
 }
 
 /// Zero Hour reads the Generals folder from the registry, like the game does.
@@ -74,6 +76,7 @@ pub fn request(game_dir: &Path, game: Reference) -> RetailRequest<'static> {
             Reference::Generals => Fallback::None,
         },
         reference: RetailReference::known_good(),
+        client_json: None,
     }
 }
 
@@ -128,7 +131,12 @@ fn zero_hour(req: &RetailRequest) -> Examined {
             req.game_dir.display()
         ));
     }
-    let scan = scan_retail_for(Reference::ZeroHour, &req.game_dir, req.fallback.clone());
+    let scan = scan_client_for(
+        Reference::ZeroHour,
+        &req.game_dir,
+        req.fallback.clone(),
+        req.client_json.clone(),
+    );
     let extra_roots: Vec<PathBuf> = scan.generals_root.iter().cloned().collect();
     let health = by_checksum(req, &scan, req.reference.zero_hour_crc);
     Examined {
@@ -139,7 +147,12 @@ fn zero_hour(req: &RetailRequest) -> Examined {
 
 /// The archives come from the game folder only, with no second folder and no `Data\INI\INIZH.big` skip, and its own `INI.big` is the standard archive.
 fn generals(req: &RetailRequest) -> Examined {
-    let scan = scan_retail_for(Reference::Generals, &req.game_dir, Fallback::None);
+    let scan = scan_client_for(
+        Reference::Generals,
+        &req.game_dir,
+        Fallback::None,
+        req.client_json.clone(),
+    );
     let has_ini_big = scan
         .setup
         .phase_a
