@@ -20,6 +20,8 @@ use crate::platform::{
 pub struct Windows;
 
 impl Profile for Windows {
+    const PROGRAM_SUFFIX: &'static str = ".exe";
+
     fn folder_provider() -> impl FolderProvider {
         known_folders::KnownFolderProvider
     }

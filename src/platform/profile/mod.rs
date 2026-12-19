@@ -19,6 +19,9 @@ use crate::platform::{
 };
 
 pub trait Profile {
+    /// The end of a program's file name after its stem.
+    const PROGRAM_SUFFIX: &'static str = "";
+
     fn execute_permission() -> impl ExecutePermission {
         NullExecutePermission
     }

@@ -70,6 +70,7 @@ impl GameMonitor {
 mod tests {
     use crate::{
         game::{
+            detect::Game,
             launch::{GameChild, GameProcess, LaunchPlan, ProcessTable, Spawner},
             paths::AppPaths,
         },
@@ -115,12 +116,12 @@ mod tests {
         let paths = AppPaths::with_data_dir(scratch.path());
         let client = paths.local_root().join("zerohour").join("live");
         fs::create_dir_all(&client).unwrap();
-        fs::write(client.join("genonline_zerohour.exe"), "inert").unwrap();
+        fs::write(client.join(Game::ZeroHour.client_exe()), "inert").unwrap();
         let state = LauncherState::load(&paths, game.path().to_path_buf(), &[]);
         let plan = state
             .plan_route(&paths, &["-quickstart".into()], false, true)
             .unwrap();
-        assert_eq!(plan.exe_name, "genonline_zerohour.exe");
+        assert_eq!(plan.exe_name, Game::ZeroHour.client_exe());
         assert_eq!(plan.working_dir, game.path());
         assert_eq!(plan.args[0], "-quickstart");
 

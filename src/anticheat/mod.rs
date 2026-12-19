@@ -158,7 +158,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(!is_available(dir.path(), "goanticheat"));
         assert!(!is_available(dir.path(), "genonline_anticheat"));
-        fs::write(dir.path().join("genonline_zerohour.exe"), "x").unwrap();
+        fs::write(dir.path().join(Game::ZeroHour.client_exe()), "x").unwrap();
         assert!(is_available(dir.path(), "goanticheat"));
         assert!(is_available(dir.path(), "genonline_anticheat"));
         assert_eq!(installed(dir.path()), vec!["goanticheat"]);
@@ -169,7 +169,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(resolve(dir.path(), Some("easyanticheat")), "goanticheat");
         assert_eq!(resolve(dir.path(), None), "goanticheat");
-        fs::write(dir.path().join("genonline_zerohour.exe"), "x").unwrap();
+        fs::write(dir.path().join(Game::ZeroHour.client_exe()), "x").unwrap();
         provider(dir.path(), "genonline_eos", &["b.dll", "plugin.manifest"]);
         assert_eq!(resolve(dir.path(), Some("goanticheat")), "goanticheat");
         assert_eq!(resolve(dir.path(), Some("missing")), "easyanticheat");

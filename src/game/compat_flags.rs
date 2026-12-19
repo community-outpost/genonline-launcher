@@ -400,14 +400,20 @@ mod tests {
         retail_exes(Game::ZeroHour, Path::new(r"C:\Games\Zero Hour"))
     }
 
+    /// The Zero Hour client of the live channel, as Windows records it in the store.
+    fn live_client() -> String {
+        format!(
+            r"C:\Games\Zero Hour\genonline\live\{}",
+            Game::ZeroHour.client_exe()
+        )
+    }
+
     #[test]
     fn the_store_clean_touches_only_our_exes() {
         let protected = r"C:\Games\Zero Hour\genonline\live\genonline_zerohour_protected.exe";
+        let client = live_client();
         let store = Memory::with(&[
-            (
-                r"C:\Games\Zero Hour\genonline\live\genonline_zerohour.exe",
-                "~ RUNASADMIN HIGHDPIAWARE",
-            ),
+            (client.as_str(), "~ RUNASADMIN HIGHDPIAWARE"),
             (r"C:\Games\Zero Hour\eac_launch_genonline.exe", "~ WINXPSP3"),
             (protected, "~ RUNASADMIN"),
             (r"C:\Games\Other\game.exe", "~ RUNASADMIN WINXP"),
@@ -420,10 +426,7 @@ mod tests {
         assert_eq!(
             store.all(),
             [
-                (
-                    r"C:\Games\Zero Hour\genonline\live\genonline_zerohour.exe".to_owned(),
-                    "~ HIGHDPIAWARE".to_owned()
-                ),
+                (client, "~ HIGHDPIAWARE".to_owned()),
                 (
                     r"C:\Games\Other\game.exe".to_owned(),
                     "~ RUNASADMIN WINXP".to_owned()
@@ -438,25 +441,23 @@ mod tests {
 
     #[test]
     fn exe_paths_match_case_insensitively() {
-        let store = Memory::with(&[(
-            r"c:\GAMES\zero hour\genonline\live\GENONLINE_ZEROHOUR.EXE",
-            "~ WIN98",
-        )]);
+        let client = format!(
+            r"c:\GAMES\zero hour\genonline\live\{}",
+            Game::ZeroHour.client_exe().to_uppercase()
+        );
+        let store = Memory::with(&[(client.as_str(), "~ WIN98")]);
         assert_eq!(clean(&store, "test", &zero_hour_exes()).len(), 1);
         assert!(store.all().is_empty());
     }
 
     #[test]
     fn forward_slashes_and_case_name_the_same_exe() {
+        let exe = Game::ZeroHour.client_exe();
+        let forward = format!("c:/games/ZERO HOUR/genonline/live/{exe}");
+        let mixed = format!(r"C:\Games\Zero Hour\genonline/live\{}", exe.to_uppercase());
         let store = Memory::with(&[
-            (
-                r"c:/games/ZERO HOUR/genonline/live/genonline_zerohour.exe",
-                "~ RUNASADMIN",
-            ),
-            (
-                r"C:\Games\Zero Hour\genonline/live\GENONLINE_ZEROHOUR.EXE",
-                "~ WIN7RTM",
-            ),
+            (forward.as_str(), "~ RUNASADMIN"),
+            (mixed.as_str(), "~ WIN7RTM"),
         ]);
         assert_eq!(find(&store, &zero_hour_exes()).unwrap().len(), 2);
         assert_eq!(clean(&store, "test", &zero_hour_exes()).len(), 2);
@@ -481,34 +482,30 @@ mod tests {
 
     #[test]
     fn the_elevated_repair_cleans_the_launcher_exes_by_name_only() {
+        let client = format!(
+            "C:/Users/x/AppData/Local/genonline/{}",
+            Game::ZeroHour.client_exe()
+        );
+        let backup = format!(r"C:\Games\Other\{}.bak", Game::Generals.client_exe());
         let store = Memory::with(&[
             (
                 r"D:\Elsewhere\genonline_generals_protected.exe",
                 "~ RUNASADMIN",
             ),
-            (
-                r"C:/Users/x/AppData/Local/genonline/genonline_zerohour.exe",
-                "$ WINXPSP3 HIGHDPIAWARE",
-            ),
+            (client.as_str(), "$ WINXPSP3 HIGHDPIAWARE"),
             (r"C:\Games\Zero Hour\generals.exe", "~ RUNASADMIN"),
-            (r"C:\Games\Other\genonline_generals.exe.bak", "~ RUNASADMIN"),
+            (backup.as_str(), "~ RUNASADMIN"),
         ]);
         assert_eq!(clean_launcher_exes(&store, "test").unwrap().len(), 2);
         assert_eq!(
             store.all(),
             [
-                (
-                    r"C:/Users/x/AppData/Local/genonline/genonline_zerohour.exe".to_owned(),
-                    "$ HIGHDPIAWARE".to_owned()
-                ),
+                (client, "$ HIGHDPIAWARE".to_owned()),
                 (
                     r"C:\Games\Zero Hour\generals.exe".to_owned(),
                     "~ RUNASADMIN".to_owned()
                 ),
-                (
-                    r"C:\Games\Other\genonline_generals.exe.bak".to_owned(),
-                    "~ RUNASADMIN".to_owned()
-                ),
+                (backup, "~ RUNASADMIN".to_owned()),
             ]
         );
     }
@@ -518,7 +515,7 @@ mod tests {
     impl Store for Denied {
         fn values(&self) -> io::Result<Vec<(String, String)>> {
             Ok(vec![(
-                r"C:\G\genonline_generals.exe".into(),
+                format!(r"C:\G\{}", Game::Generals.client_exe()),
                 "~ RUNASADMIN".into(),
             )])
         }
@@ -533,7 +530,7 @@ mod tests {
     #[test]
     fn the_elevated_repair_names_what_it_could_not_change() {
         let error = clean_launcher_exes(&Denied, "all users").unwrap_err();
-        assert!(error.contains("genonline_generals.exe") && error.contains("access denied"));
+        assert!(error.contains(&Game::Generals.client_exe()) && error.contains("access denied"));
     }
 
     #[test]
@@ -560,10 +557,8 @@ mod tests {
 
     #[test]
     fn find_reports_the_tokens_without_changing_anything() {
-        let store = Memory::with(&[(
-            r"C:\Games\Zero Hour\genonline\live\genonline_zerohour.exe",
-            "~ RUNASADMIN WINXPSP3 HIGHDPIAWARE",
-        )]);
+        let client = live_client();
+        let store = Memory::with(&[(client.as_str(), "~ RUNASADMIN WINXPSP3 HIGHDPIAWARE")]);
         let found = find(&store, &zero_hour_exes()).unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].1, ["RUNASADMIN", "WINXPSP3"]);
@@ -582,7 +577,7 @@ mod tests {
         let zero_hour = zero_hour_exes();
         for name in [
             RENAMED_EAC_LAUNCHER,
-            "genonline_zerohour.exe",
+            &Game::ZeroHour.client_exe(),
             "genonline_zerohour_test.exe",
         ] {
             assert!(zero_hour.iter().any(|p| p.ends_with(name)), "{name}");
