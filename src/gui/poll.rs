@@ -1,6 +1,6 @@
 //! The background polls of the game process, the settings files and the online stats.
 
-use super::{home::apply_home_view, prefs_ui, shared::State, update::dispatch};
+use super::{home::apply_home_view, play, prefs_ui, shared::State, update::dispatch};
 use genonline_launcher::game::detect::Game;
 use genonline_launcher::{
     anticheat::eaclog,
@@ -111,13 +111,16 @@ pub(super) fn spawn_process_poll(ui: &App, state: &State) {
         };
         let retail = launch::running_retail(&table, launch::running_images);
         let exit = monitor.early_exit();
-        (game, page, other, log, retail, exit)
+        let relaunch = monitor.take_relaunch_request();
+        (game, page, other, log, retail, exit, relaunch)
     });
     let (weak, shared, release) = (ui.as_weak(), state.clone(), flag.clone());
     let spawned = slint::spawn_local(async move {
         let result = handle.await;
         release.store(false, Ordering::SeqCst);
-        if let (Some(ui), Ok((game, page, other, log, retail, exit))) = (weak.upgrade(), result) {
+        if let (Some(ui), Ok((game, page, other, log, retail, exit, relaunch))) =
+            (weak.upgrade(), result)
+        {
             let was_running = ui.get_game_running();
             let running = game.running();
             note_start(&shared, game, log, exit);
@@ -132,11 +135,43 @@ pub(super) fn spawn_process_poll(ui: &App, state: &State) {
             if was_running && !ui.get_game_running() {
                 reconcile_now(&ui, &shared, reconcile::Trigger::GameEnded);
             }
+            if relaunch {
+                relaunch_game(&ui, &shared);
+            }
             warn_if_open_state_persists(&shared, running);
         }
     });
     if spawned.is_err() {
         flag.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Starts the game again after it asked for that by its exit code, through the path Update and
+/// play and `--play` take: it waits for the running checks and starts only when the home offers
+/// Play. A request while a game runs or soon after the last relaunch, which would be a loop, is
+/// refused.
+fn relaunch_game(ui: &App, state: &State) {
+    let decision = state
+        .borrow_mut()
+        .relaunch_guard
+        .decide(ui.get_game_running(), Instant::now());
+    match decision {
+        launch::RelaunchDecision::GameRunning => log::warning(
+            "Game",
+            "The game asked to be started again, but a game still runs",
+        ),
+        launch::RelaunchDecision::TooSoon => log::warning(
+            "Game",
+            &format!(
+                "The game asked to be started again within {} s of the last relaunch, so it is not started",
+                launch::RELAUNCH_MIN_INTERVAL.as_secs()
+            ),
+        ),
+        launch::RelaunchDecision::Start => {
+            log::info("Game", "Starting the game again on its request");
+            state.borrow_mut().auto_launch = true;
+            play::maybe_auto_launch(ui, state);
+        }
     }
 }
 

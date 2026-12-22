@@ -7,6 +7,7 @@ mod names;
 mod open_state;
 mod options;
 mod plan;
+mod relaunch;
 mod session;
 mod spawn;
 mod system;
@@ -21,6 +22,7 @@ pub use names::{
 pub use open_state::{OPEN_STATE_WARNING_AFTER, OpenStateWatch, open_state_warning};
 pub use options::{LaunchOptions, build_args};
 pub use plan::{EacLauncherFile, GameLaunchInputs, LaunchError, LaunchPlan, plan_game_launch};
+pub use relaunch::{RELAUNCH_EXIT_CODE, RELAUNCH_MIN_INTERVAL, RelaunchDecision, RelaunchGuard};
 pub use session::{GameState, QUIET_POLLS_TO_END, SessionTracker};
 pub use spawn::{GameChild, Spawner, SystemSpawner, launch};
 pub use system::{SystemProcessTable, running_images, terminate, wait_for_exit};

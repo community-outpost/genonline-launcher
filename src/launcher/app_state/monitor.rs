@@ -47,6 +47,11 @@ impl GameMonitor {
         self.lock().early_exit()
     }
 
+    /// True once after the last session's game asked to be started again.
+    pub fn take_relaunch_request(&self) -> bool {
+        self.lock().take_relaunch_request()
+    }
+
     pub fn launch(
         &self,
         plan: &LaunchPlan,

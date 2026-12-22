@@ -180,9 +180,14 @@ fn game_folder_value(folder: &Path) -> String {
 }
 
 /// The `-settings` overlay that gives the client its service folder. The folder holds
-/// settings.client.json, so it cannot be written there.
-pub fn service_folder_overlay(folder: &Path) -> String {
-    serde_json::json!({ "data": { "service_folder": folder.to_string_lossy() } }).to_string()
+/// settings.client.json, so it cannot be written there. With `relaunch` it also tells the client
+/// that the launcher starts it again when it exits with `game::launch::RELAUNCH_EXIT_CODE`.
+pub fn service_folder_overlay(folder: &Path, relaunch: bool) -> String {
+    let mut overlay = serde_json::json!({ "data": { "service_folder": folder.to_string_lossy() } });
+    if relaunch {
+        overlay["launcher"] = serde_json::json!({ "relaunch": true });
+    }
+    overlay.to_string()
 }
 
 /// Writes `data.user_data_folder`, the folder that holds the user data folder of each game, so
@@ -674,10 +679,18 @@ mod tests {
     #[test]
     fn the_service_folder_travels_in_an_overlay() {
         let folder = Path::new("genonline");
-        let overlay: Value = serde_json::from_str(&service_folder_overlay(folder)).unwrap();
+        let overlay: Value = serde_json::from_str(&service_folder_overlay(folder, false)).unwrap();
         assert_eq!(
             overlay,
             serde_json::json!({"data": {"service_folder": "genonline"}})
+        );
+        let overlay: Value = serde_json::from_str(&service_folder_overlay(folder, true)).unwrap();
+        assert_eq!(
+            overlay,
+            serde_json::json!({
+                "data": {"service_folder": "genonline"},
+                "launcher": {"relaunch": true}
+            })
         );
     }
 
