@@ -430,6 +430,7 @@ fn run() -> Result<(), String> {
         compat_then_play: false,
         patch_fetching: false,
         open_watch: launch::OpenStateWatch::default(),
+        relaunch_guard: launch::RelaunchGuard::default(),
         starting: None,
         stop_asked: None,
         stopped: None,
