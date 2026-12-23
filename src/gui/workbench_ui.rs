@@ -598,6 +598,30 @@ fn mods_folder(state: &State) -> Option<PathBuf> {
         .or_else(|| layout::installed_folder(&s.paths, launcher.game, launcher.retail_dir()))
 }
 
+/// Says in the window's dialog to install the game's client from the home page first: a catalog
+/// item goes into its folder, and without an installed client there is none yet.
+fn ask_for_client(ui: &App, state: &State) {
+    let (game, language) = {
+        let s = state.borrow();
+        let Some(launcher) = s.launcher.as_ref() else {
+            return;
+        };
+        (launcher.game.name(), s.session.language)
+    };
+    log::warning(
+        AREA,
+        &format!("No mod is installed: Generals Online for {game} is not installed"),
+    );
+    ui.global::<Workbench>().set_client_missing(
+        tr!(
+            language,
+            "Generals Online for {game} is not installed yet.",
+            game
+        )
+        .into(),
+    );
+}
+
 /// Your mods: the playset's entries in load order, those gone from `custom\` among them, which
 /// can only be turned off, then the folder's other entries in name order. An entry that is on
 /// shows its place in the playset's load order, the same order Play writes.
@@ -1507,7 +1531,11 @@ pub fn install_catalog(ui: &App, state: &State, index: i32) {
             .and_then(|index| browse.catalog.items.get(index).cloned());
         item.filter(|_| browse.cancel.is_none())
     });
-    let (Some(item), Some(folder)) = (item, mods_folder(state)) else {
+    let Some(item) = item else {
+        return;
+    };
+    let Some(folder) = mods_folder(state) else {
+        ask_for_client(ui, state);
         return;
     };
     let (runtime, language) = {

@@ -452,6 +452,10 @@ msgstr "Пакет данных"
 msgid "Deprecated"
 msgstr "Устарело"
 
+#: src/gui/workbench_ui.rs src/text/home_view/mod.rs
+msgid "Generals Online for {game} is not installed yet."
+msgstr "Generals Online для {game} ещё не установлен."
+
 #: src/gui/workbench_ui.rs
 msgid "Give a path after game: or user:."
 msgstr "Укажите путь после game: или user:."
@@ -1207,10 +1211,6 @@ msgid "Generals Online for {game} has no release on this channel. It is availabl
 msgstr "Для {game} на этом канале нет релиза Generals Online. Он доступен в тестовом канале."
 
 #: src/text/home_view/mod.rs
-msgid "Generals Online for {game} is not installed yet."
-msgstr "Generals Online для {game} ещё не установлен."
-
-#: src/text/home_view/mod.rs
 msgid "Install failed"
 msgstr "Не удалось установить"
 
@@ -1834,6 +1834,10 @@ msgstr "Идёт загрузка."
 msgid "A game folder move is running."
 msgstr "Идёт перенос папки игры."
 
+#: ui/app.slint
+msgid "A mod is installed into the folder of Generals Online. Install Generals Online from Home first, then the mod."
+msgstr "Мод устанавливается в папку Generals Online. Сначала установите Generals Online на главной странице, затем мод."
+
 #: ui/app.slint ui/components/window.slint ui/screens/installer.slint ui/screens/launcher.slint
 msgid "Close"
 msgstr "Закрыть"
@@ -1857,6 +1861,10 @@ msgstr "Удалить"
 #: ui/app.slint
 msgid "Delete {}?"
 msgstr "Удалить {}?"
+
+#: ui/app.slint ui/screens/launcher.slint
+msgid "Home"
+msgstr "Главная"
 
 #: ui/app.slint
 msgid "It goes to the Recycle Bin."
@@ -2379,10 +2387,6 @@ msgstr "Generals Online скоро появится в Command & Conquer General
 #: ui/screens/launcher.slint
 msgid "Go to Zero Hour"
 msgstr "Перейти к Zero Hour"
-
-#: ui/screens/launcher.slint
-msgid "Home"
-msgstr "Главная"
 
 #: ui/screens/launcher.slint
 msgid "Improved"

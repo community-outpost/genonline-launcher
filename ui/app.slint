@@ -217,6 +217,44 @@ component RepairConfirmDialog inherits Dialog {
     }
 }
 
+// Home is the primary button: the mod waits for the client, which the home page installs.
+component ClientMissingDialog inherits Dialog {
+    callback open-home();
+
+    title: Workbench.client-missing;
+    description: body.text;
+    stops: 2;
+    focused: cancel.has-focus ? 0 : home.has-focus ? 1 : -1;
+    focus-stop(index) => {
+        if (index == 0) {
+            cancel.focus();
+        } else {
+            home.focus();
+        }
+    }
+
+    body := Text {
+        text: @tr("A mod is installed into the folder of Generals Online. Install Generals Online from Home first, then the mod.");
+        horizontal-alignment: Locale.start;
+        color: Theme.muted;
+        font-size: 15px;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: Locale.pack-end;
+        spacing: 10px;
+        cancel := DialogButton {
+            text: @tr("Cancel");
+            clicked => { root.close(); }
+        }
+        home := DialogButton {
+            primary: true;
+            text: @tr("Home");
+            clicked => { root.open-home(); }
+        }
+    }
+}
+
 export { Theme, Locale, Chrome, GameRow, ReadyRow, SteamView, DiagItem, GameFilesItem, PrefValues, TaskRow, LibraryRow, WorkbenchRow, CatalogRow, RailMod, ActiveMod, NoteRow, FeedNote, Diagnostics, GameFiles, ContentInfo, Folders, Prefs, About, Library, Reconcile, Components, Autoscroll, Workbench, Views, DeleteAsk, UpdateBanner, RadarArt }
 
 export component App inherits Window {
@@ -609,6 +647,16 @@ export component App inherits Window {
         play-offline => {
             root.offline-prompt = false;
             root.play-offline();
+        }
+    }
+
+    if Workbench.client-missing != "": ClientMissingDialog {
+        width: root.width;
+        height: root.height;
+        close => { Workbench.client-missing = ""; }
+        open-home => {
+            Workbench.client-missing = "";
+            root.launcher-view = 0;
         }
     }
 
