@@ -755,7 +755,7 @@ fn remove_unlisted(root: &Path, dir: &Path, wanted: &[(String, &S3Object)]) -> i
             let _ = fs::remove_dir(&path);
             continue;
         }
-        let relative = path.strip_prefix(root).unwrap_or(&path).to_string_lossy();
+        let relative = key_of(path.strip_prefix(root).unwrap_or(&path));
         if kind.is_symlink() {
             // A directory link (junction) goes with `remove_dir`, which leaves its target alone.
             fs::remove_file(&path).or_else(|_| fs::remove_dir(&path))?;
@@ -767,6 +767,16 @@ fn remove_unlisted(root: &Path, dir: &Path, wanted: &[(String, &S3Object)]) -> i
         }
     }
     Ok(())
+}
+
+/// The relative path of a file in the bucket folder written the way [`checked_name`] writes the
+/// listed keys: its segments joined by `\`, whatever separator the system uses.
+fn key_of(relative: &Path) -> String {
+    relative
+        .iter()
+        .map(|segment| segment.to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("\\")
 }
 
 /// Removes the partial download of `download` unless it came from `url`, and records `url` as
