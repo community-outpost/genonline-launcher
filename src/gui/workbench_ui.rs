@@ -598,9 +598,9 @@ fn mods_folder(state: &State) -> Option<PathBuf> {
         .or_else(|| layout::installed_folder(&s.paths, launcher.game, launcher.retail_dir()))
 }
 
-/// Says on the page why a catalog item is not installed: it goes into the folder of the game's
-/// client, and without an installed client there is none yet.
-fn refuse_without_client(ui: &App, state: &State) {
+/// Says in the window's dialog to install the game's client from the home page first: a catalog
+/// item goes into its folder, and without an installed client there is none yet.
+fn ask_for_client(ui: &App, state: &State) {
     let (game, language) = {
         let s = state.borrow();
         let Some(launcher) = s.launcher.as_ref() else {
@@ -612,7 +612,7 @@ fn refuse_without_client(ui: &App, state: &State) {
         AREA,
         &format!("No mod is installed: Generals Online for {game} is not installed"),
     );
-    ui.global::<Workbench>().set_catalog_message(
+    ui.global::<Workbench>().set_client_missing(
         tr!(
             language,
             "Generals Online for {game} is not installed yet.",
@@ -1535,7 +1535,7 @@ pub fn install_catalog(ui: &App, state: &State, index: i32) {
         return;
     };
     let Some(folder) = mods_folder(state) else {
-        refuse_without_client(ui, state);
+        ask_for_client(ui, state);
         return;
     };
     let (runtime, language) = {
