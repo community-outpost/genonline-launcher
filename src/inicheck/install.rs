@@ -6,6 +6,8 @@ use serde::Serialize;
 
 use crate::inicheck::engine::STANDARD_INI_ARCHIVE;
 use crate::inicheck::win::{self, Hive, View};
+use crate::platform::folder_provider::FolderProvider;
+use crate::platform::profile::{self, Profile};
 
 const EA: &str = "SOFTWARE\\Electronic Arts\\EA Games";
 
@@ -189,7 +191,7 @@ pub fn discover() -> Vec<Candidate> {
 
 /// The user data folder is `<Documents>\<UserDataLeafName>\`, as in GlobalData.cpp:1132-1146.
 pub fn user_data_dir() -> Option<PathBuf> {
-    let docs = win::documents_dir()?;
+    let docs = profile::Active::folder_provider().documents()?;
     let key = format!("{EA}\\Command and Conquer Generals Zero Hour");
     let default = "Command and Conquer Generals Zero Hour Data";
     let leaf = [Hive::CurrentUser, Hive::LocalMachine]
