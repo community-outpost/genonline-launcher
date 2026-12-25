@@ -14,6 +14,7 @@ use crate::{
     game::paths::InstallPathStore,
     platform::{
         fsutil,
+        profile::{self, Profile},
         registry::{self, Hive, View},
     },
 };
@@ -177,6 +178,10 @@ pub trait Sources {
     fn registry_string(&self, hive: Hive, view: View, key: &str, value: &str) -> Option<String>;
     /// `%ProgramFiles(x86)%`.
     fn program_files_x86(&self) -> Option<PathBuf>;
+    /// Steam's own folders, on a system whose registry does not name them.
+    fn steam_client_folders(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
     /// The Start menu `Programs` folders, read only to label a folder and never as a folder source.
     fn start_menu_programs(&self) -> Vec<PathBuf> {
         Vec::new()
@@ -210,6 +215,19 @@ impl Sources for SystemSources<'_> {
 
     fn program_files_x86(&self) -> Option<PathBuf> {
         crate::game::paths::program_files_x86()
+    }
+
+    /// Resolves links, so `~/.steam/root` and the folder behind it count once, and drops the
+    /// folders that are not there.
+    fn steam_client_folders(&self) -> Vec<PathBuf> {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let Some(home) = home.filter(|home| home.is_absolute()) else {
+            return Vec::new();
+        };
+        profile::Active::STEAM_CLIENT_FOLDERS
+            .iter()
+            .filter_map(|folder| fs::canonicalize(home.join(folder)).ok())
+            .collect()
     }
 
     fn start_menu_programs(&self) -> Vec<PathBuf> {
@@ -438,6 +456,12 @@ fn steam_roots(sources: &dyn Sources) -> Vec<PathBuf> {
     if let Some(program_files) = sources.program_files_x86() {
         raw.push(program_files.join("Steam").to_string_lossy().into_owned());
     }
+    raw.extend(
+        sources
+            .steam_client_folders()
+            .iter()
+            .map(|folder| folder.to_string_lossy().into_owned()),
+    );
     let mut roots: Vec<PathBuf> = Vec::new();
     for value in raw {
         if let Some(root) = normalize_directory(&value)
@@ -871,6 +895,7 @@ mod tests {
         cwd: Option<PathBuf>,
         saved: Option<String>,
         program_files: Option<PathBuf>,
+        steam_folders: Vec<PathBuf>,
         registry: HashMap<(Hive, View, String, String), String>,
         start_menu: Vec<PathBuf>,
     }
@@ -907,6 +932,9 @@ mod tests {
         }
         fn program_files_x86(&self) -> Option<PathBuf> {
             self.program_files.clone()
+        }
+        fn steam_client_folders(&self) -> Vec<PathBuf> {
+            self.steam_folders.clone()
         }
         fn start_menu_programs(&self) -> Vec<PathBuf> {
             self.start_menu.clone()
@@ -1690,6 +1718,34 @@ mod tests {
         let found = find_candidates(&fake, "W3DZH.big", STEAM_DIR);
         assert_eq!(paths(&found), [game]);
         assert_eq!(found[0].origin, Origin::Steam);
+    }
+
+    #[test]
+    fn the_steam_client_folders_are_searched() {
+        let tmp = tempfile::tempdir().unwrap();
+        let steam = tmp.path().join("Steam");
+        fs::create_dir_all(steam.join("steamapps")).unwrap();
+        let library = tmp.path().join("Games Library");
+        let zero_hour = game_dir(&library, &format!("steamapps/common/{STEAM_DIR}"));
+        let generals = generals_dir(&library, "steamapps/common/Command and Conquer Generals");
+        fs::write(
+            steam.join("steamapps").join("libraryfolders.vdf"),
+            format!(
+                "\"path\"\t\"{}\"",
+                library.to_string_lossy().replace('\\', "\\\\")
+            ),
+        )
+        .unwrap();
+        let fake = Fake {
+            steam_folders: vec![steam],
+            ..Default::default()
+        };
+        let found = find_candidates(&fake, "W3DZH.big", STEAM_DIR);
+        assert_eq!(paths(&found), [zero_hour]);
+        assert_eq!(origins(&found), [Origin::Steam]);
+        let found = find_generals_candidates(&fake, STEAM_DIR);
+        assert_eq!(paths(&found), [generals]);
+        assert_eq!(origins(&found), [Origin::Steam]);
     }
 
     /// The machine-wide Steam key is read in both registry views by name, so a 32-bit launcher

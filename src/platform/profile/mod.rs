@@ -54,6 +54,9 @@ pub trait Profile {
     /// setup then offers beside Browse. `None` where the player installs the games with a Steam
     /// client or another store.
     const STEAM_CMD: Option<SteamCmd> = None;
+    /// The folders below the home folder where this system's Steam clients keep their files.
+    /// Detection searches them where no registry names Steam's folder.
+    const STEAM_CLIENT_FOLDERS: &'static [&'static str] = &[];
 
     fn anticheat_runtime() -> impl AntiCheatRuntime {
         NullAntiCheatRuntime
