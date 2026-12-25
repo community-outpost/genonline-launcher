@@ -217,7 +217,7 @@ pub fn card_step(
     location: Option<Location>,
 ) -> CardStep {
     let valid = |folder: &&Path| match game {
-        Game::ZeroHour => folder.join(detect::ZERO_HOUR_VALIDATION_FILE).is_file(),
+        Game::ZeroHour => detect::has_game_installation(folder, detect::ZERO_HOUR_VALIDATION_FILE),
         Game::Generals => detect::check_generals_data(folder, None).is_ok(),
     };
     let Some(retail) = retail.filter(valid) else {

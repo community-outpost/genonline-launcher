@@ -6,6 +6,9 @@ use serde::Serialize;
 
 use crate::inicheck::engine::STANDARD_INI_ARCHIVE;
 use crate::inicheck::win::{self, Hive, View};
+use crate::platform::folder_provider::FolderProvider;
+use crate::platform::fsutil::find_file_nocase;
+use crate::platform::profile::{self, Profile};
 
 const EA: &str = "SOFTWARE\\Electronic Arts\\EA Games";
 
@@ -28,14 +31,6 @@ const REGISTRY_KEYS: &[(&str, &str)] = &[
 
 pub fn looks_like_install(dir: &Path) -> bool {
     find_file_nocase(dir, STANDARD_INI_ARCHIVE).is_some()
-}
-
-pub fn find_file_nocase(dir: &Path, name: &str) -> Option<PathBuf> {
-    std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(name))
-        .map(|e| e.path())
 }
 
 fn clean_path(raw: &str) -> Option<PathBuf> {
@@ -189,7 +184,7 @@ pub fn discover() -> Vec<Candidate> {
 
 /// The user data folder is `<Documents>\<UserDataLeafName>\`, as in GlobalData.cpp:1132-1146.
 pub fn user_data_dir() -> Option<PathBuf> {
-    let docs = win::documents_dir()?;
+    let docs = profile::Active::folder_provider().documents()?;
     let key = format!("{EA}\\Command and Conquer Generals Zero Hour");
     let default = "Command and Conquer Generals Zero Hour Data";
     let leaf = [Hive::CurrentUser, Hive::LocalMachine]

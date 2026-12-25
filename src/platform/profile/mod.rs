@@ -3,6 +3,8 @@
 
 mod root;
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
@@ -52,6 +54,9 @@ pub trait Profile {
     /// setup then offers beside Browse. `None` where the player installs the games with a Steam
     /// client or another store.
     const STEAM_CMD: Option<SteamCmd> = None;
+    /// The folders below the home folder where this system's Steam clients keep their files.
+    /// Detection searches them where no registry names Steam's folder.
+    const STEAM_CLIENT_FOLDERS: &'static [&'static str] = &[];
 
     fn anticheat_runtime() -> impl AntiCheatRuntime {
         NullAntiCheatRuntime
@@ -98,9 +103,11 @@ pub trait Profile {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub type Active = linux::Linux;
 #[cfg(target_os = "macos")]
 pub type Active = macos::Macos;
 #[cfg(windows)]
 pub type Active = windows::Windows;
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub type Active = Root;

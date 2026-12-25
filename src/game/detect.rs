@@ -7,13 +7,14 @@
 //! Generals (the original game) is found the same way from its own records
 //! ([`find_generals_candidates`]): the `EA Games\Generals` key, The First Decade's `gr_folder`,
 //! the folder beside Origin's or the EA app's Zero Hour, the sibling of a registered Zero Hour and
-//! the Steam libraries. A folder counts as Generals by [`GENERALS_VALIDATION_FILE`]. Steam's
-//! [`ZERO_HOUR_GENERALS_FOLDER`] inside Zero Hour comes last.
+//! the Steam libraries. A folder counts as Generals when it is Generals data
+//! ([`check_generals_data`]). Steam's [`ZERO_HOUR_GENERALS_FOLDER`] inside Zero Hour comes last.
 
 use crate::{
     game::paths::InstallPathStore,
     platform::{
         fsutil,
+        profile::{self, Profile},
         registry::{self, Hive, View},
     },
 };
@@ -128,7 +129,7 @@ pub enum GeneralsProblem {
 pub fn check_generals_data(folder: &Path, zero_hour: Option<&Path>) -> Result<(), GeneralsProblem> {
     if ZERO_HOUR_ARCHIVES
         .iter()
-        .any(|name| folder.join(name).exists())
+        .any(|name| fsutil::join_nocase(folder, name).exists())
     {
         return Err(GeneralsProblem::ZeroHourFiles);
     }
@@ -137,7 +138,7 @@ pub fn check_generals_data(folder: &Path, zero_hour: Option<&Path>) -> Result<()
     }
     match GENERALS_DATA_FILES
         .iter()
-        .find(|name| !folder.join(name).is_file())
+        .find(|name| !fsutil::join_nocase(folder, name).is_file())
     {
         Some(name) => Err(GeneralsProblem::Missing(name)),
         None => Ok(()),
@@ -177,6 +178,10 @@ pub trait Sources {
     fn registry_string(&self, hive: Hive, view: View, key: &str, value: &str) -> Option<String>;
     /// `%ProgramFiles(x86)%`.
     fn program_files_x86(&self) -> Option<PathBuf>;
+    /// Steam's own folders, on a system whose registry does not name them.
+    fn steam_client_folders(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
     /// The Start menu `Programs` folders, read only to label a folder and never as a folder source.
     fn start_menu_programs(&self) -> Vec<PathBuf> {
         Vec::new()
@@ -210,6 +215,19 @@ impl Sources for SystemSources<'_> {
 
     fn program_files_x86(&self) -> Option<PathBuf> {
         crate::game::paths::program_files_x86()
+    }
+
+    /// Resolves links, so `~/.steam/root` and the folder behind it count once, and drops the
+    /// folders that are not there.
+    fn steam_client_folders(&self) -> Vec<PathBuf> {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let Some(home) = home.filter(|home| home.is_absolute()) else {
+            return Vec::new();
+        };
+        profile::Active::STEAM_CLIENT_FOLDERS
+            .iter()
+            .filter_map(|folder| fs::canonicalize(home.join(folder)).ok())
+            .collect()
     }
 
     fn start_menu_programs(&self) -> Vec<PathBuf> {
@@ -330,9 +348,7 @@ fn steam_install_dir(library: &Path, app: &str) -> Option<String> {
             .build()
             .expect("static regex")
     });
-    let manifest = library
-        .join("steamapps")
-        .join(format!("appmanifest_{app}.acf"));
+    let manifest = steam_apps(library).join(format!("appmanifest_{app}.acf"));
     let text = String::from_utf8_lossy(&fs::read(manifest).ok()?).into_owned();
     let dir = regex.captures(&text)?["dir"].replace("\\\\", "\\");
     // A plain folder name only: never a path out of `common`.
@@ -340,10 +356,10 @@ fn steam_install_dir(library: &Path, app: &str) -> Option<String> {
 }
 
 fn steam_game_folders(library: &Path, configured: &str, app: &str) -> Vec<PathBuf> {
-    let common = library.join("steamapps").join("common");
+    let common = steam_apps(library).join("common");
     let mut folders = vec![common.join(configured)];
     if let Some(dir) = steam_install_dir(library, app)
-        && !dir.eq_ignore_ascii_case(configured)
+        && dir != configured
     {
         folders.push(common.join(dir));
     }
@@ -438,6 +454,12 @@ fn steam_roots(sources: &dyn Sources) -> Vec<PathBuf> {
     if let Some(program_files) = sources.program_files_x86() {
         raw.push(program_files.join("Steam").to_string_lossy().into_owned());
     }
+    raw.extend(
+        sources
+            .steam_client_folders()
+            .iter()
+            .map(|folder| folder.to_string_lossy().into_owned()),
+    );
     let mut roots: Vec<PathBuf> = Vec::new();
     for value in raw {
         if let Some(root) = normalize_directory(&value)
@@ -449,9 +471,15 @@ fn steam_roots(sources: &dyn Sources) -> Vec<PathBuf> {
     roots
 }
 
+/// The `steamapps` folder of `library`. Where case matters, Steam also accepts it spelled otherwise,
+/// as older installs do with `SteamApps`.
+fn steam_apps(library: &Path) -> PathBuf {
+    fsutil::join_nocase(library, "steamapps")
+}
+
 fn steam_library_roots(steam_root: &Path) -> Vec<PathBuf> {
     let mut roots = vec![steam_root.to_path_buf()];
-    let vdf = steam_root.join("steamapps").join("libraryfolders.vdf");
+    let vdf = steam_apps(steam_root).join("libraryfolders.vdf");
     if let Ok(contents) = fs::read(&vdf) {
         let text = String::from_utf8_lossy(&contents);
         for path in parse_library_paths(&text) {
@@ -468,16 +496,11 @@ fn same_path(a: &Path, b: &Path) -> bool {
         .eq_ignore_ascii_case(&b.to_string_lossy())
 }
 
-fn normalize_relative(path: &str) -> String {
-    path.replace('/', "\\")
-}
-
 pub fn find_candidates(
     sources: &dyn Sources,
     required: &str,
     steam_game_directory: &str,
 ) -> Vec<Candidate> {
-    let required = normalize_relative(required);
     let mut raw: Vec<(String, Origin)> = Vec::new();
     if let Some(base) = sources.base_dir() {
         raw.push((base.to_string_lossy().into_owned(), Origin::AppFolder));
@@ -504,7 +527,7 @@ pub fn find_candidates(
 
     let mut found = collect(
         raw,
-        &|folder| folder.join(&required).is_file(),
+        &|folder| has_game_installation(folder, required),
         Game::ZeroHour,
     );
     label_ea_folders(sources, &mut found);
@@ -528,10 +551,12 @@ fn collect(
         if seen_raw.contains(&key) {
             continue;
         }
-        seen_raw.push(key);
         let Some(directory) = normalize_directory(&value) else {
             continue;
         };
+        // Only a path that exists counts as seen: where case matters, another spelling of a
+        // missing one may be the real folder.
+        seen_raw.push(key);
         if !usable(&directory) {
             continue;
         }
@@ -575,7 +600,7 @@ pub fn find_generals_candidates(
                     Origin::Steam,
                 ));
             }
-            let common = library.join("steamapps").join("common");
+            let common = steam_apps(&library).join("common");
             for name in GENERALS_FOLDERS {
                 for path in [
                     common.join(name),
@@ -646,14 +671,9 @@ pub const ZERO_HOUR_VALIDATION_FILE: &str = "W3DZH.big";
 
 /// Each archive must be a plain, non-empty file, not a link.
 pub fn game_of_folder(directory: &Path) -> Option<Game> {
-    let plain = |name: &str| {
-        let path = directory.join(name);
-        fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() > 0)
-            && !fsutil::is_reparse_point(&path).unwrap_or(true)
-    };
-    if plain(ZERO_HOUR_VALIDATION_FILE) {
+    if has_plain_file(directory, ZERO_HOUR_VALIDATION_FILE) {
         Some(Game::ZeroHour)
-    } else if plain(GENERALS_VALIDATION_FILE) {
+    } else if has_plain_file(directory, GENERALS_VALIDATION_FILE) {
         Some(Game::Generals)
     } else {
         None
@@ -668,7 +688,7 @@ pub fn machine_game_folders(sources: &dyn Sources) -> Vec<Candidate> {
     let machine = MachineOnly(sources);
     let mut found = collect(
         game_registry_candidates(&machine),
-        &|folder| folder.join(ZERO_HOUR_VALIDATION_FILE).is_file(),
+        &|folder| has_game_installation(folder, ZERO_HOUR_VALIDATION_FILE),
         Game::ZeroHour,
     );
     found.extend(collect(
@@ -735,7 +755,7 @@ pub fn find(sources: &dyn Sources, required: &str, steam_game_directory: &str) -
 }
 
 pub fn has_game_installation(directory: &Path, required: &str) -> bool {
-    directory.join(normalize_relative(required)).is_file()
+    fsutil::join_nocase(directory, required).is_file()
 }
 
 pub fn persist_if_valid(
@@ -785,7 +805,7 @@ fn is_plain_name(name: &str) -> bool {
 }
 
 /// Returns the full path without a trailing separator.
-/// Only the metadata of the folder is read.
+/// No file's contents are read.
 pub fn validate_setup_directory(value: &str) -> Result<PathBuf, DirectoryError> {
     validate_directory(value, &ZERO_HOUR_SETUP_FILES)
 }
@@ -840,6 +860,13 @@ fn real_directory(full: &Path) -> Result<PathBuf, DirectoryError> {
     }
 }
 
+/// `name` in `folder`, spelled in any case, is a plain, non-empty file, not a link.
+fn has_plain_file(folder: &Path, name: &str) -> bool {
+    let path = fsutil::join_nocase(folder, name);
+    fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() > 0)
+        && !fsutil::is_reparse_point(&path).unwrap_or(true)
+}
+
 fn validate_directory(value: &str, files: &[&str]) -> Result<PathBuf, DirectoryError> {
     if value.trim().is_empty() {
         return Err(DirectoryError::Required);
@@ -856,12 +883,8 @@ fn validate_directory(value: &str, files: &[&str]) -> Result<PathBuf, DirectoryE
     if fsutil::is_drive_root(&full) {
         return Err(DirectoryError::DriveRoot);
     }
-    for file in files {
-        let path = full.join(file);
-        let usable = fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() > 0);
-        if !usable || fsutil::is_reparse_point(&path).unwrap_or(true) {
-            return Err(DirectoryError::MissingGameFiles);
-        }
+    if !files.iter().all(|file| has_plain_file(&full, file)) {
+        return Err(DirectoryError::MissingGameFiles);
     }
     Ok(full)
 }
@@ -878,6 +901,7 @@ mod tests {
         cwd: Option<PathBuf>,
         saved: Option<String>,
         program_files: Option<PathBuf>,
+        steam_folders: Vec<PathBuf>,
         registry: HashMap<(Hive, View, String, String), String>,
         start_menu: Vec<PathBuf>,
     }
@@ -914,6 +938,9 @@ mod tests {
         }
         fn program_files_x86(&self) -> Option<PathBuf> {
             self.program_files.clone()
+        }
+        fn steam_client_folders(&self) -> Vec<PathBuf> {
+            self.steam_folders.clone()
         }
         fn start_menu_programs(&self) -> Vec<PathBuf> {
             self.start_menu.clone()
@@ -1218,6 +1245,23 @@ mod tests {
         );
     }
 
+    /// Steam ships `maps.big`, and the client matches names without case on every system.
+    #[test]
+    fn retail_files_are_matched_without_case() {
+        let tmp = tempfile::tempdir().unwrap();
+        let generals = generals_dir(tmp.path(), "Generals");
+        fs::rename(generals.join("Maps.big"), generals.join("maps.big")).unwrap();
+        assert_eq!(
+            validate_generals_directory(&generals.to_string_lossy()),
+            Ok(generals.clone())
+        );
+        fs::write(generals.join("inizh.big"), "x").unwrap();
+        assert_eq!(
+            check_generals_data(&generals, None),
+            Err(GeneralsProblem::ZeroHourFiles)
+        );
+    }
+
     #[test]
     fn steam_zh_generals_is_found_after_any_real_generals() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1443,7 +1487,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let game = game_dir(
             tmp.path(),
-            r"Other Library\SteamApps\common\Zero Hour renamed",
+            "Other Library/SteamApps/common/Zero Hour renamed",
         );
         let mut fake = Fake::default();
         fake.reg(
@@ -1463,7 +1507,7 @@ mod tests {
     fn the_steam_app_manifest_names_the_zero_hour_folder() {
         let tmp = tempfile::tempdir().unwrap();
         let steam = tmp.path().join("Steam");
-        let game = game_dir(&steam, r"steamapps\common\ZH Renamed");
+        let game = game_dir(&steam, "steamapps/common/ZH Renamed");
         let manifest = steam.join("steamapps").join("appmanifest_2732960.acf");
         fs::write(
             &manifest,
@@ -1682,6 +1726,34 @@ mod tests {
         assert_eq!(found[0].origin, Origin::Steam);
     }
 
+    #[test]
+    fn the_steam_client_folders_are_searched() {
+        let tmp = tempfile::tempdir().unwrap();
+        let steam = tmp.path().join("Steam");
+        fs::create_dir_all(steam.join("steamapps")).unwrap();
+        let library = tmp.path().join("Games Library");
+        let zero_hour = game_dir(&library, &format!("steamapps/common/{STEAM_DIR}"));
+        let generals = generals_dir(&library, "steamapps/common/Command and Conquer Generals");
+        fs::write(
+            steam.join("steamapps").join("libraryfolders.vdf"),
+            format!(
+                "\"path\"\t\"{}\"",
+                library.to_string_lossy().replace('\\', "\\\\")
+            ),
+        )
+        .unwrap();
+        let fake = Fake {
+            steam_folders: vec![steam],
+            ..Default::default()
+        };
+        let found = find_candidates(&fake, "W3DZH.big", STEAM_DIR);
+        assert_eq!(paths(&found), [zero_hour]);
+        assert_eq!(origins(&found), [Origin::Steam]);
+        let found = find_generals_candidates(&fake, STEAM_DIR);
+        assert_eq!(paths(&found), [generals]);
+        assert_eq!(origins(&found), [Origin::Steam]);
+    }
+
     /// The machine-wide Steam key is read in both registry views by name, so a 32-bit launcher
     /// (whose default view is the redirected one) finds a 32-bit or a 64-bit Steam alike.
     #[test]
@@ -1827,7 +1899,8 @@ mod tests {
     fn setup_validation_accepts_a_complete_install() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = game_dir(tmp.path(), "ZH");
-        let validated = validate_setup_directory(&format!("{}\\", dir.display())).unwrap();
+        let with_separator = format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR);
+        let validated = validate_setup_directory(&with_separator).unwrap();
         assert_eq!(validated, dir);
     }
 
@@ -1846,8 +1919,9 @@ mod tests {
             validate_setup_directory(r"\\server\share"),
             Err(DirectoryError::NotLocalAbsolute)
         );
+        let doubled_root = format!("{}{}", drive_root().display(), std::path::MAIN_SEPARATOR);
         assert_eq!(
-            validate_setup_directory(r"C:\\"),
+            validate_setup_directory(&doubled_root),
             Err(DirectoryError::DriveRoot)
         );
         let missing = tmp.path().join("nope");

@@ -10,9 +10,10 @@ use genonline_launcher::{
     game::{
         client_folder,
         detect::{self, SystemSources},
+        paths::InstallPathStore,
     },
     launcher::app_state,
-    platform::{log, registry},
+    platform::log,
     settings, text, tr,
 };
 use slint::{ComponentHandle, SharedString};
@@ -195,43 +196,23 @@ pub(super) fn save_user_data_folder(s: &Shared) {
     }
 }
 
-/// Detection as the setup Games step runs it, without the saved install path, so it never
-/// returns the folder that is stored now.
-struct WithoutSaved<'a>(SystemSources<'a>);
+/// No saved install path, so detection never returns the folder that is stored now.
+struct NoSavedPath;
 
-impl detect::Sources for WithoutSaved<'_> {
-    fn base_dir(&self) -> Option<PathBuf> {
-        detect::Sources::base_dir(&self.0)
-    }
-    fn current_dir(&self) -> Option<PathBuf> {
-        detect::Sources::current_dir(&self.0)
-    }
-    fn saved_install_path(&self) -> Option<String> {
+impl InstallPathStore for NoSavedPath {
+    fn get(&self) -> Option<String> {
         None
     }
-    fn registry_string(
-        &self,
-        hive: registry::Hive,
-        view: registry::View,
-        key: &str,
-        value: &str,
-    ) -> Option<String> {
-        detect::Sources::registry_string(&self.0, hive, view, key, value)
-    }
-    fn program_files_x86(&self) -> Option<PathBuf> {
-        detect::Sources::program_files_x86(&self.0)
-    }
-    fn start_menu_programs(&self) -> Vec<PathBuf> {
-        detect::Sources::start_menu_programs(&self.0)
+    fn set(&self, _path: &str) -> std::io::Result<()> {
+        Ok(())
     }
 }
 
 /// The first detected folder of `game` that passes the setup validation.
 fn detected_folder(s: &Shared, game: app_state::Game) -> Option<PathBuf> {
-    let store = s.paths.install_store();
-    let sources = WithoutSaved(SystemSources {
-        store: store.as_ref(),
-    });
+    let sources = SystemSources {
+        store: &NoSavedPath,
+    };
     let info = &s.updater.installation_discovery;
     let found = match game {
         app_state::Game::ZeroHour => {
