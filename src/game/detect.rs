@@ -348,9 +348,7 @@ fn steam_install_dir(library: &Path, app: &str) -> Option<String> {
             .build()
             .expect("static regex")
     });
-    let manifest = library
-        .join("steamapps")
-        .join(format!("appmanifest_{app}.acf"));
+    let manifest = steam_apps(library).join(format!("appmanifest_{app}.acf"));
     let text = String::from_utf8_lossy(&fs::read(manifest).ok()?).into_owned();
     let dir = regex.captures(&text)?["dir"].replace("\\\\", "\\");
     // A plain folder name only: never a path out of `common`.
@@ -358,10 +356,10 @@ fn steam_install_dir(library: &Path, app: &str) -> Option<String> {
 }
 
 fn steam_game_folders(library: &Path, configured: &str, app: &str) -> Vec<PathBuf> {
-    let common = library.join("steamapps").join("common");
+    let common = steam_apps(library).join("common");
     let mut folders = vec![common.join(configured)];
     if let Some(dir) = steam_install_dir(library, app)
-        && !dir.eq_ignore_ascii_case(configured)
+        && dir != configured
     {
         folders.push(common.join(dir));
     }
@@ -473,9 +471,15 @@ fn steam_roots(sources: &dyn Sources) -> Vec<PathBuf> {
     roots
 }
 
+/// The `steamapps` folder of `library`. Where case matters, Steam also accepts it spelled otherwise,
+/// as older installs do with `SteamApps`.
+fn steam_apps(library: &Path) -> PathBuf {
+    fsutil::join_nocase(library, "steamapps")
+}
+
 fn steam_library_roots(steam_root: &Path) -> Vec<PathBuf> {
     let mut roots = vec![steam_root.to_path_buf()];
-    let vdf = steam_root.join("steamapps").join("libraryfolders.vdf");
+    let vdf = steam_apps(steam_root).join("libraryfolders.vdf");
     if let Ok(contents) = fs::read(&vdf) {
         let text = String::from_utf8_lossy(&contents);
         for path in parse_library_paths(&text) {
@@ -547,10 +551,12 @@ fn collect(
         if seen_raw.contains(&key) {
             continue;
         }
-        seen_raw.push(key);
         let Some(directory) = normalize_directory(&value) else {
             continue;
         };
+        // Only a path that exists counts as seen: where case matters, another spelling of a
+        // missing one may be the real folder.
+        seen_raw.push(key);
         if !usable(&directory) {
             continue;
         }
@@ -594,7 +600,7 @@ pub fn find_generals_candidates(
                     Origin::Steam,
                 ));
             }
-            let common = library.join("steamapps").join("common");
+            let common = steam_apps(&library).join("common");
             for name in GENERALS_FOLDERS {
                 for path in [
                     common.join(name),
