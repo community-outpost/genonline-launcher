@@ -1443,7 +1443,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let game = game_dir(
             tmp.path(),
-            r"Other Library\SteamApps\common\Zero Hour renamed",
+            "Other Library/SteamApps/common/Zero Hour renamed",
         );
         let mut fake = Fake::default();
         fake.reg(
@@ -1463,7 +1463,7 @@ mod tests {
     fn the_steam_app_manifest_names_the_zero_hour_folder() {
         let tmp = tempfile::tempdir().unwrap();
         let steam = tmp.path().join("Steam");
-        let game = game_dir(&steam, r"steamapps\common\ZH Renamed");
+        let game = game_dir(&steam, "steamapps/common/ZH Renamed");
         let manifest = steam.join("steamapps").join("appmanifest_2732960.acf");
         fs::write(
             &manifest,
@@ -1827,7 +1827,8 @@ mod tests {
     fn setup_validation_accepts_a_complete_install() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = game_dir(tmp.path(), "ZH");
-        let validated = validate_setup_directory(&format!("{}\\", dir.display())).unwrap();
+        let with_separator = format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR);
+        let validated = validate_setup_directory(&with_separator).unwrap();
         assert_eq!(validated, dir);
     }
 
@@ -1846,8 +1847,9 @@ mod tests {
             validate_setup_directory(r"\\server\share"),
             Err(DirectoryError::NotLocalAbsolute)
         );
+        let doubled_root = format!("{}{}", drive_root().display(), std::path::MAIN_SEPARATOR);
         assert_eq!(
-            validate_setup_directory(r"C:\\"),
+            validate_setup_directory(&doubled_root),
             Err(DirectoryError::DriveRoot)
         );
         let missing = tmp.path().join("nope");
