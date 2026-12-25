@@ -3,6 +3,8 @@
 
 mod root;
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
@@ -98,9 +100,11 @@ pub trait Profile {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub type Active = linux::Linux;
 #[cfg(target_os = "macos")]
 pub type Active = macos::Macos;
 #[cfg(windows)]
 pub type Active = windows::Windows;
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub type Active = Root;
