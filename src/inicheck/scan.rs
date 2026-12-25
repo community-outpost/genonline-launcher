@@ -12,6 +12,7 @@ use crate::inicheck::exclude::ExcludeList;
 use crate::inicheck::install::{self, GeneralsOnlineInfo};
 use crate::inicheck::known_good::Reference;
 use crate::inicheck::paths::{base_name, ends_with_nocase, normalize_key, relative, walk_files};
+use crate::platform::fsutil::find_file_nocase;
 
 /// How the Generals fallback folder (the Zero Hour engine loads its archives) is chosen.
 #[derive(Debug, Clone, Default)]
@@ -147,7 +148,7 @@ pub(crate) fn generals_folder_rejection(folder: &Path, zero_hour: &Path) -> Opti
     if zh.starts_with(&format!("{candidate}\\")) {
         return Some("contains the Zero Hour folder");
     }
-    let has = |name: &str| install::find_file_nocase(folder, name).is_some_and(|p| p.is_file());
+    let has = |name: &str| find_file_nocase(folder, name).is_some_and(|p| p.is_file());
     if has("INIZH.big") || has("W3DZH.big") {
         return Some("contains Zero Hour archives");
     }
@@ -176,8 +177,7 @@ fn loose_source(
     let mut dups = Vec::new();
     let mut ro = Vec::new();
     let mut seen: BTreeMap<String, PathBuf> = BTreeMap::new();
-    let ini_root = crate::inicheck::install::find_file_nocase(game_dir, "Data")
-        .and_then(|d| crate::inicheck::install::find_file_nocase(&d, "INI"));
+    let ini_root = find_file_nocase(game_dir, "Data").and_then(|d| find_file_nocase(&d, "INI"));
     if let Some(root) = ini_root {
         for p in walk_files(&root, "ini") {
             let rel = relative(game_dir, &p);
@@ -371,7 +371,7 @@ fn scan_with_user_data(
     // The new client takes the first folder that holds the whole Generals data: its own
     // `ZH_Generals`, the one in settings, the registry's, then Steam's (`GeneralsFolderOrder`).
     let generals_root = if client && game == Reference::ZeroHour {
-        let own = install::find_file_nocase(&game_dir, "ZH_Generals")
+        let own = find_file_nocase(&game_dir, "ZH_Generals")
             .unwrap_or_else(|| game_dir.join("ZH_Generals"));
         let steam = matches!(options.fallback, Fallback::Auto)
             .then(install::generals_steam_folder_for_zh)

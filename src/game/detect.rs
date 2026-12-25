@@ -7,8 +7,8 @@
 //! Generals (the original game) is found the same way from its own records
 //! ([`find_generals_candidates`]): the `EA Games\Generals` key, The First Decade's `gr_folder`,
 //! the folder beside Origin's or the EA app's Zero Hour, the sibling of a registered Zero Hour and
-//! the Steam libraries. A folder counts as Generals by [`GENERALS_VALIDATION_FILE`]. Steam's
-//! [`ZERO_HOUR_GENERALS_FOLDER`] inside Zero Hour comes last.
+//! the Steam libraries. A folder counts as Generals when it is Generals data
+//! ([`check_generals_data`]). Steam's [`ZERO_HOUR_GENERALS_FOLDER`] inside Zero Hour comes last.
 
 use crate::{
     game::paths::InstallPathStore,
@@ -128,7 +128,7 @@ pub enum GeneralsProblem {
 pub fn check_generals_data(folder: &Path, zero_hour: Option<&Path>) -> Result<(), GeneralsProblem> {
     if ZERO_HOUR_ARCHIVES
         .iter()
-        .any(|name| folder.join(name).exists())
+        .any(|name| fsutil::join_nocase(folder, name).exists())
     {
         return Err(GeneralsProblem::ZeroHourFiles);
     }
@@ -137,7 +137,7 @@ pub fn check_generals_data(folder: &Path, zero_hour: Option<&Path>) -> Result<()
     }
     match GENERALS_DATA_FILES
         .iter()
-        .find(|name| !folder.join(name).is_file())
+        .find(|name| !fsutil::join_nocase(folder, name).is_file())
     {
         Some(name) => Err(GeneralsProblem::Missing(name)),
         None => Ok(()),
@@ -468,16 +468,11 @@ fn same_path(a: &Path, b: &Path) -> bool {
         .eq_ignore_ascii_case(&b.to_string_lossy())
 }
 
-fn normalize_relative(path: &str) -> String {
-    path.replace('/', "\\")
-}
-
 pub fn find_candidates(
     sources: &dyn Sources,
     required: &str,
     steam_game_directory: &str,
 ) -> Vec<Candidate> {
-    let required = normalize_relative(required);
     let mut raw: Vec<(String, Origin)> = Vec::new();
     if let Some(base) = sources.base_dir() {
         raw.push((base.to_string_lossy().into_owned(), Origin::AppFolder));
@@ -504,7 +499,7 @@ pub fn find_candidates(
 
     let mut found = collect(
         raw,
-        &|folder| folder.join(&required).is_file(),
+        &|folder| has_game_installation(folder, required),
         Game::ZeroHour,
     );
     label_ea_folders(sources, &mut found);
@@ -646,14 +641,9 @@ pub const ZERO_HOUR_VALIDATION_FILE: &str = "W3DZH.big";
 
 /// Each archive must be a plain, non-empty file, not a link.
 pub fn game_of_folder(directory: &Path) -> Option<Game> {
-    let plain = |name: &str| {
-        let path = directory.join(name);
-        fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() > 0)
-            && !fsutil::is_reparse_point(&path).unwrap_or(true)
-    };
-    if plain(ZERO_HOUR_VALIDATION_FILE) {
+    if has_plain_file(directory, ZERO_HOUR_VALIDATION_FILE) {
         Some(Game::ZeroHour)
-    } else if plain(GENERALS_VALIDATION_FILE) {
+    } else if has_plain_file(directory, GENERALS_VALIDATION_FILE) {
         Some(Game::Generals)
     } else {
         None
@@ -668,7 +658,7 @@ pub fn machine_game_folders(sources: &dyn Sources) -> Vec<Candidate> {
     let machine = MachineOnly(sources);
     let mut found = collect(
         game_registry_candidates(&machine),
-        &|folder| folder.join(ZERO_HOUR_VALIDATION_FILE).is_file(),
+        &|folder| has_game_installation(folder, ZERO_HOUR_VALIDATION_FILE),
         Game::ZeroHour,
     );
     found.extend(collect(
@@ -735,7 +725,7 @@ pub fn find(sources: &dyn Sources, required: &str, steam_game_directory: &str) -
 }
 
 pub fn has_game_installation(directory: &Path, required: &str) -> bool {
-    directory.join(normalize_relative(required)).is_file()
+    fsutil::join_nocase(directory, required).is_file()
 }
 
 pub fn persist_if_valid(
@@ -785,7 +775,7 @@ fn is_plain_name(name: &str) -> bool {
 }
 
 /// Returns the full path without a trailing separator.
-/// Only the metadata of the folder is read.
+/// No file's contents are read.
 pub fn validate_setup_directory(value: &str) -> Result<PathBuf, DirectoryError> {
     validate_directory(value, &ZERO_HOUR_SETUP_FILES)
 }
@@ -840,6 +830,13 @@ fn real_directory(full: &Path) -> Result<PathBuf, DirectoryError> {
     }
 }
 
+/// `name` in `folder`, spelled in any case, is a plain, non-empty file, not a link.
+fn has_plain_file(folder: &Path, name: &str) -> bool {
+    let path = fsutil::join_nocase(folder, name);
+    fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() > 0)
+        && !fsutil::is_reparse_point(&path).unwrap_or(true)
+}
+
 fn validate_directory(value: &str, files: &[&str]) -> Result<PathBuf, DirectoryError> {
     if value.trim().is_empty() {
         return Err(DirectoryError::Required);
@@ -856,12 +853,8 @@ fn validate_directory(value: &str, files: &[&str]) -> Result<PathBuf, DirectoryE
     if fsutil::is_drive_root(&full) {
         return Err(DirectoryError::DriveRoot);
     }
-    for file in files {
-        let path = full.join(file);
-        let usable = fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() > 0);
-        if !usable || fsutil::is_reparse_point(&path).unwrap_or(true) {
-            return Err(DirectoryError::MissingGameFiles);
-        }
+    if !files.iter().all(|file| has_plain_file(&full, file)) {
+        return Err(DirectoryError::MissingGameFiles);
     }
     Ok(full)
 }
@@ -1215,6 +1208,23 @@ mod tests {
             Err(DirectoryError::NotGenerals(GeneralsProblem::Missing(
                 "Maps.big"
             )))
+        );
+    }
+
+    /// Steam ships `maps.big`, and the client matches names without case on every system.
+    #[test]
+    fn retail_files_are_matched_without_case() {
+        let tmp = tempfile::tempdir().unwrap();
+        let generals = generals_dir(tmp.path(), "Generals");
+        fs::rename(generals.join("Maps.big"), generals.join("maps.big")).unwrap();
+        assert_eq!(
+            validate_generals_directory(&generals.to_string_lossy()),
+            Ok(generals.clone())
+        );
+        fs::write(generals.join("inizh.big"), "x").unwrap();
+        assert_eq!(
+            check_generals_data(&generals, None),
+            Err(GeneralsProblem::ZeroHourFiles)
         );
     }
 
