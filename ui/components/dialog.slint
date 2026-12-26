@@ -95,13 +95,8 @@ export component DialogButton inherits Rectangle {
     accessible-label: root.text;
     accessible-action-default => { root.clicked(); }
 
-    if root.primary: Rectangle {
-        border-radius: 4px;
-        background: Theme.bronze;
-    }
     Rectangle {
         y: root.primary && touch.pressed ? 1px : 0px;
-        height: root.primary ? parent.height - (touch.pressed ? 2px : 3px) : parent.height;
         border-radius: 4px;
         background: root.primary ? (root.lit ? Theme.sand : Theme.tan) : (root.lit ? Theme.tan-10 : transparent);
         border-width: root.primary ? 0px : 1.5px;
