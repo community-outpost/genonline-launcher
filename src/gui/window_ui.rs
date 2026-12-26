@@ -354,6 +354,11 @@ fn follow_screen_scale(ui: &App, focused: impl Fn() + 'static) {
         forward_to_file_drop(window, event);
         match event {
             winit::event::WindowEvent::Focused(true) => {
+                // Wayland and X11 do not say that a minimised window is back: Slint's flag would
+                // stay set, the next Minimise would change nothing and the animations would stay
+                // paused.
+                #[cfg(not(windows))]
+                window.set_minimized(false);
                 FOCUSED.with(|f| f.set(true));
                 focused();
             }
