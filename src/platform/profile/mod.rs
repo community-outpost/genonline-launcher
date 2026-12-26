@@ -3,6 +3,8 @@
 
 mod root;
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
@@ -16,6 +18,7 @@ use crate::platform::{
     client_feed::ClientFeed,
     client_runtime::{ClientRuntime, NullClientRuntime},
     default_window::DefaultWindow,
+    desktop_entry::{DesktopEntry, NullDesktopEntry},
     display::{Display, NullDisplay},
     execute_permission::{ExecutePermission, NullExecutePermission},
     exemeta::{ExeMeta, NullExeMeta},
@@ -65,6 +68,10 @@ pub trait Profile {
         NullClientRuntime
     }
 
+    fn desktop_entry() -> impl DesktopEntry {
+        NullDesktopEntry
+    }
+
     fn display() -> impl Display {
         NullDisplay
     }
@@ -98,9 +105,11 @@ pub trait Profile {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub type Active = linux::Linux;
 #[cfg(target_os = "macos")]
 pub type Active = macos::Macos;
 #[cfg(windows)]
 pub type Active = windows::Windows;
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub type Active = Root;
