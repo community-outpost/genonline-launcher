@@ -20,6 +20,7 @@ use genonline_launcher::{
     },
     online::{api::StatsClient, crash_report},
     platform::{
+        desktop_entry::DesktopEntry,
         dll_search, log,
         profile::{self, Profile},
         unelevated,
@@ -191,6 +192,25 @@ fn start_facts(paths: &AppPaths, running: &Path) -> role::Facts {
     )
 }
 
+/// Keeps the launcher's app menu entry, which gives a Linux window its icon and name. The menu
+/// lists it once setup is completed, and a setup closed before that leaves none.
+fn update_desktop_entry(paths: &AppPaths, running: &Path, closing: bool) {
+    // A `--data-dir` sandbox never touches the real machine.
+    if paths.override_root().is_some() {
+        return;
+    }
+    let entry = profile::Active::desktop_entry();
+    let completed = app_state::setup_completed(paths);
+    let result = if closing && !completed {
+        entry.remove()
+    } else {
+        entry.write(running, completed)
+    };
+    if let Err(error) = result {
+        log::error("Startup", "Could not update the app menu entry", &error);
+    }
+}
+
 fn run() -> Result<(), String> {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let cli = parse_cli(args.clone())?;
@@ -199,7 +219,8 @@ fn run() -> Result<(), String> {
         None => AppPaths::system(),
     };
     // Nothing lands in LocalAppData before the player confirms Install: the log stays in memory
-    // and the instance record waits until `confirm_local_data`.
+    // and the instance record waits until `confirm_local_data`. The one exception is the app menu
+    // entry, which Linux keeps below the same folder and `update_desktop_entry` writes at once.
     install_panic_hook(&paths);
     // What an older launcher or its helper left at the top of the data root is read from `run\`.
     paths.move_run_files();
@@ -303,6 +324,8 @@ fn run() -> Result<(), String> {
     window_ui::apply_ui_scale();
     window_ui::restore_place(paths.launcher_json());
     select_software_renderer()?;
+    // Before the window opens, so the desktop finds the entry for it.
+    update_desktop_entry(&paths, &running, false);
     let ui = App::new().map_err(|e| e.to_string())?;
     let (zero_hour_art, generals_art) = pick_backgrounds(clock_seed());
     ui.set_zero_hour_art(zero_hour_art);
@@ -492,6 +515,7 @@ fn run() -> Result<(), String> {
     prefs_ui::wire(&ui, &state);
     prefs_ui::wire_reconcile(&ui, &state);
     let result = ui.run().map_err(|e| e.to_string());
+    update_desktop_entry(&state.borrow().paths, &running, true);
     // Do not wait for a slow request or setup check on exit.
     runtime.shutdown_background();
     result
