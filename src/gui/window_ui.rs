@@ -370,6 +370,31 @@ fn follow_screen_scale(ui: &App, focused: impl Fn() + 'static) {
                 autoscroll(&ui, *state == winit::event::ElementState::Pressed);
                 return EventResult::PreventDefault;
             }
+            // Any other button event reaches Slint, which then has the button right again. After a
+            // hand-over with no pointer leave (macOS may send none), the old press is dropped
+            // first, or this press would go to the drag area or edge.
+            winit::event::WindowEvent::MouseInput { state, .. } => {
+                if HANDED_OVER.with(|handed| handed.replace(false))
+                    && *state == winit::event::ElementState::Pressed
+                {
+                    window.dispatch_event(slint::platform::WindowEvent::PointerExited);
+                }
+            }
+            // The system takes the pointer as a move or resize starts, so this drops the press.
+            // Slint's backend still takes the button for held and ignores later leaves too, so
+            // those are passed on as well, or a highlight would stay.
+            winit::event::WindowEvent::CursorLeft { .. }
+                if HANDED_OVER.with(std::cell::Cell::get) =>
+            {
+                // Queued, to come after the pointer move Slint's backend may still hold back.
+                let _ = weak.upgrade_in_event_loop(|ui| {
+                    // Not once a button event has arrived: this would drop its press.
+                    if HANDED_OVER.with(std::cell::Cell::get) {
+                        ui.window()
+                            .dispatch_event(slint::platform::WindowEvent::PointerExited);
+                    }
+                });
+            }
             winit::event::WindowEvent::CursorMoved { position, .. } => {
                 let cursor = position.to_logical::<f32>(f64::from(window.scale_factor()));
                 CURSOR.with(|c| c.set((cursor.x, cursor.y)));
@@ -666,6 +691,10 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
     /// The pointer in the window, in logical px: where a middle button press starts autoscroll.
     static CURSOR: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0.0, 0.0)) };
+    /// The system took the pointer to move or resize the window and may have kept the button
+    /// release. Slint then still holds the press, gives the drag area or edge every later click
+    /// and ignores the pointer leaving, until the next button event. Never set on Windows.
+    static HANDED_OVER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Whether the continuous decoration (the radar sweep, the pings) moves: only while the window is
@@ -771,6 +800,8 @@ fn hand_over_pointer(
         FOLLOWER.with(|f| f.borrow_mut().begin_drag());
         move_frames::start(ui);
     }
+    #[cfg(not(windows))]
+    HANDED_OVER.with(|handed| handed.set(true));
     let result = ui.window().with_winit_window(start);
     if let Some(Err(error)) = result {
         log::warning("Window", &format!("Could not {action} the window: {error}"));
