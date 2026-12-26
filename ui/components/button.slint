@@ -2,7 +2,7 @@ import { Theme } from "../theme.slint";
 import { Icon } from "icon.slint";
 import { IconLabel } from "iconlabel.slint";
 
-// The kind is `primary` (tan with bronze bevel), `outline` or `ghost` (tan link with arrow).
+// The kind is `primary` (solid tan), `outline` or `ghost` (tan link with arrow).
 export component GoButton inherits Rectangle {
     in property <string> text;
     in property <string> kind: "primary";
@@ -26,14 +26,9 @@ export component GoButton inherits Rectangle {
     accessible-enabled: root.enabled;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
 
-    if root.primary: Rectangle {
-        border-radius: 4px;
-        background: Theme.bronze;
-    }
     face := Rectangle {
         y: root.primary && touch.pressed && root.enabled ? 1px : 0px;
         width: parent.width;
-        height: root.primary ? parent.height - (touch.pressed && root.enabled ? 2px : 3px) : parent.height;
         border-radius: 4px;
         background: root.primary ? (root.lit ? Theme.sand : Theme.tan)
             : root.ghost ? transparent
