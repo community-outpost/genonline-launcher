@@ -757,6 +757,26 @@ fn follow_animation_setting(ui: &App) {
     });
 }
 
+/// Hands the pointer to the system, which moves or resizes the window with it until the button is
+/// released. `action` names that in the log when the system refuses.
+fn hand_over_pointer(
+    ui: &App,
+    action: &str,
+    start: impl FnOnce(&winit::window::Window) -> Result<(), winit::error::ExternalError>,
+) {
+    // Windows does it in its own modal loop until the button is released, and the timer keeps the
+    // animations and the rendering going meanwhile, and ends the drag.
+    #[cfg(windows)]
+    {
+        FOLLOWER.with(|f| f.borrow_mut().begin_drag());
+        move_frames::start(ui);
+    }
+    let result = ui.window().with_winit_window(start);
+    if let Some(Err(error)) = result {
+        log::warning("Window", &format!("Could not {action} the window: {error}"));
+    }
+}
+
 /// Wires the window chrome: `focused` runs when the window gets the focus, and `files` takes the
 /// files dragged onto it.
 /// `tasks` reads the tasks that run now, `stop_tasks` records them for the next launcher
@@ -783,21 +803,9 @@ pub fn wire(
     let weak = ui.as_weak();
     chrome.on_drag(move || {
         let Some(ui) = weak.upgrade() else { return };
-        // Windows moves the window in its own modal loop until the button is released, and the timer
-        // keeps the animations and the rendering going meanwhile, and ends the drag.
-        #[cfg(windows)]
-        {
-            FOLLOWER.with(|f| f.borrow_mut().begin_drag());
-            move_frames::start(&ui);
-        }
-        let result = ui.window().with_winit_window(|w| w.drag_window());
-        if let Some(Err(error)) = result {
-            log::warning("Window", &format!("Could not move the window: {error}"));
-        }
+        hand_over_pointer(&ui, "move", |w| w.drag_window());
     });
 
-    // An edge drag resizes in Windows' own modal loop, which the move timer draws through as it
-    // does a move; the place is saved when the button is up.
     let weak = ui.as_weak();
     chrome.on_resize(move |edge| {
         use winit::window::ResizeDirection as To;
@@ -812,15 +820,7 @@ pub fn wire(
             "se" => To::SouthEast,
             _ => To::SouthWest,
         };
-        #[cfg(windows)]
-        {
-            FOLLOWER.with(|f| f.borrow_mut().begin_drag());
-            move_frames::start(&ui);
-        }
-        let result = ui.window().with_winit_window(|w| w.drag_resize_window(to));
-        if let Some(Err(error)) = result {
-            log::warning("Window", &format!("Could not resize the window: {error}"));
-        }
+        hand_over_pointer(&ui, "resize", |w| w.drag_resize_window(to));
     });
 
     let weak = ui.as_weak();
