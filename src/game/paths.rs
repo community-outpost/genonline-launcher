@@ -242,7 +242,7 @@ impl AppPaths {
     }
 
     /// `run\launcher-instance.txt`: the process id and creation time of the launcher that owns this
-    /// data root (`single_instance`), so a second start can bring its window forward.
+    /// data root (`single_instance`), so a second start on Windows can bring its window forward.
     pub fn instance_record(&self) -> PathBuf {
         self.run_dir().join("launcher-instance.txt")
     }

@@ -28,7 +28,13 @@ impl Owner {
 }
 
 /// The claim on an instance name, which lasts until it is dropped or the process ends.
-pub trait Held: Send {}
+pub trait Held: Send {
+    /// Whether a later start asked the owner to show its window since the last call, on a system
+    /// where that start cannot bring the window forward itself.
+    fn second_start(&self) -> bool {
+        false
+    }
+}
 
 /// The machine side of `launcher::single_instance::start`, which tests fake.
 pub trait Instances {
@@ -37,8 +43,9 @@ pub trait Instances {
     fn try_claim(&self, wait: Duration) -> io::Result<Option<Self::Guard>>;
     /// Records this process as the owner, on a system where later starts find it by a record.
     fn write_record(&self) {}
-    /// The current holder, from its record (`None` while it has not written one).
+    /// The current holder, or `None` while a later start cannot tell how to reach it.
     fn holder(&self) -> Option<Owner>;
-    /// Brings a window of `owner` to the front, and returns `false` when it has none (yet).
+    /// Brings a window of `owner` to the front, or asks the owner to show one, and returns `false`
+    /// when that cannot be done (yet).
     fn activate(&self, owner: Owner) -> bool;
 }

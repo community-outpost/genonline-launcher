@@ -355,6 +355,8 @@ fn follow_screen_scale(ui: &App, focused: impl Fn() + 'static) {
         match event {
             winit::event::WindowEvent::Focused(true) => {
                 FOCUSED.with(|f| f.set(true));
+                // X11 keeps an attention request (`bring_forward`) until it is taken back.
+                window.with_winit_window(|w| w.request_user_attention(None));
                 focused();
             }
             winit::event::WindowEvent::Focused(false) => {
@@ -479,6 +481,17 @@ pub fn restore_place(settings: std::path::PathBuf) {
         }
     }
     let _ = PLACE_FILE.set(settings);
+}
+
+/// Shows the window for a later start that could not bring it forward itself
+/// (`single_instance::second_start`). Where no program may take the focus, as on Wayland, the
+/// desktop tells the player that the window wants attention instead.
+pub(crate) fn bring_forward(ui: &App) {
+    ui.window().with_winit_window(|window| {
+        window.set_minimized(false);
+        window.focus_window();
+        window.request_user_attention(Some(winit::window::UserAttentionType::Informational));
+    });
 }
 
 /// Saves where the window is now, unless it is minimised, so the next start opens it there.
