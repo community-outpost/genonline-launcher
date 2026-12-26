@@ -3,6 +3,8 @@
 
 mod root;
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
@@ -26,8 +28,10 @@ use crate::platform::{
     processes::{NullProcesses, Processes},
     recycle_bin::{NullRecycleBin, RecycleBin},
     shortcut::{Folders, NullShortcuts, ShortcutWriter},
+    single_instance::{Held, Instances, NullInstances},
     steam_cmd::SteamCmd,
 };
+use std::path::PathBuf;
 
 pub trait Profile {
     /// The end of a program's file name after its stem.
@@ -85,6 +89,12 @@ pub trait Profile {
         NullFileDrop
     }
 
+    /// The single-instance check for `name`, whose owner is recorded in `record` on a system that
+    /// finds it that way.
+    fn instances(_name: String, _record: PathBuf) -> impl Instances<Guard = Box<dyn Held>> {
+        NullInstances
+    }
+
     fn processes() -> impl Processes {
         NullProcesses
     }
@@ -98,9 +108,11 @@ pub trait Profile {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub type Active = linux::Linux;
 #[cfg(target_os = "macos")]
 pub type Active = macos::Macos;
 #[cfg(windows)]
 pub type Active = windows::Windows;
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub type Active = Root;

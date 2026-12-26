@@ -4,6 +4,8 @@
 mod gdi;
 #[path = "../folder_provider/known_folders.rs"]
 mod known_folders;
+#[path = "../single_instance/named_mutex.rs"]
+mod named_mutex;
 #[path = "../file_drop/ole.rs"]
 mod ole;
 #[path = "../anticheat_runtime/service.rs"]
@@ -33,7 +35,9 @@ use crate::platform::{
     processes::Processes,
     recycle_bin::RecycleBin,
     shortcut::{Folders, ShortcutWriter},
+    single_instance::{Held, Instances},
 };
+use std::path::PathBuf;
 
 pub struct Windows;
 
@@ -67,6 +71,10 @@ impl Profile for Windows {
 
     fn file_drop(handler: DropHandler) -> impl FileDrop {
         ole::OleFileDrop::new(handler)
+    }
+
+    fn instances(name: String, record: PathBuf) -> impl Instances<Guard = Box<dyn Held>> {
+        named_mutex::NamedMutexInstances { name, record }
     }
 
     fn processes() -> impl Processes {

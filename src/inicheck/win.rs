@@ -49,11 +49,6 @@ mod imp {
         },
     };
 
-    /// Reads the Documents folder through the launcher's `known_folder` helper, which also frees the buffer on failure.
-    pub fn documents_dir() -> Option<PathBuf> {
-        crate::platform::shortcut::known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_Documents)
-    }
-
     /// The image path is `None` for processes that cannot be queried.
     pub fn running_process_images() -> Vec<(String, Option<PathBuf>)> {
         let mut out = Vec::new();
@@ -106,9 +101,6 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     use super::*;
-    pub fn documents_dir() -> Option<PathBuf> {
-        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Documents"))
-    }
     pub fn running_process_images() -> Vec<(String, Option<PathBuf>)> {
         Vec::new()
     }

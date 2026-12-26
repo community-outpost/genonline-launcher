@@ -242,7 +242,7 @@ impl AppPaths {
     }
 
     /// `run\launcher-instance.txt`: the process id and creation time of the launcher that owns this
-    /// data root (`single_instance`), so a second start can bring its window forward.
+    /// data root (`single_instance`), so a second start on Windows can bring its window forward.
     pub fn instance_record(&self) -> PathBuf {
         self.run_dir().join("launcher-instance.txt")
     }
@@ -473,44 +473,21 @@ mod tests {
     #[test]
     fn real_layout_follows_the_spec() {
         let p = AppPaths::from_folders(&Fake);
-        assert_eq!(
-            p.game_data_dir(),
-            PathBuf::from(
-                r"D:\OneDrive\Dokumente-Ü\Command and Conquer Generals Zero Hour Data\GeneralsOnlineData"
-            )
-        );
-        assert_eq!(
-            p.launcher_json(),
-            PathBuf::from(r"C:\Users\x\AppData\Local\genonline\settings.launcher.json")
-        );
-        assert_eq!(
-            p.client_json(),
-            PathBuf::from(r"C:\Users\x\AppData\Local\genonline\settings.client.json")
-        );
+        let data = PathBuf::from(r"D:\OneDrive\Dokumente-Ü")
+            .join("Command and Conquer Generals Zero Hour Data");
+        let local = PathBuf::from(r"C:\Users\x\AppData\Local").join("genonline");
+        let exe = format!("genonline_launcher{}", std::env::consts::EXE_SUFFIX);
+        assert_eq!(p.game_data_dir(), data.join("GeneralsOnlineData"));
+        assert_eq!(p.launcher_json(), local.join("settings.launcher.json"));
+        assert_eq!(p.client_json(), local.join("settings.client.json"));
         assert_eq!(
             p.old_launcher_json(),
-            PathBuf::from(
-                r"D:\OneDrive\Dokumente-Ü\Command and Conquer Generals Zero Hour Data\GeneralsOnlineData\launcher.json"
-            )
+            data.join("GeneralsOnlineData").join("launcher.json")
         );
-        assert_eq!(
-            p.options_ini(),
-            PathBuf::from(
-                r"D:\OneDrive\Dokumente-Ü\Command and Conquer Generals Zero Hour Data\Options.ini"
-            )
-        );
-        assert_eq!(
-            p.logs_dir(),
-            PathBuf::from(r"C:\Users\x\AppData\Local\genonline\logs")
-        );
-        assert_eq!(
-            p.installed_exe(),
-            PathBuf::from(r"C:\Users\x\AppData\Local\genonline\genonline_launcher.exe")
-        );
-        assert_eq!(
-            p.replaced_exe(),
-            PathBuf::from(r"C:\Users\x\AppData\Local\genonline\genonline_launcher.exe.old")
-        );
+        assert_eq!(p.options_ini(), data.join("Options.ini"));
+        assert_eq!(p.logs_dir(), local.join("logs"));
+        assert_eq!(p.installed_exe(), local.join(&exe));
+        assert_eq!(p.replaced_exe(), local.join(format!("{exe}.old")));
         assert!(p.override_root().is_none());
     }
 
@@ -530,19 +507,15 @@ mod tests {
     #[test]
     fn the_registry_leaf_names_the_documents_data_folder() {
         let p = AppPaths::from_folders(&Leaf(Some("Generals Online Data")));
-        assert_eq!(
-            p.documents_data(),
-            Path::new(r"C:\Users\x\Documents\Generals Online Data")
-        );
-        assert_eq!(
-            p.options_ini(),
-            PathBuf::from(r"C:\Users\x\Documents\Generals Online Data\Options.ini")
-        );
+        let data = PathBuf::from(r"C:\Users\x\Documents").join("Generals Online Data");
+        assert_eq!(p.documents_data(), data);
+        assert_eq!(p.options_ini(), data.join("Options.ini"));
     }
 
     #[test]
     fn a_missing_or_unusable_leaf_keeps_the_retail_folder() {
-        let retail = Path::new(r"C:\Users\x\Documents\Command and Conquer Generals Zero Hour Data");
+        let retail = PathBuf::from(r"C:\Users\x\Documents")
+            .join("Command and Conquer Generals Zero Hour Data");
         for leaf in [
             None,
             Some(""),
@@ -561,26 +534,17 @@ mod tests {
     #[test]
     fn each_game_has_its_own_documents_data_folder() {
         let p = AppPaths::from_folders(&Leaf(Some("Custom ZH Data")));
+        let documents = PathBuf::from(r"C:\Users\x\Documents");
         assert_eq!(
             p.for_game(Game::ZeroHour).documents_data(),
-            Path::new(r"C:\Users\x\Documents\Custom ZH Data")
+            documents.join("Custom ZH Data")
         );
         // The registry value is Zero Hour's and Generals keeps its retail folder.
         let generals = p.for_game(Game::Generals);
-        assert_eq!(
-            generals.documents_data(),
-            Path::new(r"C:\Users\x\Documents\Command and Conquer Generals Data")
-        );
-        assert_eq!(
-            generals.options_ini(),
-            PathBuf::from(r"C:\Users\x\Documents\Command and Conquer Generals Data\Options.ini")
-        );
-        assert_eq!(
-            generals.game_data_dir(),
-            PathBuf::from(
-                r"C:\Users\x\Documents\Command and Conquer Generals Data\GeneralsOnlineData"
-            )
-        );
+        let data = documents.join("Command and Conquer Generals Data");
+        assert_eq!(generals.documents_data(), data);
+        assert_eq!(generals.options_ini(), data.join("Options.ini"));
+        assert_eq!(generals.game_data_dir(), data.join("GeneralsOnlineData"));
         assert_eq!(generals.launcher_json(), p.launcher_json());
         assert_eq!(generals.client_json(), p.client_json());
     }
