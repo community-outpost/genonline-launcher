@@ -354,6 +354,11 @@ fn follow_screen_scale(ui: &App, focused: impl Fn() + 'static) {
         forward_to_file_drop(window, event);
         match event {
             winit::event::WindowEvent::Focused(true) => {
+                // Wayland and X11 do not say that a minimised window is back: Slint's flag would
+                // stay set, the next Minimise would change nothing and the animations would stay
+                // paused.
+                #[cfg(not(windows))]
+                window.set_minimized(false);
                 FOCUSED.with(|f| f.set(true));
                 focused();
             }
@@ -369,6 +374,31 @@ fn follow_screen_scale(ui: &App, focused: impl Fn() + 'static) {
             } => {
                 autoscroll(&ui, *state == winit::event::ElementState::Pressed);
                 return EventResult::PreventDefault;
+            }
+            // Any other button event reaches Slint, which then has the button right again. After a
+            // hand-over with no pointer leave (macOS may send none), the old press is dropped
+            // first, or this press would go to the drag area or edge.
+            winit::event::WindowEvent::MouseInput { state, .. } => {
+                if HANDED_OVER.with(|handed| handed.replace(false))
+                    && *state == winit::event::ElementState::Pressed
+                {
+                    window.dispatch_event(slint::platform::WindowEvent::PointerExited);
+                }
+            }
+            // The system takes the pointer as a move or resize starts, so this drops the press.
+            // Slint's backend still takes the button for held and ignores later leaves too, so
+            // those are passed on as well, or a highlight would stay.
+            winit::event::WindowEvent::CursorLeft { .. }
+                if HANDED_OVER.with(std::cell::Cell::get) =>
+            {
+                // Queued, to come after the pointer move Slint's backend may still hold back.
+                let _ = weak.upgrade_in_event_loop(|ui| {
+                    // Not once a button event has arrived: this would drop its press.
+                    if HANDED_OVER.with(std::cell::Cell::get) {
+                        ui.window()
+                            .dispatch_event(slint::platform::WindowEvent::PointerExited);
+                    }
+                });
             }
             winit::event::WindowEvent::CursorMoved { position, .. } => {
                 let cursor = position.to_logical::<f32>(f64::from(window.scale_factor()));
@@ -666,6 +696,10 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
     /// The pointer in the window, in logical px: where a middle button press starts autoscroll.
     static CURSOR: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0.0, 0.0)) };
+    /// The system took the pointer to move or resize the window and may have kept the button
+    /// release. Slint then still holds the press, gives the drag area or edge every later click
+    /// and ignores the pointer leaving, until the next button event. Never set on Windows.
+    static HANDED_OVER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Whether the continuous decoration (the radar sweep, the pings) moves: only while the window is
@@ -757,6 +791,28 @@ fn follow_animation_setting(ui: &App) {
     });
 }
 
+/// Hands the pointer to the system, which moves or resizes the window with it until the button is
+/// released. `action` names that in the log when the system refuses.
+fn hand_over_pointer(
+    ui: &App,
+    action: &str,
+    start: impl FnOnce(&winit::window::Window) -> Result<(), winit::error::ExternalError>,
+) {
+    // Windows does it in its own modal loop until the button is released, and the timer keeps the
+    // animations and the rendering going meanwhile, and ends the drag.
+    #[cfg(windows)]
+    {
+        FOLLOWER.with(|f| f.borrow_mut().begin_drag());
+        move_frames::start(ui);
+    }
+    #[cfg(not(windows))]
+    HANDED_OVER.with(|handed| handed.set(true));
+    let result = ui.window().with_winit_window(start);
+    if let Some(Err(error)) = result {
+        log::warning("Window", &format!("Could not {action} the window: {error}"));
+    }
+}
+
 /// Wires the window chrome: `focused` runs when the window gets the focus, and `files` takes the
 /// files dragged onto it.
 /// `tasks` reads the tasks that run now, `stop_tasks` records them for the next launcher
@@ -783,21 +839,9 @@ pub fn wire(
     let weak = ui.as_weak();
     chrome.on_drag(move || {
         let Some(ui) = weak.upgrade() else { return };
-        // Windows moves the window in its own modal loop until the button is released, and the timer
-        // keeps the animations and the rendering going meanwhile, and ends the drag.
-        #[cfg(windows)]
-        {
-            FOLLOWER.with(|f| f.borrow_mut().begin_drag());
-            move_frames::start(&ui);
-        }
-        let result = ui.window().with_winit_window(|w| w.drag_window());
-        if let Some(Err(error)) = result {
-            log::warning("Window", &format!("Could not move the window: {error}"));
-        }
+        hand_over_pointer(&ui, "move", |w| w.drag_window());
     });
 
-    // An edge drag resizes in Windows' own modal loop, which the move timer draws through as it
-    // does a move; the place is saved when the button is up.
     let weak = ui.as_weak();
     chrome.on_resize(move |edge| {
         use winit::window::ResizeDirection as To;
@@ -812,15 +856,7 @@ pub fn wire(
             "se" => To::SouthEast,
             _ => To::SouthWest,
         };
-        #[cfg(windows)]
-        {
-            FOLLOWER.with(|f| f.borrow_mut().begin_drag());
-            move_frames::start(&ui);
-        }
-        let result = ui.window().with_winit_window(|w| w.drag_resize_window(to));
-        if let Some(Err(error)) = result {
-            log::warning("Window", &format!("Could not resize the window: {error}"));
-        }
+        hand_over_pointer(&ui, "resize", |w| w.drag_resize_window(to));
     });
 
     let weak = ui.as_weak();
