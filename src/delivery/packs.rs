@@ -563,9 +563,20 @@ pub struct MapSync {
     pub removed: Vec<String>,
 }
 
+/// Every file the record lists is still in `maps_dir` with the size and hash it has.
+fn record_complete(maps_dir: &Path, record: &MapRecord) -> bool {
+    record.files.iter().all(|entry| {
+        let Ok(target) = fsutil::resolve_below(maps_dir, &entry.path) else {
+            return false;
+        };
+        fsutil::ensure_no_reparse_below(maps_dir, &target).is_ok() && is_current(&target, entry)
+    })
+}
+
 /// Brings the map packs of `game` in line with its signed map index, whichever channel is chosen:
-/// a wanted pack whose record names another release installs, and a pack the player removed or the
-/// index no longer lists goes. `records` is the folder of the records, one `<pack>.json` each.
+/// a wanted pack whose record names another release, or whose files are missing or altered,
+/// installs, and a pack the player removed or the index no longer lists goes. `records` is the
+/// folder of the records, one `<pack>.json` each.
 pub fn sync_maps(
     bucket: &dyn Bucket,
     keys: &ContentKeys,
@@ -584,9 +595,11 @@ pub fn sync_maps(
         .collect();
     for pack in &listed {
         let record = record_path(records, &pack.name);
-        if MapRecord::read(&record)
-            .is_some_and(|old| old.release == pack.release && old.sequence == pack.sequence)
-        {
+        if MapRecord::read(&record).is_some_and(|old| {
+            old.release == pack.release
+                && old.sequence == pack.sequence
+                && record_complete(maps_dir, &old)
+        }) {
             continue;
         }
         let manifest = read_manifest(bucket, keys, game, pack)?;
