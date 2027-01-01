@@ -22,11 +22,19 @@ fn data_home() -> Option<PathBuf> {
     data_home_from(std::env::var_os("XDG_DATA_HOME"), std::env::var_os("HOME"))
 }
 
-/// An empty or relative variable counts as unset, as the XDG specification says. The client still
-/// takes a relative one as it is.
+/// A relative variable is ignored here ([`absolute`]), while the client takes it as it is.
 fn data_home_from(data_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
-    let set = |value: Option<OsString>| value.map(PathBuf::from).filter(|path| path.is_absolute());
-    set(data_home).or_else(|| set(home).map(|home| home.join(".local").join("share")))
+    absolute(data_home).or_else(|| absolute(home).map(|home| home.join(".local").join("share")))
+}
+
+/// `$XDG_RUNTIME_DIR`, which only this user can open and which is cleared at logout.
+pub fn runtime_dir() -> Option<PathBuf> {
+    absolute(std::env::var_os("XDG_RUNTIME_DIR"))
+}
+
+/// An empty or relative variable counts as unset, as the XDG specification says.
+fn absolute(value: Option<OsString>) -> Option<PathBuf> {
+    value.map(PathBuf::from).filter(|path| path.is_absolute())
 }
 
 #[cfg(test)]

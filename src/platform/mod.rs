@@ -21,6 +21,7 @@ pub mod recycle_bin;
 pub mod registry;
 pub mod shell;
 pub mod shortcut;
+pub mod single_instance;
 pub mod state_file;
 pub mod steam_cmd;
 pub mod system;

@@ -49,14 +49,14 @@ use gui::{
     update::create_update_client,
     window_ui, workbench_ui,
 };
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Timer, TimerMode};
 use std::{
     cell::RefCell,
     ffi::OsString,
     path::Path,
     rc::Rc,
     sync::{Arc, atomic::AtomicBool},
-    time::SystemTime,
+    time::{Duration, SystemTime},
 };
 
 mod gui;
@@ -203,8 +203,8 @@ fn run() -> Result<(), String> {
     install_panic_hook(&paths);
     // What an older launcher or its helper left at the top of the data root is read from `run\`.
     paths.move_run_files();
-    // One launcher at a time per data root: a second start brings the running launcher's window
-    // to the front and exits (`single_instance`, which also explains the hand-offs).
+    // One launcher at a time per data root: a second start gets the running launcher to show its
+    // window and exits (`single_instance`, which also explains the hand-offs).
     let running = std::env::current_exe().unwrap_or_default();
     if single_instance::claim(&paths) == single_instance::Claim::Running {
         // `--play` and the other options still reach the running launcher (`start_request`).
@@ -491,6 +491,16 @@ fn run() -> Result<(), String> {
     library_ui::wire(&ui, &state);
     prefs_ui::wire(&ui, &state);
     prefs_ui::wire_reconcile(&ui, &state);
+    // Where a later start cannot bring this window forward itself, it asks (`single_instance`).
+    let second_starts = Timer::default();
+    let weak = ui.as_weak();
+    second_starts.start(TimerMode::Repeated, Duration::from_millis(500), move || {
+        if let Some(ui) = weak.upgrade()
+            && single_instance::second_start()
+        {
+            window_ui::bring_forward(&ui);
+        }
+    });
     let result = ui.run().map_err(|e| e.to_string());
     // Do not wait for a slow request or setup check on exit.
     runtime.shutdown_background();
