@@ -79,6 +79,7 @@ pub fn launch(
     let child = spawner.spawn(plan).map_err(LaunchError::Spawn)?;
     // A protected start runs the Easy Anti-Cheat bootstrapper, which is not the game.
     tracker.start(child, plan.easy_anticheat);
+    tracker.allow_relaunch(plan.relaunch);
     Ok(())
 }
 

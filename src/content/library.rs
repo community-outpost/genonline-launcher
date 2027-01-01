@@ -1012,6 +1012,7 @@ pub fn plan_replay(
         options,
         offline: true,
         pending_restart: None,
+        relaunch: false,
     })
 }
 
@@ -1341,7 +1342,7 @@ mod tests {
             &args[4..6],
             [
                 "-settings",
-                &crate::settings::client::service_folder_overlay(&service)
+                &crate::settings::client::service_folder_overlay(&service, false)
             ]
         );
         assert_eq!(args[6], "-settings");

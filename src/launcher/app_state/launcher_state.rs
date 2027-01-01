@@ -540,6 +540,7 @@ impl LauncherState {
             options: self.options,
             offline,
             pending_restart: pending,
+            relaunch: true,
         })
     }
 }

@@ -87,5 +87,6 @@ pub(super) fn sample_plan() -> LaunchPlan {
         eac_unavailable: false,
         offline: false,
         windowed: false,
+        relaunch: false,
     }
 }

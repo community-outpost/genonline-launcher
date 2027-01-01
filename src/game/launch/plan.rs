@@ -23,6 +23,8 @@ pub struct LaunchPlan {
     pub eac_unavailable: bool,
     pub offline: bool,
     pub windowed: bool,
+    /// The client was told it may ask for a relaunch ([`super::RELAUNCH_EXIT_CODE`]).
+    pub relaunch: bool,
 }
 
 #[derive(Debug)]
@@ -84,6 +86,9 @@ pub struct GameLaunchInputs<'a> {
     pub offline: bool,
     /// The component name when a Windows restart is pending.
     pub pending_restart: Option<String>,
+    /// The launcher starts this launch again when the client exits with
+    /// [`super::RELAUNCH_EXIT_CODE`], and the service folder overlay says so.
+    pub relaunch: bool,
 }
 
 /// The launch: with Easy Anti-Cheat on, online and able to protect a start, the bootstrapper of
@@ -121,7 +126,7 @@ pub fn plan_game_launch(inputs: &GameLaunchInputs<'_>) -> Result<LaunchPlan, Lau
         args.push(inputs.retail_dir.as_os_str().to_owned());
     }
     args.push("-settings".into());
-    args.push(service_folder_overlay(inputs.service_folder).into());
+    args.push(service_folder_overlay(inputs.service_folder, inputs.relaunch).into());
     for overlay in inputs.overlays {
         args.push("-settings".into());
         args.push(overlay.into());
@@ -135,6 +140,7 @@ pub fn plan_game_launch(inputs: &GameLaunchInputs<'_>) -> Result<LaunchPlan, Lau
         eac_unavailable: wants_eac && !easy_anticheat,
         offline: inputs.offline,
         windowed: inputs.options.windowed,
+        relaunch: inputs.relaunch,
     })
 }
 
@@ -190,6 +196,7 @@ mod tests {
             options: opts(),
             offline: false,
             pending_restart: None,
+            relaunch: true,
         }
     }
 
@@ -250,9 +257,30 @@ mod tests {
             "-setCwd",
         ]);
         expected.push(fx.retail.clone().into_os_string());
-        expected.extend(os(&["-settings", &service_folder_overlay(&fx.service)]));
+        expected.extend(os(&[
+            "-settings",
+            &service_folder_overlay(&fx.service, true),
+        ]));
         expected.extend(os(&["-xres", "1920", "-yres", "1080"]));
         assert_eq!(plan.args, expected);
+    }
+
+    #[test]
+    fn only_a_launch_that_relaunches_tells_the_client_so() {
+        let fx = game_fixture(Game::ZeroHour);
+        for relaunch in [true, false] {
+            let mut inputs = game_inputs(&fx, "", &[], &[]);
+            inputs.relaunch = relaunch;
+            let plan = plan_game_launch(&inputs).unwrap();
+            assert_eq!(plan.relaunch, relaunch);
+            let at = plan.args.iter().position(|a| a == "-settings").unwrap();
+            let overlay: serde_json::Value =
+                serde_json::from_str(plan.args[at + 1].to_str().unwrap()).unwrap();
+            assert_eq!(
+                overlay.pointer("/launcher/relaunch"),
+                relaunch.then_some(&serde_json::Value::Bool(true))
+            );
+        }
     }
 
     #[test]
@@ -277,7 +305,10 @@ mod tests {
         let plan = plan_game_launch(&game_inputs(&fx, "", &overlays, &incoming)).unwrap();
         let mut expected = os(&["-foo", "-setCwd"]);
         expected.push(fx.retail.clone().into_os_string());
-        expected.extend(os(&["-settings", &service_folder_overlay(&fx.service)]));
+        expected.extend(os(&[
+            "-settings",
+            &service_folder_overlay(&fx.service, true),
+        ]));
         expected.extend(os(&["-settings", &overlays[0], "-settings", "x.json"]));
         expected.extend(os(&["-xres", "1920", "-yres", "1080"]));
         assert_eq!(plan.args, expected);

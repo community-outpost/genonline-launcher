@@ -477,6 +477,7 @@ pub fn plan(
         eac_unavailable: false,
         offline: true,
         windowed: options.windowed,
+        relaunch: false,
     }
 }
 

@@ -246,6 +246,19 @@ fn the_runtime_is_never_installed_while_the_game_runs() {
 }
 
 #[test]
+fn a_start_by_itself_after_the_game_closed_waits_for_the_checks_that_follow() {
+    let mut page = with_runtime(present());
+    page.reduce(Event::GameRunning(true));
+    assert_eq!(page.auto_launch(), AutoLaunch::Cancel);
+    // The game exit checks the network and the launcher again.
+    page.reduce(Event::GameRunning(false));
+    assert_eq!(page.auto_launch(), AutoLaunch::Wait);
+    page.reduce(stats());
+    page.reduce(Event::LauncherChecked(None));
+    assert_eq!(page.auto_launch(), AutoLaunch::Launch);
+}
+
+#[test]
 fn update_and_play_never_starts_the_game_over_a_missing_runtime() {
     let mut page = with_runtime(RuntimeStatus::Missing);
     assert_eq!(page.auto_launch(), AutoLaunch::Cancel);

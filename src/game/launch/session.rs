@@ -2,6 +2,7 @@
 
 use super::{
     names::{GameProcess, is_bootstrapper_name, is_game_process_name},
+    relaunch::RELAUNCH_EXIT_CODE,
     spawn::GameChild,
     table::{ProcessTable, game_window_visible, is_game_running, is_of, is_running_for},
 };
@@ -50,6 +51,11 @@ pub struct SessionTracker {
     /// Game processes of this session, held open so their exit codes can be logged.
     watched: Vec<(GameProcess, Box<dyn GameChild>)>,
     seen_pids: std::collections::HashSet<u32>,
+    /// The started client accepts a relaunch request ([`RELAUNCH_EXIT_CODE`]).
+    relaunches: bool,
+    /// The exit code of the last process of this session's game that ended, not a bootstrapper.
+    game_exit: Option<i32>,
+    relaunch_requested: bool,
 }
 
 /// The log line for a game process that ended: the code tells a clean exit (0), a crash (an
@@ -79,6 +85,20 @@ impl SessionTracker {
         self.early_exit = None;
         self.watched.clear();
         self.seen_pids.clear();
+        self.relaunches = false;
+        self.game_exit = None;
+        self.relaunch_requested = false;
+    }
+
+    /// Lets the started session ask for a relaunch: its client was told it may.
+    pub fn allow_relaunch(&mut self, allowed: bool) {
+        self.relaunches = allowed;
+    }
+
+    /// True once after a session that allowed it ended with its game exiting with
+    /// [`RELAUNCH_EXIT_CODE`].
+    pub fn take_relaunch_request(&mut self) -> bool {
+        std::mem::take(&mut self.relaunch_requested)
     }
 
     /// The exit code of the last session's game when it ended before its window showed. A
@@ -156,9 +176,19 @@ impl SessionTracker {
                 if !after_window && !self.child_bootstraps {
                     self.early_exit = child.exit_code();
                 }
+                // A plain client is the started child, which may have ended before a poll saw it.
+                let game_exit = match self.game_exit {
+                    Some(code) => Some(code),
+                    None if !self.child_bootstraps => child.exit_code(),
+                    None => None,
+                };
+                self.relaunch_requested = self.relaunches && game_exit == Some(RELAUNCH_EXIT_CODE);
                 self.child = None;
                 self.quiet_polls = 0;
                 crate::platform::log::info("Game", "Game session ended");
+                if self.relaunch_requested {
+                    crate::platform::log::info("Game", "The game asked to be started again");
+                }
             }
         }
         self.child.is_some() || any_game_process
@@ -167,6 +197,7 @@ impl SessionTracker {
     /// Starts watching game processes new to this session and logs the exit code of each one
     /// that ended since the last poll.
     fn watch_exits(&mut self, table: &dyn ProcessTable) {
+        let game = self.game;
         for process in table.processes().unwrap_or_default() {
             if is_game_process_name(&process.name)
                 && self.seen_pids.insert(process.pid)
@@ -180,6 +211,9 @@ impl SessionTracker {
                 return true;
             }
             let code = handle.exit_code();
+            if is_of(&process.name, game) && !is_bootstrapper_name(&process.name) {
+                self.game_exit = code;
+            }
             let line = describe_exit(process, code);
             if code == Some(0) {
                 crate::platform::log::info("Game", &line);
@@ -628,5 +662,114 @@ mod tests {
             !tracker.poll(&table).running(),
             "no session, so no quiet-poll grace"
         );
+    }
+
+    /// A watched process that ends with the code its table gives its name once `ended` is set.
+    struct CodeChild {
+        ended: Arc<AtomicBool>,
+        code: i32,
+    }
+
+    impl GameChild for CodeChild {
+        fn has_exited(&mut self) -> bool {
+            self.ended.load(Ordering::SeqCst)
+        }
+        fn exit_code(&mut self) -> Option<i32> {
+            self.has_exited().then_some(self.code)
+        }
+    }
+
+    /// A table of a protected session: the bootstrapper and the game, each ending with its own
+    /// code once `ended` is set, after which neither is listed.
+    struct ExitingTable {
+        codes: Vec<(&'static str, i32)>,
+        ended: Arc<AtomicBool>,
+    }
+
+    impl ProcessTable for ExitingTable {
+        fn processes(&self) -> io::Result<Vec<GameProcess>> {
+            let names = if self.ended.load(Ordering::SeqCst) {
+                Vec::new()
+            } else {
+                self.codes.iter().map(|(name, _)| *name).collect()
+            };
+            FakeTable(Arc::new(Mutex::new(names))).processes()
+        }
+
+        fn watch(&self, pid: u32) -> Option<Box<dyn GameChild>> {
+            let (_, code) = self.codes[(pid - 100) as usize];
+            Some(Box::new(CodeChild {
+                ended: self.ended.clone(),
+                code,
+            }))
+        }
+    }
+
+    /// Runs a protected session whose bootstrapper and game end with these codes and returns
+    /// whether the launcher was asked to start it again.
+    fn protected_session_asks(bootstrapper: i32, game: i32, allowed: bool) -> bool {
+        let ended = Arc::new(AtomicBool::new(false));
+        let table = ExitingTable {
+            codes: vec![
+                ("genonline_zerohour_protected", bootstrapper),
+                ("genonline_zerohour", game),
+            ],
+            ended: ended.clone(),
+        };
+        let mut tracker = SessionTracker::default();
+        tracker.start(Box::new(FakeChild(ended.clone())), true);
+        tracker.allow_relaunch(allowed);
+        tracker.plays(Game::ZeroHour);
+        tracker.poll(&table);
+        ended.store(true, Ordering::SeqCst);
+        for _ in 0..QUIET_POLLS_TO_END {
+            assert!(
+                !tracker.take_relaunch_request(),
+                "only once the session ends"
+            );
+            tracker.poll(&table);
+        }
+        assert!(!tracker.has_session());
+        let asked = tracker.take_relaunch_request();
+        assert!(!tracker.take_relaunch_request(), "a request is taken once");
+        asked
+    }
+
+    #[test]
+    fn a_game_that_exits_with_the_relaunch_code_asks_for_a_relaunch() {
+        assert!(protected_session_asks(0, RELAUNCH_EXIT_CODE, true));
+    }
+
+    #[test]
+    fn a_clean_exit_or_a_crash_does_not_ask_for_a_relaunch() {
+        assert!(!protected_session_asks(0, 0, true));
+        assert!(!protected_session_asks(0, 0xC000_0005_u32 as i32, true));
+        // The bootstrapper's code is Epic's own, not the game's request.
+        assert!(!protected_session_asks(RELAUNCH_EXIT_CODE, 0, true));
+    }
+
+    #[test]
+    fn a_session_that_was_not_offered_a_relaunch_is_not_started_again() {
+        assert!(!protected_session_asks(0, RELAUNCH_EXIT_CODE, false));
+    }
+
+    #[test]
+    fn a_plain_client_that_ended_unseen_asks_through_its_own_exit_code() {
+        let table = FakeTable(Arc::default());
+        let mut tracker = SessionTracker::default();
+        tracker.start(Box::new(ExitedChild(RELAUNCH_EXIT_CODE)), false);
+        tracker.allow_relaunch(true);
+        for _ in 0..QUIET_POLLS_TO_END {
+            tracker.poll(&table);
+        }
+        assert!(tracker.take_relaunch_request());
+        // A new session forgets a request nobody took.
+        tracker.start(Box::new(ExitedChild(RELAUNCH_EXIT_CODE)), false);
+        tracker.allow_relaunch(true);
+        for _ in 0..QUIET_POLLS_TO_END {
+            tracker.poll(&table);
+        }
+        tracker.start(Box::new(FakeChild(Arc::default())), false);
+        assert!(!tracker.take_relaunch_request());
     }
 }

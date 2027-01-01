@@ -101,6 +101,8 @@ pub(crate) struct Shared {
     pub(crate) patch_fetching: bool,
     /// How long the game-running state has lasted (for the 10 s warning).
     pub(crate) open_watch: launch::OpenStateWatch,
+    /// When the game was last started again on its own request.
+    pub(crate) relaunch_guard: launch::RelaunchGuard,
     /// Launcher self-update: the release check and the update notice on the home.
     pub(crate) self_update: selfupdate_ui::SelfUpdateState,
     /// Setup's Install step: what the Install click does, the Installing screen's state, its
