@@ -142,7 +142,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 [build-dependencies]
 slint-build = "=1.19.1"
 # Reads the gettext catalogs in i18n/ (the same files Slint bundles) into the Rust-side table.
-rspolib = "0.1.2"
+rspolib = "0.2.0"
 # Compiles the version resource, icon and application manifest for Windows targets, and build.rs checks the target rather than the host, so the Linux cross-build of release.sh gets them too.
 embed-resource = "3"
 # Already in the tree; compiles Detours and the 32-bit legacy player with the MSVC tools (build.rs).
@@ -153,7 +153,7 @@ tempfile = "3"
 i-slint-backend-testing = { version = "=1.19.1", features = ["renderer-software"] }
 tokio = { version = "1", features = ["net", "io-util", "macros", "rt-multi-thread", "time"] }
 # Reads and writes the gettext catalogs (examples/i18n_extract.rs, tests/i18n_catalog.rs).
-rspolib = "0.1.2"
+rspolib = "0.2.0"
 # Self-update tests sign a throwaway release with a generated key pair.
 minisign = "0.11"
 # The mod catalog tests build their 7z archives.
