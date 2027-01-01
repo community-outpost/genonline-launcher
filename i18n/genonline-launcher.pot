@@ -449,6 +449,10 @@ msgstr ""
 msgid "Deprecated"
 msgstr ""
 
+#: src/gui/workbench_ui.rs src/text/home_view/mod.rs
+msgid "Generals Online for {game} is not installed yet."
+msgstr ""
+
 #: src/gui/workbench_ui.rs
 msgid "Give a path after game: or user:."
 msgstr ""
@@ -1201,10 +1205,6 @@ msgid "Generals Online for {game} has no release on this channel. It is availabl
 msgstr ""
 
 #: src/text/home_view/mod.rs
-msgid "Generals Online for {game} is not installed yet."
-msgstr ""
-
-#: src/text/home_view/mod.rs
 msgid "Install failed"
 msgstr ""
 
@@ -1828,6 +1828,10 @@ msgstr ""
 msgid "A game folder move is running."
 msgstr ""
 
+#: ui/app.slint
+msgid "A mod is installed into the folder of Generals Online. Install Generals Online from Home first, then the mod."
+msgstr ""
+
 #: ui/app.slint ui/components/window.slint ui/screens/installer.slint ui/screens/launcher.slint
 msgid "Close"
 msgstr ""
@@ -1850,6 +1854,10 @@ msgstr ""
 
 #: ui/app.slint
 msgid "Delete {}?"
+msgstr ""
+
+#: ui/app.slint ui/screens/launcher.slint
+msgid "Home"
 msgstr ""
 
 #: ui/app.slint
@@ -2369,10 +2377,6 @@ msgstr ""
 
 #: ui/screens/launcher.slint
 msgid "Go to Zero Hour"
-msgstr ""
-
-#: ui/screens/launcher.slint
-msgid "Home"
 msgstr ""
 
 #: ui/screens/launcher.slint

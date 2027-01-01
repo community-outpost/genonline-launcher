@@ -82,6 +82,10 @@ export global Workbench {
     in property <string> catalog-message;
     callback browse();
     callback install-catalog(int);
+    // A catalog item goes into the folder of the game's client, so its Install without one says
+    // in the window's dialog to install the client from the home page first. `client-missing` is
+    // the dialog's title, empty for none.
+    in-out property <string> client-missing;
     // Opens a row's `author`, `moddb` or `discord` page in the browser.
     callback open-link(int, string);
     // A running install: its line with the percent and the fraction (below 0 unknown). Empty text

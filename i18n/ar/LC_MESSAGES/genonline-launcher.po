@@ -458,6 +458,10 @@ msgstr "حزمة بيانات"
 msgid "Deprecated"
 msgstr "متوقف"
 
+#: src/gui/workbench_ui.rs src/text/home_view/mod.rs
+msgid "Generals Online for {game} is not installed yet."
+msgstr "لم يتم تثبيت Generals Online لـ {game} بعد."
+
 #: src/gui/workbench_ui.rs
 msgid "Give a path after game: or user:."
 msgstr "اكتب مسارًا بعد game: أو user:."
@@ -1222,10 +1226,6 @@ msgid "Generals Online for {game} has no release on this channel. It is availabl
 msgstr "لا يوجد إصدار من Generals Online للعبة {game} على هذه القناة. وهو متاح على قناة الاختبار."
 
 #: src/text/home_view/mod.rs
-msgid "Generals Online for {game} is not installed yet."
-msgstr "لم يتم تثبيت Generals Online لـ {game} بعد."
-
-#: src/text/home_view/mod.rs
 msgid "Install failed"
 msgstr "فشل التثبيت"
 
@@ -1849,6 +1849,10 @@ msgstr "يجري تنزيل."
 msgid "A game folder move is running."
 msgstr "يجري نقل مجلد اللعبة."
 
+#: ui/app.slint
+msgid "A mod is installed into the folder of Generals Online. Install Generals Online from Home first, then the mod."
+msgstr "يُثبَّت التعديل في مجلد Generals Online. ثبّت Generals Online أولًا من الصفحة الرئيسية، ثم التعديل."
+
 #: ui/app.slint ui/components/window.slint ui/screens/installer.slint ui/screens/launcher.slint
 msgid "Close"
 msgstr "إغلاق"
@@ -1872,6 +1876,10 @@ msgstr "حذف"
 #: ui/app.slint
 msgid "Delete {}?"
 msgstr "حذف {}؟"
+
+#: ui/app.slint ui/screens/launcher.slint
+msgid "Home"
+msgstr "الرئيسية"
 
 #: ui/app.slint
 msgid "It goes to the Recycle Bin."
@@ -2403,10 +2411,6 @@ msgstr "⁦Generals Online⁩ قادم إلى ⁦Command & Conquer Generals⁩. 
 #: ui/screens/launcher.slint
 msgid "Go to Zero Hour"
 msgstr "الانتقال إلى Zero Hour"
-
-#: ui/screens/launcher.slint
-msgid "Home"
-msgstr "الرئيسية"
 
 #: ui/screens/launcher.slint
 msgid "Improved"
