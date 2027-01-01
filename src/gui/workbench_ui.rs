@@ -691,12 +691,6 @@ fn game_addon_rows(rows: Vec<WorkbenchRow>, mods: &[String]) -> Vec<WorkbenchRow
         .collect()
 }
 
-thread_local! {
-    /// The playset each game (by index) had before a mod's own one, which leaving the mod brings
-    /// back.
-    static BEFORE_MOD: RefCell<[Option<String>; 2]> = RefCell::default();
-}
-
 /// The short mark of a mod's rail tile: the first letters of its first two capitalised words, or
 /// the first two letters of a one-word name.
 fn badge(name: &str) -> String {
@@ -792,7 +786,6 @@ fn show_rail_mods(
 }
 
 /// A mod's rail tile: its game becomes the rail game, then the mod's own playset becomes active.
-/// The playset before it is kept for leaving the mod.
 pub fn play_mod(ui: &App, state: &State, game: i32, id: &str) {
     if game != ui.get_game() {
         ui.set_game(game);
@@ -803,38 +796,22 @@ pub fn play_mod(ui: &App, state: &State, game: i32, id: &str) {
     else {
         return;
     };
-    let before = state
-        .borrow()
-        .launcher
-        .as_ref()
-        .map(|launcher| launcher.profiles().active_profile());
-    if let Some(before) = before.filter(|profile| !profile.is_mod_profile()) {
-        BEFORE_MOD.with(|kept| kept.borrow_mut()[usize::from(game == 1)] = Some(before.id));
-    }
     log::info(AREA, &format!("Playing {id}"));
     change_mods(ui, state, |all| all.play_mod(id, &installed.item.name));
     spawn_sync(ui, state, false);
 }
 
-/// A game tile while a mod's own playset is active: the playset before it comes back, the
-/// standard one when none was kept.
+/// A game tile while a mod's own playset is active: the playset before it comes back.
 pub fn leave_mod(ui: &App, state: &State) {
-    let Some(game) = state.borrow().launcher.as_ref().and_then(|launcher| {
-        launcher
-            .profiles()
-            .active_profile()
-            .is_mod_profile()
-            .then_some(launcher.game)
-    }) else {
+    let playing = state
+        .borrow()
+        .launcher
+        .as_ref()
+        .is_some_and(|launcher| launcher.profiles().active_profile().is_mod_profile());
+    if !playing {
         return;
-    };
-    let back = BEFORE_MOD
-        .with(|kept| kept.borrow_mut()[usize::from(game == Game::Generals)].take())
-        .unwrap_or_else(|| UNMODDED_ID.to_owned());
-    change_mods(ui, state, |all| {
-        all.set_active(&back)
-            .or_else(|_| all.set_active(UNMODDED_ID))
-    });
+    }
+    change_mods(ui, state, GameProfiles::leave_mod);
     spawn_sync(ui, state, false);
 }
 

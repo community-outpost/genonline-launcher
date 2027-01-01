@@ -218,6 +218,9 @@ pub struct GameProfiles {
     /// The id of the active profile. Empty or unknown means the unmodded one.
     #[serde(default)]
     pub active: String,
+    /// The id of the profile in use before a mod's own one, which leaving the mod brings back.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub before_mod: String,
     /// The profiles of the player, without the built-in one.
     #[serde(default)]
     pub list: Vec<Profile>,
@@ -275,7 +278,8 @@ impl GameProfiles {
 
     /// Makes the own profile of the total conversion `id` (`<slug>@<version>`, called `name`)
     /// active. A new one loads the mod without the community patch. An existing one swaps in this
-    /// version first and keeps its add-ons.
+    /// version first and keeps its add-ons. The profile it replaces is kept for
+    /// [`Self::leave_mod`], unless that is another mod's.
     pub fn play_mod(&mut self, id: &str, name: &str) -> Result<(), ProfileError> {
         let slug = id.split_once('@').map_or(id, |(slug, _)| slug);
         let own = format!("{MOD_PREFIX}{slug}");
@@ -291,8 +295,20 @@ impl GameProfiles {
             .retain(|entry| !entry.starts_with(&versions));
         profile.catalog.insert(0, id.to_owned());
         self.upsert(profile)?;
+        let before = self.active_profile();
+        if !before.is_mod_profile() {
+            self.before_mod = before.id;
+        }
         self.active = own;
         Ok(())
+    }
+
+    /// Leaves a mod's own profile for the one in use before it, the unmodded one when none was
+    /// kept or it is gone.
+    pub fn leave_mod(&mut self) -> Result<(), ProfileError> {
+        let back = std::mem::take(&mut self.before_mod);
+        self.set_active(&back)
+            .or_else(|_| self.set_active(UNMODDED_ID))
     }
 
     /// Removes a profile. The active one falls back to the unmodded profile.
@@ -784,6 +800,23 @@ mod tests {
         assert_eq!(picker, [UNMODDED_ID, "profile-1"]);
     }
 
+    /// A restart, and going from one mod to another, keep the playset that leaving the mod
+    /// brings back.
+    #[test]
+    fn leaving_a_mod_after_a_restart_brings_back_the_playset_before_it() {
+        let mut all = GameProfiles::default();
+        all.upsert(profile("profile-1", &[])).unwrap();
+        all.set_active("profile-1").unwrap();
+        all.play_mod("rotr@1-86", "Rise of the Reds").unwrap();
+        all.play_mod("shockwave@1-2", "ShockWave").unwrap();
+        let mut file = LauncherSettingsFile::parse("{}").unwrap();
+        write(&mut file, Game::ZeroHour, &all);
+        let saved = LauncherSettingsFile::parse(&file.to_pretty_json()).unwrap();
+        let mut restarted = read(&saved, Game::ZeroHour);
+        restarted.leave_mod().unwrap();
+        assert_eq!(restarted.active, "profile-1");
+    }
+
     /// An updated catalog item takes the place of its older version in every playset.
     #[test]
     fn an_update_keeps_its_place_in_every_playset() {
@@ -945,6 +978,7 @@ mod tests {
         let all = GameProfiles {
             active: "mine".into(),
             list: vec![mine, other],
+            ..GameProfiles::default()
         };
         assert_eq!(all.addons_in_use(), ["b", "a", "d"]);
     }
