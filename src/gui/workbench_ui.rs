@@ -474,7 +474,8 @@ fn change_mods(
 }
 
 /// The row `name` of any list the pages show: the add-ons, the channel's community patch and
-/// plugins, and the Maps page's map packs. A switch whose row is not found does nothing.
+/// plugins, the Maps page's map packs, and the community mods of the game's card and of a mod's
+/// page. A switch whose row is not found does nothing.
 fn row(ui: &App, name: &str) -> Option<WorkbenchRow> {
     let page = ui.global::<Workbench>();
     [
@@ -482,6 +483,8 @@ fn row(ui: &App, name: &str) -> Option<WorkbenchRow> {
         page.get_channel_rows(),
         page.get_map_packs(),
         page.get_map_offers(),
+        page.get_community(),
+        page.get_mod_addons(),
     ]
     .into_iter()
     .flat_map(|rows| {
@@ -1200,11 +1203,7 @@ fn community_rows(
 /// Turns a community mod on or off in the active playset. The standard playset offers a new
 /// playset instead. A total conversion turns the community patch off, so the store syncs.
 pub fn toggle_catalog(ui: &App, state: &State, id: &str) {
-    let community = ui.global::<Workbench>().get_community();
-    let Some(row) = (0..slint::Model::row_count(&community))
-        .filter_map(|i| slint::Model::row_data(&community, i))
-        .find(|row| row.name == id)
-    else {
+    let Some(row) = row(ui, id) else {
         return;
     };
     let unmodded = state
@@ -1720,7 +1719,8 @@ mod tests {
     use genonline_launcher::game::profiles::EntryKind;
 
     /// The Add-ons page lists the community patch and the plugins in `channel-rows`, apart from
-    /// the add-ons. A switch there must find its row, or Install and Remove do nothing.
+    /// the add-ons, and community mods in `community` or, on a mod's page, `mod-addons`. A switch
+    /// there must find its row, or it does nothing.
     #[test]
     fn a_switch_of_any_list_finds_its_row() {
         i_slint_backend_testing::init_no_event_loop();
@@ -1736,13 +1736,17 @@ mod tests {
         let addon = item("control_bar_pro", "addon", true);
         let maps = item("ladder", "maps", true);
         let offer = item("tournament", "maps", false);
+        let game_addon = item("hd-textures@1.0", "catalog", true);
+        let mod_patch = item("hanpatch@1.0", "catalog", true);
         let page = ui.global::<Workbench>();
         let set = |rows: Vec<WorkbenchRow>| ModelRc::new(VecModel::from(rows));
         page.set_channel_rows(set(vec![patch.clone(), plugin.clone()]));
         page.set_rows(set(vec![addon.clone()]));
         page.set_map_packs(set(vec![maps.clone()]));
         page.set_map_offers(set(vec![offer.clone()]));
-        for expected in [patch, plugin, addon, maps, offer] {
+        page.set_community(set(vec![game_addon.clone()]));
+        page.set_mod_addons(set(vec![mod_patch.clone()]));
+        for expected in [patch, plugin, addon, maps, offer, game_addon, mod_patch] {
             assert_eq!(row(&ui, &expected.name), Some(expected));
         }
         assert_eq!(row(&ui, "missing"), None);
