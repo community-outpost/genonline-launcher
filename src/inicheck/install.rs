@@ -7,6 +7,7 @@ use serde::Serialize;
 use crate::inicheck::engine::STANDARD_INI_ARCHIVE;
 use crate::inicheck::win::{self, Hive, View};
 use crate::platform::folder_provider::FolderProvider;
+use crate::platform::fsutil::find_file_nocase;
 use crate::platform::profile::{self, Profile};
 
 const EA: &str = "SOFTWARE\\Electronic Arts\\EA Games";
@@ -30,14 +31,6 @@ const REGISTRY_KEYS: &[(&str, &str)] = &[
 
 pub fn looks_like_install(dir: &Path) -> bool {
     find_file_nocase(dir, STANDARD_INI_ARCHIVE).is_some()
-}
-
-pub fn find_file_nocase(dir: &Path, name: &str) -> Option<PathBuf> {
-    std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(name))
-        .map(|e| e.path())
 }
 
 fn clean_path(raw: &str) -> Option<PathBuf> {

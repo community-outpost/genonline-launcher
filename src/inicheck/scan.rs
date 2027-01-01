@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
+use crate::game::detect;
 use crate::inicheck::big;
 use crate::inicheck::engine::{
     DataExclude, FileData, Setup, Source, SourceKind, is_crc_relevant_for,
@@ -12,6 +13,7 @@ use crate::inicheck::exclude::ExcludeList;
 use crate::inicheck::install::{self, GeneralsOnlineInfo};
 use crate::inicheck::known_good::Reference;
 use crate::inicheck::paths::{base_name, ends_with_nocase, normalize_key, relative, walk_files};
+use crate::platform::fsutil::{self, find_file_nocase};
 
 /// How the Generals fallback folder (the Zero Hour engine loads its archives) is chosen.
 #[derive(Debug, Clone, Default)]
@@ -131,38 +133,6 @@ fn in_zh_generals(path: &str) -> bool {
     lower.contains("zh_generals\\") || lower.contains("zh_generals/")
 }
 
-/// Why the new Zero Hour client refuses `folder` as its Generals data, `None` when it takes it
-/// (`GenOnlineGameFolder::GeneralsFolderRejection`).
-pub(crate) fn generals_folder_rejection(folder: &Path, zero_hour: &Path) -> Option<&'static str> {
-    let key = |p: &Path| {
-        p.to_string_lossy()
-            .replace('/', "\\")
-            .trim_end_matches('\\')
-            .to_ascii_lowercase()
-    };
-    let (candidate, zh) = (key(folder), key(zero_hour));
-    if candidate == zh {
-        return Some("same as the Zero Hour folder");
-    }
-    if zh.starts_with(&format!("{candidate}\\")) {
-        return Some("contains the Zero Hour folder");
-    }
-    let has = |name: &str| install::find_file_nocase(folder, name).is_some_and(|p| p.is_file());
-    if has("INIZH.big") || has("W3DZH.big") {
-        return Some("contains Zero Hour archives");
-    }
-    [
-        "INI.big",
-        "Textures.big",
-        "W3D.big",
-        "Terrain.big",
-        "Maps.big",
-    ]
-    .into_iter()
-    .any(|name| !has(name))
-    .then_some("misses a Generals archive")
-}
-
 fn skip_in_go(path: &Path) -> bool {
     // The TheSuperHackers fix in Win32BIGFileSystem.cpp:252-258 applies to Zero Hour builds only.
     ends_with_nocase(&path.to_string_lossy(), "Data\\INI\\INIZH.big")
@@ -176,8 +146,7 @@ fn loose_source(
     let mut dups = Vec::new();
     let mut ro = Vec::new();
     let mut seen: BTreeMap<String, PathBuf> = BTreeMap::new();
-    let ini_root = crate::inicheck::install::find_file_nocase(game_dir, "Data")
-        .and_then(|d| crate::inicheck::install::find_file_nocase(&d, "INI"));
+    let ini_root = find_file_nocase(game_dir, "Data").and_then(|d| find_file_nocase(&d, "INI"));
     if let Some(root) = ini_root {
         for p in walk_files(&root, "ini") {
             let rel = relative(game_dir, &p);
@@ -368,18 +337,18 @@ fn scan_with_user_data(
         (Fallback::Dir(d), Reference::ZeroHour) => Some(d.clone()),
         (Fallback::Auto, Reference::ZeroHour) => install::generals_install_path_for_zh(),
     };
-    // The new client takes the first folder that holds the whole Generals data: its own
-    // `ZH_Generals`, the one in settings, the registry's, then Steam's (`GeneralsFolderOrder`).
+    // The new client takes the first folder that holds the whole Generals data
+    // (`GeneralsFolderRejection`): its own `ZH_Generals`, the one in settings, the registry's,
+    // then Steam's (`GeneralsFolderOrder`).
     let generals_root = if client && game == Reference::ZeroHour {
-        let own = install::find_file_nocase(&game_dir, "ZH_Generals")
-            .unwrap_or_else(|| game_dir.join("ZH_Generals"));
+        let own = fsutil::join_nocase(&game_dir, detect::ZERO_HOUR_GENERALS_FOLDER);
         let steam = matches!(options.fallback, Fallback::Auto)
             .then(install::generals_steam_folder_for_zh)
             .flatten();
         let chosen = [Some(own.clone()), configured_generals, fallback, steam]
             .into_iter()
             .flatten()
-            .find(|folder| generals_folder_rejection(folder, &game_dir).is_none());
+            .find(|folder| detect::check_generals_data(folder, Some(&game_dir)).is_ok());
         if chosen.as_ref() == Some(&own) {
             for p in sorted_bigs(&own) {
                 let rel = relative(&game_dir, &p);

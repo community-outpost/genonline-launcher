@@ -288,6 +288,25 @@ pub fn join_segments(root: &Path, relative: &str) -> PathBuf {
         .fold(root.to_path_buf(), |path, segment| path.join(segment))
 }
 
+/// The entry `name` of `dir`, ignoring case.
+pub fn find_file_nocase(dir: &Path, name: &str) -> Option<PathBuf> {
+    fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(name))
+        .map(|e| e.path())
+}
+
+/// `folder/name`, or, when nothing has that spelling, the entry that differs from it only in case.
+/// The game client matches its file names that way on every system.
+pub fn join_nocase(folder: &Path, name: &str) -> PathBuf {
+    let exact = folder.join(name);
+    if exact.symlink_metadata().is_ok() {
+        return exact;
+    }
+    find_file_nocase(folder, name).unwrap_or(exact)
+}
+
 /// Rejects the path when any existing component between `root` (exclusive) and `target` (inclusive) is a reparse point, and missing components are fine because they are created as plain directories.
 pub fn ensure_no_reparse_below(root: &Path, target: &Path) -> Result<(), PathError> {
     if !is_within_or_equal(root, target) {
