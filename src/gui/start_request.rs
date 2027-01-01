@@ -1,11 +1,11 @@
 //! A second start's options for the launcher that already runs.
 //!
-//! A start that finds another launcher on its data root (`single_instance`) only brings that
-//! window forward. When it was given options (`--play`, `--game`, `--channel` or game arguments)
-//! it also leaves them in `<data root>\launcher-request.json` ([`AppPaths::start_request`]), and the
-//! running launcher takes them on its 1 s timer and applies them as if it had been started with
-//! them. A request older than [`MAX_AGE`] is dropped, so a launcher that was busy elsewhere (setup)
-//! never starts the game long after the click.
+//! A start that finds another launcher on its data root (`single_instance`) only gets that
+//! launcher to show its window. When it was given options (`--play`, `--game`, `--channel` or game
+//! arguments) it also leaves them in `<data root>\launcher-request.json`
+//! ([`AppPaths::start_request`]), and the running launcher takes them on its 1 s timer and applies
+//! them as if it had been started with them. A request older than [`MAX_AGE`] is dropped, so a
+//! launcher that was busy elsewhere (setup) never starts the game long after the click.
 
 use super::cli::Cli;
 use serde::{Deserialize, Serialize};

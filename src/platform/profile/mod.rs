@@ -28,8 +28,10 @@ use crate::platform::{
     processes::{NullProcesses, Processes},
     recycle_bin::{NullRecycleBin, RecycleBin},
     shortcut::{Folders, NullShortcuts, ShortcutWriter},
+    single_instance::{Held, Instances, NullInstances},
     steam_cmd::SteamCmd,
 };
+use std::path::PathBuf;
 
 pub trait Profile {
     /// The end of a program's file name after its stem.
@@ -85,6 +87,12 @@ pub trait Profile {
 
     fn file_drop(_handler: DropHandler) -> impl FileDrop {
         NullFileDrop
+    }
+
+    /// The single-instance check for `name`, whose owner is recorded in `record` on a system that
+    /// finds it that way.
+    fn instances(_name: String, _record: PathBuf) -> impl Instances<Guard = Box<dyn Held>> {
+        NullInstances
     }
 
     fn processes() -> impl Processes {
