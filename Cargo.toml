@@ -71,7 +71,7 @@ md-5 = "0.11"
 hmac = "0.13"
 # Mods come as zip, 7z or rar archives.
 # LZMA and LZMA2, what 7-Zip writes by default; no encryption.
-sevenz-rust2 = { version = "0.28", default-features = false }
+sevenz-rust2 = { version = "0.30", default-features = false }
 # Pure Rust. It does not build without a crypto backend: the pure-Rust one, not aws-lc. Encrypted members are refused.
 unrar-rs = { version = "=0.16.13", default-features = false, features = ["crypto-rust"] }
 
@@ -157,7 +157,7 @@ rspolib = "0.1.2"
 # Self-update tests sign a throwaway release with a generated key pair.
 minisign = "0.11"
 # The mod catalog tests build their 7z archives.
-sevenz-rust2 = { version = "0.28", default-features = false, features = ["compress"] }
+sevenz-rust2 = { version = "0.30", default-features = false, features = ["compress"] }
 
 # Debug info makes every one of the ~20 test executables link slowly and the target folder huge.
 [profile.dev]
