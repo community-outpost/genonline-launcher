@@ -18,6 +18,7 @@ use crate::platform::{
     client_feed::ClientFeed,
     client_runtime::{ClientRuntime, NullClientRuntime},
     default_window::DefaultWindow,
+    desktop_entry::{DesktopEntry, NullDesktopEntry},
     display::{Display, NullDisplay},
     execute_permission::{ExecutePermission, NullExecutePermission},
     exemeta::{ExeMeta, NullExeMeta},
@@ -65,6 +66,10 @@ pub trait Profile {
 
     fn client_runtime() -> impl ClientRuntime {
         NullClientRuntime
+    }
+
+    fn desktop_entry() -> impl DesktopEntry {
+        NullDesktopEntry
     }
 
     fn display() -> impl Display {

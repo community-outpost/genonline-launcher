@@ -3,6 +3,7 @@ pub mod binary_translation;
 pub mod client_feed;
 pub mod client_runtime;
 pub mod default_window;
+pub mod desktop_entry;
 pub mod display;
 pub mod dll_search;
 pub mod execute_permission;

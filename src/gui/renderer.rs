@@ -1,19 +1,24 @@
 //! The software renderer selection and the FPS counter.
 
 use super::window_ui;
-use genonline_launcher::{platform::log, ui::*};
+use genonline_launcher::{
+    platform::{desktop_entry::APP_ID, log},
+    ui::*,
+};
 use std::time::Duration;
 
 /// Environment variable that logs the average frame rate every two seconds when set to `1`.
 const FPS_ENV: &str = "GENONLINE_LAUNCHER_FPS";
 
-/// Selects Slint's winit backend with its software renderer.
+/// Selects Slint's winit backend with its software renderer, and sets the app id that a Linux
+/// desktop knows the window by.
 pub(crate) fn select_software_renderer() -> Result<(), String> {
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name("software".into())
         .with_winit_window_attributes_hook(window_ui::window_attributes)
         .select()
+        .and_then(|()| slint::set_xdg_app_id(APP_ID))
         .map_err(|e| e.to_string())
 }
 
