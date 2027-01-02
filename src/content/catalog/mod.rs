@@ -10,6 +10,7 @@
 //! signature are sent with that listing request, over plain HTTP as the bucket host has no HTTPS
 //! listing (the keys are public in the manifests anyway).
 
+mod check;
 pub mod feed;
 pub mod install;
 pub mod installed;
@@ -78,8 +79,8 @@ impl fmt::Debug for S3Credentials {
     }
 }
 
-/// One mod, add-on or patch of the catalog, as its manifest describes it. It is also the
-/// `catalog.json` record of an installed version.
+/// One mod, add-on or patch of the catalog, as its manifest describes it. The `catalog.json` record
+/// of an installed version holds it next to the list of its files.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Item {
     pub kind: Kind,

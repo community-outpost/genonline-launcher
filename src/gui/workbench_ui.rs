@@ -1498,6 +1498,10 @@ fn progress_line(
         }
         (catalog::Phase::Downloading, None) => tr!(language, "Downloading {name}…", name),
         (catalog::Phase::Unpacking, _) => tr!(language, "Unpacking {name}…", name),
+        (catalog::Phase::Checking, Some(percent)) => {
+            tr!(language, "Checking {name}… {percent}%", name, percent)
+        }
+        (catalog::Phase::Checking, None) => tr!(language, "Checking {name}…", name),
     }
 }
 

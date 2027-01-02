@@ -6,14 +6,30 @@ use crate::{
     game::{layout, profiles::is_entry_name},
     platform::fsutil,
 };
+use serde::{Deserialize, Serialize};
 use std::{
-    fs,
+    fs, io,
     path::{Path, PathBuf},
 };
 
 /// The record of an installed version, beside its files.
 pub const RECORD: &str = "catalog.json";
-const RECORD_LIMIT: u64 = 1024 * 1024;
+/// Enough to list [`super::install::MAX_ENTRIES`] files.
+const RECORD_LIMIT: u64 = 32 * 1024 * 1024;
+
+/// One file of an installed item, as its record lists it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedFile {
+    /// Its path below the item's folder, with `/`.
+    pub name: String,
+    /// Its path below the bucket folder it came from, which differs when it was renamed or moved
+    /// out of a wrapper folder. `None` for a file of an archive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_name: Option<String>,
+    pub size: u64,
+    /// 32 lower case hex digits.
+    pub md5: String,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Installed {
@@ -45,6 +61,18 @@ pub fn find(game_folder: &Path, id: &str) -> Option<Installed> {
         folder,
         item,
     })
+}
+
+/// Writes the record of `item` and its `files` into `folder`.
+pub(super) fn write_record(folder: &Path, item: &Item, files: &[SavedFile]) -> io::Result<()> {
+    #[derive(Serialize)]
+    struct Record<'a> {
+        #[serde(flatten)]
+        item: &'a Item,
+        files: &'a [SavedFile],
+    }
+    let record = serde_json::to_vec_pretty(&Record { item, files }).map_err(io::Error::other)?;
+    fsutil::atomic_write(&folder.join(RECORD), &record)
 }
 
 /// Every installed item, sorted by id.

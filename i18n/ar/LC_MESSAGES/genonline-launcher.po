@@ -439,6 +439,14 @@ msgid "Added {names}. Turn it on in a playset to use it."
 msgstr "تمت إضافة {names}. فعّله في مجموعة اللعب لاستخدامه."
 
 #: src/gui/workbench_ui.rs
+msgid "Checking {name}…"
+msgstr "جارٍ فحص {name}…"
+
+#: src/gui/workbench_ui.rs
+msgid "Checking {name}… {percent}%"
+msgstr "جارٍ فحص {name}… {percent}%"
+
+#: src/gui/workbench_ui.rs
 msgid "Community-maintained bug fixes and multiplayer balance updates."
 msgstr "إصلاحات أخطاء وتحديثات توازن اللعب الجماعي يصونها المجتمع."
 

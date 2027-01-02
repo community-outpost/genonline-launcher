@@ -430,6 +430,14 @@ msgid "Added {names}. Turn it on in a playset to use it."
 msgstr ""
 
 #: src/gui/workbench_ui.rs
+msgid "Checking {name}…"
+msgstr ""
+
+#: src/gui/workbench_ui.rs
+msgid "Checking {name}… {percent}%"
+msgstr ""
+
+#: src/gui/workbench_ui.rs
 msgid "Community-maintained bug fixes and multiplayer balance updates."
 msgstr ""
 

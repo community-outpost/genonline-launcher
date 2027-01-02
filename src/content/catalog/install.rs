@@ -1,21 +1,21 @@
 //! Installing one item: download into `mods\.staging`, unpack safely, find the game data, then
-//! move it into `mods\<slug>@<version>` with its `catalog.json` in one rename.
+//! move it into `mods\<slug>@<version>` with its `catalog.json`, which lists its files, in one
+//! rename.
 //!
 //! Archive entries that are links, leave the folder, carry `:` or control characters or repeat a
 //! name refuse the archive. Programs and scripts are dropped and logged. The size and the entry
 //! count are capped.
 
 use super::{
-    CatalogError, Item,
-    installed::{self, Installed},
+    CatalogError, Item, check,
+    installed::{self, Installed, SavedFile},
     source::{self, Link, S3Object},
 };
 use crate::{
-    game::layout,
+    game::{inventory::relative_below, layout},
     platform::{fsutil, log},
     updater::{Cancel, extract::checked_name},
 };
-use md5::{Digest, Md5};
 use std::{
     fs,
     io::{self, Read, Write},
@@ -79,6 +79,8 @@ const SEVEN_ZIP_MEMORY_KB: usize = 512 * 1024;
 pub enum Phase {
     Downloading,
     Unpacking,
+    /// Reading the files to hash them.
+    Checking,
 }
 
 /// How far an install is: bytes done and, when known, the total.
@@ -497,20 +499,52 @@ fn name_big(file: PathBuf) -> io::Result<PathBuf> {
     Ok(big)
 }
 
-/// Moves the game data found in `unpacked` to `mods\<id>` with the item's record, in one rename.
-fn finish(game_folder: &Path, item: &Item, unpacked: &Path) -> Result<Installed, CatalogError> {
-    for file in files_below(unpacked)? {
-        name_big(file)?;
-    }
+/// Makes the downloaded `files` below `unpacked`, each with its name on the server when it has
+/// one, ready to move in: BIG archives get their name and the folder with the game data gets the
+/// item's record. Gives that folder. The files are hashed before any is renamed, so a retry after
+/// a Cancel finds the bucket files it has.
+fn prepare(
+    item: &Item,
+    unpacked: &Path,
+    files: Vec<(PathBuf, Option<String>)>,
+    progress: &mut dyn FnMut(Progress),
+    cancel: &Cancel,
+) -> Result<PathBuf, CatalogError> {
+    let (paths, server_names): (Vec<_>, Vec<_>) = files.into_iter().unzip();
+    let hashed = check::hash_files(&paths, progress, cancel)?;
+    let paths = paths
+        .into_iter()
+        .map(name_big)
+        .collect::<io::Result<Vec<_>>>()?;
     let root = content_root(unpacked).ok_or(CatalogError::NoContent)?;
-    let record = serde_json::to_vec_pretty(item).map_err(io::Error::other)?;
-    fsutil::atomic_write(&root.join(installed::RECORD), &record)?;
-    let target = layout::mods_dir(game_folder).join(item.id());
-    if fs::symlink_metadata(&target).is_ok() {
-        return Err(CatalogError::AlreadyInstalled(item.id()));
+    let mut saved = Vec::new();
+    for ((path, server_name), hashed) in paths.iter().zip(server_names).zip(hashed) {
+        let (Some(name), Some((size, md5))) = (relative_below(&root, path), hashed) else {
+            continue;
+        };
+        // The record takes the place of a file with its name.
+        if !name.eq_ignore_ascii_case(installed::RECORD) {
+            saved.push(SavedFile {
+                name,
+                server_name,
+                size,
+                md5,
+            });
+        }
     }
-    fs::rename(&root, &target)?;
-    installed::find(game_folder, &item.id()).ok_or_else(|| CatalogError::NotInstalled(item.id()))
+    installed::write_record(&root, item, &saved)?;
+    Ok(root)
+}
+
+/// Moves the prepared folder `root` to `mods\<id>` in one rename.
+fn move_in(game_folder: &Path, item: &Item, root: &Path) -> Result<Installed, CatalogError> {
+    let id = item.id();
+    let target = layout::mods_dir(game_folder).join(&id);
+    if fs::symlink_metadata(&target).is_ok() {
+        return Err(CatalogError::AlreadyInstalled(id));
+    }
+    fs::rename(root, &target)?;
+    installed::find(game_folder, &id).ok_or(CatalogError::NotInstalled(id))
 }
 
 /// `mods\.staging`, made if needed. `mods\` and the staging folder must be plain folders.
@@ -600,7 +634,10 @@ fn install_file_running(
         } else {
             unpack(file, &unpacked, cancel, progress)?;
         }
-        finish(game_folder, item, &unpacked)
+        let files = files_below(&unpacked)?;
+        let files = files.into_iter().map(|file| (file, None)).collect();
+        let root = prepare(item, &unpacked, files, progress, cancel)?;
+        move_in(game_folder, item, &root)
     })();
     remove_tree(&unpacked);
     result
@@ -628,7 +665,11 @@ pub fn install(
                 let folder = staging.join(format!("{id}.bucket"));
                 let installed =
                     download_bucket(&client, location, &objects, &folder, cancel, progress)
-                        .and_then(|()| finish(game_folder, item, &folder));
+                        .and_then(|files| {
+                            let files = files.into_iter().map(|(file, key)| (file, Some(key)));
+                            prepare(item, &folder, files.collect(), progress, cancel)
+                        })
+                        .and_then(|root| move_in(game_folder, item, &root));
                 if installed.is_ok() {
                     remove_tree(&folder);
                 }
@@ -679,8 +720,8 @@ pub fn install(
     installed
 }
 
-/// Downloads every listed object into `folder`, keeping files a previous attempt finished. MD5
-/// ETags are checked, other objects by their size.
+/// Downloads every listed object into `folder`, keeping files a previous attempt finished, and
+/// gives each file with its key. MD5 ETags are checked, other objects by their size.
 fn download_bucket(
     client: &reqwest::blocking::Client,
     location: &super::S3Location,
@@ -688,7 +729,7 @@ fn download_bucket(
     folder: &Path,
     cancel: &Cancel,
     progress: &mut dyn FnMut(Progress),
-) -> Result<(), CatalogError> {
+) -> Result<Vec<(PathBuf, String)>, CatalogError> {
     let total = objects
         .iter()
         .try_fold(0u64, |total, object| total.checked_add(object.size))
@@ -722,6 +763,7 @@ fn download_bucket(
     }
     remove_unlisted(folder, folder, &wanted)?;
     let mut done = 0u64;
+    let mut files = Vec::new();
     for (relative, object) in wanted {
         cancel.check()?;
         let target = fsutil::resolve_below(folder, &relative)
@@ -754,8 +796,9 @@ fn download_bucket(
             }
         }
         done += object.size;
+        files.push((target, object.key.clone()));
     }
-    Ok(())
+    Ok(files)
 }
 
 /// Deletes what an earlier attempt left below `dir` in the bucket folder `root` that `wanted`
@@ -813,17 +856,7 @@ fn matches_listing(file: &Path, object: &S3Object) -> Result<bool, CatalogError>
     let Some(md5) = object.md5 else {
         return Ok(true);
     };
-    let mut hasher = Md5::new();
-    let mut reader = fs::File::open(file)?;
-    let mut buffer = vec![0u8; 256 * 1024];
-    loop {
-        let read = reader.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read]);
-    }
-    Ok(hasher.finalize()[..] == md5[..])
+    Ok(check::md5_of(file, &Cancel::new(), &mut |_| {})? == md5)
 }
 
 #[cfg(test)]
