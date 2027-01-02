@@ -1298,7 +1298,11 @@ fn catalog_error(error: &CatalogError, name: &str, language: text::i18n::Languag
             "The files could not be written ({why}).",
             why = why.to_string()
         ),
-        CatalogError::Busy(_) => tr!(language, "This mod is already being installed.").to_owned(),
+        CatalogError::Busy(_) => tr!(
+            language,
+            "This mod is being installed, checked or deleted. Try again in a moment."
+        )
+        .to_owned(),
     }
 }
 

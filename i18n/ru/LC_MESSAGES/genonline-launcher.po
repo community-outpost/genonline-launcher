@@ -561,8 +561,8 @@ msgid "The mod's files could not be read."
 msgstr "Не удалось прочитать файлы мода."
 
 #: src/gui/workbench_ui.rs
-msgid "This mod is already being installed."
-msgstr "Этот мод уже устанавливается."
+msgid "This mod is being installed, checked or deleted. Try again in a moment."
+msgstr "Этот мод сейчас устанавливается, проверяется или удаляется. Повторите попытку чуть позже."
 
 #: src/gui/workbench_ui.rs
 msgid "Unpacking {name}…"

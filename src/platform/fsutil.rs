@@ -174,7 +174,8 @@ pub fn normalize_lexical(path: &Path) -> PathBuf {
     out
 }
 
-fn comparable(path: &Path) -> Vec<String> {
+/// The components of `path` as [`same_path`] compares them, for looking up one path among many.
+pub fn comparable(path: &Path) -> Vec<String> {
     normalize_lexical(path)
         .components()
         .map(|c| c.as_os_str().to_string_lossy().to_lowercase())

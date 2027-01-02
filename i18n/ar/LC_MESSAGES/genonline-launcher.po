@@ -567,8 +567,8 @@ msgid "The mod's files could not be read."
 msgstr "تعذّرت قراءة ملفات التعديل."
 
 #: src/gui/workbench_ui.rs
-msgid "This mod is already being installed."
-msgstr "يجري تثبيت هذا التعديل بالفعل."
+msgid "This mod is being installed, checked or deleted. Try again in a moment."
+msgstr "يجري الآن تثبيت هذا التعديل أو فحصه أو حذفه. حاول مجددًا بعد قليل."
 
 #: src/gui/workbench_ui.rs
 msgid "Unpacking {name}…"

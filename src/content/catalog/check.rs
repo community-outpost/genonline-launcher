@@ -1,11 +1,22 @@
-//! The size and MD5 of an item's files, which its record lists.
+//! The check of an installed item before Play: its folder is compared with the files its record
+//! lists. What does not belong is deleted, and what is missing or changed is downloaded again.
 
 use super::{
-    CatalogError,
-    install::{Phase, Progress},
-    source,
+    CatalogError, S3Location,
+    install::{
+        Phase, Progress, Running, download_bucket, install_running, remove_tree, remove_unlisted,
+        staging,
+    },
+    installed::{self, Installed, SavedFile},
+    source::{self, S3Object},
 };
-use crate::updater::Cancel;
+use crate::{
+    platform::{fsutil, log},
+    updater::{
+        Cancel,
+        diskspace::{self, SystemFreeSpace},
+    },
+};
 use md5::{Digest, Md5};
 use std::{
     fs,
@@ -20,6 +31,133 @@ use std::{
 };
 
 const HASH_THREADS: usize = 4;
+
+/// Checks every file of the installed item `id` and repairs what is wrong. Only a repair needs the
+/// internet. An item whose record lists no files, from an older launcher, is left as it is.
+pub fn check(
+    game_folder: &Path,
+    id: &str,
+    progress: &mut dyn FnMut(Progress),
+    cancel: &Cancel,
+) -> Result<(), CatalogError> {
+    let _running = Running::start(game_folder, id)?;
+    let installed = installed::find(game_folder, id)
+        .ok_or_else(|| CatalogError::NotInstalled(id.to_owned()))?;
+    let Some(files) = installed::saved_files(&installed.folder) else {
+        return Ok(());
+    };
+    let damaged = clean_and_compare(&installed.folder, &files, progress, cancel)?;
+    if damaged.is_empty() {
+        return Ok(());
+    }
+    for file in &damaged {
+        log::warning(
+            "Catalog",
+            &format!("{id}: {} is missing or changed", file.name),
+        );
+    }
+    // `None` when a file came from an archive, which has no single files to fetch.
+    let objects: Option<Vec<S3Object>> = damaged
+        .iter()
+        .map(|file| {
+            Some(S3Object {
+                key: file.server_name.clone()?,
+                size: file.size,
+                md5: source::md5_from_hex(&file.md5),
+            })
+        })
+        .collect();
+    if let (Some(location), Some(objects)) = (&installed.item.s3, objects) {
+        return repair_files(
+            game_folder,
+            &installed,
+            location,
+            &damaged,
+            &objects,
+            progress,
+            cancel,
+        );
+    }
+    // The archive and its unpacked files take at most this much.
+    need_space(
+        game_folder,
+        files.iter().map(|file| file.size).sum::<u64>() * 2,
+    )?;
+    install_running(game_folder, &installed.item, true, progress, cancel).map(drop)
+}
+
+/// Deletes what `files` does not list from `folder`, and gives the listed files that are missing
+/// or changed.
+pub(super) fn clean_and_compare<'a>(
+    folder: &Path,
+    files: &'a [SavedFile],
+    progress: &mut dyn FnMut(Progress),
+    cancel: &Cancel,
+) -> Result<Vec<&'a SavedFile>, CatalogError> {
+    let names = files.iter().map(|file| file.name.as_str());
+    remove_unlisted(folder, names.chain([installed::RECORD]))?;
+    let paths: Vec<PathBuf> = files
+        .iter()
+        .map(|file| below(folder, &file.name))
+        .collect::<Result<_, _>>()?;
+    let found = hash_files(&paths, progress, cancel)?;
+    Ok(files
+        .iter()
+        .zip(found)
+        .filter(|(file, found)| {
+            found
+                .as_ref()
+                .is_none_or(|(size, md5)| *size != file.size || *md5 != file.md5)
+        })
+        .map(|(file, _)| file)
+        .collect())
+}
+
+fn below(folder: &Path, name: &str) -> Result<PathBuf, CatalogError> {
+    fsutil::resolve_below(folder, name).map_err(|_| CatalogError::Unsafe(format!("{name:?}")))
+}
+
+/// Refuses a download of `bytes` into the staging folder when the disk has no room for it.
+fn need_space(game_folder: &Path, bytes: u64) -> Result<(), CatalogError> {
+    Ok(diskspace::ensure(
+        &SystemFreeSpace,
+        &[(staging(game_folder)?, bytes)],
+    )?)
+}
+
+/// Downloads only the `damaged` files, which are `objects` in the bucket, then moves them into place.
+fn repair_files(
+    game_folder: &Path,
+    installed: &Installed,
+    location: &S3Location,
+    damaged: &[&SavedFile],
+    objects: &[S3Object],
+    progress: &mut dyn FnMut(Progress),
+    cancel: &Cancel,
+) -> Result<(), CatalogError> {
+    need_space(game_folder, objects.iter().map(|object| object.size).sum())?;
+    let folder = staging(game_folder)?.join(format!("{}.repair", installed.id));
+    download_bucket(
+        &source::client()?,
+        location,
+        objects,
+        &folder,
+        cancel,
+        progress,
+    )?;
+    for (file, object) in damaged.iter().zip(objects) {
+        let from = below(&folder, &object.key)?;
+        let to = below(&installed.folder, &file.name)?;
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fsutil::clear_readonly(&to);
+        fs::rename(from, &to)?;
+        log::info("Catalog", &format!("Repaired {}", to.display()));
+    }
+    remove_tree(&folder);
+    Ok(())
+}
 
 /// The size and MD5 of each of `paths`, read on a few threads. `None` for one that is missing.
 pub(super) fn hash_files(

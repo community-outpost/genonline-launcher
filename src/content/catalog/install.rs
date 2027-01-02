@@ -17,6 +17,7 @@ use crate::{
     updater::{Cancel, extract::checked_name},
 };
 use std::{
+    collections::HashSet,
     fs,
     io::{self, Read, Write},
     path::{Path, PathBuf},
@@ -83,7 +84,7 @@ pub enum Phase {
     Checking,
 }
 
-/// How far an install is: bytes done and, when known, the total.
+/// How far an install or check is: bytes done and, when known, the total.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Progress {
     pub phase: Phase,
@@ -536,19 +537,41 @@ fn prepare(
     Ok(root)
 }
 
-/// Moves the prepared folder `root` to `mods\<id>` in one rename.
-fn move_in(game_folder: &Path, item: &Item, root: &Path) -> Result<Installed, CatalogError> {
+/// Moves the prepared folder `root` to `mods\<id>` in one rename. An installed version is only
+/// taken out with `replace`, and comes back when the new one cannot move in.
+fn move_in(
+    game_folder: &Path,
+    item: &Item,
+    root: &Path,
+    replace: bool,
+) -> Result<Installed, CatalogError> {
     let id = item.id();
     let target = layout::mods_dir(game_folder).join(&id);
-    if fs::symlink_metadata(&target).is_ok() {
-        return Err(CatalogError::AlreadyInstalled(id));
+    let old = staging(game_folder)?.join(format!("{id}.old"));
+    let taken = fs::symlink_metadata(&target).is_ok();
+    if taken {
+        if !replace {
+            return Err(CatalogError::AlreadyInstalled(id));
+        }
+        remove_tree(&old);
+        fs::rename(&target, &old)?;
     }
-    fs::rename(root, &target)?;
+    if let Err(error) = fs::rename(root, &target) {
+        if taken && let Err(error) = fs::rename(&old, &target) {
+            log::error(
+                "Catalog",
+                &format!("{id} is left in {}", old.display()),
+                &error,
+            );
+        }
+        return Err(error.into());
+    }
+    remove_tree(&old);
     installed::find(game_folder, &id).ok_or(CatalogError::NotInstalled(id))
 }
 
 /// `mods\.staging`, made if needed. `mods\` and the staging folder must be plain folders.
-fn staging(game_folder: &Path) -> Result<PathBuf, CatalogError> {
+pub(super) fn staging(game_folder: &Path) -> Result<PathBuf, CatalogError> {
     let staging = layout::mods_staging_dir(game_folder);
     fs::create_dir_all(&staging)?;
     for folder in [layout::mods_dir(game_folder), staging.clone()] {
@@ -559,22 +582,22 @@ fn staging(game_folder: &Path) -> Result<PathBuf, CatalogError> {
     Ok(staging)
 }
 
-fn remove_tree(path: &Path) {
+pub(super) fn remove_tree(path: &Path) {
     if fs::symlink_metadata(path).is_ok() {
         let _ = fs::remove_dir_all(path);
     }
 }
 
-/// The installs running in this process, by staging folder and id.
+/// The items being installed, checked or deleted in this process, by staging folder and id.
 static RUNNING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
-/// Holds an item while it installs, so a second install of it fails fast with
-/// [`CatalogError::Busy`] instead of sharing its staging files. Released on drop, and with the
+/// Holds an item while it is installed, checked or deleted, so a second one of these fails fast
+/// with [`CatalogError::Busy`] instead of sharing its files. Released on drop, and with the
 /// process, so a crash leaves nothing stale.
-struct Running(PathBuf);
+pub(super) struct Running(PathBuf);
 
 impl Running {
-    fn start(game_folder: &Path, id: &str) -> Result<Self, CatalogError> {
+    pub(super) fn start(game_folder: &Path, id: &str) -> Result<Self, CatalogError> {
         let key = layout::mods_staging_dir(game_folder).join(id);
         let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
         if running.contains(&key) {
@@ -605,15 +628,17 @@ pub fn install_file(
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Installed, CatalogError> {
     let _running = Running::start(game_folder, &item.id())?;
-    install_file_running(game_folder, item, file, file_name, cancel, progress)
+    install_file_running(game_folder, item, file, file_name, false, cancel, progress)
 }
 
-/// [`install_file`] for an install that already holds its [`Running`].
+/// [`install_file`] for an install that already holds its [`Running`]. With `replace` it takes the
+/// place of the installed version.
 fn install_file_running(
     game_folder: &Path,
     item: &Item,
     file: &Path,
     file_name: &str,
+    replace: bool,
     cancel: &Cancel,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Installed, CatalogError> {
@@ -637,7 +662,7 @@ fn install_file_running(
         let files = files_below(&unpacked)?;
         let files = files.into_iter().map(|file| (file, None)).collect();
         let root = prepare(item, &unpacked, files, progress, cancel)?;
-        move_in(game_folder, item, &root)
+        move_in(game_folder, item, &root, replace)
     })();
     remove_tree(&unpacked);
     result
@@ -657,6 +682,19 @@ pub fn install(
         return Err(CatalogError::AlreadyInstalled(id));
     }
     let _running = Running::start(game_folder, &id)?;
+    install_running(game_folder, item, false, progress, cancel)
+}
+
+/// [`install`] for a caller that already holds the item's [`Running`]. With `replace` the new copy
+/// takes the place of the installed one once it is ready.
+pub(super) fn install_running(
+    game_folder: &Path,
+    item: &Item,
+    replace: bool,
+    progress: &mut dyn FnMut(Progress),
+    cancel: &Cancel,
+) -> Result<Installed, CatalogError> {
+    let id = item.id();
     let staging = staging(game_folder)?;
     let client = source::client()?;
     if let Some(location) = &item.s3 {
@@ -669,7 +707,7 @@ pub fn install(
                             let files = files.into_iter().map(|(file, key)| (file, Some(key)));
                             prepare(item, &folder, files.collect(), progress, cancel)
                         })
-                        .and_then(|root| move_in(game_folder, item, &root));
+                        .and_then(|root| move_in(game_folder, item, &root, replace));
                 if installed.is_ok() {
                     remove_tree(&folder);
                 }
@@ -713,8 +751,15 @@ pub fn install(
     let file_name = percent_encoding::percent_decode_str(&file_name)
         .decode_utf8_lossy()
         .into_owned();
-    let installed =
-        install_file_running(game_folder, item, &download, &file_name, cancel, progress);
+    let installed = install_file_running(
+        game_folder,
+        item,
+        &download,
+        &file_name,
+        replace,
+        cancel,
+        progress,
+    );
     // A finished download that is not usable would only fail again.
     let _ = fs::remove_file(&download);
     installed
@@ -722,7 +767,7 @@ pub fn install(
 
 /// Downloads every listed object into `folder`, keeping files a previous attempt finished, and
 /// gives each file with its key. MD5 ETags are checked, other objects by their size.
-fn download_bucket(
+pub(super) fn download_bucket(
     client: &reqwest::blocking::Client,
     location: &super::S3Location,
     objects: &[S3Object],
@@ -761,7 +806,7 @@ fn download_bucket(
         }
         wanted.push((relative, object));
     }
-    remove_unlisted(folder, folder, &wanted)?;
+    remove_unlisted(folder, wanted.iter().map(|(name, _)| name.as_str()))?;
     let mut done = 0u64;
     let mut files = Vec::new();
     for (relative, object) in wanted {
@@ -801,29 +846,45 @@ fn download_bucket(
     Ok(files)
 }
 
-/// Deletes what an earlier attempt left below `dir` in the bucket folder `root` that `wanted`
-/// does not name, and the folders that end up empty. Links are removed, never followed.
-fn remove_unlisted(root: &Path, dir: &Path, wanted: &[(String, &S3Object)]) -> io::Result<()> {
+/// Deletes the files below `root` that `listed` does not name, every link and every empty folder.
+/// Links are removed, never followed.
+pub(super) fn remove_unlisted<'a>(
+    root: &Path,
+    listed: impl IntoIterator<Item = &'a str>,
+) -> io::Result<()> {
+    let listed = listed
+        .into_iter()
+        .map(|name| fsutil::comparable(&fsutil::join_segments(Path::new(""), name)))
+        .collect();
+    remove_unlisted_in(root, root, &listed)
+}
+
+fn remove_unlisted_in(root: &Path, dir: &Path, listed: &HashSet<Vec<String>>) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
         let kind = entry.file_type()?;
         if kind.is_dir() {
-            remove_unlisted(root, &path, wanted)?;
+            remove_unlisted_in(root, &path, listed)?;
             // Fails, as it should, while a listed file is inside.
-            let _ = fs::remove_dir(&path);
-            continue;
-        }
-        let relative = path.strip_prefix(root).unwrap_or(&path).to_string_lossy();
-        if kind.is_symlink() {
+            if fs::remove_dir(&path).is_err() {
+                continue;
+            }
+        } else if kind.is_symlink() {
             // A directory link (junction) goes with `remove_dir`, which leaves its target alone.
             fs::remove_file(&path).or_else(|_| fs::remove_dir(&path))?;
-        } else if !wanted
-            .iter()
-            .any(|(key, _)| key.eq_ignore_ascii_case(&relative))
-        {
+        } else if !listed.contains(&fsutil::comparable(
+            path.strip_prefix(root).unwrap_or(&path),
+        )) {
+            fsutil::clear_readonly(&path);
             fs::remove_file(&path)?;
+        } else {
+            continue;
         }
+        log::info(
+            "Catalog",
+            &format!("Deleted {}, which does not belong there", path.display()),
+        );
     }
     Ok(())
 }
