@@ -29,6 +29,8 @@ pub enum LaunchFix {
     Restart,
     /// The game folder link no longer leads to the game: Play stays, no link.
     Folder,
+    /// A mod is missing or broken, which Repair does not touch: Play stays, no link.
+    Mod,
 }
 
 /// A failure the home reports until the next successful launch (the line under the button).
@@ -116,6 +118,37 @@ impl HomeError {
                 "The community patch could not be installed ({why}). Turn it off for this playset in Playsets or press Play to try again.",
                 why
             ),
+        }
+    }
+
+    /// An active mod, patch or add-on that is not installed stops the game.
+    pub fn mod_missing(name: &str, language: Language) -> Self {
+        Self::mod_problem(
+            tr!(language, "{name} is not installed.", name),
+            tr!(language, "Install it again or turn it off in Add-ons."),
+            language,
+        )
+    }
+
+    /// An active mod, patch or add-on that could not be repaired, for the reason in the sentence
+    /// `why`, stops the game, and Play tries again.
+    pub fn mod_failed(name: &str, why: &str, language: Language) -> Self {
+        Self::mod_problem(
+            format!(
+                "{} {why}",
+                tr!(language, "{name} could not be repaired.", name)
+            ),
+            tr!(language, "Press Play to try again or turn it off."),
+            language,
+        )
+    }
+
+    fn mod_problem(what: String, next: &str, language: Language) -> Self {
+        Self {
+            launch: true,
+            fix: LaunchFix::Mod,
+            title: tr!(language, "Could not start the game").to_owned(),
+            body: format!("{what} {next}"),
         }
     }
 

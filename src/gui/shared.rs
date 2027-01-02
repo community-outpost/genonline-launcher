@@ -110,7 +110,8 @@ pub(crate) struct Shared {
     pub(crate) install_cancel: Option<Cancel>,
     pub(crate) install_finished: Option<install::Finished>,
     pub(crate) install_error: String,
-    /// The install of the new client of a game from the home, and how the last one ended.
+    /// The running install of a game's new client from the home or check of its active mods, or how
+    /// the last install ended.
     pub(crate) game_install: Option<GameInstall>,
     /// The release the test channel offers for the installed new client of a game, when it is
     /// newer than the installed one.
@@ -147,8 +148,11 @@ impl Shared {
     }
 }
 
+/// A client install, or the check of the active mods that Play waits for.
 pub(crate) struct GameInstall {
     pub(super) game: app_state::Game,
+    /// What the mod check does now. `None` for a client install.
+    pub(super) mod_check: Option<String>,
     pub(super) running: bool,
     pub(super) done: u64,
     pub(super) total: u64,

@@ -38,7 +38,7 @@ pub(crate) fn running_tasks(
     client_move: Option<&(String, Option<genonline_launcher::game::detect::Game>)>,
 ) -> Vec<Task> {
     let install = install
-        .filter(|install| install.running)
+        .filter(|install| install.running && install.mod_check.is_none())
         .map(|install| Task::ClientInstall { game: install.game });
     let folder_move = client_move.map(|(folder, game)| Task::ClientFolderMove {
         folder: folder.clone(),
@@ -100,6 +100,7 @@ mod tests {
     fn the_running_install_and_folder_move_are_recorded_for_the_next_launcher() {
         let install = |running| GameInstall {
             game: app_state::Game::Generals,
+            mod_check: None,
             running,
             done: 0,
             total: 0,

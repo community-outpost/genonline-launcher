@@ -431,6 +431,14 @@ msgid "Added {names}. Turn it on in a playset to use it."
 msgstr "{names} hinzugefügt. Schalte es in einem Spielset ein, um es zu nutzen."
 
 #: src/gui/workbench_ui.rs
+msgid "Checking {name}…"
+msgstr "{name} wird geprüft…"
+
+#: src/gui/workbench_ui.rs
+msgid "Checking {name}… {percent}%"
+msgstr "{name} wird geprüft… {percent} %"
+
+#: src/gui/workbench_ui.rs
 msgid "Community-maintained bug fixes and multiplayer balance updates."
 msgstr "Von der Community gepflegte Fehlerbehebungen und Balance-Anpassungen für den Mehrspielermodus."
 
@@ -551,8 +559,8 @@ msgid "The mod's files could not be read."
 msgstr "Die Dateien der Mod konnten nicht gelesen werden."
 
 #: src/gui/workbench_ui.rs
-msgid "This mod is already being installed."
-msgstr "Diese Mod wird bereits installiert."
+msgid "This mod is being installed, checked or deleted. Try again in a moment."
+msgstr "Diese Mod wird gerade installiert, geprüft oder gelöscht. Versuche es gleich noch einmal."
 
 #: src/gui/workbench_ui.rs
 msgid "Unpacking {name}…"
@@ -582,7 +590,7 @@ msgstr "{name} ist installiert und aktiv."
 msgid "{name} is not a .big file or a folder."
 msgstr "{name} ist keine .big-Datei und kein Ordner."
 
-#: src/gui/workbench_ui.rs
+#: src/gui/workbench_ui.rs src/text/home_status.rs
 msgid "{name} is not installed."
 msgstr "{name} ist nicht installiert."
 
@@ -1109,6 +1117,10 @@ msgstr "Das Spiel konnte nicht gestartet werden"
 msgid "Downloading the community patch"
 msgstr "Community-Patch wird heruntergeladen"
 
+#: src/text/home_status.rs
+msgid "Install it again or turn it off in Add-ons."
+msgstr "Installiere es erneut oder schalte es unter „Erweiterungen“ aus."
+
 #: src/text/home_status.rs src/text/home_view/mod.rs src/text/install.rs src/text/runtime.rs
 msgid "Installing…"
 msgstr "Wird installiert…"
@@ -1130,6 +1142,10 @@ msgid "Outdated"
 msgstr "Veraltet"
 
 #: src/text/home_status.rs
+msgid "Press Play to try again or turn it off."
+msgstr "Drücke „Spielen“, um es erneut zu versuchen, oder schalte es aus."
+
+#: src/text/home_status.rs
 msgid "Ready"
 msgstr "Bereit"
 
@@ -1144,6 +1160,10 @@ msgstr "Das Spiel startet, sobald er bereit ist."
 #: src/text/home_status.rs
 msgid "Unrecognized · repair"
 msgstr "Unbekannt · Reparatur"
+
+#: src/text/home_status.rs
+msgid "{name} could not be repaired."
+msgstr "{name} konnte nicht repariert werden."
 
 #: src/text/home_view/mod.rs
 msgid "Administrator permission installs the runtime"

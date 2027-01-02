@@ -241,7 +241,7 @@ pub fn add_exclude(ui: &App, state: &State, text: &str) {
     page.set_exclude_error(SharedString::default());
     let new_name = (check.id == UNMODDED_ID).then(|| new_profile_name(state, &all));
     let text = text.to_owned();
-    if save_profiles(state, |all| {
+    if save_profiles(ui, state, |all| {
         if let Some(name) = &new_name {
             all.create_from_active(name);
         }
@@ -258,7 +258,7 @@ pub fn remove_exclude(ui: &App, state: &State, index: i32) {
     let Ok(index) = usize::try_from(index) else {
         return;
     };
-    if save_profiles(state, |all| {
+    if save_profiles(ui, state, |all| {
         all.edit_active(|profile| profile.remove_exclude(index))
     }) {
         show_playset(ui, state);
@@ -434,13 +434,15 @@ fn change_profiles(
     state: &State,
     change: impl FnOnce(&mut GameProfiles) -> Result<(), ProfileError>,
 ) {
-    if save_profiles(state, change) {
+    if save_profiles(ui, state, change) {
         spawn_sync(ui, state, false);
     }
 }
 
-/// Saves a change of the game's profiles and reports whether it was saved.
+/// Saves a change of the game's profiles and reports whether it was saved. It may have solved the
+/// mod problem that stopped the last Play, so the home drops that.
 fn save_profiles(
+    ui: &App,
     state: &State,
     change: impl FnOnce(&mut GameProfiles) -> Result<(), ProfileError>,
 ) -> bool {
@@ -454,8 +456,14 @@ fn save_profiles(
     };
     if let Err(error) = &saved {
         log::error(AREA, "Could not save the profile", error);
+        return false;
     }
-    saved.is_ok()
+    state
+        .borrow_mut()
+        .home_error
+        .take_if(|error| error.fix == text::LaunchFix::Mod);
+    super::home::apply_home_view(ui, &state.borrow());
+    true
 }
 
 /// Saves a change of the playset's own mods, which needs no download: the picker, the mods and
@@ -465,12 +473,11 @@ fn change_mods(
     state: &State,
     change: impl FnOnce(&mut GameProfiles) -> Result<(), ProfileError>,
 ) {
-    if !save_profiles(state, change) {
+    if !save_profiles(ui, state, change) {
         return;
     }
     show_playset(ui, state);
     show_mods(ui, state);
-    super::home::apply_mods_note(ui, &state.borrow());
 }
 
 /// The row `name` of any list the pages show: the add-ons, the channel's community patch and
@@ -733,7 +740,7 @@ fn rail_tiles(installed: Vec<Installed>, game: Game) -> ModelRc<RailMod> {
 }
 
 /// The rail's mods of both games, and the mod whose own playset `profile` (of the rail game,
-/// whose items are `installed`) is, with its add-ons and patches.
+/// whose items are `installed`) is, with its add-ons and patches and what is no longer installed.
 fn show_rail_mods(
     ui: &App,
     state: &State,
@@ -778,11 +785,18 @@ fn show_rail_mods(
         page.set_mod_addons(ModelRc::default());
         return;
     };
-    let addons: Vec<WorkbenchRow> = community_rows(installed, profile, language)
+    let (gone, rows): (Vec<_>, Vec<_>) = community_rows(installed, profile, language)
+        .into_iter()
+        .partition(|row| row.kind == "catalog-gone");
+    let addons: Vec<WorkbenchRow> = rows
         .into_iter()
         .skip_while(|row| row.name != active.id.as_str())
         .skip(1)
         .take_while(|row| row.nested)
+        .chain(gone.into_iter().map(|row| WorkbenchRow {
+            nested: true,
+            ..row
+        }))
         .collect();
     page.set_mod_addons(ModelRc::new(VecModel::from(addons)));
     page.set_active_mod(ActiveMod {
@@ -1250,8 +1264,12 @@ pub fn move_catalog(ui: &App, state: &State, id: &str, steps: i32) {
     });
 }
 
-/// What went wrong with a catalog fetch, install or delete of `name`, in one short line.
-fn catalog_error(error: &CatalogError, name: &str, language: text::i18n::Language) -> String {
+/// What went wrong with a catalog fetch, install, check or delete of `name`, in one short line.
+pub(super) fn catalog_error(
+    error: &CatalogError,
+    name: &str,
+    language: text::i18n::Language,
+) -> String {
     match error {
         CatalogError::Cancelled => tr!(language, "The install was cancelled.").to_owned(),
         CatalogError::Fetch(_) | CatalogError::Http(_) => tr!(
@@ -1291,7 +1309,11 @@ fn catalog_error(error: &CatalogError, name: &str, language: text::i18n::Languag
             "The files could not be written ({why}).",
             why = why.to_string()
         ),
-        CatalogError::Busy(_) => tr!(language, "This mod is already being installed.").to_owned(),
+        CatalogError::Busy(_) => tr!(
+            language,
+            "This mod is being installed, checked or deleted. Try again in a moment."
+        )
+        .to_owned(),
     }
 }
 
@@ -1478,8 +1500,8 @@ pub fn browse(ui: &App, state: &State) {
     });
 }
 
-/// The line of a running install.
-fn progress_line(
+/// The line of a running install or check.
+pub(super) fn progress_line(
     name: &str,
     phase: catalog::Phase,
     percent: Option<u64>,
@@ -1491,6 +1513,10 @@ fn progress_line(
         }
         (catalog::Phase::Downloading, None) => tr!(language, "Downloading {name}…", name),
         (catalog::Phase::Unpacking, _) => tr!(language, "Unpacking {name}…", name),
+        (catalog::Phase::Checking, Some(percent)) => {
+            tr!(language, "Checking {name}… {percent}%", name, percent)
+        }
+        (catalog::Phase::Checking, None) => tr!(language, "Checking {name}…", name),
     }
 }
 
@@ -1537,10 +1563,7 @@ pub fn install_catalog(ui: &App, state: &State, index: i32) {
             &folder,
             &item,
             &mut |progress| {
-                let percent = progress
-                    .total
-                    .filter(|total| *total > 0)
-                    .map(|total| (progress.done.saturating_mul(100) / total).min(100));
+                let percent = progress.percent();
                 if last == Some((progress.phase, percent)) {
                     return;
                 }
@@ -1601,14 +1624,14 @@ pub fn install_catalog(ui: &App, state: &State, index: i32) {
 /// the standard playset is active.
 fn subscribe(ui: &App, state: &State, id: &str, kind: Kind, older: Option<Installed>) {
     if let Some(older) = older {
-        if save_profiles(state, |all| {
+        if save_profiles(ui, state, |all| {
             all.replace_catalog(&older.id, id);
             Ok(())
         }) && let Some(folder) = mods_folder(state)
         {
             let runtime = state.borrow().runtime.clone();
             runtime.spawn_blocking(move || {
-                if let Err(error) = catalog::delete(&folder, &older.id) {
+                if let Err(error) = delete_item(&folder, &older.id) {
                     log::warning(AREA, &format!("Could not delete {}: {error}", older.id));
                 }
             });
@@ -1671,22 +1694,51 @@ fn open_item_link(item: &catalog::Item, which: &str) {
     }
 }
 
-/// Deletes an installed community mod off the UI thread, after the page asked. Playsets that
-/// load it show it as no longer installed.
+/// Deletes the installed item `id` once Play no longer checks it.
+fn delete_item(folder: &Path, id: &str) -> Result<(), CatalogError> {
+    loop {
+        let deleted = catalog::delete(folder, id);
+        if !matches!(deleted, Err(CatalogError::Busy(_))) {
+            return deleted;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
+
+/// Turns an installed community mod off in every playset, then deletes it off the UI thread, after
+/// the page asked. A Play that is checking the mods does not start the game without it.
 pub fn delete_catalog(ui: &App, state: &State, id: &str) {
     let Some(folder) = mods_folder(state) else {
         return;
     };
     let (runtime, language) = {
         let s = state.borrow();
+        if let (Some(launcher), Some(install)) = (&s.launcher, &s.game_install)
+            && install.mod_check.is_some()
+            && launcher
+                .profiles()
+                .active_profile()
+                .catalog
+                .contains(&id.to_owned())
+        {
+            install.cancel.cancel();
+        }
         (s.runtime.clone(), s.session.language)
     };
     let name = catalog::installed::find(&folder, id)
         .map_or_else(|| id.to_owned(), |installed| installed.item.name);
     log::info(AREA, &format!("Deleting {id}"));
+    // Deleting the mod being played leaves its playset.
+    if ui.global::<Workbench>().get_active_mod().id == id {
+        leave_mod(ui, state);
+    }
+    change_mods(ui, state, |all| {
+        all.remove_catalog(id);
+        Ok(())
+    });
     let task = {
         let id = id.to_owned();
-        runtime.spawn_blocking(move || catalog::delete(&folder, &id))
+        runtime.spawn_blocking(move || delete_item(&folder, &id))
     };
     let (weak, state, id) = (ui.as_weak(), state.clone(), id.to_owned());
     let _ = slint::spawn_local(async move {
@@ -1695,11 +1747,6 @@ pub fn delete_catalog(ui: &App, state: &State, id: &str) {
             .unwrap_or_else(|error| Err(CatalogError::Io(std::io::Error::other(error))));
         let Some(ui) = weak.upgrade() else { return };
         let line = match deleted {
-            // Deleting the mod being played leaves its playset, which no longer loads it.
-            Ok(()) if ui.global::<Workbench>().get_active_mod().id == id.as_str() => {
-                leave_mod(&ui, &state);
-                SharedString::default()
-            }
             Ok(()) => SharedString::default(),
             Err(error) => {
                 log::warning(AREA, &format!("Could not delete {id}: {error}"));
@@ -1709,7 +1756,6 @@ pub fn delete_catalog(ui: &App, state: &State, id: &str) {
         ui.global::<Workbench>().set_catalog_message(line);
         show_mods(&ui, &state);
         show_catalog(&ui, &state);
-        super::home::apply_mods_note(&ui, &state.borrow());
     });
 }
 

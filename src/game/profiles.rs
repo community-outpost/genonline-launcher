@@ -381,6 +381,13 @@ impl GameProfiles {
         }
     }
 
+    /// Turns the catalog item `id` off in every profile.
+    pub fn remove_catalog(&mut self, id: &str) {
+        for profile in &mut self.list {
+            set_in(&mut profile.catalog, id, false);
+        }
+    }
+
     /// The add-ons any profile loads, each once, so a download serves every profile.
     pub fn addons_in_use(&self) -> Vec<String> {
         let mut used: Vec<String> = Vec::new();

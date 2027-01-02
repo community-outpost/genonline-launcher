@@ -174,14 +174,7 @@ pub fn parse_listing(xml: &str) -> Result<(Vec<S3Object>, Option<String>), Catal
             .and_then(|size| size.trim().parse().ok())
             .ok_or_else(|| CatalogError::Parse(format!("{key:?}: no size")))?;
         let etag = child_text(contents, "ETag").unwrap_or_default();
-        let etag = etag.trim().trim_matches('"');
-        let md5 = fsutil::is_hex(etag, 32).then(|| {
-            let mut md5 = [0u8; 16];
-            for (at, byte) in md5.iter_mut().enumerate() {
-                *byte = u8::from_str_radix(&etag[at * 2..at * 2 + 2], 16).unwrap_or(0);
-            }
-            md5
-        });
+        let md5 = md5_from_hex(etag.trim().trim_matches('"'));
         objects.push(S3Object { key, size, md5 });
     }
     let truncated = child_text(root, "IsTruncated").is_some_and(|value| value.trim() == "true");
@@ -284,8 +277,19 @@ fn read_page(
 /// SHA-256 of an empty body: a listing is a GET.
 const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
-fn lower_hex(bytes: &[u8]) -> String {
+pub(super) fn lower_hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// An MD5 written as 32 hex digits. `None` for anything else, such as a multipart ETag.
+pub(super) fn md5_from_hex(text: &str) -> Option<[u8; 16]> {
+    fsutil::is_hex(text, 32).then(|| {
+        let mut md5 = [0u8; 16];
+        for (at, byte) in md5.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&text[at * 2..at * 2 + 2], 16).unwrap_or(0);
+        }
+        md5
+    })
 }
 
 fn hmac_sha256(key: &[u8], data: &[u8]) -> Vec<u8> {

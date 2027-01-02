@@ -86,6 +86,7 @@ pub(super) fn spawn_client_install(
         let cache = s.paths.community_patch_cache();
         s.game_install = Some(GameInstall {
             game,
+            mod_check: None,
             running: !running,
             done: 0,
             total: 0,
@@ -228,6 +229,7 @@ pub(super) fn spawn_client_install(
             s.client_update.clear();
             s.game_install = failure.clone().map(|failure| GameInstall {
                 game,
+                mod_check: None,
                 running: false,
                 done: 0,
                 total: 0,

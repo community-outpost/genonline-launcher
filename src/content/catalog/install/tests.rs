@@ -1,5 +1,8 @@
 use super::*;
-use crate::content::catalog::{Kind, installed::tests::item};
+use crate::content::catalog::{
+    Kind,
+    installed::tests::{item, place},
+};
 use std::io::Cursor;
 
 fn no_progress() -> impl FnMut(Progress) {
@@ -644,4 +647,112 @@ fn bucket_files_are_checked_by_md5_or_size() {
     assert!(matches_listing(&file, &object(5, None)).unwrap());
     assert!(!matches_listing(&file, &object(6, None)).unwrap());
     assert!(!matches_listing(&dir.path().join("missing"), &object(5, None)).unwrap());
+}
+
+fn check_item(fixture: &Fixture, item: &Item) -> Result<(), CatalogError> {
+    check::check(
+        &fixture.game,
+        &item.id(),
+        &mut no_progress(),
+        &Cancel::new(),
+    )
+}
+
+/// Play compares a mod with the list saved at its install: missing and changed files are found,
+/// what is not listed is deleted, and the good files and the record stay.
+#[test]
+fn the_check_finds_damaged_files_and_deletes_only_unlisted_ones() {
+    let (_fixture, result) = install_bytes(
+        &zip(&[
+            ("RotR/gone.big", b"BIGF gone"),
+            ("RotR/changed.big", b"BIGF good"),
+            ("RotR/Data/INI/a.ini", b"ini"),
+        ]),
+        "rotr.zip",
+    );
+    let folder = result.unwrap().folder;
+    let files = installed::saved_files(&folder).unwrap();
+    fs::remove_file(folder.join("gone.big")).unwrap();
+    fs::write(folder.join("changed.big"), b"BIGF evil").unwrap();
+    fs::write(folder.join("Data/INI/extra.ini"), b"x").unwrap();
+
+    let damaged =
+        check::clean_and_compare(&folder, &files, &mut no_progress(), &Cancel::new()).unwrap();
+    let mut damaged: Vec<&str> = damaged.iter().map(|file| file.name.as_str()).collect();
+    damaged.sort_unstable();
+    assert_eq!(damaged, ["changed.big", "gone.big"]);
+    assert_eq!(
+        tree(&folder),
+        ["Data/INI/a.ini", "catalog.json", "changed.big"]
+    );
+}
+
+/// The mods of older launchers have no saved list, which must never read as an empty one.
+#[test]
+fn a_mod_without_a_saved_list_is_left_alone() {
+    let fixture = fixture(b"");
+    let rotr = item(Kind::Mod, "Rise Of The Reds", "1.87");
+    let folder = place(&fixture.game, &rotr);
+    check_item(&fixture, &rotr).unwrap();
+    assert_eq!(tree(&folder), ["a.big", "catalog.json"]);
+}
+
+/// A bucket mod fetches only its damaged file, by its name on the server. The good copy waits in
+/// the staging folder as a finished download, so a request for any other file fails the test.
+#[test]
+fn a_bucket_repair_replaces_only_the_damaged_file() {
+    let fixture = fixture(b"");
+    let mut rotr = item(Kind::Mod, "Rise Of The Reds", "1.87");
+    rotr.s3 = Some(test_location());
+    let staging = staging(&fixture.game).unwrap();
+    let bucket = staging.join("bucket");
+    let server = [("RotR/art.gib", "BIGF art"), ("RotR/Data/a.ini", "ini")];
+    fs::create_dir_all(bucket.join("RotR/Data")).unwrap();
+    let files = server.map(|(key, text)| {
+        fs::write(bucket.join(key), text).unwrap();
+        (bucket.join(key), Some(key.to_owned()))
+    });
+    let root = prepare(
+        &rotr,
+        &bucket,
+        files.to_vec(),
+        &mut no_progress(),
+        &Cancel::new(),
+    )
+    .unwrap();
+    let folder = move_in(&fixture.game, &rotr, &root, false).unwrap().folder;
+    check_item(&fixture, &rotr).unwrap();
+
+    fs::write(folder.join("art.big"), "BIGF bad").unwrap();
+    let repair = staging.join(format!("{}.repair/RotR", rotr.id()));
+    fs::create_dir_all(&repair).unwrap();
+    fs::write(repair.join("art.gib"), "BIGF art").unwrap();
+    check_item(&fixture, &rotr).unwrap();
+    assert_eq!(fs::read(folder.join("art.big")).unwrap(), b"BIGF art");
+    assert_eq!(tree(&folder), ["Data/a.ini", "art.big", "catalog.json"]);
+}
+
+/// An archive mod is replaced as a whole, and only once the new copy is ready.
+#[test]
+fn a_failed_archive_repair_keeps_the_installed_folder() {
+    let (fixture, result) = install_bytes(&zip(&[("a.big", b"BIGF old")]), "x.zip");
+    let folder = result.unwrap().folder;
+    let replace_with = |bytes: &[u8]| {
+        fs::write(&fixture.archive, bytes).unwrap();
+        install_file_running(
+            &fixture.game,
+            &item(Kind::Mod, "Rise Of The Reds", "1.87"),
+            &fixture.archive,
+            "x.zip",
+            true,
+            &Cancel::new(),
+            &mut no_progress(),
+        )
+    };
+    let failed = replace_with(&zip(&[("readme.txt", b"hi")]));
+    assert!(matches!(failed, Err(CatalogError::NoContent)), "{failed:?}");
+    assert_eq!(fs::read(folder.join("a.big")).unwrap(), b"BIGF old");
+
+    replace_with(&zip(&[("a.big", b"BIGF new")])).unwrap();
+    assert_eq!(fs::read(folder.join("a.big")).unwrap(), b"BIGF new");
 }

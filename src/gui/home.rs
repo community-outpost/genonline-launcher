@@ -378,6 +378,9 @@ pub(super) fn home_view_of(shared: &Shared) -> text::HomeView {
         .as_ref()
         .filter(|install| Some(install.game) == current);
     if let Some(install) = install.filter(|install| install.running) {
+        if let Some(line) = &install.mod_check {
+            return text::checking_mods_view(view, line, install.done, install.total, language);
+        }
         return text::installing_view(
             view,
             install.done,
@@ -546,7 +549,7 @@ pub(super) fn apply_channel_labels(ui: &App, shared: &Shared) {
 
 /// The quiet note under the status line while Play loads the player's own mods, which online
 /// games need on every side. It never holds Play back.
-pub(super) fn apply_mods_note(ui: &App, shared: &Shared) {
+fn apply_mods_note(ui: &App, shared: &Shared) {
     let on = shared
         .launcher
         .as_ref()

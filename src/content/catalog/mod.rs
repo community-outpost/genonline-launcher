@@ -10,11 +10,13 @@
 //! signature are sent with that listing request, over plain HTTP as the bucket host has no HTTPS
 //! listing (the keys are public in the manifests anyway).
 
+mod check;
 pub mod feed;
 pub mod install;
 pub mod installed;
 pub mod source;
 
+pub use check::check;
 pub use feed::{Catalog, fetch};
 pub use install::{Phase, Progress, install};
 pub use installed::{Installed, available_update, delete, list_installed};
@@ -78,8 +80,8 @@ impl fmt::Debug for S3Credentials {
     }
 }
 
-/// One mod, add-on or patch of the catalog, as its manifest describes it. It is also the
-/// `catalog.json` record of an installed version.
+/// One mod, add-on or patch of the catalog, as its manifest describes it. The `catalog.json` record
+/// of an installed version holds it next to the list of its files.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Item {
     pub kind: Kind,
@@ -174,8 +176,8 @@ pub enum CatalogError {
     NoContent,
     AlreadyInstalled(String),
     NotInstalled(String),
-    /// This item (its id) is already being installed by this launcher; the second install
-    /// stops before touching the staging files.
+    /// This item (its id) is already being installed, checked or deleted by this launcher; the
+    /// second one stops before touching its files.
     Busy(String),
     DiskFull(String),
     Io(io::Error),
@@ -199,7 +201,7 @@ impl fmt::Display for CatalogError {
             Self::NoContent => write!(f, "no game data found"),
             Self::AlreadyInstalled(id) => write!(f, "{id} is already installed"),
             Self::NotInstalled(id) => write!(f, "{id:?} is not an installed catalog item"),
-            Self::Busy(id) => write!(f, "{id} is already being installed"),
+            Self::Busy(id) => write!(f, "{id} is being installed, checked or deleted"),
             Self::DiskFull(detail) => write!(f, "the disk is full: {detail}"),
             Self::Io(error) => write!(f, "{error}"),
         }
@@ -222,6 +224,9 @@ impl From<crate::updater::UpdateError> for CatalogError {
     fn from(error: crate::updater::UpdateError) -> Self {
         match error {
             crate::updater::UpdateError::Cancelled => Self::Cancelled,
+            full @ crate::updater::UpdateError::NotEnoughSpace { .. } => {
+                Self::DiskFull(full.to_string())
+            }
             other => Self::Unsafe(other.to_string()),
         }
     }

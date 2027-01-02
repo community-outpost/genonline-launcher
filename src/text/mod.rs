@@ -33,9 +33,9 @@ pub use folder::{
 };
 pub use home_status::{Anticheat, HomeError, HomeFacts, LaunchFix, StatusValue, anticheat_health};
 pub use home_view::{
-    HomeAction, HomeLink, HomeView, Starting, checking_before_play_view, client_update_view,
-    home_view, installable_view, installed_client_view, installing_view, locate_generals_view,
-    newer_launcher_view, not_available_view, not_installed_view,
+    HomeAction, HomeLink, HomeView, Starting, checking_before_play_view, checking_mods_view,
+    client_update_view, home_view, installable_view, installed_client_view, installing_view,
+    locate_generals_view, newer_launcher_view, not_available_view, not_installed_view,
 };
 pub use install::{
     changed_archives_line, common_fixes_note, finished_chips, finished_lead, finished_notes,
