@@ -733,7 +733,7 @@ fn rail_tiles(installed: Vec<Installed>, game: Game) -> ModelRc<RailMod> {
 }
 
 /// The rail's mods of both games, and the mod whose own playset `profile` (of the rail game,
-/// whose items are `installed`) is, with its add-ons and patches.
+/// whose items are `installed`) is, with its add-ons and patches and what is no longer installed.
 fn show_rail_mods(
     ui: &App,
     state: &State,
@@ -778,11 +778,18 @@ fn show_rail_mods(
         page.set_mod_addons(ModelRc::default());
         return;
     };
-    let addons: Vec<WorkbenchRow> = community_rows(installed, profile, language)
+    let (gone, rows): (Vec<_>, Vec<_>) = community_rows(installed, profile, language)
+        .into_iter()
+        .partition(|row| row.kind == "catalog-gone");
+    let addons: Vec<WorkbenchRow> = rows
         .into_iter()
         .skip_while(|row| row.name != active.id.as_str())
         .skip(1)
         .take_while(|row| row.nested)
+        .chain(gone.into_iter().map(|row| WorkbenchRow {
+            nested: true,
+            ..row
+        }))
         .collect();
     page.set_mod_addons(ModelRc::new(VecModel::from(addons)));
     page.set_active_mod(ActiveMod {
