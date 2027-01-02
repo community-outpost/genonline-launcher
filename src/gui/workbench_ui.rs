@@ -1678,8 +1678,8 @@ fn open_item_link(item: &catalog::Item, which: &str) {
     }
 }
 
-/// Deletes an installed community mod off the UI thread, after the page asked. Playsets that
-/// load it show it as no longer installed.
+/// Turns an installed community mod off in every playset, then deletes it off the UI thread, after
+/// the page asked.
 pub fn delete_catalog(ui: &App, state: &State, id: &str) {
     let Some(folder) = mods_folder(state) else {
         return;
@@ -1691,6 +1691,14 @@ pub fn delete_catalog(ui: &App, state: &State, id: &str) {
     let name = catalog::installed::find(&folder, id)
         .map_or_else(|| id.to_owned(), |installed| installed.item.name);
     log::info(AREA, &format!("Deleting {id}"));
+    // Deleting the mod being played leaves its playset.
+    if ui.global::<Workbench>().get_active_mod().id == id {
+        leave_mod(ui, state);
+    }
+    change_mods(ui, state, |all| {
+        all.remove_catalog(id);
+        Ok(())
+    });
     let task = {
         let id = id.to_owned();
         runtime.spawn_blocking(move || catalog::delete(&folder, &id))
@@ -1702,11 +1710,6 @@ pub fn delete_catalog(ui: &App, state: &State, id: &str) {
             .unwrap_or_else(|error| Err(CatalogError::Io(std::io::Error::other(error))));
         let Some(ui) = weak.upgrade() else { return };
         let line = match deleted {
-            // Deleting the mod being played leaves its playset, which no longer loads it.
-            Ok(()) if ui.global::<Workbench>().get_active_mod().id == id.as_str() => {
-                leave_mod(&ui, &state);
-                SharedString::default()
-            }
             Ok(()) => SharedString::default(),
             Err(error) => {
                 log::warning(AREA, &format!("Could not delete {id}: {error}"));
@@ -1716,7 +1719,6 @@ pub fn delete_catalog(ui: &App, state: &State, id: &str) {
         ui.global::<Workbench>().set_catalog_message(line);
         show_mods(&ui, &state);
         show_catalog(&ui, &state);
-        super::home::apply_mods_note(&ui, &state.borrow());
     });
 }
 
