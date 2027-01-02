@@ -598,7 +598,7 @@ msgstr "تم تثبيت {name} وتفعيله."
 msgid "{name} is not a .big file or a folder."
 msgstr "{name} ليس ملف .big ولا مجلدًا."
 
-#: src/gui/workbench_ui.rs
+#: src/gui/workbench_ui.rs src/text/home_status.rs
 msgid "{name} is not installed."
 msgstr "{name} غير مثبّت."
 
@@ -1137,6 +1137,10 @@ msgstr "تعذّر تشغيل اللعبة"
 msgid "Downloading the community patch"
 msgstr "جارٍ تنزيل تصحيح المجتمع"
 
+#: src/text/home_status.rs
+msgid "Install it again or turn it off in Add-ons."
+msgstr "ثبّته مجددًا أو أوقفه من «الإضافات»."
+
 #: src/text/home_status.rs src/text/home_view/mod.rs src/text/install.rs src/text/runtime.rs
 msgid "Installing…"
 msgstr "جارٍ التثبيت…"
@@ -1158,6 +1162,10 @@ msgid "Outdated"
 msgstr "قديم"
 
 #: src/text/home_status.rs
+msgid "Press Play to try again or turn it off."
+msgstr "اضغط «العب» للمحاولة مجددًا أو أوقفه."
+
+#: src/text/home_status.rs
 msgid "Ready"
 msgstr "جاهز"
 
@@ -1172,6 +1180,10 @@ msgstr "ستبدأ اللعبة فور جاهزيته."
 #: src/text/home_status.rs
 msgid "Unrecognized · repair"
 msgstr "غير معروف · إصلاح"
+
+#: src/text/home_status.rs
+msgid "{name} could not be repaired."
+msgstr "تعذّر إصلاح {name}."
 
 #: src/text/home_view/mod.rs
 msgid "Administrator permission installs the runtime"

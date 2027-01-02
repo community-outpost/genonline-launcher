@@ -7,14 +7,17 @@ use super::{
     launcher::{eac_ready, launch_open},
     options_ui::{RepairAsk, ask_repair},
     setup::spawn_game_install,
-    shared::State,
+    shared::{GameInstall, Shared, State},
     update::dispatch,
+    workbench_ui::{catalog_error, progress_line},
 };
 use genonline_launcher::{
+    content::catalog::{self, CatalogError},
     delivery::packs,
     game::{
         launch::{self, SystemSpawner},
         patch_pack,
+        profiles::Profile,
     },
     launcher::main_page::{AutoLaunch, Event, Primary},
     platform::{log, vcruntime::RuntimeAction},
@@ -23,7 +26,10 @@ use genonline_launcher::{
     updater::Cancel,
 };
 use slint::{ComponentHandle, Timer};
-use std::time::{Duration, Instant, SystemTime};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant, SystemTime},
+};
 
 /// How long a Play click waits for a running update check before the game starts without it.
 pub(super) const PLAY_WAIT_BUDGET: Duration = Duration::from_secs(10);
@@ -90,6 +96,21 @@ pub(super) fn launch_game(ui: &App, shared: &State) {
 }
 
 pub(super) fn start_game(ui: &App, shared: &State) {
+    start_checked(ui, shared, None);
+}
+
+/// The mods Play loads: the game folder they are in and the playset.
+type ModSet = (PathBuf, Profile);
+
+/// What Play loads now. `None` while the game has no client Play could start.
+fn mod_set(shared: &Shared) -> Option<ModSet> {
+    let launcher = shared.launcher.as_ref()?;
+    let folder = launcher.patch_pack_folder(&shared.paths)?;
+    Some((folder, launcher.profiles().active_profile()))
+}
+
+/// [`start_game`] after the mods of `checked` were checked.
+fn start_checked(ui: &App, shared: &State, checked: Option<&ModSet>) {
     {
         let mut s = shared.borrow_mut();
         let s = &mut *s;
@@ -106,6 +127,9 @@ pub(super) fn start_game(ui: &App, shared: &State) {
         return;
     }
     if launch_open(&shared.borrow()) && fetch_live_patch(ui, shared) {
+        return;
+    }
+    if launch_open(&shared.borrow()) && check_mods(ui, shared, checked) {
         return;
     }
     let outcome = {
@@ -224,6 +248,132 @@ fn fetch_live_patch(ui: &App, state: &State) -> bool {
                 state.borrow_mut().home_error = Some(text::HomeError::patch_failed(&why, language));
                 apply_home_view(&ui, &state.borrow());
             }
+        }
+    });
+    true
+}
+
+/// Play checks the files of the active mods, patches and add-ons and repairs them, then starts the
+/// game. One that is not installed, or cannot be repaired, stops it. Returns whether Play waits or
+/// stops. A game folder and playset that were just `checked` start the game; when either changed
+/// meanwhile, the new ones are checked.
+fn check_mods(ui: &App, state: &State, checked: Option<&ModSet>) -> bool {
+    let (game, mods, runtime, language) = {
+        let s = state.borrow();
+        let (Some(launcher), Some(mods)) = (&s.launcher, mod_set(&s)) else {
+            return false;
+        };
+        (launcher.game, mods, s.runtime.clone(), s.session.language)
+    };
+    let (folder, profile) = &mods;
+    let mut items = Vec::new();
+    for id in &profile.catalog {
+        let Some(installed) = catalog::installed::find(folder, id) else {
+            log::warning("Game", &format!("Play stopped: {id} is not installed"));
+            state.borrow_mut().home_error = Some(text::HomeError::mod_missing(id, language));
+            apply_home_view(ui, &state.borrow());
+            return true;
+        };
+        items.push((id.clone(), installed.item.name));
+    }
+    if items.is_empty() || checked == Some(&mods) {
+        return false;
+    }
+    log::info("Game", &format!("Play checks {:?} first", profile.catalog));
+    let cancel = Cancel::new();
+    let first_name = items[0].1.clone();
+    let first = progress_line(&first_name, catalog::Phase::Checking, None, language);
+    // How the last client install ended, which comes back after the check.
+    let last_install = {
+        let mut s = state.borrow_mut();
+        s.home_error = None;
+        s.game_install.replace(GameInstall {
+            game,
+            mod_check: Some(first),
+            running: true,
+            done: 0,
+            total: 0,
+            cancel: cancel.clone(),
+            failure: None,
+        })
+    };
+    apply_home_view(ui, &state.borrow());
+    let (sender, mut receiver) = tokio::sync::watch::channel((String::new(), None));
+    let task = {
+        let (folder, cancel) = (folder.clone(), cancel.clone());
+        runtime.spawn_blocking(move || {
+            let started = Instant::now();
+            for (id, name) in items {
+                catalog::check(
+                    &folder,
+                    &id,
+                    &mut |progress| {
+                        let percent = progress.percent();
+                        let line = progress_line(&name, progress.phase, percent, language);
+                        let next = (line, percent);
+                        if *sender.borrow() != next {
+                            let _ = sender.send(next);
+                        }
+                    },
+                    &cancel,
+                )
+                .map_err(|error| (name.clone(), error))?;
+            }
+            log::info(
+                "Game",
+                &format!("The mods are ready after {:.1?}", started.elapsed()),
+            );
+            Ok(())
+        })
+    };
+    let (weak, state) = (ui.as_weak(), state.clone());
+    let _ = slint::spawn_local(async move {
+        let playset_changed =
+            || !cancel.is_cancelled() && mod_set(&state.borrow()).as_ref() != Some(&mods);
+        let mut restart = false;
+        // Ends with the task, which holds the sender.
+        while receiver.changed().await.is_ok() {
+            let (line, percent) = receiver.borrow_and_update().clone();
+            let Some(ui) = weak.upgrade() else { return };
+            if let Some(install) = state.borrow_mut().game_install.as_mut() {
+                install.mod_check = Some(line);
+                (install.done, install.total) = (percent.unwrap_or(0), 100);
+            }
+            apply_home_view(&ui, &state.borrow());
+            if playset_changed() {
+                restart = true;
+                cancel.cancel();
+            }
+        }
+        let outcome = task.await.unwrap_or_else(|error| {
+            let error = CatalogError::Io(std::io::Error::other(error));
+            Err((first_name, error))
+        });
+        let Some(ui) = weak.upgrade() else { return };
+        state.borrow_mut().game_install = last_install;
+        let start = match outcome {
+            // The new game or playset is checked instead, when that game has a client.
+            _ if restart || playset_changed() => mod_set(&state.borrow()).is_some(),
+            _ if cancel.is_cancelled() => {
+                log::info("Game", "The mod check was cancelled");
+                false
+            }
+            Ok(()) => true,
+            Err((name, error)) => {
+                log::warning(
+                    "Game",
+                    &format!("Play stopped: {name} could not be repaired: {error}"),
+                );
+                let why = catalog_error(&error, &name, language);
+                state.borrow_mut().home_error =
+                    Some(text::HomeError::mod_failed(&name, &why, language));
+                false
+            }
+        };
+        apply_home_view(&ui, &state.borrow());
+        if start {
+            // A check that stopped early does not count, even when the change was undone since.
+            start_checked(&ui, &state, (!restart).then_some(&mods));
         }
     });
     true

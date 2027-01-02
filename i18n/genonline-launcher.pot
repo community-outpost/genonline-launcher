@@ -589,7 +589,7 @@ msgstr ""
 msgid "{name} is not a .big file or a folder."
 msgstr ""
 
-#: src/gui/workbench_ui.rs
+#: src/gui/workbench_ui.rs src/text/home_status.rs
 msgid "{name} is not installed."
 msgstr ""
 
@@ -1116,6 +1116,10 @@ msgstr ""
 msgid "Downloading the community patch"
 msgstr ""
 
+#: src/text/home_status.rs
+msgid "Install it again or turn it off in Add-ons."
+msgstr ""
+
 #: src/text/home_status.rs src/text/home_view/mod.rs src/text/install.rs src/text/runtime.rs
 msgid "Installing…"
 msgstr ""
@@ -1137,6 +1141,10 @@ msgid "Outdated"
 msgstr ""
 
 #: src/text/home_status.rs
+msgid "Press Play to try again or turn it off."
+msgstr ""
+
+#: src/text/home_status.rs
 msgid "Ready"
 msgstr ""
 
@@ -1150,6 +1158,10 @@ msgstr ""
 
 #: src/text/home_status.rs
 msgid "Unrecognized · repair"
+msgstr ""
+
+#: src/text/home_status.rs
+msgid "{name} could not be repaired."
 msgstr ""
 
 #: src/text/home_view/mod.rs

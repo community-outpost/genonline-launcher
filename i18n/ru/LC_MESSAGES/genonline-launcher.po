@@ -592,7 +592,7 @@ msgstr "{name} установлено и включено."
 msgid "{name} is not a .big file or a folder."
 msgstr "{name} — не файл .big и не папка."
 
-#: src/gui/workbench_ui.rs
+#: src/gui/workbench_ui.rs src/text/home_status.rs
 msgid "{name} is not installed."
 msgstr "{name} не установлен."
 
@@ -1122,6 +1122,10 @@ msgstr "Не удалось запустить игру"
 msgid "Downloading the community patch"
 msgstr "Загрузка патча сообщества"
 
+#: src/text/home_status.rs
+msgid "Install it again or turn it off in Add-ons."
+msgstr "Установите его снова или отключите в разделе «Дополнения»."
+
 #: src/text/home_status.rs src/text/home_view/mod.rs src/text/install.rs src/text/runtime.rs
 msgid "Installing…"
 msgstr "Установка…"
@@ -1143,6 +1147,10 @@ msgid "Outdated"
 msgstr "Устарело"
 
 #: src/text/home_status.rs
+msgid "Press Play to try again or turn it off."
+msgstr "Нажмите «Играть», чтобы повторить, или отключите его."
+
+#: src/text/home_status.rs
 msgid "Ready"
 msgstr "Готово"
 
@@ -1157,6 +1165,10 @@ msgstr "Игра запустится, как только он будет го�
 #: src/text/home_status.rs
 msgid "Unrecognized · repair"
 msgstr "Не распознан · восстановить"
+
+#: src/text/home_status.rs
+msgid "{name} could not be repaired."
+msgstr "Не удалось восстановить {name}."
 
 #: src/text/home_view/mod.rs
 msgid "Administrator permission installs the runtime"

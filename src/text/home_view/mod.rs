@@ -364,7 +364,7 @@ pub fn home_view(page: &MainPage, facts: &HomeFacts<'_>, language: Language) -> 
                     HomeAction::Repair,
                 )
                 .no_link(),
-            LaunchFix::Restart | LaunchFix::Folder => view.no_link(),
+            LaunchFix::Restart | LaunchFix::Folder | LaunchFix::Mod => view.no_link(),
         }
     };
     // The update checks after a game ends do not replace its outcome, so a failed start or a stop stays on the line.
@@ -682,6 +682,19 @@ pub fn checking_before_play_view(view: HomeView, language: Language) -> HomeView
     .button(tr!(language, "Checking…"), false, HomeAction::Primary)
     .line("muted", tr!(language, "Checking for updates…"))
     .no_link()
+}
+
+/// Play checks and repairs the active mods first, and `line` says what it does now.
+pub fn checking_mods_view(
+    view: HomeView,
+    line: &str,
+    done: u64,
+    total: u64,
+    language: Language,
+) -> HomeView {
+    installing_view(view, done, total, false, language)
+        .button(tr!(language, "Checking…"), false, HomeAction::Primary)
+        .line("muted", line)
 }
 
 /// `then_play`: a Play press started this update, so the game starts when it is done.

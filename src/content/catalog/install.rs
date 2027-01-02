@@ -92,6 +92,15 @@ pub struct Progress {
     pub total: Option<u64>,
 }
 
+impl Progress {
+    /// How much of a known total is done, up to 100.
+    pub fn percent(&self) -> Option<u64> {
+        self.total
+            .filter(|total| *total > 0)
+            .map(|total| (self.done.saturating_mul(100) / total).min(100))
+    }
+}
+
 fn extension(name: &str) -> String {
     name.rsplit_once('.')
         .map(|(_, extension)| extension.to_ascii_lowercase())
