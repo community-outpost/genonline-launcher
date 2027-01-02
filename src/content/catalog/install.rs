@@ -459,34 +459,50 @@ pub fn content_root(dir: &Path) -> Option<PathBuf> {
     None
 }
 
-/// Renames every `.gib` below `root` to `.big`, which the game loads.
-fn rename_gib(root: &Path) -> io::Result<()> {
+/// Every file below `root`.
+fn files_below(root: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
     let mut folders = vec![root.to_path_buf()];
     while let Some(folder) = folders.pop() {
-        for entry in fs::read_dir(&folder)?.flatten() {
-            let path = entry.path();
+        for entry in fs::read_dir(&folder)? {
+            let entry = entry?;
             if entry.file_type()?.is_dir() {
-                folders.push(path);
-            } else if extension(&entry.file_name().to_string_lossy()) == "gib" {
-                let big = path.with_extension("big");
-                if big.exists() {
-                    log::warning(
-                        "Catalog",
-                        &format!("Kept {} beside its .big", path.display()),
-                    );
-                } else {
-                    fs::rename(&path, big)?;
-                }
+                folders.push(entry.path());
+            } else {
+                files.push(entry.path());
             }
         }
     }
-    Ok(())
+    Ok(files)
+}
+
+/// Gives a BIG archive under another name the `.big` the game loads, and returns where `file` is
+/// now. A `.gpk` keeps its name.
+fn name_big(file: PathBuf) -> io::Result<PathBuf> {
+    let name = file.to_string_lossy();
+    if matches!(extension(&name).as_str(), "big" | "gpk")
+        || !matches!(sniff(&file), Ok(Format::Big))
+    {
+        return Ok(file);
+    }
+    let big = file.with_extension("big");
+    if big.exists() {
+        log::warning(
+            "Catalog",
+            &format!("Kept {} beside its .big", file.display()),
+        );
+        return Ok(file);
+    }
+    fs::rename(&file, &big)?;
+    Ok(big)
 }
 
 /// Moves the game data found in `unpacked` to `mods\<id>` with the item's record, in one rename.
 fn finish(game_folder: &Path, item: &Item, unpacked: &Path) -> Result<Installed, CatalogError> {
+    for file in files_below(unpacked)? {
+        name_big(file)?;
+    }
     let root = content_root(unpacked).ok_or(CatalogError::NoContent)?;
-    rename_gib(&root)?;
     let record = serde_json::to_vec_pretty(item).map_err(io::Error::other)?;
     fsutil::atomic_write(&root.join(installed::RECORD), &record)?;
     let target = layout::mods_dir(game_folder).join(item.id());
